@@ -287,6 +287,7 @@ pub struct UDPSocketConfig {
 
     hostname: bun.String = .empty,
     connect: UDPSocketConnectConfig? = null,
+    fd: bun.FD? = null,
     port: u16 = 0,
     flags: i32 = 0,
     binary_type: jsc.ArrayBuffer.BinaryType = .Buffer,
@@ -316,8 +317,17 @@ pub struct UDPSocketConfig {
             parsed_hostname = value.toBunString(globalThis)?;
         }
 
+        let parsed_fd: bun.FD? = null;
+        if (value := options.get(globalThis, "fd")?) {
+            if (!value.isUndefinedOrNull()) {
+                const fd_int = bun.validators.validateInt32(globalThis, value, "fd", .{}, 0, null)?;
+                parsed_fd = bun.FD.fromNative(fd_int);
+            }
+        }
+
         let config = UDPSocketConfig{
             .hostname = parsed_hostname,
+            .fd = parsed_fd,
             .port = parsed_port,
             .flags = parsed_flags,
         };
@@ -444,40 +454,57 @@ export class UDPSocket {
         const hostname_z = bun.handleOom(bun.default_allocator.dupeZ(u8, hostname_slice.slice()));
         const _guard_hostname_z = FreeGuard<@TypeOf(hostname_z)>{ slice: hostname_z };
 
-        if (!bun.dns.isValidHostname(hostname_slice.slice())) {
-            this_ptr.closed = true;
-            return throwGetaddrinfoNotFound(globalThis, hostname_slice.slice());
-        }
-
-        if (sock := uws.udp.Socket.create(
-            this_ptr.loop,
-            onData,
-            onDrain,
-            onClose,
-            onRecvError,
-            hostname_z,
-            this_ptr.config.port,
-            this_ptr.config.flags,
-            &err_code,
-            this_ptr,
-        )) {
-            this_ptr.socket = sock;
+        if (fd_val := this_ptr.config.fd) {
+            if (sock := uws.udp.Socket.createFromFd(
+                this_ptr.loop,
+                onData,
+                onDrain,
+                onClose,
+                onRecvError,
+                fd_val,
+                this_ptr,
+            )) {
+                this_ptr.socket = sock;
+            } else {
+                this_ptr.closed = true;
+                return globalThis.throw("Failed to bind socket", .{});
+            }
         } else {
-            this_ptr.closed = true;
-            if (err_code != 0) {
-                const code = @tagName(bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code))).?);
-                const sys_err = jsc.SystemError{
-                    .errno = err_code,
-                    .code = bun.String.static(code),
-                    .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })),
-                };
-                const error_value = sys_err.toErrorInstance(globalThis);
-                error_value.put(globalThis, "address", this_ptr.config.hostname.toJS(globalThis)?);
-
-                return globalThis.throwValue(error_value);
+            if (!bun.dns.isValidHostname(hostname_slice.slice())) {
+                this_ptr.closed = true;
+                return throwGetaddrinfoNotFound(globalThis, hostname_slice.slice());
             }
 
-            return globalThis.throw("Failed to bind socket", .{});
+            if (sock := uws.udp.Socket.create(
+                this_ptr.loop,
+                onData,
+                onDrain,
+                onClose,
+                onRecvError,
+                hostname_z,
+                this_ptr.config.port,
+                this_ptr.config.flags,
+                &err_code,
+                this_ptr,
+            )) {
+                this_ptr.socket = sock;
+            } else {
+                this_ptr.closed = true;
+                if (err_code != 0) {
+                    const code = @tagName(bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code))).?);
+                    const sys_err = jsc.SystemError{
+                        .errno = err_code,
+                        .code = bun.String.static(code),
+                        .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })),
+                    };
+                    const error_value = sys_err.toErrorInstance(globalThis);
+                    error_value.put(globalThis, "address", this_ptr.config.hostname.toJS(globalThis)?);
+
+                    return globalThis.throwValue(error_value);
+                }
+
+                return globalThis.throw("Failed to bind socket", .{});
+            }
         }
 
         if (*connect := this_ptr.config.connect) {

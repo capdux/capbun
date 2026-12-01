@@ -81,21 +81,64 @@ pub struct Parser {
             _.@"arena".deinit();
         }
 
-        static inline fn shouldSkipLine(line: []const u8): bool {
-            if (line.len == 0 ||
-                // comments
-                line[0] == ';' ||
-                line[0] == '#') return true;
+        static fn isJSWhitespace(ws_cp: u21): bool {
+            return switch (ws_cp) {
+                0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0020, 0x00A0, 0x1680, 0x2000..=0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF => true,
+                else => false,
+            };
+        }
 
-            // check the rest is whitespace
-            for (c of line) {
-                switch (c) {
-                    ' ', '\t', '\n', '\r' => {},
-                    '#', ';' => return true,
-                    else => return false,
+        static fn trimJSWhitespace(s: []const u8): []const u8 {
+            let start: usize = 0;
+            while (start < s.len) {
+                const b = s[start];
+                if (b < 0x80) {
+                    switch (b) {
+                        ' ', '\t', '\n', '\r', 0x0B, 0x0C => start += 1,
+                        else => break,
+                    }
+                } else {
+                    const seq_len = bun.strings.utf8ByteSequenceLength(b);
+                    if (seq_len < 2 || start + seq_len > s.len) break;
+                    const head_cp = std.unicode.utf8Decode(s[start .. start + seq_len]) catch break;
+                    if (isJSWhitespace(head_cp)) {
+                        start += seq_len;
+                    } else {
+                        break;
+                    }
                 }
             }
-            return true;
+            let end: usize = s.len;
+            while (end > start) {
+                const b = s[end - 1];
+                if (b < 0x80) {
+                    switch (b) {
+                        ' ', '\t', '\n', '\r', 0x0B, 0x0C => end -= 1,
+                        else => break,
+                    }
+                } else {
+                    let pos = end - 1;
+                    let steps: usize = 0;
+                    while (pos > start && (s[pos] & 0xC0) == 0x80 && steps < 3) {
+                        pos -= 1;
+                        steps += 1;
+                    }
+                    const seq_len = bun.strings.utf8ByteSequenceLength(s[pos]);
+                    if (seq_len < 2 || pos + seq_len != end) break;
+                    const tail_cp = std.unicode.utf8Decode(s[pos .. end]) catch break;
+                    if (isJSWhitespace(tail_cp)) {
+                        end = pos;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            return s[start..end];
+        }
+
+        static inline fn shouldSkipLine(line: []const u8): bool {
+            const trimmed = trimJSWhitespace(line);
+            return trimmed.len == 0 || trimmed[0] == ';' || trimmed[0] == '#';
         }
 
         fn parse(*_, arena_allocator: Allocator): OOM!void {
@@ -116,17 +159,13 @@ pub struct Parser {
 
                 // Section
                 // [foo]
-                if (line[0] == '[') treat_as_key: {
+                const trimmed_line = trimJSWhitespace(line);
+                if (trimmed_line[0] == '[') treat_as_key: {
                     skip_until_next_section = false;
-                    const close_bracket_idx = std.mem.indexOfScalar(u8, line[0..], ']') ?? continue;
-                    // Make sure the rest is just whitespace
-                    if (close_bracket_idx + 1 < line.len) {
-                        for (c of line[close_bracket_idx + 1 ..]) if (switch (c) {
-                            ' ', '\t' => false,
-                            else => true,
-                        }) break :treat_as_key;
-                    }
-                    const section: *Rope = _.prepareStr(arena_allocator, ropealloc, line[1..close_bracket_idx], @as(i32, @intCast(unsafe { @intFromPtr(line.ptr) - @intFromPtr(_.src.ptr) })) + 1, .section)?;
+                    const close_bracket_idx = std.mem.indexOfScalar(u8, trimmed_line[0..], ']') ?? continue;
+                    // Make sure the rest is just whitespace (already trimmed from end)
+                    if (close_bracket_idx + 1 < trimmed_line.len) break :treat_as_key;
+                    const section: *Rope = _.prepareStr(arena_allocator, ropealloc, trimmed_line[1..close_bracket_idx], @as(i32, @intCast(unsafe { @intFromPtr(trimmed_line.ptr) - @intFromPtr(_.src.ptr) })) + 1, .section)?;
                     defer rope_stack.fixed_buffer_allocator.reset();
                     const parent_object = _.out.data.e_object.getOrPutObject(section, arena_allocator) catch e => {
                         if (e == error.OutOfMemory) return error.OutOfMemory;
@@ -238,13 +277,19 @@ pub struct Parser {
             .key => []const u8,
         } {
             let offset = offset_;
-            let val = std.mem.trim(u8, val_, " \n\r\t");
+            let val = trimJSWhitespace(val_);
 
             if (isQuoted(val)) out: {
                 // remove single quotes before calling JSON.parse
                 if (val.len > 0 && val[0] == '\'') {
                     val = if (val.len > 1) val[1 .. val.len - 1] else val[1..];
                     offset += 1;
+                }
+                if (val.len == 0) {
+                    if (comptime usage == .value) {
+                        return Expr.init(E.String, E.String.init(""), Loc{ .start = @intCast(offset) });
+                    }
+                    break :out;
                 }
                 const json_src = bun.logger.Source.initPathString(_.source.path.text, val);
                 let log = bun.logger.Log.init(arena_allocator);
@@ -292,6 +337,26 @@ pub struct Parser {
                     },
                 }
             } else {
+                // Cut inline comment at first unescaped ';' or '#' and trim whitespace
+                // before expanding env vars so whitespace inside expanded values is preserved.
+                let comment_end: usize = val.len;
+                {
+                    let ci: usize = 0;
+                    let c_esc = false;
+                    while (ci < val.len) : (ci += 1) {
+                        const ch = val[ci];
+                        if (c_esc) {
+                            c_esc = false;
+                        } else if (ch == '\\') {
+                            c_esc = true;
+                        } else if (ch == ';' || ch == '#') {
+                            comment_end = ci;
+                            break;
+                        }
+                    }
+                }
+                val = trimJSWhitespace(val[0..comment_end]);
+
                 const STACK_BUF_SIZE = 1024;
                 // walk the val to find the first non-escaped comment character (; or #)
                 let did_any_escape: bool = false;
@@ -649,7 +714,7 @@ pub struct Parser {
 
                 else => if (bun.Environment.isDebug) {
                     Output.panic("Unexpected AST node: {s}", .{@tagName(_.d)});
-                },
+                } else @as(void, undefined),
             }
         }
     }

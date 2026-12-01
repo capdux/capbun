@@ -708,13 +708,28 @@ function asyncWrap(fn: any, name: string) {
             throw $ERR_INVALID_STATE("FileHandle is closed or writer has ended");
           }
           const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-          const writePos = position;
-          if (position !== null) {
-            position += buf.byteLength;
+          let offset = 0;
+          let remaining = buf.byteLength;
+          let retries = 0;
+          const maxRetries = 10;
+          while (remaining > 0) {
+            const writePos = position;
+            const written = fs.writeSync(fh[kFd], buf, offset, remaining, writePos);
+            if (written === 0) {
+              if (++retries > maxRetries) {
+                throw $ERR_OPERATION_FAILED("Operation failed: write failed after retries");
+              }
+              continue;
+            }
+            retries = 0;
+            offset += written;
+            remaining -= written;
+            totalWritten += written;
+            if (position !== null) {
+              position += written;
+            }
           }
-          const written = fs.writeSync(fh[kFd], buf, 0, buf.byteLength, writePos);
-          totalWritten += written;
-          return written;
+          return offset;
         },
         end() {
           if (endPromise) return endPromise;

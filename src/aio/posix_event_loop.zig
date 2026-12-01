@@ -63,6 +63,7 @@ fn cp_eq(a: anytype, b: anytype) bool {
 fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
+pub const builtin = @import("builtin");
 pub const bun = @import("bun");
 pub const KeepAliveStatus = enum {
     active,
@@ -808,7 +809,7 @@ else => unreachable,
 }) } };
                 _ = &event;
                 const op: u32 = (if ((self.isRegistered() or self.flags.contains(.needs_rearm))) linux.EPOLL.CTL_MOD else linux.EPOLL.CTL_ADD);
-                const ctl = linux.epoll_ctl(watcher_fd, op, fd.cast(), (&event));
+                const ctl = (if (comptime builtin.link_libc) syscall(@as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))), watcher_fd, @as(c_int, @intCast(op)), fd.cast(), (&event)) else linux.epoll_ctl(watcher_fd, op, fd.cast(), (&event)));
                 _ = self.flags.insert(.was_ever_registered);
                 if (bun.sys.Maybe(void).errnoSys(ctl, .epoll_ctl)) |errno| {
                     _ = &errno;
@@ -979,7 +980,7 @@ pub fn unregisterWithFd(self: *FilePoll, loop: *Loop, fd: bun.FD, force_unregist
 
 }), self.generation_number, @tagName(flag), (if (both_directions) "+writable" else ""), fd });
             if (comptime Environment.isLinux) {
-                const ctl = linux.epoll_ctl(watcher_fd, linux.EPOLL.CTL_DEL, fd.cast(), null);
+                const ctl = (if (comptime builtin.link_libc) syscall(@as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))), watcher_fd, (if (comptime @typeInfo(@TypeOf(linux.EPOLL.CTL_DEL)) == .@"enum") cp_cast_int(c_int, @intFromEnum(linux.EPOLL.CTL_DEL)) else cp_cast_int(c_int, linux.EPOLL.CTL_DEL)), fd.cast(), @as(?*linux.epoll_event, null)) else linux.epoll_ctl(watcher_fd, linux.EPOLL.CTL_DEL, fd.cast(), null));
                 if (bun.sys.Maybe(void).errnoSys(ctl, .epoll_ctl)) |errno| {
                     _ = &errno;
                     return errno;
@@ -1138,13 +1139,13 @@ pub fn initWithFileDescriptor(fd: bun.FD) LinuxWaker {
 pub fn wait(self: LinuxWaker) void {
             var bytes: usize = 0;
             _ = &bytes;
-            _ = (blk_catch_0: { break :blk_catch_0 ((std.posix.read(self.fd.cast(), std.mem.asBytes((&bytes)))) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+            if (std.posix.read(self.fd.cast(), std.mem.asBytes((&bytes)))) |_| {} else |__ce_0| { _ = &__ce_0; _ = 0; }
     }
 
 pub fn wake(self: LinuxWaker) void {
             var bytes: usize = 1;
             _ = &bytes;
-            _ = (blk_catch_1: { break :blk_catch_1 ((std.posix.write(self.fd.cast(), std.mem.asBytes((&bytes)))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0; }); });
+            if (std.posix.write(self.fd.cast(), std.mem.asBytes((&bytes)))) |_| {} else |__ce_1| { _ = &__ce_1; _ = 0; }
     }
 };
 
@@ -1245,6 +1246,8 @@ pub const Waker = (switch (Environment.os) {
 .linux, .freebsd => LinuxWaker,
 .windows, .wasm => @compileError("unreachable"),
 });
+
+extern "c" fn syscall(number: c_long, ...) callconv(.c) c_long;
 
 pub fn keventChangeError(data: i64) bun.sys.Maybe(void) {
         const errno = ((bun.sys.SystemErrno.init(data)) orelse (bun.sys.SystemErrno.EINVAL)).toE();

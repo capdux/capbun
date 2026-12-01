@@ -3,6 +3,7 @@ import { define } from "../../codegen/class-definitions";
 export default [
   define({
     name: "TextDecoder",
+    toStringTag: "TextDecoder",
     construct: true,
     finalize: true,
     JSType: "0b11101110",

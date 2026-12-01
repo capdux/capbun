@@ -129,6 +129,7 @@ pub fn SSLWrapperHandlers(comptime T: type) type {
         write: *const fn (T, []const u8) void,
         onData: *const fn (T, []const u8) void,
         onClose: *const fn (T) void,
+        onSSLError: ?*const fn (T, [*:0]const u8, [*:0]const u8) void = null,
     };
 }
 
@@ -473,14 +474,41 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                             if ((self.renegotiation_count >= MAX_RENEGOTIATIONS)) {
                                 self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 self.flags.fatal_error = true;
-                                _ = self.triggerHandshakeCallback(false, self.getVerifyError());
+                                if ((read > 0)) {
+                                    _ = log("triggering data callback (read {d})", .{ read });
+                                    _ = self.triggerDataCallback(buffer[0..read]);
+                                    if (((self.ssl == null) or self.flags.closed_notified)) {
+                                        return false;
+                                    }
+                                }
+                                if (self.handlers.onSSLError) |on_err| {
+                                    _ = &on_err;
+                                    _ = on_err(self.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                    if (((self.ssl == null) or self.flags.closed_notified)) {
+                                        return false;
+                                    }
+                                }
                                 _ = self.triggerCloseCallback();
                                 return false;
                             }
                             self.renegotiation_count = (self.renegotiation_count + 1);
                             if ((BoringSSL.SSL_renegotiate(ssl) == 0)) {
                                 self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
-                                _ = self.triggerHandshakeCallback(false, self.getVerifyError());
+                                self.flags.fatal_error = true;
+                                if ((read > 0)) {
+                                    _ = log("triggering data callback (read {d})", .{ read });
+                                    _ = self.triggerDataCallback(buffer[0..read]);
+                                    if (((self.ssl == null) or self.flags.closed_notified)) {
+                                        return false;
+                                    }
+                                }
+                                if (self.handlers.onSSLError) |on_err| {
+                                    _ = &on_err;
+                                    _ = on_err(self.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                    if (((self.ssl == null) or self.flags.closed_notified)) {
+                                        return false;
+                                    }
+                                }
                                 _ = self.triggerCloseCallback();
                                 return false;
                             }

@@ -186,6 +186,7 @@ public:
     bool pause();
     bool resume();
     bool isPaused() const { return m_paused; }
+    int fd() const;
 
     void setProtocol(const String& protocol);
 

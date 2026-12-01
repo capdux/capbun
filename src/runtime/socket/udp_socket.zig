@@ -212,6 +212,7 @@ pub fn run(ctx: *@This(), payload_roots: *jsc.MarkedArgumentBuffer) callconv(.c)
 pub const UDPSocketConfig = struct {
     hostname: bun.String = .empty,
     connect: ?UDPSocketConnectConfig = null,
+    fd: ?bun.FD = null,
     port: u16 = 0,
     flags: i32 = 0,
     binary_type: jsc.ArrayBuffer.BinaryType = .Buffer,
@@ -243,7 +244,16 @@ pub fn fromJS(globalThis: *JSGlobalObject, options: JSValue, thisValue: JSValue)
                 }
                 parsed_hostname = try value.toBunString(globalThis);
             }
-            var config = UDPSocketConfig{ .hostname = parsed_hostname, .port = parsed_port, .flags = parsed_flags };
+            var parsed_fd: ?bun.FD = null;
+            _ = &parsed_fd;
+            if (try options.get(globalThis, "fd")) |value| {
+                _ = &value;
+                if ((!value.isUndefinedOrNull())) {
+                    const fd_int = try bun.validators.validateInt32(globalThis, value, "fd", .{}, 0, null);
+                    parsed_fd = bun.FD.fromNative(fd_int);
+                }
+            }
+            var config = UDPSocketConfig{ .hostname = parsed_hostname, .fd = parsed_fd, .port = parsed_port, .flags = parsed_flags };
             _ = &config;
             var _guard_config = ErrReleaseGuard(UDPSocketConfig){ .ptr = (&config) };
             _ = &_guard_config;
@@ -381,23 +391,34 @@ pub fn udpSocket(globalThis: *JSGlobalObject, options: JSValue) bun.JSError!JSVa
             _ = &_guard_hostname_z;
             var ___guard_hostname_z_moved = false; _ = &___guard_hostname_z_moved;
             defer if (!___guard_hostname_z_moved) { ___guard_hostname_z_moved = true; const __T = @TypeOf(_guard_hostname_z); if (@typeInfo(__T) == .optional) { if (_guard_hostname_z) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_hostname_z.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_hostname_z; _drop_val.__cp_deinit(); } };
-            if ((!bun.dns.isValidHostname(hostname_slice.slice()))) {
-                this_ptr.closed = true;
-                return throwGetaddrinfoNotFound(globalThis, hostname_slice.slice());
-            }
-            if (uws.udp.Socket.create(this_ptr.loop, onData, onDrain, onClose, onRecvError, hostname_z, this_ptr.config.port, this_ptr.config.flags, (&err_code), this_ptr)) |sock| {
-                _ = &sock;
-                this_ptr.socket = sock;
-            } else {
-                this_ptr.closed = true;
-                if ((err_code != 0)) {
-                    const code = @tagName((bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?);
-                    const sys_err = jsc.SystemError{ .errno = err_code, .code = bun.String.static(code), .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })) };
-                    const error_value = sys_err.toErrorInstance(globalThis);
-                    _ = error_value.put(globalThis, "address", try this_ptr.config.hostname.toJS(globalThis));
-                    return globalThis.throwValue(error_value);
+            if (this_ptr.config.fd) |fd_val| {
+                _ = &fd_val;
+                if (uws.udp.Socket.createFromFd(this_ptr.loop, onData, onDrain, onClose, onRecvError, fd_val, this_ptr)) |sock| {
+                    _ = &sock;
+                    this_ptr.socket = sock;
+                } else {
+                    this_ptr.closed = true;
+                    return globalThis.throw("Failed to bind socket", .{});
                 }
-                return globalThis.throw("Failed to bind socket", .{});
+            } else {
+                if ((!bun.dns.isValidHostname(hostname_slice.slice()))) {
+                    this_ptr.closed = true;
+                    return throwGetaddrinfoNotFound(globalThis, hostname_slice.slice());
+                }
+                if (uws.udp.Socket.create(this_ptr.loop, onData, onDrain, onClose, onRecvError, hostname_z, this_ptr.config.port, this_ptr.config.flags, (&err_code), this_ptr)) |sock| {
+                    _ = &sock;
+                    this_ptr.socket = sock;
+                } else {
+                    this_ptr.closed = true;
+                    if ((err_code != 0)) {
+                        const code = @tagName((bun.sys.SystemErrno.init(@as(c_int, @intCast(err_code)))).?);
+                        const sys_err = jsc.SystemError{ .errno = err_code, .code = bun.String.static(code), .message = bun.handleOom(bun.String.createFormat("bind {s} {f}", .{ code, this_ptr.config.hostname })) };
+                        const error_value = sys_err.toErrorInstance(globalThis);
+                        _ = error_value.put(globalThis, "address", try this_ptr.config.hostname.toJS(globalThis));
+                        return globalThis.throwValue(error_value);
+                    }
+                    return globalThis.throw("Failed to bind socket", .{});
+                }
             }
             if (this_ptr.config.connect) |*connect| {
                 _ = &connect;
@@ -452,7 +473,7 @@ pub fn callErrorHandler(self: *UDPSocket, thisValue_: JSValue, err_val: JSValue)
             var ___guard_event_loop_moved = false; _ = &___guard_event_loop_moved;
             defer if (!___guard_event_loop_moved) { ___guard_event_loop_moved = true; const __T = @TypeOf(_guard_event_loop); if (@typeInfo(__T) == .optional) { if (_guard_event_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_event_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_event_loop; _drop_val.__cp_deinit(); } };
             const err_args: [1]JSValue = .{ ((err_val.toError()) orelse (err_val)) };
-            _ = (blk_catch_0: { break :blk_catch_0 ((callback.call(globalThis, thisValue, (&err_args))) catch |e| { _ = &e; break :blk_catch_0 globalThis.reportActiveExceptionAsUnhandled(e); }); });
+            if (callback.call(globalThis, thisValue, (&err_args))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
     }
 
 pub fn setBroadcast(self: *UDPSocket, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
@@ -1143,7 +1164,7 @@ pub fn onDrain(socket: *uws.udp.Socket) callconv(.c) void {
         var ___guard_event_loop_moved = false; _ = &___guard_event_loop_moved;
         defer if (!___guard_event_loop_moved) { ___guard_event_loop_moved = true; const __T = @TypeOf(_guard_event_loop); if (@typeInfo(__T) == .optional) { if (_guard_event_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_event_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_event_loop; _drop_val.__cp_deinit(); } };
         const drain_args: [1]JSValue = .{ thisValue };
-        _ = (blk_catch_2: { break :blk_catch_2 ((callback.call(this_socket.globalThis, thisValue, (&drain_args))) catch |e| { _ = &e; break :blk_catch_2 this_socket.callErrorHandler(.zero, this_socket.globalThis.takeException(e)); }); });
+        if (callback.call(this_socket.globalThis, thisValue, (&drain_args))) |_| {} else |e| { _ = &e; _ = this_socket.callErrorHandler(.zero, this_socket.globalThis.takeException(e)); }
 }
 
 pub fn onData(socket: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int) callconv(.c) void {

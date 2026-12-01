@@ -119,6 +119,7 @@ pub fn __cp_deinit(self: *StringOrBufferGuard) void {
 
 pub const RandomJobCtx = struct {
     value: JSValue,
+    wasm_ptr: ?[*]u8 = null,
     temp_buf: ?[]u8 = null,
     offset: u32,
     length: usize,
@@ -151,6 +152,20 @@ pub fn runFromJS(self: RandomJobCtx, global: *JSGlobalObject, callback: JSValue)
                         }
                         _ = vm.eventLoop().runCallback(callback, global, .js_undefined, (&.{ .@"null", self.value }));
                         return;
+                    }
+                } else {
+                    if (current.isDetached()) {
+                        if (self.wasm_ptr) |ptr| {
+                            _ = &ptr;
+                            if (self.temp_buf) |buf| {
+                                _ = &buf;
+                                {
+                                    _ = @memcpy(ptr[self.offset..(self.offset + self.length)], buf[0..self.length]);
+                                }
+                            }
+                            _ = vm.eventLoop().runCallback(callback, global, .js_undefined, (&.{ .@"null", self.value }));
+                            return;
+                        }
                     }
                 }
             }
@@ -374,7 +389,11 @@ pub fn randomFill(global: *JSGlobalObject, callFrame: *jsc.CallFrame) JSError!JS
                 _ = try callback.call(global, .js_undefined, (&.{ .@"null", buf_value }));
                 return JSValue.js_undefined;
             }
-            const ctx: JobCtx = .{ .value = buf_value, .offset = offset, .length = size, .size_unspecified = size_unspecified };
+            const wasm_ptr: ?[*]u8 = (if ((blk: {
+            break :blk JSC__JSValue__isWasmMemory(buf_value);
+
+})) buf.slice().ptr else null);
+            const ctx: JobCtx = .{ .value = buf_value, .wasm_ptr = wasm_ptr, .offset = offset, .length = size, .size_unspecified = size_unspecified };
             _ = try Job.initAndSchedule(global, callback, (&ctx));
             return JSValue.js_undefined;
     }
@@ -628,6 +647,8 @@ pub const DhKeyPairJob = ExternCryptoJob("DhKeyPairJob");
 pub const DhJob = ExternCryptoJob("DhJob");
 pub const SignJob = ExternCryptoJob("SignJob");
 
+extern "c" fn JSC__JSValue__isWasmMemory(v: jsc.JSValue) callconv(.c) bool;
+
 pub fn ExternCryptoJob(comptime name: []const u8) type {
         return struct {
     vm: *jsc.VirtualMachine,
@@ -683,8 +704,8 @@ pub fn runFromJS(job: *@This()) void {
             }
             if (job.callback.trySwap()) |callback| {
                 _ = &callback;
-                _ = (blk_catch_0: { break :blk_catch_0 ((job.ctx.runFromJS(vm.global, callback)) catch |e| { _ = &e; const reported = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?);
-                _ = &reported; }); });
+                if (job.ctx.runFromJS(vm.global, callback)) |_| {} else |e| { _ = &e; const reported = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?);
+                _ = &reported; }
             }
     }
 

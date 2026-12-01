@@ -217,7 +217,7 @@ var raw_str = self.raw.asBunString(globalThis);
 OptionTokenParseType.long_option_and_value => {
 var raw_str = self.raw.asBunString(globalThis);
                 _ = &raw_str;
-                const equal_index = ((raw_str.indexOfAsciiChar(61)) orelse (unreachable));
+                const equal_index = ((raw_str.indexOfAsciiChar(61)) orelse unreachable);
                 var substr = raw_str.substringWithLen(0, equal_index);
                 _ = &substr;
                 return substr.toJS(globalThis);
@@ -248,7 +248,7 @@ var susbtr = raw_str.substringWithLen(0, 2);
                 _ = try susbtr.format(writer);
 },
 OptionTokenParseType.long_option_and_value => {
-const equal_index = ((raw_str.indexOfAsciiChar(61)) orelse (unreachable));
+const equal_index = ((raw_str.indexOfAsciiChar(61)) orelse unreachable);
                 var substr = raw_str.substringWithLen(0, equal_index);
                 _ = &substr;
                 _ = try substr.format(writer);
@@ -314,7 +314,7 @@ if ((!self.allow_positionals)) {
                 }
                 var obj = JSValue.createEmptyObject(globalThis, num_properties);
                 _ = &obj;
-                _ = obj.put(globalThis, ZigString.static("kind"), ((kind_jsvalue) orelse (unreachable)));
+                _ = obj.put(globalThis, ZigString.static("kind"), ((kind_jsvalue) orelse unreachable));
                 switch (token_generic) {
 .option => |token| {
 _ = obj.put(globalThis, ZigString.static("name"), try (if (@typeInfo(@TypeOf(token)) == .@"enum" or @typeInfo(@TypeOf(token)) == .@"union") @tagName(token) else token.name).asJSValue(globalThis));
@@ -369,6 +369,9 @@ pub fn getDefaultArgs(globalThis: *JSGlobalObject) !ArgsSlice {
         const exec_argv = bun.api.node.process.getExecArgv(globalThis);
         const argv = bun.api.node.process.getArgv(globalThis);
         if ((argv.isArray() and exec_argv.isArray())) {
+            const argv_len: u32 = @intCast(try argv.getLength(globalThis));
+            var offset: u32 = 2;
+            _ = &offset;
             var iter = try exec_argv.arrayIterator(globalThis);
             _ = &iter;
             while (try iter.next()) |item| {
@@ -377,12 +380,13 @@ pub fn getDefaultArgs(globalThis: *JSGlobalObject) !ArgsSlice {
                     _ = &str;
                     var __str_moved = false; _ = &__str_moved;
                     defer if (!__str_moved) { __str_moved = true; const __T = @TypeOf(str); if (@typeInfo(__T) == .optional) { if (str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str; _drop_val.__cp_deinit(); } };
-                    if ((((str.val.eqlComptime("-e") or str.val.eqlComptime("--eval")) or str.val.eqlComptime("-p")) or str.val.eqlComptime("--print"))) {
-                        return ArgsSlice{ .array = argv, .start = 1, .end = @intCast(try argv.getLength(globalThis)) };
+                    if (((((((str.val.eqlComptime("-e") or str.val.eqlComptime("--eval")) or str.val.eqlComptime("-p")) or str.val.eqlComptime("--print")) or str.val.hasPrefixComptime("--eval=")) or str.val.hasPrefixComptime("--print=")) or ((str.val.hasPrefixComptime("-") and (!str.val.hasPrefixComptime("--"))) and ((str.val.indexOfAsciiChar(101) != null) or (str.val.indexOfAsciiChar(112) != null))))) {
+                        offset = 1;
+                        break;
                     }
                 }
             }
-            return ArgsSlice{ .array = argv, .start = 2, .end = @intCast(try argv.getLength(globalThis)) };
+            return ArgsSlice{ .array = argv, .start = @min(offset, argv_len), .end = argv_len };
         }
         return ArgsSlice{ .array = JSValue.js_undefined, .start = 0, .end = 0 };
 }
@@ -465,7 +469,7 @@ pub fn storeOption(globalThis: *JSGlobalObject, option_name: ValueRef, option_va
 pub fn parseOptionDefinitions(globalThis: *JSGlobalObject, options_obj: JSValue, option_definitions: *std.array_list.Managed(OptionDefinition)) bun.JSError!void {
         _ = try validators.validateObject(globalThis, options_obj, "options", .{}, .{});
         const IterType = jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true });
-        var iter = DeinitGuard(IterType){ .val = try IterType.init(globalThis, ((options_obj.getObject()) orelse (unreachable))) };
+        var iter = DeinitGuard(IterType){ .val = try IterType.init(globalThis, ((options_obj.getObject()) orelse unreachable)) };
         _ = &iter;
         var __iter_moved = false; _ = &__iter_moved;
         defer if (!__iter_moved) { __iter_moved = true; const __T = @TypeOf(iter); if (@typeInfo(__T) == .optional) { if (iter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { iter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = iter; _drop_val.__cp_deinit(); } };
@@ -527,7 +531,7 @@ if (option.multiple) {
 }
 
 pub fn tokenizeArgs(ctx: *ParseArgsState, globalThis: *JSGlobalObject, args: ArgsSlice, options: []const OptionDefinition) bun.JSError!void {
-        const num_args: u32 = (args.end - args.start);
+        const num_args: u32 = (args.end -| args.start);
         var index: u32 = 0;
         _ = &index;
         while ((index < num_args)) : (index = (index + 1)) {
@@ -664,7 +668,7 @@ var long_option = arg.substring(2);
 },
 .long_option_and_value => {
 const equal_index = arg.indexOfAsciiChar(61);
-            const eq_idx = ((equal_index) orelse (unreachable));
+            const eq_idx = ((equal_index) orelse unreachable);
             const long_option = arg.substringWithLen(2, eq_idx);
             const value = arg.substring((eq_idx + 1));
             _ = try ctx.handleToken(Token{ .option = OptionToken{ .index = index, .value = ValueRef{ .bunstr = value }, .inline_value = true, .name = ValueRef{ .bunstr = long_option }, .parse_type = OptionTokenParseType.long_option_and_value, .raw = arg_ref, .option_idx = findOptionByLongName(long_option, options) } });

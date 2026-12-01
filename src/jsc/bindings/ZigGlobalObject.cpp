@@ -3150,6 +3150,8 @@ void GlobalObject::addBuiltinGlobals(JSC::VM& vm)
     {
         JSC::PutPropertySlot stackTraceLimitSlot(errorConstructor);
         errorConstructor->methodTable()->put(errorConstructor, this, JSC::Identifier::fromString(vm, "stackTraceLimit"_s), jsNumber(DEFAULT_ERROR_STACK_TRACE_LIMIT), stackTraceLimitSlot);
+        scope.assertNoExceptionExceptTermination();
+        RETURN_IF_EXCEPTION(scope, );
     }
 
     JSC::JSObject* consoleObject = this->get(this, JSC::Identifier::fromString(vm, "console"_s)).getObject();

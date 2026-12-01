@@ -1143,7 +1143,10 @@ pub struct HostedGitInfo {
         sb.count(project);
         if (c := committish) sb.count(c);
 
-        sb.allocate(allocator) catch return error.OutOfMemory;
+        if (sb.cap > 0) {
+            sb.allocate(allocator) catch return error.OutOfMemory;
+        }
+        errdefer sb.deinit(allocator);
 
         let user_part: string? = null;
         if (u := user) {

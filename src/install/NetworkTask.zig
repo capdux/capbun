@@ -198,9 +198,9 @@ else => true,
 
 pub fn logUrlError(log: *logger.Log, is_optional: bool, allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) void {
         if ((!is_optional)) {
-            _ = (blk_catch_0: { break :blk_catch_0 ((log.addErrorFmt(null, logger.Loc.Empty, allocator, fmt, args)) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+            if (log.addErrorFmt(null, logger.Loc.Empty, allocator, fmt, args)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         } else {
-            _ = (blk_catch_1: { break :blk_catch_1 ((log.addWarningFmt(null, logger.Loc.Empty, allocator, fmt, args)) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+            if (log.addWarningFmt(null, logger.Loc.Empty, allocator, fmt, args)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         }
 }
 
@@ -212,13 +212,14 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
         defer if (!__arena_guard_moved) { __arena_guard_moved = true; const __T = @TypeOf(arena_guard); if (@typeInfo(__T) == .optional) { if (arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = arena_guard; _drop_val.__cp_deinit(); } };
         var stack_fallback_allocator = std.heap.stackFallback(512, arena_guard.val.allocator());
         _ = &stack_fallback_allocator;
+        const stack_alloc = stack_fallback_allocator.get();
         var encoded_name = name;
         _ = &encoded_name;
         if (strings.containsChar(name, 47)) {
-            encoded_name = try std.mem.replaceOwned(u8, stack_fallback_allocator.get(), name, "/", "%2f");
+            encoded_name = try std.mem.replaceOwned(u8, stack_alloc, name, "/", "%2f");
         }
-        const trimmed_pathname = strings.trim(scope.url.pathname, "/");
-        const base_url = (if ((trimmed_pathname.len == 0)) try std.fmt.allocPrint(stack_fallback_allocator.get(), "{s}://{f}/", .{ scope.url.displayProtocol(), scope.url.displayHost() }) else try std.fmt.allocPrint(stack_fallback_allocator.get(), "{s}://{f}/{s}/", .{ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname }));
+        const trimmed_pathname = strings.trim(scope.url.path, "/");
+        const base_url = (if ((trimmed_pathname.len == 0)) try std.fmt.allocPrint(stack_alloc, "{s}://{f}/", .{ scope.url.displayProtocol(), scope.url.displayHost() }) else try std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", .{ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname }));
         var tmp_guard = DerefGuard(bun.String){ .val = bun.jsc.URL.join(bun.String.borrowUTF8(base_url), bun.String.borrowUTF8(encoded_name)) };
         _ = &tmp_guard;
         var __tmp_guard_moved = false; _ = &__tmp_guard_moved;
@@ -232,7 +233,7 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
             _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", .{ tmp });
             return error.InvalidURL;
         }
-        var tmp_utf8 = tmp.toUTF8(stack_fallback_allocator.get());
+        var tmp_utf8 = tmp.toUTF8(stack_alloc);
         _ = &tmp_utf8;
         defer {
         _ = tmp_utf8.deinit();

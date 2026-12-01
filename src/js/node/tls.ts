@@ -438,12 +438,40 @@ function newNativeSecureContext(options, interned = false) {
   return interned ? NativeSecureContext.intern(options) : new NativeSecureContext(options);
 }
 
+function isValidTLSProtocolVersion(version: unknown): boolean {
+  return version === "TLSv1" || version === "TLSv1.1" || version === "TLSv1.2" || version === "TLSv1.3";
+}
+
+function validateTLSProtocolVersions(minVersion: unknown, maxVersion: unknown, secureProtocol: unknown): void {
+  if (secureProtocol != null) {
+    if (minVersion != null) {
+      throw $ERR_TLS_PROTOCOL_VERSION_CONFLICT(
+        JSON.stringify(minVersion) ?? String(minVersion),
+        JSON.stringify(secureProtocol) ?? String(secureProtocol),
+      );
+    }
+    if (maxVersion != null) {
+      throw $ERR_TLS_PROTOCOL_VERSION_CONFLICT(
+        JSON.stringify(maxVersion) ?? String(maxVersion),
+        JSON.stringify(secureProtocol) ?? String(secureProtocol),
+      );
+    }
+  }
+  if (minVersion != null && !isValidTLSProtocolVersion(minVersion)) {
+    throw $ERR_TLS_INVALID_PROTOCOL_VERSION(JSON.stringify(minVersion) ?? String(minVersion), "minimum");
+  }
+  if (maxVersion != null && !isValidTLSProtocolVersion(maxVersion)) {
+    throw $ERR_TLS_INVALID_PROTOCOL_VERSION(JSON.stringify(maxVersion) ?? String(maxVersion), "maximum");
+  }
+}
+
 var InternalSecureContext = class SecureContext {
   context;
   servername;
 
   constructor(options, interned = false) {
     if (options) {
+      validateTLSProtocolVersions(options.minVersion, options.maxVersion, options.secureProtocol);
       if (options.cert) throwOnInvalidTLSArray("options.cert", options.cert);
       if (options.key) throwOnInvalidTLSArray("options.key", options.key);
       if (options.ca) throwOnInvalidTLSArray("options.ca", options.ca);
@@ -533,6 +561,8 @@ function TLSSocket(socket?, options?) {
   this.authorizationError = null;
   this[krenegotiationDisabled] = undefined;
   this.encrypted = true;
+  this.clientRenegotiationLimit = undefined;
+  this.clientRenegotiationWindow = undefined;
 
   const isNetSocketOrDuplex = socket instanceof Duplex;
 
@@ -567,6 +597,8 @@ function TLSSocket(socket?, options?) {
   }
   this[kcheckServerIdentity] = options.checkServerIdentity || checkServerIdentity;
   this[ksession] = options.session || null;
+  this.clientRenegotiationLimit = options.clientRenegotiationLimit ?? CLIENT_RENEG_LIMIT;
+  this.clientRenegotiationWindow = options.clientRenegotiationWindow ?? CLIENT_RENEG_WINDOW;
 }
 $toClass(TLSSocket, "TLSSocket", NetSocket);
 
@@ -734,6 +766,8 @@ TLSSocket.prototype[buntls] = function (port, host) {
     // of rebuilding from raw cert/key bytes.
     secureContext: ctx?.context,
     servername,
+    clientRenegotiationLimit: this.clientRenegotiationLimit,
+    clientRenegotiationWindow: this.clientRenegotiationWindow,
   };
 };
 
@@ -864,6 +898,12 @@ function Server(options, secureConnectionListener): void {
         }
         this.ecdhCurve = options.ecdhCurve;
       }
+
+      validateTLSProtocolVersions(
+        options.minVersion || undefined,
+        options.maxVersion || undefined,
+        options.secureProtocol || undefined,
+      );
 
       if (
         options.key ||

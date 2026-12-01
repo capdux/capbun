@@ -305,16 +305,17 @@ pub const ForTarballError = OOM || error{
                 val: std.heap.ArenaAllocator.init(bun.default_allocator),
             };
             let stack_fallback_allocator = std.heap.stackFallback(512, arena_guard.val.allocator());
+            const stack_alloc = stack_fallback_allocator.get();
             let encoded_name = name;
             if (strings.containsChar(name, '/')) {
-                encoded_name = std.mem.replaceOwned(u8, stack_fallback_allocator.get(), name, "/", "%2f")?;
+                encoded_name = std.mem.replaceOwned(u8, stack_alloc, name, "/", "%2f")?;
             }
 
-            const trimmed_pathname = strings.trim(scope.url.pathname, "/");
+            const trimmed_pathname = strings.trim(scope.url.path, "/");
             const base_url = if (trimmed_pathname.len == 0)
-                std.fmt.allocPrint(stack_fallback_allocator.get(), "{s}://{f}/", [ scope.url.displayProtocol(), scope.url.displayHost() ])?
+                std.fmt.allocPrint(stack_alloc, "{s}://{f}/", [ scope.url.displayProtocol(), scope.url.displayHost() ])?
             else
-                std.fmt.allocPrint(stack_fallback_allocator.get(), "{s}://{f}/{s}/", [ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname ])?;
+                std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", [ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname ])?;
 
             const tmp_guard = DerefGuard<bun.String>{
                 val: bun.jsc.URL.join(
@@ -334,7 +335,7 @@ pub const ForTarballError = OOM || error{
                 return error.InvalidURL;
             }
 
-            let tmp_utf8 = tmp.toUTF8(stack_fallback_allocator.get());
+            let tmp_utf8 = tmp.toUTF8(stack_alloc);
             defer tmp_utf8.deinit();
             const tmp_slice = tmp_utf8.slice();
             const scheme_end = strings.indexOf(base_url, "://") ?? 0;

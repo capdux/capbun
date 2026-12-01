@@ -68,6 +68,16 @@ struct FreeSliceGuard {
     pipe: Pipe = .{},
     size_hint: Blob.SizeType = 0,
     buffer_action: BufferAction? = null,
+    pending_err: streams.Result.StreamError? = null,
+
+    fn clearPendingErr(*_) {
+        if (e := _.pending_err) {
+            if (e == .JSValue) {
+                e.JSValue.unprotect();
+            }
+            _.pending_err = null;
+        }
+    }
 
     pub const Source = webcore.ReadableStream.NewSource(
         ByteStream,
@@ -89,7 +99,7 @@ struct FreeSliceGuard {
     }
 
     pub fn onStart(*_): streams.Start {
-        if (_.pending.result == .err) {
+        if (_.pending_err != null || _.pending.result == .err) {
             return .ready;
         }
         if (_.has_received_last_chunk && _.buffer.items.len == 0) {
@@ -136,6 +146,8 @@ struct FreeSliceGuard {
             if (stream.isDone() && (stream == .owned || stream == .owned_and_done)) {
                 if (stream == .owned) allocator.free(stream.owned.slice());
                 if (stream == .owned_and_done) allocator.free(stream.owned_and_done.slice());
+            } else if (stream == .err && stream.err == .JSValue) {
+                stream.err.JSValue.unprotect();
             }
             _.has_received_last_chunk = stream.isDone();
 
@@ -242,6 +254,13 @@ struct FreeSliceGuard {
 
             log("ByteStream.onData pending.run()", .{});
             _.pending.run();
+            return;
+        }
+
+        if (stream == .err) {
+            _.buffer.clearAndFree();
+            _.clearPendingErr();
+            _.pending_err = stream.err;
             return;
         }
 
@@ -354,8 +373,13 @@ struct FreeSliceGuard {
         }
 
         if (_.has_received_last_chunk) {
-            // Surface a stored terminal error (set by `append(.err)` when no
-            // reader was waiting) instead of silently reporting `.done`.
+            // Surface a stored terminal error (set when no reader was waiting)
+            // instead of silently reporting `.done`.
+            if (e := _.pending_err) {
+                _.pending_err = null;
+                _.done = true;
+                return .{ .err = e };
+            }
             if (_.pending.result == .err) {
                 const res = _.pending.result;
                 _.pending.result = .done;
@@ -377,6 +401,7 @@ struct FreeSliceGuard {
         const view = _.value();
         if (_.buffer.capacity > 0) _.buffer.clearAndFree();
         _.done = true;
+        _.clearPendingErr();
         _.pending_value.deinit();
 
         if (view != JSValue.zero) {
@@ -401,6 +426,7 @@ struct FreeSliceGuard {
         jsc.markBinding(@src());
         if (_.buffer.capacity > 0) _.buffer.clearAndFree();
 
+        _.clearPendingErr();
         _.pending_value.deinit();
         if (!_.done) {
             _.done = true;
@@ -428,7 +454,7 @@ struct FreeSliceGuard {
     }
 
     pub fn toAnyBlob(*_): Blob.Any? {
-        if (_.has_received_last_chunk && _.pending.result != .err) {
+        if (_.has_received_last_chunk && _.pending_err == null && _.pending.result != .err) {
             const saved_buf = _.buffer;
             _.buffer = .{
                 .allocator = default_allocator,
@@ -453,10 +479,26 @@ struct FreeSliceGuard {
             return globalThis.throw("Cannot buffer value twice", .{});
         }
 
+        if (e := _.pending_err) {
+            _.pending_err = null;
+            let err_val = e;
+            const pair = err_val.toJSWeak(globalThis);
+            const js_err = pair[0];
+            js_err.ensureStillAlive();
+            if (err_val == .JSValue) {
+                err_val.JSValue.unprotect();
+            }
+            _.done = true;
+            _.buffer.clearAndFree();
+            return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, js_err);
+        }
+
         if (_.pending.result == .err) {
             const pair = _.pending.result.err.toJSWeak(globalThis);
             const js_err = pair[0];
+            js_err.ensureStillAlive();
             _.pending.result.deinit();
+            _.pending.result = .done;
             _.done = true;
             _.buffer.clearAndFree();
             return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, js_err);

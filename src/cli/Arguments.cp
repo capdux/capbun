@@ -970,10 +970,21 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         }
 
         if (script := args.option("--print")) {
-            ctx.runtime_options.eval.script = script;
+            if (strings.eqlComptime(script, "e") && ctx.positionals.len > 0 && hasCombinedPrintEvalFlag("-pe")) {
+                ctx.runtime_options.eval.script = ctx.positionals[0];
+                ctx.positionals = ctx.positionals[1..];
+            } else {
+                ctx.runtime_options.eval.script = script;
+            }
             ctx.runtime_options.eval.eval_and_print = true;
         } else if (script := args.option("--eval")) {
-            ctx.runtime_options.eval.script = script;
+            if (strings.eqlComptime(script, "p") && ctx.positionals.len > 0 && hasCombinedPrintEvalFlag("-ep")) {
+                ctx.runtime_options.eval.script = ctx.positionals[0];
+                ctx.positionals = ctx.positionals[1..];
+                ctx.runtime_options.eval.eval_and_print = true;
+            } else {
+                ctx.runtime_options.eval.script = script;
+            }
         }
         ctx.runtime_options.if_present = args.flag("--if-present");
         ctx.runtime_options.smol = args.flag("--smol");
@@ -1875,5 +1886,13 @@ const Command = CLI.Command;
 const DefineColonList = CLI.DefineColonList;
 const LoaderColonList = CLI.LoaderColonList;
 const debug_flags = CLI.debug_flags;
+fn hasCombinedPrintEvalFlag(flag: []const u8): bool {
+    for (arg of bun.argv[@min(1, bun.argv.len)..]) {
+        if (strings.eqlComptime(arg, "--")) break;
+        if (strings.eql(arg, flag)) return true;
+    }
+    return false;
+}
+
 const printRevisionAndExit = CLI.printRevisionAndExit;
 const printVersionAndExit = CLI.printVersionAndExit;

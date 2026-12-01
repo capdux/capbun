@@ -190,7 +190,7 @@ pub fn __cp_deinit(self: *@This()) void {
                 _ = js_ast.Stmt.Data.Store.reset();
                 {
                     if ((self.vm.log.errors > 0)) {
-                        _ = (blk_catch_0: { break :blk_catch_0 ((self.vm.log.print(Output.errorWriter())) catch |__ce_0| { _ = &__ce_0;  }); });
+                        if (self.vm.log.print(Output.errorWriter())) |_| {} else |__ce_0| { _ = &__ce_0;  }
                         _ = self.vm.log.msgs.clearRetainingCapacity();
                         self.vm.log.errors = 0;
                     }
@@ -314,7 +314,7 @@ pub fn begin(self: *RunAllTestsContext) void {
                     while (i < __end_2) : (i += 1) {
                         const file_name = files[@as(usize, @intCast(i))];
                         const started = std.time.milliTimestamp();
-                        _ = (blk_catch_1: { break :blk_catch_1 ((TestCommand.run(reporter, vm, file_name.slice(), .{ .first = (isolate or (i == 0)), .last = isolate })) catch |e| { _ = &e; break :blk_catch_1 @as(void, handleTopLevelTestErrorBeforeJavaScriptStart(e)); }); });
+                        if (TestCommand.run(reporter, vm, file_name.slice(), .{ .first = (isolate or (i == 0)), .last = isolate })) |_| {} else |e| { _ = &e; _ = handleTopLevelTestErrorBeforeJavaScriptStart(e); }
                         if (reporter.timings) |*t| {
                             _ = &t;
                             _ = (t.*).recordSince(file_name.slice(), started);
@@ -330,7 +330,7 @@ pub fn begin(self: *RunAllTestsContext) void {
             }
             const last_file = files[@as(usize, @intCast((files.len - 1)))];
             const last_started = std.time.milliTimestamp();
-            _ = (blk_catch_2: { break :blk_catch_2 ((TestCommand.run(reporter, vm, last_file.slice(), .{ .first = (isolate or (files.len == 1)), .last = true })) catch |e| { _ = &e; break :blk_catch_2 @as(void, handleTopLevelTestErrorBeforeJavaScriptStart(e)); }); });
+            if (TestCommand.run(reporter, vm, last_file.slice(), .{ .first = (isolate or (files.len == 1)), .last = true })) |_| {} else |e| { _ = &e; _ = handleTopLevelTestErrorBeforeJavaScriptStart(e); }
             if (reporter.timings) |*t| {
                 _ = &t;
                 _ = (t.*).recordSince(last_file.slice(), last_started);
@@ -410,8 +410,8 @@ pub fn getHostname(self: *JunitReporter) ?[]const u8 {
                 return null; }); });
                 var arraylist_writer = std.array_list.Managed(u8).init(bun.default_allocator);
                 _ = &arraylist_writer;
-                _ = (blk_catch_4: { break :blk_catch_4 ((escapeXml(hostname, arraylist_writer.writer())) catch |__ce_4| { _ = &__ce_4; self.hostname_value = "";
-                return null; }); });
+                if (escapeXml(hostname, arraylist_writer.writer())) |_| {} else |__ce_4| { _ = &__ce_4; self.hostname_value = "";
+                return null; }
                 self.hostname_value = arraylist_writer.items;
             }
             if (self.hostname_value) |hostname| {
@@ -973,7 +973,7 @@ pub fn printTestLine(comptime status: bun_test.Execution.Result, sequence: *bun_
             var parent_: ?*bun_test.DescribeScope = test_entry.base.parent;
             _ = &parent_;
             while (parent_) |scope| {
-                _ = (blk_catch_6: { break :blk_catch_6 ((scopes_stack.append(scope)) catch |__ce_6| { _ = &__ce_6; break; }); });
+                if (scopes_stack.append(scope)) |_| {} else |__ce_6| { _ = &__ce_6; break; }
                 parent_ = scope.base.parent;
             }
             const scopes: []*bun_test.DescribeScope = scopes_stack.slice();
@@ -1016,11 +1016,11 @@ else => {
                         if ((name.len == 0)) {
                             continue;
                         }
-                        _ = ((writer.writeAll(" ")) catch unreachable);
-                        _ = ((writer.print((comptime Output.prettyFmt(("<r>" ++ color_code), true)), .{})) catch unreachable);
-                        _ = ((writer.writeAll(name)) catch unreachable);
-                        _ = ((writer.print((comptime Output.prettyFmt("<d>", true)), .{})) catch unreachable);
-                        _ = ((writer.writeAll(" >")) catch unreachable);
+                        _ = (writer.writeAll(" ")) catch unreachable;
+                        _ = (writer.print((comptime Output.prettyFmt(("<r>" ++ color_code), true)), .{})) catch unreachable;
+                        _ = (writer.writeAll(name)) catch unreachable;
+                        _ = (writer.print((comptime Output.prettyFmt("<d>", true)), .{})) catch unreachable;
+                        _ = (writer.writeAll(" >")) catch unreachable;
                     }
                 } else {
                     var i: usize = 0;
@@ -1032,34 +1032,34 @@ else => {
                         if ((name.len == 0)) {
                             continue;
                         }
-                        _ = ((writer.writeAll(" ")) catch unreachable);
-                        _ = ((writer.writeAll(name)) catch unreachable);
-                        _ = ((writer.writeAll(" >")) catch unreachable);
+                        _ = (writer.writeAll(" ")) catch unreachable;
+                        _ = (writer.writeAll(name)) catch unreachable;
+                        _ = (writer.writeAll(" >")) catch unreachable;
                     }
                 }
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = ((writer.print((comptime Output.prettyFmt((line_color_code ++ " {s}<r>"), true)), .{ display_label })) catch unreachable);
+                    _ = (writer.print((comptime Output.prettyFmt((line_color_code ++ " {s}<r>"), true)), .{ display_label })) catch unreachable;
                 } else {
-                    _ = ((writer.print((comptime Output.prettyFmt(" {s}", false)), .{ display_label })) catch unreachable);
+                    _ = (writer.print((comptime Output.prettyFmt(" {s}", false)), .{ display_label })) catch unreachable;
                 }
                 if ((attempts > 1)) {
                     switch (Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors_stderr| {
-_ = ((writer.print((comptime Output.prettyFmt(" <d>(attempt {d})<r>", enable_ansi_colors_stderr)), .{ attempts })) catch unreachable);
+_ = (writer.print((comptime Output.prettyFmt(" <d>(attempt {d})<r>", enable_ansi_colors_stderr)), .{ attempts })) catch unreachable;
 },
 }
                 }
                 if ((repeats > 1)) {
                     switch (Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors_stderr| {
-_ = ((writer.print((comptime Output.prettyFmt(" <d>(run {d})<r>", enable_ansi_colors_stderr)), .{ repeats })) catch unreachable);
+_ = (writer.print((comptime Output.prettyFmt(" <d>(run {d})<r>", enable_ansi_colors_stderr)), .{ repeats })) catch unreachable;
 },
 }
                 }
                 if ((elapsed_ns > (std.time.ns_per_us * 10))) {
-                    _ = ((writer.print(" {f}", .{ Output.ElapsedFormatter{ .colors = Output.enable_ansi_colors_stderr, .duration_ns = elapsed_ns } })) catch unreachable);
+                    _ = (writer.print(" {f}", .{ Output.ElapsedFormatter{ .colors = Output.enable_ansi_colors_stderr, .duration_ns = elapsed_ns } })) catch unreachable;
                 }
-                _ = ((writer.writeAll("\n")) catch unreachable);
+                _ = (writer.writeAll("\n")) catch unreachable;
                 switch (Output.enable_ansi_colors_stderr) {
 inline else => |colors| {
 switch (status) {
@@ -1067,25 +1067,25 @@ switch (status) {
 
 },
 .fail_because_failing_test_passed => {
-_ = (blk_catch_21: { break :blk_catch_21 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)))) catch |__ce_21| { _ = &__ce_21;  }); });
+if (writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)))) |_| {} else |__ce_21| { _ = &__ce_21;  }
 },
 .fail_because_todo_passed => {
-_ = (blk_catch_22: { break :blk_catch_22 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) catch |__ce_22| { _ = &__ce_22;  }); });
+if (writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) |_| {} else |__ce_22| { _ = &__ce_22;  }
 },
 .fail_because_expected_assertion_count, .fail_because_expected_has_assertions => {
 
 },
 .fail_because_timeout => {
-_ = (blk_catch_23: { break :blk_catch_23 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_23| { _ = &__ce_23;  }); });
+if (writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) |_| {} else |__ce_23| { _ = &__ce_23;  }
 },
 .fail_because_hook_timeout => {
-_ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) catch |__ce_24| { _ = &__ce_24;  }); });
+if (writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) |_| {} else |__ce_24| { _ = &__ce_24;  }
 },
 .fail_because_timeout_with_done_callback => {
-_ = (blk_catch_25: { break :blk_catch_25 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_25| { _ = &__ce_25;  }); });
+if (writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) |_| {} else |__ce_25| { _ = &__ce_25;  }
 },
 .fail_because_hook_timeout_with_done_callback => {
-_ = (blk_catch_26: { break :blk_catch_26 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) catch |__ce_26| { _ = &__ce_26;  }); });
+if (writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) |_| {} else |__ce_26| { _ = &__ce_26;  }
 },
 }
 },
@@ -1111,7 +1111,7 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                         file = runner.files.get(buntest.file_id).source.path.text;
                     }
                     while (parent_) |scope| {
-                        _ = (blk_catch_28: { break :blk_catch_28 ((scopes_stack.append(scope)) catch |__ce_28| { _ = &__ce_28; break; }); });
+                        if (scopes_stack.append(scope)) |_| {} else |__ce_28| { _ = &__ce_28; break; }
                         parent_ = scope.base.parent;
                     }
                     const scopes: []*bun_test.DescribeScope = scopes_stack.slice();
@@ -1274,19 +1274,19 @@ if ((result != .skipped_because_label)) {
 inline else => |enable_ansi_colors_stderr| {
 switch ((comptime result.basicResult())) {
 .pass => {
-_ = (blk_catch_29: { break :blk_catch_29 ((writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_29| { _ = &__ce_29;  }); });
+if (writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) |_| {} else |__ce_29| { _ = &__ce_29;  }
 },
 .skip => {
-_ = (blk_catch_30: { break :blk_catch_30 ((writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) catch |__ce_30| { _ = &__ce_30;  }); });
+if (writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) |_| {} else |__ce_30| { _ = &__ce_30;  }
 },
 .todo => {
-_ = (blk_catch_31: { break :blk_catch_31 ((writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_31| { _ = &__ce_31;  }); });
+if (writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) |_| {} else |__ce_31| { _ = &__ce_31;  }
 },
 .pending => {
-_ = (blk_catch_32: { break :blk_catch_32 ((writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_32| { _ = &__ce_32;  }); });
+if (writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) |_| {} else |__ce_32| { _ = &__ce_32;  }
 },
 .fail => {
-_ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_33| { _ = &__ce_33;  }); });
+if (writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) |_| {} else |__ce_33| { _ = &__ce_33;  }
 },
 }
 },
@@ -1323,7 +1323,7 @@ _ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyF
             if (((buntest.reporter != null) and (buntest.reporter.?.worker_ipc_file_idx != null))) {
                 _ = ParallelRunner.workerEmitTestDone(buntest.reporter.?.worker_ipc_file_idx.?, formatted_line);
             } else {
-                _ = (blk_catch_34: { break :blk_catch_34 ((Output.errorWriter().writeAll(formatted_line)) catch |__ce_34| { _ = &__ce_34;  }); });
+                if (Output.errorWriter().writeAll(formatted_line)) |_| {} else |__ce_34| { _ = &__ce_34;  }
             }
             if ((buntest.reporter == null)) {
                 return;
@@ -1390,9 +1390,9 @@ pub fn writeJUnitReportIfNeeded(self: *CommandLineReporter) void {
                 if (self.jest.test_options.reporter_outfile) |outfile| {
                     _ = &outfile;
                     if ((junit.current_file.len > 0)) {
-                        _ = (blk_catch_35: { break :blk_catch_35 ((junit.endTestSuite()) catch |__ce_35| { _ = &__ce_35;  }); });
+                        if (junit.endTestSuite()) |_| {} else |__ce_35| { _ = &__ce_35;  }
                     }
-                    _ = (blk_catch_36: { break :blk_catch_36 ((junit.writeToFile(outfile)) catch |__ce_36| { _ = &__ce_36;  }); });
+                    if (junit.writeToFile(outfile)) |_| {} else |__ce_36| { _ = &__ce_36;  }
                 }
             }
     }
@@ -1501,7 +1501,7 @@ pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: 
                 _ = &_guard_report;
                 var ___guard_report_moved = false; _ = &___guard_report_moved;
                 defer if (!___guard_report_moved) { ___guard_report_moved = true; const __T = @TypeOf(_guard_report); if (@typeInfo(__T) == .optional) { if (_guard_report) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_report.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_report; _drop_val.__cp_deinit(); } };
-                _ = (blk_catch_37: { break :blk_catch_37 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) catch |__ce_37| { _ = &__ce_37; continue; }); });
+                if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) |_| {} else |__ce_37| { _ = &__ce_37; continue; }
             }
             _ = try writer.flush();
     }
@@ -1550,15 +1550,15 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             var failing = false;
             _ = &failing;
             if (comptime reporters.text) {
-                _ = (blk_catch_38: { break :blk_catch_38 ((console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) catch |__ce_38| { _ = &__ce_38; return; }); });
-                _ = (blk_catch_39: { break :blk_catch_39 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_39| { _ = &__ce_39; return; }); });
-                _ = (blk_catch_40: { break :blk_catch_40 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_40| { _ = &__ce_40; return; }); });
-                _ = (blk_catch_41: { break :blk_catch_41 ((console.writeAll("File")) catch |__ce_41| { _ = &__ce_41; return; }); });
-                _ = (blk_catch_42: { break :blk_catch_42 ((console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) catch |__ce_42| { _ = &__ce_42; return; }); });
-                _ = (blk_catch_43: { break :blk_catch_43 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) catch |__ce_43| { _ = &__ce_43; return; }); });
-                _ = (blk_catch_44: { break :blk_catch_44 ((console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) catch |__ce_44| { _ = &__ce_44; return; }); });
-                _ = (blk_catch_45: { break :blk_catch_45 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_45| { _ = &__ce_45; return; }); });
-                _ = (blk_catch_46: { break :blk_catch_46 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_46| { _ = &__ce_46; return; }); });
+                if (console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) |_| {} else |__ce_38| { _ = &__ce_38; return; }
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_39| { _ = &__ce_39; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_40| { _ = &__ce_40; return; }
+                if (console.writeAll("File")) |_| {} else |__ce_41| { _ = &__ce_41; return; }
+                if (console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) |_| {} else |__ce_42| { _ = &__ce_42; return; }
+                if (console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) |_| {} else |__ce_43| { _ = &__ce_43; return; }
+                if (console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) |_| {} else |__ce_44| { _ = &__ce_44; return; }
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_45| { _ = &__ce_45; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_46| { _ = &__ce_46; return; }
             }
             var console_buffer = std.Io.Writer.Allocating.init(bun.default_allocator);
             _ = &console_buffer;
@@ -1645,7 +1645,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 if (comptime reporters.text) {
                     var fraction = base_fraction;
                     _ = &fraction;
-                    _ = (blk_catch_48: { break :blk_catch_48 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) catch |__ce_48| { _ = &__ce_48; continue; }); });
+                    if (CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) |_| {} else |__ce_48| { _ = &__ce_48; continue; }
                     avg.functions = (avg.functions + fraction.functions);
                     avg.lines = (avg.lines + fraction.lines);
                     avg.stmts = (avg.stmts + fraction.stmts);
@@ -1653,10 +1653,10 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     if (fraction.failing) {
                         failing = true;
                     }
-                    _ = (blk_catch_49: { break :blk_catch_49 ((console_writer.writeAll("\n")) catch |__ce_49| { _ = &__ce_49; continue; }); });
+                    if (console_writer.writeAll("\n")) |_| {} else |__ce_49| { _ = &__ce_49; continue; }
                 }
                 if (comptime reporters.lcov) {
-                    _ = (blk_catch_50: { break :blk_catch_50 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) catch |__ce_50| { _ = &__ce_50; continue; }); });
+                    if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) |_| {} else |__ce_50| { _ = &__ce_50; continue; }
                 }
             }
             if (comptime reporters.text) {
@@ -1674,11 +1674,11 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = try CodeCoverageReport.Text.writeFormatWithValues("All files", max_filepath_length, avg, failed, failing, console, false, enable_ansi_colors);
                     _ = try console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_ansi_colors));
                 }
-                _ = (blk_catch_51: { break :blk_catch_51 ((console_writer.flush()) catch |__ce_51| { _ = &__ce_51; return; }); });
+                if (console_writer.flush()) |_| {} else |__ce_51| { _ = &__ce_51; return; }
                 _ = try console.writeAll(console_buffer.written());
                 _ = try console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors));
-                _ = (blk_catch_52: { break :blk_catch_52 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_52| { _ = &__ce_52; return; }); });
-                _ = (blk_catch_53: { break :blk_catch_53 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_53| { _ = &__ce_53; return; }); });
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_52| { _ = &__ce_52; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_53| { _ = &__ce_53; return; }
                 opts.fractions.failing = failing;
                 _ = Output.flush();
             }
@@ -1687,8 +1687,8 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 _guard_lcov.armed = false;
                 _ = lcov_file.close();
                 const cwd = bun.FD.cwd();
-                _ = (blk_catch_54: { break :blk_catch_54 ((bun.sys.moveFileZ(cwd, lcov_name, cwd, bun.path.joinAbsStringZ(relative_dir, (&.{ opts.reports_directory, "lcov.info" }), .auto))) catch |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
-                break :blk_catch_54 Global.exit(1); }); });
+                if (bun.sys.moveFileZ(cwd, lcov_name, cwd, bun.path.joinAbsStringZ(relative_dir, (&.{ opts.reports_directory, "lcov.info" }), .auto))) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
+                _ = Global.exit(1); }
             }
     }
     const DotColorMap = std.EnumMap(TestRunner.Test.Status, string);
@@ -1709,15 +1709,15 @@ pub fn exec(ctx: Command.Context) !void {
             if ((!ctx.test_options.test_worker)) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
-                _ = (blk_catch_55: { break :blk_catch_55 ((w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) catch |__ce_55| { _ = &__ce_55;  }); });
+                if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_55| { _ = &__ce_55;  }
                 if ((ctx.test_options.parallel > 0)) {
                     if (colors) {
-                        _ = (blk_catch_56: { break :blk_catch_56 ((w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) catch |__ce_56| { _ = &__ce_56;  }); });
+                        if (w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) |_| {} else |__ce_56| { _ = &__ce_56;  }
                     } else {
-                        _ = (blk_catch_57: { break :blk_catch_57 ((w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) catch |__ce_57| { _ = &__ce_57;  }); });
+                        if (w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) |_| {} else |__ce_57| { _ = &__ce_57;  }
                     }
                 }
-                _ = (blk_catch_58: { break :blk_catch_58 ((w.writeAll("\n")) catch |__ce_58| { _ = &__ce_58;  }); });
+                if (w.writeAll("\n")) |_| {} else |__ce_58| { _ = &__ce_58;  }
                 _ = Output.flush();
             }
             var env_loader = brk: {
@@ -1840,7 +1840,7 @@ pub fn exec(ctx: Command.Context) !void {
                 const file_or_dirnames = ctx.positionals[1..];
                 for (cp_iter_slice(file_or_dirnames)) |arg| {
                     _ = &arg;
-                    _ = (blk_catch_59: { break :blk_catch_59 ((scanner.scan(arg)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (scanner.scan(arg)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.DoesNotExist)) {
@@ -1855,7 +1855,7 @@ pub fn exec(ctx: Command.Context) !void {
                                 _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                             }
                         }
-                    } }); });
+                    } }
                 }
             } else {
                 const empty_filters: [0][]const u8 = undefined;
@@ -1886,7 +1886,7 @@ pub fn exec(ctx: Command.Context) !void {
                 }
                 break :brk scanner.fs.top_level_dir;
 };
-                _ = (blk_catch_60: { break :blk_catch_60 ((scanner.scan(dir_to_scan)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                if (scanner.scan(dir_to_scan)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } else {
                     if ((e == error.DoesNotExist)) {
@@ -1899,7 +1899,7 @@ pub fn exec(ctx: Command.Context) !void {
                         vm.is_shutting_down = true;
                         _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                     }
-                } }); });
+                } }
             }
             var all_test_files = bun.handleOom(scanner.takeFoundTestFiles());
             _ = &all_test_files;
@@ -2067,7 +2067,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_62: { break :blk_catch_62 ((error_writer.writeAll(reporter.skips_to_repeat_buf.items)) catch |__ce_62| { _ = &__ce_62;  }); });
+                    if (error_writer.writeAll(reporter.skips_to_repeat_buf.items)) |_| {} else |__ce_62| { _ = &__ce_62;  }
                 }
                 if ((reporter.summary().todo > 0)) {
                     if ((reporter.summary().skip > 0)) {
@@ -2077,7 +2077,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_63: { break :blk_catch_63 ((error_writer.writeAll(reporter.todos_to_repeat_buf.items)) catch |__ce_63| { _ = &__ce_63;  }); });
+                    if (error_writer.writeAll(reporter.todos_to_repeat_buf.items)) |_| {} else |__ce_63| { _ = &__ce_63;  }
                 }
                 if ((reporter.summary().fail > 0)) {
                     if (((reporter.summary().skip > 0) or (reporter.summary().todo > 0))) {
@@ -2087,7 +2087,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_64: { break :blk_catch_64 ((error_writer.writeAll(reporter.failures_to_repeat_buf.items)) catch |__ce_64| { _ = &__ce_64;  }); });
+                    if (error_writer.writeAll(reporter.failures_to_repeat_buf.items)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                 }
             }
             _ = Output.flush();
@@ -2309,7 +2309,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
             while ((repeat_index < repeat_count)) : (repeat_index = (repeat_index + 1)) {
                 if ((repeat_index > 0)) {
                     _ = try vm.clearEntryPoint();
-                    var entry = jsc.ZigString.init(file_path);
+                    var entry = jsc.ZigString.fromUTF8(file_path);
                     _ = &entry;
                     _ = try vm.global.deleteModuleRegistryEntry((&entry));
                     _ = reporter.jest.snapshots.resetCounts();
@@ -2499,7 +2499,7 @@ else => (switch (status.basicResult()) {
 pub fn writeTestStatusLine(comptime status: bun_test.Execution.Result, writer: anytype) void {
         switch (Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors_stderr| {
-_ = ((writer.print((comptime fmtStatusTextLine(status, enable_ansi_colors_stderr)), .{})) catch unreachable);
+_ = (writer.print((comptime fmtStatusTextLine(status, enable_ansi_colors_stderr)), .{})) catch unreachable;
 },
 }
 }

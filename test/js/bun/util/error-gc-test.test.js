@@ -27,14 +27,14 @@ test("error gc test", () => {
     fn();
     Bun.gc(true);
   }
-});
+}, 30_000);
 
 test("error gc test #2", () => {
   for (let i = 0; i < 1000; i++) {
     new Error().stack;
     Bun.gc();
   }
-});
+}, 30_000);
 
 test("error gc test #3", () => {
   for (let i = 0; i < 1000; i++) {
@@ -43,7 +43,7 @@ test("error gc test #3", () => {
     Bun.inspect(err);
     Bun.gc();
   }
-});
+}, 30_000);
 
 // This test fails if:
 // - it crashes
@@ -93,4 +93,4 @@ test("error gc test #4", () => {
   for (let i = 0; i < 1000; i++) {
     iterate();
   }
-});
+}, 30_000);

@@ -249,22 +249,40 @@ pub fn runSync(binding: *Binding, globalObject: *jsc.JSGlobalObject, callframe: 
 });
     }
 
+pub fn handleFromJSError(globalObject: *jsc.JSGlobalObject, exc: jsc.JSValue) bun.JSError!jsc.JSValue {
+            if (exc.isObject()) {
+                if (((exc.get(globalObject, "code")) catch null)) |code_val| {
+                    _ = &code_val;
+                    if (code_val.isString()) {
+                        var code_str = (blk_catch_1: { break :blk_catch_1 ((code_val.toBunString(globalObject)) catch |__ce_1| { _ = &__ce_1; return globalObject.throwValue(exc); }); });
+                        _ = &code_str;
+                        defer {
+                        _ = code_str.deref();
+                        }
+                        if (code_str.eqlComptime("ENAMETOOLONG")) {
+                            return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, exc);
+                        }
+                    }
+                }
+            }
+            return globalObject.throwValue(exc);
+    }
+
 pub fn runAsync(binding: *Binding, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             var slice_guard = DeinitGuard(ArgumentsSlice){ .val = ArgumentsSlice.init(globalObject.bunVM(), callframe.arguments()), .armed = false };
             _ = &slice_guard;
             var __slice_guard_moved = false; _ = &__slice_guard_moved;
             defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
             slice_guard.val.will_be_async = true;
-            var args_guard = OptionalDeinitGuard(Arguments){ .val = (if ((Arguments != void)) (if (comptime (function_name == .appendFile)) (blk_catch_0: { break :blk_catch_0 ((Arguments.fromJSAppend(globalObject, (&slice_guard.val))) catch |e| { _ = &e; slice_guard.armed = true;
-            return e; }); }) else (blk_catch_1: { break :blk_catch_1 ((Arguments.fromJS(globalObject, (&slice_guard.val))) catch |e| { _ = &e; slice_guard.armed = true;
-            return e; }); })) else @as(void, undefined)), .armed = false };
+            var args_guard = OptionalDeinitGuard(Arguments){ .val = (if ((Arguments != void)) (blk_catch_2: { break :blk_catch_2 (((if (comptime (function_name == .appendFile)) Arguments.fromJSAppend(globalObject, (&slice_guard.val)) else Arguments.fromJS(globalObject, (&slice_guard.val)))) catch |e| { _ = &e; slice_guard.armed = true;
+            return handleFromJSError(globalObject, globalObject.takeException(e)); }); }) else @as(void, undefined)), .armed = false };
             _ = &args_guard;
             var __args_guard_moved = false; _ = &__args_guard_moved;
             defer if (!__args_guard_moved) { __args_guard_moved = true; const __T = @TypeOf(args_guard); if (@typeInfo(__T) == .optional) { if (args_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { args_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = args_guard; _drop_val.__cp_deinit(); } };
             if (globalObject.hasException()) {
                 slice_guard.armed = true;
                 args_guard.armed = true;
-                return jsc.JSValue.zero;
+                return handleFromJSError(globalObject, globalObject.takeException(error.JSError));
             }
             const have_abort_signal = @hasField(Arguments, "signal");
             if (have_abort_signal) {

@@ -198,3 +198,45 @@ struct us_udp_socket_t *us_create_udp_socket(
 
     return (struct us_udp_socket_t *) udp;
 }
+
+struct us_udp_socket_t *us_create_udp_socket_from_fd(
+    struct us_loop_t *loop,
+    void (*data_cb)(struct us_udp_socket_t *, void *, int),
+    void (*drain_cb)(struct us_udp_socket_t *),
+    void (*close_cb)(struct us_udp_socket_t *),
+    void (*recv_error_cb)(struct us_udp_socket_t *, int),
+    LIBUS_SOCKET_DESCRIPTOR fd,
+    void *user
+) {
+    if (fd == LIBUS_SOCKET_ERROR) {
+        return 0;
+    }
+    bsd_set_nonblocking(fd);
+
+    struct us_poll_t *p = us_create_poll(loop, 0, sizeof(struct us_udp_socket_t));
+    us_poll_init(p, fd, POLL_TYPE_UDP);
+
+    struct us_udp_socket_t *udp = (struct us_udp_socket_t *)p;
+
+    struct bsd_addr_t tmp = {0};
+    bsd_local_addr(fd, &tmp);
+    udp->port = bsd_addr_get_port(&tmp);
+    udp->loop = loop;
+
+    udp->user = user;
+    udp->closed = 0;
+    udp->connected = 0;
+    udp->on_data = data_cb;
+    udp->on_drain = drain_cb;
+    udp->on_close = close_cb;
+    udp->on_recv_error = recv_error_cb;
+    udp->next = NULL;
+
+    us_poll_start((struct us_poll_t *) udp, udp->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+
+    return (struct us_udp_socket_t *) udp;
+}
+
+LIBUS_SOCKET_DESCRIPTOR us_udp_socket_fd(struct us_udp_socket_t *s) {
+    return us_poll_fd((struct us_poll_t *) s);
+}

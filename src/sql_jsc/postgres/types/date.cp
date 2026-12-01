@@ -37,14 +37,17 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!i6
         return 0;
     }
 
+    if (std.math.isNan(double_value) || std.math.isInf(double_value)) return globalObject.throwInvalidArguments("Invalid date", .{});
+    const min_ms: f64 = -9223372036854775.0 + @as(f64, POSTGRES_EPOCH_DATE);
+    const max_ms: f64 = 9223372036854775.0 + @as(f64, POSTGRES_EPOCH_DATE);
+    if (double_value < min_ms || double_value > max_ms) return globalObject.throwInvalidArguments("Date out of range", .{});
     const unix_timestamp: i64 = @intFromFloat(double_value);
-    return (unix_timestamp - POSTGRES_EPOCH_DATE) * std.time.us_per_ms;
+    const us: i128 = (@as(i128, unix_timestamp) - @as(i128, POSTGRES_EPOCH_DATE)) * @as(i128, std.time.us_per_ms);
+    if (us < std.math.minInt(i64) || us > std.math.maxInt(i64)) return globalObject.throwInvalidArguments("Date out of range", .{});
+    return @intCast(us);
 }
 
-pub fn toJS(
-    globalObject: *jsc.JSGlobalObject,
-    value: anytype,
-): JSValue {
+pub fn toJS(globalObject: *jsc.JSGlobalObject, value: anytype): JSValue {
     switch (@TypeOf(value)) {
         i64 => {
             const ms = @divFloor(value, std.time.us_per_ms) + POSTGRES_EPOCH_DATE;

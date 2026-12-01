@@ -35,6 +35,7 @@ const std::string_view ERR_TOO_BIG_MESSAGE("Received too big message");
 const std::string_view ERR_WEBSOCKET_TIMEOUT("WebSocket timed out from inactivity");
 const std::string_view ERR_INVALID_TEXT("Received invalid UTF-8");
 const std::string_view ERR_TOO_BIG_MESSAGE_INFLATION("Received too big message, or other inflation error");
+const std::string_view ERR_INVALID_COMPRESSED_DATA("Received invalid compressed data");
 const std::string_view ERR_INVALID_CLOSE_PAYLOAD("Received invalid close payload");
 const std::string_view ERR_UNEXPECTED_RSV1("Received unexpected RSV1 bit");
 const std::string_view ERR_UNEXPECTED_RSV23("Received unexpected RSV2 or RSV3 bit");
@@ -433,6 +434,11 @@ public:
                     Impl::forceClose(wState, user, ERR_TOO_BIG_CONTROL, 1002);
                     return;
                 }
+                if (payloadLength(src) == 126 && length < MEDIUM_MESSAGE_HEADER) {
+                    break;
+                } else if (payloadLength(src) > 126 && length < LONG_MESSAGE_HEADER) {
+                    break;
+                }
                 if (rsv1(src) && ((getOpCode(src) != 1 && getOpCode(src) != 2) || !Impl::setCompressed(wState, user))) {
                     Impl::forceClose(wState, user, ERR_UNEXPECTED_RSV1, 1002);
                     return;
@@ -443,13 +449,9 @@ public:
                         return;
                     }
                 } else if (payloadLength(src) == 126) {
-                    if (length < MEDIUM_MESSAGE_HEADER) {
-                        break;
-                    } else if(consumeMessage<MEDIUM_MESSAGE_HEADER, uint16_t>(protocol::cond_byte_swap<uint16_t>(protocol::bit_cast<uint16_t>(src + 2)), src, length, wState, user)) {
+                    if (consumeMessage<MEDIUM_MESSAGE_HEADER, uint16_t>(protocol::cond_byte_swap<uint16_t>(protocol::bit_cast<uint16_t>(src + 2)), src, length, wState, user)) {
                         return;
                     }
-                } else if (length < LONG_MESSAGE_HEADER) {
-                    break;
                 } else if (consumeMessage<LONG_MESSAGE_HEADER, uint64_t>(protocol::cond_byte_swap<uint64_t>(protocol::bit_cast<uint64_t>(src + 2)), src, length, wState, user)) {
                     return;
                 }

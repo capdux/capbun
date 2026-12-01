@@ -1,19 +1,15 @@
 import bun from "bun";
 import { StatWatcherScheduler } from "../runtime/node/node_fs_stat_watcher.zig";
-
 const Environment = bun.Environment;
 const timespec = bun.timespec;
 const uws = bun.uws;
 const DNSResolver = bun.api.dns.Resolver;
-
 const ImmediateObject = bun.api.Timer.ImmediateObject;
 const TimeoutObject = bun.api.Timer.TimeoutObject;
 const TimerObjectInternals = bun.api.Timer.TimerObjectInternals;
-
 const jsc = bun.jsc;
 const VirtualMachine = jsc.VirtualMachine;
 const api = jsc.API;
-
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -90,7 +86,6 @@ pub enum Tag {
             .BunTest,
             .EventLoopDelayMonitor,
             .StatWatcherScheduler,
-            .CronJob,
             .QuicEndpoint => false,
             else => true,
         };

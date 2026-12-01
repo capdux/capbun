@@ -308,6 +308,58 @@ function aborted(signal: AbortSignal, resource: object) {
   return promise;
 }
 
+function getCallSites(frameCountOrOptions?: number | { sourceMap?: boolean }, options?: { sourceMap?: boolean }) {
+  let frameCount = 10;
+  if (typeof frameCountOrOptions === "number") {
+    frameCount = frameCountOrOptions;
+  } else if (typeof frameCountOrOptions === "object" && frameCountOrOptions !== null) {
+    options = frameCountOrOptions;
+  }
+
+  const savedPrepare = Error.prepareStackTrace;
+  const desc = Object.getOwnPropertyDescriptor(Error, "stackTraceLimit");
+  let changedLimit = false;
+  let rawSites: any[] = [];
+  try {
+    if (!desc || desc.writable || desc.set) {
+      try {
+        Error.stackTraceLimit = frameCount;
+        changedLimit = true;
+      } catch {}
+    }
+    Error.prepareStackTrace = (_err, stack) => stack;
+    const obj: { stack?: any } = {};
+    Error.captureStackTrace(obj, getCallSites);
+    const stack = obj.stack;
+    if (Array.isArray(stack)) {
+      rawSites = stack;
+    }
+  } finally {
+    Error.prepareStackTrace = savedPrepare;
+    if (changedLimit && desc) {
+      try {
+        Error.stackTraceLimit = desc.value;
+      } catch {}
+    }
+  }
+
+  const limit = Math.max(0, Math.min(rawSites.length, frameCount | 0));
+  const result = new Array(limit);
+  for (let i = 0; i < limit; i++) {
+    const site = rawSites[i];
+    const columnNumber = site.getColumnNumber() ?? 0;
+    result[i] = {
+      functionName: site.getFunctionName() || "",
+      scriptId: "",
+      scriptName: site.getScriptNameOrSourceURL() || site.getFileName() || "",
+      lineNumber: site.getLineNumber() ?? 0,
+      columnNumber,
+      column: columnNumber,
+    };
+  }
+  return result;
+}
+
 cjs_exports = {
   // This is in order of `node --print 'Object.keys(util)'`
   // _errnoException,
@@ -321,7 +373,7 @@ cjs_exports = {
   styleText,
   formatWithOptions,
   // getCallSite,
-  // getCallSites,
+  getCallSites,
   // getSystemErrorMap,
   getSystemErrorName,
   // getSystemErrorMessage,

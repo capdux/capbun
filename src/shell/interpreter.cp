@@ -84,6 +84,10 @@ struct OutputTaskDeinitGuard<TaskT> {
         bun.destroy(_.task);
     }
 }
+@c {
+    fn JSC__Exception__getValue(exc: *jsc.Exception): jsc.JSValue;
+}
+
 pub const Syscall = bun.sys;
 pub const WorkPoolTask = jsc.WorkPoolTask;
 pub const WorkPool = jsc.WorkPool;
@@ -1385,6 +1389,27 @@ pub struct Interpreter {
         }
 
         return .done;
+    }
+
+    pub fn rejectWithPendingException(*_) {
+        if (_.event_loop != .js) return;
+        const globalThis = _.globalThis;
+        const err_raw = globalThis.tryTakeException() ?? return;
+        const err = if (exc := err_raw.asException(globalThis.vm())) JSC__Exception__getValue(exc) else err_raw;
+        const this_jsvalue = _.this_jsvalue;
+        if (this_jsvalue != .zero) {
+            if (reject := jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) {
+                if (!reject.isUndefined()) {
+                    const loop = _.event_loop.js;
+                    _.keep_alive.disable();
+                    loop.enter();
+                    * = reject.call(globalThis, .js_undefined, &.{err}) catch e => globalThis.reportActiveExceptionAsUnhandled(e);
+                    jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);
+                    jsc.Codegen.JSShellInterpreter.rejectSetCached(this_jsvalue, globalThis, .js_undefined);
+                    loop.exit();
+                }
+            }
+        }
     }
 
     fn #derefRootShellAndIOIfNeeded(*_, free_buffered_io: bool) {

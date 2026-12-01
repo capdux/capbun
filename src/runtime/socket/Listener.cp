@@ -480,6 +480,24 @@ pub union(enum) UnixOrHost {
     }
 }
 
+fn applyEcdhCurveFromTLSOpt(globalObject: *jsc.JSGlobalObject, opts: JSValue, ctx: *BoringSSL.SSL_CTX): bun.JSError!bool {
+    const tls_js = (opts.getTruthy(globalObject, "tls")?) ?? return true;
+    if (!tls_js.isObject()) return true;
+    const ecdh_val = (tls_js.getTruthy(globalObject, "ecdhCurve")?) ?? return true;
+    if (!ecdh_val.isString()) return globalObject.throwInvalidArgumentTypeValue("ecdhCurve", "string", ecdh_val);
+    const s = ecdh_val.toBunString(globalObject)?;
+    defer s.deref();
+    const utf8 = s.toOwnedSliceZ(bun.default_allocator) catch return globalObject.throwOutOfMemory();
+    defer bun.default_allocator.free(utf8);
+    if (bun.strings.eqlComptime(utf8, "auto") || utf8.len == 0) return true;
+    if (BoringSSL.SSL_CTX_set1_groups_list(ctx, utf8.ptr) != 1) {
+        const clear_err = BoringSSL.ERR_clear_error;
+        clear_err();
+        return false;
+    }
+    return true;
+}
+
 pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSValue {
     log("listen", .{});
     if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) {
@@ -509,42 +527,15 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
     if (Environment.isWindows && port == null) {
         let buf: bun.PathBuffer = undefined;
         if (pipe_name := normalizePipeName(hostname_or_unix.slice(), buf[0..])) {
-            const connection: Listener.UnixOrHost = .{
-                .unix = bun.handleOom(hostname_or_unix.intoOwnedSlice(bun.default_allocator)),
-            };
-
-            let socket: Listener = .{
-                .handlers = handlers.*,
-                .connection = connection,
-                .ssl = ssl_enabled,
-                .listener = .none,
-                .protos = if (ssl != null) ssl.?.takeProtos() else null,
-            };
-
+            const connection: Listener.UnixOrHost = .{ .unix = bun.handleOom(hostname_or_unix.intoOwnedSlice(bun.default_allocator)) };
+            let socket: Listener = .{ .handlers = handlers.*, .connection = connection, .ssl = ssl_enabled, .listener = .none, .protos = if (ssl != null) ssl.?.takeProtos() else null };
             vm.eventLoop().ensureWaker();
-
-            if (socket_config.default_data != .zero) {
-                socket.strong_data = .create(socket_config.default_data, globalObject);
-            }
-
+            if (socket_config.default_data != .zero) socket.strong_data = .create(socket_config.default_data, globalObject);
             let this_ptr: *Listener = bun.handleOom(handlers.vm.allocator.create(Listener));
             this_ptr.* = socket;
-
-            let _guard_named_pipe = NamedPipeListenerErrGuard{
-                this_ptr: this_ptr,
-                vm_allocator: handlers.vm.allocator,
-            };
-
-            const named_pipe = WindowsNamedPipeListeningContext.listen(
-                globalObject,
-                pipe_name,
-                511,
-                ssl,
-                this_ptr,
-            ) catch return globalObject.throwInvalidArguments(
-                "Failed to listen at {s}",
-                .{pipe_name},
-            );
+            let _guard_named_pipe = NamedPipeListenerErrGuard{ this_ptr: this_ptr, vm_allocator: handlers.vm.allocator };
+            const named_pipe = WindowsNamedPipeListeningContext.listen(globalObject, pipe_name, 511, ssl, this_ptr) catch
+                return globalObject.throwInvalidArguments("Failed to listen at {s}", .{pipe_name});
             this_ptr.listener = .{ .namedPipe = named_pipe };
 
             _guard_named_pipe.armed = false;
@@ -585,6 +576,10 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             let create_err: uws.create_bun_socket_error_t = .none;
             const created_ctx = ssl_cfg.asUSockets().createSSLContext(&create_err) ??
                 return globalObject.throwValue(create_err.toJS(globalObject));
+            if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, created_ctx) catch |e| { BoringSSL.SSL_CTX_free(created_ctx); return e; })) {
+                BoringSSL.SSL_CTX_free(created_ctx);
+                return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+            }
             this_ptr.secure_ctx = created_ctx;
         }
     }
@@ -615,14 +610,10 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), &errno);
         },
         .fd => |fd| {
-            const err: bun.jsc.SystemError = .{
-                .errno = @intFromEnum(bun.sys.SystemErrno.EINVAL),
-                .code = bun.String.static("EINVAL"),
-                .message = bun.String.static("Bun does not support listening on a file descriptor."),
-                .syscall = bun.String.static("listen"),
-                .fd = fd.uv(),
-            };
-            return globalObject.throwValue(err.toErrorInstance(globalObject));
+            maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, @sizeOf(usize));
+            if (maybe_ls != null) {
+                connection = .{ .host = .{ .host = hostname, .port = @intCast(maybe_ls.?.getLocalPort()) } };
+            }
         },
     }
     if (maybe_ls == null) {
@@ -762,7 +753,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
 
     let connection: UnixOrHost = undefined;
     let has_fd = false;
-    if (fd_ := opts.getTruthy(globalObject, "fd")?) {
+    if (fd_ := opts.get(globalObject, "fd")?) {
         if (fd_.isNumber()) {
             connection = .{ .fd = fd_.asFileDescriptor() };
             has_fd = true;
@@ -976,10 +967,20 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
 
     if (ssl_enabled && owned_ssl_ctx == null) {
         if (ssl_cfg := ssl) {
+            let has_ecdh_curve = false;
+            if (tls_js := opts.getTruthy(globalObject, "tls")?) {
+                if (tls_js.isObject()) {
+                    if (ecdh_val := tls_js.getTruthy(globalObject, "ecdhCurve")?) has_ecdh_curve = ecdh_val.isString();
+                }
+            }
             let create_err: uws.create_bun_socket_error_t = .none;
-            const maybe_ctx = vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, &create_err);
-            if (maybe_ctx == null) {
-                return globalObject.throwValue(create_err.toJS(globalObject));
+            const maybe_ctx = if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, &create_err);
+            if (maybe_ctx == null) return globalObject.throwValue(create_err.toJS(globalObject));
+            if (has_ecdh_curve) {
+                if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?) catch |e| { BoringSSL.SSL_CTX_free(maybe_ctx.?); return e; })) {
+                    BoringSSL.SSL_CTX_free(maybe_ctx.?);
+                    return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+                }
             }
             owned_ssl_ctx = maybe_ctx;
         }
@@ -1181,17 +1182,10 @@ pub struct _WindowsNamedPipeListeningContextImpl {
 
             const ctx_opts: uws.SocketContext.BunSocketContextOptions = ssl_options.asUSockets();
             let err_code: uws.create_bun_socket_error_t = .none;
-            if (ctx := ctx_opts.createSSLContext(&err_code)) {
-                this_ctx.ctx = ctx;
-            } else {
-                return error.InvalidOptions;
-            }
+            if (ctx := ctx_opts.createSSLContext(&err_code)) { this_ctx.ctx = ctx; } else return error.InvalidOptions;
         }
-
         const initResult = this_ctx.uvPipe.init(this_ctx.vm.uvLoop(), false);
-        if (initResult == .err) {
-            return error.FailedToInitPipe;
-        }
+        if (initResult == .err) return error.FailedToInitPipe;
         _guard_ctx.pipe_initialized = true;
         if (path[path.len - 1] == 0) {
             const slice_z = path[0 .. path.len - 1 :0];
@@ -1199,37 +1193,24 @@ pub struct _WindowsNamedPipeListeningContextImpl {
         } else {
             let path_buf: bun.PathBuffer = undefined;
             const len = @min(path.len, path_buf.len - 1);
-
             @memcpy(path_buf[0..len], path[0..len]);
             path_buf[len] = 0;
             const slice_z = path_buf[0..len :0];
             this_ctx.uvPipe.listenNamedPipe(slice_z, backlog, this_ctx, onClientConnect).unwrap() catch return error.FailedToBindPipe;
         }
-
-        // `uv_listen` made the pipe an active+ref'd uv handle. Strip libuv's
-        // loop ref so the owning `Listener`'s `poll_ref` is the only thing
-        // keeping the process alive (the contract usockets' libuv backend
-        // applies to its handles); otherwise `server.unref()` drops the
-        // `poll_ref` but the uv handle still pins `uv_loop_alive` and the
-        // process never exits.
+        // `uv_listen` made the pipe an active+ref'd uv handle. Strip libuv's loop ref so only Listener's `poll_ref` keeps the process alive.
         this_ctx.uvPipe.unref();
-
         _guard_ctx.armed = false;
         return this_ctx;
     }
 
     fn release(*_) {
         _.listener = null;
-        if (ctx := _.ctx) {
-            _.ctx = null;
-            BoringSSL.SSL_CTX_free(ctx);
-        }
+        if (ctx := _.ctx) { _.ctx = null; BoringSSL.SSL_CTX_free(ctx); }
         bun.destroy(_);
     }
 
-    fn deinit(*_) {
-        _.release();
-    }
+    fn deinit(*_) { _.release(); }
 }
 
 pub const WindowsNamedPipeListeningContext = if (Environment.isWindows) _WindowsNamedPipeListeningContextImpl else _EmptyNamedPipeContext;

@@ -225,7 +225,7 @@ pub fn fail(self: *TinyLog, comptime fmt: []const u8, args: anytype, cursor_at: 
     }
 
 pub fn write(self: *TinyLog, comptime fmt: []const u8, args: anytype) void {
-            if ((blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&self.msg.buffer), fmt, args)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |slice| {
+            if (((std.fmt.bufPrint((&self.msg.buffer), fmt, args)) catch null)) |slice| {
                 _ = &slice;
                 self.msg.len = @intCast(slice.len);
             } else {
@@ -235,26 +235,27 @@ pub fn write(self: *TinyLog, comptime fmt: []const u8, args: anytype) void {
     }
 
 pub fn print(log: *const TinyLog, rel_path: []const u8) void {
-            const after = rel_path[@max(0, log.cursor_at)..];
-            _ = bun.Output.errGeneric("\"{s}<blue>{s}<r>{s}\" is not a valid route", .{ rel_path[0..@max(0, log.cursor_at)], after[0..@min(log.cursor_len, after.len)], after[@min(log.cursor_len, after.len)..] });
+            const cursor_at = (if (((log.cursor_at == std.math.maxInt(u32)) or (log.cursor_at > rel_path.len))) 0 else log.cursor_at);
+            const after = rel_path[@max(0, cursor_at)..];
+            _ = bun.Output.errGeneric("\"{s}<blue>{s}<r>{s}\" is not a valid route", .{ rel_path[0..@max(0, cursor_at)], after[0..@min(log.cursor_len, after.len)], after[@min(log.cursor_len, after.len)..] });
             const w = bun.Output.errorWriterBuffered();
-            _ = (blk_catch_1: { break :blk_catch_1 ((w.splatByteAll(32, ("error: \"".len + log.cursor_at))) catch |__ce_1| { _ = &__ce_1; return; }); });
+            if (w.splatByteAll(32, ("error: \"".len + cursor_at))) |_| {} else |__ce_1| { _ = &__ce_1; return; }
             if (bun.Output.enable_ansi_colors_stderr) {
                 const symbols = bun.fmt.TableSymbols.unicode;
                 _ = bun.Output.prettyError(("<blue>" ++ symbols.topColumnSep()), .{});
                 if ((log.cursor_len > 1)) {
-                    _ = (blk_catch_2: { break :blk_catch_2 ((w.splatBytesAll(symbols.horizontalEdge(), (log.cursor_len - 1))) catch |__ce_2| { _ = &__ce_2; return; }); });
+                    if (w.splatBytesAll(symbols.horizontalEdge(), (log.cursor_len - 1))) |_| {} else |__ce_2| { _ = &__ce_2; return; }
                 }
             } else {
                 if ((log.cursor_len <= 1)) {
-                    _ = (blk_catch_3: { break :blk_catch_3 ((w.writeAll("|")) catch |__ce_3| { _ = &__ce_3; return; }); });
+                    if (w.writeAll("|")) |_| {} else |__ce_3| { _ = &__ce_3; return; }
                 } else {
-                    _ = (blk_catch_4: { break :blk_catch_4 ((w.splatByteAll(45, (log.cursor_len - 1))) catch |__ce_4| { _ = &__ce_4; return; }); });
+                    if (w.splatByteAll(45, (log.cursor_len - 1))) |_| {} else |__ce_4| { _ = &__ce_4; return; }
                 }
             }
-            _ = (blk_catch_5: { break :blk_catch_5 ((w.writeByte(10)) catch |__ce_5| { _ = &__ce_5; return; }); });
-            _ = (blk_catch_6: { break :blk_catch_6 ((w.splatByteAll(32, ("error: \"".len + log.cursor_at))) catch |__ce_6| { _ = &__ce_6; return; }); });
-            _ = (blk_catch_7: { break :blk_catch_7 ((w.writeAll(log.msg.slice())) catch |__ce_7| { _ = &__ce_7; return; }); });
+            if (w.writeByte(10)) |_| {} else |__ce_5| { _ = &__ce_5; return; }
+            if (w.splatByteAll(32, ("error: \"".len + cursor_at))) |_| {} else |__ce_6| { _ = &__ce_6; return; }
+            if (w.writeAll(log.msg.slice())) |_| {} else |__ce_7| { _ = &__ce_7; return; }
             _ = bun.Output.prettyError("<r>\n", .{});
             _ = bun.Output.flush();
     }
@@ -352,7 +353,7 @@ inline else => |tag| @unionInit(Part, @tagName(tag), self.pattern.data[(self.off
 }), (@sizeOf(u32) + header.len) };
     }
 
-pub fn peek(self: EncodedPatternIterator) Part {
+pub fn peek(self: *const EncodedPatternIterator) Part {
             return self.readWithSize()[0];
     }
 
@@ -405,7 +406,7 @@ pub fn initFromParts(parts: []const Part, allocator: Allocator) !EncodedPattern 
             _ = &s;
             for (cp_iter_slice(parts)) |part| {
                 _ = &part;
-                _ = ((part.writeAsSerialized(s.writer())) catch unreachable);
+                _ = (part.writeAsSerialized(s.writer())) catch unreachable;
             }
             _ = bun.assert((s.pos == s.buffer.len));
             return .{ .data = slice };
@@ -433,17 +434,17 @@ pub fn effectiveURLHash(k: EncodedPattern) usize {
             while (it.next()) |item| {
                 switch (item) {
 .text => |text| {
-_ = ((w.writeAll("/")) catch unreachable);
-                _ = ((w.writeAll(text)) catch unreachable);
+_ = (w.writeAll("/")) catch unreachable;
+                _ = (w.writeAll(text)) catch unreachable;
 },
 .param => {
-_ = ((w.writeAll(":")) catch unreachable);
+_ = (w.writeAll(":")) catch unreachable;
 },
 .catch_all => {
-_ = ((w.writeAll(":.")) catch unreachable);
+_ = (w.writeAll(":.")) catch unreachable;
 },
 .catch_all_optional => {
-_ = ((w.writeAll(":?")) catch unreachable);
+_ = (w.writeAll(":?")) catch unreachable;
 },
 .group => {
 _ = continue;
@@ -522,7 +523,7 @@ pub fn readWithSize(self: StaticPatternIterator) struct { Part, usize } {
             return .{ Part{ .text = text }, (text.len + 1) };
     }
 
-pub fn peek(self: StaticPatternIterator) Part {
+pub fn peek(self: *const StaticPatternIterator) Part {
             return self.readWithSize()[0];
     }
 
@@ -563,8 +564,8 @@ pub fn deinit(self: *Style) void {
             }
     }
 
-pub fn parse(self: Style, file_path: []const u8, ext: []const u8, log: *TinyLog, allow_layouts: bool, arena_alloc: Allocator) !?ParsedPattern {
-            return FrameworkRouter.styleParse(self, file_path, ext, log, allow_layouts, arena_alloc);
+pub fn parse(self: *const Style, file_path: []const u8, ext: []const u8, log: *TinyLog, allow_layouts: bool, arena_alloc: Allocator) !?ParsedPattern {
+            return FrameworkRouter.styleParse(self.*, file_path, ext, log, allow_layouts, arena_alloc);
     }
 
 pub fn parseNextJsPages(file_path_raw: []const u8, ext: []const u8, log: *TinyLog, allow_layouts: bool, arena_alloc: Allocator) !?ParsedPattern {
@@ -649,7 +650,7 @@ pub fn toJS(self: MatchedParams, global: *jsc.JSGlobalObject) JSValue {
                 _ = &_guard_val;
                 var ___guard_val_moved = false; _ = &___guard_val_moved;
                 defer if (!___guard_val_moved) { ___guard_val_moved = true; const __T = @TypeOf(_guard_val); if (@typeInfo(__T) == .optional) { if (_guard_val) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_val.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_val; _drop_val.__cp_deinit(); } };
-                _ = ((obj.putBunStringOneOrArray(global, (&key_str), ((value_str.toJS(global)) catch unreachable))) catch unreachable);
+                _ = (obj.putBunStringOneOrArray(global, (&key_str), ((value_str.toJS(global)) catch unreachable))) catch unreachable;
             }
             return obj;
     }
@@ -1250,26 +1251,15 @@ const ext = std.fs.path.extension(base);
                 defer {
                 _ = arena_state.reset(.retain_capacity);
                 }
-                var parsed_opt: ?ParsedPattern = null;
-                _ = &parsed_opt;
-                if ((blk_catch_17: { break :blk_catch_17 ((t.style.parse(rel_path, ext, (&log), t.allow_layouts, arena_state.allocator())) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 null; }); })) |p| {
-                    _ = &p;
-                    parsed_opt = p;
+                const parsed = (((blk_catch_17: { break :blk_catch_17 ((t.style.parse(rel_path, ext, (&log), t.allow_layouts, arena_state.allocator())) catch |__ce_17| { _ = &__ce_17; if ((t.abs_root.len > self.root.len)) {
+                    log.cursor_at = (log.cursor_at + @as(u32, @intCast(((t.abs_root.len - self.root.len) - 1))));
                 } else {
-                    if ((t.abs_root.len > self.root.len)) {
-                        log.cursor_at = (log.cursor_at + @as(u32, @intCast(((t.abs_root.len - self.root.len) - 1))));
-                    } else {
-                        if (((t.abs_root.len == self.root.len) and (log.cursor_at > 0))) {
-                            log.cursor_at = (log.cursor_at - 1);
-                        }
+                    if (((t.abs_root.len == self.root.len) and (log.cursor_at > 0))) {
+                        log.cursor_at = (log.cursor_at - 1);
                     }
-                    _ = try ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log);
-                    continue :outer;
                 }
-                if ((parsed_opt == null)) {
-                    continue :outer;
-                }
-                const parsed = parsed_opt.?;
+                _ = try ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log);
+                continue :outer; }); })) orelse continue :outer);
                 if ((((parsed.kind == .page) and t.ignore_underscores) and bun.strings.hasPrefixComptime(base, "_"))) {
                     continue :outer;
                 }
@@ -1293,6 +1283,8 @@ param_count = (param_count + 1);
                 }
                 if ((param_count > 64)) {
                     _ = log.write("Pattern cannot have more than 64 param", .{});
+                    log.cursor_at = 0;
+                    log.cursor_len = @intCast(full_rel_path.len);
                     _ = try ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log);
                     continue :outer;
                 }
@@ -1313,8 +1305,8 @@ inline else => |has_dynamic_comptime| result: {
                     _ = &part;
                     switch (part) {
 .text => |data| {
-_ = ((s.write("/")) catch unreachable);
-                    _ = ((s.write(data)) catch unreachable);
+_ = (s.write("/")) catch unreachable;
+                    _ = (s.write(data)) catch unreachable;
 },
 .group => {
 
@@ -1330,12 +1322,12 @@ _ = unreachable;
                 break :result self.insert(alloc, t_index, (if (has_dynamic_comptime) .dynamic else .@"static"), pattern, file_kind, fs.abs((&.{ file.dir, file.base() })), ctx, (&out_colliding_file_id));
 },
 });
-                _ = (blk_catch_20: { break :blk_catch_20 ((result) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                if (result) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     return error.OutOfMemory;
                 }
                 if ((e == error.RouteCollision)) {
                     _ = try ctx.vtable.onRouterCollisionError(ctx.opaque_ctx, full_rel_path, out_colliding_file_id, file_kind);
-                } }); });
+                } }
 },
 }
             }

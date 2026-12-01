@@ -1489,9 +1489,7 @@ pub struct Installer {
         const real_state = state_pair[1];
 
         switch (real_state) {
-            .success => {
-                _.summary.success += 1;
-            },
+            .success => {},
             .skipped => {
                 _.summary.skipped += 1;
                 return;

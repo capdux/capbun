@@ -100,7 +100,23 @@ function ClientRequest(input, options, cb) {
   };
 
   let writeCount = 0;
+  let bytesWritten = 0;
   let resolveNextChunk: ((end: boolean) => void) | undefined = _end => {};
+
+  const getStrictContentLength = (): number | undefined => {
+    if (!this.strictContentLength || this._removedContLen || this.chunkedEncoding || this.hasHeader("transfer-encoding")) {
+      return undefined;
+    }
+    let contentLength = this._contentLength ?? this.getHeader("content-length");
+    if (contentLength == null) return undefined;
+    if (typeof contentLength === "string") {
+      contentLength = parseInt(contentLength, 10);
+    }
+    if (typeof contentLength !== "number" || Number.isNaN(contentLength)) {
+      return undefined;
+    }
+    return contentLength;
+  };
 
   // Node sends headers + first chunk immediately on the first write(). We
   // defer by a tick so that `write(chunk); end();` in the same tick still
@@ -124,7 +140,7 @@ function ClientRequest(input, options, cb) {
     resolveNextChunk?.(false);
   };
 
-  const write_ = (chunk, encoding, callback) => {
+  const write_ = (chunk, encoding, callback, fromEnd = false) => {
     const MAX_FAKE_BACKPRESSURE_SIZE = 1024 * 1024;
     const canSkipReEncodingData =
       // UTF-8 string:
@@ -136,6 +152,16 @@ function ClientRequest(input, options, cb) {
       chunk = Buffer.from(chunk, encoding);
     }
     bodySize = chunk.length;
+    const expectedLength = getStrictContentLength();
+    if (expectedLength !== undefined) {
+      const total = bytesWritten + bodySize;
+      if (fromEnd ? total !== expectedLength : total > expectedLength) {
+        throw $ERR_HTTP_CONTENT_LENGTH_MISMATCH(
+          `Response body's content-length of ${total} byte(s) does not match the content-length of ${expectedLength} byte(s) set in header`,
+        );
+      }
+    }
+    bytesWritten += bodySize;
     writeCount++;
 
     if (!this[kBodyChunks]) {
@@ -178,13 +204,17 @@ function ClientRequest(input, options, cb) {
       callback = undefined;
     }
 
+    if (!this.finished && (this._trailer || this.hasHeader("trailer")) && (this.chunkedEncoding !== true || this.hasHeader("content-length"))) {
+      throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
+    }
+
     if (chunk) {
       if (this.finished) {
         emitErrorNextTickIfErrorListenerNT(this, $ERR_STREAM_WRITE_AFTER_END(), callback);
         return this;
       }
 
-      write_(chunk, encoding, null);
+      write_(chunk, encoding, null, true);
     } else if (this.finished) {
       if (callback) {
         if (!this.writableFinished) {
@@ -192,6 +222,13 @@ function ClientRequest(input, options, cb) {
         } else {
           callback($ERR_STREAM_ALREADY_FINISHED("end"));
         }
+      }
+    } else {
+      const expectedLength = getStrictContentLength();
+      if (expectedLength !== undefined && bytesWritten !== expectedLength) {
+        throw $ERR_HTTP_CONTENT_LENGTH_MISMATCH(
+          `Response body's content-length of ${bytesWritten} byte(s) does not match the content-length of ${expectedLength} byte(s) set in header`,
+        );
       }
     }
 

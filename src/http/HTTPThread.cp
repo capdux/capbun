@@ -147,13 +147,13 @@ export struct SslContextCacheEntry {
     config_ref: SSLConfigSharedPtr,
 }
 
-pub type OnInitErrorFn = fn (error_val: InitError, opts: InitOpts);
+pub type OnInitErrorFn = fn (error_val: InitError, opts: InitOpts): noreturn;
 
 export struct InitOpts {
     ca: []const cstring = [],
     abs_ca_file_name: cstring = "",
     for_install: bool = false,
-    onInitError: OnInitErrorFn? = null,
+    onInitError: OnInitErrorFn = &HTTPThread.onInitErrorNoop,
 }
 
 pub type SslCtxKey = *!;
@@ -281,7 +281,7 @@ export @root @value struct HTTPThread {
         bun.http.http_thread.loop = loop;
         bun.http.http_thread.http_context.init();
         bun.http.http_thread.https_context.initWithThreadOpts(&opts) catch (e) {
-            if (cb := opts.onInitError) cb(e, opts);
+            opts.onInitError(e, opts);
         };
         bun.http.http_thread.has_awoken.store(true, .monotonic);
         bun.http.http_thread.processEvents();

@@ -322,8 +322,8 @@ pub fn initWatchTrigger(allocator: std.mem.Allocator) {
         const tmpdir = bun.fs.FileSystem.RealFS.tmpdirPath();
         const fresh = bun.handleOom(std.fmt.allocPrintSentinel(
             allocator,
-            "{s}{c}.bun-test-changed-{x}.trigger",
-            .{ strings.withoutTrailingSlash(tmpdir), std.fs.path.sep, rng.random().int(u64) },
+            "{s}{c}.bun-test-changed-{x:0>32}.trigger",
+            .{ strings.withoutTrailingSlash(tmpdir), std.fs.path.sep, rng.random().int(u128) },
             0,
         ));
         * = setenv(trigger_file_env_var, fresh.ptr, 1);

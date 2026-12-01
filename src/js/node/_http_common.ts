@@ -235,6 +235,17 @@ function isLenient() {
   return insecureHTTPParser;
 }
 
+function calculateLenientFlags(httpValidation?, insecureHTTPParserArg?) {
+  let flags = HTTPParser.kLenientNone;
+  const insecure = insecureHTTPParserArg === undefined ? isLenient() : insecureHTTPParserArg;
+  if (insecure || httpValidation === "insecure") {
+    flags |= HTTPParser.kLenientAll;
+  } else if (httpValidation === "relaxed") {
+    flags |= HTTPParser.kLenientHeaders;
+  }
+  return flags;
+}
+
 export default {
   validateHeaderName,
   validateHeaderValue,
@@ -249,5 +260,6 @@ export default {
   kIncomingMessage,
   HTTPParser,
   isLenient,
+  calculateLenientFlags,
   prepareError,
 };

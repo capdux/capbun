@@ -921,7 +921,7 @@ pub fn parse(arena_allocator: std.mem.Allocator, script: []const u8, jsobjs: []J
                     for (cp_iter_slice(lex_result.tokens)) |tok| {
                         _ = &tok;
                         const test_tok = shell.Test.TestToken.from_real(tok, lex_result.strpool);
-                        _ = (blk_catch_1: { break :blk_catch_1 ((test_tokens.append(test_tok)) catch |__ce_1| { _ = &__ce_1; @panic("OOPS"); }); });
+                        if (test_tokens.append(test_tok)) |_| {} else |__ce_1| { _ = &__ce_1; @panic("OOPS"); }
                     }
                     const str = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}", .{ std.json.fmt(test_tokens.items[0..], .{}) }));
                     var _guard_str = FreeGuard(@TypeOf(str)){ .alloc = bun.default_allocator, .slice = str };
@@ -1132,7 +1132,7 @@ else => {
     }
 
 pub fn setupIOBeforeRun(self: *Interpreter) Maybe(void) {
-            _ = (blk_catch_5: { break :blk_catch_5 ((self.setupIOBeforeRunImpl()) catch |__ce_5| { _ = &__ce_5; return .{ .err = self.takeErr() }; }); });
+            if (self.setupIOBeforeRunImpl()) |_| {} else |__ce_5| { _ = &__ce_5; return .{ .err = self.takeErr() }; }
             return .success;
     }
 
@@ -1265,7 +1265,7 @@ pub fn finish(self: *Interpreter, exit_code: ExitCode) Yield {
                         _ = self.keep_alive.disable();
                         _ = self.#derefRootShellAndIOIfNeeded(true);
                         _ = loop.enter();
-                        _ = (blk_catch_6: { break :blk_catch_6 ((resolve.call(globalThis, .js_undefined, (&.{ JSValue.jsNumberFromU16(exit_code), buffered_stdout, buffered_stderr }))) catch |e| { _ = &e; break :blk_catch_6 globalThis.reportActiveExceptionAsUnhandled(e); }); });
+                        if (resolve.call(globalThis, .js_undefined, (&.{ JSValue.jsNumberFromU16(exit_code), buffered_stdout, buffered_stderr }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
                         _ = jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);
                         _ = jsc.Codegen.JSShellInterpreter.rejectSetCached(this_jsvalue, globalThis, .js_undefined);
                         _ = loop.exit();
@@ -1276,6 +1276,30 @@ pub fn finish(self: *Interpreter, exit_code: ExitCode) Yield {
                 self.exit_code = exit_code;
             }
             return .done;
+    }
+
+pub fn rejectWithPendingException(self: *Interpreter) void {
+            if ((self.event_loop != .js)) {
+                return;
+            }
+            const globalThis = self.globalThis;
+            const err_raw = ((globalThis.tryTakeException()) orelse { return; });
+            const err = (if (err_raw.asException(globalThis.vm())) |exc| JSC__Exception__getValue(exc) else err_raw);
+            const this_jsvalue = self.this_jsvalue;
+            if ((this_jsvalue != .zero)) {
+                if (jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) |reject| {
+                    _ = &reject;
+                    if ((!reject.isUndefined())) {
+                        const loop = self.event_loop.js;
+                        _ = self.keep_alive.disable();
+                        _ = loop.enter();
+                        if (reject.call(globalThis, .js_undefined, (&.{ err }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
+                        _ = jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);
+                        _ = jsc.Codegen.JSShellInterpreter.rejectSetCached(this_jsvalue, globalThis, .js_undefined);
+                        _ = loop.exit();
+                    }
+                }
+            }
     }
 
 pub fn #derefRootShellAndIOIfNeeded(self: *Interpreter, free_buffered_io: bool) void {
@@ -1767,6 +1791,8 @@ const windows = bun.windows;
 const uv = windows.libuv;
 const posix = std.posix;
 const Allocator = std.mem.Allocator;
+
+extern "c" fn JSC__Exception__getValue(exc: *jsc.Exception) callconv(.c) jsc.JSValue;
 
 pub fn OOM(e: anyerror) noreturn {
         if (comptime bun.Environment.allow_assert) {

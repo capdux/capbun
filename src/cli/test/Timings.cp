@@ -32,6 +32,18 @@ const SlowestSortCtx = struct {
     }
 };
 
+const WriteSortCtx = struct {
+    keys: []const []const u8,
+    vals: []const u32,
+
+    static fn lessThan(ctx: WriteSortCtx, a: usize, b: usize): bool {
+        if (ctx.vals[a] != ctx.vals[b]) {
+            return ctx.vals[a] > ctx.vals[b];
+        }
+        return bun.strings.order(ctx.keys[a], ctx.keys[b]) == .lt;
+    }
+};
+
 @root struct Timings {
     /// The first `--timings` path; `--update-timings` writes here.
     path: []const u8,
@@ -265,12 +277,24 @@ const SlowestSortCtx = struct {
         writer.writeAll("{\n  \"version\": 1,\n  \"files\": {") catch bun.outOfMemory();
         const keys = map.keys();
         const vals = map.values();
+        let order = bun.default_allocator.alloc(usize, keys.len) catch bun.outOfMemory();
+        defer bun.default_allocator.free(order);
         let i: usize = 0;
         while (i < keys.len) : (i += 1) {
+            order[i] = i;
+        }
+        std.sort.pdq(usize, order, WriteSortCtx{ keys: keys, vals: vals }, WriteSortCtx.lessThan);
+        i = 0;
+        while (i < keys.len) : (i += 1) {
+            const idx = order[i];
             if (i > 0) writer.writeByte(',') catch bun.outOfMemory();
-            writer.print("\n    {f}: {d}", .{ bun.fmt.formatJSONStringUTF8(keys[i], .{}), vals[i] }) catch bun.outOfMemory();
+            writer.print("\n    {f}: {d}", .{ bun.fmt.formatJSONStringUTF8(keys[idx], .{}), vals[idx] }) catch bun.outOfMemory();
         }
         writer.writeAll(if (keys.len > 0) "\n  }\n}\n" else "}\n}\n") catch bun.outOfMemory();
+
+        if (dir := std.fs.path.dirname(_.path)) {
+            std.fs.cwd().makePath(dir) catch {};
+        }
 
         let tmp_buf: bun.PathBuffer = undefined;
         const tmp_slice = std.fmt.bufPrintZ(&tmp_buf, "{s}.{d}.tmp", .{ _.path, bun.c.getpid() }) catch return;

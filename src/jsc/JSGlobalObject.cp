@@ -205,10 +205,22 @@ inline fn argsIsEmpty(comptime T: type): bool {
         return bun.cpp.Bun__gregorianDateTimeToMS(_, year, month, day, hour, minute, second, millisecond, false);
     }
 
+    pub fn gregorianDateTimeToMSLocal(*_, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32): bun.JSError!f64 {
+        jsc.markBinding(@src());
+        return bun.cpp.Bun__gregorianDateTimeToMS(_, year, month, day, hour, minute, second, millisecond, true);
+    }
+
     pub fn msToGregorianDateTimeUTC(*_, ms: f64): GregorianDateTime {
         jsc.markBinding(@src());
         let dt: GregorianDateTime = undefined;
         bun.cpp.Bun__msToGregorianDateTime(_, ms, false, &dt.year, &dt.month, &dt.day, &dt.hour, &dt.minute, &dt.second, &dt.weekday);
+        return dt;
+    }
+
+    pub fn msToGregorianDateTimeLocal(*_, ms: f64): GregorianDateTime {
+        jsc.markBinding(@src());
+        let dt: GregorianDateTime = undefined;
+        bun.cpp.Bun__msToGregorianDateTime(_, ms, true, &dt.year, &dt.month, &dt.day, &dt.hour, &dt.minute, &dt.second, &dt.weekday);
         return dt;
     }
 

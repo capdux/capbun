@@ -242,7 +242,7 @@ pub const InitOpts = struct {
     ca: []const [:0]const u8 = &.{},
     abs_ca_file_name: [:0]const u8 = "",
     for_install: bool = false,
-    onInitError: ?OnInitErrorFn = null,
+    onInitError: OnInitErrorFn = (&HTTPThread.onInitErrorNoop),
 };
 
 pub const HTTPThread = @This();
@@ -338,10 +338,7 @@ pub fn onStart(opts: InitOpts) void {
         }
         bun.http.http_thread.loop = loop;
         _ = bun.http.http_thread.http_context.init();
-        _ = (blk_catch_2: { break :blk_catch_2 ((bun.http.http_thread.https_context.initWithThreadOpts((&opts))) catch |e| { _ = &e; if (opts.onInitError) |cb| {
-            _ = &cb;
-            _ = cb(e, opts);
-        } }); });
+        if (bun.http.http_thread.https_context.initWithThreadOpts((&opts))) |_| {} else |e| { _ = &e; _ = opts.onInitError(e, opts); }
         _ = bun.http.http_thread.has_awoken.store(true, .monotonic);
         _ = bun.http.http_thread.processEvents();
 }
@@ -369,8 +366,8 @@ pub fn connect(self: *HTTPThread, comptime is_ssl: bool, client: *bun.http.HTTPC
                     var custom_context = try bun.default_allocator.create(HTTPContextTLS);
                     _ = &custom_context;
                     custom_context.* = .{ .ref_count = .init(), .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty };
-                    _ = (blk_catch_3: { break :blk_catch_3 ((custom_context.initWithClientConfig(client)) catch |__ce_3| { _ = &__ce_3; _ = bun.default_allocator.destroy(custom_context);
-                    return error.FailedToOpenSocket; }); });
+                    if (custom_context.initWithClientConfig(client)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.default_allocator.destroy(custom_context);
+                    return error.FailedToOpenSocket; }
                     const now = self.timer.read();
                     _ = bun.handleOom(custom_ssl_context_map.put(requested_config, .{ .ctx = custom_context, .last_used_ns = now, .config_ref = tls.clone() }));
                     if ((custom_ssl_context_map.count() > ssl_context_cache_max_size)) {
@@ -838,7 +835,7 @@ pub const ShutdownReclaim = struct {
     drop_fn: ShutdownReclaimDropFn,
 };
 
-pub const OnInitErrorFn = *const fn (InitError, InitOpts) void;
+pub const OnInitErrorFn = *const fn (InitError, InitOpts) noreturn;
 pub const SslCtxKey = *anyopaque;
 pub const NewHTTPContext = HTTPContextMod.NewHTTPContext;
 pub const HTTPContextTCP = NewHTTPContext(false);
@@ -880,7 +877,7 @@ pub fn shutdownForExit() void {
             _ = shutdown_done_mutex.unlock();
             }
             if ((!shutdown_done)) {
-                _ = (blk_catch_4: { break :blk_catch_4 ((shutdown_done_cond.timedWait((&shutdown_done_mutex), std.time.ns_per_s)) catch |__ce_4| { _ = &__ce_4;  }); });
+                if (shutdown_done_cond.timedWait((&shutdown_done_mutex), std.time.ns_per_s)) |_| {} else |__ce_4| { _ = &__ce_4;  }
             }
         }
         var items: std.ArrayListUnmanaged(ShutdownReclaim) = .empty;

@@ -2,6 +2,8 @@ import validators from "./util/validators.zig";
 import bun from "bun";
 import Argon2 from "../crypto/Argon2.zig";
 
+extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
+
 const Async = bun.Async;
 const JSError = bun.JSError;
 const String = bun.String;
@@ -272,18 +274,14 @@ fn CryptoJob(comptime Ctx: type): type {
 
 pub struct RandomJobCtx {
     value: JSValue,
+    wasm_ptr: ([*]u8)? = null,
     temp_buf: ([]u8)? = null,
     offset: u32,
     length: usize,
     size_unspecified: bool = false,
     result: void = undefined,
-    fn init(*_, _: *JSGlobalObject)! {
-        _.value.protect();
-        _.temp_buf = bun.default_allocator.alloc(u8, _.length)?;
-    }
-    fn runTask(*_, _: void) {
-        if (buf := _.temp_buf) bun.csprng(buf);
-    }
+    fn init(*_, _: *JSGlobalObject)! { _.value.protect(); _.temp_buf = bun.default_allocator.alloc(u8, _.length)?; }
+    fn runTask(*_, _: void) { if (buf := _.temp_buf) bun.csprng(buf); }
     fn runFromJS(global: *JSGlobalObject, callback: JSValue) {
         const vm = global.bunVM();
         if (current := _.value.asArrayBuffer(global)) {
@@ -295,14 +293,17 @@ pub struct RandomJobCtx {
                     vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ .@"null", _.value });
                     return;
                 }
+            } else if (current.isDetached()) {
+                if (ptr := _.wasm_ptr) {
+                    if (buf := _.temp_buf) unsafe { @memcpy(ptr[_.offset .. _.offset + _.length], buf[0.._.length]); }
+                    vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ .@"null", _.value });
+                    return;
+                }
             }
         }
         vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ global.ERR(.CRYPTO_OPERATION_FAILED, "Failed to fill buffer with random bytes", .{}).toJS() });
     }
-    fn deinit(*_) {
-        if (buf := _.temp_buf) { bun.default_allocator.free(buf); _.temp_buf = null; }
-        _.value.unprotect();
-    }
+    fn deinit(*_) { if (buf := _.temp_buf) { bun.default_allocator.free(buf); _.temp_buf = null; } _.value.unprotect(); }
 }
 
 pub struct random {
@@ -560,12 +561,8 @@ pub struct random {
             return JSValue.js_undefined;
         }
 
-        const ctx: JobCtx = .{
-            .value = buf_value,
-            .offset = offset,
-            .length = size,
-            .size_unspecified = size_unspecified,
-        };
+        const wasm_ptr: ([*]u8)? = if (unsafe { JSC__JSValue__isWasmMemory(buf_value) }) buf.slice().ptr else null;
+        const ctx: JobCtx = .{ .value = buf_value, .wasm_ptr = wasm_ptr, .offset = offset, .length = size, .size_unspecified = size_unspecified };
         Job.initAndSchedule(global, callback, &ctx)?;
 
         return JSValue.js_undefined;

@@ -172,7 +172,7 @@ pub fn noop_resolver(input: []const u8) ![]const u8 {
 }
 
 pub fn fileReadError(e: anyerror, stderr: anytype, filename: []const u8, kind: []const u8) noreturn {
-        _ = (blk_catch_180: { break :blk_catch_180 ((stderr.writer().print("Error reading file \"{s}\" for {s}: {s}", .{ filename, kind, @errorName(e) })) catch |__ce_180| { _ = &__ce_180;  }); });
+        if (stderr.writer().print("Error reading file \"{s}\" for {s}: {s}", .{ filename, kind, @errorName(e) })) |_| {} else |__ce_180| { _ = &__ce_180;  }
         _ = std.process.exit(1);
 }
 
@@ -220,11 +220,11 @@ pub fn loadGlobalBunfig(allocator: std.mem.Allocator, ctx: Command.Context, comp
 
 pub fn loadConfigPath(allocator: std.mem.Allocator, auto_loaded: bool, config_path: [:0]const u8, ctx: Command.Context, comptime cmd: Command.Tag) !void {
         if (comptime cmd.readGlobalConfig()) {
-            _ = (blk_catch_181: { break :blk_catch_181 ((loadGlobalBunfig(allocator, ctx, cmd)) catch |e| { _ = &e; if (auto_loaded) {
+            if (loadGlobalBunfig(allocator, ctx, cmd)) |_| {} else |e| { _ = &e; if (auto_loaded) {
                 return;
             }
             _ = Output.prettyErrorln("{}\nreading global config \"{s}\"", .{ e, config_path });
-            break :blk_catch_181 @as(void, Global.exit(1)); }); });
+            _ = Global.exit(1); }
         }
         _ = try loadBunfig(allocator, auto_loaded, config_path, ctx, cmd);
 }
@@ -301,14 +301,14 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
                 ctx.has_loaded_global_config = true;
                 if (getHomeConfigPath((&config_buf))) |path| {
                     _ = &path;
-                    _ = (blk_catch_182: { break :blk_catch_182 ((loadConfigPath(allocator, true, path, ctx, (comptime cmd))) catch |e| { _ = &e; if (ctx.log.hasAny()) {
-                        _ = (blk_catch_183: { break :blk_catch_183 ((ctx.log.print(Output.errorWriter())) catch |__ce_183| { _ = &__ce_183;  }); });
+                    if (loadConfigPath(allocator, true, path, ctx, (comptime cmd))) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
+                        if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_183| { _ = &__ce_183;  }
                     }
                     if (ctx.log.hasAny()) {
                         _ = Output.printError("\n", .{});
                     }
                     _ = Output.err(e, "failed to load bunfig", .{});
-                    break :blk_catch_182 @as(void, Global.crash()); }); });
+                    _ = Global.crash(); }
                 }
             }
         }
@@ -344,14 +344,14 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
             return unreadableConfig(auto_loaded, bun.sys.Error.fromCode(.NAMETOOLONG, .open).withPath(config_path_), config_path_);
         }
         const config_path = config_path_opt.?;
-        _ = (blk_catch_185: { break :blk_catch_185 ((loadConfigPath(allocator, auto_loaded, config_path, ctx, (comptime cmd))) catch |e| { _ = &e; if (ctx.log.hasAny()) {
-            _ = (blk_catch_186: { break :blk_catch_186 ((ctx.log.print(Output.errorWriter())) catch |__ce_186| { _ = &__ce_186;  }); });
+        if (loadConfigPath(allocator, auto_loaded, config_path, ctx, (comptime cmd))) |_| {} else |e| { _ = &e; if (ctx.log.hasAny()) {
+            if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_186| { _ = &__ce_186;  }
         }
         if (ctx.log.hasAny()) {
             _ = Output.printError("\n", .{});
         }
         _ = Output.err(e, "failed to load bunfig", .{});
-        break :blk_catch_185 @as(void, Global.crash()); }); });
+        _ = Global.crash(); }
 }
 
 pub fn loadConfigWithCmdArgs(comptime cmd: Command.Tag, allocator: std.mem.Allocator, args: clap.Args(clap.Help, cmd.params()), ctx: Command.Context) !void {
@@ -366,7 +366,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 .RunCommand => 2,
 .AutoCommand, .RunAsNodeCommand => 1,
 else => 0,
-}) })) catch |e| { _ = &e; _ = (blk_catch_188: { break :blk_catch_188 ((diag.report(Output.errorWriter(), e)) catch |__ce_188| { _ = &__ce_188;  }); });
+}) })) catch |e| { _ = &e; if (diag.report(Output.errorWriter(), e)) |_| {} else |__ce_188| { _ = &__ce_188;  }
         _ = cmd.printHelp(false);
         break :blk_catch_187 Global.exit(1); }); });
         _ = &args;
@@ -397,8 +397,8 @@ else => 0,
             var outbuf: bun.PathBuffer = undefined;
             _ = &outbuf;
             const out = bun.path.joinAbs(try bun.getcwd((&outbuf)), .loose, cwd_arg);
-            _ = (blk_catch_189: { break :blk_catch_189 ((bun.sys.chdir("", out).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "Could not change directory to \"{s}\"\n", .{ cwd_arg });
-            break :blk_catch_189 Global.exit(1); }); });
+            if (bun.sys.chdir("", out).unwrap()) |_| {} else |e| { _ = &e; _ = Output.err(e, "Could not change directory to \"{s}\"\n", .{ cwd_arg });
+            _ = Global.exit(1); }
             break :brk try allocator.dupeZ(u8, out);
 };
         } else {
@@ -585,7 +585,7 @@ else => 0,
                         }
                     }
                     if ((!dup)) {
-                        _ = (blk_catch_199: { break :blk_catch_199 ((list.append(p)) catch |__ce_199| { _ = &__ce_199; break :blk_catch_199 bun.outOfMemory(); }); });
+                        if (list.append(p)) |_| {} else |__ce_199| { _ = &__ce_199; _ = bun.outOfMemory(); }
                     }
                 }
                 ctx.test_options.timings_files = list.items;
@@ -794,12 +794,23 @@ else => 0,
             }
             if (args.option("--print")) |script| {
                 _ = &script;
-                ctx.runtime_options.eval.script = script;
+                if (((strings.eqlComptime(script, "e") and (ctx.positionals.len > 0)) and hasCombinedPrintEvalFlag("-pe"))) {
+                    ctx.runtime_options.eval.script = ctx.positionals[0];
+                    ctx.positionals = ctx.positionals[1..];
+                } else {
+                    ctx.runtime_options.eval.script = script;
+                }
                 ctx.runtime_options.eval.eval_and_print = true;
             } else {
                 if (args.option("--eval")) |script| {
                     _ = &script;
-                    ctx.runtime_options.eval.script = script;
+                    if (((strings.eqlComptime(script, "p") and (ctx.positionals.len > 0)) and hasCombinedPrintEvalFlag("-ep"))) {
+                        ctx.runtime_options.eval.script = ctx.positionals[0];
+                        ctx.positionals = ctx.positionals[1..];
+                        ctx.runtime_options.eval.eval_and_print = true;
+                    } else {
+                        ctx.runtime_options.eval.script = script;
+                    }
                 }
             }
             ctx.runtime_options.if_present = args.flag("--if-present");
@@ -1608,4 +1619,17 @@ else => logger.Log.Level.err,
             debug_flags.print_breakpoints = args.options("--breakpoint-print");
         }
         return opts;
+}
+
+pub fn hasCombinedPrintEvalFlag(flag: []const u8) bool {
+        for (cp_iter_slice(bun.argv[@min(1, bun.argv.len)..])) |arg| {
+            _ = &arg;
+            if (strings.eqlComptime(arg, "--")) {
+                break;
+            }
+            if (strings.eql(arg, flag)) {
+                return true;
+            }
+        }
+        return false;
 }

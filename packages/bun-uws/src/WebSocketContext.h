@@ -111,7 +111,6 @@ private:
                         webSocketContextData->closeHandler(ws, 1006, reason);
                     }
                 }
-                us_socket_shutdown_read((us_socket_t *) s);
                 return;
             }
         }
@@ -135,15 +134,20 @@ private:
 
                         LoopData *loopData = (LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) s)));
                         /* Decompress using shared or dedicated decompressor */
+                        bool tooBig = false;
                         std::optional<std::string_view> inflatedFrame;
                         if (webSocketData->inflationStream) {
-                            inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, false);
+                            inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, false, &tooBig);
                         } else {
-                            inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, true);
+                            inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, true, &tooBig);
                         }
 
                         if (!inflatedFrame.has_value()) {
-                            forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE_INFLATION, 1009);
+                            if (tooBig) {
+                                forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE, 1009);
+                            } else {
+                                forceClose(webSocketState, s, ERR_INVALID_COMPRESSED_DATA, 1007);
+                            }
                             return true;
                         } else {
                             data = (char *) inflatedFrame->data();
@@ -190,15 +194,20 @@ private:
                             LoopData *loopData = (LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) s)));
 
                             /* Decompress using shared or dedicated decompressor */
+                            bool tooBig = false;
                             std::optional<std::string_view> inflatedFrame;
                             if (webSocketData->inflationStream) {
-                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, false);
+                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, false, &tooBig);
                             } else {
-                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, true);
+                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, true, &tooBig);
                             }
 
                             if (!inflatedFrame.has_value()) {
-                                forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE_INFLATION, 1009);
+                                if (tooBig) {
+                                    forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE, 1009);
+                                } else {
+                                    forceClose(webSocketState, s, ERR_INVALID_COMPRESSED_DATA, 1007);
+                                }
                                 return true;
                             } else {
                                 data = (char *) inflatedFrame->data();
@@ -412,8 +421,8 @@ private:
                 /* Now perform the actual TCP/TLS shutdown which was postponed due to backpressure */
                 asyncSocket->shutdown();
             }
-        } else if (!backpressure || backpressure > asyncSocket->getBufferedAmount()) {
-            /* Only call drain if we actually drained backpressure or if we came here with 0 backpressure */
+        } else if (backpressure > asyncSocket->getBufferedAmount()) {
+            /* Only call drain if we actually drained backpressure */
             auto *webSocketContextData = getExtS(s);
             if (webSocketContextData->drainHandler) {
                 webSocketContextData->drainHandler((WebSocket<SSL, isServer, USERDATA> *) s);

@@ -2443,7 +2443,10 @@ pub fn recv(fd: bun.FD, buf: []u8, flag: u32): Maybe(usize) {
         }
     } else {
         while (true) {
-            const rc = linux.recvfrom(fd.cast(), buf.ptr, adjusted_len, flag, null, null);
+            const rc = if (comptime builtin.link_libc)
+                std.c.recv(fd.cast(), buf.ptr, adjusted_len, @as(c_int, @bitCast(flag)))
+            else
+                linux.recvfrom(fd.cast(), buf.ptr, adjusted_len, flag, null, null);
 
             if (e := Maybe(usize).errnoSysFd(rc, .recv, fd)) {
                 if (e.getErrno() == .INTR) continue;
@@ -2451,7 +2454,7 @@ pub fn recv(fd: bun.FD, buf: []u8, flag: u32): Maybe(usize) {
                 return e;
             }
             log("recv({f}, {d}) = {d} {f}", .{ fd, adjusted_len, rc, debug_timer });
-            return { result: @as(usize, i32(rc)) };
+            return { result: @as(usize, @intCast(rc)) };
         }
     }
 }
@@ -2492,7 +2495,10 @@ pub fn send(fd: bun.FD, buf: []const u8, flag: u32): Maybe(usize) {
     } else {
         const debug_timer = bun.Output.DebugTimer.start();
         while (true) {
-            const rc = linux.sendto(fd.cast(), buf.ptr, buf.len, flag, null, 0);
+            const rc = if (comptime builtin.link_libc)
+                std.c.send(fd.cast(), buf.ptr, buf.len, flag)
+            else
+                linux.sendto(fd.cast(), buf.ptr, buf.len, flag, null, 0);
 
             if (e := Maybe(usize).errnoSysFd(rc, .send, fd)) {
                 if (e.getErrno() == .INTR) continue;
@@ -2501,7 +2507,7 @@ pub fn send(fd: bun.FD, buf: []const u8, flag: u32): Maybe(usize) {
             }
 
             syslog("send({f}, {d}) = {d} ({f})", .{ fd, buf.len, rc, debug_timer });
-            return { result: @as(usize, i32(rc)) };
+            return { result: @as(usize, @intCast(rc)) };
         }
     }
 }

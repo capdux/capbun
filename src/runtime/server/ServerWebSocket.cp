@@ -70,6 +70,7 @@ struct Corker {
 #this_value: jsc.JSRef = .empty(),
 #flags: Flags = .{},
 #signal: (*bun.webcore.AbortSignal)? = null,
+#paused: bool = false,
 
 
 inline fn websocket(): uws.AnyWebSocket {
@@ -1191,6 +1192,11 @@ fn close(
 
     const _msg_guard = DeinitGuard<@TypeOf(message_value)>{ ptr: unsafe { &message_value } };
 
+    if (_.#paused) {
+        _.#paused = false;
+        const sock_ptr: *uws.us_socket_t = unsafe { @ptrCast(_.websocket().raw()) };
+        sock_ptr.resumeSocket();
+    }
     _.#flags.closed = true;
     _.websocket().end(code, message_value.slice());
     return JSValue.js_undefined;
@@ -1208,10 +1214,61 @@ fn terminate(
         return JSValue.js_undefined;
     }
 
+    _.#paused = false;
     _.#flags.closed = true;
     _.websocket().close();
 
     return JSValue.js_undefined;
+}
+
+fn pause(
+    *_,
+    _: *jsc.JSGlobalObject,
+    _: *jsc.CallFrame,
+): JSValue ! bun.JSError {
+    log("pause()", .{});
+
+    if (_.isClosed()) {
+        return JSValue.js_undefined;
+    }
+
+    if (!_.#paused) {
+        _.#paused = true;
+        const sock_ptr: *uws.us_socket_t = unsafe { @ptrCast(_.websocket().raw()) };
+        sock_ptr.pause();
+    }
+
+    return JSValue.js_undefined;
+}
+
+fn doResume(
+    *_,
+    _: *jsc.JSGlobalObject,
+    _: *jsc.CallFrame,
+): JSValue ! bun.JSError {
+    log("resume()", .{});
+
+    if (_.isClosed()) {
+        return JSValue.js_undefined;
+    }
+
+    if (_.#paused) {
+        _.#paused = false;
+        const sock_ptr: *uws.us_socket_t = unsafe { @ptrCast(_.websocket().raw()) };
+        sock_ptr.resumeSocket();
+    }
+
+    return JSValue.js_undefined;
+}
+
+fn getIsPaused(
+    *_,
+    _: *jsc.JSGlobalObject,
+): JSValue {
+    if (_.isClosed()) {
+        return JSValue.jsBoolean(false);
+    }
+    return JSValue.jsBoolean(_.#paused);
 }
 
 fn getBinaryType(

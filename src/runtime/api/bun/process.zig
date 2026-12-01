@@ -310,7 +310,7 @@ pub fn __cp_deinit(self: *SubreaperGuard) void {
             if (comptime Environment.isLinux) {
                 if (self.no_orphans) {
                     _ = bun.ParentDeathWatchdog.killSubreaperAdoptees(self.siblings);
-                    _ = (blk_catch_0: { break :blk_catch_0 ((std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 0 })) catch |__ce_0| { _ = &__ce_0;  }); });
+                    if (std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 0 })) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 }
             }
     }
@@ -453,7 +453,7 @@ pub fn __cp_deinit(self: *PdeathsigRestoreGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((self.ppid > 1)) {
-                _ = (blk_catch_1: { break :blk_catch_1 ((std.posix.prctl(.SET_PDEATHSIG, .{ std.posix.SIG.KILL })) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (std.posix.prctl(.SET_PDEATHSIG, .{ std.posix.SIG.KILL })) |_| {} else |__ce_1| { _ = &__ce_1;  }
             }
     }
 };
@@ -1171,7 +1171,7 @@ pub fn loop(self: *@This()) void {
                 _ = &batch;
                 var iter = batch.iterator();
                 _ = &iter;
-                _ = ((self.active.ensureUnusedCapacity(batch.count)) catch unreachable);
+                _ = (self.active.ensureUnusedCapacity(batch.count)) catch unreachable;
                 while (iter.next()) |task| {
                     _ = self.active.appendAssumeCapacity(task.process);
                     _ = task.deinit();
@@ -1231,10 +1231,10 @@ _ = instance.js_process.append(process);
 } else {
 _ = @compileError("Unknown Process type");
 }
-            _ = (blk_catch_2: { break :blk_catch_2 ((init()) catch |__ce_2| { _ = &__ce_2; @panic("Failed to start WaiterThread"); }); });
+            if (init()) |_| {} else |__ce_2| { _ = &__ce_2; @panic("Failed to start WaiterThread"); }
             if (comptime Environment.isLinux) {
                 const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
-                _ = (blk_catch_3: { break :blk_catch_3 ((std.posix.write(instance.eventfd.cast(), (&one))) catch |__ce_3| { _ = &__ce_3; @panic("Failed to write to eventfd"); }); });
+                if (std.posix.write(instance.eventfd.cast(), (&one))) |_| {} else |__ce_3| { _ = &__ce_3; @panic("Failed to write to eventfd"); }
             }
     }
 
@@ -1254,7 +1254,7 @@ pub fn init() !void {
 
 pub fn wakeup(_: c_int) callconv(.c) void {
             const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
-            _ = (blk_catch_4: { break :blk_catch_4 ((bun.sys.write(instance.eventfd, (&one)).unwrap()) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0; }); });
+            if (bun.sys.write(instance.eventfd, (&one)).unwrap()) |_| {} else |__ce_4| { _ = &__ce_4; _ = 0; }
     }
 
 pub fn reloadHandlers() void {
@@ -1286,7 +1286,7 @@ pub fn loop() void {
                     if (((blk_catch_5: { break :blk_catch_5 ((bun.sys.read(inst.eventfd, (&buf)).unwrap()) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 0; }); }) > 0)) {
                         continue :outer;
                     }
-                    _ = (blk_catch_6: { break :blk_catch_6 ((std.posix.poll((&polls), std.math.maxInt(i32))) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); });
+                    if (std.posix.poll((&polls), std.math.maxInt(i32))) |_| {} else |__ce_6| { _ = &__ce_6; _ = 0; }
                 } else {
                     var mask = std.posix.sigemptyset();
                     _ = &mask;
@@ -1859,7 +1859,7 @@ pub fn spawnPosix(options: *const Options, argv: [*:null]OptCStr, envp: [*:null]
             const siblings = (if ((Environment.isLinux and no_orphans)) bun.ParentDeathWatchdog.snapshotChildren((&siblings_buf)) else siblings_buf[0..0]);
             if (comptime Environment.isLinux) {
                 if (no_orphans) {
-                    _ = (blk_catch_7: { break :blk_catch_7 ((std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 1 })) catch |__ce_7| { _ = &__ce_7;  }); });
+                    if (std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 1 })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
             }
             var subreaper_guard = SubreaperGuard{ .no_orphans = no_orphans, .siblings = siblings };
@@ -1870,7 +1870,7 @@ pub fn spawnPosix(options: *const Options, argv: [*:null]OptCStr, envp: [*:null]
             _ = &no_orphans_kq;
             if (comptime Environment.isMac) {
                 if (no_orphans) {
-                    if ((blk_catch_8: { break :blk_catch_8 ((std.posix.kqueue()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 null; }); })) |kq| {
+                    if (((std.posix.kqueue()) catch null)) |kq| {
                         _ = &kq;
                         no_orphans_kq = bun.FD.fromNative(kq);
                     }
@@ -2180,7 +2180,7 @@ if ((e.getErrno() == .SRCH)) {
             var __ppid_fd_guard_moved = false; _ = &__ppid_fd_guard_moved;
             defer if (!__ppid_fd_guard_moved) { __ppid_fd_guard_moved = true; const __T = @TypeOf(ppid_fd_guard); if (@typeInfo(__T) == .optional) { if (ppid_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ppid_fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ppid_fd_guard; _drop_val.__cp_deinit(); } };
             if ((ppid > 1)) {
-                _ = (blk_catch_9: { break :blk_catch_9 ((std.posix.prctl(.SET_PDEATHSIG, .{ 0 })) catch |__ce_9| { _ = &__ce_9;  }); });
+                if (std.posix.prctl(.SET_PDEATHSIG, .{ 0 })) |_| {} else |__ce_9| { _ = &__ce_9;  }
             }
             var pdeathsig_guard = PdeathsigRestoreGuard{ .ppid = ppid };
             _ = &pdeathsig_guard;
@@ -2284,7 +2284,7 @@ pub fn drainFd(fd: *bun.FD, out_fd: *bun.FD, bytes: *std.array_list.Managed(u8))
                 return null;
             }
             while (true) {
-                _ = (blk_catch_10: { break :blk_catch_10 ((bytes.ensureUnusedCapacity(16384)) catch |__ce_10| { _ = &__ce_10; return bun.sys.Error.fromCode(.NOMEM, .recv); }); });
+                if (bytes.ensureUnusedCapacity(16384)) |_| {} else |__ce_10| { _ = &__ce_10; return bun.sys.Error.fromCode(.NOMEM, .recv); }
                 switch (bun.sys.recvNonBlock(fd.*, bytes.unusedCapacitySlice())) {
 .err => |e| {
 if ((e.isRetry() or (e.getErrno() == .PIPE))) {
@@ -2511,8 +2511,8 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         _ = &err_fds_guard;
         var __err_fds_guard_moved = false; _ = &__err_fds_guard_moved;
         defer if (!__err_fds_guard_moved) { __err_fds_guard_moved = true; const __T = @TypeOf(err_fds_guard); if (@typeInfo(__T) == .optional) { if (err_fds_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { err_fds_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = err_fds_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_12: { break :blk_catch_12 ((attr.set(@intCast(flags))) catch |__ce_12| { _ = &__ce_12;  }); });
-        _ = (blk_catch_13: { break :blk_catch_13 ((attr.resetSignals()) catch |__ce_13| { _ = &__ce_13;  }); });
+        if (attr.set(@intCast(flags))) |_| {} else |__ce_12| { _ = &__ce_12;  }
+        if (attr.resetSignals()) |_| {} else |__ce_13| { _ = &__ce_13;  }
         if (options.ipc) |ipc| {
             _ = &ipc;
             _ = try actions.inherit(ipc);
@@ -2560,8 +2560,8 @@ if (Environment.isLinux) {
 else => "spawn_stdio_generic",
 });
                         const fd = (blk_catch_14: { break :blk_catch_14 ((bun.sys.memfd_create(label, .cross_process).unwrap()) catch |__ce_14| { _ = &__ce_14; break :use_memfd; }); });
-                        _ = (blk_catch_15: { break :blk_catch_15 ((to_close_on_error.append(fd)) catch |__ce_15| { _ = &__ce_15;  }); });
-                        _ = (blk_catch_16: { break :blk_catch_16 ((to_set_cloexec.append(fd)) catch |__ce_16| { _ = &__ce_16;  }); });
+                        if (to_close_on_error.append(fd)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                        if (to_set_cloexec.append(fd)) |_| {} else |__ce_16| { _ = &__ce_16;  }
                         _ = try actions.dup2(fd, fileno);
                         stdio.* = fd;
                         spawned.memfds[cp_cast_int(usize, i)] = true;
@@ -2613,6 +2613,7 @@ _ = try actions.dup2(fd, fileno);
         if (dup_stdout_to_stderr) {
             _ = try actions.dup2(stdio_options[1].dup2.to.toFd(), stdio_options[1].dup2.out.toFd());
         }
+        const min_safe_fd: i32 = (if (comptime @typeInfo(@TypeOf((3 + options.extra_fds.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + options.extra_fds.len))) else cp_cast_int(i32, (3 + options.extra_fds.len)));
         {
             var i: i32 = 0;
             _ = &i;
@@ -2629,8 +2630,7 @@ _ = try actions.inherit(fileno);
                 _ = try extra_fds.append(.unavailable);
 },
 .ignore => {
-_ = try actions.close(fileno);
-                _ = try extra_fds.append(.unavailable);
+_ = try extra_fds.append(.unavailable);
 },
 .path => |path| {
 _ = try actions.open(fileno, path, (bun.O.RDWR | bun.O.CREAT), 436);
@@ -2641,7 +2641,20 @@ const extra_pair_res = bun.sys.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STRE
                 if ((extra_pair_res == .err)) {
                     return .{ .err = extra_pair_res.err };
                 }
-                const fds: [2]bun.FD = extra_pair_res.result;
+                var fds: [2]bun.FD = extra_pair_res.result;
+                _ = &fds;
+                if ((fds[1].native() < min_safe_fd)) {
+                    const FcntlArgType = (if (comptime Environment.isLinux) usize else c_int);
+                    switch (bun.sys.fcntl(fds[1], (if (comptime @typeInfo(@TypeOf(bun.c.F_DUPFD_CLOEXEC)) == .@"enum") cp_cast_int(i32, @intFromEnum(bun.c.F_DUPFD_CLOEXEC)) else cp_cast_int(i32, bun.c.F_DUPFD_CLOEXEC)), @as(FcntlArgType, @intCast(min_safe_fd)))) {
+.result => |safe_fd| {
+_ = fds[1].close();
+                    fds[cp_cast_int(usize, 1)] = bun.FD.fromNative((if (comptime @typeInfo(@TypeOf(safe_fd)) == .@"enum") cp_cast_int(i32, @intFromEnum(safe_fd)) else cp_cast_int(i32, safe_fd)));
+},
+.err => {
+
+},
+}
+                }
                 if (((ipc == .ipc) or ((!options.sync) and (ipc == .buffer)))) {
                     _ = try bun.sys.setNonblocking(fds[0]).unwrap();
                 }
@@ -2658,6 +2671,16 @@ _ = try actions.dup2(fd, fileno);
                 _ = try extra_fds.append(.{ .unowned_fd = fd });
 },
 }
+            }
+        }
+        {
+            var i: i32 = 0;
+            _ = &i;
+            const __end_24 = options.extra_fds.len;
+            while (i < __end_24) : (i += 1) {
+                if ((options.extra_fds[@as(usize, @intCast(i))] == .ignore)) {
+                    _ = try actions.close(bun.FD.fromNative((if (comptime @typeInfo(@TypeOf((3 + i))) == .@"enum") cp_cast_int(i32, @intFromEnum((3 + i))) else cp_cast_int(i32, (3 + i)))));
+                }
             }
         }
         const argv0 = ((options.argv0) orelse ((argv[0]).?));
@@ -2828,8 +2851,8 @@ stdio.flags = uv.UV_INHERIT_FD;
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_24 = options.extra_fds.len;
-            while (i < __end_24) : (i += 1) {
+            const __end_25 = options.extra_fds.len;
+            while (i < __end_25) : (i += 1) {
                 const ipc = options.extra_fds[@as(usize, @intCast(i))];
                 const stdio: *uv.uv_stdio_container_t = (&stdio_containers.items[@as(usize, @intCast((3 + i)))]);
                 const flag = (if (comptime @typeInfo(@TypeOf(uv.O.RDWR)) == .@"enum") cp_cast_int(u32, @intFromEnum(uv.O.RDWR)) else cp_cast_int(u32, uv.O.RDWR));
@@ -2935,8 +2958,8 @@ result_stdio.* = .unavailable;
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_25 = options.extra_fds.len;
-            while (i < __end_25) : (i += 1) {
+            const __end_26 = options.extra_fds.len;
+            while (i < __end_26) : (i += 1) {
                 const input = (&options.extra_fds[@as(usize, @intCast(i))]);
                 switch (input.*) {
 .ipc, .buffer => {

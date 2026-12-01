@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <string.h>
 
 // libuv does the annoying thing of #undef'ing these
 #include <errno.h>
@@ -62,6 +63,28 @@ uv_pid_t uv_os_getpid()
 uv_pid_t uv_os_getppid()
 {
     return getppid();
+}
+
+UV_EXTERN int uv_cwd(char* buffer, size_t* size)
+{
+    if (buffer == NULL || size == NULL || *size == 0)
+        return UV_EINVAL;
+
+    char* cwd = getcwd(NULL, 0);
+    if (cwd == NULL)
+        return UV__ERR(errno);
+
+    size_t len = strlen(cwd);
+    if (*size < len + 1) {
+        *size = len + 1;
+        free(cwd);
+        return UV_ENOBUFS;
+    }
+
+    memcpy(buffer, cwd, len + 1);
+    *size = len;
+    free(cwd);
+    return 0;
 }
 
 UV_EXTERN void uv_once(uv_once_t* guard, void (*callback)(void))

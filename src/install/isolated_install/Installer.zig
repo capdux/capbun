@@ -689,7 +689,7 @@ _ = unreachable;
                     var __staging_moved = false; _ = &__staging_moved;
                     defer if (!__staging_moved) { __staging_moved = true; const __T = @TypeOf(staging); if (@typeInfo(__T) == .optional) { if (staging) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { staging.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = staging; _drop_val.__cp_deinit(); } };
                     _ = installer.appendGlobalStoreEntryPath((&staging.val), self.entry_id, .staging);
-                    _ = (blk_catch_0: { break :blk_catch_0 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_0| { _ = &__ce_0;  }); });
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 }
                 var cached_package_dir = OptCloseGuard{ .fd = null };
                 _ = &cached_package_dir;
@@ -876,7 +876,7 @@ switch (installer.linkSymlinkDependencies(self.entry_id, pkg_id, dep_id, (&pkg_r
 return Yield.failure(.{ .symlink_dependencies = err });
 },
 }
-                _ = (blk_catch_1: { break :blk_catch_1 ((installer.linkDependencyBins(self.entry_id)) catch |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }); });
+                if (installer.linkDependencyBins(self.entry_id)) |_| {} else |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }
                 switch (pkg_res.tag) {
 .uninitialized, .root, .workspace, .folder, .symlink, .single_file_module => {
 
@@ -968,7 +968,7 @@ if (((!installer.manager.options.do.run_scripts) or (self.entry_id == .root))) {
                         _ = &log;
                         var __log_moved = false; _ = &__log_moved;
                         defer if (!__log_moved) { __log_moved = true; const __T = @TypeOf(log); if (@typeInfo(__T) == .optional) { if (log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = log; _drop_val.__cp_deinit(); } };
-                        if ((blk_catch_3: { break :blk_catch_3 ((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf), (&pkg_res))) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 null; }); })) |list| {
+                        if (((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf), (&pkg_res))) catch null)) |list| {
                             _ = &list;
                             if ((list.total > 0)) {
                                 _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
@@ -1319,7 +1319,7 @@ _ = Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}
 },
 .patching => |patch_log| {
 _ = Output.errGeneric("failed to patch package: {s}@{f}", .{ pkg_name.slice(string_buf), pkg_res.fmt(string_buf, .auto) });
-            _ = (blk_catch_5: { break :blk_catch_5 ((patch_log.print(Output.errorWriter())) catch |__ce_5| { _ = &__ce_5;  }); });
+            if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
 },
 .binaries => |bin_err| {
 _ = Output.err(bin_err, "failed to link binaries for package: {s}@{f}", .{ pkg_name.slice(string_buf), pkg_res.fmt(string_buf, .auto) });
@@ -1338,7 +1338,7 @@ else => {
                 var __staging_moved = false; _ = &__staging_moved;
                 defer if (!__staging_moved) { __staging_moved = true; const __T = @TypeOf(staging); if (@typeInfo(__T) == .optional) { if (staging) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { staging.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = staging; _drop_val.__cp_deinit(); } };
                 _ = self.appendGlobalStoreEntryPath((&staging.val), entry_id, .staging);
-                _ = (blk_catch_6: { break :blk_catch_6 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_6| { _ = &__ce_6;  }); });
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_6| { _ = &__ce_6;  }
             }
             switch (pkg_res.tag) {
 .uninitialized, .single_file_module, .root, .workspace, .symlink => {
@@ -1429,7 +1429,7 @@ pub fn onTaskComplete(self: *Installer, entry_id: Store.Entry.Id, state: OnTaskC
             const real_state = state_pair[1];
             switch (real_state) {
 .success => {
-self.summary.success = (self.summary.success + 1);
+
 },
 .skipped => {
 self.summary.skipped = (self.summary.skipped + 1);
@@ -1781,7 +1781,7 @@ return .success;
 },
 .err => |err| {
 if ((!self.isRenameCollision(err))) {
-                _ = (blk_catch_7: { break :blk_catch_7 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_7| { _ = &__ce_7;  }); });
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 return .initErr(err);
             }
             if (self.manager.options.enable.force_install) {
@@ -1793,22 +1793,22 @@ if ((!self.isRenameCollision(err))) {
                 _ = old.val.appendFmt("{f}.old-{x}", .{ Store.Entry.fmtGlobalStorePath(entry_id, self.store, self.lockfile), bun.fastRandom() });
                 if (sys.renameat(FD.cwd(), final.val.sliceZ(), FD.cwd(), old.val.sliceZ()).asErr()) |swap_err| {
                     _ = &swap_err;
-                    _ = (blk_catch_8: { break :blk_catch_8 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_8| { _ = &__ce_8;  }); });
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_8| { _ = &__ce_8;  }
                     return .initErr(swap_err);
                 }
                 switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
 .result => {
-_ = (blk_catch_9: { break :blk_catch_9 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_9| { _ = &__ce_9;  }); });
+if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 return .success;
 },
 .err => |publish_err| {
-_ = (blk_catch_10: { break :blk_catch_10 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_10| { _ = &__ce_10;  }); });
-                _ = (blk_catch_11: { break :blk_catch_11 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_11| { _ = &__ce_11;  }); });
+if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 return (if (self.isRenameCollision(publish_err)) .success else .initErr(publish_err));
 },
 }
             }
-            _ = (blk_catch_12: { break :blk_catch_12 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_12| { _ = &__ce_12;  }); });
+            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
             return .success;
 },
 }
@@ -1847,7 +1847,7 @@ switch (err.getErrno()) {
 .NOENT => {
 if (dest.val.dirname()) |parent| {
                 _ = &parent;
-                _ = (blk_catch_13: { break :blk_catch_13 ((FD.cwd().makePath(u8, parent)) catch |__ce_13| { _ = &__ce_13;  }); });
+                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_13| { _ = &__ce_13;  }
             }
 },
 .EXIST => {
@@ -1861,7 +1861,7 @@ const is_symlink = (if (comptime Environment.isWindows) (if (sys.getFileAttribut
                     _ = sys.unlink(dest.val.sliceZ());
                 }
             } else {
-                _ = (blk_catch_14: { break :blk_catch_14 ((FD.cwd().deleteTree(dest.val.slice())) catch |__ce_14| { _ = &__ce_14;  }); });
+                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
             }
 },
 else => {

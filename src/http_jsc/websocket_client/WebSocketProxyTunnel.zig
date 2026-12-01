@@ -424,6 +424,14 @@ pub fn resumeStream(self: WebSocketProxyTunnel) bool {
 .none => false,
 });
 }
+
+pub fn fd(self: WebSocketProxyTunnel) bun.FD {
+        return (switch (self.#socket) {
+.tcp => |s| s.fd(),
+.ssl => |s| s.fd(),
+.none => bun.invalid_fd,
+});
+}
 const ErrorCode = WsClientPkg.ErrorCode;
 const WebSocketClient = WsClientPkg.NewWebSocketClient(false);
 const NewHTTPUpgradeClient = UpgradeClientPkg.NewHTTPUpgradeClient;

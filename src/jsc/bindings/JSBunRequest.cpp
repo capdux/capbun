@@ -122,7 +122,7 @@ JSBunRequest* JSBunRequest::clone(JSC::VM& vm, JSGlobalObject* globalObject)
         for (auto& property : propertyNames) {
             auto value = params->get(globalObject, property);
             RETURN_IF_EXCEPTION(throwScope, nullptr);
-            paramsClone->putDirect(vm, property, value);
+            paramsClone->putDirectMayBeIndex(globalObject, property, value);
         }
 
         clone->setParams(paramsClone);

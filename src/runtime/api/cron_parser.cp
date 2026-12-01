@@ -94,29 +94,35 @@ pub struct CronExpression {
         return stream.getWritten();
     }
 
-    /// Compute the next UTC time (in ms since epoch) that matches this
+    /// Compute the next local time (in ms since epoch) that matches this
     /// expression, strictly after `from_ms`. Returns null if no match found
     /// within 8 years.
     fn next(globalObject: *jsc.JSGlobalObject, from_ms: f64): bun.JSError!f64? {
         const MAX_ECMASCRIPT_TIME: f64 = 8.64e15;
         if (std.math.isNan(from_ms) || @abs(from_ms) > MAX_ECMASCRIPT_TIME) return null;
 
-        let dt = globalObject.msToGregorianDateTimeUTC(from_ms);
-        const start_year = dt.year;
-        dt.minute += 1;
-        dt.second = 0;
+        const prev_dt = globalObject.msToGregorianDateTimeLocal(from_ms);
+        const start_year = prev_dt.year;
+        let cur_ms: f64 = (@floor(from_ms / 60000.0) + 1.0) * 60000.0;
+        if (cur_ms > MAX_ECMASCRIPT_TIME) return null;
+
+        let dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+        if (dt.year == prev_dt.year && dt.month == prev_dt.month && dt.day == prev_dt.day) {
+            const gap_start_min: i32 = prev_dt.hour * 60 + prev_dt.minute + 1;
+            const gap_end_min: i32 = dt.hour * 60 + dt.minute;
+            if (gap_end_min > gap_start_min + 1) {
+                if (gap_ms := _.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)?) {
+                    return gap_ms;
+                }
+            }
+        }
 
         while (dt.year - start_year <= 8) {
-            // Normalize overflow + recompute weekday via a UTC round-trip.
-            const candidate_ms = (globalObject.gregorianDateTimeToMSUTC(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, 0))?;
-            if (std.math.isNan(candidate_ms) || candidate_ms > MAX_ECMASCRIPT_TIME) return null;
-            dt = globalObject.msToGregorianDateTimeUTC(candidate_ms);
-
             if (!bitSet(u16, _.months, @intCast(dt.month))) {
-                dt.month += 1;
-                dt.day = 1;
-                dt.hour = 0;
-                dt.minute = 0;
+                const next_ms = globalObject.gregorianDateTimeToMSLocal(dt.year, dt.month + 1, 1, 0, 0, 0, 0)?;
+                if (std.math.isNan(next_ms) || next_ms > MAX_ECMASCRIPT_TIME) return null;
+                cur_ms = if (next_ms > cur_ms) next_ms else cur_ms + 60000.0;
+                dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                 continue;
             }
             // POSIX: if both DOM and DOW are restricted (not `*`), either
@@ -128,24 +134,60 @@ pub struct CronExpression {
             else
                 day_ok && weekday_ok;
             if (!day_match) {
-                dt.day += 1;
-                dt.hour = 0;
-                dt.minute = 0;
+                const next_ms = globalObject.gregorianDateTimeToMSLocal(dt.year, dt.month, dt.day + 1, 0, 0, 0, 0)?;
+                if (std.math.isNan(next_ms) || next_ms > MAX_ECMASCRIPT_TIME) return null;
+                cur_ms = if (next_ms > cur_ms) next_ms else cur_ms + 60000.0;
+                dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                 continue;
             }
             if (!bitSet(u32, _.hours, @intCast(dt.hour))) {
-                dt.hour += 1;
-                dt.minute = 0;
+                const before_dt = dt;
+                const step_ms = cur_ms + @as(f64, @floatFromInt(60 - dt.minute)) * 60000.0;
+                if (step_ms > MAX_ECMASCRIPT_TIME) return null;
+                cur_ms = step_ms;
+                dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                if (dt.year == before_dt.year && dt.month == before_dt.month && dt.day == before_dt.day) {
+                    const gap_start_min: i32 = before_dt.hour * 60 + 60;
+                    const gap_end_min: i32 = dt.hour * 60 + dt.minute;
+                    if (gap_end_min > gap_start_min) {
+                        if (gap_ms := _.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)?) {
+                            return gap_ms;
+                        }
+                    }
+                }
                 continue;
             }
             if (!bitSet(u64, _.minutes, @intCast(dt.minute))) {
-                dt.minute += 1;
+                cur_ms += 60000.0;
+                if (cur_ms > MAX_ECMASCRIPT_TIME) return null;
+                dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                 continue;
             }
 
-            const result_ms = globalObject.gregorianDateTimeToMSUTC(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0, 0)?;
-            if (std.math.isNan(result_ms) || result_ms > MAX_ECMASCRIPT_TIME) return null;
-            return result_ms;
+            return cur_ms;
+        }
+        return null;
+    }
+
+    fn firstMatchInGap(
+        globalObject: *jsc.JSGlobalObject,
+        year: i32,
+        month: i32,
+        day: i32,
+        start_min: i32,
+        end_min: i32,
+        from_ms: f64,
+    ): bun.JSError!f64? {
+        let total_min = start_min;
+        while (total_min < end_min) : (total_min += 1) {
+            const h = @divTrunc(total_min, 60);
+            const m = @rem(total_min, 60);
+            if (h >= 0 && h < 24 && bitSet(u32, _.hours, @intCast(h)) && bitSet(u64, _.minutes, @intCast(m))) {
+                const shifted_ms = globalObject.gregorianDateTimeToMSLocal(year, month, day, h, m, 0, 0)?;
+                if (!std.math.isNan(shifted_ms) && shifted_ms <= 8.64e15 && shifted_ms > from_ms) {
+                    return shifted_ms;
+                }
+            }
         }
         return null;
     }

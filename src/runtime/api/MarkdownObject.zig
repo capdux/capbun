@@ -108,6 +108,22 @@ pub const TagIndex = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const ArrayBufferPinGuard = struct {
+    value: jsc.JSValue,
+    pinned: bool,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *ArrayBufferPinGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.pinned) {
+                {
+                    _ = JSC__JSValue__unpinArrayBuffer(self.value);
+                }
+            }
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -445,13 +461,13 @@ pub fn enterSpanImpl(ptr: *anyopaque, unused_span: md.SpanType, detail: md.SpanD
             }
             return error.OutOfMemory; }); });
             _ = r.#marked_args.append(array);
-            _ = (blk_catch_4: { break :blk_catch_4 ((r.#stack.append(bun.default_allocator, .{ .children = array, .detail = owned_detail })) catch |__ce_4| { _ = &__ce_4; if ((owned_detail.href.len > 0)) {
+            if (r.#stack.append(bun.default_allocator, .{ .children = array, .detail = owned_detail })) |_| {} else |__ce_4| { _ = &__ce_4; if ((owned_detail.href.len > 0)) {
                 _ = bun.default_allocator.free(owned_detail.href);
             }
             if ((owned_detail.title.len > 0)) {
                 _ = bun.default_allocator.free(owned_detail.title);
             }
-            return error.OutOfMemory; }); });
+            return error.OutOfMemory; }
     }
 
 pub fn leaveSpanImpl(ptr: *anyopaque, span_type: md.SpanType) bun.JSError!void {
@@ -558,7 +574,7 @@ else => {
                                     _ = &_g_str;
                                     var ___g_str_moved = false; _ = &___g_str_moved;
                                     defer if (!___g_str_moved) { ___g_str_moved = true; const __T = @TypeOf(_g_str); if (@typeInfo(__T) == .optional) { if (_g_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_str; _drop_val.__cp_deinit(); } };
-                                    _ = (blk_catch_5: { break :blk_catch_5 ((alt_buf.appendSlice(bun.default_allocator, str.slice())) catch |__ce_5| { _ = &__ce_5;  }); });
+                                    if (alt_buf.appendSlice(bun.default_allocator, str.slice())) |_| {} else |__ce_5| { _ = &__ce_5;  }
                                 }
                             }
                         }
@@ -843,13 +859,13 @@ pub fn enterSpanImpl(ptr: *anyopaque, unused_span: md.SpanType, detail: md.SpanD
                 }
                 return r.#globalObject.throwOutOfMemory(); }); });
             }
-            _ = (blk_catch_8: { break :blk_catch_8 ((r.#stack.append(r.#allocator, .{ .detail = owned_detail })) catch |__ce_8| { _ = &__ce_8; if ((owned_detail.href.len > 0)) {
+            if (r.#stack.append(r.#allocator, .{ .detail = owned_detail })) |_| {} else |__ce_8| { _ = &__ce_8; if ((owned_detail.href.len > 0)) {
                 _ = r.#allocator.free(owned_detail.href);
             }
             if ((owned_detail.title.len > 0)) {
                 _ = r.#allocator.free(owned_detail.title);
             }
-            return error.OutOfMemory; }); });
+            return error.OutOfMemory; }
     }
 
 pub fn leaveSpanImpl(ptr: *anyopaque, span_type: md.SpanType) bun.JSError!void {
@@ -1085,6 +1101,10 @@ const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 pub const renderReact = jsc.MarkedArgumentBuffer.wrap(renderReactImpl);
 
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+
+extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
+
 extern "c" fn JSReactElement__createFragment(globalObject: *jsc.JSGlobalObject, react_version: u8, children: JSValue) callconv(.c) JSValue;
 
 extern "c" fn JSReactElement__create(globalObject: *jsc.JSGlobalObject, react_version: u8, element_type: JSValue, props: JSValue) callconv(.c) JSValue;
@@ -1126,7 +1146,15 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const input = buffer.slice();
+        const pinned = (if ((buffer == .buffer)) (blk: {
+        break :blk JSC__JSValue__pinArrayBuffer(input_value);
+
+}) else false);
+        var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
+        _ = &_g_pin;
+        var ___g_pin_moved = false; _ = &___g_pin_moved;
+        defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
+        const input = (if ((buffer == .buffer)) (blk_catch_9: { break :blk_catch_9 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_9| { _ = &__ce_9; return globalThis.throwOutOfMemory(); }); }) else buffer.slice());
         var theme: md.AnsiTheme = .{ .colors = true, .hyperlinks = false, .kitty_graphics = false, .light = md.detectLightBackground(), .columns = 80 };
         _ = &theme;
         if (theme_value.isObject()) {
@@ -1154,7 +1182,7 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                 }
             }
         }
-        const result_opt = (blk_catch_9: { break :blk_catch_9 ((md.renderToAnsi(input, arena_.allocator(), .terminal, theme)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const result_opt = (blk_catch_10: { break :blk_catch_10 ((md.renderToAnsi(input, arena_.allocator(), .terminal, theme)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return globalThis.throwOutOfMemory();
         }
         return globalThis.throwStackOverflow(); }); });
@@ -1183,9 +1211,17 @@ pub fn renderToHTML(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const input = buffer.slice();
+        const pinned = (if ((buffer == .buffer)) (blk: {
+        break :blk JSC__JSValue__pinArrayBuffer(input_value);
+
+}) else false);
+        var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
+        _ = &_g_pin;
+        var ___g_pin_moved = false; _ = &___g_pin_moved;
+        defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
+        const input = (if ((buffer == .buffer)) (blk_catch_11: { break :blk_catch_11 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_11| { _ = &__ce_11; return globalThis.throwOutOfMemory(); }); }) else buffer.slice());
         const options = try parseOptions(globalThis, opts_value);
-        const result = (blk_catch_10: { break :blk_catch_10 ((md.renderToHtmlWithOptions(input, arena_.allocator(), options)) catch |__ce_10| { _ = &__ce_10; return globalThis.throwOutOfMemory(); }); });
+        const result = (blk_catch_12: { break :blk_catch_12 ((md.renderToHtmlWithOptions(input, arena_.allocator(), options)) catch |__ce_12| { _ = &__ce_12; return globalThis.throwOutOfMemory(); }); });
         return bun.String.createUTF8ForJS(globalThis, result);
 }
 
@@ -1237,7 +1273,9 @@ pub fn parseOptions(globalThis: *jsc.JSGlobalObject, opts_value: JSValue) bun.JS
                 }
             }
             inline for (@typeInfo(md.Options).@"struct".fields) |field| {
-                _ = (comptime (if ((((((((field.@"type" != bool) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_url_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_www_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_email_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "heading_ids")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "autolink_headings"))) continue else null));
+                if (comptime (((((((field.@"type" != bool) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_url_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_www_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "permissive_email_autolinks")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "heading_ids")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "autolink_headings"))) {
+                    continue;
+                }
                 if (try opts_value.getBooleanLoose(globalThis, (comptime camelCaseOf((if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name))))) |val| {
                     _ = &val;
                     @field(options, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name)) = val;
@@ -1307,16 +1345,24 @@ pub fn render(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const input = buffer.slice();
+        const pinned = (if ((buffer == .buffer)) (blk: {
+        break :blk JSC__JSValue__pinArrayBuffer(input_value);
+
+}) else false);
+        var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
+        _ = &_g_pin;
+        var ___g_pin_moved = false; _ = &___g_pin_moved;
+        defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
+        const input = (if ((buffer == .buffer)) (blk_catch_13: { break :blk_catch_13 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_13| { _ = &__ce_13; return globalThis.throwOutOfMemory(); }); }) else buffer.slice());
         const options = try parseOptions(globalThis, opts_value);
-        var js_renderer = (blk_catch_11: { break :blk_catch_11 ((JsCallbackRenderer.init(globalThis, input, options.heading_ids)) catch |__ce_11| { _ = &__ce_11; return globalThis.throwOutOfMemory(); }); });
+        var js_renderer = (blk_catch_14: { break :blk_catch_14 ((JsCallbackRenderer.init(globalThis, input, options.heading_ids)) catch |__ce_14| { _ = &__ce_14; return globalThis.throwOutOfMemory(); }); });
         _ = &js_renderer;
         var _g_js_renderer = DeinitGuard(JsCallbackRenderer){ .ptr = (&js_renderer) };
         _ = &_g_js_renderer;
         var ___g_js_renderer_moved = false; _ = &___g_js_renderer_moved;
         defer if (!___g_js_renderer_moved) { ___g_js_renderer_moved = true; const __T = @TypeOf(_g_js_renderer); if (@typeInfo(__T) == .optional) { if (_g_js_renderer) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_js_renderer.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_js_renderer; _drop_val.__cp_deinit(); } };
         _ = try js_renderer.extractCallbacks((if (callbacks_value.isObject()) callbacks_value else .js_undefined));
-        _ = (blk_catch_12: { break :blk_catch_12 ((md.renderWithRenderer(input, arena_.allocator(), options, js_renderer.renderer())) catch |e| { _ = &e; if ((e == error.StackOverflow)) {
+        if (md.renderWithRenderer(input, arena_.allocator(), options, js_renderer.renderer())) |_| {} else |e| { _ = &e; if ((e == error.StackOverflow)) {
             return globalThis.throwStackOverflow();
         }
         if ((e == error.OutOfMemory)) {
@@ -1325,7 +1371,7 @@ pub fn render(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
         if ((e == error.JSTerminated)) {
             return error.JSTerminated;
         }
-        return error.JSError; }); });
+        return error.JSError; }
         const result = js_renderer.getResult();
         return bun.String.createUTF8ForJS(globalThis, result);
 }
@@ -1371,16 +1417,24 @@ pub fn renderAST(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, mar
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const input = buffer.slice();
+        const pinned = (if ((buffer == .buffer)) (blk: {
+        break :blk JSC__JSValue__pinArrayBuffer(input_value);
+
+}) else false);
+        var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
+        _ = &_g_pin;
+        var ___g_pin_moved = false; _ = &___g_pin_moved;
+        defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
+        const input = (if ((buffer == .buffer)) (blk_catch_16: { break :blk_catch_16 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_16| { _ = &__ce_16; return globalThis.throwOutOfMemory(); }); }) else buffer.slice());
         const options = try parseOptions(globalThis, opts_value);
-        var renderer = (blk_catch_13: { break :blk_catch_13 ((ParseRenderer.init(globalThis, input, marked_args, options.heading_ids, react_version)) catch |__ce_13| { _ = &__ce_13; return globalThis.throwOutOfMemory(); }); });
+        var renderer = (blk_catch_17: { break :blk_catch_17 ((ParseRenderer.init(globalThis, input, marked_args, options.heading_ids, react_version)) catch |__ce_17| { _ = &__ce_17; return globalThis.throwOutOfMemory(); }); });
         _ = &renderer;
         var _g_renderer = DeinitGuard(ParseRenderer){ .ptr = (&renderer) };
         _ = &_g_renderer;
         var ___g_renderer_moved = false; _ = &___g_renderer_moved;
         defer if (!___g_renderer_moved) { ___g_renderer_moved = true; const __T = @TypeOf(_g_renderer); if (@typeInfo(__T) == .optional) { if (_g_renderer) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_renderer.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_renderer; _drop_val.__cp_deinit(); } };
         _ = try renderer.extractComponents((if (components_value.isObject()) components_value else .js_undefined));
-        _ = (blk_catch_14: { break :blk_catch_14 ((md.renderWithRenderer(input, arena_.allocator(), options, renderer.renderer())) catch |e| { _ = &e; if ((e == error.StackOverflow)) {
+        if (md.renderWithRenderer(input, arena_.allocator(), options, renderer.renderer())) |_| {} else |e| { _ = &e; if ((e == error.StackOverflow)) {
             return globalThis.throwStackOverflow();
         }
         if ((e == error.OutOfMemory)) {
@@ -1389,7 +1443,7 @@ pub fn renderAST(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, mar
         if ((e == error.JSTerminated)) {
             return error.JSTerminated;
         }
-        return error.JSError; }); });
+        return error.JSError; }
         return renderer.getResult();
 }
 

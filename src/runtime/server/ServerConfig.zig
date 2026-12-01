@@ -347,6 +347,7 @@ pub const _FromJSOptions = struct {
     allow_bake_config: bool = true,
     is_fetch_required: bool = true,
     has_user_routes: bool = false,
+    has_existing_fetch: bool = false,
 };
 
 pub const UserRouteBuilder = struct {
@@ -467,16 +468,20 @@ pub fn appendStaticRoute(self: *ServerConfig, path: []const u8, route: AnyRoute,
 pub fn applyStaticRoute(server: AnyServer, comptime ssl: bool, app: *uws.NewApp(ssl), comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) void {
         entry.server = server;
         const handler_wrap = _HandlerWrap(ssl, T);
-        _ = app.head(path, entry, handler_wrap.HEAD);
         switch (method) {
 .@"any" => {
-_ = app.@"any"(path, entry, handler_wrap.handler);
+_ = app.head(path, entry, handler_wrap.HEAD);
+        _ = app.@"any"(path, entry, handler_wrap.handler);
 },
 .method => |*m| {
 var iter = m.iterator();
         _ = &iter;
         while (iter.next()) |method_| {
-            _ = app.method(method_, path, entry, handler_wrap.handler);
+            if ((method_ == .HEAD)) {
+                _ = app.head(path, entry, handler_wrap.HEAD);
+            } else {
+                _ = app.method(method_, path, entry, handler_wrap.handler);
+            }
         }
 },
 }
@@ -485,16 +490,20 @@ var iter = m.iterator();
 pub fn applyStaticRouteH3(server: AnyServer, app: *uws.H3.App, comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) void {
         entry.server = server;
         const handler_wrap = _H3HandlerWrap(T);
-        _ = app.head(path, entry, handler_wrap.HEAD);
         switch (method) {
 .@"any" => {
-_ = app.@"any"(path, entry, handler_wrap.handler);
+_ = app.head(path, entry, handler_wrap.HEAD);
+        _ = app.@"any"(path, entry, handler_wrap.handler);
 },
 .method => |*m| {
 var iter = m.iterator();
         _ = &iter;
         while (iter.next()) |method_| {
-            _ = app.method(method_, path, entry, handler_wrap.handler);
+            if ((method_ == .HEAD)) {
+                _ = app.head(path, entry, handler_wrap.HEAD);
+            } else {
+                _ = app.method(method_, path, entry, handler_wrap.handler);
+            }
         }
 },
 }
@@ -550,18 +559,18 @@ pub fn computeID(self: *const ServerConfig, allocator: std.mem.Allocator) []cons
         _ = &arraylist;
         var writer = arraylist.writer();
         _ = &writer;
-        _ = (blk_catch_0: { break :blk_catch_0 ((writer.writeAll("[http]-")) catch |__ce_0| { _ = &__ce_0;  }); });
+        if (writer.writeAll("[http]-")) |_| {} else |__ce_0| { _ = &__ce_0;  }
         switch (self.address) {
 .tcp => {
 if (self.address.tcp.hostname) |host| {
             _ = &host;
-            _ = (blk_catch_1: { break :blk_catch_1 ((writer.print("tcp:{s}:{d}", .{ bun.sliceTo(host, 0), self.address.tcp.port })) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (writer.print("tcp:{s}:{d}", .{ bun.sliceTo(host, 0), self.address.tcp.port })) |_| {} else |__ce_1| { _ = &__ce_1;  }
         } else {
-            _ = (blk_catch_2: { break :blk_catch_2 ((writer.print("tcp:localhost:{d}", .{ self.address.tcp.port })) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (writer.print("tcp:localhost:{d}", .{ self.address.tcp.port })) |_| {} else |__ce_2| { _ = &__ce_2;  }
         }
 },
 .unix => {
-_ = (blk_catch_3: { break :blk_catch_3 ((writer.print("unix:{s}", .{ bun.sliceTo(self.address.unix, 0) })) catch |__ce_3| { _ = &__ce_3;  }); });
+if (writer.print("unix:{s}", .{ bun.sliceTo(self.address.unix, 0) })) |_| {} else |__ce_3| { _ = &__ce_3;  }
 },
 }
         return arraylist.items;
@@ -641,7 +650,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
         inline for (PORT_ENV) |PORT| {
             if (env.get(PORT)) |port| {
                 _ = &port;
-                if ((blk_catch_4: { break :blk_catch_4 ((std.fmt.parseInt(u16, port, 10)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 null; }); })) |p| {
+                if (((std.fmt.parseInt(u16, port, 10)) catch null)) |p| {
                     _ = &p;
                     break :brk p;
                 }
@@ -768,7 +777,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                     }
                     if (value.isCallable()) {
                         _ = try validateRouteName(global, path);
-                        _ = (blk_catch_5: { break :blk_catch_5 ((args.user_routes_to_build.append(.{ .route = .{ .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)), .method = .@"any" }, .callback = jsc.Strong.Optional.create(value.withAsyncContextIfNeeded(global), global) })) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+                        if (args.user_routes_to_build.append(.{ .route = .{ .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)), .method = .@"any" }, .callback = jsc.Strong.Optional.create(value.withAsyncContextIfNeeded(global), global) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         _guard_path.armed = false;
                         _ = bun.default_allocator.free(path);
                         continue;
@@ -777,6 +786,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                             const methods: [9]HTTP.Method = .{ HTTP.Method.CONNECT, HTTP.Method.DELETE, HTTP.Method.GET, HTTP.Method.HEAD, HTTP.Method.OPTIONS, HTTP.Method.PATCH, HTTP.Method.POST, HTTP.Method.PUT, HTTP.Method.TRACE };
                             var found = false;
                             _ = &found;
+                            const has_explicit_head = (try value.getOwn(global, "HEAD") != null);
                             inline for (methods) |method| {
                                 if (try value.getOwn(global, @tagName(method))) |function| {
                                     _ = &function;
@@ -785,14 +795,20 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                                     }
                                     found = true;
                                     if (function.isCallable()) {
-                                        _ = (blk_catch_6: { break :blk_catch_6 ((args.user_routes_to_build.append(.{ .route = .{ .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)), .method = .{ .specific = method } }, .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global) })) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); });
+                                        if (args.user_routes_to_build.append(.{ .route = .{ .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)), .method = .{ .specific = method } }, .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                                        if (((method == .GET) and (!has_explicit_head))) {
+                                            if (args.user_routes_to_build.append(.{ .route = .{ .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)), .method = .{ .specific = .HEAD } }, .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                                        }
                                     } else {
                                         if (try AnyRoute.fromJS(global, path, function, init_ctx)) |html_route| {
                                             _ = &html_route;
                                             var method_set = bun.http.Method.Set.initEmpty();
                                             _ = &method_set;
                                             _ = method_set.insert(method);
-                                            _ = (blk_catch_7: { break :blk_catch_7 ((args.static_routes.append(.{ .path = bun.handleOom(bun.default_allocator.dupe(u8, path)), .route = html_route, .method = .{ .method = method_set } })) catch |e| { _ = &e; break :blk_catch_7 bun.handleOom(e); }); });
+                                            if (((method == .GET) and (!has_explicit_head))) {
+                                                _ = method_set.insert(.HEAD);
+                                            }
+                                            if (args.static_routes.append(.{ .path = bun.handleOom(bun.default_allocator.dupe(u8, path)), .route = html_route, .method = .{ .method = method_set } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                                         }
                                     }
                                 }
@@ -809,7 +825,7 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
                         return global.throwInvalidArguments("'routes' expects a Record<string, Response | HTMLBundle | {[method: string]: (req: BunRequest) => Response|Promise<Response>}>\n\nTo bundle frontend apps on-demand with Bun.serve(), import HTML files.\n\nExample:\n\n```js\nimport { serve } from \"bun\";\nimport app from \"./app.html\";\n\nserve({\n  routes: {\n    \"/index.json\": Response.json({ message: \"Hello World\" }),\n    \"/app\": app,\n    \"/path/:param\": (req) => {\n      const param = req.params.param;\n      return Response.json({ message: `Hello ${param}` });\n    },\n    \"/path\": {\n      GET(req) {\n        return Response.json({ message: \"Hello World\" });\n      },\n      POST(req) {\n        return Response.json({ message: \"Hello World\" });\n      },\n    },\n  },\n\n  fetch(request) {\n    return new Response(\"fallback response\");\n  },\n});\n```\n\nSee https://bun.com/docs/api/http for more information.", .{});
                     }
                     const route = route_opt.?;
-                    _ = (blk_catch_8: { break :blk_catch_8 ((args.static_routes.append(.{ .path = path, .route = route })) catch |e| { _ = &e; break :blk_catch_8 bun.handleOom(e); }); });
+                    if (args.static_routes.append(.{ .path = path, .route = route })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     _guard_path.armed = false;
                 }
                 if (((init_ctx.dedupe_html_bundle_map.count() > 0) or (init_ctx.framework_router_list.items.len > 0))) {
@@ -1085,7 +1101,7 @@ else => {
                 _ = onRequest.protect();
                 args.onRequest = onRequest;
             } else {
-                if (((((args.bake == null) and (args.onNodeHTTPRequest == .zero)) and (((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0) and (!opts.has_user_routes))) and opts.is_fetch_required)) {
+                if (((((args.bake == null) and (args.onNodeHTTPRequest == .zero)) and (((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0) and (!(opts.has_existing_fetch or (opts.has_user_routes and (!args.had_routes_object)))))) and opts.is_fetch_required)) {
                     if (global.hasException()) {
                         return error.JSError;
                     }

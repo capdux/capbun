@@ -356,7 +356,29 @@ pub fn displaySourceURLIfNeeded(self: Lookup, base_filename: []const u8) ?bun.St
             }
             if (std.fs.path.isAbsolute(base_filename)) {
                 const dir = bun.path.dirname(base_filename, .auto);
-                return bun.String.cloneUTF8(bun.path.joinAbs(dir, .auto, src_name));
+                const needed = (((dir.len + 1) + src_name.len) + 2);
+                const pool_buf = bun.path_buffer_pool.get();
+                defer {
+                _ = bun.path_buffer_pool.put(pool_buf);
+                }
+                if ((needed <= pool_buf.len)) {
+                    const paths: [1][]const u8 = .{ src_name };
+                    const joined = bun.path.joinAbsStringBuf(dir, pool_buf, (blk: {
+                    break :blk (&paths);
+
+}), .auto);
+                    return bun.String.cloneUTF8(joined);
+                }
+                const alloc_buf = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.alloc(u8, needed)) catch |__ce_0| { _ = &__ce_0; return bun.String.cloneUTF8(src_name); }); });
+                defer {
+                _ = bun.default_allocator.free(alloc_buf);
+                }
+                const paths: [1][]const u8 = .{ src_name };
+                const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, (blk: {
+                break :blk (&paths);
+
+}), .auto);
+                return bun.String.cloneUTF8(joined);
             }
             return bun.String.init(src_name);
     }
@@ -417,7 +439,7 @@ pub fn getSourceCode(self: Lookup, base_filename: []const u8) ?bun.jsc.ZigString
             }
             }
             const buf: []u8 = (if ((needed > pool_buf.len)) blk: {
-            const alloc_buf = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.alloc(u8, needed)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+            const alloc_buf = (blk_catch_1: { break :blk_catch_1 ((bun.default_allocator.alloc(u8, needed)) catch |__ce_1| { _ = &__ce_1; return null; }); });
             heap_buf = alloc_buf;
             break :blk alloc_buf;
 } else pool_buf);
@@ -482,7 +504,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, estimated_mapping_
         defer if (!__mapping_guard_moved) { __mapping_guard_moved = true; const __T = @TypeOf(mapping_guard); if (@typeInfo(__T) == .optional) { if (mapping_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { mapping_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = mapping_guard; _drop_val.__cp_deinit(); } };
         if (estimated_mapping_count) |count| {
             _ = &count;
-            _ = (blk_catch_1: { break :blk_catch_1 ((mapping_guard.list.ensureTotalCapacity(allocator, count)) catch |__ce_1| { _ = &__ce_1; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }); });
+            if (mapping_guard.list.ensureTotalCapacity(allocator, count)) |_| {} else |__ce_2| { _ = &__ce_2; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{} } }; }
         }
         var generated = LineColumnOffset{ .lines = bun.Ordinal.start, .columns = bun.Ordinal.start };
         _ = &generated;
@@ -518,10 +540,11 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, estimated_mapping_
                 return ParseResult{ .fail = .{ .msg = "Missing generated column value", .err = error.MissingGeneratedColumnValue, .value = generated.columns.zeroBased(), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
             needs_sort = (needs_sort or ((if (@typeInfo(@TypeOf(generated_column_delta)) == .@"enum") @intFromEnum(generated_column_delta) else generated_column_delta.value) < 0));
-            generated.columns = generated.columns.addScalar((if (@typeInfo(@TypeOf(generated_column_delta)) == .@"enum") @intFromEnum(generated_column_delta) else generated_column_delta.value));
-            if ((generated.columns.zeroBased() < 0)) {
-                return ParseResult{ .fail = .{ .msg = "Invalid generated column value", .err = error.InvalidGeneratedColumnValue, .value = generated.columns.zeroBased(), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
+            const next_gen_col: i64 = ((if (comptime @typeInfo(@TypeOf(generated.columns.zeroBased())) == .@"enum") cp_cast_int(i64, @intFromEnum(generated.columns.zeroBased())) else cp_cast_int(i64, generated.columns.zeroBased())) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(generated_column_delta)) == .@"enum") @intFromEnum(generated_column_delta) else generated_column_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(generated_column_delta)) == .@"enum") @intFromEnum(generated_column_delta) else generated_column_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(generated_column_delta)) == .@"enum") @intFromEnum(generated_column_delta) else generated_column_delta.value))));
+            if (((next_gen_col < 0) or (next_gen_col > std.math.maxInt(i32)))) {
+                return ParseResult{ .fail = .{ .msg = "Invalid generated column value", .err = error.InvalidGeneratedColumnValue, .value = @as(i32, @truncate(next_gen_col)), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
+            generated.columns = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_gen_col)));
             remain = remain[generated_column_delta.start..];
             if ((remain.len == 0)) {
                 break;
@@ -542,28 +565,31 @@ else => {
             if ((source_index_delta.start == 0)) {
                 return ParseResult{ .fail = .{ .msg = "Invalid source index delta", .err = error.InvalidSourceIndexDelta, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
-            source_index = (source_index + (if (@typeInfo(@TypeOf(source_index_delta)) == .@"enum") @intFromEnum(source_index_delta) else source_index_delta.value));
-            if (((source_index < 0) or (source_index >= sources_count))) {
-                return ParseResult{ .fail = .{ .msg = "Invalid source index value", .err = error.InvalidSourceIndexValue, .value = source_index, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
+            const next_source_index: i64 = ((if (comptime @typeInfo(@TypeOf(source_index)) == .@"enum") cp_cast_int(i64, @intFromEnum(source_index)) else cp_cast_int(i64, source_index)) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(source_index_delta)) == .@"enum") @intFromEnum(source_index_delta) else source_index_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(source_index_delta)) == .@"enum") @intFromEnum(source_index_delta) else source_index_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(source_index_delta)) == .@"enum") @intFromEnum(source_index_delta) else source_index_delta.value))));
+            if (((next_source_index < 0) or (next_source_index >= (if (comptime @typeInfo(@TypeOf(sources_count)) == .@"enum") cp_cast_int(i64, @intFromEnum(sources_count)) else cp_cast_int(i64, sources_count))))) {
+                return ParseResult{ .fail = .{ .msg = "Invalid source index value", .err = error.InvalidSourceIndexValue, .value = @as(i32, @truncate(next_source_index)), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
+            source_index = @as(i32, @intCast(next_source_index));
             remain = remain[source_index_delta.start..];
             const original_line_delta = decodeVLQ(remain, 0);
             if ((original_line_delta.start == 0)) {
                 return ParseResult{ .fail = .{ .msg = "Missing original line", .err = error.MissingOriginalLine, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
-            original.lines = original.lines.addScalar((if (@typeInfo(@TypeOf(original_line_delta)) == .@"enum") @intFromEnum(original_line_delta) else original_line_delta.value));
-            if ((original.lines.zeroBased() < 0)) {
-                return ParseResult{ .fail = .{ .msg = "Invalid original line value", .err = error.InvalidOriginalLineValue, .value = original.lines.zeroBased(), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
+            const next_orig_line: i64 = ((if (comptime @typeInfo(@TypeOf(original.lines.zeroBased())) == .@"enum") cp_cast_int(i64, @intFromEnum(original.lines.zeroBased())) else cp_cast_int(i64, original.lines.zeroBased())) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(original_line_delta)) == .@"enum") @intFromEnum(original_line_delta) else original_line_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(original_line_delta)) == .@"enum") @intFromEnum(original_line_delta) else original_line_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(original_line_delta)) == .@"enum") @intFromEnum(original_line_delta) else original_line_delta.value))));
+            if (((next_orig_line < 0) or (next_orig_line > std.math.maxInt(i32)))) {
+                return ParseResult{ .fail = .{ .msg = "Invalid original line value", .err = error.InvalidOriginalLineValue, .value = @as(i32, @truncate(next_orig_line)), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
+            original.lines = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_orig_line)));
             remain = remain[original_line_delta.start..];
             const original_column_delta = decodeVLQ(remain, 0);
             if ((original_column_delta.start == 0)) {
                 return ParseResult{ .fail = .{ .msg = "Missing original column value", .err = error.MissingOriginalColumnValue, .value = original.columns.zeroBased(), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
-            original.columns = original.columns.addScalar((if (@typeInfo(@TypeOf(original_column_delta)) == .@"enum") @intFromEnum(original_column_delta) else original_column_delta.value));
-            if ((original.columns.zeroBased() < 0)) {
-                return ParseResult{ .fail = .{ .msg = "Invalid original column value", .err = error.InvalidOriginalColumnValue, .value = original.columns.zeroBased(), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
+            const next_orig_col: i64 = ((if (comptime @typeInfo(@TypeOf(original.columns.zeroBased())) == .@"enum") cp_cast_int(i64, @intFromEnum(original.columns.zeroBased())) else cp_cast_int(i64, original.columns.zeroBased())) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(original_column_delta)) == .@"enum") @intFromEnum(original_column_delta) else original_column_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(original_column_delta)) == .@"enum") @intFromEnum(original_column_delta) else original_column_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(original_column_delta)) == .@"enum") @intFromEnum(original_column_delta) else original_column_delta.value))));
+            if (((next_orig_col < 0) or (next_orig_col > std.math.maxInt(i32)))) {
+                return ParseResult{ .fail = .{ .msg = "Invalid original column value", .err = error.InvalidOriginalColumnValue, .value = @as(i32, @truncate(next_orig_col)), .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } };
             }
+            original.columns = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_orig_col)));
             remain = remain[original_column_delta.start..];
             if ((remain.len > 0)) {
                 switch (remain[0]) {
@@ -583,7 +609,7 @@ const c = remain[0];
                 if (options.allow_names) {
                     name_index = (name_index + (if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value));
                     if ((!has_names)) {
-                        _ = (blk_catch_2: { break :blk_catch_2 ((mapping_guard.list.ensureWithNames(allocator)) catch |__ce_2| { _ = &__ce_2; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }); });
+                        if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_3| { _ = &__ce_3; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
                     }
                     has_names = true;
                 }
@@ -603,10 +629,10 @@ else => {
 },
 }
             }
-            _ = (blk_catch_3: { break :blk_catch_3 ((mapping_guard.list.append(allocator, (blk: {
+            if (mapping_guard.list.append(allocator, (blk: {
             break :blk (&.{ .generated = generated, .original = original, .source_index = source_index, .name_index = name_index });
 
-}))) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
+}))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         }
         if ((needs_sort and options.sort)) {
             _ = mapping_guard.list.sort();

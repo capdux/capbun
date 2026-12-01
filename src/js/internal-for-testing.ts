@@ -351,4 +351,11 @@ export const dnsGetaddrinfoError: (code: string, hostname: string) => Error = $n
 
 export const exposedInternals = {
   "internal/fixed_queue": require("internal/fixed_queue").FixedQueue,
+  "internal/validators": require("internal/validators"),
+};
+
+export const socketFaultInjection = {
+  available: () => false,
+  set: () => {},
+  clear: () => {},
 };

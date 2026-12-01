@@ -575,7 +575,7 @@ pub fn initSubproc(self: *Cmd) Yield {
                 resolved = r;
             } else {
                 if ((bun.strings.eqlComptime(first_arg_real, "bun") or bun.strings.eqlComptime(first_arg_real, "bun-debug"))) {
-                    if ((blk_catch_0: { break :blk_catch_0 ((bun.selfExePath()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |self_exe| {
+                    if (((bun.selfExePath()) catch null)) |self_exe| {
                         _ = &self_exe;
                         resolved = self_exe;
                     } else {
@@ -604,7 +604,10 @@ pub fn initSubproc(self: *Cmd) Yield {
         defer if (!___sio_guard_moved) { ___sio_guard_moved = true; const __T = @TypeOf(_sio_guard); if (@typeInfo(__T) == .optional) { if (_sio_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _sio_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _sio_guard; _drop_val.__cp_deinit(); } };
         _ = &_sio_guard;
         _ = self.io.to_subproc_stdio((&spawn_args.stdio), (&shellio));
-        if ((blk_catch_1: { break :blk_catch_1 ((self.initRedirections((&spawn_args))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 @as(?Yield, .failed); }); })) |yield_res| {
+        if ((blk_catch_1: { break :blk_catch_1 ((self.initRedirections((&spawn_args))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 @as(?Yield, blk: {
+        _ = self.base.interpreter.rejectWithPendingException();
+        break :blk .failed;
+}); }); })) |yield_res| {
             _ = &yield_res;
             return yield_res;
         }

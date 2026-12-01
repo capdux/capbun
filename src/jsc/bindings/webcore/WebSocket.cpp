@@ -1175,6 +1175,28 @@ bool WebSocket::applyPauseToConnectedClient()
     return false;
 }
 
+int WebSocket::fd() const
+{
+    switch (m_connectedWebSocketKind) {
+    case ConnectedWebSocketKind::Client:
+        return Bun__WebSocketClient__fd(m_connectedWebSocket.client);
+    case ConnectedWebSocketKind::ClientSSL:
+        return Bun__WebSocketClientTLS__fd(m_connectedWebSocket.clientSSL);
+    case ConnectedWebSocketKind::None:
+        return -1;
+    }
+    return -1;
+}
+
+extern "C" int Bun__JSWebSocket__fd(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue value)
+{
+    if (!globalObject)
+        return -1;
+    if (auto* ws = WebCore::JSWebSocket::toWrapped(globalObject->vm(), JSC::JSValue::decode(value)))
+        return ws->fd();
+    return -1;
+}
+
 ExceptionOr<void> WebSocket::ping()
 {
     if (m_state == CONNECTING)

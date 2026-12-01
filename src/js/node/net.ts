@@ -209,6 +209,10 @@ const SocketHandlers: SocketHandler = {
     if (self._hadError) return;
     self._hadError = true;
 
+    if (self.encrypted && error?.code === "EPROTO" && error?.message?.includes("NO_RENEGOTIATION")) {
+      error.code = "ERR_SSL_NO_RENEGOTIATION";
+    }
+
     const callback = self[kwriteCallback];
     if (callback) {
       self[kwriteCallback] = null;
@@ -509,12 +513,14 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_handle"]>["data"]> = {
   open(socket) {
     $debug("Bun.Socket open");
+    if (!socket.data) return;
     let { self, req } = socket.data;
+    if (!self) return;
     socket[owner_symbol] = self;
     $debug("self[kupgraded]", String(self[kupgraded]));
-    if (!self[kupgraded]) req!.oncomplete(0, self._handle, req, true, true);
     socket.data.req = undefined;
     self[kConnectReq] = undefined;
+    if (!self[kupgraded] && req) req.oncomplete(0, self._handle, req, true, true);
     if (self.pauseOnConnect) {
       self.pause();
     }
@@ -532,14 +538,18 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   },
   data(socket, buffer) {
     $debug("Bun.Socket data");
+    if (!socket.data) return;
     const { self } = socket.data;
+    if (!self) return;
     self._unrefTimer();
     self.bytesRead += buffer.length;
     if (!self.push(buffer)) socket.pause();
   },
   drain(socket) {
     $debug("Bun.Socket drain");
+    if (!socket.data) return;
     const { self } = socket.data;
+    if (!self) return;
     const callback = self[kwriteCallback];
     self.connecting = false;
     if (callback) {
@@ -556,8 +566,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   },
   end(socket) {
     $debug("Bun.Socket end");
+    if (!socket.data) return;
     const { self } = socket.data;
-    if (self[kended]) return;
+    if (!self || self[kended]) return;
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
@@ -565,7 +576,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   },
   close(socket, err) {
     $debug("Bun.Socket close");
+    if (!socket.data) return;
     let { self, req } = socket.data;
+    if (!self) return;
     if (req) {
       socket.data.req = undefined;
       self[kConnectReq] = undefined;
@@ -784,6 +797,19 @@ function Socket(options?) {
   if (options?.fd !== undefined) {
     const { fd } = options;
     validateInt32(fd, "fd", 0);
+    this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function");
+    initSocketHandle(this);
+    doConnect(this._handle, {
+      data: { self: this, req: undefined },
+      fd,
+      socket: SocketHandlers2,
+      allowHalfOpen: this.allowHalfOpen,
+    }).catch(error => {
+      if (!this.destroyed) {
+        this.emit("error", error);
+        this.emit("close", true);
+      }
+    });
   }
 
   if (socket instanceof Socket) {
@@ -941,11 +967,15 @@ Socket.prototype.connect = function connect(...args) {
     if (socket) {
       connection = socket;
     }
-    if (fd) {
+    if (fd !== undefined && fd !== null) {
+      if (!this._handle) {
+        this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function");
+        initSocketHandle(this);
+      }
       doConnect(this._handle, {
-        data: this,
+        data: { self: this, req: undefined },
         fd: fd,
-        socket: SocketHandlers,
+        socket: SocketHandlers2,
         allowHalfOpen: this.allowHalfOpen,
       }).catch(error => {
         if (!this.destroyed) {
@@ -963,9 +993,11 @@ Socket.prototype.connect = function connect(...args) {
           if (!this.isPaused()) this.resume();
         });
       }
-      this.connecting = true;
+      if (fd === undefined || fd === null) {
+        this.connecting = true;
+      }
     }
-    if (fd) {
+    if (fd !== undefined && fd !== null) {
       return this;
     }
     if (

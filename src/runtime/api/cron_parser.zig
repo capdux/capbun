@@ -147,7 +147,7 @@ pub fn parse(input: []const u8) CronError!CronExpression {
     }
 
 pub fn validate(expr: []const u8) bool {
-            _ = (blk_catch_0: { break :blk_catch_0 ((parse(expr)) catch |__ce_0| { _ = &__ce_0; return false; }); });
+            if (parse(expr)) |_| {} else |__ce_0| { _ = &__ce_0; return false; }
             return true;
     }
 
@@ -156,13 +156,13 @@ pub fn formatNumeric(self: *const CronExpression, buf: *[512]u8) []const u8 {
             _ = &stream;
             const w = stream.writer();
             _ = formatBitfield(w, u64, self.minutes, 0, 59);
-            _ = ((w.writeByte(32)) catch unreachable);
+            _ = (w.writeByte(32)) catch unreachable;
             _ = formatBitfield(w, u32, self.hours, 0, 23);
-            _ = ((w.writeByte(32)) catch unreachable);
+            _ = (w.writeByte(32)) catch unreachable;
             _ = formatBitfield(w, u32, self.days, 1, 31);
-            _ = ((w.writeByte(32)) catch unreachable);
+            _ = (w.writeByte(32)) catch unreachable;
             _ = formatBitfield(w, u16, self.months, 1, 12);
-            _ = ((w.writeByte(32)) catch unreachable);
+            _ = (w.writeByte(32)) catch unreachable;
             _ = formatBitfield(w, u8, self.weekdays, 0, 6);
             return stream.getWritten();
     }
@@ -172,47 +172,92 @@ pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f6
             if ((std.math.isNan(from_ms) or (@abs(from_ms) > MAX_ECMASCRIPT_TIME))) {
                 return null;
             }
-            var dt = globalObject.msToGregorianDateTimeUTC(from_ms);
+            const prev_dt = globalObject.msToGregorianDateTimeLocal(from_ms);
+            const start_year = prev_dt.year;
+            var cur_ms: f64 = ((@floor((from_ms / 60000.0)) + 1.0) * 60000.0);
+            _ = &cur_ms;
+            if ((cur_ms > MAX_ECMASCRIPT_TIME)) {
+                return null;
+            }
+            var dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
             _ = &dt;
-            const start_year = dt.year;
-            dt.minute = (dt.minute + 1);
-            dt.second = 0;
-            while (((dt.year - start_year) <= 8)) {
-                const candidate_ms = try globalObject.gregorianDateTimeToMSUTC(dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, 0);
-                if ((std.math.isNan(candidate_ms) or (candidate_ms > MAX_ECMASCRIPT_TIME))) {
-                    return null;
+            if ((((dt.year == prev_dt.year) and (dt.month == prev_dt.month)) and (dt.day == prev_dt.day))) {
+                const gap_start_min: i32 = (((prev_dt.hour * 60) + prev_dt.minute) + 1);
+                const gap_end_min: i32 = ((dt.hour * 60) + dt.minute);
+                if ((gap_end_min > (gap_start_min + 1))) {
+                    if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)) |gap_ms| {
+                        _ = &gap_ms;
+                        return gap_ms;
+                    }
                 }
-                dt = globalObject.msToGregorianDateTimeUTC(candidate_ms);
+            }
+            while (((dt.year - start_year) <= 8)) {
                 if ((!bitSet(u16, self.months, @intCast(dt.month)))) {
-                    dt.month = (dt.month + 1);
-                    dt.day = 1;
-                    dt.hour = 0;
-                    dt.minute = 0;
+                    const next_ms = try globalObject.gregorianDateTimeToMSLocal(dt.year, (dt.month + 1), 1, 0, 0, 0, 0);
+                    if ((std.math.isNan(next_ms) or (next_ms > MAX_ECMASCRIPT_TIME))) {
+                        return null;
+                    }
+                    cur_ms = (if ((next_ms > cur_ms)) next_ms else (cur_ms + 60000.0));
+                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                     continue;
                 }
                 const day_ok = bitSet(u32, self.days, @intCast(dt.day));
                 const weekday_ok = bitSet(u8, self.weekdays, @intCast(dt.weekday));
                 const day_match = (if (((!self.days_is_wildcard) and (!self.weekdays_is_wildcard))) (day_ok or weekday_ok) else (day_ok and weekday_ok));
                 if ((!day_match)) {
-                    dt.day = (dt.day + 1);
-                    dt.hour = 0;
-                    dt.minute = 0;
+                    const next_ms = try globalObject.gregorianDateTimeToMSLocal(dt.year, dt.month, (dt.day + 1), 0, 0, 0, 0);
+                    if ((std.math.isNan(next_ms) or (next_ms > MAX_ECMASCRIPT_TIME))) {
+                        return null;
+                    }
+                    cur_ms = (if ((next_ms > cur_ms)) next_ms else (cur_ms + 60000.0));
+                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                     continue;
                 }
                 if ((!bitSet(u32, self.hours, @intCast(dt.hour)))) {
-                    dt.hour = (dt.hour + 1);
-                    dt.minute = 0;
+                    const before_dt = dt;
+                    const step_ms = (cur_ms + (@as(f64, @floatFromInt((60 - dt.minute))) * 60000.0));
+                    if ((step_ms > MAX_ECMASCRIPT_TIME)) {
+                        return null;
+                    }
+                    cur_ms = step_ms;
+                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                    if ((((dt.year == before_dt.year) and (dt.month == before_dt.month)) and (dt.day == before_dt.day))) {
+                        const gap_start_min: i32 = ((before_dt.hour * 60) + 60);
+                        const gap_end_min: i32 = ((dt.hour * 60) + dt.minute);
+                        if ((gap_end_min > gap_start_min)) {
+                            if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)) |gap_ms| {
+                                _ = &gap_ms;
+                                return gap_ms;
+                            }
+                        }
+                    }
                     continue;
                 }
                 if ((!bitSet(u64, self.minutes, @intCast(dt.minute)))) {
-                    dt.minute = (dt.minute + 1);
+                    cur_ms = (cur_ms + 60000.0);
+                    if ((cur_ms > MAX_ECMASCRIPT_TIME)) {
+                        return null;
+                    }
+                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
                     continue;
                 }
-                const result_ms = try globalObject.gregorianDateTimeToMSUTC(dt.year, dt.month, dt.day, dt.hour, dt.minute, 0, 0);
-                if ((std.math.isNan(result_ms) or (result_ms > MAX_ECMASCRIPT_TIME))) {
-                    return null;
+                return cur_ms;
+            }
+            return null;
+    }
+
+pub fn firstMatchInGap(self: CronExpression, globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, start_min: i32, end_min: i32, from_ms: f64) bun.JSError!?f64 {
+            var total_min = start_min;
+            _ = &total_min;
+            while ((total_min < end_min)) : (total_min = (total_min + 1)) {
+                const h = @divTrunc(total_min, 60);
+                const m = @rem(total_min, 60);
+                if (((((h >= 0) and (h < 24)) and bitSet(u32, self.hours, @intCast(h))) and bitSet(u64, self.minutes, @intCast(m)))) {
+                    const shifted_ms = try globalObject.gregorianDateTimeToMSLocal(year, month, day, h, m, 0, 0);
+                    if ((((!std.math.isNan(shifted_ms)) and (shifted_ms <= 8640000000000000.0)) and (shifted_ms > from_ms))) {
+                        return shifted_ms;
+                    }
                 }
-                return result_ms;
             }
             return null;
     }
@@ -374,7 +419,7 @@ pub inline fn bitSet(comptime T: type, set: T, pos: u7) bool {
 
 pub fn formatBitfield(w: anytype, comptime T: type, bits: T, min: u8, max: u8) void {
         if ((@popCount(bits) == (((if (comptime @typeInfo(@TypeOf(max)) == .@"enum") cp_cast_int(u32, @intFromEnum(max)) else cp_cast_int(u32, max)) - min) + 1))) {
-            _ = ((w.writeByte(42)) catch unreachable);
+            _ = (w.writeByte(42)) catch unreachable;
             return;
         }
         var first = true;
@@ -386,9 +431,9 @@ pub fn formatBitfield(w: anytype, comptime T: type, bits: T, min: u8, max: u8) v
             while (i < __end_0) : (i += 1) {
                 if (((cp_shr(bits, @as(T, @intCast(i))) & (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else @as(T, 1))) != 0)) {
                     if ((!first)) {
-                        _ = ((w.writeByte(44)) catch unreachable);
+                        _ = (w.writeByte(44)) catch unreachable;
                     }
-                    _ = ((std.fmt.format(w, "{d}", .{ i })) catch unreachable);
+                    _ = (std.fmt.format(w, "{d}", .{ i })) catch unreachable;
                     first = false;
                 }
             }

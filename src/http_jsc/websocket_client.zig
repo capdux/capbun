@@ -239,7 +239,7 @@ header.len = WebsocketHeader.packLength(content_byte_len);
             header.len = WebsocketHeader.packLength(encode_into_result.written);
             var fib = std.io.fixedBufferStream(buf);
             _ = &fib;
-            _ = ((header.writeHeader(fib.writer(), encode_into_result.written)) catch unreachable);
+            _ = (header.writeHeader(fib.writer(), encode_into_result.written)) catch unreachable;
             _ = Mask.fill(globalThis, buf[mask_offset..][0..4], to_mask[0..content_byte_len], to_mask[0..content_byte_len]);
 },
 .latin1 => |latin1| {
@@ -249,14 +249,14 @@ const encode_into_result = strings.copyLatin1IntoUTF8(to_mask, latin1);
             header.len = WebsocketHeader.packLength(encode_into_result.written);
             var fib = std.io.fixedBufferStream(buf);
             _ = &fib;
-            _ = ((header.writeHeader(fib.writer(), encode_into_result.written)) catch unreachable);
+            _ = (header.writeHeader(fib.writer(), encode_into_result.written)) catch unreachable;
             _ = Mask.fill(globalThis, buf[mask_offset..][0..4], to_mask[0..content_byte_len], to_mask[0..content_byte_len]);
 },
 .bytes => |bytes| {
 header.len = WebsocketHeader.packLength(bytes.len);
             var fib = std.io.fixedBufferStream(buf);
             _ = &fib;
-            _ = ((header.writeHeader(fib.writer(), bytes.len)) catch unreachable);
+            _ = (header.writeHeader(fib.writer(), bytes.len)) catch unreachable;
             _ = Mask.fill(globalThis, buf[mask_offset..][0..4], to_mask[0..content_byte_len], bytes);
 },
 .raw => {
@@ -297,7 +297,7 @@ _ = unreachable;
             _ = bun.assert((WebsocketHeader.frameSizeIncludingMask(content_byte_len) == buf.len));
             var fib = std.io.fixedBufferStream(buf);
             _ = &fib;
-            _ = ((header.writeHeader(fib.writer(), content_byte_len)) catch unreachable);
+            _ = (header.writeHeader(fib.writer(), content_byte_len)) catch unreachable;
             _ = Mask.fill(globalThis, buf[mask_offset..][0..4], to_mask[0..content_byte_len], compressed_data);
     }
 };
@@ -681,9 +681,9 @@ pub fn dispatchCompressedData(self: *@This(), data_: []const u8, kind: Opcode) v
             _ = &_decompressed_guard;
             var ___decompressed_guard_moved = false; _ = &___decompressed_guard_moved;
             defer if (!___decompressed_guard_moved) { ___decompressed_guard_moved = true; const __T = @TypeOf(_decompressed_guard); if (@typeInfo(__T) == .optional) { if (_decompressed_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _decompressed_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _decompressed_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_0: { break :blk_catch_0 ((deflate.decompress(data_, (&decompressed))) catch |e| { _ = &e; const error_code = (if ((e == error.InflateFailed)) ErrorCode.invalid_compressed_data else (if ((e == error.TooLarge)) ErrorCode.message_too_big else ErrorCode.failed_to_allocate_memory));
+            if (deflate.decompress(data_, (&decompressed))) |_| {} else |e| { _ = &e; const error_code = (if ((e == error.InflateFailed)) ErrorCode.invalid_compressed_data else (if ((e == error.TooLarge)) ErrorCode.message_too_big else ErrorCode.failed_to_allocate_memory));
             _ = self.terminate(error_code);
-            return; }); });
+            return; }
             _ = self.dispatchData(decompressed.items, kind);
     }
 
@@ -1170,7 +1170,7 @@ pub fn sendData(self: *@This(), bytes: Copy, do_write: bool, opcode: Opcode) boo
                     _ = &_compressed_guard;
                     var ___compressed_guard_moved = false; _ = &___compressed_guard_moved;
                     defer if (!___compressed_guard_moved) { ___compressed_guard_moved = true; const __T = @TypeOf(_compressed_guard); if (@typeInfo(__T) == .optional) { if (_compressed_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _compressed_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _compressed_guard; _drop_val.__cp_deinit(); } };
-                    _ = (blk_catch_7: { break :blk_catch_7 ((self.deflate.?.compress(content_to_compress, (&compressed))) catch |__ce_7| { _ = &__ce_7; return self.sendDataUncompressed(bytes, do_write, opcode); }); });
+                    if (self.deflate.?.compress(content_to_compress, (&compressed))) |_| {} else |__ce_7| { _ = &__ce_7; return self.sendDataUncompressed(bytes, do_write, opcode); }
                     const frame_size = WebsocketHeader.frameSizeIncludingMask(compressed.items.len);
                     const writable = (blk_catch_8: { break :blk_catch_8 ((self.send_buffer.writableWithSize(frame_size)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
                     _ = Copy.copyCompressed(self.globalThis, writable[0..frame_size], compressed.items, opcode, true);
@@ -1382,6 +1382,14 @@ pub fn resumeStream(self: @This()) bool {
             return self.tcp.resumeStream();
     }
 
+pub fn fd(self: @This()) bun.FD {
+            if (self.proxy_tunnel) |tunnel| {
+                _ = &tunnel;
+                return tunnel.fd();
+            }
+            return self.tcp.fd();
+    }
+
 pub fn writeBinaryData(ws: *WebSocket, ptr: [*]const u8, len: usize, op: u8) callconv(.c) void {
             _ = ws.ref();
             var _deref_guard = DerefGuard(WebSocket){ .ptr = ws };
@@ -1536,10 +1544,10 @@ pub fn close(ws: *WebSocket, code: u16, reason: ?*const jsc.ZigString) callconv(
                 var fixed_buffer = std.heap.FixedBufferAllocator.init((&close_reason_buf));
                 _ = &fixed_buffer;
                 const allocator = fixed_buffer.allocator();
-                if ((blk_catch_11: { break :blk_catch_11 ((std.fmt.allocPrint(allocator, "{f}", .{ (blk: {
+                if (((std.fmt.allocPrint(allocator, "{f}", .{ (blk: {
                 break :blk str.*;
 
-}) })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 null; }); })) |wrote| {
+}) })) catch null)) |wrote| {
                     _ = &wrote;
                     _ = ws.sendCloseWithBody(tcp, code, (blk: {
                     break :blk wrote.ptr[0..125];
@@ -1564,10 +1572,10 @@ pub fn init(outgoing: *CppWebSocket, input_socket: *anyopaque, globalThis: *jsc.
             _ = &ws;
             if (deflate_params) |params| {
                 _ = &params;
-                if ((blk_catch_12: { break :blk_catch_12 ((WebSocketDeflate.init(bun.default_allocator, (blk: {
+                if (((WebSocketDeflate.init(bun.default_allocator, (blk: {
                 break :blk params.*;
 
-}), vm.rareData())) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 null; }); })) |deflate| {
+}), vm.rareData())) catch null)) |deflate| {
                     _ = &deflate;
                     ws.deflate = deflate;
                 } else {
@@ -1607,10 +1615,10 @@ pub fn initWithTunnel(outgoing: *CppWebSocket, tunnel_ptr: *anyopaque, globalThi
             _ = tunnel.ref();
             if (deflate_params) |params| {
                 _ = &params;
-                if ((blk_catch_13: { break :blk_catch_13 ((WebSocketDeflate.init(bun.default_allocator, (blk: {
+                if (((WebSocketDeflate.init(bun.default_allocator, (blk: {
                 break :blk params.*;
 
-}), globalThis.bunVM().rareData())) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 null; }); })) |deflate| {
+}), globalThis.bunVM().rareData())) catch null)) |deflate| {
                     _ = &deflate;
                     ws.deflate = deflate;
                 } else {
@@ -1711,12 +1719,21 @@ pub fn resumeSocket(ws: *WebSocket) callconv(.c) bool {
             return ws.resumeStream();
     }
 
+pub fn getFd(ws: *WebSocket) callconv(.c) c_int {
+            const f = ws.fd();
+            if ((!f.isValid())) {
+                return -1;
+            }
+            return f.native();
+    }
+
 pub fn exportAll() void {
             const name = (comptime (if (ssl) "WebSocketClientTLS" else "WebSocketClient"));
             _ = @export((&cancel), .{ .name = (("Bun__" ++ name) ++ "__cancel") });
             _ = @export((&getBufferedAmount), .{ .name = (("Bun__" ++ name) ++ "__bufferedAmount") });
             _ = @export((&pauseSocket), .{ .name = (("Bun__" ++ name) ++ "__pause") });
             _ = @export((&resumeSocket), .{ .name = (("Bun__" ++ name) ++ "__resume") });
+            _ = @export((&getFd), .{ .name = (("Bun__" ++ name) ++ "__fd") });
             _ = @export((&close), .{ .name = (("Bun__" ++ name) ++ "__close") });
             _ = @export((&finalize), .{ .name = (("Bun__" ++ name) ++ "__finalize") });
             _ = @export((&init), .{ .name = (("Bun__" ++ name) ++ "__init") });

@@ -352,4 +352,12 @@ comptime {
             .none => false,
         };
     }
+
+    pub fn fd(): bun.FD {
+        return switch (_.#socket) {
+            .tcp => |s| s.fd(),
+            .ssl => |s| s.fd(),
+            .none => bun.invalid_fd,
+        };
+    }
 }

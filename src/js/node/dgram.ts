@@ -255,24 +255,47 @@ Socket.prototype.bind = function (port_, address_ /* , callback */) {
   }
 
   // Open an existing fd instead of creating a new one.
-  if (port !== null && typeof port === "object" && isInt32(port.fd) && port.fd > 0) {
-    throwNotImplemented("Socket.prototype.bind({ fd })");
-    /*
+  if (port !== null && typeof port === "object" && isInt32(port.fd) && port.fd >= 0) {
     const fd = port.fd;
-    const exclusive = !!port.exclusive;
-    const state = this[kStateSymbol];
+    const family = this.type === "udp4" ? "IPv4" : "IPv6";
+    try {
+      Bun.udpSocket({
+        fd,
+        socket: {
+          data: (_socket, data, port, address) => {
+            this.emit("message", data, {
+              port: port,
+              address: address,
+              size: data.length,
+              family,
+            });
+          },
+          error: error => {
+            this.emit("error", error);
+          },
+        },
+      }).$then(
+        socket => {
+          if (state.unrefOnBind) {
+            socket.unref();
+            state.unrefOnBind = false;
+          }
+          state.handle.socket = socket;
+          state.receiving = true;
+          state.bindState = BIND_STATE_BOUND;
 
-    const type = guessHandleType(fd);
-    if (type !== 'UDP')
-      throw new ERR_INVALID_FD_TYPE(type);
-    const err = state.handle.open(fd);
-
-    if (err)
-      throw new ErrnoException(err, 'open');
-
-    startListening(this);
+          this.emit("listening");
+        },
+        err => {
+          state.bindState = BIND_STATE_UNBOUND;
+          this.emit("error", err);
+        },
+      );
+    } catch (err) {
+      state.bindState = BIND_STATE_UNBOUND;
+      this.emit("error", err);
+    }
     return this;
-    */
   }
 
   let address;

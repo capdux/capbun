@@ -132,9 +132,7 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     this.socket = arguments[7];
     Readable.$call(this);
 
-    if (this[noBodySymbol]) {
-      emitEOFIncomingMessage(this);
-    } else {
+    if (!this[noBodySymbol]) {
       // If there's a body, pay attention to pause/resume events
       this.on("pause", onIncomingMessagePauseNodeHTTPResponse);
       this.on("resume", onIncomingMessageResumeNodeHTTPResponse);

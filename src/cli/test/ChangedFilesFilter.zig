@@ -268,7 +268,7 @@ pub fn filter(ctx: Command.Context, vm: *jsc.VirtualMachine, test_files: []bun.P
         scan_transpiler.options.output_dir = "";
         scan_transpiler.options.tree_shaking = false;
         _ = scan_transpiler.configureLinker();
-        _ = (blk_catch_2: { break :blk_catch_2 ((scan_transpiler.configureDefines()) catch |__ce_2| { _ = &__ce_2;  }); });
+        if (scan_transpiler.configureDefines()) |_| {} else |__ce_2| { _ = &__ce_2;  }
         scan_transpiler.resolver.opts = scan_transpiler.options;
         scan_transpiler.resolver.env_loader = scan_transpiler.env;
         const bundle = (blk_catch_3: { break :blk_catch_3 ((BundleV2.scanModuleGraphFromCLI((&scan_transpiler), allocator, jsc.AnyEventLoop.init(allocator), entry_points)) catch |e| { _ = &e; _ = Output.warn("--changed: failed to build module graph ({s}); running all tests", .{ @errorName(e) });
@@ -436,7 +436,7 @@ pub fn initWatchTrigger(allocator: std.mem.Allocator) void {
             var rng = std.Random.DefaultPrng.init((@as(u64, @bitCast(std.time.milliTimestamp())) ^ @as(u64, @intCast(std.c.getpid()))));
             _ = &rng;
             const tmpdir = bun.fs.FileSystem.RealFS.tmpdirPath();
-            const fresh = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}{c}.bun-test-changed-{x}.trigger", .{ strings.withoutTrailingSlash(tmpdir), std.fs.path.sep, rng.random().int(u64) }, 0));
+            const fresh = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}{c}.bun-test-changed-{x:0>32}.trigger", .{ strings.withoutTrailingSlash(tmpdir), std.fs.path.sep, rng.random().int(u128) }, 0));
             _ = setenv(trigger_file_env_var, fresh.ptr, 1);
             path = fresh;
         }

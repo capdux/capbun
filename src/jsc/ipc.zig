@@ -635,12 +635,19 @@ pub const Handle = struct {
     fd: bun.FD,
     js: jsc.JSValue,
 
-pub fn init(fd: bun.FD, js: jsc.JSValue) Handle {
+pub fn init(fd: bun.FD, js: jsc.JSValue) ?Handle {
+            const duped_fd = (switch (bun.sys.dup(fd)) {
+.result => |f| f,
+.err => {
+return null;
+},
+});
             _ = js.protect();
-            return Handle{ .fd = fd, .js = js };
+            return Handle{ .fd = duped_fd, .js = js };
     }
 
 pub fn deinit(self: *Handle) void {
+            _ = self.fd.close();
             _ = self.js.unprotect();
     }
 };
@@ -662,7 +669,7 @@ pub fn complete(self: *SendHandle, global: *jsc.JSGlobalObject) void {
             _ = &_g_self;
             var ___g_self_moved = false; _ = &___g_self_moved;
             defer if (!___g_self_moved) { ___g_self_moved = true; const __T = @TypeOf(_g_self); if (@typeInfo(__T) == .optional) { if (_g_self) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_self.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_self; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.callbacks.callNextTick(global)) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (self.callbacks.callNextTick(global)) |_| {} else |__ce_1| { _ = &__ce_1;  }
     }
 
 pub fn deinit(self: *SendHandle) void {
@@ -723,6 +730,7 @@ pub const SendQueue = struct {
     after_close_task: ?jsc.Task = null,
     write_in_progress: bool = false,
     close_event_sent: bool = false,
+    pending_close: bool = false,
     windows: WindowsQueueState = .{},
 
 pub fn init(mode: Mode, owner: IPCSendQueueOwner, socket: IPCSocketUnion) SendQueue {
@@ -764,7 +772,7 @@ pub fn isConnected(self: *SendQueue) bool {
             if ((Environment.isWindows and self.windows.try_close_after_write)) {
                 return false;
             }
-            return ((self.socket == .open) and (self.close_next_tick == null));
+            return (((self.socket == .open) and (self.close_next_tick == null)) and (!self.pending_close));
     }
 
 pub fn closeSocket(self: *SendQueue, reason: CloseSocketReason, origin: CloseSocketFrom) void {
@@ -808,9 +816,16 @@ pub fn _socketClosed(self: *SendQueue) void {
             _ = self.keep_alive.disable();
             const was_open = (self.socket == .open);
             self.socket = .closed;
-            if ((was_open and (self.after_close_task == null))) {
-                self.after_close_task = jsc.ManagedTask.New(SendQueue, _onAfterIPCClosed).init(self);
-                _ = SendQueue.getOwnerGlobalThis(self.owner).bunVM().enqueueTask(self.after_close_task.?);
+            if (was_open) {
+                if (self.waiting_for_ack) |*waiting| {
+                    _ = &waiting;
+                    _ = (waiting.*).complete(SendQueue.getOwnerGlobalThis(self.owner));
+                    self.waiting_for_ack = null;
+                }
+                if ((self.after_close_task == null)) {
+                    self.after_close_task = jsc.ManagedTask.New(SendQueue, _onAfterIPCClosed).init(self);
+                    _ = SendQueue.getOwnerGlobalThis(self.owner).bunVM().enqueueTask(self.after_close_task.?);
+                }
             }
     }
 
@@ -851,6 +866,10 @@ pub fn _closeSocketTask(self: *SendQueue) void {
             _ = log("SendQueue#closeSocketTask", .{});
             _ = bun.assert((self.close_next_tick != null));
             self.close_next_tick = null;
+            if ((((self.waiting_for_ack != null) or (self.queue.items.len > 0)) or self.write_in_progress)) {
+                self.pending_close = true;
+                return;
+            }
             _ = self.closeSocket(.normal, .user);
     }
 
@@ -927,11 +946,11 @@ pub fn onAckNack(self: *SendQueue, global: *JSGlobalObject, ack_nack: AckNack) v
                 _ = &warning;
                 var warning_name = bun.String.static("SentHandleNotReceivedWarning");
                 _ = &warning_name;
-                if ((blk_catch_2: { break :blk_catch_2 ((warning.transferToJS(global)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); })) |warning_js| {
+                if (((warning.transferToJS(global)) catch null)) |warning_js| {
                     _ = &warning_js;
-                    if ((blk_catch_3: { break :blk_catch_3 ((warning_name.transferToJS(global)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 null; }); })) |warning_name_js| {
+                    if (((warning_name.transferToJS(global)) catch null)) |warning_name_js| {
                         _ = &warning_name_js;
-                        _ = (blk_catch_4: { break :blk_catch_4 ((global.emitWarning(warning_js, warning_name_js, .js_undefined, .js_undefined)) catch |__ce_4| { _ = &__ce_4;  }); });
+                        if (global.emitWarning(warning_js, warning_name_js, .js_undefined, .js_undefined)) |_| {} else |__ce_4| { _ = &__ce_4;  }
                     }
                 }
             }
@@ -973,6 +992,10 @@ pub fn continueSend(self: *SendQueue, global: *jsc.JSGlobalObject, reason: Conti
             _ = self.updateRef(global);
             }
             if ((self.queue.items.len == 0)) {
+                if (((self.pending_close and (self.waiting_for_ack == null)) and (!self.write_in_progress))) {
+                    self.pending_close = false;
+                    _ = self.closeSocket(.normal, .user);
+                }
                 return;
             }
             if (self.write_in_progress) {
@@ -1206,16 +1229,16 @@ pub fn windowsConfigureServer(self: *SendQueue, ipc_pipe: *uv.Pipe) bun.sys.Mayb
 pub fn windowsConfigureClient(self: *SendQueue, pipe_fd: bun.FD) !void {
             _ = log("configureClient", .{});
             const ipc_pipe = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe));
-            _ = (blk_catch_7: { break :blk_catch_7 ((ipc_pipe.init(uv.Loop.get(), true).unwrap()) catch |e| { _ = &e; _ = bun.destroy(ipc_pipe);
-            return e; }); });
-            _ = (blk_catch_8: { break :blk_catch_8 ((ipc_pipe.open(pipe_fd).unwrap()) catch |e| { _ = &e; _ = ipc_pipe.closeAndDestroy();
-            return e; }); });
+            if (ipc_pipe.init(uv.Loop.get(), true).unwrap()) |_| {} else |e| { _ = &e; _ = bun.destroy(ipc_pipe);
+            return e; }
+            if (ipc_pipe.open(pipe_fd).unwrap()) |_| {} else |e| { _ = &e; _ = ipc_pipe.closeAndDestroy();
+            return e; }
             _ = ipc_pipe.unref();
             self.socket = IPCSocketUnion{ .open = ipc_pipe };
             self.windows.is_server = false;
             const stream = ipc_pipe.asStream();
-            _ = (blk_catch_9: { break :blk_catch_9 ((stream.readStart(self, IPCHandlers.WindowsNamedPipe.onReadAlloc, IPCHandlers.WindowsNamedPipe.onReadError, IPCHandlers.WindowsNamedPipe.onRead).unwrap()) catch |e| { _ = &e; _ = self.closeSocket(.failure, .user);
-            return e; }); });
+            if (stream.readStart(self, IPCHandlers.WindowsNamedPipe.onReadAlloc, IPCHandlers.WindowsNamedPipe.onReadError, IPCHandlers.WindowsNamedPipe.onRead).unwrap()) |_| {} else |e| { _ = &e; _ = self.closeSocket(.failure, .user);
+            return e; }
     }
     pub const SendQueueOwner = IPCSendQueueOwner;
     pub const SocketType = IPCSocketType;
@@ -1537,7 +1560,7 @@ pub fn doSend(ipc: ?*SendQueue, globalObject: *jsc.JSGlobalObject, callFrame: *j
                 return globalObject.throwInvalidArgumentTypeValueOneOf("message", "string, object, number, or boolean", message);
             }
             if ((!handle.isUndefinedOrNull())) {
-                const serialized_array: jsc.JSValue = try ipcSerialize(globalObject, message, handle);
+                const serialized_array: jsc.JSValue = try ipcSerialize(globalObject, message, handle, options_);
                 if (serialized_array.isUndefinedOrNull()) {
                     handle = .js_undefined;
                 } else {
@@ -1545,6 +1568,14 @@ pub fn doSend(ipc: ?*SendQueue, globalObject: *jsc.JSGlobalObject, callFrame: *j
                     const serialized_message = try serialized_array.getIndex(globalObject, 1);
                     handle = serialized_handle;
                     message = serialized_message;
+                }
+            }
+            var keep_open = false;
+            _ = &keep_open;
+            if (options_.isObject()) {
+                if (try options_.getTruthy(globalObject, "keepOpen")) |ko| {
+                    _ = &ko;
+                    keep_open = ko.toBoolean();
                 }
             }
             var zig_handle: ?Handle = null;
@@ -1566,6 +1597,28 @@ _ = &namedPipe;
 },
 }
                 } else {
+                    if (bun.jsc.API.TCPSocket.fromJS(handle)) |tcp_socket| {
+                        _ = &tcp_socket;
+                        const fd = tcp_socket.socket.fd();
+                        if ((fd != bun.invalid_fd)) {
+                            zig_handle = Handle.init(fd, handle);
+                            if (((zig_handle != null) and (!keep_open))) {
+                                _ = tcp_socket.teardownForReconnect(globalObject.bunVM());
+                            }
+                        }
+                    } else {
+                        if (bun.jsc.API.UDPSocket.fromJS(handle)) |udp_socket| {
+                            _ = &udp_socket;
+                            if (udp_socket.socket) |udp_sock| {
+                                _ = &udp_sock;
+                                const fd = udp_sock.fd();
+                                if ((fd != bun.invalid_fd)) {
+                                    zig_handle = Handle.init(fd, handle);
+                                }
+                            }
+                        } else {
+                        }
+                    }
                 }
             }
             const status = (ipc_data.*).serializeAndSend(globalObject, message, .external, callback, zig_handle);
@@ -1611,7 +1664,7 @@ _ = log("received ipc message: internal: {f}", .{ jsvalue.toFmt((&formatter)) })
             if (msg_data.isObject()) {
                 var cmd: JSValue = .js_undefined;
                 _ = &cmd;
-                const c_opt: ?JSValue = (blk_catch_12: { break :blk_catch_12 ((msg_data.fastGet(globalThis, .cmd)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 null; }); });
+                const c_opt: ?JSValue = ((msg_data.fastGet(globalThis, .cmd)) catch null);
                 if (c_opt) |val| {
                     _ = &val;
                     cmd = val;
@@ -1673,8 +1726,8 @@ const ack = (send_queue.incoming_fd != null);
             defer {
             _ = vm.eventLoop().exit();
             }
-            _ = (blk_catch_14: { break :blk_catch_14 ((ipcParse(globalThis, target, msg_data, fd.toJS(globalThis))) catch |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e);
-            return; }); });
+            if (ipcParse(globalThis, target, msg_data, fd.toJS(globalThis))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e);
+            return; }
             return;
 },
 .ack => {
@@ -1793,8 +1846,8 @@ const adv_buf = (&send_queue.incoming.advanced);
 }
 }
 
-pub fn ipcSerialize(globalObject: *jsc.JSGlobalObject, message: jsc.JSValue, handle: jsc.JSValue) bun.JSError!jsc.JSValue {
-        return bun.cpp.IPCSerialize(globalObject, message, handle);
+pub fn ipcSerialize(globalObject: *jsc.JSGlobalObject, message: jsc.JSValue, handle: jsc.JSValue, options: jsc.JSValue) bun.JSError!jsc.JSValue {
+        return bun.cpp.IPCSerialize(globalObject, message, handle, options);
 }
 
 pub fn ipcParse(globalObject: *jsc.JSGlobalObject, target: jsc.JSValue, serialized: jsc.JSValue, fd: jsc.JSValue) bun.JSError!jsc.JSValue {

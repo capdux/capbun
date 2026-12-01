@@ -2294,7 +2294,9 @@ class Http2Stream extends Duplex {
         validateFunction(callback, "callback");
         this.once("close", callback);
       }
-      this.push(null);
+      if (code === NGHTTP2_NO_ERROR || code === NGHTTP2_CANCEL) {
+        this.push(null);
+      }
       const { ending } = this._writableState;
       if (!ending) {
         // If the writable side of the Http2Stream is still open, emit the
@@ -2323,7 +2325,11 @@ class Http2Stream extends Duplex {
   }
   _destroy(err, callback) {
     const { ending } = this._writableState;
-    this.push(null);
+    const effectiveRstCode =
+      this.rstCode || (err != null ? (err.code === "ABORT_ERR" ? NGHTTP2_CANCEL : NGHTTP2_INTERNAL_ERROR) : 0);
+    if (effectiveRstCode === NGHTTP2_NO_ERROR || effectiveRstCode === NGHTTP2_CANCEL) {
+      this.push(null);
+    }
     // A pushed stream's request was synthesized by the server, so its local (writable) half is
     // closed by definition — closing it is not an abort and nothing must be sent on the wire.
     if (!ending && !this[kPush]) {
@@ -3181,7 +3187,7 @@ function emitStreamErrorNT(self, stream, error, destroy, destroy_self) {
     if (stream.listenerCount("error") > 0) {
     if (typeof error === "number") {
       stream.rstCode = error;
-        if (error != 0) {
+        if (error !== NGHTTP2_NO_ERROR && error !== NGHTTP2_CANCEL) {
           error_instance = streamErrorFromCode(error);
         }
       } else {
@@ -3190,7 +3196,9 @@ function emitStreamErrorNT(self, stream, error, destroy, destroy_self) {
     }
     if (stream.readable) {
       stream.resume(); // we have a error we consume and close
-      pushToStream(stream, null);
+      if (error === NGHTTP2_NO_ERROR || error === NGHTTP2_CANCEL) {
+        pushToStream(stream, null);
+      }
     }
     if (destroy) {
       // node marks the stream closed (and publishes the close diagnostics channel) from inside

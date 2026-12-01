@@ -229,7 +229,7 @@ JSObject* ServerRouteList::paramsObjectForRoute(JSC::VM& vm, JSC::JSGlobalObject
                         decoded.append(static_cast<char>(paramBytes[j]));
                     }
                 }
-                args.append(jsString(vm, String::fromUTF8(std::span<const char>(decoded.span().data(), decoded.size()))));
+                args.append(jsString(vm, String::fromUTF8ReplacingInvalidSequences(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(decoded.span().data()), decoded.size()))));
             }
         } else {
             args.append(jsEmptyString(vm));

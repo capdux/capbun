@@ -912,6 +912,21 @@ static inline int ssl_gone(struct us_socket_t *s) {
   return us_socket_is_closed(s) || s->ssl == NULL;
 }
 
+static void ssl_dispatch_protocol_error(struct us_socket_t *s, unsigned long ssl_err) {
+  char msg[256];
+  char code[128];
+  ERR_error_string_n(ssl_err, msg, sizeof(msg));
+  const char *reason = ERR_reason_error_string(ssl_err);
+  if (reason && strcmp(reason, "NO_RENEGOTIATION") == 0) {
+    snprintf(code, sizeof(code), "EPROTO");
+  } else if (reason) {
+    snprintf(code, sizeof(code), "ERR_SSL_%s", reason);
+  } else {
+    snprintf(code, sizeof(code), "EPROTO");
+  }
+  us_dispatch_ssl_error(s, code, msg);
+}
+
 static int ssl_renegotiate(struct us_socket_t *s) {
   /* Server-forced renegotiation (HelloRequest -> SSL_ERROR_WANT_RENEGOTIATE).
    * Enforce the per-context policy (default 3 per 600s, Node's
@@ -923,9 +938,7 @@ static int ssl_renegotiate(struct us_socket_t *s) {
   uint32_t limit, window;
   us_reneg_policy(s_ssl(s), &limit, &window);
   struct us_ssl_reneg_state_t *st = us_reneg_state(s_ssl(s));
-  s->ssl_handshake_state = HANDSHAKE_RENEGOTIATION_PENDING;
   if (!st) {
-    ssl_trigger_handshake(s, 0);
     return 0;
   }
   /* Wall-clock time can step backwards (NTP, manual adjustment); the
@@ -939,14 +952,13 @@ static int ssl_renegotiate(struct us_socket_t *s) {
     st->count = 0;
   }
   if (st->count >= limit) {
-    ssl_trigger_handshake(s, 0);
     return 0;
   }
   st->count++;
   if (!SSL_renegotiate(s_ssl(s))) {
-    ssl_trigger_handshake(s, 0);
     return 0;
   }
+  s->ssl_handshake_state = HANDSHAKE_RENEGOTIATION_PENDING;
   return 1;
 }
 
@@ -1074,6 +1086,13 @@ static void ssl_update_handshake(struct us_socket_t *s) {
         us_dispatch_handshake(s, 0, verify_error);
         return;
       }
+      if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+          us_internal_ssl_verify_error(s).error == 0) {
+        ssl_dispatch_protocol_error(s, ssl_err);
+        if (ssl_gone(s)) return;
+        ssl_close(s, 0, NULL);
+        return;
+      }
       ssl_trigger_handshake(s, 0);
       return;
     }
@@ -1180,7 +1199,16 @@ restart:
         if (err == SSL_ERROR_WANT_RENEGOTIATE) {
           if (ssl_renegotiate(s)) continue;
           if (ssl_gone(s)) return NULL;
-          err = SSL_ERROR_SSL;
+          if (read) {
+            s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+            read = 0;
+            if (!s || ssl_gone(s)) return NULL;
+          }
+          s->ssl_fatal_error = 1;
+          us_dispatch_ssl_error(s, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+          if (ssl_gone(s)) return NULL;
+          ssl_close(s, 0, NULL);
+          return NULL;
         } else if (err == SSL_ERROR_ZERO_RETURN) {
           /* Remote close_notify. Flush what we decrypted. */
           if (read) {
@@ -1209,6 +1237,16 @@ restart:
                 .code = "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED",
                 .reason = "tlsv1 alert certificate required"};
             us_dispatch_handshake(s, 0, verify_error);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL) {
+            if (read) {
+              s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+              read = 0;
+              if (!s || ssl_gone(s)) return NULL;
+            }
+            s->ssl_fatal_error = 1;
+            ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;

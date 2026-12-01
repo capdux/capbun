@@ -84,6 +84,18 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         _.handlers.onOpen(_.handlers.ctx);
     }
 
+    fn onSSLError(_: *UpgradedDuplex, code: [*:0]const u8, message: [*:0]const u8) {
+        if (global := _.global) {
+            const sys_err = jsc.SystemError{
+                .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
+                .code = bun.String.cloneUTF8(std.mem.span(code)),
+                .message = bun.String.cloneUTF8(std.mem.span(message)),
+                .syscall = bun.String.static("ssl"),
+            };
+            _.handlers.onError(_.handlers.ctx, sys_err.toErrorInstance(global));
+        }
+    }
+
     fn onData(_: *UpgradedDuplex, decoded_data: string) {
         log("onData ({})", .{decoded_data.len});
         _.handlers.onData(_.handlers.ctx, decoded_data);
@@ -328,6 +340,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
             .onData = UpgradedDuplex.onData,
             .onClose = UpgradedDuplex.onClose,
             .write = UpgradedDuplex.internalWrite,
+            .onSSLError = UpgradedDuplex.onSSLError,
         })?;
 
         _.wrapper.?.start();
@@ -342,6 +355,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
             .onData = UpgradedDuplex.onData,
             .onClose = UpgradedDuplex.onClose,
             .write = UpgradedDuplex.internalWrite,
+            .onSSLError = UpgradedDuplex.onSSLError,
         })?;
         _ctx_guard.disarm();
 

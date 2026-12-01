@@ -140,8 +140,20 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64
                 }
             }
         }
+        if ((std.math.isNan(double_value) or std.math.isInf(double_value))) {
+            return globalObject.throwInvalidArguments("Invalid date", .{});
+        }
+        const min_ms: f64 = (-9223372036854776.0 + @as(f64, @floatFromInt(POSTGRES_EPOCH_DATE)));
+        const max_ms: f64 = (9223372036854776.0 + @as(f64, @floatFromInt(POSTGRES_EPOCH_DATE)));
+        if (((double_value < min_ms) or (double_value > max_ms))) {
+            return globalObject.throwInvalidArguments("Date out of range", .{});
+        }
         const unix_timestamp: i64 = @intFromFloat(double_value);
-        return ((unix_timestamp - POSTGRES_EPOCH_DATE) * std.time.us_per_ms);
+        const us: i128 = (((if (comptime @typeInfo(@TypeOf(unix_timestamp)) == .@"enum") cp_cast_int(i128, @intFromEnum(unix_timestamp)) else cp_cast_int(i128, unix_timestamp)) - (if (comptime @typeInfo(@TypeOf(POSTGRES_EPOCH_DATE)) == .@"enum") cp_cast_int(i128, @intFromEnum(POSTGRES_EPOCH_DATE)) else cp_cast_int(i128, POSTGRES_EPOCH_DATE))) * (if (comptime @typeInfo(@TypeOf(std.time.us_per_ms)) == .@"enum") cp_cast_int(i128, @intFromEnum(std.time.us_per_ms)) else cp_cast_int(i128, std.time.us_per_ms)));
+        if (((us < std.math.minInt(i64)) or (us > std.math.maxInt(i64)))) {
+            return globalObject.throwInvalidArguments("Date out of range", .{});
+        }
+        return @intCast(us);
 }
 
 pub fn toJS(globalObject: *jsc.JSGlobalObject, value: anytype) JSValue {

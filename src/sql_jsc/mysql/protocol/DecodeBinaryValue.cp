@@ -127,7 +127,7 @@ pub fn decodeBinaryValue(globalObject: *jsc.JSGlobalObject, field_type: types.Fi
                     const _data_guard = DeinitGuard<@TypeOf(data)>{ ptr: unsafe { &data } };
                     const time = Time.fromData(&data)?;
 
-                    const total_hours = time.hours + time.days * 24;
+                    const total_hours: u64 = @as(u64, time.hours) + @as(u64, time.days) * 24;
                     let buffer: [32]u8 = undefined;
                     const sign = if (time.negative) "-" else "";
                     const slice = if (total_hours > 99)

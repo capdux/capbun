@@ -345,7 +345,7 @@ pub fn createExecArgv(globalObject: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue
 }));
             if (prev) |p| {
                 _ = &p;
-                if (map.has(p)) {
+                if (((map.has(p) or bun.strings.eqlComptime(p, "-pe")) or bun.strings.eqlComptime(p, "-ep"))) {
                     _ = try args.append(bun.String.cloneUTF8(arg));
                     continue;
                 }
@@ -376,7 +376,7 @@ pub fn createArgv(globalObject: *jsc.JSGlobalObject) callconv(.c) jsc.JSValue {
         if ((vm.standalone_module_graph != null)) {
             _ = args_list.appendAssumeCapacity(bun.String.static("bun"));
         } else {
-            const exe_path = (blk_catch_3: { break :blk_catch_3 ((bun.selfExePath()) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 null; }); });
+            const exe_path = ((bun.selfExePath()) catch null);
             var argv0_str = bun.String.static("bun");
             _ = &argv0_str;
             if (exe_path) |str| {

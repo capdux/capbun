@@ -145,65 +145,46 @@
  * @param {{ keepOpen?: boolean } | undefined} options
  * @returns {[unknown, Serialized] | null}
  */
-export function serialize(_message, _handle, _options) {
-  // sending file descriptors is not supported yet
-  return null; // send the message without the file descriptor
-
-  /*
+export function serialize(message, handle, options) {
   const net = require("node:net");
   const dgram = require("node:dgram");
+  const tls = require("node:tls");
   if (handle instanceof net.Server) {
-    // this one doesn't need a close function, but the fd needs to be kept alive until it is sent
-    const server = handle as unknown as (typeof net)["Server"] & { _handle: Bun.TCPSocketListener<unknown> };
-    return [server._handle, { cmd: "NODE_HANDLE", message, type: "net.Server" }];
+    if (!handle._handle) {
+      throw $ERR_INVALID_HANDLE_TYPE();
+    }
+    return [handle._handle, { cmd: "NODE_HANDLE", message, type: "net.Server" }];
   } else if (handle instanceof net.Socket) {
+    if (handle instanceof tls.TLSSocket) {
+      throw $ERR_INVALID_HANDLE_TYPE();
+    }
+    if (!handle._handle) return null;
     const new_message: { cmd: "NODE_HANDLE"; message: unknown; type: "net.Socket"; key?: string } = {
       cmd: "NODE_HANDLE",
       message,
       type: "net.Socket",
     };
-    const socket = handle as unknown as (typeof net)["Socket"] & {
-      _handle: Bun.Socket;
-      server: (typeof net)["Server"] | null;
-      setTimeout(timeout: number): void;
-    };
-    if (!socket._handle) return null; // failed
-
-    // If the socket was created by net.Server
-    if (socket.server) {
-      // The worker should keep track of the socket
-      new_message.key = socket.server._connectionKey;
-
-      const firstTime = !this[kChannelHandle].sockets.send[message.key];
-      const socketList = getSocketList("send", this, message.key);
-
-      // The server should no longer expose a .connection property
-      // and when asked to close it should query the socket status from
-      // the workers
-      if (firstTime) socket.server._setupWorker(socketList);
-
-      // Act like socket is detached
-      if (!options?.keepOpen) socket.server._connections--;
+    if (handle.server) {
+      new_message.key = handle.server._connectionKey;
+      if (!options?.keepOpen) {
+        handle.server._connections--;
+      }
     }
-
-    const internal_handle = socket._handle;
-
-    // Remove handle from socket object, it will be closed when the socket
-    // will be sent
+    const internal_handle = handle._handle;
     if (!options?.keepOpen) {
-      // we can use a $newZigFunction to have it unset the callback
-      internal_handle.onread = nop;
-      socket._handle = null;
-      socket.setTimeout(0);
+      internal_handle.onread = () => {};
+      internal_handle.data = null;
+      handle._handle = null;
+      handle.setTimeout(0);
     }
     return [internal_handle, new_message];
   } else if (handle instanceof dgram.Socket) {
-    // this one doesn't need a close function, but the fd needs to be kept alive until it is sent
-    throw new Error("todo serialize dgram.Socket");
+    const internal_handle = handle._handle?.socket;
+    if (!internal_handle) return null;
+    return [internal_handle, { cmd: "NODE_HANDLE", message, type: "dgram.Socket", dgramType: handle.type }];
   } else {
     throw $ERR_INVALID_HANDLE_TYPE();
   }
-  */
 }
 /**
  * @param {Serialized} serialized
@@ -214,7 +195,6 @@ export function serialize(_message, _handle, _options) {
 export function parseHandle(target, serialized, fd) {
   const emit = $newZigFunction("ipc.zig", "emitHandleIPCMessage", 3);
   const net = require("node:net");
-  // const dgram = require("node:dgram");
   switch (serialized.type) {
     case "net.Server": {
       const server = new net.Server();
@@ -224,10 +204,21 @@ export function parseHandle(target, serialized, fd) {
       return;
     }
     case "net.Socket": {
-      throw new Error("TODO case net.Socket");
+      const socket = new net.Socket({
+        fd,
+        readable: true,
+        writable: true,
+      });
+      emit(target, serialized.message, socket);
+      return;
     }
     case "dgram.Socket": {
-      throw new Error("TODO case dgram.Socket");
+      const dgram = require("node:dgram");
+      const socket = new dgram.Socket(serialized.dgramType);
+      socket.bind({ fd }, () => {
+        emit(target, serialized.message, socket);
+      });
+      return;
     }
     default: {
       throw new Error("failed to parse handle");

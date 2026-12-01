@@ -847,6 +847,7 @@ export @root @value struct HTTPClient {
             _.prev_redirect = "";
         }
         _.compressed_request_body.deinit(bun.default_allocator);
+        _.compressed_request_body = .{};
         if (auth := _.proxy_authorization) {
             _.allocator.free(auth);
             _.proxy_authorization = null;
@@ -1099,6 +1100,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             _.prev_redirect = "";
         }
         _.compressed_request_body.deinit(bun.default_allocator);
+        _.compressed_request_body = .{};
         if (_.state.flags.clear_hostname_on_redirect) {
             _.state.flags.clear_hostname_on_redirect = false;
             _.hostname = null;
@@ -2464,6 +2466,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 bun.default_allocator.free(_.prev_redirect);
                 _.prev_redirect = "";
             }
+            _.compressed_request_body.deinit(bun.default_allocator);
+            _.compressed_request_body = .{};
             if (_.state.flags.clear_hostname_on_redirect) {
                 _.state.flags.clear_hostname_on_redirect = false;
                 _.hostname = null;

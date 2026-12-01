@@ -250,6 +250,7 @@ pub struct _FromJSOptions {
     allow_bake_config: bool = true,
     is_fetch_required: bool = true,
     has_user_routes: bool = false,
+    has_existing_fetch: bool = false,
 }
 
 struct UserRouteBuilder {
@@ -377,15 +378,19 @@ pub fn appendStaticRoute(*_, path: []const u8, route: AnyRoute, method: HTTP.Met
 pub static fn applyStaticRoute(server: AnyServer, comptime ssl: bool, app: *uws.NewApp(ssl), comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) {
     entry.server = server;
     const handler_wrap = _HandlerWrap(ssl, T);
-    app.head(path, entry, handler_wrap.HEAD);
     switch (method) {
         .@"any" => {
+            app.head(path, entry, handler_wrap.HEAD);
             app.@"any"(path, entry, handler_wrap.handler);
         },
         .method => |*m| {
             let iter = m.iterator();
             while (method_ := iter.next()) {
-                app.method(method_, path, entry, handler_wrap.handler);
+                if (method_ == .HEAD) {
+                    app.head(path, entry, handler_wrap.HEAD);
+                } else {
+                    app.method(method_, path, entry, handler_wrap.handler);
+                }
             }
         },
     }
@@ -394,12 +399,20 @@ pub static fn applyStaticRoute(server: AnyServer, comptime ssl: bool, app: *uws.
 pub static fn applyStaticRouteH3(server: AnyServer, app: *uws.H3.App, comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) {
     entry.server = server;
     const handler_wrap = _H3HandlerWrap(T);
-    app.head(path, entry, handler_wrap.HEAD);
     switch (method) {
-        .@"any" => app.@"any"(path, entry, handler_wrap.handler),
+        .@"any" => {
+            app.head(path, entry, handler_wrap.HEAD);
+            app.@"any"(path, entry, handler_wrap.handler);
+        },
         .method => |*m| {
             let iter = m.iterator();
-            while (method_ := iter.next()) app.method(method_, path, entry, handler_wrap.handler);
+            while (method_ := iter.next()) {
+                if (method_ == .HEAD) {
+                    app.head(path, entry, handler_wrap.HEAD);
+                } else {
+                    app.method(method_, path, entry, handler_wrap.handler);
+                }
+            }
         },
     }
 }
@@ -703,6 +716,7 @@ pub static fn fromJS(
                         HTTP.Method.TRACE,
                     ];
                     let found = false;
+                    const has_explicit_head = value.getOwn(global, "HEAD")? != null;
                     inline for (method of methods) {
                         if (function := value.getOwn(global, @tagName(method))?) {
                             if (!found) {
@@ -718,9 +732,21 @@ pub static fn fromJS(
                                     },
                                     .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global),
                                 }) catch e => bun.handleOom(e);
+                                if (method == .GET && !has_explicit_head) {
+                                    args.user_routes_to_build.append(.{
+                                        .route = .{
+                                            .path = bun.handleOom(bun.default_allocator.dupeZ(u8, path)),
+                                            .method = .{ .specific = .HEAD },
+                                        },
+                                        .callback = jsc.Strong.Optional.create(function.withAsyncContextIfNeeded(global), global),
+                                    }) catch e => bun.handleOom(e);
+                                }
                             } else if (html_route := AnyRoute.fromJS(global, path, function, init_ctx)?) {
                                 let method_set = bun.http.Method.Set.initEmpty();
                                 method_set.insert(method);
+                                if (method == .GET && !has_explicit_head) {
+                                    method_set.insert(.HEAD);
+                                }
 
                                 args.static_routes.append(.{
                                     .path = bun.handleOom(bun.default_allocator.dupe(u8, path)),
@@ -983,7 +1009,7 @@ pub static fn fromJS(
             const onRequest = onRequest_.withAsyncContextIfNeeded(global);
             onRequest.protect();
             args.onRequest = onRequest;
-        } else if (args.bake == null && args.onNodeHTTPRequest == .zero && ((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0 && !opts.has_user_routes) && opts.is_fetch_required) {
+        } else if (args.bake == null && args.onNodeHTTPRequest == .zero && ((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0 && !(opts.has_existing_fetch || (opts.has_user_routes && !args.had_routes_object))) && opts.is_fetch_required) {
             if (global.hasException()) return error.JSError;
             return global.throwInvalidArguments(
                 "Bun.serve() needs either:\n\n  - A routes object:\n     routes: {\n       \"/path\": {\n         GET: (req) => new Response(\"Hello\")\n       }\n     }\n\n  - Or a fetch handler:\n     fetch: (req) => {\n       return new Response(\"Hello\")\n     }\n\nLearn more at https://bun.com/docs/api/http"

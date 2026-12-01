@@ -538,12 +538,25 @@ pub static fn getUrl(client: *Request, globalObject: *jsc.JSGlobalObject): bun.J
     return client.url.toJS(globalObject);
 }
 
+static fn stripAbsoluteFormSchemeAuthority(req_url: []const u8): []const u8 {
+    const rest = if (strings.hasPrefixComptime(req_url, "http://"))
+        req_url["http://".len..]
+    else if (strings.hasPrefixComptime(req_url, "https://"))
+        req_url["https://".len..]
+    else
+        return req_url;
+    if (slash_idx := strings.indexOfChar(rest, '/')) {
+        return rest[slash_idx..];
+    }
+    return "/";
+}
+
 pub static fn sizeOfURL(client: *const Request): usize {
     if (client.url.length() > 0)
         return client.url.byteSlice().len;
 
     if (req := client.request_context.getRequest()) {
-        const req_url = req.url();
+        const req_url = stripAbsoluteFormSchemeAuthority(req.url());
         if (req_url.len > 0 && req_url[0] == '/') {
             if (host := req.header("host")) {
                 const fmt = bun.fmt.HostFormatter{
@@ -570,7 +583,7 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
     if (!client.url.isEmpty()) return;
 
     if (req := client.request_context.getRequest()) {
-        const req_url = req.url();
+        const req_url = stripAbsoluteFormSchemeAuthority(req.url());
         if (req_url.len > 0 && req_url[0] == '/') {
             if (host := req.header("host")) {
                 const fmt = bun.fmt.HostFormatter{

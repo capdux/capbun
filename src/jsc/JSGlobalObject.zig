@@ -238,11 +238,24 @@ pub fn gregorianDateTimeToMSUTC(self: *JSGlobalObject, year: i32, month: i32, da
             return bun.cpp.Bun__gregorianDateTimeToMS(self, year, month, day, hour, minute, second, millisecond, false);
     }
 
+pub fn gregorianDateTimeToMSLocal(self: *JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32) bun.JSError!f64 {
+            _ = jsc.markBinding(@src());
+            return bun.cpp.Bun__gregorianDateTimeToMS(self, year, month, day, hour, minute, second, millisecond, true);
+    }
+
 pub fn msToGregorianDateTimeUTC(self: *JSGlobalObject, ms: f64) GregorianDateTime {
             _ = jsc.markBinding(@src());
             var dt: GregorianDateTime = undefined;
             _ = &dt;
             _ = bun.cpp.Bun__msToGregorianDateTime(self, ms, false, (&dt.year), (&dt.month), (&dt.day), (&dt.hour), (&dt.minute), (&dt.second), (&dt.weekday));
+            return dt;
+    }
+
+pub fn msToGregorianDateTimeLocal(self: *JSGlobalObject, ms: f64) GregorianDateTime {
+            _ = jsc.markBinding(@src());
+            var dt: GregorianDateTime = undefined;
+            _ = &dt;
+            _ = bun.cpp.Bun__msToGregorianDateTime(self, ms, true, (&dt.year), (&dt.month), (&dt.day), (&dt.hour), (&dt.minute), (&dt.second), (&dt.weekday));
             return dt;
     }
 
@@ -459,8 +472,8 @@ pub fn createErrorInstance(self: *JSGlobalObject, comptime fmt: [:0]const u8, ar
                 defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
                 var writer = (&buf.writer);
                 _ = &writer;
-                _ = (blk_catch_2: { break :blk_catch_2 ((writer.print(fmt, args)) catch |__ce_2| { _ = &__ce_2; _ = self.clearExceptionExceptTermination();
-                return ZigString.static(fmt).toErrorInstance(self); }); });
+                if (writer.print(fmt, args)) |_| {} else |__ce_2| { _ = &__ce_2; _ = self.clearExceptionExceptTermination();
+                return ZigString.static(fmt).toErrorInstance(self); }
                 var str = ZigString.initUTF8(buf.written());
                 _ = &str;
                 return str.toErrorInstance(self);
@@ -488,8 +501,8 @@ pub fn createTypeErrorInstance(self: *JSGlobalObject, comptime fmt: [:0]const u8
                 defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
                 var writer = buf.writer();
                 _ = &writer;
-                _ = (blk_catch_4: { break :blk_catch_4 ((writer.print(fmt, args)) catch |__ce_4| { _ = &__ce_4; _ = self.clearExceptionExceptTermination();
-                return ZigString.static(fmt).toTypeErrorInstance(self); }); });
+                if (writer.print(fmt, args)) |_| {} else |__ce_4| { _ = &__ce_4; _ = self.clearExceptionExceptTermination();
+                return ZigString.static(fmt).toTypeErrorInstance(self); }
                 var str = ZigString.fromUTF8(buf.slice());
                 _ = &str;
                 return str.toTypeErrorInstance(self);
@@ -537,8 +550,8 @@ pub fn createSyntaxErrorInstance(self: *JSGlobalObject, comptime fmt: [:0]const 
                 defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
                 var writer = buf.writer();
                 _ = &writer;
-                _ = (blk_catch_6: { break :blk_catch_6 ((writer.print(fmt, args)) catch |__ce_6| { _ = &__ce_6; _ = self.clearExceptionExceptTermination();
-                return ZigString.static(fmt).toSyntaxErrorInstance(self); }); });
+                if (writer.print(fmt, args)) |_| {} else |__ce_6| { _ = &__ce_6; _ = self.clearExceptionExceptTermination();
+                return ZigString.static(fmt).toSyntaxErrorInstance(self); }
                 var str = ZigString.fromUTF8(buf.slice());
                 _ = &str;
                 return str.toSyntaxErrorInstance(self);
@@ -562,8 +575,8 @@ pub fn createRangeErrorInstance(self: *JSGlobalObject, comptime fmt: [:0]const u
                 defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
                 var writer = buf.writer();
                 _ = &writer;
-                _ = (blk_catch_8: { break :blk_catch_8 ((writer.print(fmt, args)) catch |__ce_8| { _ = &__ce_8; _ = self.clearExceptionExceptTermination();
-                return ZigString.static(fmt).toRangeErrorInstance(self); }); });
+                if (writer.print(fmt, args)) |_| {} else |__ce_8| { _ = &__ce_8; _ = self.clearExceptionExceptTermination();
+                return ZigString.static(fmt).toRangeErrorInstance(self); }
                 var str = ZigString.fromUTF8(buf.slice());
                 _ = &str;
                 return str.toRangeErrorInstance(self);
@@ -970,7 +983,7 @@ pub fn resetModuleRegistryMap(self: *JSGlobalObject, map: *anyopaque) bool {
 
 pub fn resolve(res: *ErrorableString, global: *JSGlobalObject, specifier: *bun.String, source: *bun.String, query: *bun.String) callconv(.c) void {
             _ = jsc.markBinding(@src());
-            _ = (blk_catch_10: { break :blk_catch_10 ((jsc.VirtualMachine.resolve(res, global, specifier.*, source.*, query, true)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.debugAssert((res.success == false)); }); });
+            if (jsc.VirtualMachine.resolve(res, global, specifier.*, source.*, query, true)) |_| {} else |__ce_10| { _ = &__ce_10; _ = bun.debugAssert((res.success == false)); }
     }
 
 pub fn reportUncaughtException(global: *JSGlobalObject, exception: *jsc.Exception) callconv(.c) JSValue {
@@ -998,7 +1011,7 @@ pub fn getBodyStreamOrBytesForWasmStreaming(this_global: *JSGlobalObject, respon
             const response = maybe_response.?;
             var content_type = (ZigString.static("null")).*;
             _ = &content_type;
-            if ((blk_catch_11: { break :blk_catch_11 ((response.getContentType()) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 null; }); })) |ct| {
+            if (((response.getContentType()) catch null)) |ct| {
                 _ = &ct;
                 content_type = ct.toZigString();
             }

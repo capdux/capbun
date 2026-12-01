@@ -65,7 +65,10 @@ struct State {
             (_.generated_line == line && _.generated_column <= col);
     }
 
-    pub fn toMapping(): Mapping {
+    pub fn toMapping(): Mapping? {
+        if (_.generated_line < 0 || _.generated_column < 0 || _.original_line < 0 || _.original_column < 0) {
+            return null;
+        }
         return Mapping{
             generated: {
                 lines: bun.Ordinal.fromZeroBased(_.generated_line),
@@ -154,7 +157,8 @@ struct WindowReader {
     gen_line_exc_next_idx: u8,
     delta_idx: u8,
 
-    pub fn parse(*_, bytes: []const u8, start: usize) {
+    pub fn parse(*_, bytes: []const u8, start: usize): bool {
+        if (start > bytes.len || bytes.len - start < win_hdr.gen_col_lane_off) return false;
         unsafe {
             const b = bytes.ptr + start;
             _.bytes = bytes;
@@ -190,6 +194,7 @@ struct WindowReader {
                 }
             }
         }
+        return true;
     }
 
     @inline pub fn done(_: &WindowReader): bool {
@@ -340,7 +345,7 @@ pub struct Cursor {
             const n_sync = _.map.syncCount();
             if (_.sync_idx + 1 >= n_sync) return null;
             _.sync_idx += 1;
-            _.map.seedWindow(_.sync_idx, *seed, *_.reader);
+            if (!_.map.seedWindow(_.sync_idx, *seed, *_.reader)) return null;
             return seed;
         }
         let nxt: State = _.peek ?? _.state;
@@ -356,7 +361,10 @@ pub struct Cursor {
         }
         const idx = idx_opt.?;
         _.sync_idx = idx;
-        _.map.seedWindow(idx, *_.state, *_.reader);
+        if (!_.map.seedWindow(idx, *_.state, *_.reader)) {
+            _.has_state = false;
+            return false;
+        }
         _.peek = null;
         _.has_state = true;
         return true;
@@ -658,10 +666,12 @@ export @root struct InternalSourceMap {
         return (lo - 1) as u32;
     }
 
-    fn seedWindow(sync_idx: u32, state: *State, reader: *WindowReader) {
+    fn seedWindow(sync_idx: u32, state: *State, reader: *WindowReader): bool {
         const se = _.syncEntry(sync_idx);
+        const s = _.stream();
+        if (se.byte_offset > s.len) return false;
         unsafe { state.* = se.toState(); }
-        reader.parse(_.stream(), se.byte_offset);
+        return reader.parse(s, se.byte_offset);
     }
 
     pub fn findWithCache(line: bun.Ordinal, column: bun.Ordinal, set: *FindCache): Mapping? {
@@ -674,7 +684,7 @@ export @root struct InternalSourceMap {
         const cache = set.slotFor(_.data, sync_idx);
 
         if (cache.data != _.data || cache.sync_idx != sync_idx || cache.decoded_count == 0) {
-            _.seedWindow(sync_idx, *cache.decoded[0], *cache.reader);
+            if (!_.seedWindow(sync_idx, *cache.decoded[0], *cache.reader)) return null;
             cache.data = _.data;
             cache.sync_idx = sync_idx;
             cache.decoded_count = 1;
@@ -716,7 +726,7 @@ export @root struct InternalSourceMap {
 
         let state: State = {};
         let reader: WindowReader = undefined;
-        _.seedWindow(sync_idx, *state, *reader);
+        if (!_.seedWindow(sync_idx, *state, *reader)) return null;
 
         let best: State = state;
         let nxt: State = state;
@@ -746,7 +756,7 @@ export @root struct InternalSourceMap {
         let idx: u32 = 0;
         while (idx < n_sync) : (idx += 1) {
             state = {};
-            _.seedWindow(idx, *state, *reader);
+            if (!_.seedWindow(idx, *state, *reader)) continue;
             unsafe { emitVLQ(*state, *prev, *generated_line!, out); }
             while (!reader.done()) {
                 reader.next(*state);

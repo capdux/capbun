@@ -1438,6 +1438,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 .allow_bake_config = false,
                 .is_fetch_required = true,
                 .has_user_routes = _.user_routes.items.len > 0,
+                .has_existing_fetch = (_.config.onRequest != .zero || _.config.onNodeHTTPRequest != .zero),
             })?;
             if (globalThis.hasException()) {
                 new_config.deinit();
@@ -2717,7 +2718,19 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             // delivered the bytes.
             if (comptime Ctx.is_h3) {
                 request_object.setFetchHeaders(.createFromH3(req));
-                const path = req.url();
+                const raw_path = req.url();
+                const path = blk: {
+                    const rest = if (strings.hasPrefixComptime(raw_path, "http://"))
+                        raw_path["http://".len..]
+                    else if (strings.hasPrefixComptime(raw_path, "https://"))
+                        raw_path["https://".len..]
+                    else
+                        break :blk raw_path;
+                    if (slash_idx := strings.indexOfChar(rest, '/')) {
+                        break :blk rest[slash_idx..];
+                    }
+                    break :blk "/";
+                };
                 if (path.len > 0 && path[0] == '/') {
                     if (host := req.header("host")) {
                         const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
@@ -3061,12 +3074,31 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             // --- 4. Register negative routes ---
             for (route_path of _.config.negative_routes.items) {
-                app.head(route_path, _, onRequest);
-                app.any(route_path, _, onRequest);
+                switch (_.config.onNodeHTTPRequest) {
+                    .zero => switch (_.config.onRequest) {
+                        .zero => {
+                            app.head(route_path, _, on404);
+                            app.any(route_path, _, on404);
+                        },
+                        else => {
+                            app.head(route_path, _, onRequest);
+                            app.any(route_path, _, onRequest);
+                        },
+                    },
+                    else => {
+                        app.head(route_path, _, onNodeHTTPRequest);
+                        app.any(route_path, _, onNodeHTTPRequest);
+                    },
+                }
                 if (comptime has_h3) {
                     if (h3_app := _.h3_app) {
-                        h3_app.head(route_path, _, onH3Request);
-                        h3_app.any(route_path, _, onH3Request);
+                        if (_.config.onRequest != .zero) {
+                            h3_app.head(route_path, _, onH3Request);
+                            h3_app.any(route_path, _, onH3Request);
+                        } else {
+                            h3_app.head(route_path, _, onH3404);
+                            h3_app.any(route_path, _, onH3404);
+                        }
                     }
                 }
             }
@@ -3251,8 +3283,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (_.config.address == .tcp) {
                 if (hn_raw := _.config.address.tcp.hostname) {
                     const hn = bun.span(hn_raw);
-                    const bare = if (hn.len > 2 && hn[0] == '[' && hn[hn.len - 1] == ']') hn[1 .. hn.len - 1] else hn;
-                    if (!bun.dns.isValidHostname(bare)) {
+                    const is_valid = if (hn.len >= 2 && hn[0] == '[' && hn[hn.len - 1] == ']')
+                        (std.net.Ip6Address.parse(hn[1 .. hn.len - 1], 0) catch null) != null
+                    else
+                        bun.dns.isValidHostname(hn);
+                    if (!is_valid) {
                         switch (globalThis.throwValue(@import("../dns_jsc/cares_jsc.zig").notAHostnameError(globalThis, hn))) { else => {} }
                         _.deinit();
                         return .zero;

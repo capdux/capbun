@@ -154,12 +154,16 @@ struct DeflationStream {
 
     /* Deflate and optionally reset. You must not deflate an empty string. */
     std::string_view deflate(ZlibContext *zlibContext, std::string_view raw, bool reset) {
+        /* Snapshot input so concurrent writes to SharedArrayBuffer / MAP_SHARED mmap
+         * cannot mutate data mid-compression and cause out-of-bounds reads/writes. */
+        std::string snapshot(raw.data(), raw.length());
+        std::string_view safeRaw(snapshot);
 
 #ifdef UWS_USE_LIBDEFLATE
         /* Run a fast path in case of shared_compressor */
         if (reset) {
             size_t written = 0;
-            written = libdeflate_deflate_compress(zlibContext->compressor, raw.data(), raw.length(), reset_buffer, 4096);
+            written = libdeflate_deflate_compress(zlibContext->compressor, safeRaw.data(), safeRaw.length(), reset_buffer, 4096);
 
             if (written) {
                 memcpy(&reset_buffer[written], "\x00", 1);
@@ -171,8 +175,8 @@ struct DeflationStream {
         /* Odd place to clear this one, fix */
         zlibContext->dynamicDeflationBuffer.clear();
 
-        deflationStream.next_in = (Bytef *) raw.data();
-        deflationStream.avail_in = (unsigned int) raw.length();
+        deflationStream.next_in = (Bytef *) safeRaw.data();
+        deflationStream.avail_in = (unsigned int) safeRaw.length();
 
         /* This buffer size has to be at least 6 bytes for Z_SYNC_FLUSH to work */
         const int DEFLATE_OUTPUT_CHUNK = LARGE_BUFFER_SIZE;
@@ -231,7 +235,7 @@ struct InflationStream {
     }
 
     /* Zero length inflates are possible and valid */
-    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset) {
+    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset, bool *tooBig = nullptr) {
 
 #ifdef UWS_USE_LIBDEFLATE
         /* The libdeflate fast path is stateless: it cannot resolve back-references into a
@@ -251,6 +255,7 @@ struct InflationStream {
             if (res == 0) {
                 /* Fast path wins */
                 if (written > maxPayloadLength) {
+                    if (tooBig) *tooBig = true;
                     return std::nullopt;
                 }
                 return std::string_view(buf, written);
@@ -297,6 +302,9 @@ struct InflationStream {
         memcpy(tailLocation, preTailBytes, 4);
 
         if ((err != Z_BUF_ERROR && err != Z_OK && err != Z_STREAM_END) || zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {
+            if (tooBig && zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {
+                *tooBig = true;
+            }
             return std::nullopt;
         }
 
@@ -305,6 +313,7 @@ struct InflationStream {
 
             /* Let's be strict about the max size */
             if (zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {
+                if (tooBig) *tooBig = true;
                 return std::nullopt;
             }
 
@@ -313,6 +322,7 @@ struct InflationStream {
 
         /* Let's be strict about the max size */
         if ((LARGE_BUFFER_SIZE - inflationStream.avail_out) > maxPayloadLength) {
+            if (tooBig) *tooBig = true;
             return std::nullopt;
         }
 

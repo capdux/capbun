@@ -156,7 +156,7 @@ pub fn count(self: WorkspaceMap) usize {
 pub fn insert(self: *WorkspaceMap, key: []const u8, value: Entry) !void {
         if (comptime Environment.isDebug) {
             if ((!bun.sys.exists(key))) {
-                _ = Output.debugWarn("WorkspaceMap.insert: key {s} does not exist", .{ key });
+                _ = debug("WorkspaceMap.insert: key {s} does not exist", .{ key });
             }
         }
         const entry = try self.map.getOrPut(key);
@@ -248,7 +248,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
             _ = &item;
             const input_path_opt = try item.asStringZ(allocator);
             if ((input_path_opt == null)) {
-                _ = (blk_catch_1: { break :blk_catch_1 ((log.addErrorFmt(source, item.loc, allocator, "Workspaces expects an array of strings, like:\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (log.addErrorFmt(source, item.loc, allocator, "Workspaces expects an array of strings, like:\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) |_| {} else |__ce_1| { _ = &__ce_1;  }
                 return error.InvalidPackageJSON;
             }
             const input_path = input_path_opt.?;
@@ -265,12 +265,12 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
             }
             const workspace_entry = (blk_catch_2: { break :blk_catch_2 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             if (((((((e == error.EISNOTDIR) or (e == error.EISDIR)) or (e == error.EACCESS)) or (e == error.EPERM)) or (e == error.ENOENT)) or (e == error.FileNotFound))) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((log.addErrorFmt(source, item.loc, allocator, "Workspace not found \"{s}\"", .{ input_path })) catch |__ce_3| { _ = &__ce_3;  }); });
+                if (log.addErrorFmt(source, item.loc, allocator, "Workspace not found \"{s}\"", .{ input_path })) |_| {} else |__ce_3| { _ = &__ce_3;  }
             } else {
                 if ((e == error.MissingPackageName)) {
-                    _ = (blk_catch_4: { break :blk_catch_4 ((log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) catch |__ce_4| { _ = &__ce_4;  }); });
+                    if (log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) |_| {} else |__ce_4| { _ = &__ce_4;  }
                 } else {
-                    _ = (blk_catch_5: { break :blk_catch_5 ((log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), input_path })) catch |__ce_5| { _ = &__ce_5;  }); });
+                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), input_path })) |_| {} else |__ce_5| { _ = &__ce_5;  }
                 }
             }
             continue; }); });
@@ -332,7 +332,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                     if (init_res.asErr()) |err_opt| {
                         _ = &err_opt;
                         const e = err_opt;
-                        _ = (blk_catch_6: { break :blk_catch_6 ((log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) catch |__ce_6| { _ = &__ce_6;  }); });
+                        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                         return error.GlobError;
                     }
                     var walker_guard = DeinitBoolGuard(GlobWalker){ .val = walker, .arg = false };
@@ -350,7 +350,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                     if (iter_res.asErr()) |err_opt| {
                         _ = &err_opt;
                         const e = err_opt;
-                        _ = (blk_catch_7: { break :blk_catch_7 ((log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) catch |__ce_7| { _ = &__ce_7;  }); });
+                        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                         return error.GlobError;
                     }
                     next_match: while (true) {
@@ -367,7 +367,7 @@ if (r) |path_slice| {
                         }
 },
 .err => |e| {
-_ = (blk_catch_8: { break :blk_catch_8 ((log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) catch |__ce_8| { _ = &__ce_8;  }); });
+if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_8| { _ = &__ce_8;  }
                         return error.GlobError;
 },
 }
@@ -391,7 +391,7 @@ continue :next_match;
                         }
                         if (((((cwd.len + entry_dir.len) + "package.json".len) + 3) > filepath_buf.len)) {
                             const entry_base: []const u8 = Path.basename(matched_path);
-                            _ = (blk_catch_9: { break :blk_catch_9 ((log.addErrorFmt(source, logger.Loc.Empty, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\" from \"{s}\"", .{ entry_dir, entry_base })) catch |__ce_9| { _ = &__ce_9;  }); });
+                            if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\" from \"{s}\"", .{ entry_dir, entry_base })) |_| {} else |__ce_9| { _ = &__ce_9;  }
                             continue;
                         }
                         const abs_package_json_path: stringZ = Path.joinAbsStringBufZ(cwd, filepath_buf, (&.{ entry_dir, "package.json" }), .auto);
@@ -402,9 +402,9 @@ continue :next_match;
                             continue;
                         } else {
                             if ((e == error.MissingPackageName)) {
-                                _ = (blk_catch_11: { break :blk_catch_11 ((log.addErrorFmt(source, logger.Loc.Empty, allocator, "Missing \"name\" from package.json in {s}/{s}", .{ entry_dir, entry_base })) catch |__ce_11| { _ = &__ce_11;  }); });
+                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "Missing \"name\" from package.json in {s}/{s}", .{ entry_dir, entry_base })) |_| {} else |__ce_11| { _ = &__ce_11;  }
                             } else {
-                                _ = (blk_catch_12: { break :blk_catch_12 ((log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), entry_dir, entry_base })) catch |__ce_12| { _ = &__ce_12;  }); });
+                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), entry_dir, entry_base })) |_| {} else |__ce_12| { _ = &__ce_12;  }
                             }
                         }
                         continue; }); });

@@ -957,8 +957,8 @@ int us_quic_stream_send_headers(us_quic_stream_t *s,
         total += headers[i].name_len + headers[i].value_len;
 
     char stackbuf[1024];
-    char *buf = total <= sizeof(stackbuf) ? stackbuf : (char *) malloc(total);
-    struct lsxpack_header stackh[32];
+    char *buf = total <= sizeof(stackbuf) - 16 ? stackbuf : (char *) malloc(total + 16);
+    struct lsxpack_header stackh[32] = {0};
     struct lsxpack_header *xh = count <= 32 ? stackh
         : (struct lsxpack_header *) calloc(count, sizeof(*xh));
     if (!buf || !xh) {
@@ -974,12 +974,13 @@ int us_quic_stream_send_headers(us_quic_stream_t *s,
         memcpy(buf + off + h->name_len, h->value, h->value_len);
         lsxpack_header_set_offset2(&xh[i], buf, off, h->name_len,
             off + h->name_len, h->value_len);
-        if (h->qpack_index >= 0) {
+        if (h->qpack_index >= 0 && h->qpack_index < 99) {
             xh[i].qpack_index = (uint8_t) h->qpack_index;
             xh[i].flags = LSXPACK_QPACK_IDX;
         }
         off += h->name_len + h->value_len;
     }
+    memset(buf + total, 0, 16);
 
     lsquic_http_headers_t lh = { .count = (int) count, .headers = xh };
     int r = lsquic_stream_send_headers(s->stream, &lh, end_stream);

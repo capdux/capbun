@@ -269,14 +269,9 @@ pub fn shouldFileRunConcurrently(self: TestRunner, file_id: File.ID) bool {
             const file_path = self.files.items(.source)[@as(usize, @intCast(file_id))].path.text;
             for (cp_iter_slice(glob_patterns)) |pattern| {
                 _ = &pattern;
-                switch (bun.glob.match(pattern, file_path)) {
-.match => {
-return true;
-},
-else => {
-
-},
-}
+                if (bun.glob.match(pattern, file_path).matches()) {
+                    return true;
+                }
             }
             return false;
     }
@@ -287,7 +282,7 @@ pub fn getOrPutFile(self: *TestRunner, file_path: []const u8) FileIdResult {
                 return .{ .file_id = entry.value_ptr.* };
             }
             const file_id = @as(File.ID, @truncate(self.files.len));
-            _ = ((self.files.append(self.allocator, .{ .source = logger.Source.initEmptyFile(file_path) })) catch unreachable);
+            _ = (self.files.append(self.allocator, .{ .source = logger.Source.initEmptyFile(file_path) })) catch unreachable;
             entry.value_ptr.* = file_id;
             return .{ .file_id = file_id };
     }
@@ -445,7 +440,7 @@ pub fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObje
                 }
                 _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
                 _ = buntest.addResult(current_state_data);
-                _ = (blk_catch_4: { break :blk_catch_4 ((bun_test.BunTest.run(buntest_strong, globalObject)) catch |e| { _ = &e; break :blk_catch_4 globalObject.reportUncaughtExceptionFromError(e); }); });
+                if (bun_test.BunTest.run(buntest_strong, globalObject)) |_| {} else |e| { _ = &e; _ = globalObject.reportUncaughtExceptionFromError(e); }
                 return;
             }
             _ = jsc_vm.runErrorHandler(rejection, jsc_vm.onUnhandledRejectionExceptionList);

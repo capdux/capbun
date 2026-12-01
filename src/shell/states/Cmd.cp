@@ -601,7 +601,10 @@ pub struct ShellAsyncSubprocessDone {
         * = _sio_guard;
         _.io.to_subproc_stdio(&spawn_args.stdio, &shellio);
 
-        if (yield_res := (_.initRedirections(&spawn_args) catch .failed)) return yield_res;
+        if (yield_res := (_.initRedirections(&spawn_args) catch blk: {
+            _.base.interpreter.rejectWithPendingException();
+            break :blk .failed;
+        })) return yield_res;
 
         const buffered_closed = BufferedIoClosed.fromStdio(&spawn_args.stdio);
         log("cmd ({x}) set buffered closed", .{unsafe { @intFromPtr(_) }});

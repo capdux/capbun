@@ -665,6 +665,7 @@ static void NodeHTTPServer__writeHead(
 
                 return true;
             });
+            RETURN_IF_EXCEPTION(scope, void());
         } else {
             PropertyNameArrayBuilder propertyNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
             headersObject->getOwnPropertyNames(headersObject, globalObject, propertyNames, DontEnumPropertiesMode::Exclude);

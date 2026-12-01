@@ -172,20 +172,26 @@ fn getDefaultArgs(globalThis: *JSGlobalObject): ArgsSlice! {
     const exec_argv = bun.api.node.process.getExecArgv(globalThis);
     const argv = bun.api.node.process.getArgv(globalThis);
     if (argv.isArray() && exec_argv.isArray()) {
+        const argv_len: u32 = @intCast(argv.getLength(globalThis)?);
+        let offset: u32 = 2;
         let iter = exec_argv.arrayIterator(globalThis)?;
         while (item := iter.next()?) {
             if (item.isString()) {
                 let str = DerefGuard<String>{ val: item.toBunString(globalThis)? };
-                if (str.val.eqlComptime("-e") || str.val.eqlComptime("--eval") || str.val.eqlComptime("-p") || str.val.eqlComptime("--print")) {
-                    return ArgsSlice{
-                        array: argv,
-                        start: 1,
-                        end: @intCast(argv.getLength(globalThis)?),
-                    };
+                if (str.val.eqlComptime("-e") ||
+                    str.val.eqlComptime("--eval") ||
+                    str.val.eqlComptime("-p") ||
+                    str.val.eqlComptime("--print") ||
+                    str.val.hasPrefixComptime("--eval=") ||
+                    str.val.hasPrefixComptime("--print=") ||
+                    (str.val.hasPrefixComptime("-") && !str.val.hasPrefixComptime("--") && (str.val.indexOfAsciiChar('e') != null || str.val.indexOfAsciiChar('p') != null)))
+                {
+                    offset = 1;
+                    break;
                 }
             }
         }
-        return ArgsSlice{ array: argv, start: 2, end: @intCast(argv.getLength(globalThis)?) };
+        return ArgsSlice{ array: argv, start: @min(offset, argv_len), end: argv_len };
     }
 
     return ArgsSlice{
@@ -402,7 +408,7 @@ fn tokenizeArgs(
     args: ArgsSlice,
     options: []const OptionDefinition,
 ): bun.JSError!void {
-    const num_args: u32 = args.end - args.start;
+    const num_args: u32 = args.end -| args.start;
     let index: u32 = 0;
     while (index < num_args) : (index += 1) {
         const arg_ref = ValueRef{ jsvalue: args.get(globalThis, index)? };

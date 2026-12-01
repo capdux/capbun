@@ -23,6 +23,9 @@ const decoderWrap = NewReaderMod.decoderWrap;
             return error.InvalidAuthSwitchRequest;
         }
 
+        if (_.packet_size < 1) {
+            return error.InvalidAuthSwitchRequest;
+        }
         const remaining = reader.read(_.packet_size - 1)?;
         const remaining_slice = remaining.slice();
         bun.assert(remaining == .temporary);

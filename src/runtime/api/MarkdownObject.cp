@@ -4,6 +4,19 @@ const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
+
+struct ArrayBufferPinGuard {
+    value: jsc.JSValue,
+    pinned: bool,
+    ~init() {
+        if (_.pinned) {
+            unsafe { JSC__JSValue__unpinArrayBuffer(_.value); }
+        }
+    }
+}
+
 struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
@@ -90,7 +103,13 @@ pub fn renderToAnsi(
     }
     const buffer = buffer_opt.?;
 
-    const input = buffer.slice();
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
+
+    const input = if (buffer == .buffer)
+        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+    else
+        buffer.slice();
 
     let theme: md.AnsiTheme = {
         colors: true,
@@ -145,7 +164,13 @@ pub fn renderToHTML(
     }
     const buffer = buffer_opt.?;
 
-    const input = buffer.slice();
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
+
+    const input = if (buffer == .buffer)
+        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+    else
+        buffer.slice();
 
     const options = parseOptions(globalThis, opts_value)?;
 
@@ -187,13 +212,13 @@ fn parseOptions(globalThis: *jsc.JSGlobalObject, opts_value: JSValue): bun.JSErr
 
         // Handle remaining boolean options (autolinks/headings are only settable via compound options above)
         inline for (field of @typeInfo(md.Options).@"struct".fields) {
-            comptime if (field.@"type" != bool ||
+            if (comptime (field.@"type" != bool ||
                 std.mem.eql(u8, field.name, "permissive_autolinks") ||
                 std.mem.eql(u8, field.name, "permissive_url_autolinks") ||
                 std.mem.eql(u8, field.name, "permissive_www_autolinks") ||
                 std.mem.eql(u8, field.name, "permissive_email_autolinks") ||
                 std.mem.eql(u8, field.name, "heading_ids") ||
-                std.mem.eql(u8, field.name, "autolink_headings")) continue;
+                std.mem.eql(u8, field.name, "autolink_headings"))) continue;
 
             if (val := opts_value.getBooleanLoose(globalThis, comptime camelCaseOf(field.name))?) {
                 @field(options, field.name) = val;
@@ -259,7 +284,13 @@ pub fn render(
     }
     const buffer = buffer_opt.?;
 
-    const input = buffer.slice();
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
+
+    const input = if (buffer == .buffer)
+        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+    else
+        buffer.slice();
 
     // Parse parser options from 3rd argument
     const options = parseOptions(globalThis, opts_value)?;
@@ -338,7 +369,13 @@ fn renderAST(
     }
     const buffer = buffer_opt.?;
 
-    const input = buffer.slice();
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
+
+    const input = if (buffer == .buffer)
+        arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory()
+    else
+        buffer.slice();
 
     // Parse parser options from 3rd argument
     const options = parseOptions(globalThis, opts_value)?;

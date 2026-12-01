@@ -47,6 +47,8 @@ const {
   setServerIdleTimeout,
   setServerCustomOptions,
   getMaxHTTPHeaderSize,
+  emitEOFIncomingMessage,
+  noBodySymbol,
 } = require("internal/http");
 const NumberIsNaN = Number.isNaN;
 
@@ -65,6 +67,7 @@ const kServerResponse = Symbol("ServerResponse");
 const kRejectNonStandardBodyWrites = Symbol("kRejectNonStandardBodyWrites");
 const kNeedDrain = Symbol("kNeedDrain");
 const kPipelineQueue = Symbol("kPipelineQueue");
+const kParser = Symbol("kParser");
 const GlobalPromise = globalThis.Promise;
 const kEmptyBuffer = Buffer.alloc(0);
 const ObjectKeys = Object.keys;
@@ -575,6 +578,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
         }
         if (!socket) {
           socket = new NodeHTTPServerSocket(server, socketHandle, !!tls);
+          socket[serverSymbol] = bunServer;
         }
 
         const http_req = new RequestClass(kHandle, url, method, headersObject, headersArray, handle, hasBody, socket);
@@ -592,6 +596,10 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
             socket.once("close", resolve);
             // Pass the pipelined data (head buffer) if any was received with the CONNECT request
             const head = connectHead ? connectHead : kEmptyBuffer;
+            if (http_req[noBodySymbol]) {
+              http_req.push(null);
+              http_req.complete = true;
+            }
             server.emit("connect", http_req, socket, head);
             return promise;
           } else {
@@ -690,11 +698,11 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
 
     getBunServerAllClosedPromise(this[serverSymbol]).$then(emitCloseNTServer.bind(this));
     isHTTPS = this[serverSymbol].protocol === "https";
-    // always set strict method validation to true for node.js compatibility
+    // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set
     setServerCustomOptions(
       this[serverSymbol],
       this.requireHostHeader,
-      true,
+      !(this.insecureHTTPParser || this.httpValidation === "insecure"),
       typeof this.maxHeaderSize !== "undefined"
         ? this.maxHeaderSize === Infinity
           ? Number.MAX_SAFE_INTEGER
@@ -813,10 +821,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   server: Server;
   _httpMessage;
   _secureEstablished = false;
+  [kParser] = null;
   #pendingCallback = null;
+
+  get parser() {
+    return (this[kParser] ??= { incoming: this[kRequest] ?? null });
+  }
   constructor(server: Server, handle, encrypted) {
     super();
     this.server = server;
+    this[serverSymbol] = server?.[serverSymbol];
     this[kHandle] = handle;
     this._secureEstablished = !!handle?.secureEstablished;
     handle.onclose = this.#onClose.bind(this);
@@ -887,6 +901,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
   #onClose() {
     this[kHandle] = null;
+    this[serverSymbol] = undefined;
 
     const message = this._httpMessage;
     const req = message?.req;
@@ -1552,6 +1567,12 @@ ServerResponse.prototype.detachSocket = function (socket) {
     if (socket[kCloseCallback]) socket[kCloseCallback] = undefined;
     socket.removeListener("close", onServerResponseClose);
     socket._httpMessage = null;
+    if (socket[kRequest] === this.req) {
+      socket[kRequest] = null;
+    }
+    if (socket[kParser] && socket[kParser].incoming === this.req) {
+      socket[kParser].incoming = null;
+    }
     if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
     }
@@ -1583,6 +1604,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
   }
 
   socket[kRequest] = http_req;
+  if (socket[kParser]) {
+    socket[kParser].incoming = http_req;
+  }
   const is_upgrade = http_req.headers.upgrade;
   if (!is_upgrade) {
     if (canUseInternalAssignSocket) {
@@ -1599,11 +1623,18 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
 
   setCloseCallback(http_res, onClose);
   if (reachedRequestsLimit) {
+    if (http_req[noBodySymbol]) {
+      emitEOFIncomingMessage(http_req);
+    }
     server.emit("dropRequest", http_req, socket);
     http_res.writeHead(503);
     http_res.end();
     socket.destroy();
   } else if (is_upgrade) {
+    if (http_req[noBodySymbol]) {
+      http_req.push(null);
+      http_req.complete = true;
+    }
     server.emit("upgrade", http_req, socket, kEmptyBuffer);
     if (!socket._httpMessage) {
       if (canUseInternalAssignSocket) {
@@ -1614,6 +1645,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       }
     }
   } else if (http_req.headers.expect !== undefined) {
+    if (http_req[noBodySymbol]) {
+      emitEOFIncomingMessage(http_req);
+    }
     if (http_req.headers.expect === "100-continue") {
       if (server.listenerCount("checkContinue") > 0) {
         server.emit("checkContinue", http_req, http_res);
@@ -1628,6 +1662,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_res.end();
     }
   } else {
+    if (http_req[noBodySymbol]) {
+      emitEOFIncomingMessage(http_req);
+    }
     server.emit("request", http_req, http_res);
   }
 
@@ -1959,6 +1996,7 @@ function storeHTTPOptions(options) {
   const insecureHTTPParser = options.insecureHTTPParser;
   if (insecureHTTPParser !== undefined) validateBoolean(insecureHTTPParser, "options.insecureHTTPParser");
   this.insecureHTTPParser = insecureHTTPParser;
+  this.httpValidation = options.httpValidation;
 
   const requestTimeout = options.requestTimeout;
   if (requestTimeout !== undefined) {

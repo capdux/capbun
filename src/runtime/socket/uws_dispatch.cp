@@ -82,64 +82,45 @@ const tables = ({
 }
 
 @export pub fn us_dispatch_fd(s: *us_socket_t, fd: i32): *us_socket_t? {
-    if (f := vt(s).on_fd) {
-        return f(s, fd);
-    }
+    if (f := vt(s).on_fd) return f(s, fd);
     return s;
 }
-
 @export pub fn us_dispatch_writable(s: *us_socket_t): *us_socket_t? {
-    if (f := vt(s).on_writable) {
-        return f(s);
-    }
+    if (f := vt(s).on_writable) return f(s);
     return s;
 }
-
 @export pub fn us_dispatch_close(s: *us_socket_t, code: i32, reason: *!?): *us_socket_t? {
-    if (f := vt(s).on_close) {
-        return f(s, code, reason);
-    }
+    if (f := vt(s).on_close) return f(s, code, reason);
     return s;
 }
-
 @export pub fn us_dispatch_timeout(s: *us_socket_t): *us_socket_t? {
-    if (f := vt(s).on_timeout) {
-        return f(s);
-    }
+    if (f := vt(s).on_timeout) return f(s);
     return s;
 }
-
 @export pub fn us_dispatch_long_timeout(s: *us_socket_t): *us_socket_t? {
-    if (f := vt(s).on_long_timeout) {
-        return f(s);
-    }
+    if (f := vt(s).on_long_timeout) return f(s);
     return s;
 }
-
 @export pub fn us_dispatch_end(s: *us_socket_t): *us_socket_t? {
-    if (f := vt(s).on_end) {
-        return f(s);
-    }
+    if (f := vt(s).on_end) return f(s);
     return s;
 }
-
 @export pub fn us_dispatch_connect_error(s: *us_socket_t, code: i32): *us_socket_t? {
-    if (f := vt(s).on_connect_error) {
-        return f(s, code);
-    }
+    if (f := vt(s).on_connect_error) return f(s, code);
     return s;
 }
-
 @export pub fn us_dispatch_connecting_error(c: *ConnectingSocket, code: i32): *ConnectingSocket? {
-    if (f := vtc(c).on_connecting_error) {
-        return f(c, code);
-    }
+    if (f := vtc(c).on_connecting_error) return f(c, code);
     return c;
 }
-
 @export pub fn us_dispatch_handshake(s: *us_socket_t, ok: i32, err: uws.us_bun_verify_error_t) {
-    if (f := vt(s).on_handshake) {
-        f(s, ok, err, null);
+    if (f := vt(s).on_handshake) f(s, ok, err, null);
+}
+
+@export pub fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) {
+    if (s.kind() == .bun_socket_tls) {
+        const tls = s.ext(TLSSocketPtr).*;
+        tls.handleSSLError(code, message);
     }
 }
 
@@ -164,5 +145,6 @@ const tables = ({
     * = us_dispatch_connect_error;
     * = us_dispatch_connecting_error;
     * = us_dispatch_handshake;
+    * = us_dispatch_ssl_error;
     * = us_dispatch_ssl_raw_tap;
 }

@@ -130,6 +130,14 @@ pub fn onOpen(self: *UpgradedDuplex) void {
         _ = self.handlers.onOpen(self.handlers.ctx);
 }
 
+pub fn onSSLError(self: *UpgradedDuplex, code: [*:0]const u8, message: [*:0]const u8) void {
+        if (self.global) |global| {
+            _ = &global;
+            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.cloneUTF8(std.mem.span(code)), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            _ = self.handlers.onError(self.handlers.ctx, sys_err.toErrorInstance(global));
+        }
+}
+
 pub fn onData(self: *UpgradedDuplex, decoded_data: []const u8) void {
         _ = log("onData ({})", .{ decoded_data.len });
         _ = self.handlers.onData(self.handlers.ctx, decoded_data);
@@ -177,9 +185,9 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
                     const buffer = (blk_catch_2: { break :blk_catch_2 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
                     return; }); });
                     _ = buffer.ensureStillAlive();
-                    _ = (blk_catch_3: { break :blk_catch_3 ((writeOrEnd.call(global_obj, duplex, (&.{ buffer }))) catch |e| { _ = &e; break :blk_catch_3 self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }); });
+                    if (writeOrEnd.call(global_obj, duplex, (&.{ buffer }))) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 } else {
-                    _ = (blk_catch_4: { break :blk_catch_4 ((writeOrEnd.call(global_obj, duplex, (&.{ jsc.JSValue.@"null" }))) catch |e| { _ = &e; break :blk_catch_4 self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }); });
+                    if (writeOrEnd.call(global_obj, duplex, (&.{ jsc.JSValue.@"null" }))) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 }
             }
         }
@@ -322,7 +330,7 @@ pub fn getJSHandlers(self: *UpgradedDuplex, globalThis: *jsc.JSGlobalObject) bun
 }
 
 pub fn startTLS(self: *UpgradedDuplex, ssl_options: jsc.API.ServerConfig.SSLConfig, is_client: bool) anyerror!void {
-        self.wrapper = try WrapperType.init(ssl_options, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite });
+        self.wrapper = try WrapperType.init(ssl_options, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = self.wrapper.?.start();
 }
 
@@ -331,7 +339,7 @@ pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_
         _ = &_ctx_guard;
         var ___ctx_guard_moved = false; _ = &___ctx_guard_moved;
         defer if (!___ctx_guard_moved) { ___ctx_guard_moved = true; const __T = @TypeOf(_ctx_guard); if (@typeInfo(__T) == .optional) { if (_ctx_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ctx_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ctx_guard; _drop_val.__cp_deinit(); } };
-        self.wrapper = try WrapperType.initWithCTX(ctx, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite });
+        self.wrapper = try WrapperType.initWithCTX(ctx, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = _ctx_guard.disarm();
         _ = self.wrapper.?.start();
 }

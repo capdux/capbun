@@ -441,6 +441,8 @@ type HmrSocketPtr = *HmrSocket;
 
 @root struct DevServer {
 magic: Magic = .valid,
+ref_count: std.atomic.Value(u32) = std.atomic.Value(u32).init(1),
+is_deinitialized: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
 /// No overhead in release builds.
 allocation_scope: AllocationScope,
@@ -934,6 +936,7 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
 pub fn deinit(dev: *DevServer) {
     debug.log("deinit", {});
     dev_server_deinit_count_for_testing += 1;
+    dev.is_deinitialized.store(true, .release);
 
     const alloc = dev.allocator();
         // WebSockets should be deinitialized before other parts.
@@ -1074,10 +1077,25 @@ pub fn deinit(dev: *DevServer) {
         .enable_after_bundle => {},
     }
 
+    dev.deref();
+}
+
+pub fn ref(dev: *DevServer) {
+    const prev = dev.ref_count.fetchAdd(1, .monotonic);
+    bun.debugAssert(prev > 0);
+}
+
+pub fn deref(dev: *DevServer) {
+    if (dev.ref_count.fetchSub(1, .acq_rel) != 1) {
+        return;
+    }
+
     bun.debugAssert(dev.magic == .valid);
     dev.magic = undefined;
 
     useAllFields(DevServer, {
+        ref_count: undefined,
+        is_deinitialized: undefined,
         allocation_scope: undefined,
         assume_perfect_incremental_bundling: undefined,
         bundler_options: undefined,
@@ -2647,7 +2665,7 @@ fn generateClientBundle(dev: *DevServer, route_bundle: *RouteBundle): bun.OOM![]
     switch (route_bundle.data) {
         .framework => |fw| {
             if (ofi := dev.router.typePtr(dev.router.routePtr(fw.route_index).@"type").client_file.unwrap()) {
-                client_file = fromOpaqueFileId(.client, ofi);
+                client_file = @as(IncrementalGraph(.client).FileIndex, fromOpaqueFileId(.client, ofi));
             }
         },
         .html => |html| {

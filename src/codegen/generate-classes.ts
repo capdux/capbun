@@ -493,7 +493,7 @@ JSC_DECLARE_CUSTOM_GETTER(js${typeName}Constructor);
     const symLen = protoFields[name].length ?? 0;
 
     specialSymbols += `
-    this->putDirect(vm, vm.propertyNames->${symbol}Symbol, JSFunction::create(vm, globalObject, ${symLen}, emptyString(), ${protoSymbolName(
+    this->putDirect(vm, vm.propertyNames->${symbol}Symbol, JSFunction::create(vm, globalObject, ${symLen}, "[Symbol.${symbol}]"_s, ${protoSymbolName(
       typeName,
       symbol,
     )}Callback, ImplementationVisibility::Public), PropertyAttribute::DontEnum | 0);`;
@@ -514,7 +514,7 @@ ${generateHashTable(
 )}
 
 
-const ClassInfo ${proto}::s_info = { "${typeName}Prototype"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(${proto}) };
+const ClassInfo ${proto}::s_info = { "${obj.toStringTag ?? `${typeName}Prototype`}"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(${proto}) };
 
 ${renderFieldsImpl(protoSymbolName, typeName, obj, protoFields, obj.values || [])}
 

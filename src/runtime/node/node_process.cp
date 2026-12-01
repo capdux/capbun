@@ -181,7 +181,7 @@ fn createExecArgv(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
             break :brk result;
         });
 
-        if (p := prev) if (map.has(p)) {
+        if (p := prev) if (map.has(p) || bun.strings.eqlComptime(p, "-pe") || bun.strings.eqlComptime(p, "-ep")) {
             args.append(bun.String.cloneUTF8(arg))?;
             continue;
         }

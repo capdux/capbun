@@ -276,7 +276,19 @@ pub struct Lookup {
 
         if (std.fs.path.isAbsolute(base_filename)) {
             const dir = bun.path.dirname(base_filename, .auto);
-            return bun.String.cloneUTF8(bun.path.joinAbs(dir, .auto, src_name));
+            const needed = dir.len + 1 + src_name.len + 2;
+            const pool_buf = bun.path_buffer_pool.get();
+            defer bun.path_buffer_pool.put(pool_buf);
+            if (needed <= pool_buf.len) {
+                const paths: [1]string = [src_name];
+                const joined = bun.path.joinAbsStringBuf(dir, pool_buf, unsafe { &paths }, .auto);
+                return bun.String.cloneUTF8(joined);
+            }
+            const alloc_buf = bun.default_allocator.alloc(u8, needed) catch return bun.String.cloneUTF8(src_name);
+            defer bun.default_allocator.free(alloc_buf);
+            const paths: [1]string = [src_name];
+            const joined = bun.path.joinAbsStringBuf(dir, alloc_buf, unsafe { &paths }, .auto);
+            return bun.String.cloneUTF8(joined);
         }
 
         return bun.String.init(src_name);
@@ -460,17 +472,18 @@ export @root struct Mapping {
 
             needs_sort = needs_sort || generated_column_delta.value < 0;
 
-            generated.columns = generated.columns.addScalar(generated_column_delta.value);
-            if (generated.columns.zeroBased() < 0) {
+            const next_gen_col: i64 = @as(i64, generated.columns.zeroBased()) + @as(i64, generated_column_delta.value);
+            if (next_gen_col < 0 || next_gen_col > std.math.maxInt(i32)) {
                 return ParseResult{
                     fail: {
                         msg: "Invalid generated column value",
                         err: error.InvalidGeneratedColumnValue,
-                        value: generated.columns.zeroBased(),
+                        value: @as(i32, @truncate(next_gen_col)),
                         loc: { start: (bytes.len - remain.len) as i32 },
                     },
                 };
             }
+            generated.columns = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_gen_col)));
 
             remain = remain[generated_column_delta.start..];
 
@@ -498,18 +511,18 @@ export @root struct Mapping {
                     },
                 };
             }
-            source_index += source_index_delta.value;
-
-            if (source_index < 0 || source_index >= sources_count) {
+            const next_source_index: i64 = @as(i64, source_index) + @as(i64, source_index_delta.value);
+            if (next_source_index < 0 || next_source_index >= @as(i64, sources_count)) {
                 return ParseResult{
                     fail: {
                         msg: "Invalid source index value",
                         err: error.InvalidSourceIndexValue,
-                        value: source_index,
+                        value: @as(i32, @truncate(next_source_index)),
                         loc: { start: (bytes.len - remain.len) as i32 },
                     },
                 };
             }
+            source_index = @as(i32, @intCast(next_source_index));
             remain = remain[source_index_delta.start..];
 
             const original_line_delta = decodeVLQ(remain, 0);
@@ -523,17 +536,18 @@ export @root struct Mapping {
                 };
             }
 
-            original.lines = original.lines.addScalar(original_line_delta.value);
-            if (original.lines.zeroBased() < 0) {
+            const next_orig_line: i64 = @as(i64, original.lines.zeroBased()) + @as(i64, original_line_delta.value);
+            if (next_orig_line < 0 || next_orig_line > std.math.maxInt(i32)) {
                 return ParseResult{
                     fail: {
                         msg: "Invalid original line value",
                         err: error.InvalidOriginalLineValue,
-                        value: original.lines.zeroBased(),
+                        value: @as(i32, @truncate(next_orig_line)),
                         loc: { start: (bytes.len - remain.len) as i32 },
                     },
                 };
             }
+            original.lines = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_orig_line)));
             remain = remain[original_line_delta.start..];
 
             const original_column_delta = decodeVLQ(remain, 0);
@@ -548,17 +562,18 @@ export @root struct Mapping {
                 };
             }
 
-            original.columns = original.columns.addScalar(original_column_delta.value);
-            if (original.columns.zeroBased() < 0) {
+            const next_orig_col: i64 = @as(i64, original.columns.zeroBased()) + @as(i64, original_column_delta.value);
+            if (next_orig_col < 0 || next_orig_col > std.math.maxInt(i32)) {
                 return ParseResult{
                     fail: {
                         msg: "Invalid original column value",
                         err: error.InvalidOriginalColumnValue,
-                        value: original.columns.zeroBased(),
+                        value: @as(i32, @truncate(next_orig_col)),
                         loc: { start: (bytes.len - remain.len) as i32 },
                     },
                 };
             }
+            original.columns = bun.Ordinal.fromZeroBased(@as(i32, @intCast(next_orig_col)));
             remain = remain[original_column_delta.start..];
 
             if (remain.len > 0) {

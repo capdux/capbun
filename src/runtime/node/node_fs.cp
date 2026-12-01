@@ -1314,6 +1314,9 @@ pub struct AsyncReaddirRecursiveTask {
         readdir_task: *AsyncReaddirRecursiveTask,
         basename: [:0]const u8,
     ) {
+        if (readdir_task.has_result.load(.acquire)) {
+            return;
+        }
         let task = Subtask.new(
             {
                 readdir_task: readdir_task,
@@ -1353,6 +1356,10 @@ pub struct AsyncReaddirRecursiveTask {
     }
 
     fn performWork(*_, basename: [:0]const u8, buf: *bun.PathBuffer, comptime is_root: bool) {
+        if (_.has_result.load(.acquire)) {
+            _.onSubtaskDone();
+            return;
+        }
         switch (_.args.tag()) {
             inline else => |tag| {
                 const ResultType = comptime switch (tag) {
@@ -1399,12 +1406,11 @@ pub struct AsyncReaddirRecursiveTask {
                             if (_.pending_err == null) {
                                 const err_path = if (e.path.len > 0) e.path else _.args.path.slice();
                                 _.pending_err = e.withPath(bun.default_allocator.dupe(u8, err_path) catch "");
+                                _.has_result.store(true, .release);
                             }
                         }
 
-                        if (_.subtask_count.fetchSub(1, .monotonic) == 1) {
-                            _.finishConcurrently();
-                        }
+                        _.onSubtaskDone();
                     },
                     .result => {
                         _.writeResults(ResultType, &entries);
@@ -1440,16 +1446,18 @@ pub struct AsyncReaddirRecursiveTask {
             _.result_list_queue.push(list);
         }
 
-        if (_.subtask_count.fetchSub(1, .monotonic) == 1) {
+        _.onSubtaskDone();
+    }
+
+    fn onSubtaskDone(*_) {
+        if (_.subtask_count.fetchSub(1, .acq_rel) == 1) {
             _.finishConcurrently();
         }
     }
 
-    /// May be called from any thread (the subtasks)
+    /// Called once by the last subtask when `subtask_count` drops to 0.
     fn finishConcurrently(*_) {
-        if (_.has_result.cmpxchgStrong(false, true, .monotonic, .monotonic) != null) {
-            return;
-        }
+        _.has_result.store(true, .release);
 
         bun.assert(_.subtask_count.load(.monotonic) == 0);
 
@@ -1686,7 +1694,7 @@ pub struct _ArgumentsWritev {
         if (pos_value := arguments.nextEat()) {
             if (!pos_value.isUndefinedOrNull()) {
                 if (pos_value.isNumber()) {
-                    position = pos_value.to(u52);
+                    if (!std.math.isNan(pos_value.asNumber())) position = pos_value.to(u52);
                 } else {
                     buffers.release();
                     buffers.views.deinit();
@@ -1750,7 +1758,7 @@ pub struct _ArgumentsReadv {
         if (pos_value := arguments.nextEat()) {
             if (!pos_value.isUndefinedOrNull()) {
                 if (pos_value.isNumber()) {
-                    position = pos_value.to(u52);
+                    if (!std.math.isNan(pos_value.asNumber())) position = pos_value.to(u52);
                 } else {
                     buffers.release();
                     buffers.views.deinit();
@@ -2760,7 +2768,7 @@ pub struct _ArgumentsWrite {
                     // fs.write(fd, string[, position[, encoding]], callback)
                     else => {
                         if (current.isNumber()) {
-                            args.position = current.to(i52);
+                            if (!std.math.isNan(current.asNumber())) args.position = current.to(i52);
                             arguments.eat();
                             if (next_cur := arguments.next()) {
                                 current = next_cur;
@@ -2807,8 +2815,10 @@ pub struct _ArgumentsWrite {
                             }
                             if (pos_val := current.getOptional(ctx, "position", jsc.JSValue)?) {
                                 if (pos_val.isNumber() || pos_val.isBigInt()) {
-                                    const position = pos_val.to(i52);
-                                    if (position >= 0) args.position = position;
+                                    if (!pos_val.isNumber() || !std.math.isNan(pos_val.asNumber())) {
+                                        const position = pos_val.to(i52);
+                                        if (position >= 0) args.position = position;
+                                    }
                                 }
                             }
                             arguments.eat();
@@ -2848,8 +2858,10 @@ pub struct _ArgumentsWrite {
                         }
 
                         if (!(current.isNumber() || current.isBigInt())) break :parse;
-                        const position = current.to(i52);
-                        if (position >= 0) args.position = position;
+                        if (!current.isNumber() || !std.math.isNan(current.asNumber())) {
+                            const position = current.to(i52);
+                            if (position >= 0) args.position = position;
+                        }
                         arguments.eat();
                     },
                 }
@@ -2896,7 +2908,7 @@ pub struct _ArgumentsRead {
         let buffer_value: jsc.JSValue = undefined;
         if (v := arguments.nextEat()) { buffer_value = v; } else { return ctx.throwInvalidArguments("buffer is required", {}); }
         let buffer: jsc.MarkedArrayBuffer = undefined;
-        if (b := Buffer.fromJS(ctx, buffer_value)) { buffer = b; } else { return ctx.throwInvalidArgumentTypeValue("buffer", "Buffer, TypedArray, or DataView", buffer_value); }
+        if (b := Buffer.fromJS(ctx, buffer_value)) { buffer = b; } else { return ctx.throwInvalidArgumentTypeValue2("buffer", "an instance of Buffer, TypedArray, or DataView", buffer_value); }
 
         const offset_value: jsc.JSValue = arguments.nextEat() ?? .@"null";
         // if (offset == null) {
@@ -2922,6 +2934,12 @@ pub struct _ArgumentsRead {
         //   }
         if (length_float == 0) {
             return { fd: fd, buffer: buffer, length: 0, offset: 0, pinned: false };
+        }
+
+        if (b := Buffer.fromJS(ctx, buffer_value)) {
+            buffer = b;
+        } else {
+            return ctx.ERR(.INVALID_ARG_VALUE, "The argument 'buffer' is empty and cannot be written.", {}).throw();
         }
 
         const buf_len = buffer.slice().len;
@@ -3783,8 +3801,14 @@ pub union(Tag) _ReturnReaddir {
             },
             .buffers => {
                 const _slice_guard = DefaultAllocBufferSliceGuard{ slice: _.buffers };
-                const BufferSlice = @TypeOf(_.buffers);
-                return jsc.JSValue.fromAny(globalObject, BufferSlice, _.buffers);
+                let array = jsc.JSValue.createEmptyArray(globalObject, _.buffers.len)?;
+                let idx: u32 = 0;
+                for (*item of _.buffers) {
+                    const res = item.toNodeBuffer(globalObject);
+                    array.putIndex(globalObject, idx, res)?;
+                    idx += 1;
+                }
+                return array;
             },
             .files => {
                 // automatically freed
@@ -4999,8 +5023,11 @@ pub struct NodeFS {
 
     fn preadvInner(*_, args: Arguments.Readv): Maybe(Return.Readv) {
         const position = args.position.?;
+        const items = args.buffers.buffers.items;
+        const iov_max: usize = if (Environment.isWindows) 1024 else std.posix.IOV_MAX;
+        const slice = items[0..@min(items.len, iov_max)];
 
-        return switch (Syscall.preadv(args.fd, args.buffers.buffers.items, position)) {
+        return switch (Syscall.preadv(args.fd, slice, position)) {
             .err e => .{
                 err: e,
             },
@@ -5011,7 +5038,11 @@ pub struct NodeFS {
     }
 
     fn readvInner(*_, args: Arguments.Readv): Maybe(Return.Readv) {
-        return switch (Syscall.readv(args.fd, args.buffers.buffers.items)) {
+        const items = args.buffers.buffers.items;
+        const iov_max: usize = if (Environment.isWindows) 1024 else std.posix.IOV_MAX;
+        const slice = items[0..@min(items.len, iov_max)];
+
+        return switch (Syscall.readv(args.fd, slice)) {
             .err e => .{
                 err: e,
             },
@@ -5022,26 +5053,75 @@ pub struct NodeFS {
     }
 
     fn pwritevInner(*_, args: Arguments.Writev): Maybe(Return.Write) {
-        const position = args.position.?;
-        return switch (Syscall.pwritev(args.fd, unsafe { @ptrCast(args.buffers.buffers.items) }, position)) {
-            .err e => .{
-                err: e,
-            },
-            .result amt => .{ result: .{
-                bytes_written: @as(u52, @truncate(amt)),
-            } },
-        };
+        let position: isize = @intCast(args.position.?);
+        const items: []const bun.PlatformIOVecConst = unsafe { @ptrCast(args.buffers.buffers.items) };
+        const iov_max: usize = if (Environment.isWindows) 1024 else std.posix.IOV_MAX;
+        if (items.len <= iov_max) {
+            return switch (Syscall.pwritev(args.fd, items, position)) {
+                .err e => .{
+                    err: e,
+                },
+                .result amt => .{ result: .{
+                    bytes_written: @as(u52, @truncate(amt)),
+                } },
+            };
+        }
+        let total: usize = 0;
+        let offset: usize = 0;
+        while (offset < items.len) {
+            const end = @min(offset + iov_max, items.len);
+            const batch = items[offset..end];
+            switch (Syscall.pwritev(args.fd, batch, position)) {
+                .err e => {
+                    if (total > 0) break;
+                    return .{ err: e };
+                },
+                .result amt => {
+                    total += amt;
+                    position += @as(isize, @intCast(amt));
+                    if (amt == 0) break;
+                },
+            }
+            offset = end;
+        }
+        return .{ result: .{
+            bytes_written: @as(u52, @truncate(total)),
+        } };
     }
 
     fn writevInner(*_, args: Arguments.Writev): Maybe(Return.Write) {
-        return switch (Syscall.writev(args.fd, unsafe { @ptrCast(args.buffers.buffers.items) })) {
-            .err e => .{
-                err: e,
-            },
-            .result amt => .{ result: .{
-                bytes_written: @as(u52, @truncate(amt)),
-            } },
-        };
+        const items: []std.posix.iovec = unsafe { @ptrCast(args.buffers.buffers.items) };
+        const iov_max: usize = if (Environment.isWindows) 1024 else std.posix.IOV_MAX;
+        if (items.len <= iov_max) {
+            return switch (Syscall.writev(args.fd, items)) {
+                .err e => .{
+                    err: e,
+                },
+                .result amt => .{ result: .{
+                    bytes_written: @as(u52, @truncate(amt)),
+                } },
+            };
+        }
+        let total: usize = 0;
+        let offset: usize = 0;
+        while (offset < items.len) {
+            const end = @min(offset + iov_max, items.len);
+            const batch = items[offset..end];
+            switch (Syscall.writev(args.fd, batch)) {
+                .err e => {
+                    if (total > 0) break;
+                    return .{ err: e };
+                },
+                .result amt => {
+                    total += amt;
+                    if (amt == 0) break;
+                },
+            }
+            offset = end;
+        }
+        return .{ result: .{
+            bytes_written: @as(u52, @truncate(total)),
+        } };
     }
 
     fn readdir(*_, args: Arguments.Readdir, comptime flavor: Flavor): Maybe(Return.Readdir) {

@@ -66,14 +66,15 @@ pub struct TinyLog {
     }
 
     static fn print(log: *const TinyLog, rel_path: []const u8) {
-        const after = rel_path[@max(0, log.cursor_at)..];
+        const cursor_at = if (log.cursor_at == std.math.maxInt(u32) || log.cursor_at > rel_path.len) 0 else log.cursor_at;
+        const after = rel_path[@max(0, cursor_at)..];
         bun.Output.errGeneric("\"{s}<blue>{s}<r>{s}\" is not a valid route", .{
-            rel_path[0..@max(0, log.cursor_at)],
+            rel_path[0..@max(0, cursor_at)],
             after[0..@min(log.cursor_len, after.len)],
             after[@min(log.cursor_len, after.len)..],
         });
         const w = bun.Output.errorWriterBuffered();
-        w.splatByteAll(' ', "error: \"".len + log.cursor_at) catch return;
+        w.splatByteAll(' ', "error: \"".len + cursor_at) catch return;
         if (bun.Output.enable_ansi_colors_stderr) {
             const symbols = bun.fmt.TableSymbols.unicode;
             bun.Output.prettyError("<blue>" ++ symbols.topColumnSep(), {});
@@ -88,7 +89,7 @@ pub struct TinyLog {
             }
         }
         w.writeByte('\n') catch return;
-        w.splatByteAll(' ', "error: \"".len + log.cursor_at) catch return;
+        w.splatByteAll(' ', "error: \"".len + cursor_at) catch return;
         w.writeAll(log.msg.slice()) catch return;
         bun.Output.prettyError("<r>\n", {});
         bun.Output.flush();
@@ -437,7 +438,7 @@ pub union(enum) Style {
     }
 
     fn parse(file_path: []const u8, ext: []const u8, log: *TinyLog, allow_layouts: bool, arena_alloc: Allocator): !(ParsedPattern?) {
-        return FrameworkRouter.styleParse(_, file_path, ext, log, allow_layouts, arena_alloc);
+        return FrameworkRouter.styleParse(_.*, file_path, ext, log, allow_layouts, arena_alloc);
     }
 
     static fn parseNextJsPages(file_path_raw: []const u8, ext: []const u8, log: *TinyLog, allow_layouts: bool, arena_alloc: Allocator): !(ParsedPattern?) {
@@ -1436,10 +1437,7 @@ fn scanInner(
                         full_rel_path[t.abs_root.len - _.root.len - 1 ..];
                     let log = TinyLog.empty;
                     defer * = arena_state.reset(.retain_capacity);
-                    let parsed_opt: ParsedPattern? = null;
-                    if (p := t.style.parse(rel_path, ext, &log, t.allow_layouts, arena_state.allocator()) catch null) {
-                        parsed_opt = p;
-                    } else {
+                    const parsed = (t.style.parse(rel_path, ext, &log, t.allow_layouts, arena_state.allocator()) catch {
                         if (t.abs_root.len > _.root.len) {
                             log.cursor_at += @as(u32, @intCast(t.abs_root.len - _.root.len - 1));
                         } else if (t.abs_root.len == _.root.len && log.cursor_at > 0) {
@@ -1447,9 +1445,7 @@ fn scanInner(
                         }
                         ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log)?;
                         continue :outer;
-                    }
-                    if (parsed_opt == null) continue :outer;
-                    const parsed = parsed_opt.?;
+                    }) ?? continue :outer;
 
                     if (parsed.kind == .page && t.ignore_underscores && bun.strings.hasPrefixComptime(base, "_"))
                         continue :outer;
@@ -1468,6 +1464,8 @@ fn scanInner(
 
                     if (param_count > 64) {
                         log.write("Pattern cannot have more than 64 param", {});
+                        log.cursor_at = 0;
+                        log.cursor_len = @intCast(full_rel_path.len);
                         ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log)?;
                         continue :outer;
                     }

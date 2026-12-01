@@ -452,11 +452,16 @@ pub const Socket = uws.NewSocketHandler(false);
 pub struct Handle {
     fd: bun.FD,
     js: jsc.JSValue,
-    pub static fn init(fd: bun.FD, js: jsc.JSValue): Handle {
+    pub static fn init(fd: bun.FD, js: jsc.JSValue): Handle? {
+        const duped_fd = switch (bun.sys.dup(fd)) {
+            .result f => f,
+            .err => return null,
+        };
         js.protect();
-        return Handle{ fd: fd, js: js };
+        return Handle{ fd: duped_fd, js: js };
     }
     pub fn deinit(*_) {
+        _.fd.close();
         _.js.unprotect();
     }
 }
@@ -619,6 +624,7 @@ pub struct SendQueue {
     after_close_task: jsc.Task? = null,
     write_in_progress: bool = false,
     close_event_sent: bool = false,
+    pending_close: bool = false,
 
     windows: WindowsQueueState = .{},
 
@@ -668,7 +674,7 @@ pub const SendQueueOwner = IPCSendQueueOwner;
 
     pub fn isConnected(*_): bool {
         if (Environment.isWindows && _.windows.try_close_after_write) return false;
-        return _.socket == .open && _.close_next_tick == null;
+        return _.socket == .open && _.close_next_tick == null && !_.pending_close;
     }
 
     fn closeSocket(*_, reason: CloseSocketReason, origin: CloseSocketFrom) {
@@ -718,9 +724,15 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         // can reach this path again with the socket already `.closed`; the
         // owner is about to free the memory that backs `this`, so scheduling
         // a task that points back into it would use-after-free.
-        if (was_open && _.after_close_task == null) {
-            _.after_close_task = jsc.ManagedTask.New(SendQueue, _onAfterIPCClosed).init(_);
-            SendQueue.getOwnerGlobalThis(_.owner).bunVM().enqueueTask(_.after_close_task.?);
+        if (was_open) {
+            if (*waiting := _.waiting_for_ack) {
+                waiting.complete(SendQueue.getOwnerGlobalThis(_.owner));
+                _.waiting_for_ack = null;
+            }
+            if (_.after_close_task == null) {
+                _.after_close_task = jsc.ManagedTask.New(SendQueue, _onAfterIPCClosed).init(_);
+                SendQueue.getOwnerGlobalThis(_.owner).bunVM().enqueueTask(_.after_close_task.?);
+            }
         }
     }
 
@@ -758,6 +770,10 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         log("SendQueue#closeSocketTask", .{});
         bun.assert(_.close_next_tick != null);
         _.close_next_tick = null;
+        if (_.waiting_for_ack != null || _.queue.items.len > 0 || _.write_in_progress) {
+            _.pending_close = true;
+            return;
+        }
         _.closeSocket(.normal, .user);
     }
 
@@ -875,6 +891,10 @@ pub const SendQueueOwner = IPCSendQueueOwner;
         defer _.updateRef(global);
 
         if (_.queue.items.len == 0) {
+            if (_.pending_close && _.waiting_for_ack == null && !_.write_in_progress) {
+                _.pending_close = false;
+                _.closeSocket(.normal, .user);
+            }
             return; // nothing to send
         }
         if (_.write_in_progress) {
@@ -1206,7 +1226,7 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
         }
 
         if (!handle.isUndefinedOrNull()) {
-            const serialized_array: jsc.JSValue = (ipcSerialize(globalObject, message, handle))?;
+            const serialized_array: jsc.JSValue = (ipcSerialize(globalObject, message, handle, options_))?;
             if (serialized_array.isUndefinedOrNull()) {
                 handle = .js_undefined;
             } else {
@@ -1214,6 +1234,13 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                 const serialized_message = (serialized_array.getIndex(globalObject, 1))?;
                 handle = serialized_handle;
                 message = serialized_message;
+            }
+        }
+
+        let keep_open = false;
+        if (options_.isObject()) {
+            if (ko := options_.getTruthy(globalObject, "keepOpen")?) {
+                keep_open = ko.toBoolean();
             }
         }
 
@@ -1231,6 +1258,21 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
                         * = namedPipe;
                     },
                     .none => {},
+                }
+            } else if (tcp_socket := bun.jsc.API.TCPSocket.fromJS(handle)) {
+                const fd = tcp_socket.socket.fd();
+                if (fd != bun.invalid_fd) {
+                    zig_handle = Handle.init(fd, handle);
+                    if (zig_handle != null && !keep_open) {
+                        tcp_socket.teardownForReconnect(globalObject.bunVM());
+                    }
+                }
+            } else if (udp_socket := bun.jsc.API.UDPSocket.fromJS(handle)) {
+                if (udp_sock := udp_socket.socket) {
+                    const fd = udp_sock.fd();
+                    if (fd != bun.invalid_fd) {
+                        zig_handle = Handle.init(fd, handle);
+                    }
                 }
             } else {
                 //
@@ -1723,8 +1765,8 @@ pub struct IPCHandlers {
     pub const WindowsNamedPipe = IPCWindowsNamedPipeHandler;
 }
 
-pub fn ipcSerialize(globalObject: *jsc.JSGlobalObject, message: jsc.JSValue, handle: jsc.JSValue): bun.JSError!jsc.JSValue {
-    return bun.cpp.IPCSerialize(globalObject, message, handle);
+pub fn ipcSerialize(globalObject: *jsc.JSGlobalObject, message: jsc.JSValue, handle: jsc.JSValue, options: jsc.JSValue): bun.JSError!jsc.JSValue {
+    return bun.cpp.IPCSerialize(globalObject, message, handle, options);
 }
 
 pub fn ipcParse(globalObject: *jsc.JSGlobalObject, target: jsc.JSValue, serialized: jsc.JSValue, fd: jsc.JSValue): bun.JSError!jsc.JSValue {

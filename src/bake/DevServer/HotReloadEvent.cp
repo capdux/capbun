@@ -195,11 +195,14 @@ fn GetDebugMutex(comptime is_debug: bool): type {
     }
 
     pub static fn run(first: *HotReloadEvent) {
-        assert(first.owner.magic == .valid);
+        const dev = first.owner;
+        defer dev.deref();
+        if (dev.is_deinitialized.load(.acquire)) {
+            return;
+        }
+        assert(dev.magic == .valid);
         debug.log("HMR Task start", []);
         defer debug.log("HMR Task end", []);
-
-        const dev = first.owner;
 
         if (comptime Environment.isDebug) {
             assert(first.debug_mutex.tryLock());

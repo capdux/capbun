@@ -1337,9 +1337,13 @@ pub struct DataCellsGuard<P, C> {
         switch (item.status) {
             .running, .binding, .partial_response => {
                 if (item.flags.simple) {
-                    _.nonpipelinable_requests -= 1;
+                    if (_.nonpipelinable_requests > 0) {
+                        _.nonpipelinable_requests -= 1;
+                    }
                 } else if (item.flags.pipelined) {
-                    _.pipelined_requests -= 1;
+                    if (_.pipelined_requests > 0) {
+                        _.pipelined_requests -= 1;
+                    }
                 }
             },
             .success, .fail, .pending => {},

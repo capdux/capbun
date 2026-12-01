@@ -77,7 +77,7 @@ pub fn runErrorCallback(self: Handler, vm: *jsc.VirtualMachine, globalObject: *j
             const err_arg = ((error_value.toError()) orelse (error_value));
             const onError = self.onError;
             if ((!onError.isEmptyOrUndefinedOrNull())) {
-                _ = (blk_catch_0: { break :blk_catch_0 ((onError.call(globalObject, .js_undefined, (&.{ err_arg, ws_value }))) catch |e| { _ = &e; break :blk_catch_0 self.globalObject.reportActiveExceptionAsUnhandled(e); }); });
+                if (onError.call(globalObject, .js_undefined, (&.{ err_arg, ws_value }))) |_| {} else |e| { _ = &e; _ = self.globalObject.reportActiveExceptionAsUnhandled(e); }
                 return;
             }
             _ = vm.uncaughtException(globalObject, err_arg, false);
@@ -170,20 +170,25 @@ pub fn onCreate(globalObject: *jsc.JSGlobalObject, object: JSValue) bun.JSError!
             if ((!per_message_deflate.isObject())) {
                 return globalObject.throwInvalidArguments("websocket expects perMessageDeflate to be a boolean or an object", .{});
             }
-            if (try per_message_deflate.getTruthy(globalObject, "compress")) |compression| {
+            var has_explicit_compress = false;
+            _ = &has_explicit_compress;
+            if (try per_message_deflate.get(globalObject, "compress")) |compression| {
                 _ = &compression;
-                if (compression.isBoolean()) {
-                    server.compression = (server.compression | (if (compression.toBoolean()) uws.SHARED_COMPRESSOR else 0));
-                } else {
-                    if (compression.isString()) {
-                        if (CompressTable.getWithEql(try compression.getZigString(globalObject), ZigString.eqlComptime)) |c| {
-                            _ = &c;
-                            server.compression = (server.compression | c);
+                if ((!compression.isUndefined())) {
+                    has_explicit_compress = true;
+                    if ((compression.isBoolean() or compression.isNull())) {
+                        server.compression = (server.compression | (if (compression.toBoolean()) uws.SHARED_COMPRESSOR else 0));
+                    } else {
+                        if (compression.isString()) {
+                            if (CompressTable.getWithEql(try compression.getZigString(globalObject), ZigString.eqlComptime)) |c| {
+                                _ = &c;
+                                server.compression = (server.compression | c);
+                            } else {
+                                return globalObject.throwInvalidArguments("websocket expects a valid compress option, either disable \"shared\" \"dedicated\" \"3KB\" \"4KB\" \"8KB\" \"16KB\" \"32KB\" \"64KB\" \"128KB\" or \"256KB\"", .{});
+                            }
                         } else {
                             return globalObject.throwInvalidArguments("websocket expects a valid compress option, either disable \"shared\" \"dedicated\" \"3KB\" \"4KB\" \"8KB\" \"16KB\" \"32KB\" \"64KB\" \"128KB\" or \"256KB\"", .{});
                         }
-                    } else {
-                        return globalObject.throwInvalidArguments("websocket expects a valid compress option, either disable \"shared\" \"dedicated\" \"3KB\" \"4KB\" \"8KB\" \"16KB\" \"32KB\" \"64KB\" \"128KB\" or \"256KB\"", .{});
                     }
                 }
             }
@@ -203,6 +208,9 @@ pub fn onCreate(globalObject: *jsc.JSGlobalObject, object: JSValue) bun.JSError!
                         return globalObject.throwInvalidArguments("websocket expects a valid decompress option, either \"disable\" \"shared\" \"dedicated\" \"3KB\" \"4KB\" \"8KB\" \"16KB\" \"32KB\" \"64KB\" \"128KB\" or \"256KB\"", .{});
                     }
                 }
+            }
+            if (((!has_explicit_compress) and (server.compression != 0))) {
+                server.compression = (server.compression | uws.SHARED_COMPRESSOR);
             }
 };
         }

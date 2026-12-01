@@ -123,7 +123,10 @@ pub inline fn lessOrEqual(self: State, line: i32, col: i32) bool {
             return ((self.generated_line < line) or ((self.generated_line == line) and (self.generated_column <= col)));
     }
 
-pub fn toMapping(self: State) Mapping {
+pub fn toMapping(self: State) ?Mapping {
+            if (((((self.generated_line < 0) or (self.generated_column < 0)) or (self.original_line < 0)) or (self.original_column < 0))) {
+                return null;
+            }
             return Mapping{ .generated = .{ .lines = bun.Ordinal.fromZeroBased(self.generated_line), .columns = bun.Ordinal.fromZeroBased(self.generated_column) }, .original = .{ .lines = bun.Ordinal.fromZeroBased(self.original_line), .columns = bun.Ordinal.fromZeroBased(self.original_column) }, .source_index = self.source_index, .name_index = -1 };
     }
 };
@@ -154,7 +157,10 @@ pub const WindowReader = struct {
     gen_line_exc_next_idx: u8,
     delta_idx: u8,
 
-pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) void {
+pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) bool {
+            if (((start > bytes.len) or ((bytes.len - start) < win_hdr.gen_col_lane_off))) {
+                return false;
+            }
             {
                 const b = (bytes.ptr + start);
                 self.bytes = bytes;
@@ -189,6 +195,7 @@ pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) void {
                     }
                 }
             }
+            return true;
     }
 
 pub inline fn done(self: *const WindowReader) bool {
@@ -395,7 +402,9 @@ pub fn advanceOne(self: *Cursor) ?State {
                     return null;
                 }
                 self.sync_idx = (self.sync_idx + 1);
-                _ = self.map.seedWindow(self.sync_idx, (&seed), (&self.reader));
+                if ((!self.map.seedWindow(self.sync_idx, (&seed), (&self.reader)))) {
+                    return null;
+                }
                 return seed;
             }
             var nxt: State = ((self.peek) orelse (self.state));
@@ -412,7 +421,10 @@ pub fn reseek(self: *Cursor, target_line: i32, target_col: i32) bool {
             }
             const idx = idx_opt.?;
             self.sync_idx = idx;
-            _ = self.map.seedWindow(idx, (&self.state), (&self.reader));
+            if ((!self.map.seedWindow(idx, (&self.state), (&self.reader)))) {
+                self.has_state = false;
+                return false;
+            }
             self.peek = null;
             self.has_state = true;
             return true;
@@ -454,7 +466,7 @@ pub fn deinit(self: *Builder) void {
     }
 
 pub fn markObjectBrace(self: *Builder, last: SourceMapState) void {
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.object_braces.append(self.allocator, ObjectBrace{ .generated = .{ .lines = bun.Ordinal.fromZeroBased(self.state.generated_line), .columns = bun.Ordinal.fromZeroBased(last.generated_column) }, .original = .{ .lines = bun.Ordinal.fromZeroBased(last.original_line), .columns = bun.Ordinal.fromZeroBased(last.original_column) } })) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+            if (self.object_braces.append(self.allocator, ObjectBrace{ .generated = .{ .lines = bun.Ordinal.fromZeroBased(self.state.generated_line), .columns = bun.Ordinal.fromZeroBased(last.generated_column) }, .original = .{ .lines = bun.Ordinal.fromZeroBased(last.original_line), .columns = bun.Ordinal.fromZeroBased(last.original_column) } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
     }
 
 pub fn appendLineSeparator(self: *Builder) void {
@@ -479,7 +491,7 @@ pub fn flushWindow(self: *Builder) void {
             }
             const seed = self.pending[0];
             const start_off = (if (comptime @typeInfo(@TypeOf(self.win_stream.items.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(self.win_stream.items.len)) else cp_cast_int(u32, self.win_stream.items.len));
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.sync_entries.append(self.allocator, SyncEntry{ .generated_line = seed.generated_line, .generated_column = seed.generated_column, .byte_offset = start_off, .original_line = seed.original_line, .original_column = seed.original_column, .source_index = seed.source_index })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+            if (self.sync_entries.append(self.allocator, SyncEntry{ .generated_line = seed.generated_line, .generated_column = seed.generated_column, .byte_offset = start_off, .original_line = seed.original_line, .original_column = seed.original_column, .source_index = seed.source_index })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const n_deltas: usize = (n - 1);
             var deltas: [63]Delta = undefined;
             _ = &deltas;
@@ -516,7 +528,7 @@ pub fn flushWindow(self: *Builder) void {
             if (((flags & flag_has_src_idx) != 0)) {
                 cap = (cap + (8 + (n_deltas * max_varint_len)));
             }
-            _ = (blk_catch_2: { break :blk_catch_2 ((self.win_stream.ensureUnusedCapacity(self.allocator, cap)) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+            if (self.win_stream.ensureUnusedCapacity(self.allocator, cap)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const base = self.win_stream.items.len;
             self.win_stream.items.len = (self.win_stream.items.len + cap);
             var buf = self.win_stream.items[base..][0..cap];
@@ -640,7 +652,7 @@ pub fn finalize(self: *Builder) *MutableString {
             const total: usize = ((object_braces_offset + object_braces_bytes) + stream_tail_pad);
             var out = MutableString.initEmpty(self.allocator);
             _ = &out;
-            _ = (blk_catch_3: { break :blk_catch_3 ((out.list.resize(self.allocator, total)) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
+            if (out.list.resize(self.allocator, total)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             var blob = out.list.items;
             _ = &blob;
             _ = @memset(blob[0..20], 0);
@@ -800,12 +812,16 @@ pub fn locateWindow(self: InternalSourceMap, target_line: i32, target_col: i32) 
         return (if (comptime @typeInfo(@TypeOf((lo - 1))) == .@"enum") cp_cast_int(u32, @intFromEnum((lo - 1))) else cp_cast_int(u32, (lo - 1)));
 }
 
-pub fn seedWindow(self: InternalSourceMap, sync_idx: u32, state: *State, reader: *WindowReader) void {
+pub fn seedWindow(self: InternalSourceMap, sync_idx: u32, state: *State, reader: *WindowReader) bool {
         const se = self.syncEntry(sync_idx);
+        const s = self.stream();
+        if ((se.byte_offset > s.len)) {
+            return false;
+        }
         {
             state.* = se.toState();
         }
-        _ = reader.parse(self.stream(), se.byte_offset);
+        return reader.parse(s, se.byte_offset);
 }
 
 pub fn findWithCache(self: InternalSourceMap, line: bun.Ordinal, column: bun.Ordinal, set: *FindCache) ?Mapping {
@@ -818,7 +834,9 @@ pub fn findWithCache(self: InternalSourceMap, line: bun.Ordinal, column: bun.Ord
         const sync_idx = sync_idx_opt.?;
         const cache = set.slotFor(self.data, sync_idx);
         if ((((cache.data != self.data) or (cache.sync_idx != sync_idx)) or (cache.decoded_count == 0))) {
-            _ = self.seedWindow(sync_idx, (&cache.decoded[0]), (&cache.reader));
+            if ((!self.seedWindow(sync_idx, (&cache.decoded[0]), (&cache.reader)))) {
+                return null;
+            }
             cache.data = self.data;
             cache.sync_idx = sync_idx;
             cache.decoded_count = 1;
@@ -868,7 +886,9 @@ pub fn find(self: InternalSourceMap, line: bun.Ordinal, column: bun.Ordinal) ?Ma
         _ = &state;
         var reader: WindowReader = undefined;
         _ = &reader;
-        _ = self.seedWindow(sync_idx, (&state), (&reader));
+        if ((!self.seedWindow(sync_idx, (&state), (&reader)))) {
+            return null;
+        }
         var best: State = state;
         _ = &best;
         var nxt: State = state;
@@ -906,7 +926,9 @@ pub fn appendVLQTo(self: InternalSourceMap, out: *MutableString) void {
         _ = &idx;
         while ((idx < n_sync)) : (idx = (idx + 1)) {
             state = .{};
-            _ = self.seedWindow(idx, (&state), (&reader));
+            if ((!self.seedWindow(idx, (&state), (&reader)))) {
+                continue;
+            }
             {
                 _ = InternalSourceMap.emitVLQ((&state), (&prev), @as(*i32, @ptrCast(@alignCast(&(generated_line)))), out);
             }
@@ -922,7 +944,7 @@ pub fn appendVLQTo(self: InternalSourceMap, out: *MutableString) void {
 pub fn emitVLQ(state: *State, prev: *SourceMapState, generated_line: *i32, out: *MutableString) void {
         {
             while ((generated_line.* < state.generated_line)) : (generated_line.* = (generated_line.* + 1)) {
-                _ = (blk_catch_4: { break :blk_catch_4 ((out.appendChar(59)) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+                if (out.appendChar(59)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 prev.generated_column = 0;
             }
         }

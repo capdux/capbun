@@ -149,7 +149,7 @@ pub fn loadOne(path: []const u8, map: *bun.StringArrayHashMap(u32)) void {
         defer {
         _ = log.deinit();
         }
-        const root = (blk_catch_1: { break :blk_catch_1 ((bun.json.parseUTF8((&source), (&log), bun.default_allocator)) catch |__ce_1| { _ = &__ce_1; _ = (blk_catch_2: { break :blk_catch_2 ((log.print(bun.Output.errorWriter())) catch |__ce_2| { _ = &__ce_2;  }); });
+        const root = (blk_catch_1: { break :blk_catch_1 ((bun.json.parseUTF8((&source), (&log), bun.default_allocator)) catch |__ce_1| { _ = &__ce_1; if (log.print(bun.Output.errorWriter())) |_| {} else |__ce_2| { _ = &__ce_2;  }
         _ = bun.Output.prettyErrorln("<r><red>error<r>: --timings file <b>{s}<r> is not valid JSON", .{ path });
         break :blk_catch_1 bun.Global.exit(1); }); });
         var version_ok = false;
@@ -330,24 +330,39 @@ pub fn write(self: *Timings, only_measured: bool) void {
         _ = out.deinit();
         }
         const writer = out.writer();
-        _ = (blk_catch_14: { break :blk_catch_14 ((writer.writeAll("{\n  \"version\": 1,\n  \"files\": {")) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); });
+        if (writer.writeAll("{\n  \"version\": 1,\n  \"files\": {")) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
         const keys = map.keys();
         const vals = map.values();
+        var order = (blk_catch_15: { break :blk_catch_15 ((bun.default_allocator.alloc(usize, keys.len)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
+        _ = &order;
+        defer {
+        _ = bun.default_allocator.free(order);
+        }
         var i: usize = 0;
         _ = &i;
         while ((i < keys.len)) : (i = (i + 1)) {
-            if ((i > 0)) {
-                _ = (blk_catch_15: { break :blk_catch_15 ((writer.writeByte(44)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
-            }
-            _ = (blk_catch_16: { break :blk_catch_16 ((writer.print("\n    {f}: {d}", .{ bun.fmt.formatJSONStringUTF8(keys[@as(usize, @intCast(i))], .{}), vals[@as(usize, @intCast(i))] })) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
+            order[cp_cast_int(usize, i)] = i;
         }
-        _ = (blk_catch_17: { break :blk_catch_17 ((writer.writeAll((if ((keys.len > 0)) "\n  }\n}\n" else "}\n}\n"))) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); });
+        _ = std.sort.pdq(usize, order, WriteSortCtx{ .keys = keys, .vals = vals }, WriteSortCtx.lessThan);
+        i = 0;
+        while ((i < keys.len)) : (i = (i + 1)) {
+            const idx = order[@as(usize, @intCast(i))];
+            if ((i > 0)) {
+                if (writer.writeByte(44)) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
+            }
+            if (writer.print("\n    {f}: {d}", .{ bun.fmt.formatJSONStringUTF8(keys[@as(usize, @intCast(idx))], .{}), vals[@as(usize, @intCast(idx))] })) |_| {} else |__ce_17| { _ = &__ce_17; _ = bun.outOfMemory(); }
+        }
+        if (writer.writeAll((if ((keys.len > 0)) "\n  }\n}\n" else "}\n}\n"))) |_| {} else |__ce_18| { _ = &__ce_18; _ = bun.outOfMemory(); }
+        if (std.fs.path.dirname(self.path)) |dir| {
+            _ = &dir;
+            if (std.fs.cwd().makePath(dir)) |_| {} else |__ce_19| { _ = &__ce_19;  }
+        }
         var tmp_buf: bun.PathBuffer = undefined;
         _ = &tmp_buf;
-        const tmp_slice = (blk_catch_18: { break :blk_catch_18 ((std.fmt.bufPrintZ((&tmp_buf), "{s}.{d}.tmp", .{ self.path, bun.c.getpid() })) catch |__ce_18| { _ = &__ce_18; return; }); });
+        const tmp_slice = (blk_catch_20: { break :blk_catch_20 ((std.fmt.bufPrintZ((&tmp_buf), "{s}.{d}.tmp", .{ self.path, bun.c.getpid() })) catch |__ce_20| { _ = &__ce_20; return; }); });
         var dest_buf: bun.PathBuffer = undefined;
         _ = &dest_buf;
-        const dest_slice = (blk_catch_19: { break :blk_catch_19 ((std.fmt.bufPrintZ((&dest_buf), "{s}", .{ self.path })) catch |__ce_19| { _ = &__ce_19; return; }); });
+        const dest_slice = (blk_catch_21: { break :blk_catch_21 ((std.fmt.bufPrintZ((&dest_buf), "{s}", .{ self.path })) catch |__ce_21| { _ = &__ce_21; return; }); });
         const flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | bun.O.CLOEXEC);
         switch (bun.sys.File.open(tmp_slice, flags, 438)) {
 .result => |file| {
@@ -389,6 +404,17 @@ pub fn lessThan(ctx: SlowestSortCtx, a: usize, b: usize) bool {
                 return (ctx.known[@as(usize, @intCast(a))] > ctx.known[@as(usize, @intCast(b))]);
             }
             return (bun.strings.order(ctx.files[@as(usize, @intCast(a))].slice(), ctx.files[@as(usize, @intCast(b))].slice()) == .lt);
+    }
+};
+const WriteSortCtx = struct {
+    keys: []const []const u8,
+    vals: []const u32,
+
+pub fn lessThan(ctx: WriteSortCtx, a: usize, b: usize) bool {
+            if ((ctx.vals[@as(usize, @intCast(a))] != ctx.vals[@as(usize, @intCast(b))])) {
+                return (ctx.vals[@as(usize, @intCast(a))] > ctx.vals[@as(usize, @intCast(b))]);
+            }
+            return (bun.strings.order(ctx.keys[@as(usize, @intCast(a))], ctx.keys[@as(usize, @intCast(b))]) == .lt);
     }
 };
 

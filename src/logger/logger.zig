@@ -245,11 +245,11 @@ pub fn count(self: Location, builder: *StringBuilder) void {
             }
     }
 
-pub fn clone(self: Location, allocator: std.mem.Allocator) !Location {
+pub fn clone(self: *const Location, allocator: std.mem.Allocator) !Location {
             return Location{ .file = try allocator.dupe(u8, self.file), .namespace = self.namespace, .line = self.line, .column = self.column, .length = self.length, .line_text = (if ((self.line_text != null)) try allocator.dupe(u8, self.line_text.?) else null), .offset = self.offset };
     }
 
-pub fn cloneWithBuilder(self: Location, string_builder: *StringBuilder) Location {
+pub fn cloneWithBuilder(self: *const Location, string_builder: *StringBuilder) Location {
             return Location{ .file = string_builder.append(self.file), .namespace = self.namespace, .line = self.line, .column = self.column, .length = self.length, .line_text = (if ((self.line_text != null)) string_builder.append(self.line_text.?) else null), .offset = self.offset };
     }
 
@@ -330,9 +330,9 @@ pub fn deinit(self: *Data, allocator: std.mem.Allocator) void {
             _ = allocator.free(self.text);
     }
 
-pub fn cloneLineText(self: Data, should: bool, allocator: std.mem.Allocator) OOM!Data {
+pub fn cloneLineText(self: *const Data, should: bool, allocator: std.mem.Allocator) OOM!Data {
             if ((((!should) or (self.location == null)) or (self.location.?.line_text == null))) {
-                return self;
+                return self.*;
             }
             const new_line_text = try allocator.dupe(u8, self.location.?.line_text.?);
             var new_location = self.location.?;
@@ -341,11 +341,11 @@ pub fn cloneLineText(self: Data, should: bool, allocator: std.mem.Allocator) OOM
             return Data{ .text = self.text, .location = new_location };
     }
 
-pub fn clone(self: Data, allocator: std.mem.Allocator) OOM!Data {
+pub fn clone(self: *const Data, allocator: std.mem.Allocator) OOM!Data {
             return Data{ .text = (if ((self.text.len > 0)) try allocator.dupe(u8, self.text) else ""), .location = (if ((self.location != null)) try self.location.?.clone(allocator) else null) };
     }
 
-pub fn cloneWithBuilder(self: Data, builder: *StringBuilder) Data {
+pub fn cloneWithBuilder(self: *const Data, builder: *StringBuilder) Data {
             return Data{ .text = (if ((self.text.len > 0)) builder.append(self.text) else ""), .location = (if ((self.location != null)) self.location.?.cloneWithBuilder(builder) else null) };
     }
 
@@ -461,7 +461,7 @@ pub const BabyString = packed struct(u32) {
     len: u16,
 
 pub fn @"in"(parent: []const u8, text: []const u8) BabyString {
-            return BabyString{ .offset = (if (comptime @typeInfo(@TypeOf(((std.mem.indexOf(u8, parent, text)) orelse (unreachable)))) == .@"enum") cp_cast_int(u16, @intFromEnum(((std.mem.indexOf(u8, parent, text)) orelse (unreachable)))) else cp_cast_int(u16, ((std.mem.indexOf(u8, parent, text)) orelse (unreachable)))), .len = (if (comptime @typeInfo(@TypeOf(text.len)) == .@"enum") cp_cast_int(u16, @intFromEnum(text.len)) else cp_cast_int(u16, text.len)) };
+            return BabyString{ .offset = (if (comptime @typeInfo(@TypeOf(((std.mem.indexOf(u8, parent, text)) orelse unreachable))) == .@"enum") cp_cast_int(u16, @intFromEnum(((std.mem.indexOf(u8, parent, text)) orelse unreachable))) else cp_cast_int(u16, ((std.mem.indexOf(u8, parent, text)) orelse unreachable))), .len = (if (comptime @typeInfo(@TypeOf(text.len)) == .@"enum") cp_cast_int(u16, @intFromEnum(text.len)) else cp_cast_int(u16, text.len)) };
     }
 
 pub fn slice(self: *const BabyString, container: []const u8) []const u8 {
@@ -501,11 +501,11 @@ pub fn count(self: Msg, builder: *StringBuilder) void {
             }
     }
 
-pub fn clone(self: Msg, allocator: std.mem.Allocator) OOM!Msg {
+pub fn clone(self: *const Msg, allocator: std.mem.Allocator) OOM!Msg {
             return Msg{ .kind = self.kind, .data = try self.data.clone(allocator), .metadata = self.metadata, .notes = try bun.clone(self.notes, allocator) };
     }
 
-pub fn cloneWithBuilder(self: Msg, notes_buf: []Data, builder: *StringBuilder) Msg {
+pub fn cloneWithBuilder(self: *const Msg, notes_buf: []Data, builder: *StringBuilder) Msg {
             return Msg{ .kind = self.kind, .data = self.data.cloneWithBuilder(builder), .metadata = self.metadata, .notes = (if ((self.notes.len > 0)) brk: {
             {
                 var i: i32 = 0;
@@ -671,7 +671,7 @@ pub fn deinitTracker(self: *Log) void {
 pub fn trackedRangeData(self: *Log, source: ?*const Source, r: Range, text: []const u8) Data {
             if ((source != null)) {
                 if ((self.line_column_tracker == null)) {
-                    self.line_column_tracker = (blk_catch_0: { break :blk_catch_0 ((self.msgs.allocator.create(LineColumnTracker)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+                    self.line_column_tracker = ((self.msgs.allocator.create(LineColumnTracker)) catch null);
                     if (self.line_column_tracker) |tracker| {
                         _ = &tracker;
                         {
@@ -975,7 +975,8 @@ pub fn addWarningFmtLineColWithNotes(self: *Log, filepath: []const u8, line: u32
                 return;
             }
             self.warnings = (self.warnings + 1);
-            _ = try self.addMsg(Msg{ .kind = .warn, .data = try Data.cloneLineText(Data{ .text = try Log.allocPrint(allocator, text, args), .location = Location{ .file = filepath, .line = (if (comptime @typeInfo(@TypeOf(line)) == .@"enum") cp_cast_int(i32, @intFromEnum(line)) else cp_cast_int(i32, line)), .column = (if (comptime @typeInfo(@TypeOf(col)) == .@"enum") cp_cast_int(i32, @intFromEnum(col)) else cp_cast_int(i32, col)) } }, self.clone_line_text, allocator), .notes = notes });
+            const raw_data = Data{ .text = try Log.allocPrint(allocator, text, args), .location = Location{ .file = filepath, .line = (if (comptime @typeInfo(@TypeOf(line)) == .@"enum") cp_cast_int(i32, @intFromEnum(line)) else cp_cast_int(i32, line)), .column = (if (comptime @typeInfo(@TypeOf(col)) == .@"enum") cp_cast_int(i32, @intFromEnum(col)) else cp_cast_int(i32, col)) } };
+            _ = try self.addMsg(Msg{ .kind = .warn, .data = try raw_data.cloneLineText(self.clone_line_text, allocator), .notes = notes });
     }
 
 pub inline fn addRangeWarningFmt(self: *Log, source: ?*const Source, r: Range, allocator: std.mem.Allocator, comptime text: []const u8, args: anytype) OOM!void {
@@ -1287,7 +1288,7 @@ pub fn checkParseableLen(self: Source, log: *Log, what: []const u8) !void {
             if ((self.contents.len <= MAX_PARSEABLE_LEN)) {
                 return;
             }
-            _ = (blk_catch_1: { break :blk_catch_1 ((log.addErrorFmt((&self), Loc.Empty, bun.default_allocator, "{s} is too large to parse (2 GiB maximum)", .{ what })) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (log.addErrorFmt((&self), Loc.Empty, bun.default_allocator, "{s} is too large to parse (2 GiB maximum)", .{ what })) |_| {} else |__ce_1| { _ = &__ce_1;  }
             return error.SyntaxError;
     }
 
@@ -1436,7 +1437,11 @@ line_count = (line_count + 1);
                 column_number = 1;
 },
 else => {
-column_number = (column_number + 1);
+if ((c > 65535)) {
+                    column_number = (column_number + 2);
+                } else {
+                    column_number = (column_number + 1);
+                }
 },
 }
                 if (((line_count == line) and (column_number == col))) {

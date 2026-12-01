@@ -37,6 +37,7 @@ declare namespace Internal {
 
 const kReadableOperator = {
   deepStrictEqual: "Expected values to be strictly deep-equal:",
+  partialDeepStrictEqual: "Expected values to be partially and strictly deep-equal:",
   strictEqual: "Expected values to be strictly equal:",
   strictEqualObject: 'Expected "actual" to be reference-equal to "expected":',
   deepEqual: "Expected values to be loosely deep-equal:",
@@ -284,7 +285,7 @@ class AssertionError extends Error {
     Error.stackTraceLimit = 0;
 
     if (message != null) {
-      if (operator === "deepStrictEqual" || operator === "strictEqual") {
+      if (operator === "deepStrictEqual" || operator === "strictEqual" || operator === "partialDeepStrictEqual") {
         super(createErrDiff(actual, expected, operator, message));
       } else {
         super(String(message));
@@ -310,7 +311,7 @@ class AssertionError extends Error {
         expected = copyError(expected);
       }
 
-      if (operator === "deepStrictEqual" || operator === "strictEqual") {
+      if (operator === "deepStrictEqual" || operator === "strictEqual" || operator === "partialDeepStrictEqual") {
         super(createErrDiff(actual, expected, operator, message));
       } else if (operator === "notDeepStrictEqual" || operator === "notStrictEqual") {
         // In case the objects are equal but the operator requires unequal, show

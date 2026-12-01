@@ -92,6 +92,10 @@ export class ClassDefinition {
    */
   name: string;
   /**
+   * Override the prototype's `Symbol.toStringTag` (defaults to `${name}Prototype`).
+   */
+  toStringTag?: string;
+  /**
    * Class constructor is newable. Called before the JSValue corresponding to
    * the object is created. Throwing an exception prevents the object from being
    * created.

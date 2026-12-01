@@ -1,6 +1,6 @@
 import { spawn } from "child_process";
 import path from "path";
-import { bunExe } from "harness";
+import { bunExe, isDebug } from "harness";
 
 type Test = {
   file: string;
@@ -27,7 +27,7 @@ async function run(cmd: string, test: Test): Promise<RunResult> {
     setTimeout(() => {
       autoKilled = true;
       child.kill("SIGTERM");
-    }, 1000);
+    }, isDebug ? 5000 : 1000);
 
     child.on("error", err => {
       reject(err);

@@ -591,6 +591,7 @@ const globalObject = interpreter.event_loop.js.global;
             if ((file.jsbuf.idx >= interpreter.jsobjs.len)) {
                 if ((globalObject.throw("Invalid JS object reference in shell", .{}) == error.JSError)) {
                 }
+                _ = cmd.base.interpreter.rejectWithPendingException();
                 return .failed;
             }
             if (interpreter.jsobjs[@as(usize, @intCast(file.jsbuf.idx))].asArrayBuffer(globalObject)) |buf| {
@@ -613,6 +614,7 @@ const globalObject = interpreter.event_loop.js.global;
                     if (((node.redirect.stdout or node.redirect.stderr) and (!((body.* == .Blob) and (!body.Blob.needsToReadFile()))))) {
                         if ((cmd.base.interpreter.event_loop.js.global.throw("Cannot redirect stdout/stderr to an immutable blob. Expected a file", .{}) == error.JSError)) {
                         }
+                        _ = cmd.base.interpreter.rejectWithPendingException();
                         return .failed;
                     }
                     var original_blob = body.use();
@@ -647,6 +649,7 @@ const globalObject = interpreter.event_loop.js.global;
                         if (((node.redirect.stdout or node.redirect.stderr) and (!blob.needsToReadFile()))) {
                             if ((cmd.base.interpreter.event_loop.js.global.throw("Cannot redirect stdout/stderr to an immutable blob. Expected a file", .{}) == error.JSError)) {
                             }
+                            _ = cmd.base.interpreter.rejectWithPendingException();
                             return .failed;
                         }
                         const theblob: *Blob = bun.new(Blob, .{ .ref_count = .init(), .blob = blob.dupe() });
@@ -668,6 +671,7 @@ const globalObject = interpreter.event_loop.js.global;
                         const jsval = cmd.base.interpreter.jsobjs[@as(usize, @intCast(val.idx))];
                         if ((cmd.base.interpreter.event_loop.js.global.throw("Unknown JS value used in shell: {f}", .{ jsval.fmtString(globalObject) }) == error.JSError)) {
                         }
+                        _ = cmd.base.interpreter.rejectWithPendingException();
                         return .failed;
                     }
                 }

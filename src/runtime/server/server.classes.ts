@@ -275,6 +275,17 @@ export default [
         length: 0,
         passThis: true,
       },
+      pause: {
+        fn: "pause",
+        length: 0,
+      },
+      resume: {
+        fn: "doResume",
+        length: 0,
+      },
+      isPaused: {
+        getter: "getIsPaused",
+      },
       cork: {
         fn: "cork",
         length: 1,

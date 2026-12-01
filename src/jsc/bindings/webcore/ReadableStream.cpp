@@ -208,7 +208,10 @@ void ReadableStream::cancel(WebCore::JSDOMGlobalObject& globalObject, JSReadable
     arguments.append(readableStream);
     arguments.append(value);
     ASSERT(!arguments.hasOverflowed());
-    invokeReadableStreamFunction(globalObject, privateName, JSC::jsUndefined(), arguments);
+    if (auto result = invokeReadableStreamFunction(globalObject, privateName, JSC::jsUndefined(), arguments)) {
+        if (auto* promise = dynamicDowncast<JSC::JSPromise>(*result))
+            promise->markAsHandled();
+    }
 }
 
 static inline bool checkReadableStream(JSDOMGlobalObject& globalObject, JSReadableStream* readableStream, JSC::JSValue function)
@@ -393,7 +396,10 @@ extern "C" void ReadableStream__cancelWithReason(JSC::EncodedJSValue possibleRea
     arguments.append(readableStream);
     arguments.append(JSC::JSValue::decode(encodedReason));
     ASSERT(!arguments.hasOverflowed());
-    invokeReadableStreamFunction(*globalObject, privateName, JSC::jsUndefined(), arguments);
+    if (auto result = invokeReadableStreamFunction(*globalObject, privateName, JSC::jsUndefined(), arguments)) {
+        if (auto* promise = dynamicDowncast<JSC::JSPromise>(*result))
+            promise->markAsHandled();
+    }
 }
 
 extern "C" void ReadableStream__detach(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
@@ -414,7 +420,10 @@ extern "C" void ReadableStream__detach(JSC::EncodedJSValue possibleReadableStrea
     JSC::MarkedArgumentBuffer arguments;
     arguments.append(readableStream);
     ASSERT(!arguments.hasOverflowed());
-    invokeReadableStreamFunction(*globalObject, privateName, JSC::jsUndefined(), arguments);
+    if (auto result = invokeReadableStreamFunction(*globalObject, privateName, JSC::jsUndefined(), arguments)) {
+        if (auto* promise = dynamicDowncast<JSC::JSPromise>(*result))
+            promise->markAsHandled();
+    }
 }
 
 extern "C" bool ReadableStream__isDisturbed(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)

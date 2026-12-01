@@ -12,6 +12,8 @@ pub type OptUdpRecvErrCb = UdpRecvErrCbFn?;
 
 @c {
     fn us_create_udp_socket(loop: (*Loop)?, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: cstr?, port: u16, options: i32, err: (*i32)?, user_data: *!?): (*Socket)?;
+    fn us_create_udp_socket_from_fd(loop: (*Loop)?, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, fd: i32, user_data: *!?): (*Socket)?;
+    fn us_udp_socket_fd(socket: *Socket): i32;
     fn us_udp_socket_connect(socket: *Socket, hostname: cstr, port: u32): i32;
     fn us_udp_socket_disconnect(socket: *Socket): i32;
     fn us_udp_socket_send(socket: *Socket, payloads: [*c]const [*c]const u8, lengths: [*c]const usize, addresses: [*c]const ConstRawPtr, count: i32): i32;
@@ -38,6 +40,14 @@ pub type OptUdpRecvErrCb = UdpRecvErrCbFn?;
 export @opaque class Socket {
     pub static fn create(loop: *Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, host: cstr?, port: u16, options: i32, err: (*i32)?, user_data: *!?): (*Socket)? {
         return us_create_udp_socket(loop, data_cb, drain_cb, close_cb, recv_error_cb, host, port, options, err, user_data);
+    }
+
+    pub static fn createFromFd(loop: *Loop, data_cb: OptUdpDataCb, drain_cb: OptUdpSimpleCb, close_cb: OptUdpSimpleCb, recv_error_cb: OptUdpRecvErrCb, fd_val: bun.FD, user_data: *!?): (*Socket)? {
+        return us_create_udp_socket_from_fd(loop, data_cb, drain_cb, close_cb, recv_error_cb, fd_val.native(), user_data);
+    }
+
+    pub fn fd(*_): bun.FD {
+        return bun.FD.fromNative(us_udp_socket_fd(_));
     }
 
     pub fn send(*_, payloads: []const PayloadPtr, lengths: []const usize, addresses: []const ConstRawPtr): i32 {

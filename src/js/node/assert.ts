@@ -99,6 +99,7 @@ const NO_EXCEPTION_SENTINEL = {};
 function innerFail(obj) {
   if (obj.message instanceof Error) throw obj.message;
 
+  if (AssertionError === undefined) loadAssertionError();
   throw new AssertionError(obj);
 }
 

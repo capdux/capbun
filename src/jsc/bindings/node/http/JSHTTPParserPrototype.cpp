@@ -4,6 +4,8 @@
 #include "ZigGlobalObject.h"
 #include "JSDOMExceptionHandling.h"
 #include <wtf/MathExtras.h>
+#include <wtf/Scope.h>
+#include <wtf/Vector.h>
 
 namespace Bun {
 
@@ -129,7 +131,31 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPParser_execute, (JSGlobalObject * globalObject, C
             return {};
         }
 
-        JSValue result = parser->impl()->execute(globalObject, reinterpret_cast<const char*>(buffer->vector()), buffer->byteLength());
+        size_t byteLength = buffer->byteLength();
+        RefPtr<JSC::ArrayBuffer> backing = buffer->possiblySharedBuffer();
+        if (!backing) {
+            throwOutOfMemoryError(globalObject, scope);
+            return {};
+        }
+        backing->pin();
+        auto unpin = WTF::makeScopeExit([backing] {
+            backing->unpin();
+        });
+
+        const char* data = reinterpret_cast<const char*>(buffer->vector());
+        Vector<char> copied;
+        if (backing->isResizableOrGrowableShared() || backing->isWasmMemory() || buffer->isResizableOrGrowableShared()) {
+            if (byteLength > 0) {
+                if (!copied.tryGrow(byteLength)) {
+                    throwOutOfMemoryError(globalObject, scope);
+                    return {};
+                }
+                memcpy(copied.begin(), data, byteLength);
+                data = copied.begin();
+            }
+        }
+
+        JSValue result = parser->impl()->execute(globalObject, data, byteLength);
         RETURN_IF_EXCEPTION(scope, {});
 
         if (!result.isEmpty()) {

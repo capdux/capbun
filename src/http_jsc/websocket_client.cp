@@ -1252,6 +1252,11 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             return _.tcp.resumeStream();
         }
 
+        pub fn fd(): bun.FD {
+            if (tunnel := _.proxy_tunnel) return tunnel.fd();
+            return _.tcp.fd();
+        }
+
         @c pub static fn writeBinaryData(ws: *WebSocket,
             ptr: [*]const u8!,
             len: usize,
@@ -1583,12 +1588,19 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             return ws.resumeStream();
         }
 
+        @c pub static fn getFd(ws: *WebSocket): c_int {
+            const f = ws.fd();
+            if (!f.isValid()) return -1;
+            return f.native();
+        }
+
         pub static fn exportAll() {
             const name = comptime if (ssl) "WebSocketClientTLS" else "WebSocketClient";
             @export(&cancel, { name: "Bun__" ++ name ++ "__cancel" });
             @export(&getBufferedAmount, { name: "Bun__" ++ name ++ "__bufferedAmount" });
             @export(&pauseSocket, { name: "Bun__" ++ name ++ "__pause" });
             @export(&resumeSocket, { name: "Bun__" ++ name ++ "__resume" });
+            @export(&getFd, { name: "Bun__" ++ name ++ "__fd" });
             @export(&close, { name: "Bun__" ++ name ++ "__close" });
             @export(&finalize, { name: "Bun__" ++ name ++ "__finalize" });
             @export(&init, { name: "Bun__" ++ name ++ "__init" });

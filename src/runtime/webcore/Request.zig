@@ -165,7 +165,7 @@ pub fn hasCallback(self: *InternalJSEventCallback) bool {
 pub fn trigger(self: *InternalJSEventCallback, eventType: EventType, globalThis: *jsc.JSGlobalObject) bool {
             if (self.function.get()) |callback| {
                 _ = &callback;
-                _ = (blk_catch_0: { break :blk_catch_0 ((callback.call(globalThis, .js_undefined, (&.{ jsc.JSValue.jsNumber(@intFromEnum(eventType)) }))) catch |e| { _ = &e; break :blk_catch_0 globalThis.reportActiveExceptionAsUnhandled(e); }); });
+                if (callback.call(globalThis, .js_undefined, (&.{ jsc.JSValue.jsNumber(@intFromEnum(eventType)) }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
                 return true;
             }
             return false;
@@ -356,19 +356,19 @@ else => "BunRequest",
             _ = try writer.writeAll((comptime Output.prettyFmt("<r>method<d>:<r> \"", enable_ansi_colors)));
             _ = try writer.writeAll(bun.asByteSlice(@tagName(client.method)));
             _ = try writer.writeAll("\"");
-            _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+            _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
             _ = try writer.writeAll("\n");
             _ = try formatter.writeIndent(Writer, writer);
             _ = try writer.writeAll((comptime Output.prettyFmt("<r>url<d>:<r> ", enable_ansi_colors)));
             _ = try client.ensureURL();
             _ = try writer.print((comptime Output.prettyFmt("\"<b>{f}<r>\"", enable_ansi_colors)), .{ client.url });
-            _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+            _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
             _ = try writer.writeAll("\n");
             if (params_object.isCell()) {
                 _ = try formatter.writeIndent(Writer, writer);
                 _ = try writer.writeAll((comptime Output.prettyFmt("<r>params<d>:<r> ", enable_ansi_colors)));
                 _ = try formatter.printAs(.Private, Writer, writer, params_object, .Object, enable_ansi_colors);
-                _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                 _ = try writer.writeAll("\n");
             }
             _ = try formatter.writeIndent(Writer, writer);
@@ -526,13 +526,22 @@ pub fn getUrl(client: *Request, globalObject: *jsc.JSGlobalObject) bun.JSError!j
         return client.url.toJS(globalObject);
 }
 
+pub fn stripAbsoluteFormSchemeAuthority(req_url: []const u8) []const u8 {
+        const rest = (if (strings.hasPrefixComptime(req_url, "http://")) req_url["http://".len..] else (if (strings.hasPrefixComptime(req_url, "https://")) req_url["https://".len..] else return req_url));
+        if (strings.indexOfChar(rest, 47)) |slash_idx| {
+            _ = &slash_idx;
+            return rest[slash_idx..];
+        }
+        return "/";
+}
+
 pub fn sizeOfURL(client: *const Request) usize {
         if ((client.url.length() > 0)) {
             return client.url.byteSlice().len;
         }
         if (client.request_context.getRequest()) |req| {
             _ = &req;
-            const req_url = req.url();
+            const req_url = stripAbsoluteFormSchemeAuthority(req.url());
             if (((req_url.len > 0) and (req_url[0] == 47))) {
                 if (req.header("host")) |host| {
                     _ = &host;
@@ -558,7 +567,7 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
         }
         if (client.request_context.getRequest()) |req| {
             _ = &req;
-            const req_url = req.url();
+            const req_url = stripAbsoluteFormSchemeAuthority(req.url());
             if (((req_url.len > 0) and (req_url[0] == 47))) {
                 if (req.header("host")) |host| {
                     _ = &host;
@@ -592,10 +601,10 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
                         const created = bun.String.createUninitialized(.latin1, url_bytelength);
                         client.url = created[0];
                         const bytes = created[1];
-                        _ = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(bytes, "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url })) catch |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
+                        if (std.fmt.bufPrint(bytes, "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url })) |_| {} else |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
                             _ = unreachable;
                         }
-                        unreachable; }); });
+                        _ = unreachable; }
                     } else {
                         const temp_url = try std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url });
                         var _temp_url_guard = FreeGuard(@TypeOf(temp_url)){ .alloc = bun.default_allocator, .slice = temp_url };
@@ -1034,7 +1043,7 @@ pub fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject) bun.JSError!?
 
 pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject, preserve_url: bool) bun.JSError!void {
         _ = &allocator;
-        _ = (blk_catch_8: { break :blk_catch_8 ((self.ensureURL()) catch |__ce_8| { _ = &__ce_8;  }); });
+        if (self.ensureURL()) |_| {} else |__ce_8| { _ = &__ce_8;  }
         const vm = globalThis.bunVM();
         var body_ = brk: {
         if (self.#js_ref.tryGet()) |js_ref| {

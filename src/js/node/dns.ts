@@ -249,6 +249,7 @@ function translateLookupOptions(options) {
     all,
     order,
     verbatim,
+    backend: "getaddrinfo",
   };
 }
 
@@ -391,8 +392,6 @@ class Resolver {
   resolve(hostname, rrtype, callback) {
     if (typeof rrtype === "function") {
       callback = rrtype;
-      rrtype = "A";
-    } else if (typeof rrtype === "undefined") {
       rrtype = "A";
     } else if (typeof rrtype !== "string") {
       throw $ERR_INVALID_ARG_TYPE("rrtype", "string", rrtype);

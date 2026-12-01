@@ -1829,6 +1829,7 @@ pub fn spawnProcessPosix(
         actions.dup2(stdio_options[1].dup2.to.toFd(), stdio_options[1].dup2.out.toFd())?;
     }
 
+    const min_safe_fd: i32 = i32(3 + options.extra_fds.len);
     for (i of 0..options.extra_fds.len) {
         const ipc = options.extra_fds[i];
         const fileno = bun.FD.fromNative(i32(3 + i));
@@ -1840,7 +1841,8 @@ pub fn spawnProcessPosix(
                 extra_fds.append(.unavailable)?;
             },
             .ignore => {
-                actions.close(fileno)?;
+                // Defer close(fileno) until after all dup2/open actions are recorded so
+                // an ignore slot cannot close a low-numbered pipe source fd before dup2.
                 extra_fds.append(.unavailable)?;
             },
 
@@ -1856,7 +1858,18 @@ pub fn spawnProcessPosix(
                     .blocking,
                 );
                 if (extra_pair_res == .err) return { err: extra_pair_res.err };
-                const fds: [2]bun.FD = extra_pair_res.result;
+                let fds: [2]bun.FD = extra_pair_res.result;
+
+                if (fds[1].native() < min_safe_fd) {
+                    const FcntlArgType = if (comptime Environment.isLinux) usize else c_int;
+                    switch (bun.sys.fcntl(fds[1], @as(i32, bun.c.F_DUPFD_CLOEXEC), @as(FcntlArgType, @intCast(min_safe_fd)))) {
+                        .result => |safe_fd| {
+                            fds[1].close();
+                            fds[1] = bun.FD.fromNative(i32(safe_fd));
+                        },
+                        .err => {},
+                    }
+                }
 
                 if (ipc == .ipc || (!options.sync && ipc == .buffer))
                     bun.sys.setNonblocking(fds[0]).unwrap()?;
@@ -1876,6 +1889,12 @@ pub fn spawnProcessPosix(
                 // mark it unowned so finalizeStreams leaves it open.
                 extra_fds.append({ unowned_fd: fd })?;
             },
+        }
+    }
+
+    for (i of 0..options.extra_fds.len) {
+        if (options.extra_fds[i] == .ignore) {
+            actions.close(bun.FD.fromNative(i32(3 + i)))?;
         }
     }
 

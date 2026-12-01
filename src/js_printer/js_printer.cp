@@ -162,6 +162,15 @@ pub fn estimateLengthForUTF8(input: []const u8, comptime ascii_only: bool, compt
         len += i;
         remaining = remaining[i..];
         const char_len = strings.wtf8ByteSequenceLengthWithInvalid(remaining[0]);
+        if (char_len > remaining.len) {
+            if (canPrintWithoutEscape(i32, 0xFFFD, ascii_only)) {
+                len += 3;
+            } else {
+                len += 6;
+            }
+            remaining = remaining[1..];
+            continue;
+        }
         const c = strings.decodeWTF8RuneT(
             &switch (char_len) {
                 // 0 is not returned by `wtf8ByteSequenceLengthWithInvalid`
@@ -185,7 +194,7 @@ pub fn estimateLengthForUTF8(input: []const u8, comptime ascii_only: bool, compt
         remaining = remaining[char_len..];
     }
 
-    return remaining.len + 2;
+    return len + remaining.len;
 }
 
 pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: Writer, comptime quote_char: u8, comptime ascii_only: bool, comptime json: bool, comptime encoding: strings.Encoding)! {

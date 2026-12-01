@@ -52,6 +52,7 @@ pub union(enum) ConnectResult {
     fn us_socket_group_next(g: *SocketGroup): *SocketGroup?;
     fn us_socket_group_listen(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, host: cstr?, port: i32, options: i32, ext_size: i32, err: *i32): *ListenSocket?;
     fn us_socket_group_listen_unix(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, path: [*]const u8!, pathlen: usize, options: i32, ext_size: i32, err: *i32): *ListenSocket?;
+    fn us_socket_group_listen_fd(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, fd: i32, options: i32, ext_size: i32): *ListenSocket?;
     fn us_socket_group_connect(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, host: cstr, port: i32, options: i32, ext_size: i32, dns_resolved: *i32): *!?;
     fn us_socket_group_connect_unix(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, path: [*]const u8!, pathlen: usize, options: i32, ext_size: i32): *us_socket_t?;
     fn us_socket_from_fd(g: *SocketGroup, kind: u8, ssl_ctx: *bun.uws.SslCtx?, ext_size: i32, fd: i32, ipc: i32): *us_socket_t?;
@@ -130,6 +131,17 @@ export @extern class SocketGroup {
         err: *i32,
     ): *ListenSocket? {
         return us_socket_group_listen_unix(_, kind as u8, ssl_ctx, path.ptr, path.len, options, socket_ext_size, err);
+    }
+
+    pub fn listenFd(
+        *_,
+        kind: SocketKind,
+        ssl_ctx: *bun.uws.SslCtx?,
+        fd: bun.FD,
+        options: i32,
+        socket_ext_size: i32,
+    ): *ListenSocket? {
+        return us_socket_group_listen_fd(_, kind as u8, ssl_ctx, fd.native(), options, socket_ext_size);
     }
 
     pub fn connect(

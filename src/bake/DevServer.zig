@@ -795,7 +795,7 @@ pub fn __cp_deinit(self: *FinalizeBundleGuard) void {
                 self.dev.current_bundle = null;
                 _ = self.dev.log.clearAndFree();
                 _ = heap.deinit();
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.dev.assets.reindexIfNeeded(self.dev.allocator())) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (self.dev.assets.reindexIfNeeded(self.dev.allocator())) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 if ((self.dev.testing_batch_events == .enable_after_bundle)) {
                     self.dev.testing_batch_events = .{ .enabled = .empty };
                     _ = self.dev.publish(.testing_watch_synchronization, (&.{ MessageId.testing_watch_synchronization.char(), 0 }), .binary);
@@ -837,6 +837,8 @@ pub fn __cp_deinit(self: *CurrentBundleRequestsGuard) void {
 pub const DevServer = @This();
 
 magic: Magic = .valid,
+ref_count: std.atomic.Value(u32) = std.atomic.Value(u32).init(1),
+is_deinitialized: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 allocation_scope: AllocationScope,
 root: []const u8,
 inspector_server_id: DebuggerId,
@@ -1182,8 +1184,8 @@ pub fn resize(self: *GraphTraceState, side: bake.Side, alloc: Allocator, new_siz
     }
 
 pub fn clearAndFree(self: *GraphTraceState, alloc: Allocator) void {
-            _ = ((self.client_bits.resize(alloc, 0, false)) catch unreachable);
-            _ = ((self.server_bits.resize(alloc, 0, false)) catch unreachable);
+            _ = (self.client_bits.resize(alloc, 0, false)) catch unreachable;
+            _ = (self.server_bits.resize(alloc, 0, false)) catch unreachable;
     }
 };
 
@@ -1335,7 +1337,7 @@ pub fn runWithBody(ctx: *UnrefSourceMapRequest, body: []const u8, r: AnyResponse
             }
             var generation: u32 = undefined;
             _ = &generation;
-            _ = (blk_catch_3: { break :blk_catch_3 ((std.fmt.hexToBytes(std.mem.asBytes((&generation)), body)) catch |__ce_3| { _ = &__ce_3; return error.InvalidRequest; }); });
+            if (std.fmt.hexToBytes(std.mem.asBytes((&generation)), body)) |_| {} else |__ce_3| { _ = &__ce_3; return error.InvalidRequest; }
             const source_map_key = SourceMapStore.Key.init(cp_shl((if (comptime @typeInfo(@TypeOf(generation)) == .@"enum") cp_cast_int(u64, @intFromEnum(generation)) else cp_cast_int(u64, generation)), 32));
             _ = ctx.dev.source_maps.removeOrUpgradeWeakRef(source_map_key, .remove);
             _ = r.writeStatus("204 No Content");
@@ -1542,17 +1544,17 @@ pub fn init(options: Options) bun.JSOOM!*DevServer {
         const fs = (blk_catch_5: { break :blk_catch_5 ((bun.fs.FileSystem.init(options.root)) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
         dev.bun_watcher = (blk_catch_6: { break :blk_catch_6 ((Watcher.init(DevServer, dev, fs, bun.default_allocator)) catch |e| { _ = &e; return global.throwError(e, "while initializing file watcher for development server"); }); });
         init_guard.deinit_watcher = true;
-        _ = (blk_catch_7: { break :blk_catch_7 ((dev.bun_watcher.start()) catch |e| { _ = &e; return global.throwError(e, "while initializing file watcher thread for development server"); }); });
+        if (dev.bun_watcher.start()) |_| {} else |e| { _ = &e; return global.throwError(e, "while initializing file watcher thread for development server"); }
         dev.watcher_atomics = WatcherAtomics.init(dev);
         const transpiler_allocator = bun.default_allocator;
-        _ = (blk_catch_8: { break :blk_catch_8 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .server, (&dev.server_transpiler), (&dev.bundler_options.server))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+        if (dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .server, (&dev.server_transpiler), (&dev.bundler_options.server))) |_| {} else |e| { _ = &e; return global.throwError(e, generic_action); }
         dev.server_transpiler.options.dev_server = dev;
-        _ = (blk_catch_9: { break :blk_catch_9 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .client, (&dev.client_transpiler), (&dev.bundler_options.client))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+        if (dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .client, (&dev.client_transpiler), (&dev.bundler_options.client))) |_| {} else |e| { _ = &e; return global.throwError(e, generic_action); }
         dev.client_transpiler.options.dev_server = dev;
         dev.server_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         dev.client_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         if (separate_ssr_graph) {
-            _ = (blk_catch_10: { break :blk_catch_10 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .ssr, (&dev.ssr_transpiler), (&dev.bundler_options.ssr))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+            if (dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .ssr, (&dev.ssr_transpiler), (&dev.bundler_options.ssr))) |_| {} else |e| { _ = &e; return global.throwError(e, generic_action); }
             dev.ssr_transpiler.options.dev_server = dev;
             dev.ssr_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         }
@@ -1701,6 +1703,7 @@ inline else => |data| data,
 pub fn deinit(dev: *DevServer) void {
         _ = debug.log("deinit", .{});
         dev_server_deinit_count_for_testing = (dev_server_deinit_count_for_testing + 1);
+        _ = dev.is_deinitialized.store(true, .release);
         const alloc = dev.allocator();
         {
             const count = dev.active_websocket_connections.count();
@@ -1860,9 +1863,21 @@ _ = batch.entry_points.deinit(alloc);
 
 },
 }
+        _ = dev.deref();
+}
+
+pub fn ref(dev: *DevServer) void {
+        const prev = dev.ref_count.fetchAdd(1, .monotonic);
+        _ = bun.debugAssert((prev > 0));
+}
+
+pub fn deref(dev: *DevServer) void {
+        if ((dev.ref_count.fetchSub(1, .acq_rel) != 1)) {
+            return;
+        }
         _ = bun.debugAssert((dev.magic == .valid));
         dev.magic = undefined;
-        _ = useAllFields(DevServer, .{ .allocation_scope = undefined, .assume_perfect_incremental_bundling = undefined, .bundler_options = undefined, .bundles_since_last_error = undefined, .client_transpiler = undefined, .configuration_hash_key = undefined, .inspector_server_id = undefined, .deferred_request_pool = undefined, .emit_incremental_visualizer_events = undefined, .emit_memory_visualizer_events = undefined, .framework = undefined, .frontend_only = undefined, .generation = undefined, .plugin_state = undefined, .root = undefined, .server = undefined, .server_transpiler = undefined, .ssr_transpiler = undefined, .vm = undefined, .active_websocket_connections = undefined, .memory_visualizer_timer = undefined, .graph_safety_lock = undefined, .bun_watcher = undefined, .dump_dir = undefined, .log = undefined, .server_fetch_function_callback = undefined, .server_register_update_callback = undefined, .has_pre_crash_handler = undefined, .router = undefined, .route_bundles = undefined, .server_graph = undefined, .client_graph = undefined, .barrel_files_with_deferrals = undefined, .barrel_needed_exports = undefined, .assets = undefined, .incremental_result = useAllFields(IncrementalResult, .{ .had_adjusted_edges = undefined, .client_components_added = undefined, .framework_routes_affected = undefined, .client_components_removed = undefined, .failures_removed = undefined, .client_components_affected = undefined, .failures_added = undefined, .html_routes_soft_affected = undefined, .html_routes_hard_affected = undefined }), .has_tailwind_plugin_hack = undefined, .directory_watchers = undefined, .html_router = undefined, .bundling_failures = undefined, .current_bundle = undefined, .next_bundle = undefined, .route_lookup = undefined, .source_maps = undefined, .watcher_atomics = undefined, .testing_batch_events = undefined, .broadcast_console_log_from_browser_to_server = undefined, .magic = undefined });
+        _ = useAllFields(DevServer, .{ .ref_count = undefined, .is_deinitialized = undefined, .allocation_scope = undefined, .assume_perfect_incremental_bundling = undefined, .bundler_options = undefined, .bundles_since_last_error = undefined, .client_transpiler = undefined, .configuration_hash_key = undefined, .inspector_server_id = undefined, .deferred_request_pool = undefined, .emit_incremental_visualizer_events = undefined, .emit_memory_visualizer_events = undefined, .framework = undefined, .frontend_only = undefined, .generation = undefined, .plugin_state = undefined, .root = undefined, .server = undefined, .server_transpiler = undefined, .ssr_transpiler = undefined, .vm = undefined, .active_websocket_connections = undefined, .memory_visualizer_timer = undefined, .graph_safety_lock = undefined, .bun_watcher = undefined, .dump_dir = undefined, .log = undefined, .server_fetch_function_callback = undefined, .server_register_update_callback = undefined, .has_pre_crash_handler = undefined, .router = undefined, .route_bundles = undefined, .server_graph = undefined, .client_graph = undefined, .barrel_files_with_deferrals = undefined, .barrel_needed_exports = undefined, .assets = undefined, .incremental_result = useAllFields(IncrementalResult, .{ .had_adjusted_edges = undefined, .client_components_added = undefined, .framework_routes_affected = undefined, .client_components_removed = undefined, .failures_removed = undefined, .client_components_affected = undefined, .failures_added = undefined, .html_routes_soft_affected = undefined, .html_routes_hard_affected = undefined }), .has_tailwind_plugin_hack = undefined, .directory_watchers = undefined, .html_router = undefined, .bundling_failures = undefined, .current_bundle = undefined, .next_bundle = undefined, .route_lookup = undefined, .source_maps = undefined, .watcher_atomics = undefined, .testing_batch_events = undefined, .broadcast_console_log_from_browser_to_server = undefined, .magic = undefined });
         if (comptime AllocationScope.enabled) {
             _ = dev.allocation_scope.deinit();
         }
@@ -1901,11 +1916,11 @@ pub fn initServerRuntime(dev: *DevServer) void {
         if ((!hmr_interface.isObject())) {
             _ = @panic("Internal assertion failure: expected interface from HMR runtime to be an object");
         }
-        const fetch_opt = (blk_catch_16: { break :blk_catch_16 ((hmr_interface.get(dev.vm.global, "handleRequest")) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 null; }); });
+        const fetch_opt = ((hmr_interface.get(dev.vm.global, "handleRequest")) catch null);
         const fetch_function = ((fetch_opt) orelse (@panic("Internal assertion failure: expected interface from HMR runtime to contain handleRequest")));
         _ = bun.assert(fetch_function.isCallable());
         dev.server_fetch_function_callback = .create(fetch_function, dev.vm.global);
-        const register_opt = (blk_catch_17: { break :blk_catch_17 ((hmr_interface.get(dev.vm.global, "registerUpdate")) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 null; }); });
+        const register_opt = ((hmr_interface.get(dev.vm.global, "registerUpdate")) catch null);
         const register_update = ((register_opt) orelse (@panic("Internal assertion failure: expected interface from HMR runtime to contain registerUpdate")));
         dev.server_register_update_callback = .create(register_update, dev.vm.global);
         _ = fetch_function.ensureStillAlive();
@@ -2109,7 +2124,7 @@ pub fn isAllowedDevHost(dev: *DevServer, req: *Request) bool {
             return true;
         }
         const ip = (if ((((host.len >= 2) and (host[0] == 91)) and (host[@as(usize, @intCast((host.len - 1)))] == 93))) host[1..(host.len - 1)] else host);
-        const parsed_ip = (blk_catch_21: { break :blk_catch_21 ((std.net.Address.parseIp(ip, 0)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 null; }); });
+        const parsed_ip = ((std.net.Address.parseIp(ip, 0)) catch null);
         if ((parsed_ip != null)) {
             return true;
         }
@@ -2275,7 +2290,7 @@ break;
             _ = try dev.next_bundle.route_queue.put(dev.allocator(), route_bundle_index, undefined);
             _ = try defer_function(ctx, .next_bundle);
             dev.routeBundlePtr(route_bundle_index).server_state = .bundling;
-            _ = (blk_catch_23: { break :blk_catch_23 ((dev.startAsyncBundle(entry_points.*, false, (blk_catch_22: { break :blk_catch_22 ((std.time.Timer.start()) catch |__ce_22| { _ = &__ce_22; @panic("timers unsupported"); }); }))) catch |e| { _ = &e; break :blk_catch_23 bun.handleOom(e); }); });
+            if (dev.startAsyncBundle(entry_points.*, false, (blk_catch_22: { break :blk_catch_22 ((std.time.Timer.start()) catch |__ce_22| { _ = &__ce_22; @panic("timers unsupported"); }); }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             return;
 },
 .deferred_to_next_bundle => {
@@ -2567,7 +2582,7 @@ pub fn onFrameworkRequestWithBundle(dev: *DevServer, route_bundle_index: RouteBu
         if ((dev.router.matchSlow(pathname, (&params)) != null)) {
             params_js_value = params.toJS(dev.vm.global);
         }
-        const server_request_callback = ((dev.server_fetch_function_callback.get()) orelse (unreachable));
+        const server_request_callback = ((dev.server_fetch_function_callback.get()) orelse unreachable);
         const args = try computeArgumentsForFrameworkRequest(dev, route_bundle_index, framework_bundle, params_js_value, true);
         _ = dev.server.?.onSavedRequest(req, resp, server_request_callback, 8, .{ args.router_type_main, args.route_modules, args.client_id, args.styles, args.params, args.set_async_local_storage, args.bundle_new_route, args.new_route_params });
 }
@@ -2583,7 +2598,7 @@ pub fn onHtmlRequestWithBundle(dev: *DevServer, route_bundle_index: RouteBundle.
         _ = &payload_guard;
         var __payload_guard_moved = false; _ = &__payload_guard_moved;
         defer if (!__payload_guard_moved) { __payload_guard_moved = true; const __T = @TypeOf(payload_guard); if (@typeInfo(__T) == .optional) { if (payload_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { payload_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = payload_guard; _drop_val.__cp_deinit(); } };
-        html.cached_response = StaticRoute.initFromAnyBlob((&.fromOwnedSlice(dev.allocator(), payload)), .{ .mime_type = (&.html), .server = ((dev.server) orelse (unreachable)) });
+        html.cached_response = StaticRoute.initFromAnyBlob((&.fromOwnedSlice(dev.allocator(), payload)), .{ .mime_type = (&.html), .server = ((dev.server) orelse unreachable) });
         payload_guard.active = false;
         break :generate html.cached_response.?;
 }));
@@ -2594,8 +2609,8 @@ pub fn generateHTMLPayload(dev: *DevServer, route_bundle_index: RouteBundle.Inde
         _ = assert((route_bundle.server_state == .loaded));
         _ = assert((html.html_bundle.data.dev_server_id.unwrap() == route_bundle_index));
         _ = assert((html.cached_response == null));
-        const script_injection_offset = ((html.script_injection_offset.unwrap()) orelse (unreachable)).get();
-        const bundled_html = ((html.bundled_html_text) orelse (unreachable));
+        const script_injection_offset = ((html.script_injection_offset.unwrap()) orelse unreachable).get();
+        const bundled_html = ((html.bundled_html_text) orelse unreachable);
         const before_head_end = bundled_html[0..script_injection_offset];
         const after_head_end = bundled_html[script_injection_offset..];
         var display_name = bun.strings.withoutSuffixComptime(bun.path.basename(html.html_bundle.data.bundle.data.path), ".html");
@@ -2717,7 +2732,7 @@ pub fn onJsRequestWithBundle(dev: *DevServer, bundle_index: RouteBundle.Index, r
             _ = &payload_guard;
             var __payload_guard_moved = false; _ = &__payload_guard_moved;
             defer if (!__payload_guard_moved) { __payload_guard_moved = true; const __T = @TypeOf(payload_guard); if (@typeInfo(__T) == .optional) { if (payload_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { payload_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = payload_guard; _drop_val.__cp_deinit(); } };
-            route_bundle.client_bundle = StaticRoute.initFromAnyBlob((&.fromOwnedSlice(dev.allocator(), payload)), .{ .mime_type = (&.javascript), .server = ((dev.server) orelse (unreachable)) });
+            route_bundle.client_bundle = StaticRoute.initFromAnyBlob((&.fromOwnedSlice(dev.allocator(), payload)), .{ .mime_type = (&.javascript), .server = ((dev.server) orelse unreachable) });
             payload_guard.active = false;
             client_bundle = route_bundle.client_bundle.?;
         }
@@ -2835,7 +2850,7 @@ _ = unreachable;
             if (Environment.isDebug) {
                 _ = Output.debugWarn("dev.log should not be written into when using DevServer", .{});
             }
-            _ = (blk_catch_25: { break :blk_catch_25 ((dev.log.print(Output.errorWriter())) catch |__ce_25| { _ = &__ce_25;  }); });
+            if (dev.log.print(Output.errorWriter())) |_| {} else |__ce_25| { _ = &__ce_25;  }
         }
 }
 
@@ -3019,7 +3034,7 @@ pub fn generateClientBundle(dev: *DevServer, route_bundle: *RouteBundle) bun.OOM
 .framework => |fw| {
 if (dev.router.typePtr(dev.router.routePtr(fw.route_index).@"type").client_file.unwrap()) |ofi| {
             _ = &ofi;
-            client_file = fromOpaqueFileId(.client, ofi);
+            client_file = (if (comptime @typeInfo(IncrementalGraph(.client).FileIndex) == .@"enum" and (@typeInfo(@TypeOf(fromOpaqueFileId(.client, ofi))) == .int or @typeInfo(@TypeOf(fromOpaqueFileId(.client, ofi))) == .comptime_int)) @as(IncrementalGraph(.client).FileIndex, @enumFromInt(fromOpaqueFileId(.client, ofi))) else @as(IncrementalGraph(.client).FileIndex, fromOpaqueFileId(.client, ofi)));
         }
 },
 .html => |html| {
@@ -3415,8 +3430,8 @@ _ = try dev.client_graph.processChunkDependencies((&ctx), .normal, part_range.so
 }), bun.String.cloneLatin1(server_bundle))) catch |e| { _ = &e; _ = dev.vm.printErrorLikeObjectToConsole(dev.vm.global.takeException(e));
                 @panic("Error thrown while evaluating server code. This is always a bug in the bundler."); }); });
             }
-            _ = (blk_catch_30: { break :blk_catch_30 (((dev.server_register_update_callback.get()).?.call(dev.vm.global, dev.vm.global.toJSValue(), (&.{ server_modules, try dev.makeArrayForServerComponentsPatch(dev.vm.global, dev.incremental_result.client_components_added.items), try dev.makeArrayForServerComponentsPatch(dev.vm.global, dev.incremental_result.client_components_removed.items) }))) catch |e| { _ = &e; _ = dev.vm.printErrorLikeObjectToConsole(dev.vm.global.takeException(e));
-            @panic("Error thrown in Hot-module-replacement code. This is always a bug in the HMR runtime."); }); });
+            if ((dev.server_register_update_callback.get()).?.call(dev.vm.global, dev.vm.global.toJSValue(), (&.{ server_modules, try dev.makeArrayForServerComponentsPatch(dev.vm.global, dev.incremental_result.client_components_added.items), try dev.makeArrayForServerComponentsPatch(dev.vm.global, dev.incremental_result.client_components_removed.items) }))) |_| {} else |e| { _ = &e; _ = dev.vm.printErrorLikeObjectToConsole(dev.vm.global.takeException(e));
+            _ = @panic("Error thrown in Hot-module-replacement code. This is always a bug in the HMR runtime."); }
         }
         var route_bits_guard = DynamicBitSetGuard{ .bits = try DynamicBitSetUnmanaged.initEmpty(stack_alloc, dev.route_bundles.items.len), .alloc = stack_alloc };
         _ = &route_bits_guard;
@@ -3996,7 +4011,7 @@ pub fn onRequest(dev: *DevServer, req: *Request, resp: anytype) void {
             _ = &route_index;
             var ctx = RequestEnsureRouteBundledCtx{ .dev = dev, .req = .{ .req = req }, .resp = AnyResponse.init(resp), .kind = .server_handler, .route_bundle_index = bun.handleOom(dev.getOrPutRouteBundle(.{ .framework = route_index })) };
             _ = &ctx;
-            _ = (blk_catch_33: { break :blk_catch_33 ((dev.ensureRouteIsBundled(ctx.route_bundle_index, RequestEnsureRouteBundledCtx, (&ctx))) catch |e| { _ = &e; if ((e == error.JSError)) {
+            if (dev.ensureRouteIsBundled(ctx.route_bundle_index, RequestEnsureRouteBundledCtx, (&ctx))) |_| {} else |e| { _ = &e; if ((e == error.JSError)) {
                 _ = dev.vm.global.reportActiveExceptionAsUnhandled(e);
             } else {
                 if ((e == error.JSTerminated)) {
@@ -4004,7 +4019,7 @@ pub fn onRequest(dev: *DevServer, req: *Request, resp: anytype) void {
                 } else {
                     _ = bun.outOfMemory();
                 }
-            } }); });
+            } }
             return;
         }
         if ((dev.server.?.config().onRequest != .zero)) {
@@ -4034,10 +4049,10 @@ pub fn respondForHTMLBundle(dev: *DevServer, html: *HTMLBundle.HTMLBundleRoute, 
         }
         var ctx = RequestEnsureRouteBundledCtx{ .dev = dev, .req = .{ .req = req }, .resp = resp, .kind = .bundled_html_page, .route_bundle_index = try dev.getOrPutRouteBundle(.{ .html = html }) };
         _ = &ctx;
-        _ = (blk_catch_34: { break :blk_catch_34 ((dev.ensureRouteIsBundled(ctx.route_bundle_index, RequestEnsureRouteBundledCtx, (&ctx))) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        if (dev.ensureRouteIsBundled(ctx.route_bundle_index, RequestEnsureRouteBundledCtx, (&ctx))) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
-        break :blk_catch_34 dev.vm.global.reportActiveExceptionAsUnhandled(e); }); });
+        _ = dev.vm.global.reportActiveExceptionAsUnhandled(e); }
 }
 
 pub fn getOrPutRouteBundle(dev: *DevServer, route: RouteBundle.UnresolvedIndex) !RouteBundle.Index {
@@ -4265,11 +4280,11 @@ pub noinline fn dumpBundleForChunk(dev: *DevServer, dump_dir: std.fs.Dir, side: 
         const size = std.mem.replacementSize(u8, rel_path, (".." ++ std.fs.path.sep_str), ("_.._" ++ std.fs.path.sep_str));
         _ = std.mem.replace(u8, rel_path, (".." ++ std.fs.path.sep_str), ("_.._" ++ std.fs.path.sep_str), (&b));
         const rel_path_escaped = b[0..size];
-        _ = (blk_catch_35: { break :blk_catch_35 ((dumpBundle(dump_dir, (switch (side) {
+        if (dumpBundle(dump_dir, (switch (side) {
 .client => .client,
 .server => (if (is_ssr_graph) .ssr else .server),
-}), rel_path_escaped, code, wrap)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-        break :blk_catch_35 @as(void, Output.warn("Could not dump bundle: {}", .{ e })); }); });
+}), rel_path_escaped, code, wrap)) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+        _ = Output.warn("Could not dump bundle: {}", .{ e }); }
 }
 
 pub fn emitVisualizerMessageIfNeeded(dev: *DevServer) void {
@@ -4291,7 +4306,7 @@ pub fn emitVisualizerMessageIfNeeded(dev: *DevServer) void {
         defer if (!__payload_guard_moved) { __payload_guard_moved = true; const __T = @TypeOf(payload_guard); if (@typeInfo(__T) == .optional) { if (payload_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { payload_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = payload_guard; _drop_val.__cp_deinit(); } };
         var payload = (&payload_guard.list);
         _ = &payload;
-        _ = (blk_catch_37: { break :blk_catch_37 ((dev.writeVisualizerMessage(payload)) catch |__ce_37| { _ = &__ce_37; return; }); });
+        if (dev.writeVisualizerMessage(payload)) |_| {} else |__ce_37| { _ = &__ce_37; return; }
         _ = dev.publish(.incremental_visualizer, payload.items, .binary);
 }
 
@@ -4331,7 +4346,7 @@ pub fn emitMemoryVisualizerMessage(dev: *DevServer) void {
         var payload = (&payload_guard.list);
         _ = &payload;
         _ = payload.appendAssumeCapacity(MessageId.memory_visualizer.char());
-        _ = (blk_catch_39: { break :blk_catch_39 ((writeMemoryVisualizerMessage(dev, payload)) catch |__ce_39| { _ = &__ce_39; return; }); });
+        if (writeMemoryVisualizerMessage(dev, payload)) |_| {} else |__ce_39| { _ = &__ce_39; return; }
         _ = dev.publish(.memory_visualizer, payload.items, .binary);
 }
 
@@ -4653,7 +4668,7 @@ pub fn dumpStateDueToCrash(dev: *DevServer) !void {
         const visualizer_parts = (comptime brk: {
         _ = @setEvalBranchQuota(5000);
         const visualizer = @embedFile("incremental_visualizer.html");
-        const i = (((std.mem.lastIndexOf(u8, visualizer, "<script>")) orelse (unreachable)) + "<script>".len);
+        const i = (((std.mem.lastIndexOf(u8, visualizer, "<script>")) orelse unreachable) + "<script>".len);
         break :brk .{ visualizer[0..i], visualizer[i..] };
 });
         const start = visualizer_parts[0];

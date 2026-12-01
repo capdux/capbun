@@ -146,6 +146,7 @@ pub const ServerWebSocket = @This();
 #this_value: jsc.JSRef = .empty(),
 #flags: Flags = .{},
 #signal: ?*bun.webcore.AbortSignal = null,
+#paused: bool = false,
 
 pub inline fn websocket(self: ServerWebSocket) uws.AnyWebSocket {
         return self.#flags.websocket();
@@ -339,9 +340,9 @@ pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
         const ping_args: [2]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), (blk_catch_3: { break :blk_catch_3 ((self.binaryToJS(globalThis, data)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 @as(jsc.JSValue, .zero); }); }) };
-        _ = (blk_catch_4: { break :blk_catch_4 ((cb.call(globalThis, .js_undefined, (&ping_args))) catch |e| { _ = &e; const err_val = globalThis.takeException(e);
+        if (cb.call(globalThis, .js_undefined, (&ping_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
         _ = log("onPing error", .{});
-        break :blk_catch_4 handler.runErrorCallback(vm, globalThis, err_val, ping_args[0]); }); });
+        _ = handler.runErrorCallback(vm, globalThis, err_val, ping_args[0]); }
 }
 
 pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) void {
@@ -365,9 +366,9 @@ pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
         const pong_args: [2]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), (blk_catch_5: { break :blk_catch_5 ((self.binaryToJS(globalThis, data)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 @as(jsc.JSValue, .zero); }); }) };
-        _ = (blk_catch_6: { break :blk_catch_6 ((cb.call(globalThis, .js_undefined, (&pong_args))) catch |e| { _ = &e; const err_val = globalThis.takeException(e);
+        if (cb.call(globalThis, .js_undefined, (&pong_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
         _ = log("onPong error", .{});
-        break :blk_catch_6 handler.runErrorCallback(vm, globalThis, err_val, pong_args[0]); }); });
+        _ = handler.runErrorCallback(vm, globalThis, err_val, pong_args[0]); }
 }
 
 pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message: []const u8) void {
@@ -424,10 +425,10 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
             _ = handler.runErrorCallback(vm, globalObject, err_val, ((self.#this_value.tryGet()) orelse (.js_undefined)));
             return; }); });
             const close_args: [3]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), JSValue.jsNumber(code), message_js };
-            _ = (blk_catch_8: { break :blk_catch_8 ((handler.onClose.call(globalObject, .js_undefined, (&close_args))) catch |e| { _ = &e; const err_val = globalObject.takeException(e);
+            if (handler.onClose.call(globalObject, .js_undefined, (&close_args))) |_| {} else |e| { _ = &e; const err_val = globalObject.takeException(e);
             _ = log("onClose error {}", .{ self.#this_value.isNotEmpty() });
             _ = handler.runErrorCallback(vm, globalObject, err_val, close_args[0]);
-            return; }); });
+            return; }
         } else {
             if (signal) |sig| {
                 _ = &sig;
@@ -1102,6 +1103,14 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
         _ = &_msg_guard;
         var ___msg_guard_moved = false; _ = &___msg_guard_moved;
         defer if (!___msg_guard_moved) { ___msg_guard_moved = true; const __T = @TypeOf(_msg_guard); if (@typeInfo(__T) == .optional) { if (_msg_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _msg_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _msg_guard; _drop_val.__cp_deinit(); } };
+        if (self.#paused) {
+            self.#paused = false;
+            const sock_ptr: *uws.us_socket_t = (blk: {
+            break :blk @ptrCast(self.websocket().raw());
+
+});
+            _ = sock_ptr.resumeSocket();
+        }
         self.#flags.closed = true;
         _ = self.websocket().end(code, message_value.slice());
         return JSValue.js_undefined;
@@ -1112,9 +1121,49 @@ pub fn terminate(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFra
         if (self.isClosed()) {
             return JSValue.js_undefined;
         }
+        self.#paused = false;
         self.#flags.closed = true;
         _ = self.websocket().close();
         return JSValue.js_undefined;
+}
+
+pub fn pause(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
+        _ = log("pause()", .{});
+        if (self.isClosed()) {
+            return JSValue.js_undefined;
+        }
+        if ((!self.#paused)) {
+            self.#paused = true;
+            const sock_ptr: *uws.us_socket_t = (blk: {
+            break :blk @ptrCast(self.websocket().raw());
+
+});
+            _ = sock_ptr.pause();
+        }
+        return JSValue.js_undefined;
+}
+
+pub fn doResume(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
+        _ = log("resume()", .{});
+        if (self.isClosed()) {
+            return JSValue.js_undefined;
+        }
+        if (self.#paused) {
+            self.#paused = false;
+            const sock_ptr: *uws.us_socket_t = (blk: {
+            break :blk @ptrCast(self.websocket().raw());
+
+});
+            _ = sock_ptr.resumeSocket();
+        }
+        return JSValue.js_undefined;
+}
+
+pub fn getIsPaused(self: *ServerWebSocket, _: *jsc.JSGlobalObject) JSValue {
+        if (self.isClosed()) {
+            return JSValue.jsBoolean(false);
+        }
+        return JSValue.jsBoolean(self.#paused);
 }
 
 pub fn getBinaryType(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject) bun.JSError!JSValue {

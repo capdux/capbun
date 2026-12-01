@@ -3,6 +3,7 @@
 //!
 //! Most I/O happens on the main thread.
 
+import builtin from "builtin";
 import bun from "bun";
 import std from "std";
 
@@ -30,6 +31,7 @@ pub struct DeinitGuard<T> {
 
 @c {
     fn clock_gettime_monotonic(sec: *i64!, nsec: *i64!): c_int;
+    fn syscall(number: c_long, ...): c_long;
 }
 
 pub struct Loop {
@@ -60,7 +62,16 @@ pub struct Loop {
                 let epoll = std.mem.zeroes(std.os.linux.epoll_event);
                 epoll.events = std.os.linux.EPOLL.IN | std.os.linux.EPOLL.ET | std.os.linux.EPOLL.ERR | std.os.linux.EPOLL.HUP;
                 epoll.data.ptr = unsafe { @intFromPtr(&Loop.loop) };
-                const rc = std.os.linux.epoll_ctl(Loop.loop.epoll_fd.cast(), std.os.linux.EPOLL.CTL_ADD, Loop.loop.waker.getFd().cast(), unsafe { &epoll });
+                const rc = if (comptime builtin.link_libc)
+                    syscall(
+                        @as(c_long, @intCast(@intFromEnum(std.os.linux.SYS.epoll_ctl))),
+                        Loop.loop.epoll_fd.cast(),
+                        @as(c_int, std.os.linux.EPOLL.CTL_ADD),
+                        Loop.loop.waker.getFd().cast(),
+                        unsafe { &epoll },
+                    )
+                else
+                    std.os.linux.epoll_ctl(Loop.loop.epoll_fd.cast(), std.os.linux.EPOLL.CTL_ADD, Loop.loop.waker.getFd().cast(), unsafe { &epoll });
 
                 const epoll_errno = bun.sys.getErrno(rc);
                 switch (epoll_errno) {
@@ -590,12 +601,21 @@ pub struct Poll {
     const Flags = PollFlags;
 
     fn unregisterWithFd(*_, watcher_fd: bun.FD, fd: bun.FD) {
-        * = linux.epoll_ctl(
-            watcher_fd.cast(),
-            linux.EPOLL.CTL_DEL,
-            fd.cast(),
-            null,
-        );
+        * = if (comptime builtin.link_libc)
+            syscall(
+                @as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))),
+                watcher_fd.cast(),
+                @as(c_int, linux.EPOLL.CTL_DEL),
+                fd.cast(),
+                @as((*linux.epoll_event)?, null),
+            )
+        else
+            linux.epoll_ctl(
+                watcher_fd.cast(),
+                linux.EPOLL.CTL_DEL,
+                fd.cast(),
+                null,
+            );
         _.flags.remove(.registered);
     }
 
@@ -676,12 +696,21 @@ pub struct Poll {
 
             const op: u32 = if (_.flags.contains(.was_ever_registered) || _.flags.contains(.needs_rearm)) linux.EPOLL.CTL_MOD else linux.EPOLL.CTL_ADD;
 
-            const ctl = linux.epoll_ctl(
-                watcher_fd.cast(),
-                op,
-                fd.cast(),
-                &event,
-            );
+            const ctl = if (comptime builtin.link_libc)
+                syscall(
+                    @as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))),
+                    watcher_fd.cast(),
+                    @as(c_int, @intCast(op)),
+                    fd.cast(),
+                    &event,
+                )
+            else
+                linux.epoll_ctl(
+                    watcher_fd.cast(),
+                    op,
+                    fd.cast(),
+                    &event,
+                );
 
             if (errno := bun.sys.Maybe(void).errnoSys(ctl, .epoll_ctl)) {
                 return errno;

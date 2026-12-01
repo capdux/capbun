@@ -1022,11 +1022,11 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
             const bytes_written = (self.bytes_written + bytes.len);
             if (is_end) {
                 if ((bytes_written != content_length)) {
-                    return globalObject.ERR(.HTTP_CONTENT_LENGTH_MISMATCH, "Content-Length mismatch", .{}).throw();
+                    return globalObject.ERR(.HTTP_CONTENT_LENGTH_MISMATCH, "Response body's content-length of {d} byte(s) does not match the content-length of {d} byte(s) set in header", .{ bytes_written, content_length }).throw();
                 }
             } else {
                 if ((bytes_written > content_length)) {
-                    return globalObject.ERR(.HTTP_CONTENT_LENGTH_MISMATCH, "Content-Length mismatch", .{}).throw();
+                    return globalObject.ERR(.HTTP_CONTENT_LENGTH_MISMATCH, "Response body's content-length of {d} byte(s) does not match the content-length of {d} byte(s) set in header", .{ bytes_written, content_length }).throw();
                 }
             }
             self.bytes_written = bytes_written;

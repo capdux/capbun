@@ -363,6 +363,21 @@ pub fn NewSocket(comptime ssl: bool): type {
             * = h.callErrorHandler(this_value, &.{ this_value, err_value });
         }
 
+        pub fn handleSSLError(*_, code: [*:0]const u8, message: [*:0]const u8) {
+            const h = _.getHandlers();
+            if (h.vm.scriptExecutionStatus() != .running) {
+                return;
+            }
+            const globalObject = h.globalObject;
+            const sys_err = jsc.SystemError{
+                .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
+                .code = bun.String.cloneUTF8(std.mem.span(code)),
+                .message = bun.String.cloneUTF8(std.mem.span(message)),
+                .syscall = bun.String.static("ssl"),
+            };
+            _.handleError(sys_err.toErrorInstance(globalObject));
+        }
+
         pub fn onWritable(*_, _: Socket) {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return;
@@ -2470,6 +2485,49 @@ pub fn jsCreateSocketPair(global: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.J
     return array;
 }
 
+@c {
+    fn Bun__JSWebSocket__fd(global: *jsc.JSGlobalObject, value: jsc.JSValue): c_int;
+}
+
+fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
+    if (socket := val.as(TCPSocket)) {
+        return socket.socket.fd();
+    }
+    if (tls_sock := val.as(TLSSocket)) {
+        return tls_sock.socket.fd();
+    }
+    if (ws := val.as(jsc.API.ServerWebSocket)) {
+        return ws.fd();
+    }
+    const ws_fd = Bun__JSWebSocket__fd(global, val);
+    if (ws_fd >= 0) {
+        return bun.FD.fromNative(ws_fd);
+    }
+    if (val.isObject()) {
+        if (handle := val.get(global, "_handle") catch null) {
+            if (socket := handle.as(TCPSocket)) {
+                return socket.socket.fd();
+            }
+            if (tls_sock := handle.as(TLSSocket)) {
+                return tls_sock.socket.fd();
+            }
+        }
+        if (sock_obj := val.get(global, "_socket") catch null) {
+            if (sock_obj.isObject()) {
+                if (handle := sock_obj.get(global, "_handle") catch null) {
+                    if (socket := handle.as(TCPSocket)) {
+                        return socket.socket.fd();
+                    }
+                    if (tls_sock := handle.as(TLSSocket)) {
+                        return tls_sock.socket.fd();
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
 pub fn jsSetSocketOptions(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments();
 
@@ -2477,13 +2535,7 @@ pub fn jsSetSocketOptions(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
         return global.throwNotEnoughArguments("setSocketOptions", 3, arguments.len);
     }
 
-    const file_descriptor: bun.FD = blk: {
-        if (socket := arguments.ptr[0].as(TCPSocket)) {
-            break :blk socket.socket.fd();
-        }
-        if (ws := arguments.ptr[0].as(jsc.API.ServerWebSocket)) {
-            break :blk ws.fd();
-        }
+    const file_descriptor: bun.FD = unwrapSocketFD(global, arguments.ptr[0]) ?? {
         return global.throw("Expected a SocketTCP instance", .{});
     };
 

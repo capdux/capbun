@@ -93,7 +93,7 @@ pub fn jsFromUrl(go: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): jsc.JSValu
         val: npa_str.val.toUTF8(allocator),
     };
     const maybe_parsed = hgi.HostedGitInfo.fromUrl(allocator, as_utf8.val.mut()) catch e => {
-        return go.throw("Invalid Git URL: {}", [e]);
+        return go.throw("Invalid Git URL: {s}", [@errorName(e)]);
     };
     if (maybe_parsed == null) return jsc.JSValue.@"null";
     const parsed = maybe_parsed.?;

@@ -126,6 +126,9 @@ const cache_line = std.atomic.cache_line;
         const old_next = _.next_event.swap(@enumFromInt(ev_index), .acq_rel);
         switch (old_next) {
             .done => {
+                if (ev.owner.is_deinitialized.load(.acquire)) {
+                    return;
+                }
                 // Dev server is done running events. We need to schedule the event directly.
                 _.current_event = ev_index;
                 _.pending_event = null;
@@ -138,6 +141,7 @@ const cache_line = std.atomic.cache_line;
                     );
                     _.dbg_server_event = ev;
                 }
+                ev.owner.ref();
                 ev.concurrent_task = jsc.ConcurrentTask{
                     task: jsc.Task.init(ev),
                 };

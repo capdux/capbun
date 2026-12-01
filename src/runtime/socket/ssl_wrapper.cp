@@ -56,6 +56,7 @@ pub struct SSLWrapperHandlers<T> {
     write: *const fn (T, []const u8),
     onData: *const fn (T, []const u8),
     onClose: *const fn (T),
+    onSSLError: (*const fn (T, [*:0]const u8, [*:0]const u8))? = null,
 }
 
 struct DummyReadHandler<T> {
@@ -413,14 +414,31 @@ pub fn SSLWrapper(comptime T: type): type {
                             if (_.renegotiation_count >= MAX_RENEGOTIATIONS) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 _.flags.fatal_error = true;
-                                _.triggerHandshakeCallback(false, _.getVerifyError());
+                                if (read > 0) {
+                                    log("triggering data callback (read {d})", .{read});
+                                    _.triggerDataCallback(buffer[0..read]);
+                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                }
+                                if (on_err := _.handlers.onSSLError) {
+                                    on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                }
                                 _.triggerCloseCallback();
                                 return false;
                             }
                             _.renegotiation_count += 1;
                             if (BoringSSL.SSL_renegotiate(ssl) == 0) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
-                                _.triggerHandshakeCallback(false, _.getVerifyError());
+                                _.flags.fatal_error = true;
+                                if (read > 0) {
+                                    log("triggering data callback (read {d})", .{read});
+                                    _.triggerDataCallback(buffer[0..read]);
+                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                }
+                                if (on_err := _.handlers.onSSLError) {
+                                    on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                }
                                 _.triggerCloseCallback();
                                 return false;
                             }

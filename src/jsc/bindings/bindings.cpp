@@ -3362,6 +3362,12 @@ CPP_DECL void JSC__JSValue__unpinArrayBuffer(JSC::EncodedJSValue v)
     if (auto* buf = arrayBufferImpl(JSC::JSValue::decode(v)))
         buf->unpin();
 }
+CPP_DECL bool JSC__JSValue__isWasmMemory(JSC::EncodedJSValue v)
+{
+    if (auto* buf = arrayBufferImpl(JSC::JSValue::decode(v)))
+        return buf->isWasmMemory();
+    return false;
+}
 
 // Borrow `v`'s byte storage for off-thread reading. Splits out only the
 // `FastTypedArray` case from `pinArrayBuffer`, because that's the one mode
@@ -4014,7 +4020,7 @@ bool JSC__JSValue__isException(JSC::EncodedJSValue JSValue0, JSC::VM* arg1)
 void JSC__JSValue__put(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* arg1, const ZigString* arg2, JSC::EncodedJSValue JSValue3)
 {
     JSC::JSObject* object = JSC::JSValue::decode(JSValue0).asCell()->getObject();
-    object->putDirect(arg1->vm(), Zig::toIdentifier(*arg2, arg1), JSC::JSValue::decode(JSValue3));
+    object->putDirectMayBeIndex(arg1, Zig::toIdentifier(*arg2, arg1), JSC::JSValue::decode(JSValue3));
 }
 
 void JSC__JSValue__putToPropertyKey(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* arg1, JSC::EncodedJSValue arg2, JSC::EncodedJSValue arg3)
@@ -4715,6 +4721,11 @@ bool JSC__JSValue__stringIncludes(JSC::EncodedJSValue value, JSC::JSGlobalObject
 extern "C" JSC::EncodedJSValue JSC__Exception__asJSValue(JSC::Exception* exception)
 {
     return JSC::JSValue::encode(exception);
+}
+
+extern "C" JSC::EncodedJSValue JSC__Exception__getValue(JSC::Exception* exception)
+{
+    return JSC::JSValue::encode(exception->value());
 }
 
 void JSC__VM__releaseWeakRefs(JSC::VM* arg0)

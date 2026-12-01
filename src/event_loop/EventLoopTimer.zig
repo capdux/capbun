@@ -132,7 +132,7 @@ pub fn Type(comptime T: Tag) type {
 
 pub fn allowFakeTimers(self: Tag) bool {
             return (switch (self) {
-.WTFTimer, .BunTest, .EventLoopDelayMonitor, .StatWatcherScheduler, .CronJob, .QuicEndpoint => false,
+.WTFTimer, .BunTest, .EventLoopDelayMonitor, .StatWatcherScheduler, .QuicEndpoint => false,
 else => true,
 });
     }

@@ -208,10 +208,7 @@ pub struct TestRunner {
         if (file_id >= _.files.len) return false;
         const file_path = _.files.items(.source)[file_id].path.text;
         for (pattern of glob_patterns) {
-            switch (bun.glob.match(pattern, file_path)) {
-                .match => return true,
-                else => {},
-            }
+            if (bun.glob.match(pattern, file_path).matches()) return true;
         }
         return false;
     }

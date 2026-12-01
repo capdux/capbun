@@ -2242,7 +2242,7 @@ pub fn recv(fd: bun.FD, buf: []u8, flag: u32) Maybe(usize) {
             }
         } else {
             while (true) {
-                const rc = linux.recvfrom(fd.cast(), buf.ptr, adjusted_len, flag, null, null);
+                const rc = (if (comptime builtin.link_libc) std.c.recv(fd.cast(), buf.ptr, adjusted_len, @as(c_int, @bitCast(flag))) else linux.recvfrom(fd.cast(), buf.ptr, adjusted_len, flag, null, null));
                 if (Maybe(usize).errnoSysFd(rc, .recv, fd)) |e| {
                     _ = &e;
                     if ((e.getErrno() == .INTR)) {
@@ -2252,7 +2252,7 @@ pub fn recv(fd: bun.FD, buf: []u8, flag: u32) Maybe(usize) {
                     return e;
                 }
                 _ = log("recv({f}, {d}) = {d} {f}", .{ fd, adjusted_len, rc, debug_timer });
-                return .{ .result = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) };
+                return .{ .result = @as(usize, @intCast(rc)) };
             }
         }
 }
@@ -2296,7 +2296,7 @@ pub fn send(fd: bun.FD, buf: []const u8, flag: u32) Maybe(usize) {
         } else {
             const debug_timer = bun.Output.DebugTimer.start();
             while (true) {
-                const rc = linux.sendto(fd.cast(), buf.ptr, buf.len, flag, null, 0);
+                const rc = (if (comptime builtin.link_libc) std.c.send(fd.cast(), buf.ptr, buf.len, flag) else linux.sendto(fd.cast(), buf.ptr, buf.len, flag, null, 0));
                 if (Maybe(usize).errnoSysFd(rc, .send, fd)) |e| {
                     _ = &e;
                     if ((e.getErrno() == .INTR)) {
@@ -2306,7 +2306,7 @@ pub fn send(fd: bun.FD, buf: []const u8, flag: u32) Maybe(usize) {
                     return e;
                 }
                 _ = syslog("send({f}, {d}) = {d} ({f})", .{ fd, buf.len, rc, debug_timer });
-                return .{ .result = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(rc)) == .@"enum") cp_cast_int(i32, @intFromEnum(rc)) else cp_cast_int(i32, rc)))) };
+                return .{ .result = @as(usize, @intCast(rc)) };
             }
         }
 }
@@ -2469,9 +2469,9 @@ break :attempt_atomic_rename_and_fallback_to_racy_delete;
         if (to_dir_fd.isValid()) {
             var to_dir = to_dir_fd.stdDir();
             _ = &to_dir;
-            _ = (blk_catch_11: { break :blk_catch_11 ((to_dir.deleteTree(to)) catch |__ce_11| { _ = &__ce_11;  }); });
+            if (to_dir.deleteTree(to)) |_| {} else |__ce_11| { _ = &__ce_11;  }
         } else {
-            _ = (blk_catch_12: { break :blk_catch_12 ((std.fs.deleteTreeAbsolute(to)) catch |__ce_12| { _ = &__ce_12;  }); });
+            if (std.fs.deleteTreeAbsolute(to)) |_| {} else |__ce_12| { _ = &__ce_12;  }
         }
         break :attempt_atomic_rename_and_fallback_to_racy_delete (switch (renameat(from_dir_fd, from_path, to_dir_fd, to)) {
 .err => |e| {

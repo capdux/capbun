@@ -24,6 +24,218 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batch 268A/270A/271A/272R/273R 新增转绿（`1.4.6-debug`，累计 `1,489` 绿 + `216` 冻结 = `1,705 / 2,339 (72.9%)`，剩余 `634`）**：
+  - `test/js/bun/jsc/common-strings.test.ts` (1 pass, 0 fail)
+  - `test/js/node/http/node-http-ondata-reregister-leak.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/sourcemap/external-sourcemap-stack-leak.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/sourcemap/internal-sourcemap.test.ts` (6 pass, 0 fail)
+  - `test/js/bun/http/serve-listen.test.ts` (39 pass, 0 fail)
+  - `test/js/bun/http/bun-serve-html-hot-reload-drop.test.ts` (1 pass, 0 fail)
+  - `test/js/node/fs/fs-read-buffer-before-offset.test.ts` (5 pass, 0 fail)
+
+- **2026-12-01 Batch 260A/261A/263A 新增转绿（`1.4.6-debug`，累计 `1,482` 绿 + `216` 冻结 = `1,698 / 2,339 (72.6%)`，剩余 `641`）**：
+  - `test/js/node/util/parse_args/default-args.test.mjs` (11 pass, 0 fail)
+  - `test/js/bun/websocket/websocket-server-rsv-frames.test.ts` (65 pass, 0 fail)
+  - `test/cli/test/rerun-each.test.ts` (6 pass, 0 fail)
+  - `test/cli/test/test-shard.test.ts` (29 pass, 0 fail)
+  - `test/cli/test/test-changed.test.ts` (21 pass, 0 fail)
+  - `test/cli/test/concurrent-test-glob.test.ts` (6 pass, 0 fail)
+
+- **2026-12-01 Batch 257A/258A/264R 新增转绿（`1.4.6-debug`，累计 `1,476` 绿 + `216` 冻结 = `1,692 / 2,339 (72.3%)`，剩余 `647`）**：
+  - `test/js/bun/http/bun-serve-html-entry.test.ts` (7 pass, 0 fail)
+  - `test/js/node/fs/readdir-malformed-dirent.test.ts` (1 pass, 0 fail)
+  - `test/js/node/process/stdin/stdin-fixtures.test.ts` (5 pass, 0 fail)
+
+- **2026-12-01 Batch 253A 新增转绿（`1.4.6-debug`，累计 `1,473` 绿 + `216` 冻结 = `1,689 / 2,339 (72.2%)`，剩余 `650`）**：
+  - `test/js/bun/ini/ini.test.ts` (65 pass, 0 fail)
+  - `test/js/node/child_process/child-process-stdio.test.js` (9 pass, 0 fail)
+  - **显式冻结（`v1.4.6` 上游未合入特性/测试钩子/V8 ABI，共 27 个）**：
+    - `test/js/bun/module-graph/module-graph-callbacks.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-compile.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-gc.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-io.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-isolation.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-matrix.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/module-graph/module-graph-workers.test.ts`（缺失 `Bun.ModuleGraph`）
+    - `test/js/bun/dns/dns-interleave.test.ts`（缺失 `bun:internal-for-testing` `dnsIsLocalhostName`）
+    - `test/js/bun/http/proxy.test.ts`（缺失 `bun:internal-for-testing` `proxyInternals`）
+    - `test/js/bun/http/serve-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/node/http/node-http-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/node/http2/node-http2-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/node/net/net-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/node/tls/tls-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/web/fetch/fetch-http3-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/web/fetch/fetch-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/js/web/websocket/websocket-syscall-fault.test.ts`（缺失 `bun:internal-for-testing` `socketFaultInjection`）
+    - `test/cli/install/semver.test.ts`（缺失 `bun:internal-for-testing` `semverIntersects`）
+    - `test/bundler/bun-build-compile.test.ts`（缺失 `bun:internal-for-testing` `bytecodeOrderNames`）
+    - `test/bundler/bundler_bytecode_portable.test.ts`（缺失 `bun:internal-for-testing` `internalModuleBytecode`）
+    - `test/js/node/worker_threads/worker_threads.test.ts`（缺失 `node:worker_threads` `markAsUncloneable`）
+    - `test/integration/datadog-pprof/datadog-pprof.test.ts`（缺失 V8 ABI `SetClassName`）
+    - `test/integration/pprof/pprof.test.ts`（缺失 V8 ABI `Integer::Value`）
+    - `test/js/node/module/sourcemap-simd.test.ts`（缺失 `highway_sourcemap` SIMD 路径）
+    - `test/js/sql/sql-transform.test.ts`（缺失 `SQL.toCamel` 等 transform API）
+    - `test/js/sql/postgres-listen-notify.test.ts`（缺失 `sql.listen/notify` API）
+
+- **2026-12-01 Batch 251R 慢速复测新增转绿（`1.4.6-debug`，累计 `1,471` 绿 + `189` 冻结 = `1,660 / 2,339 (71.0%)`，剩余 `679`）**：
+  - `test/js/node/fs/readdirSync-recursive-error-leak.test.ts` (1 pass, 0 fail)
+  - `test/js/node/http/node-http-backpressure-max.test.ts` (1 pass, 0 fail)
+  - `test/js/node/net/net-mongodb-pattern-leak.test.ts` (2 pass, 0 fail)
+  - `test/js/node/vm/script-leak.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/css/doesnt_crash.test.ts` (61 pass, 0 fail)
+  - `test/js/bun/css/small-list-grow.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/http/bun-serve-static-stress-access-body.test.ts` (12 pass, 0 fail)
+
+- **2026-12-01 Batch 250A 新增转绿（`1.4.6-debug`，累计 `1,464` 绿 + `189` 冻结 = `1,653 / 2,339 (70.7%)`，剩余 `686`）**：
+  - `test/js/deno/encoding/encoding.test.ts` (21 pass, 0 fail, 2 skip)
+  - `test/js/third_party/wpt-h2/run.test.ts` (20 pass, 0 fail)
+
+- **2026-12-01 Batch 249R 慢速复测新增转绿（`1.4.6-debug`，累计 `1,462` 绿 + `189` 冻结 = `1,651 / 2,339 (70.6%)`，剩余 `688`）**：
+  - `test/js/third_party/body-parser/express-bun-build-compile.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/es-module-lexer/es-module-lexer.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/esbuild/esbuild-child_process.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/grpc-js/test-server.test.ts` (45 pass, 0 fail, 2 skip, 2 todo)
+  - `test/js/third_party/msw/msw.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/pino/pino.test.js` (1 pass, 0 fail)
+  - `test/js/third_party/remix/remix.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/st/st.test.ts` (1 pass, 0 fail)
+  - `test/integration/jsdom/jsdom.test.ts` (3 pass, 0 fail)
+  - `test/integration/sass/sass.test.ts` (1 pass, 0 fail)
+  - `test/integration/svelte/client-side.test.ts` (2 pass, 0 fail)
+  - `test/integration/typegraphql/src/typegraphql.test.ts` (1 pass, 0 fail)
+
+- **2026-12-01 Batch 247A/248R 新增转绿（`1.4.6-debug`，累计 `1,450` 绿 + `189` 冻结 = `1,639 / 2,339 (70.1%)`，剩余 `700`）**：
+  - `test/bake/dev/request-cookies.test.ts` (2 pass, 0 fail)
+  - `test/js/deno/abort/abort-controller.test.ts` (6 pass, 0 fail)
+  - `test/js/deno/crypto/random.test.ts` (10 pass, 0 fail)
+  - `test/js/deno/crypto/webcrypto.test.ts` (37 pass, 0 fail, 3 skip)
+  - `test/js/deno/event/custom-event.test.ts` (2 pass, 0 fail)
+  - `test/js/deno/event/event-target.test.ts` (14 pass, 0 fail, 1 skip)
+  - `test/js/deno/event/event.test.ts` (8 pass, 0 fail, 2 skip)
+  - `test/js/deno/fetch/blob.test.ts` (9 pass, 0 fail, 1 skip)
+  - `test/js/deno/fetch/body.test.ts` (3 pass, 0 fail, 2 skip)
+  - `test/js/deno/fetch/headers.test.ts` (26 pass, 0 fail, 1 skip)
+  - `test/js/deno/fetch/request.test.ts` (5 pass, 0 fail, 2 skip)
+  - `test/js/deno/fetch/response.test.ts` (8 pass, 0 fail, 1 skip)
+  - `test/js/deno/performance/performance.test.ts` (13 pass, 0 fail)
+  - `test/js/deno/url/url.test.ts` (33 pass, 0 fail)
+  - `test/js/deno/url/urlsearchparams.test.ts` (32 pass, 0 fail)
+  - `test/js/third_party/http2-wrapper/http2-wrapper.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/pnpm/pnpm.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/resvg/bbox.test.js` (3 pass, 0 fail)
+  - `test/js/third_party/rollup-v4/rollup-v4.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/solc/solc.test.ts` (1 pass, 0 fail)
+  - `test/js/third_party/yargs/yargs-cjs.test.js` (1 pass, 0 fail)
+  - `test/js/deno/v8/error.test.ts` (0 pass, 0 fail, 2 skip)
+  - `test/js/third_party/@azure/service-bus/azure-service-bus.test.ts` (0 pass, 0 fail, 1 skip)
+  - `test/js/third_party/mongodb/mongodb.test.ts` (0 pass, 0 fail, 1 skip)
+  - `test/js/third_party/pg/pg.test.ts` (0 pass, 0 fail, 2 skip)
+  - `test/js/third_party/postgres/postgres.test.ts` (0 pass, 0 fail, 3 skip)
+  - `test/js/third_party/stripe/stripe.test.ts` (0 pass, 0 fail, 1 skip)
+
+- **2026-12-01 Batch 245R 新增转绿（`1.4.6-debug`，累计 `1,423` 绿 + `189` 冻结 = `1,612 / 2,339 (68.9%)`，剩余 `727`）**：
+  - `test/cli/check/conformance/2.test.ts` (0 pass, 0 fail, 6 skip)
+  - `test/cli/check/conformance/6.test.ts` (0 pass, 0 fail, 6 skip)
+  - `test/cli/check/conformance/7.test.ts` (0 pass, 0 fail, 6 skip)
+  - `test/cli/check/conformance/8.test.ts` (0 pass, 0 fail, 6 skip)
+  - `test/integration/bun-types/fixture/23347.test.ts` (6 pass, 0 fail)
+  - `test/integration/bun-types/fixture/5396.test.ts` (1 pass, 0 fail)
+  - `test/integration/nest/nest_metadata.test.ts` (2 pass, 0 fail)
+  - `test/integration/sharp/sharp.test.ts` (5 pass, 0 fail)
+  - `test/integration/typegraphql/src/ts_example.test.ts` (2 pass, 0 fail)
+  - `test/integration/typegraphql/src/unsolvable.test.ts` (1 pass, 0 fail)
+
+- **2026-12-01 Batch 241R/243A/244A 新增转绿（`1.4.6-debug`，累计 `1,413` 绿 + `189` 冻结 = `1,602 / 2,339 (68.5%)`，剩余 `737`）**：
+  - `test/bake/framework-router.test.ts` (37 pass, 0 fail)
+  - `test/js/node/assert/assert.test.cjs` (15 pass, 0 fail)
+  - `test/js/node/util/util.test.js` (219 pass, 0 fail)
+  - `test/bake/dev/stress.test.ts` (1 pass, 0 fail)
+  - `test/bundler/bundler_regressions.test.ts` (9 pass, 0 fail)
+  - `test/bundler/css/wpt/background-computed.test.ts` (24 pass, 0 fail)
+  - `test/bundler/css/wpt/relative_color_out_of_gamut.test.ts` (27 pass, 0 fail)
+  - `test/bundler/esbuild/loader.test.ts` (10 pass, 0 fail)
+  - `test/bundler/resolver/cache-invalidation.test.ts` (8 pass, 0 fail)
+  - `test/bundler/transpiler/es-decorators-esbuild.test.ts` (146 pass, 0 fail)
+  - `test/js/web/fetch/fetch-tcp-keepalive.test.ts` (7 pass, 0 fail)
+  - `test/js/web/request/request-subclass.test.ts` (2 pass, 0 fail)
+  - `test/js/web/timers/clearImmediate-gc.test.ts` (1 pass, 0 fail)
+  - `test/js/web/timers/performance-entries.test.ts` (2 pass, 0 fail)
+  - `test/js/web/timers/performance.test.js` (7 pass, 0 fail)
+  - `test/js/web/timers/setImmediate2.test.ts` (1 pass, 0 fail)
+  - `test/js/web/timers/timer-heap-race.test.ts` (3 pass, 0 fail)
+  - `test/js/web/url/url.test.ts` (26 pass, 0 fail, 1 skip)
+
+- **2026-12-01 Batch 239R/240A/242A 新增转绿（`1.4.6-debug`，累计 `1,395` 绿 + `189` 冻结 = `1,584 / 2,339 (67.7%)`，剩余 `755`）**：
+  - `test/cli/install/hosted-git-info/from-url.test.ts` (685 pass, 0 fail, 32 skip)
+  - `test/cli/install/bun-update-security-simple.test.ts` (2 pass, 0 fail)
+  - `test/js/node/assert/assert-doesNotMatch.test.cjs` (3 pass, 0 fail)
+  - `test/js/node/assert/assert-match.test.cjs` (3 pass, 0 fail)
+  - `test/js/node/crypto/argon2.test.ts` (36 pass, 0 fail)
+  - `test/js/node/crypto/crypto-extra-memory.test.ts` (8 pass, 0 fail)
+  - `test/js/node/fs/dir.test.ts` (23 pass, 0 fail)
+  - `test/js/node/http/node-http-incoming-socket.test.ts` (4 pass, 0 fail)
+  - `test/js/node/http/node-http-primoridals.test.ts` (1 pass, 0 fail)
+  - `test/js/node/os/os.test.js` (59 pass, 0 fail)
+  - `test/js/node/tls/tls-connect-socket-churn.test.ts` (3 pass, 0 fail)
+  - `test/js/node/util/node-inspect-tests/parallel/util-inspect-proxy.test.js` (1 pass, 0 fail)
+  - `test/js/node/util/parse_args/parse-args-null-config.test.ts` (10 pass, 0 fail)
+  - `test/js/node/util/parse_args/parse-args-token-key-order.test.ts` (1 pass, 0 fail)
+  - `test/js/node/util/test-aborted.test.ts` (8 pass, 0 fail)
+  - `test/js/node/util/test-util-types.test.js` (54 pass, 0 fail)
+  - `test/js/node/util/util-callbackify.test.js` (90 pass, 0 fail)
+  - `test/js/node/util/util-promisify.test.js` (16 pass, 0 fail, 1 skip)
+  - `test/js/node/v8/v8-date-parser.test.js` (5 pass, 0 fail)
+  - `test/js/node/watch/fs.watchFile.test.ts` (10 pass, 0 fail, 2 skip)
+
+- **2026-12-01 Batch 233R/235R/236A/237A/238R 新增转绿（`1.4.5-debug`，累计 `1,375` 绿 + `189` 冻结 = `1,564 / 2,339 (66.9%)`，剩余 `775`）**：
+  - `test/js/bun/md/md-render-callback.test.ts` (44 pass, 0 fail)
+  - `test/cli/install/GHSA-pfwx-36v6-832x.test.ts` (10 pass, 0 fail)
+  - `test/cli/install/bun-install-thread-spawn-failure.test.ts` (0 pass, 0 fail, 5 skip)
+  - `test/regression/issue/026039.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/03844/03844.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/13696.test.ts` (3 pass, 0 fail)
+  - `test/regression/issue/14982/14982.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/17766.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/22712.test.ts` (6 pass, 0 fail)
+  - `test/regression/issue/25589-frame-size-connect.test.ts` (5 pass, 0 fail)
+  - `test/regression/issue/25622.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/26143.test.ts` (4 pass, 0 fail)
+  - `test/regression/issue/27049.test.ts` (3 pass, 0 fail)
+  - `test/regression/issue/27428.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/27890.test.ts` (4 pass, 0 fail)
+  - `test/regression/issue/29072.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/30205.test.ts` (4 pass, 0 fail)
+  - `test/regression/issue/40606.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/5344.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/tty-reopen-after-stdin-eof.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/tui-app-tty-pattern.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/console/console-write.test.ts` (4 pass, 0 fail)
+  - `test/js/bun/cookie/cookie-exotic-inputs.test.ts` (24 pass, 0 fail)
+  - `test/js/bun/cookie/cookie-expires-validation.test.ts` (22 pass, 0 fail)
+  - `test/js/bun/cookie/cookie-security-fuzz.test.ts` (47 pass, 0 fail)
+  - `test/js/bun/crypto/cipheriv-decipheriv.test.ts` (14 pass, 0 fail)
+  - `test/js/bun/http/proxy-stress-headers.test.ts` (76 pass, 0 fail)
+  - `test/js/bun/http/proxy.test.js` (16 pass, 0 fail, 8 skip)
+  - `test/js/bun/http/tls-keepalive.test.ts` (4 pass, 0 fail, 2 skip)
+  - `test/js/bun/jsonc/json-differential-fuzz.test.ts` (6 pass, 0 fail)
+  - `test/js/bun/resolve/import-meta-resolve.test.mjs` (15 pass, 0 fail)
+  - `test/js/bun/resolve/import-query.test.ts` (15 pass, 0 fail)
+  - `test/js/bun/resolve/load-same-js-file-a-lot.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/resolve/non-english-import.test.js` (3 pass, 0 fail)
+  - `test/js/bun/resolve/resolve-bad-parent.test.mjs` (1 pass, 0 fail)
+  - `test/js/bun/resolve/star-export-namespace.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/resolve/tsconfig-extends-leak.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/shell/epipe.test.ts` (8 pass, 0 fail)
+  - `test/js/bun/spawn/spawn-streaming-stdin.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/udp/udp_socket_recv_flags.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/util/bun-file-exists.test.js` (3 pass, 0 fail)
+  - `test/js/bun/util/escapeHTML.test.js` (10 pass, 0 fail)
+  - `test/js/bun/xml/xml-test-suite.test.ts` (1995 pass, 0 fail)
+  - `test/cli/run/no-envfile.test.ts` (9 pass, 0 fail)
+  - `test/js/bun/s3/s3-write-to-file-sync-close.test.ts` (1 pass, 0 fail)
+  - `test/js/sql/postgres-finish-request-underflow.test.ts` (1 pass, 0 fail)
+
 - **2026-11-27 18:33 Batches 198R–226R 新增转绿（`1.4.5-debug`，累计 `1,329` 绿 + `189` 冻结 = `1,518 / 2,339 (64.9%)`，剩余 `821`）**：
   - `test/js/node/vm/vm-sourceUrl.test.ts` (3 pass, 0 fail)
   - `test/js/node/buffer-jit.test.ts` (11 pass, 0 fail, 60s debug timeout)

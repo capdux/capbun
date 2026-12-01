@@ -5,6 +5,10 @@
 // - It uses PathString instead of []const u8
 // - Windows can be configured to return []const u16
 
+@c {
+    fn syscall(number: c_long, ...): c_long;
+}
+
 const IteratorError = error{ AccessDenied, SystemResources } || posix.UnexpectedError;
 
 pub struct IteratorResult {
@@ -199,12 +203,16 @@ pub fn NewIterator(comptime use_windows_ospath: bool): type {
             pub fn next(*_): Result {
                 start_over: while (true) {
                     if (_.index >= _.end_index) {
-                        const rc = linux.getdents64(_.dir.cast(), &_.buf, _.buf.len);
-                        if (e := Result.errnoSys(rc, .getdents64)) return e;
+                        const rc = syscall(@as(c_long, @intCast(@intFromEnum(linux.SYS.getdents64))), _.dir.cast(), &_.buf, _.buf.len);
+                        if (rc < 0) {
+                            const errno = @as(std.c.E, @enumFromInt(std.c._errno().*));
+                            return .{ err: bun.sys.Error.fromCode(errno, .getdents64) };
+                        }
                         if (rc == 0) return .{ result: null };
-                        if (rc > _.buf.len) return .{ err: bun.sys.Error.fromCode(.IO, .getdents64) };
+                        const rc_usize: usize = @intCast(rc);
+                        if (rc_usize > _.buf.len) return .{ err: bun.sys.Error.fromCode(.IO, .getdents64) };
                         _.index = 0;
-                        _.end_index = rc;
+                        _.end_index = rc_usize;
                     }
                     const name_offset = @offsetOf(linux.dirent64, "name");
                     if (_.index + name_offset >= _.end_index) {

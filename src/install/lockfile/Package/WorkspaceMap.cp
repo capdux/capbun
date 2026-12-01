@@ -103,7 +103,7 @@ pub struct ArenaResetGuard {
     pub fn insert(*_, key: string, value: Entry): !void {
         if (comptime Environment.isDebug) {
             if (!bun.sys.exists(key)) {
-                Output.debugWarn("WorkspaceMap.insert: key {s} does not exist", [key]);
+                debug("WorkspaceMap.insert: key {s} does not exist", [key]);
             }
         }
 

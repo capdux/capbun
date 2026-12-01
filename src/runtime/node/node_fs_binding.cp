@@ -69,25 +69,29 @@ fn Bindings(comptime function_name: NodeFSFunctionEnum): type {
             };
         }
 
+        static fn handleFromJSError(globalObject: *jsc.JSGlobalObject, exc: jsc.JSValue): bun.JSError!jsc.JSValue {
+            if (exc.isObject()) {
+                if (code_val := exc.get(globalObject, "code") catch null) {
+                    if (code_val.isString()) {
+                        let code_str = code_val.toBunString(globalObject) catch return globalObject.throwValue(exc);
+                        defer code_str.deref();
+                        if (code_str.eqlComptime("ENAMETOOLONG")) return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, exc);
+                    }
+                }
+            }
+            return globalObject.throwValue(exc);
+        }
+
         static fn runAsync(binding: *Binding, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-            let slice_guard = DeinitGuard<ArgumentsSlice>{
-                val: ArgumentsSlice.init(globalObject.bunVM(), callframe.arguments()),
-                armed: false,
-            };
+            let slice_guard = DeinitGuard<ArgumentsSlice>{ val: ArgumentsSlice.init(globalObject.bunVM(), callframe.arguments()), armed: false };
             slice_guard.val.will_be_async = true;
 
             let args_guard = OptionalDeinitGuard<Arguments>{
                 val: if (Arguments != void)
-                    (if (comptime function_name == .appendFile)
-                        Arguments.fromJSAppend(globalObject, &slice_guard.val) catch e => {
-                            slice_guard.armed = true;
-                            return e;
-                        }
-                    else
-                        Arguments.fromJS(globalObject, &slice_guard.val) catch e => {
-                            slice_guard.armed = true;
-                            return e;
-                        })
+                    ((if (comptime function_name == .appendFile) Arguments.fromJSAppend(globalObject, &slice_guard.val) else Arguments.fromJS(globalObject, &slice_guard.val)) catch e => {
+                        slice_guard.armed = true;
+                        return handleFromJSError(globalObject, globalObject.takeException(e));
+                    })
                 else
                     @as(void, undefined),
                 armed: false,
@@ -96,7 +100,7 @@ fn Bindings(comptime function_name: NodeFSFunctionEnum): type {
             if (globalObject.hasException()) {
                 slice_guard.armed = true;
                 args_guard.armed = true;
-                return jsc.JSValue.zero;
+                return handleFromJSError(globalObject, globalObject.takeException(error.JSError));
             }
 
             const have_abort_signal = @hasField(Arguments, "signal");

@@ -132,13 +132,24 @@ highWaterMark: Blob.SizeType = 0,
 pipe: Pipe = .{},
 size_hint: Blob.SizeType = 0,
 buffer_action: ?BufferAction = null,
+pending_err: ?streams.Result.StreamError = null,
+
+pub fn clearPendingErr(self: *ByteStream) void {
+        if (self.pending_err) |e| {
+            _ = &e;
+            if ((e == .JSValue)) {
+                _ = e.JSValue.unprotect();
+            }
+            self.pending_err = null;
+        }
+}
 
 pub fn setup(self: *ByteStream) void {
         self.* = .{};
 }
 
 pub fn onStart(self: *ByteStream) streams.Start {
-        if ((self.pending.result == .err)) {
+        if (((self.pending_err != null) or (self.pending.result == .err))) {
             return .ready;
         }
         if ((self.has_received_last_chunk and (self.buffer.items.len == 0))) {
@@ -183,6 +194,10 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
                 }
                 if ((stream == .owned_and_done)) {
                     _ = allocator.free(stream.owned_and_done.slice());
+                }
+            } else {
+                if (((stream == .err) and (stream.err == .JSValue))) {
+                    _ = stream.err.JSValue.unprotect();
                 }
             }
             self.has_received_last_chunk = stream.isDone();
@@ -272,14 +287,20 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
             }
             const remaining = chunk[to_copy.len..];
             if (((remaining.len > 0) and (chunk.len > 0))) {
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.append(stream, to_copy.len, chunk, allocator)) catch |__ce_0| { _ = &__ce_0; @panic("Out of memory while copying request body"); }); });
+                if (self.append(stream, to_copy.len, chunk, allocator)) |_| {} else |__ce_0| { _ = &__ce_0; @panic("Out of memory while copying request body"); }
             }
             _ = log("ByteStream.onData pending.run()", .{});
             _ = self.pending.run();
             return;
         }
+        if ((stream == .err)) {
+            _ = self.buffer.clearAndFree();
+            _ = self.clearPendingErr();
+            self.pending_err = stream.err;
+            return;
+        }
         _ = log("ByteStream.onData no action just append", .{});
-        _ = (blk_catch_1: { break :blk_catch_1 ((self.append(stream, 0, chunk, allocator)) catch |__ce_1| { _ = &__ce_1; @panic("Out of memory while copying request body"); }); });
+        if (self.append(stream, 0, chunk, allocator)) |_| {} else |__ce_1| { _ = &__ce_1; @panic("Out of memory while copying request body"); }
 }
 
 pub fn append(self: *ByteStream, stream: streams.Result, offset: usize, base_address: []const u8, allocator: std.mem.Allocator) !void {
@@ -372,6 +393,12 @@ pub fn onPull(self: *ByteStream, buffer: []u8, view: JSValue) streams.Result {
             return .{ .into_array = .{ .value = view, .len = @as(Blob.SizeType, @truncate(to_write)) } };
         }
         if (self.has_received_last_chunk) {
+            if (self.pending_err) |e| {
+                _ = &e;
+                self.pending_err = null;
+                self.done = true;
+                return .{ .err = e };
+            }
             if ((self.pending.result == .err)) {
                 const res = self.pending.result;
                 self.pending.result = .done;
@@ -391,6 +418,7 @@ pub fn onCancel(self: *ByteStream) void {
             _ = self.buffer.clearAndFree();
         }
         self.done = true;
+        _ = self.clearPendingErr();
         _ = self.pending_value.deinit();
         if ((view != JSValue.zero)) {
             self.pending_buffer = empty_u8_slice[0..0];
@@ -401,7 +429,7 @@ pub fn onCancel(self: *ByteStream) void {
         if (self.buffer_action) |*action| {
             _ = &action;
             const global = self.parent().globalThis;
-            _ = (blk_catch_2: { break :blk_catch_2 (((action.*).reject(global, .{ .AbortReason = .UserAbort })) catch |__ce_2| { _ = &__ce_2;  }); });
+            if ((action.*).reject(global, .{ .AbortReason = .UserAbort })) |_| {} else |__ce_2| { _ = &__ce_2;  }
             self.buffer_action = null;
         }
 }
@@ -415,6 +443,7 @@ pub fn deinit(self: *ByteStream) void {
         if ((self.buffer.capacity > 0)) {
             _ = self.buffer.clearAndFree();
         }
+        _ = self.clearPendingErr();
         _ = self.pending_value.deinit();
         if ((!self.done)) {
             self.done = true;
@@ -442,7 +471,7 @@ pub fn drain(self: *ByteStream) ByteList {
 }
 
 pub fn toAnyBlob(self: *ByteStream) ?Blob.Any {
-        if ((self.has_received_last_chunk and (self.pending.result != .err))) {
+        if (((self.has_received_last_chunk and (self.pending_err == null)) and (self.pending.result != .err))) {
             const saved_buf = self.buffer;
             self.buffer = .{ .allocator = default_allocator, .items = empty_u8_slice[0..0], .capacity = 0 };
             self.done = true;
@@ -458,10 +487,27 @@ pub fn toBufferedValue(self: *ByteStream, globalThis: *JSGlobalObject, action: s
         if ((self.buffer_action != null)) {
             return globalThis.throw("Cannot buffer value twice", .{});
         }
+        if (self.pending_err) |e| {
+            _ = &e;
+            self.pending_err = null;
+            var err_val = e;
+            _ = &err_val;
+            const pair = err_val.toJSWeak(globalThis);
+            const js_err = pair[0];
+            _ = js_err.ensureStillAlive();
+            if ((err_val == .JSValue)) {
+                _ = err_val.JSValue.unprotect();
+            }
+            self.done = true;
+            _ = self.buffer.clearAndFree();
+            return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, js_err);
+        }
         if ((self.pending.result == .err)) {
             const pair = self.pending.result.err.toJSWeak(globalThis);
             const js_err = pair[0];
+            _ = js_err.ensureStillAlive();
             _ = self.pending.result.deinit();
+            self.pending.result = .done;
             self.done = true;
             _ = self.buffer.clearAndFree();
             return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, js_err);

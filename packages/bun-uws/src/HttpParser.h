@@ -241,6 +241,7 @@ namespace uWS
             bool has: 1 = false;
             bool chunked: 1 = false;
             bool invalid: 1 = false;
+            bool chunkedNotLast: 1 = false;
         };
 
         TransferEncoding getTransferEncoding()
@@ -253,11 +254,17 @@ namespace uWS
 
             for (Header *h = headers; (++h)->key.length();) {
                 if (h->key.length() == 17 && !strncmp(h->key.data(), "transfer-encoding", 17)) {
+                    if (te.chunked) [[unlikely]] {
+                        te.invalid = true;
+                        te.chunkedNotLast = true;
+                        return te;
+                    }
+
                     // Parse comma-separated values, ensuring "chunked" is last if present
                     const auto value = h->value;
                     size_t pos = 0;
-                    size_t lastTokenStart = 0;
                     size_t lastTokenLen = 0;
+                    bool sawChunkedInHeader = false;
 
                     while (pos < value.length()) {
                         // Skip leading whitespace
@@ -281,7 +288,14 @@ namespace uWS
 
                         size_t tokenLen = tokenEnd - tokenStart;
                         if (tokenLen > 0) {
-                            lastTokenStart = tokenStart;
+                            if (sawChunkedInHeader) [[unlikely]] {
+                                te.invalid = true;
+                                te.chunkedNotLast = true;
+                                return te;
+                            }
+                            if (tokenLen == 7 && strncasecmp(value.data() + tokenStart, "chunked", 7) == 0) [[likely]] {
+                                sawChunkedInHeader = true;
+                            }
                             lastTokenLen = tokenLen;
                         }
 
@@ -291,30 +305,83 @@ namespace uWS
                         }
                     }
 
-                    if (te.chunked) [[unlikely]] {
-                        te.invalid = true;
-                        return te;
-                    }
-
                     if (lastTokenLen == 0) {
                         for (size_t i = 0; i < value.length(); i++) {
                             if (value[i] != ' ' && value[i] != '\t') {
                                 te.invalid = true;
-                                return te;
+                                break;
                             }
                         }
                     }
 
-                    te.has = lastTokenLen > 0;
+                    if (lastTokenLen > 0) {
+                        te.has = true;
+                    }
 
-                    // Check if the last token is "chunked"
-                    if (lastTokenLen == 7 && strncasecmp(value.data() + lastTokenStart, "chunked", 7) == 0) [[likely]] {
+                    if (sawChunkedInHeader) [[likely]] {
                         te.chunked = true;
                     }
                 }
             }
 
             return te;
+        }
+
+        bool isUpgradeRequest()
+        {
+            if (!bf.mightHave("upgrade")) {
+                return false;
+            }
+            bool hasUpgradeHeader = false;
+            for (Header *h = headers; (++h)->key.length();) {
+                if (h->key.length() == 7 && !strncmp(h->key.data(), "upgrade", 7)) {
+                    const auto v = h->value;
+                    size_t start = 0;
+                    size_t end = v.length();
+                    while (start < end && (v[start] == ' ' || v[start] == '\t')) start++;
+                    while (end > start && (v[end - 1] == ' ' || v[end - 1] == '\t')) end--;
+                    if (end > start) {
+                        hasUpgradeHeader = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasUpgradeHeader) {
+                return false;
+            }
+            if (!bf.mightHave("connection") && !bf.mightHave("proxy-connection")) {
+                return false;
+            }
+            for (Header *h = headers; (++h)->key.length();) {
+                if ((h->key.length() == 10 && !strncmp(h->key.data(), "connection", 10)) ||
+                    (h->key.length() == 16 && !strncmp(h->key.data(), "proxy-connection", 16))) {
+                    const auto v = h->value;
+                    size_t pos = 0;
+                    while (pos < v.length()) {
+                        while (pos < v.length() && (v[pos] == ' ' || v[pos] == '\t')) pos++;
+                        size_t tokenStart = pos;
+                        bool hitControl = false;
+                        while (pos < v.length() && v[pos] != ',') {
+                            unsigned char c = (unsigned char)v[pos];
+                            if ((c < 0x20 && c != '\t') || c == 0x7f) {
+                                hitControl = true;
+                                break;
+                            }
+                            pos++;
+                        }
+                        size_t tokenEnd = pos;
+                        while (tokenEnd > tokenStart && (v[tokenEnd - 1] == ' ' || v[tokenEnd - 1] == '\t')) tokenEnd--;
+                        if (!hitControl && (tokenEnd - tokenStart) == 7 && strncasecmp(v.data() + tokenStart, "upgrade", 7) == 0) {
+                            return true;
+                        }
+                        if (hitControl) {
+                            break;
+                        }
+                        if (pos < v.length() && v[pos] == ',') pos++;
+                    }
+                }
+            }
+            return false;
         }
 
 
@@ -918,11 +985,18 @@ namespace uWS
             /* Check Transfer-Encoding header validity and conflicts */
             HttpRequest::TransferEncoding transferEncoding = req->getTransferEncoding();
 
-            transferEncoding.invalid = transferEncoding.invalid || (useStrictMethodValidation && sawTEAfterCL) || (transferEncoding.has && (contentLengthStringLen || !transferEncoding.chunked));
+            bool invalidBeforeDispatch = transferEncoding.chunkedNotLast ||
+                                         (useStrictMethodValidation && sawTEAfterCL) ||
+                                         (transferEncoding.has && contentLengthStringLen);
 
-            if (transferEncoding.invalid) [[unlikely]] {
+            if (invalidBeforeDispatch) [[unlikely]] {
                 /* Invalid Transfer-Encoding (multiple headers or chunked not last - request smuggling attempt) */
                 return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING);
+            }
+
+            bool isHandoffRequest = isConnectRequest || req->isUpgradeRequest();
+            if (!isHandoffRequest && (transferEncoding.invalid || (transferEncoding.has && !transferEncoding.chunked))) {
+                transferEncoding.invalid = true;
             }
 
             /* Parse query */
@@ -953,6 +1027,10 @@ namespace uWS
                 return HttpParserResult::success(consumedTotal, returnedUser);
             }
 
+            if (!isHandoffRequest && transferEncoding.invalid) [[unlikely]] {
+                return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING);
+            }
+
             /* The rules at play here according to RFC 9112 for requests are essentially:
              * If both content-length and transfer-encoding then invalid message; must break.
              * If has transfer-encoding then must be chunked regardless of value.
@@ -962,7 +1040,7 @@ namespace uWS
             /* RFC 9112 6.3
              * If a message is received with both a Transfer-Encoding and a Content-Length header field,
              * the Transfer-Encoding overrides the Content-Length. */
-            if (transferEncoding.has) {
+            if (!isHandoffRequest && transferEncoding.has) {
                 /* We already validated that chunked is last if present, before calling the handler */
                 remainingStreamingBytes = STATE_IS_CHUNKED;
                 /* If consume minimally, we do not want to consume anything but we want to mark this as being chunked */

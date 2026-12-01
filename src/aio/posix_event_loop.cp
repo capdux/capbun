@@ -1,5 +1,10 @@
+import builtin from "builtin";
 import bun from "bun";
 import std from "std";
+
+@c {
+    fn syscall(number: c_long, ...): c_long;
+}
 
 const Environment = bun.Environment;
 const Output = bun.Output;
@@ -812,12 +817,21 @@ pub struct FilePoll {
 
             const op: u32 = if (_.isRegistered() || _.flags.contains(.needs_rearm)) linux.EPOLL.CTL_MOD else linux.EPOLL.CTL_ADD;
 
-            const ctl = linux.epoll_ctl(
-                watcher_fd,
-                op,
-                fd.cast(),
-                &event,
-            );
+            const ctl = if (comptime builtin.link_libc)
+                syscall(
+                    @as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))),
+                    watcher_fd,
+                    @as(c_int, @intCast(op)),
+                    fd.cast(),
+                    &event,
+                )
+            else
+                linux.epoll_ctl(
+                    watcher_fd,
+                    op,
+                    fd.cast(),
+                    &event,
+                );
             _.flags.insert(.was_ever_registered);
             if (errno := bun.sys.Maybe(void).errnoSys(ctl, .epoll_ctl)) {
                 _.deactivate(loop);
@@ -1040,12 +1054,21 @@ pub struct FilePoll {
         log("unregister: FilePoll(0x{x}, generation_number={d}) {s}{s} ({f})", .{ unsafe { @intFromPtr(_) }, _.generation_number, @tagName(flag), if (both_directions) "+writable" else "", fd });
 
         if (comptime Environment.isLinux) {
-            const ctl = linux.epoll_ctl(
-                watcher_fd,
-                linux.EPOLL.CTL_DEL,
-                fd.cast(),
-                null,
-            );
+            const ctl = if (comptime builtin.link_libc)
+                syscall(
+                    @as(c_long, @intCast(@intFromEnum(linux.SYS.epoll_ctl))),
+                    watcher_fd,
+                    @as(c_int, linux.EPOLL.CTL_DEL),
+                    fd.cast(),
+                    @as((*linux.epoll_event)?, null),
+                )
+            else
+                linux.epoll_ctl(
+                    watcher_fd,
+                    linux.EPOLL.CTL_DEL,
+                    fd.cast(),
+                    null,
+                );
 
             if (errno := bun.sys.Maybe(void).errnoSys(ctl, .epoll_ctl)) {
                 return errno;

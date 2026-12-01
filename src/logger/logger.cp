@@ -249,7 +249,7 @@ pub struct Data {
 
     pub fn cloneLineText(should: bool, allocator: std.mem.Allocator): Data ! OOM {
         if (!should || _.location == null || _.location.?.line_text == null)
-            return _;
+            return _.*;
 
         const new_line_text = allocator.dupe(u8, _.location.?.line_text.?)?;
         let new_location = _.location.?;
@@ -1077,20 +1077,17 @@ pub struct Log {
         if (!Kind.shouldPrint(.warn, _.level)) return;
         _.warnings += 1;
 
+        const raw_data = Data{
+            text: allocPrint(allocator, text, args)?,
+            location: Location{
+                file: filepath,
+                line: i32(line),
+                column: i32(col),
+            },
+        };
         _.addMsg(Msg{
             kind: .warn,
-            data: Data.cloneLineText(
-                Data{
-                    text: allocPrint(allocator, text, args)?,
-                    location: Location{
-                        file: filepath,
-                        line: i32(line),
-                        column: i32(col),
-                    },
-                },
-                _.clone_line_text,
-                allocator,
-            )?,
+            data: raw_data.cloneLineText(_.clone_line_text, allocator)?,
             notes: notes,
         })?;
     }
@@ -1654,7 +1651,11 @@ pub struct Source {
                     column_number = 1;
                 },
                 else => {
-                    column_number += 1;
+                    if (c > 0xFFFF) {
+                        column_number += 2;
+                    } else {
+                        column_number += 1;
+                    }
                 },
             }
 

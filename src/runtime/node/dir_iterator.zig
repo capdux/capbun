@@ -115,6 +115,8 @@ const mem = std.mem;
 const posix = std.posix;
 const Dir = std.fs.Dir;
 
+extern "c" fn syscall(number: c_long, ...) callconv(.c) c_long;
+
 pub fn NewIterator(comptime use_windows_ospath: bool) type {
         return (switch (bun.Environment.os) {
 .mac => struct {
@@ -237,19 +239,20 @@ else => .unknown,
 pub fn next(self: *@This()) Result {
             start_over: while (true) {
                 if ((self.index >= self.end_index)) {
-                    const rc = linux.getdents64(self.dir.cast(), (&self.buf), self.buf.len);
-                    if (Result.errnoSys(rc, .getdents64)) |e| {
-                        _ = &e;
-                        return e;
+                    const rc = syscall(@as(c_long, @intCast(@intFromEnum(linux.SYS.getdents64))), self.dir.cast(), (&self.buf), self.buf.len);
+                    if ((rc < 0)) {
+                        const errno = @as(std.c.E, @enumFromInt((std.c._errno()).*));
+                        return .{ .err = bun.sys.Error.fromCode(errno, .getdents64) };
                     }
                     if ((rc == 0)) {
                         return .{ .result = null };
                     }
-                    if ((rc > self.buf.len)) {
+                    const rc_usize: usize = @intCast(rc);
+                    if ((rc_usize > self.buf.len)) {
                         return .{ .err = bun.sys.Error.fromCode(.IO, .getdents64) };
                     }
                     self.index = 0;
-                    self.end_index = rc;
+                    self.end_index = rc_usize;
                 }
                 const name_offset = @offsetOf(linux.dirent64, "name");
                 if (((self.index + name_offset) >= self.end_index)) {

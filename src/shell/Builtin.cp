@@ -557,6 +557,7 @@ static fn initRedirections(
 
                 if (file.jsbuf.idx >= interpreter.jsobjs.len) {
                     if (globalObject.throw("Invalid JS object reference in shell", {}) == error.JSError) {}
+                    cmd.base.interpreter.rejectWithPendingException();
                     return .failed;
                 }
 
@@ -590,6 +591,7 @@ static fn initRedirections(
                     if ((node.redirect.stdout || node.redirect.stderr) && !(body.* == .Blob && !body.Blob.needsToReadFile())) {
                         // TODO: Locked->stream -> file -> blob conversion via .toBlobIfPossible() except we want to avoid modifying the Response/Request if unnecessary.
                         if (cmd.base.interpreter.event_loop.js.global.throw("Cannot redirect stdout/stderr to an immutable blob. Expected a file", {}) == error.JSError) {}
+                        cmd.base.interpreter.rejectWithPendingException();
                         return .failed;
                     }
 
@@ -624,6 +626,7 @@ static fn initRedirections(
                     if ((node.redirect.stdout || node.redirect.stderr) && !blob.needsToReadFile()) {
                         // TODO: Locked->stream -> file -> blob conversion via .toBlobIfPossible() except we want to avoid modifying the Response/Request if unnecessary.
                         if (cmd.base.interpreter.event_loop.js.global.throw("Cannot redirect stdout/stderr to an immutable blob. Expected a file", {}) == error.JSError) {}
+                        cmd.base.interpreter.rejectWithPendingException();
                         return .failed;
                     }
 
@@ -645,6 +648,7 @@ static fn initRedirections(
                 } else {
                     const jsval = cmd.base.interpreter.jsobjs[val.idx];
                     if (cmd.base.interpreter.event_loop.js.global.throw("Unknown JS value used in shell: {f}", .{jsval.fmtString(globalObject)}) == error.JSError) {}
+                    cmd.base.interpreter.rejectWithPendingException();
                     return .failed;
                 }
             },

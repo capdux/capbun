@@ -18,8 +18,8 @@ interface Diff {
 
 declare namespace Internal {
   export function myersDiff(
-    actual: string[],
-    expected: string[],
+    actual: string,
+    expected: string,
     checkCommaDisparity?: boolean,
     lines?: boolean,
   ): Diff[];
@@ -27,7 +27,134 @@ declare namespace Internal {
 
 const kNopLinesToCollapse = 5;
 
-const { myersDiff } = $zig("node_assert_binding.zig", "generate") as typeof Internal;
+const { myersDiff: nativeMyersDiff } = $zig("node_assert_binding.zig", "generate") as typeof Internal;
+
+function hasNonAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 127) return true;
+  }
+  return false;
+}
+
+function linesEqualWithComma(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length === b.length + 1) {
+    return a.charCodeAt(a.length - 1) === 44 && a.startsWith(b);
+  }
+  if (b.length === a.length + 1) {
+    return b.charCodeAt(b.length - 1) === 44 && b.startsWith(a);
+  }
+  return false;
+}
+
+function jsMyersDiff(
+  actual: string,
+  expected: string,
+  checkCommaDisparity: boolean,
+  lines: boolean,
+): Diff[] {
+  if (actual.length === 0 && expected.length === 0) {
+    return [];
+  }
+
+  const actualItems: ArrayLike<string | number> = lines
+    ? actual.split("\n")
+    : Array.from({ length: actual.length }, (_, i) => actual.charCodeAt(i));
+  const expectedItems: ArrayLike<string | number> = lines
+    ? expected.split("\n")
+    : Array.from({ length: expected.length }, (_, i) => expected.charCodeAt(i));
+
+  const actualLen = actualItems.length;
+  const expectedLen = expectedItems.length;
+  const max = actualLen + expectedLen;
+  const graphSize = 2 * max + 1;
+  const maxTraceBytes = 16 * 1024 * 1024;
+
+  const graph = new Int32Array(graphSize);
+  const trace: Int32Array[] = [];
+
+  for (let diffLevel = 0; diffLevel <= max; diffLevel++) {
+    if (diffLevel > 0 && graphSize * 4 > maxTraceBytes / diffLevel) {
+      throw new Error("DiffTooLarge");
+    }
+    trace.push(graph.slice());
+
+    for (let diagIdx = -diffLevel; diagIdx <= diffLevel; diagIdx += 2) {
+      const k = diagIdx + max;
+      let x =
+        diagIdx === -diffLevel || (diagIdx !== diffLevel && graph[k - 1] < graph[k + 1])
+          ? graph[k + 1]
+          : graph[k - 1] + 1;
+      let y = x - diagIdx;
+
+      if (lines && checkCommaDisparity) {
+        while (x < actualLen && y < expectedLen && linesEqualWithComma(actualItems[x] as string, expectedItems[y] as string)) {
+          x++;
+          y++;
+        }
+      } else {
+        while (x < actualLen && y < expectedLen && actualItems[x] === expectedItems[y]) {
+          x++;
+          y++;
+        }
+      }
+
+      graph[k] = x;
+      if (x >= actualLen && y >= expectedLen) {
+        const result: Diff[] = [];
+        let bx = actualLen;
+        let by = expectedLen;
+        for (let level = trace.length - 1; level >= 0; level--) {
+          const g = trace[level];
+          const dIdx = bx - by;
+          const dOffset = dIdx + max;
+          const prevDIdx =
+            dIdx === -level || (dIdx !== level && g[dOffset - 1] < g[dOffset + 1]) ? dIdx + 1 : dIdx - 1;
+          const prevX = g[prevDIdx + max];
+          const prevY = prevX - prevDIdx;
+
+          while (bx > prevX && by > prevY) {
+            let value: string | number;
+            if (lines && checkCommaDisparity) {
+              const actualEl = actualItems[bx - 1] as string;
+              value =
+                actualEl.length > 0 && actualEl.charCodeAt(actualEl.length - 1) === 44
+                  ? actualEl
+                  : expectedItems[by - 1];
+            } else {
+              value = actualItems[bx - 1];
+            }
+            result.push({ kind: Operation.Equal, value });
+            bx--;
+            by--;
+          }
+          if (level > 0) {
+            if (bx > prevX) {
+              result.push({ kind: Operation.Insert, value: actualItems[--bx] });
+            } else {
+              result.push({ kind: Operation.Delete, value: expectedItems[--by] });
+            }
+          }
+        }
+        return result;
+      }
+    }
+  }
+
+  return [];
+}
+
+function myersDiff(
+  actual: string,
+  expected: string,
+  checkCommaDisparity = false,
+  lines = false,
+): Diff[] {
+  if (!hasNonAscii(actual) && !hasNonAscii(expected)) {
+    return nativeMyersDiff(actual, expected, checkCommaDisparity, lines);
+  }
+  return jsMyersDiff(actual, expected, checkCommaDisparity, lines);
+}
 
 function printSimpleMyersDiff(diff: Diff[]) {
   let message = "";

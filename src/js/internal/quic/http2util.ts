@@ -155,7 +155,9 @@ function buildNgHeaderString(arrayOrMap, validatePseudoHeaderValue, strictSingle
       throw $ERR_INVALID_HTTP_TOKEN("Header name", key);
     }
     if (isIllegalConnectionSpecificHeader(key, value)) {
-      throw $ERR_HTTP2_INVALID_CONNECTION_HEADERS(`HTTP/1 Connection specific headers are forbidden: "${key}"`);
+      const err = new Error(`HTTP/1 Connection specific headers are forbidden: "${key}"`);
+      err.code = "ERR_HTTP2_INVALID_CONNECTION_HEADERS";
+      throw err;
     }
     if (isArray) {
       for (let j = 0; j < value.length; ++j) {

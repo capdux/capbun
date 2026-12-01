@@ -2510,7 +2510,7 @@ pub struct TestCommand {
             // Clear the module cache before re-running (except for the first run)
             if (repeat_index > 0) {
                 vm.clearEntryPoint()?;
-                let entry = jsc.ZigString.init(file_path);
+                let entry = jsc.ZigString.fromUTF8(file_path);
                 vm.global.deleteModuleRegistryEntry(&entry)?;
                 // Reset per-test snapshot counters so rerun N matches the same
                 // snapshot keys as run 1 instead of looking for "test name 2", etc.
