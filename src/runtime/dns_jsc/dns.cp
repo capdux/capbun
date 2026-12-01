@@ -1846,10 +1846,21 @@ pub struct internal {
         const hostname_z = bun.default_allocator.dupeZ(u8, hostname_slice.slice())?;
         const _hostname_z_guard = FreeGuard<@TypeOf(hostname_z), @TypeOf(bun.default_allocator)>{ ptr: hostname_z, alloc: bun.default_allocator };
 
-        const port: u16 = if (arguments.len > 1 && !arguments[1].isUndefinedOrNull())
-            globalThis.validateIntegerRange(arguments[1], u16, 443, .{ .field_name = "port", .always_allow_zero = true })?
-        else
-            443;
+        let port: u16 = 443;
+        if (arguments.len > 1 && !arguments[1].isUndefinedOrNull()) {
+            const port_val = arguments[1];
+            if (!port_val.isNumber()) {
+                return globalThis.throwInvalidArgumentTypeValue("port", "number", port_val);
+            }
+            const f = port_val.asNumber();
+            if (!std.math.isFinite(f) || @floor(f) != f) {
+                return globalThis.ERR(.OUT_OF_RANGE, "The value of \"port\" is out of range. It must be an integer. Received {f}", .{ bun.fmt.double(f) }).throw();
+            }
+            if (f < 0 || f > 65535) {
+                return globalThis.throwRangeError(f, .{ field_name: "port", min: 0, max: 65535 });
+            }
+            port = @intFromFloat(f);
+        }
 
         prefetch(jsc.VirtualMachine.get().uwsLoop(), hostname_z, port);
         return jsc.JSValue.js_undefined;

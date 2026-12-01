@@ -1399,7 +1399,7 @@ pub fn inspectTable(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         const properties: JSValue = (if (arguments[1].jsType().isArray()) arguments[1] else .js_undefined);
         var table_printer = try ConsoleObject.TablePrinter.init(globalThis, .Log, value, properties);
         _ = &table_printer;
-        table_printer.value_formatter.depth = formatOptions.max_depth;
+        table_printer.value_formatter.depth = @min(formatOptions.max_depth, table_printer.value_formatter.max_depth);
         table_printer.value_formatter.ordered_properties = formatOptions.ordered_properties;
         table_printer.value_formatter.single_line = formatOptions.single_line;
         switch (formatOptions.enable_colors) {

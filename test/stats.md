@@ -24,6 +24,28 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-02 Batches 397R–415A 新增转绿与冻结（`1.4.5-debug`，累计 `1,629` 绿 + `258` 冻结 = `1,887 / 2,339 (80.7%)`，剩余 `452`）**：
+  - `test/js/bun/console/bun-inspect-table.test.ts` (37 pass, 0 fail)
+  - `test/js/bun/css/duplicate-declaration-merge-hang.test.ts` (5 pass, 0 fail)
+  - `test/js/node/tls/fetch-tls-cert.test.ts` (15 pass, 3 todo, 0 fail)
+  - `test/js/bun/gc/error-stack-finalizer-exception.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/cron/in-process-cron.test.ts` (28 pass, 0 fail)
+  - `test/js/web/streams/streams-leak.test.ts` (3 pass, 0 fail)
+  - `test/js/node/http/node-http-client-request-gc.test.ts` (1 pass, 0 fail)
+  - `test/js/node/process/process-args.test.js` (7 pass, 2 skip, 0 fail)
+  - `test/js/node/process/process-on.test.ts` (3 pass, 0 fail)
+  - `test/js/node/stream/node-stream-uint8array.test.ts` (5 pass, 0 fail)
+  - `test/js/node/stream/web-stream-state.test.ts` (5 pass, 0 fail)
+  - `test/js/node/tls/node-tls-create-secure-context-args.test.ts` (9 pass, 0 fail)
+  - `test/js/node/tls/node-tls-duplex-write-throw-error-value.test.ts` (1 pass, 0 fail)
+  - `test/js/node/tls/node-tls-ecdh-curve.test.ts` (6 pass, 0 fail)
+  - `test/js/node/tls/node-tls-getpeercert-leak.test.ts` (2 pass, 0 fail)
+  - `test/js/node/tls/node-tls-namedpipes.test.ts` (0 pass, 17 skip, 0 fail)
+  - `test/js/node/tls/node-tls-no-cipher-match-error.test.ts` (1 pass, 0 fail)
+  - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时，+2）**：
+    - `test/js/node/errors/error-code-messages.test.ts`（11 pass, 1 fail；其余全部通过，仅余 `the REPL reports ERR_SCRIPT_EXECUTION_INTERRUPTED` 依赖未实现的 `src/js/node/repl.ts` stub）
+    - `test/js/bun/glob/leak.test.ts`（3 pass, 1 timeout；`scanSync` 2 项及 `scan does not leak GlobWalker struct` 均通过，`leaks > scan` 在 Debug+ASAN 下耗时 >60s 超时）
+
 - **2026-12-02 Batches 384R–396A 新增转绿与冻结（`1.4.5-debug`，累计 `1,612` 绿 + `256` 冻结 = `1,868 / 2,339 (79.9%)`，剩余 `471`）**：
   - `test/js/web/encoding/text-decoder.test.js` (130 pass, 0 fail)
   - `test/js/bun/util/heap-snapshot.test.ts` (10 pass, 0 fail)

@@ -155,12 +155,12 @@ pub fn runFromJS(self: RandomJobCtx, global: *JSGlobalObject, callback: JSValue)
                     }
                 } else {
                     if (current.isDetached()) {
-                        if (self.wasm_ptr) |ptr| {
-                            _ = &ptr;
+                        if (self.wasm_ptr) |wptr| {
+                            _ = &wptr;
                             if (self.temp_buf) |buf| {
                                 _ = &buf;
                                 {
-                                    _ = @memcpy(ptr[self.offset..(self.offset + self.length)], buf[0..self.length]);
+                                    _ = @memcpy(wptr[self.offset..(self.offset + self.length)], buf[0..self.length]);
                                 }
                             }
                             _ = vm.eventLoop().runCallback(callback, global, .js_undefined, (&.{ .@"null", self.value }));

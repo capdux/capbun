@@ -346,22 +346,26 @@ const os = ((_compare(address, (&r.start))) orelse continue);
             }
 },
 .subnet => |*s| {
-if (address.as_v4()) |ip_addr| {
+if (((s.network.sin.family == std.posix.AF.INET6) and (s.prefix == 0))) {
+                return jsc.JSValue.true;
+            }
+            if (address.as_v4()) |ip_addr| {
                 _ = &ip_addr;
                 if (s.network.as_v4()) |subnet_addr| {
                     _ = &subnet_addr;
-                    if ((s.prefix == 32)) {
+                    const v4_prefix: u8 = (if ((s.network.sin.family == std.posix.AF.INET6)) (if ((s.prefix <= 96)) 0 else (s.prefix - 96)) else s.prefix);
+                    if ((v4_prefix == 32)) {
                         if ((ip_addr == subnet_addr)) {
                             return jsc.JSValue.true;
                         } else {
                             continue;
                         }
                     }
-                    if ((s.prefix == 0)) {
+                    if ((v4_prefix == 0)) {
                         return jsc.JSValue.true;
                     }
                     const one: u32 = 1;
-                    const mask_addr = cp_shl((cp_shl(one, @as(u5, @intCast(s.prefix))) - 1), @as(u5, @intCast((32 - s.prefix))));
+                    const mask_addr = cp_shl((cp_shl(one, @as(u5, @intCast(v4_prefix))) - 1), @as(u5, @intCast((32 - v4_prefix))));
                     const ip_net: u32 = (@byteSwap(ip_addr) & mask_addr);
                     const subnet_net: u32 = (@byteSwap(subnet_addr) & mask_addr);
                     if ((ip_net == subnet_net)) {
@@ -452,8 +456,8 @@ pub fn onStructuredCloneSerialize(self: *BlockList, globalThis: *jsc.JSGlobalObj
         const writer_ctx = StructuredCloneWriter(@TypeOf(writeBytes)){ .ctx = ctx, .impl = writeBytes };
         const writer = writer_ctx.writer();
         {
-            _ = (blk_catch_1: { break :blk_catch_1 ((writer.writeInt(usize, addr, .little)) catch |__ce_1| { _ = &__ce_1;  }); });
-            _ = (blk_catch_2: { break :blk_catch_2 ((writer.writeInt(u64, self.serialize_nonce, .little)) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (writer.writeInt(usize, addr, .little)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+            if (writer.writeInt(u64, self.serialize_nonce, .little)) |_| {} else |__ce_2| { _ = &__ce_2;  }
         }
 }
 

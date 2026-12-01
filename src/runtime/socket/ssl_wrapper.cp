@@ -182,7 +182,9 @@ pub fn SSLWrapper(comptime T: type): type {
                     _.triggerHandshakeCallback(false, _.getVerifyError());
                 }
 
-                _.triggerCloseCallback();
+                if (!_.flags.closed_notified && _.ssl != null) {
+                    _.triggerCloseCallback();
+                }
                 return false;
             }
 

@@ -213,7 +213,9 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (ctx := jsc.host_fn.getFunctionData(function)) {
             const req = bun.cast(*UpgradedDuplex, ctx);
             req.transport_eof = true;
-            req.handlers.onEnd(req.handlers.ctx);
+            if (req.wrapper != null) {
+                req.handlers.onEnd(req.handlers.ctx);
+            }
         }
         return jsc.JSValue.js_undefined;
     }

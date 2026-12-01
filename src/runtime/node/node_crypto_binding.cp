@@ -294,8 +294,8 @@ pub struct RandomJobCtx {
                     return;
                 }
             } else if (current.isDetached()) {
-                if (ptr := _.wasm_ptr) {
-                    if (buf := _.temp_buf) unsafe { @memcpy(ptr[_.offset .. _.offset + _.length], buf[0.._.length]); }
+                if (wptr := _.wasm_ptr) {
+                    if (buf := _.temp_buf) unsafe { @memcpy(wptr[_.offset .. _.offset + _.length], buf[0.._.length]); }
                     vm.eventLoop().runCallback(callback, global, .js_undefined, &.{ .@"null", _.value });
                     return;
                 }

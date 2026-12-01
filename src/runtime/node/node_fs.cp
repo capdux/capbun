@@ -2768,7 +2768,11 @@ pub struct _ArgumentsWrite {
                     // fs.write(fd, string[, position[, encoding]], callback)
                     else => {
                         if (current.isNumber()) {
-                            if (!std.math.isNan(current.asNumber())) args.position = current.to(i52);
+                            const d = current.asNumber();
+                            if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                                const pos: ReadPosition = @intFromFloat(d);
+                                args.position = pos;
+                            }
                             arguments.eat();
                             if (next_cur := arguments.next()) {
                                 current = next_cur;
@@ -2814,10 +2818,11 @@ pub struct _ArgumentsWrite {
                                 }
                             }
                             if (pos_val := current.getOptional(ctx, "position", jsc.JSValue)?) {
-                                if (pos_val.isNumber() || pos_val.isBigInt()) {
-                                    if (!pos_val.isNumber() || !std.math.isNan(pos_val.asNumber())) {
-                                        const position = pos_val.to(i52);
-                                        if (position >= 0) args.position = position;
+                                if (pos_val.isNumber()) {
+                                    const d = pos_val.asNumber();
+                                    if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                                        const pos: ReadPosition = @intFromFloat(d);
+                                        args.position = pos;
                                     }
                                 }
                             }
@@ -2858,9 +2863,12 @@ pub struct _ArgumentsWrite {
                         }
 
                         if (!(current.isNumber() || current.isBigInt())) break :parse;
-                        if (!current.isNumber() || !std.math.isNan(current.asNumber())) {
-                            const position = current.to(i52);
-                            if (position >= 0) args.position = position;
+                        if (current.isNumber()) {
+                            const d = current.asNumber();
+                            if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                                const pos: ReadPosition = @intFromFloat(d);
+                                args.position = pos;
+                            }
                         }
                         arguments.eat();
                     },

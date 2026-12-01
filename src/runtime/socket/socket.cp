@@ -128,7 +128,9 @@ pub struct HandlersScopeGuard<T, S> {
             return;
         }
         if (_.scope.markInactive()) {
-            unsafe { _.socket.handlers = null; }
+            if (unsafe { _.socket.handlers == _.scope.handlers }) {
+                unsafe { _.socket.handlers = null; }
+            }
         }
     }
 }
@@ -2138,6 +2140,7 @@ pub class DuplexUpgradeContext {
         } else {
             if (tls := _.tls) {
                 _.tls = null;
+                _.tls_for_slots = null;
                 tls.handleConnectError(@intFromEnum(bun.sys.SystemErrno.ECONNREFUSED)) catch {};
             } else if (g := _.upgrade.global) {
                 * = _.vm.uncaughtException(g, err_value, false);
@@ -2162,6 +2165,7 @@ pub class DuplexUpgradeContext {
 
         if (tls := _.tls) {
             _.tls = null;
+            _.tls_for_slots = null;
             tls.onClose(socket, 0, null) catch {};
         }
 
@@ -2197,6 +2201,7 @@ pub class DuplexUpgradeContext {
                         const errno = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
                         if (tls := _.tls) {
                             _.tls = null;
+                            _.tls_for_slots = null;
                             tls.handleConnectError(errno) catch {};
                         }
                         _.release();

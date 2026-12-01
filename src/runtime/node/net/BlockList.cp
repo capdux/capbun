@@ -218,12 +218,14 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
                     if (os.compare(.gte) && oe.compare(.lte)) return jsc.JSValue.true;
                 },
                 .subnet *s => {
+                    if (s.network.sin.family == std.posix.AF.INET6 && s.prefix == 0) return jsc.JSValue.true;
                     if (ip_addr := address.as_v4()) {
                         if (subnet_addr := s.network.as_v4()) {
-                            if (s.prefix == 32) { if (ip_addr == subnet_addr) return jsc.JSValue.true else continue; }
-                            if (s.prefix == 0) return jsc.JSValue.true;
+                            const v4_prefix: u8 = if (s.network.sin.family == std.posix.AF.INET6) (if (s.prefix <= 96) 0 else s.prefix - 96) else s.prefix;
+                            if (v4_prefix == 32) { if (ip_addr == subnet_addr) return jsc.JSValue.true else continue; }
+                            if (v4_prefix == 0) return jsc.JSValue.true;
                             const one: u32 = 1;
-                            const mask_addr = ((one << @as(u5, @intCast(s.prefix))) - 1) << @as(u5, @intCast(32 - s.prefix));
+                            const mask_addr = ((one << @as(u5, @intCast(v4_prefix))) - 1) << @as(u5, @intCast(32 - v4_prefix));
                             const ip_net: u32 = @byteSwap(ip_addr) & mask_addr;
                             const subnet_net: u32 = @byteSwap(subnet_addr) & mask_addr;
                             if (ip_net == subnet_net) return jsc.JSValue.true;

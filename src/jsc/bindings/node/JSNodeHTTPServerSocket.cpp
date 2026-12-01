@@ -247,23 +247,28 @@ void JSNodeHTTPServerSocket::onDrain()
 
 void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
 {
-    // This function can be called during GC!
     Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(this->globalObject());
-    if (!functionToCallOnData) {
+    auto* callbackObject = functionToCallOnData.get();
+    if (!callbackObject) {
         return;
     }
 
     WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
+    if (!scriptExecutionContext) {
+        return;
+    }
 
-    if (scriptExecutionContext) {
-        auto scope = DECLARE_TOP_EXCEPTION_SCOPE(globalObject->vm());
-        JSC::JSUint8Array* buffer = WebCore::createBuffer(globalObject, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data), length));
-        auto chunk = JSC::JSValue(buffer);
-        if (auto* exception = scope.exception()) {
-            (void)scope.tryClearException();
-            globalObject->reportUncaughtExceptionAtEventLoop(globalObject, exception);
-            return;
-        }
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    JSC::JSUint8Array* buffer = WebCore::createBuffer(globalObject, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data), length));
+    auto chunk = JSC::JSValue(buffer);
+    if (auto* exception = scope.exception()) {
+        (void)scope.tryClearException();
+        globalObject->reportUncaughtExceptionAtEventLoop(globalObject, exception);
+        return;
+    }
+
+    if (vm.heap.currentThreadIsDoingGCWork()) {
         gcProtect(chunk);
         scriptExecutionContext->postTask([self = this, chunk = chunk, last = last](ScriptExecutionContext& context) {
             WTF::NakedPtr<JSC::Exception> exception;
@@ -291,6 +296,24 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
                 }
             }
         });
+        return;
+    }
+
+    WTF::NakedPtr<JSC::Exception> exception;
+    auto callData = JSC::getCallData(callbackObject);
+    MarkedArgumentBuffer args;
+    args.append(chunk);
+    args.append(JSC::jsBoolean(last));
+    EnsureStillAliveScope ensureStillAlive(this);
+    EnsureStillAliveScope ensureChunkStillAlive(chunk);
+
+    if (globalObject->scriptExecutionStatus(globalObject, this) == ScriptExecutionStatus::Running) {
+        profiledCall(globalObject, JSC::ProfilingReason::API, callbackObject, callData, this, args, exception);
+
+        if (auto* ptr = exception.get()) {
+            exception.clear();
+            globalObject->reportUncaughtExceptionAtEventLoop(globalObject, ptr);
+        }
     }
 }
 

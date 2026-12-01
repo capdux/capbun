@@ -143,6 +143,10 @@ export @root @value struct InternalState {
     fn decompressBytes(*_, buffer: string, body_out: *bun.MutableString, is_final_chunk: bool): !void {
         defer _.compressed_body.reset();
 
+        if (buffer.len == 0 && _.decompressor == .none && _.isDone()) {
+            return;
+        }
+
         let still_needs_to_decompress = true;
 
         if (bun.FeatureFlags.isLibdeflateEnabled()) {
@@ -159,7 +163,7 @@ export @root @value struct InternalState {
                         body_out.list.ensureTotalCapacityPrecise(body_out.allocator, estimated_size)?;
                         const result = deflater.decompressor.decompress(buffer, body_out.list.allocatedSlice(), .gzip);
 
-                        if (result.status == .success) {
+                        if (result.status == .success && result.read == buffer.len) {
                             body_out.list.items.len = result.written;
                             still_needs_to_decompress = false;
                         }
@@ -176,7 +180,7 @@ export @root @value struct InternalState {
                         enc,
                     );
 
-                    if (result.status == .success) {
+                    if (result.status == .success && result.read == buffer.len) {
                         body_out.list.ensureTotalCapacityPrecise(body_out.allocator, result.written)?;
                         body_out.list.appendSliceAssumeCapacity(deflater.shared_buffer[0..result.written]);
                         still_needs_to_decompress = false;

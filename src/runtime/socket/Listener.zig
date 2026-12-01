@@ -1154,14 +1154,22 @@ else => {
                     _ = &tls;
                     if (prev_maybe_tls) |prev_tls| {
                         _ = &prev_tls;
-                        if (prev_tls.handlers) |prev_handlers| {
-                            _ = &prev_handlers;
-                            _ = prev_handlers.deinit();
-                            _ = handlers.vm.allocator.destroy(prev_handlers);
-                        }
+                        const prev_handlers = prev_tls.handlers;
+                        const was_active = prev_tls.flags.is_active;
                         _ = bun.assert(prev_tls.this_value.isNotEmpty());
-                        prev_tls.handlers = handlers_ptr;
                         _ = prev_tls.teardownForReconnect(handlers.vm);
+                        prev_tls.handlers = handlers_ptr;
+                        if (prev_handlers) |ph| {
+                            _ = &ph;
+                            if (was_active) {
+                                _ = ph.markInactive();
+                            } else {
+                                if ((ph.active_connections == 0)) {
+                                    _ = ph.deinit();
+                                    _ = handlers.vm.allocator.destroy(ph);
+                                }
+                            }
+                        }
                         _ = bun.assert((prev_tls.socket.socket == .detached));
                         if (prev_tls.connection) |old_connection| {
                             _ = &old_connection;
@@ -1212,13 +1220,21 @@ else => unreachable,
                     if (prev_maybe_tcp) |prev_tcp| {
                         _ = &prev_tcp;
                         _ = bun.assert(prev_tcp.this_value.isNotEmpty());
-                        if (prev_tcp.handlers) |prev_handlers| {
-                            _ = &prev_handlers;
-                            _ = prev_handlers.deinit();
-                            _ = handlers.vm.allocator.destroy(prev_handlers);
-                        }
-                        prev_tcp.handlers = handlers_ptr;
+                        const prev_handlers = prev_tcp.handlers;
+                        const was_active = prev_tcp.flags.is_active;
                         _ = prev_tcp.teardownForReconnect(handlers.vm);
+                        prev_tcp.handlers = handlers_ptr;
+                        if (prev_handlers) |ph| {
+                            _ = &ph;
+                            if (was_active) {
+                                _ = ph.markInactive();
+                            } else {
+                                if ((ph.active_connections == 0)) {
+                                    _ = ph.deinit();
+                                    _ = handlers.vm.allocator.destroy(ph);
+                                }
+                            }
+                        }
                         _ = bun.assert((prev_tcp.socket.socket == .detached));
                         if (prev_tcp.connection) |old_connection| {
                             _ = &old_connection;
@@ -1303,13 +1319,21 @@ else => unreachable,
                 if (maybe_previous) |prev_sock| {
                     _ = &prev_sock;
                     _ = bun.assert(prev_sock.this_value.isNotEmpty());
-                    if (prev_sock.handlers) |prev_handlers| {
-                        _ = &prev_handlers;
-                        _ = prev_handlers.deinit();
-                        _ = handlers.vm.allocator.destroy(prev_handlers);
-                    }
-                    prev_sock.handlers = handlers_ptr;
+                    const prev_handlers = prev_sock.handlers;
+                    const was_active = prev_sock.flags.is_active;
                     _ = prev_sock.teardownForReconnect(handlers.vm);
+                    prev_sock.handlers = handlers_ptr;
+                    if (prev_handlers) |ph| {
+                        _ = &ph;
+                        if (was_active) {
+                            _ = ph.markInactive();
+                        } else {
+                            if ((ph.active_connections == 0)) {
+                                _ = ph.deinit();
+                                _ = handlers.vm.allocator.destroy(ph);
+                            }
+                        }
+                    }
                     _ = bun.assert((prev_sock.socket.socket == .detached));
                     if (prev_sock.connection) |old_connection| {
                         _ = &old_connection;

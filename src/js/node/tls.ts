@@ -1316,6 +1316,7 @@ const tlsExports = {
   checkServerIdentity,
   getCACertificates,
   setDefaultCACertificates,
+  validateTLSProtocolVersions,
 } as any as typeof import("node:tls");
 
 Object.defineProperty(tlsExports, "rootCertificates", {

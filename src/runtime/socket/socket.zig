@@ -189,8 +189,13 @@ pub fn __cp_deinit(self: *@This()) void {
                     return;
                 }
                 if (self.scope.markInactive()) {
-                    {
-                        self.socket.handlers = null;
+                    if ((blk: {
+                    break :blk (self.socket.handlers == self.scope.handlers);
+
+})) {
+                        {
+                            self.socket.handlers = null;
+                        }
                     }
                 }
         }
@@ -458,6 +463,7 @@ pub fn onError(self: *DuplexUpgradeContext, err_value: jsc.JSValue) void {
                 if (self.tls) |tls| {
                     _ = &tls;
                     self.tls = null;
+                    self.tls_for_slots = null;
                     if (tls.handleConnectError(@intFromEnum(bun.sys.SystemErrno.ECONNREFUSED))) |_| {} else |__ce_2| { _ = &__ce_2;  }
                 } else {
                     if (self.upgrade.global) |g| {
@@ -489,6 +495,7 @@ pub fn onClose(self: *DuplexUpgradeContext) void {
             if (self.tls) |tls| {
                 _ = &tls;
                 self.tls = null;
+                self.tls_for_slots = null;
                 if (tls.onClose(socket, 0, null)) |_| {} else |__ce_3| { _ = &__ce_3;  }
             }
             _ = self.deinitInNextTick();
@@ -527,6 +534,7 @@ if ((self.released or (self.tls == null))) {
                 if (self.tls) |tls| {
                     _ = &tls;
                     self.tls = null;
+                    self.tls_for_slots = null;
                     if (tls.handleConnectError(errno)) |_| {} else |__ce_5| { _ = &__ce_5;  }
                 }
                 _ = self.release();

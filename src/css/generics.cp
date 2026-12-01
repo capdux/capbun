@@ -71,6 +71,9 @@ pub inline fn implementDeepClone(comptime T: type, val: *const T, allocator: All
 /// - Structs, Arrays, and Unions
 pub fn implementEql(comptime T: type, val: *const T, other: *const T): bool {
     const tyinfo = @typeInfo(T);
+    if (comptime tyinfo == .@"struct" && tyinfo.@"struct".layout == .@"packed" && @hasDecl(T, "eql")) {
+        return T.eql(if (comptime @typeInfo(@TypeOf(T.eql)).@"fn".params[0].type.? == T) val.* else val, if (comptime @typeInfo(@TypeOf(T.eql)).@"fn".params[1].type.? == T) other.* else other);
+    }
     if (comptime bun.@"meta".isSimpleEqlType(T)) {
         return val.* == other.*;
     }
@@ -432,6 +435,9 @@ pub inline fn eql(comptime T: type, lhs: *const T, rhs: *const T): bool {
         if (lhs.* == null && rhs.* == null) return true;
         if (lhs.* != null && rhs.* != null) return eql(TT, &lhs.*.?, &rhs.*.?);
         return false;
+    }
+    if (comptime tyinfo == .@"struct" && tyinfo.@"struct".layout == .@"packed" && @hasDecl(T, "eql")) {
+        return T.eql(if (comptime @typeInfo(@TypeOf(T.eql)).@"fn".params[0].type.? == T) lhs.* else lhs, if (comptime @typeInfo(@TypeOf(T.eql)).@"fn".params[1].type.? == T) rhs.* else rhs);
     }
     if (comptime bun.@"meta".isSimpleEqlType(T)) {
         return lhs.* == rhs.*;

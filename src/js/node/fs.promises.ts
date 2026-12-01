@@ -714,7 +714,7 @@ function asyncWrap(fn: any, name: string) {
           const maxRetries = 10;
           while (remaining > 0) {
             const writePos = position;
-            const written = fs.writeSync(fh[kFd], buf, offset, remaining, writePos);
+            const written = require("node:fs").writeSync(fh[kFd], buf, offset, remaining, writePos);
             if (written === 0) {
               if (++retries > maxRetries) {
                 throw $ERR_OPERATION_FAILED("Operation failed: write failed after retries");

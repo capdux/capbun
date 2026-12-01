@@ -2656,3 +2656,8 @@
 - **CP 源码与生成 Zig**：`src/jsc/{JSGlobalObject,ConsoleObject,AbortSignal}.{cp,zig}`、`src/runtime/api/UnsafeObject.{cp,zig}`、`src/runtime/webcore/{Request,Blob,TextDecoder,streams}.{cp,zig}`、`src/runtime/server/RequestContext.{cp,zig}`、`src/http/{Decompressor,h3_client/{callbacks,ClientSession,ClientContext}}.{cp,zig}`、`src/zlib/zlib.{cp,zig}`、`src/picohttp_sys/picohttpparser.{cp,zig}`。
 - **C++/C/TS**：`vendor/picohttpparser/picohttpparser.c`、`src/jsc/bindings/{bindings.cpp,headers.h,BunPlugin.cpp,wrapAnsi.cpp,webcore/{JSBroadcastChannel.cpp,AbortSignal.cpp}}`、`src/jsc/modules/ObjectModule.cpp`、`src/js/builtins/ReadableStreamInternals.ts`。
 - **测试与台账**：`test/js/bun/util/wrapAnsi.test.ts`、`test/stats.md` 更新至 `1,868 / 2,339 (79.9%)`（`1,612` 绿 + `256` 冻结）。
+
+## [2026-12-02 08:02] Batches 397R–415A 里程碑（`1,629` 绿 + `258` 冻结 = `1,887 / 2,339 = 80.7%`，`+17` 绿 / `+2` 冻结）
+- **CP 源码与生成 Zig**：`src/css/generics.{cp,zig}`、`src/runtime/api/BunObject.{cp,zig}`、`src/runtime/node/net/BlockList.{cp,zig}`、`src/runtime/node/{node_fs,node_crypto_binding}.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`、`src/runtime/socket/{Listener,UpgradedDuplex,socket,ssl_wrapper}.{cp,zig}`、`src/http/InternalState.{cp,zig}`、`src/jsc/{JSValue,ipc}.{cp,zig}`。
+- **C++/C/TS**：`packages/bun-usockets/src/{context.c,loop.c}`、`src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`、`src/js/builtins/ReadableStreamInternals.ts`、`src/js/node/{net.ts,tls.ts,_http_server.ts,fs.promises.ts}`。
+- **台账**：`test/stats.md` 更新至 `1,887 / 2,339 (80.7%)`（`1,629` 绿 + `258` 冻结）。

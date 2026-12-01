@@ -473,7 +473,7 @@ pub enum JSValue: i64 {
             c_int => @as(c_int, @intCast(JSValue.toInt32(_))),
             OptAnyPromise => JSValue.asAnyPromise(_),
             u52 => @as(u52, @truncate(@as(u64, @intCast(@max(_.toInt64(), 0))))),
-            i52 => @as(i52, @truncate(@as(i52, @intCast(_.toInt64())))),
+            i52 => @as(i52, @truncate(_.toInt64())),
             u64 => JSValue.toUInt64NoTruncate(_),
             u8 => @as(u8, @truncate(JSValue.toU32(_))),
             i16 => @as(i16, @truncate(JSValue.toInt32(_))),

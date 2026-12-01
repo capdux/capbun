@@ -1023,6 +1023,8 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
 export function handleDirectStreamError(e) {
   var controller = this;
   controller._needsFlush = false;
+  controller._bufferedBytes = 0;
+  controller._resolveParkedWrite?.(false);
   var sink = controller.$sink;
   if (sink) {
     $putByIdDirectPrivate(controller, "sink", undefined);
@@ -1069,11 +1071,35 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
   }
 
   if (controller._pulling) {
+    if (
+      controller._bufferedBytes > 0 &&
+      controller.$sink &&
+      controller._pendingRead === undefined &&
+      !$getByIdDirectPrivate($getByIdDirectPrivate(stream, "reader"), "readRequests")?.isNotEmpty()
+    ) {
+      var flushed = controller.$sink.flush();
+      if (flushed?.byteLength) {
+        controller._bufferedBytes = 0;
+        controller._needsFlush = false;
+        controller._resolveParkedWrite?.();
+        return Promise.$resolve({ value: flushed, done: false });
+      }
+    }
     if (controller._pendingRead === undefined) {
       controller._pendingRead = $newPromise();
       return controller._pendingRead;
     }
     return $readableStreamAddReadRequest(stream);
+  }
+
+  if (controller._bufferedBytes > 0 && controller.$sink) {
+    var flushed = controller.$sink.flush();
+    if (flushed?.byteLength) {
+      controller._bufferedBytes = 0;
+      controller._needsFlush = false;
+      controller._resolveParkedWrite?.();
+      return Promise.$resolve({ value: flushed, done: false });
+    }
   }
 
   controller._deferClose = -1;
@@ -1141,8 +1167,8 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
     return promiseToReturn;
   }
 
-  // not done, but they called flush()
-  if (deferFlush === 1) {
+  // not done, but they called flush() or wrote buffered data during pull()
+  if (deferFlush === 1 || controller._needsFlush) {
     $onFlushDirectStream.$call(controller);
   }
 
@@ -1202,6 +1228,8 @@ export function tryUseReadableStreamBufferedFastPath(stream, method) {
 export function onCancelDirectStream(controller, reason) {
   if (!controller) return Promise.$resolve();
   controller._needsFlush = false;
+  controller._bufferedBytes = 0;
+  controller._resolveParkedWrite?.(false);
 
   var underlyingSource = controller.$underlyingSource;
   if (typeof underlyingSource?.cancel === "function") {
@@ -1259,6 +1287,8 @@ export function onCloseDirectStream(reason) {
     flushed = sink.end();
     $putByIdDirectPrivate(this, "sink", undefined);
   } catch (e) {
+    this._bufferedBytes = 0;
+    this._resolveParkedWrite?.(false);
     if (this._pendingRead) {
       var read = this._pendingRead;
       this._pendingRead = undefined;
@@ -1270,6 +1300,7 @@ export function onCloseDirectStream(reason) {
     return;
   }
 
+  this._bufferedBytes = 0;
   this.error = this.flush = this.close = this.end = $onReadableStreamDirectControllerClosed;
   this.write = $onReadableStreamDirectControllerClosedWrite;
 
@@ -1280,6 +1311,7 @@ export function onCloseDirectStream(reason) {
     if (_pendingRead && $isPromise(_pendingRead) && flushed?.byteLength) {
       this._pendingRead = undefined;
       $fulfillPromise(_pendingRead, { value: flushed, done: false });
+      this._resolveParkedWrite?.();
       $readableStreamCloseIfPossible(stream);
       return;
     }
@@ -1289,10 +1321,12 @@ export function onCloseDirectStream(reason) {
     var requests = $getByIdDirectPrivate(reader, "readRequests");
     if (requests?.isNotEmpty()) {
       $readableStreamFulfillReadRequest(stream, flushed, false);
+      this._resolveParkedWrite?.();
       $readableStreamCloseIfPossible(stream);
       return;
     }
 
+    this._resolveParkedWrite?.();
     $putByIdDirectPrivate(stream, "state", $streamReadable);
     this.$pull = () => {
       var thisResult = $createFulfilledPromise({
@@ -1307,6 +1341,7 @@ export function onCloseDirectStream(reason) {
     // We will close after the next $pull is called otherwise we would lost the last chunk
     return;
   }
+  this._resolveParkedWrite?.();
   if (this._pendingRead) {
     var read = this._pendingRead;
     this._pendingRead = undefined;
@@ -1317,7 +1352,7 @@ export function onCloseDirectStream(reason) {
   $readableStreamCloseIfPossible(stream);
 }
 
-export function onFlushDirectStream() {
+export function onFlushDirectStream(waitForDrain) {
   this._needsFlush = false;
   var stream = this.$controlledReadableStream;
   if (!stream) return;
@@ -1325,6 +1360,9 @@ export function onFlushDirectStream() {
   if (!sink) return;
   var reader = $getByIdDirectPrivate(stream, "reader");
   if (!reader || !$isReadableStreamDefaultReader(reader)) {
+    if (waitForDrain === true && this._parkedWritePromise) {
+      return this._parkedWritePromise;
+    }
     return;
   }
 
@@ -1333,18 +1371,28 @@ export function onFlushDirectStream() {
   if (_pendingRead && $isPromise(_pendingRead)) {
     var flushed = sink.flush();
     if (flushed?.byteLength) {
-      this._pendingRead = $getByIdDirectPrivate(stream, "readRequests")?.shift();
+      if (this._bufferedBytes !== undefined) this._bufferedBytes = 0;
+      this._pendingRead = $getByIdDirectPrivate(reader, "readRequests")?.shift();
       $fulfillPromise(_pendingRead, { value: flushed, done: false });
+      this._resolveParkedWrite?.();
+      return;
     } else {
       this._pendingRead = _pendingRead;
     }
-  } else if ($getByIdDirectPrivate(stream, "readRequests")?.isNotEmpty()) {
+  } else if ($getByIdDirectPrivate(reader, "readRequests")?.isNotEmpty()) {
     var flushed = sink.flush();
     if (flushed?.byteLength) {
+      if (this._bufferedBytes !== undefined) this._bufferedBytes = 0;
       $readableStreamFulfillReadRequest(stream, flushed, false);
+      this._resolveParkedWrite?.();
+      return;
     }
   } else if (this._deferFlush === -1) {
     this._deferFlush = 1;
+  }
+
+  if (waitForDrain === true && this._parkedWritePromise) {
+    return this._parkedWritePromise;
   }
 }
 
@@ -1473,6 +1521,16 @@ export function initializeTextStream(underlyingSource, highWaterMark: number) {
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
+    _resolveParkedWrite: value => {
+      var resolve = controller._parkedWriteResolve;
+      if (resolve) {
+        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
+        controller._parkedWritePromise = undefined;
+        controller._parkedWriteResolve = undefined;
+        controller._parkedWriteBytes = 0;
+        resolve(bytes);
+      }
+    },
     close: $onCloseDirectStream,
     write: sink.write,
     error: $handleDirectStreamError,
@@ -1534,6 +1592,16 @@ export function initializeArrayStream(underlyingSource, _highWaterMark: number) 
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
+    _resolveParkedWrite: value => {
+      var resolve = controller._parkedWriteResolve;
+      if (resolve) {
+        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
+        controller._parkedWritePromise = undefined;
+        controller._parkedWriteResolve = undefined;
+        controller._parkedWriteBytes = 0;
+        resolve(bytes);
+      }
+    },
     close: $onCloseDirectStream,
     write: sink.write,
     error: $handleDirectStreamError,
@@ -1559,6 +1627,7 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
   // When we don't know what the destination type is
   // We assume it is a Uint8Array.
 
+  var hwm = highWaterMark && typeof highWaterMark === "number" ? highWaterMark : 64 * 1024;
   var opts =
     highWaterMark && typeof highWaterMark === "number"
       ? { highWaterMark, stream: true, asUint8Array: true }
@@ -1571,22 +1640,72 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
+    _resolveParkedWrite: value => {
+      var resolve = controller._parkedWriteResolve;
+      if (resolve) {
+        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
+        controller._parkedWritePromise = undefined;
+        controller._parkedWriteResolve = undefined;
+        controller._parkedWriteBytes = 0;
+        resolve(bytes);
+      }
+    },
     close: $onCloseDirectStream,
     write: chunk => {
       var written = sink.write(chunk);
-      if (written > 0 && !controller._needsFlush) {
-        controller._needsFlush = true;
-        if (!controller._flushScheduled) {
-          controller._flushScheduled = true;
-          process.nextTick(() => {
-            controller._flushScheduled = false;
-            if (controller._needsFlush) {
-              controller._needsFlush = false;
-              $onFlushDirectStream.$call(controller);
+      if (written === 0) {
+        return controller._parkedWritePromise ?? 0;
+      }
+
+      controller._bufferedBytes += written;
+
+      var stream = controller.$controlledReadableStream;
+      var reader = stream ? $getByIdDirectPrivate(stream, "reader") : undefined;
+      if (reader && $isReadableStreamDefaultReader(reader)) {
+        var pendingRead = controller._pendingRead;
+        var readRequests = $getByIdDirectPrivate(reader, "readRequests");
+        if ((pendingRead && $isPromise(pendingRead)) || readRequests?.isNotEmpty()) {
+          var flushed = sink.flush();
+          if (flushed?.byteLength) {
+            controller._bufferedBytes = 0;
+            controller._needsFlush = false;
+            if (pendingRead && $isPromise(pendingRead)) {
+              controller._pendingRead = readRequests?.shift();
+              $fulfillPromise(pendingRead, { value: flushed, done: false });
+            } else {
+              $readableStreamFulfillReadRequest(stream, flushed, false);
             }
-          });
+            controller._resolveParkedWrite?.();
+            return written;
+          }
         }
       }
+
+      controller._needsFlush = true;
+      if (controller._deferClose === 0 && !controller._flushScheduled) {
+        controller._flushScheduled = true;
+        process.nextTick(() => {
+          controller._flushScheduled = false;
+          if (controller._needsFlush) {
+            controller._needsFlush = false;
+            $onFlushDirectStream.$call(controller);
+          }
+        });
+      }
+
+      if (controller._parkedWritePromise !== undefined) {
+        controller._parkedWriteBytes += written;
+        return controller._parkedWritePromise;
+      }
+
+      if (controller._bufferedBytes >= controller._highWaterMark) {
+        controller._parkedWriteBytes = written;
+        controller._parkedWritePromise = new Promise(resolve => {
+          controller._parkedWriteResolve = resolve;
+        });
+        return controller._parkedWritePromise;
+      }
+
       return written;
     },
     error: $handleDirectStreamError,
@@ -1601,6 +1720,11 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
     _handleError: undefined,
     _needsFlush: false,
     _flushScheduled: false,
+    _highWaterMark: hwm,
+    _bufferedBytes: 0,
+    _parkedWritePromise: undefined,
+    _parkedWriteResolve: undefined,
+    _parkedWriteBytes: 0,
   };
 
   $putByIdDirectPrivate(this, "readableStreamController", controller);
@@ -2240,8 +2364,12 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
         let toEnqueue = view;
 
         if (remaining > 0) {
-          toEnqueue = view.subarray(0, result);
-          view = view.subarray(result);
+          if (result <= (view.length >> 1)) {
+            toEnqueue = view.slice(0, result);
+          } else {
+            toEnqueue = view.subarray(0, result);
+            view = view.subarray(result);
+          }
         } else {
           view = undefined;
         }

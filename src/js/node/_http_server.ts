@@ -281,6 +281,7 @@ function Server(options, callback): void {
   }
 
   if (this[isTlsSymbol]) {
+    require("node:tls").validateTLSProtocolVersions(options.minVersion || undefined, options.maxVersion || undefined, options.secureProtocol || undefined);
     this[tlsSymbol] = normalizeServerTls({
       serverName: options.servername,
       key: options.key,
@@ -1029,7 +1030,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   #resumeSocket() {
     const handle = this[kHandle];
     const response = handle?.response;
-    if (response) {
+    if (response && !handle?.ondata) {
       const resumed = response.resume();
       if (resumed && resumed !== true) {
         const bodyReadState = handle.hasBody;
@@ -1136,7 +1137,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   pause() {
     const handle = this[kHandle];
     const response = handle?.response;
-    if (response) {
+    if (response && !handle?.ondata) {
       response.pause();
     } else {
       handle?.pause?.();
@@ -1146,7 +1147,6 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
 
   resume() {
-    this.#resumeSocket();
     return super.resume();
   }
 

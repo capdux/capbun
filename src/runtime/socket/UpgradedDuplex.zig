@@ -249,7 +249,9 @@ pub fn onEnd(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.J
             _ = &ctx;
             const req = bun.cast(*UpgradedDuplex, ctx);
             req.transport_eof = true;
-            _ = req.handlers.onEnd(req.handlers.ctx);
+            if ((req.wrapper != null)) {
+                _ = req.handlers.onEnd(req.handlers.ctx);
+            }
         }
         return jsc.JSValue.js_undefined;
 }

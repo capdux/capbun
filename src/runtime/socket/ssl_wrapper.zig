@@ -248,7 +248,9 @@ pub fn shutdown(self: *@This(), fast_shutdown: bool) bool {
                     self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _ = self.triggerHandshakeCallback(false, self.getVerifyError());
                 }
-                _ = self.triggerCloseCallback();
+                if (((!self.flags.closed_notified) and (self.ssl != null))) {
+                    _ = self.triggerCloseCallback();
+                }
                 return false;
             }
             self.flags.sent_ssl_shutdown = (ret >= 0);

@@ -1208,8 +1208,8 @@ pub fn doSend(ipc: (*SendQueue)?, globalObject: *jsc.JSGlobalObject, callFrame: 
     const connected = ipc != null && ipc.?.isConnected();
     if (!connected) {
         const msg_str: []const u8 = switch (origin) {
-            .process => "process.send() can only be used if the IPC channel is open.",
-            .subprocess => "Subprocess.send() can only be used if an IPC channel is open.",
+            .process => "Channel closed",
+            .subprocess => "Channel closed",
             .subprocess_exited => "Subprocess.send() cannot be used after the process has exited.",
         };
         const ex = globalObject.ERR(.IPC_CHANNEL_CLOSED, "{s}", .{ msg_str }).toJS();

@@ -452,7 +452,12 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
       }
-      server.emit("tlsClientError", verifyError, self);
+      let err = verifyError;
+      if (!err) {
+        err = new Error("TLS handshake failed");
+        err.code = "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE";
+      }
+      server.emit("tlsClientError", err, self);
       self._hadError = true;
       self.destroy();
       return;
@@ -494,11 +499,16 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 
     if (data._hadError) return;
     data._hadError = true;
-    const bunTLS = this[bunTlsSymbol];
+    const bunTLS = data[bunTlsSymbol];
 
     if (typeof bunTLS === "function") {
       // Destroy socket if error happened before handshake's finish
       if (!data._secureEstablished) {
+        if (data.isServer) {
+          data.server?.emit("tlsClientError", error, data);
+          data.destroy();
+          return;
+        }
         data.destroy(error);
       } else if (
         data.isServer &&

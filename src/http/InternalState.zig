@@ -194,6 +194,9 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
         defer {
         _ = self.compressed_body.reset();
         }
+        if ((((buffer.len == 0) and (self.decompressor == .none)) and self.isDone())) {
+            return;
+        }
         var still_needs_to_decompress = true;
         _ = &still_needs_to_decompress;
         if (bun.FeatureFlags.isLibdeflateEnabled()) {
@@ -210,7 +213,7 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                     if (((estimated_size > deflater.shared_buffer.len) and (estimated_size < ((32 * 1024) * 1024)))) {
                         _ = try body_out.list.ensureTotalCapacityPrecise(body_out.allocator, estimated_size);
                         const result = deflater.decompressor.decompress(buffer, body_out.list.allocatedSlice(), .gzip);
-                        if ((result.status == .success)) {
+                        if (((result.status == .success) and (result.read == buffer.len))) {
                             body_out.list.items.len = result.written;
                             still_needs_to_decompress = false;
                         }
@@ -224,7 +227,7 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                         enc = .gzip;
                     }
                     const result = deflater.decompressor.decompress(buffer, (&deflater.shared_buffer), enc);
-                    if ((result.status == .success)) {
+                    if (((result.status == .success) and (result.read == buffer.len))) {
                         _ = try body_out.list.ensureTotalCapacityPrecise(body_out.allocator, result.written);
                         _ = body_out.list.appendSliceAssumeCapacity(deflater.shared_buffer[0..result.written]);
                         still_needs_to_decompress = false;
@@ -241,11 +244,11 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                 _ = try body_out.growBy(grow_len);
             }
             _ = try self.decompressor.updateBuffers(self.encoding, buffer, body_out);
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.decompressor.readAll(self.isDone())) catch |e| { _ = &e; if ((self.isDone() or (error.ShortRead != e))) {
+            if (self.decompressor.readAll(self.isDone())) |_| {} else |e| { _ = &e; if ((self.isDone() or (error.ShortRead != e))) {
                 _ = bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
                 _ = bun.Output.flush();
                 return e;
-            } }); });
+            } }
         }
 }
 
@@ -266,9 +269,9 @@ _ = try self.decompress(buffer, body_out, is_final_chunk);
 },
 else => {
 if ((!body_out.owns(buffer.list.items))) {
-                _ = (blk_catch_1: { break :blk_catch_1 ((body_out.append(buffer.list.items)) catch |e| { _ = &e; _ = bun.Output.prettyErrorln("<r><red>Failed to append to body buffer: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
+                if (body_out.append(buffer.list.items)) |_| {} else |e| { _ = &e; _ = bun.Output.prettyErrorln("<r><red>Failed to append to body buffer: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
                 _ = bun.Output.flush();
-                return e; }); });
+                return e; }
             }
 },
 }

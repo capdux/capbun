@@ -403,7 +403,7 @@ pub fn lookup(dns_res: *Resolver, query: GetAddrInfo, globalThis: *jsc.JSGlobalO
             const errno = getaddrinfo_async_start_((&request.backend.libinfo.machport), name_z.ptr, null, (if ((hints != null)) (&hints.?) else null), GetAddrInfoRequest.getAddrInfoAsyncCallback, request);
             if ((errno != 0)) {
                 const errno_tag = @tagName(bun.sys.getErrno(errno));
-                _ = (blk_catch_1: { break :blk_catch_1 ((request.head.promise.rejectTask(globalThis, globalThis.createErrorInstance("getaddrinfo_async_start error: {s}", .{ errno_tag }))) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (request.head.promise.rejectTask(globalThis, globalThis.createErrorInstance("getaddrinfo_async_start error: {s}", .{ errno_tag }))) |_| {} else |__ce_1| { _ = &__ce_1;  }
                 if (request.cache.pending_cache) {
                     const pos = request.cache.pos_in_pending;
                     dns_res.pending_host_cache_native.buffer[cp_cast_int(usize, pos)] = undefined;
@@ -695,7 +695,7 @@ pub fn onComplete(self: *CAresNameInfo, result: jsc.JSValue) void {
             _ = &promise;
             const globalThis = self.globalThis;
             self.promise = .{};
-            _ = (blk_catch_5: { break :blk_catch_5 ((promise.resolveTask(globalThis, result)) catch |__ce_5| { _ = &__ce_5;  }); });
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_5| { _ = &__ce_5;  }
             _ = self.releaseInternal();
     }
 
@@ -1089,7 +1089,7 @@ pub fn onComplete(self: *CAresReverse, result: jsc.JSValue) void {
             _ = &promise;
             const globalThis = self.globalThis;
             self.promise = .{};
-            _ = (blk_catch_7: { break :blk_catch_7 ((promise.resolveTask(globalThis, result)) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_7| { _ = &__ce_7;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();
@@ -1184,7 +1184,7 @@ pub fn onCompleteWithArray(self: *DNSLookup, result: jsc.JSValue) void {
             _ = &promise;
             self.promise = .{};
             const globalThis = self.globalThis;
-            _ = (blk_catch_10: { break :blk_catch_10 ((promise.resolveTask(globalThis, result)) catch |__ce_10| { _ = &__ce_10;  }); });
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_10| { _ = &__ce_10;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();
@@ -1801,7 +1801,22 @@ pub fn prefetchFromJS(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             _ = &_hostname_z_guard;
             var ___hostname_z_guard_moved = false; _ = &___hostname_z_guard_moved;
             defer if (!___hostname_z_guard_moved) { ___hostname_z_guard_moved = true; const __T = @TypeOf(_hostname_z_guard); if (@typeInfo(__T) == .optional) { if (_hostname_z_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_z_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_z_guard; _drop_val.__cp_deinit(); } };
-            const port: u16 = (if (((arguments.len > 1) and (!arguments[1].isUndefinedOrNull()))) try globalThis.validateIntegerRange(arguments[1], u16, 443, .{ .field_name = "port", .always_allow_zero = true }) else 443);
+            var port: u16 = 443;
+            _ = &port;
+            if (((arguments.len > 1) and (!arguments[1].isUndefinedOrNull()))) {
+                const port_val = arguments[1];
+                if ((!port_val.isNumber())) {
+                    return globalThis.throwInvalidArgumentTypeValue("port", "number", port_val);
+                }
+                const f = port_val.asNumber();
+                if (((!std.math.isFinite(f)) or (@floor(f) != f))) {
+                    return globalThis.ERR(.OUT_OF_RANGE, "The value of \"port\" is out of range. It must be an integer. Received {f}", .{ bun.fmt.double(f) }).throw();
+                }
+                if (((f < 0) or (f > 65535))) {
+                    return globalThis.throwRangeError(f, .{ .field_name = "port", .min = 0, .max = 65535 });
+                }
+                port = @intFromFloat(f);
+            }
             _ = prefetch(jsc.VirtualMachine.get().uwsLoop(), hostname_z, port);
             return jsc.JSValue.js_undefined;
     }
@@ -3538,7 +3553,7 @@ pub fn onComplete(self: *@This(), result: jsc.JSValue) void {
             _ = &promise;
             const globalThis = self.globalThis;
             self.promise = .{};
-            _ = (blk_catch_1: { break :blk_catch_1 ((promise.resolveTask(globalThis, result)) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_1| { _ = &__ce_1;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();

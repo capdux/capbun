@@ -823,13 +823,19 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
             if (ssl_enabled) {
                 let tls: *TLSSocket = undefined;
                 if (prev_tls := prev_maybe_tls) {
-                    if (prev_handlers := prev_tls.handlers) {
-                        prev_handlers.deinit();
-                        handlers.vm.allocator.destroy(prev_handlers);
-                    }
+                    const prev_handlers = prev_tls.handlers;
+                    const was_active = prev_tls.flags.is_active;
                     bun.assert(prev_tls.this_value.isNotEmpty());
-                    prev_tls.handlers = handlers_ptr;
                     prev_tls.teardownForReconnect(handlers.vm);
+                    prev_tls.handlers = handlers_ptr;
+                    if (ph := prev_handlers) {
+                        if (was_active) {
+                            * = ph.markInactive();
+                        } else if (ph.active_connections == 0) {
+                            ph.deinit();
+                            handlers.vm.allocator.destroy(ph);
+                        }
+                    }
                     bun.assert(prev_tls.socket.socket == .detached);
                     if (old_connection := prev_tls.connection) {
                         old_connection.deinit();
@@ -900,12 +906,18 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                 let tcp: *TCPSocket = undefined;
                 if (prev_tcp := prev_maybe_tcp) {
                     bun.assert(prev_tcp.this_value.isNotEmpty());
-                    if (prev_handlers := prev_tcp.handlers) {
-                        prev_handlers.deinit();
-                        handlers.vm.allocator.destroy(prev_handlers);
-                    }
-                    prev_tcp.handlers = handlers_ptr;
+                    const prev_handlers = prev_tcp.handlers;
+                    const was_active = prev_tcp.flags.is_active;
                     prev_tcp.teardownForReconnect(handlers.vm);
+                    prev_tcp.handlers = handlers_ptr;
+                    if (ph := prev_handlers) {
+                        if (was_active) {
+                            * = ph.markInactive();
+                        } else if (ph.active_connections == 0) {
+                            ph.deinit();
+                            handlers.vm.allocator.destroy(ph);
+                        }
+                    }
                     bun.assert(prev_tcp.socket.socket == .detached);
                     if (old_connection := prev_tcp.connection) {
                         old_connection.deinit();
@@ -1008,12 +1020,18 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
             let socket: *SocketType = undefined;
             if (prev_sock := maybe_previous) {
                 bun.assert(prev_sock.this_value.isNotEmpty());
-                if (prev_handlers := prev_sock.handlers) {
-                    prev_handlers.deinit();
-                    handlers.vm.allocator.destroy(prev_handlers);
-                }
-                prev_sock.handlers = handlers_ptr;
+                const prev_handlers = prev_sock.handlers;
+                const was_active = prev_sock.flags.is_active;
                 prev_sock.teardownForReconnect(handlers.vm);
+                prev_sock.handlers = handlers_ptr;
+                if (ph := prev_handlers) {
+                    if (was_active) {
+                        * = ph.markInactive();
+                    } else if (ph.active_connections == 0) {
+                        ph.deinit();
+                        handlers.vm.allocator.destroy(ph);
+                    }
+                }
                 bun.assert(prev_sock.socket.socket == .detached);
                 if (old_connection := prev_sock.connection) {
                     old_connection.deinit();

@@ -151,6 +151,9 @@ else => @compileError(("Unhandled type " ++ @typeName(T))),
 
 pub fn implementEql(comptime T: type, val: *const T, other: *const T) bool {
         const tyinfo = @typeInfo(T);
+        if (comptime (((tyinfo == .@"struct") and (tyinfo.@"struct".layout == .@"packed")) and @hasDecl(T, "eql"))) {
+            return T.eql((if (comptime (@typeInfo(@TypeOf(T.eql)).@"fn".params[0].type.? == T)) val.* else val), (if (comptime (@typeInfo(@TypeOf(T.eql)).@"fn".params[1].type.? == T)) other.* else other));
+        }
         if (comptime bun.@"meta".isSimpleEqlType(T)) {
             return (val.* == other.*);
         }
@@ -595,6 +598,9 @@ pub inline fn eql(comptime T: type, lhs: *const T, rhs: *const T) bool {
                 return eql(TT, (&lhs.*.?), (&rhs.*.?));
             }
             return false;
+        }
+        if (comptime (((tyinfo == .@"struct") and (tyinfo.@"struct".layout == .@"packed")) and @hasDecl(T, "eql"))) {
+            return T.eql((if (comptime (@typeInfo(@TypeOf(T.eql)).@"fn".params[0].type.? == T)) lhs.* else lhs), (if (comptime (@typeInfo(@TypeOf(T.eql)).@"fn".params[1].type.? == T)) rhs.* else rhs));
         }
         if (comptime bun.@"meta".isSimpleEqlType(T)) {
             return (lhs.* == rhs.*);
