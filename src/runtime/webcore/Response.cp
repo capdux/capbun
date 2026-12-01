@@ -67,7 +67,7 @@ pub struct Init {
     method: Method = Method.GET,
 
     fn clone(ctx: *JSGlobalObject): Init ! bun.JSError {
-        let that = _;
+        let that: Init = _.*;
         const headers = _.headers;
         if (head := headers) {
             that.headers = head.cloneThis(ctx)?;
@@ -409,7 +409,12 @@ pub struct Init {
     const RespVoid = void;
     fn writeFormat(*_, comptime Formatter: type, formatter: *Formatter, writer: auto, comptime enable_ansi_colors: bool): RespVoid ! anyerror {
         const Writer = @TypeOf(writer);
-        writer.print("Response ({f}) {{\n", .{bun.fmt.size(_.#body.len(), .{})})?;
+        const body_len = _.#body.len();
+        if (body_len != Blob.max_size) {
+            writer.print("Response ({f}) {{\n", .{bun.fmt.size(body_len, .{})})?;
+        } else {
+            writer.writeAll("Response {\n")?;
+        }
 
         {
             formatter.indent += 1;

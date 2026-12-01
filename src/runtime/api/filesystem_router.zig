@@ -190,7 +190,7 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 }
                 var iter = try file_extensions.arrayIterator(globalThis);
                 _ = &iter;
-                _ = ((extensions.ensureTotalCapacityPrecise(iter.len)) catch unreachable);
+                _ = (extensions.ensureTotalCapacityPrecise(iter.len)) catch unreachable;
                 while (try iter.next()) |val| {
                     if ((!val.isString())) {
                         _ = origin_str.deinit();
@@ -239,11 +239,11 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             const root_dir_info = maybe_root_dir_info.?;
             var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = path_to_use, .extensions = (if ((extensions.items.len > 0)) extensions.items else default_extensions), .asset_prefix_path = asset_prefix_slice.slice() })) catch unreachable);
             _ = &router;
-            _ = (blk_catch_6: { break :blk_catch_6 ((router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) catch |__ce_6| { _ = &__ce_6; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
+            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_6| { _ = &__ce_6; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = origin_str.deinit();
             _ = arena_.deinit();
             _ = globalThis.allocator().destroy(arena_);
-            return globalThis.throwValue(try err_value); }); });
+            return globalThis.throwValue(try err_value); }
             if (try argument.get(globalThis, "origin")) |origin| {
                 _ = &origin;
                 if ((!origin.isString())) {
@@ -334,10 +334,10 @@ pub fn reload(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfram
             const root_dir_info = maybe_root_dir_info.?;
             var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = ((allocator.dupe(u8, self.router.config.dir)) catch unreachable), .extensions = ((allocator.dupe(string, self.router.config.extensions)) catch unreachable), .asset_prefix_path = self.router.config.asset_prefix_path })) catch unreachable);
             _ = &router;
-            _ = (blk_catch_14: { break :blk_catch_14 ((router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) catch |__ce_14| { _ = &__ce_14; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
+            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_14| { _ = &__ce_14; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = arena_.deinit();
             _ = globalThis.allocator().destroy(arena_);
-            return globalThis.throwValue(try err_value); }); });
+            return globalThis.throwValue(try err_value); }
             _ = self.router.deinit();
             _ = self.@"arena".deinit();
             _ = globalThis.allocator().destroy(self.@"arena");
@@ -365,7 +365,7 @@ pub fn @"match"(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfr
             if (argument.isCell()) {
                 if (argument.@"as"(jsc.WebCore.Request)) |req| {
                     _ = &req;
-                    _ = ((req.ensureURL()) catch unreachable);
+                    _ = (req.ensureURL()) catch unreachable;
                     break :brk req.url.toUTF8(globalThis.allocator());
                 }
                 if (argument.@"as"(jsc.WebCore.Response)) |resp| {
@@ -387,7 +387,16 @@ pub fn @"match"(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfr
                 _ = &prev_path_guard;
                 var __prev_path_guard_moved = false; _ = &__prev_path_guard_moved;
                 defer if (!__prev_path_guard_moved) { __prev_path_guard_moved = true; const __T = @TypeOf(prev_path_guard); if (@typeInfo(__T) == .optional) { if (prev_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { prev_path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = prev_path_guard; _drop_val.__cp_deinit(); } };
-                path = try ZigString.Slice.initDupe(globalThis.allocator(), URL.parse(path.slice()).pathname);
+                const parsed = URL.parse(path.slice());
+                if ((parsed.search.len > 0)) {
+                    const joined = try std.fmt.allocPrint(globalThis.allocator(), "{s}{s}", .{ parsed.pathname, parsed.search });
+                    defer {
+                    _ = globalThis.allocator().free(joined);
+                    }
+                    path = try ZigString.Slice.initDupe(globalThis.allocator(), joined);
+                } else {
+                    path = try ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname);
+                }
             }
             const url_path = (blk_catch_16: { break :blk_catch_16 ((URLPath.parse(path.slice())) catch |e| { _ = &e; return globalThis.throw("{s} parsing path: {s}", .{ @errorName(e), path.slice() }); }); });
             var params = Router.Param.List{  };

@@ -735,7 +735,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
-                resp.forceClose();
+                if (comptime @hasDecl(App.Response, "forceClose")) {
+                    resp.forceClose();
+                } else {
+                    * = resp.endWithoutBody(true);
+                }
                 _.reclaimPromiseCell();
             }
         }
@@ -1430,6 +1434,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             const _guard_ref = DeinitGuard<@TypeOf(&response_body_readable_stream_ref)>{ val: &response_body_readable_stream_ref };
                             const _guard_stream = StreamFinishGuard<@TypeOf(stream), @TypeOf(globalThis)>{ stream: stream, globalThis: globalThis, is_cancel: true };
                             let promise_mut = promise;
+                            promise_mut.setHandled(globalThis.vm());
                             req_ctx.handleRejectStream(globalThis, promise_mut.result(globalThis.vm()));
                         },
                     }
@@ -1996,7 +2001,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             streamLog("onReject()", .{});
 
             if (!req.flags.has_written_status) {
-                req.renderMetadata();
+                req.runErrorHandler(err);
+                return;
             }
 
             if (comptime debug_mode) {
@@ -2008,15 +2014,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
                         if (dev_server := server.dev_server) {
                             * = dev_server;
-                            // Render the error fallback HTML page like renderDefaultError does
-                            if (!req.flags.has_written_status) {
-                                req.flags.has_written_status = true;
-                                if (resp := req.resp) {
-                                    resp.writeStatus("500 Internal Server Error");
-                                    resp.writeHeader("content-type", MimeType.html.value);
-                                }
-                            }
-
                             const allocator = req.allocator;
                             const bb = bun.handleOom((DevErrorPage{
                                 message: "Stream error during server-side rendering",
@@ -2035,8 +2032,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         }
                     }
                 }
+            } else {
+                if (server := req.server) {
+                    if (!err.isEmptyOrUndefinedOrNull()) {
+                        server.vm.onUnhandledRejection(server.vm, globalThis, err);
+                    }
+                }
             }
-            req.endStream(req.shouldCloseConnection());
+            req.forceClose();
         }
 
         fn doRenderWithBody(*_, value: *jsc.WebCore.Body.Value, owned_readable: jsc.WebCore.ReadableStream?) {
@@ -2136,6 +2139,17 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                     return;
                                 }
                                 const resp = _.resp.?;
+                                if (pending_err := bs.pending_err) {
+                                    let e = pending_err;
+                                    const js_res = e.toJSWeak(globalThis);
+                                    const js_err = js_res[0];
+                                    js_err.ensureStillAlive();
+                                    bs.clearPendingErr();
+                                    stream.done(globalThis);
+                                    _.response_body_readable_stream_ref.deinit();
+                                    _.runErrorHandler(js_err);
+                                    return;
+                                }
                                 // If we've received the complete body by the time this function is called
                                 // we can avoid streaming it and just send it all at once.
                                 if (bs.has_received_last_chunk) {
@@ -2213,15 +2227,57 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         fn onPipe(*_, stream: jsc.WebCore.streams.Result, allocator: std.mem.Allocator) {
             let stream_ = stream;
-            const stream_needs_deinit = stream == .owned || stream == .owned_and_done;
+            const stream_needs_deinit = stream == .owned || stream == .owned_and_done || stream == .err;
             const is_done = stream.isDone();
             const _guard_stream = StreamResultDeinitGuard<@TypeOf(stream_)>{ stream: unsafe { &stream_ }, alloc: allocator, active: stream_needs_deinit };
-            const _guard_this = CondDerefGuard<*RequestContext>{ ptr: &_.*, active: is_done };
+            const _guard_this = CondDerefGuard<*RequestContext>{ ptr: &_.*, active: is_done || stream == .err };
 
             if (_.isAbortedOrEnded()) {
                 return;
             }
             const resp = _.resp.?;
+
+            if (stream == .err) {
+                let err_val = stream.err;
+                if (bs := _.byte_stream) {
+                    _.byte_stream = null;
+                    bs.unpipeWithoutDeref();
+                }
+                _.response_body_readable_stream_ref.deinit();
+                if (server := _.server) {
+                    const globalThis = server.globalThis;
+                    const js_res = err_val.toJSWeak(globalThis);
+                    const js_err = js_res[0];
+                    if (!_.flags.has_written_status) {
+                        _.runErrorHandler(js_err);
+                        return;
+                    }
+                    if (!js_err.isEmptyOrUndefinedOrNull()) {
+                        if (comptime debug_mode) {
+                            let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
+                            const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                            server.vm.runErrorHandler(js_err, &exception_list);
+                            if (dev_server := server.dev_server) {
+                                * = dev_server;
+                                const bb = bun.handleOom((DevErrorPage{
+                                    message: "Stream error during server-side rendering",
+                                    cwd: server.vm.transpiler.fs.top_level_dir,
+                                    exceptions: exception_list.items,
+                                    log: null,
+                                }).render(_.allocator));
+                                defer _.allocator.free(bb);
+                                * = resp.write(bb);
+                                _.endStream(_.shouldCloseConnection());
+                                return;
+                            }
+                        } else {
+                            server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                        }
+                    }
+                }
+                _.forceClose();
+                return;
+            }
 
             const chunk = stream.slice();
             // on failure, it will continue to allocate
@@ -2526,16 +2582,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.sendfile.remain
             else
                 _.blob.size();
-
-            const is_non_regular_file = if (store := _.blob.store())
-                store.data == .file && store.data.file.mode != 0 && !bun.isRegularFile(store.data.file.mode)
-            else
-                false;
-
-            status = if (status == 200 && size == 0 && !_.blob.isDetached() && !is_non_regular_file)
-                204
-            else
-                status;
 
             const ct_res = getContentType(
                 response.getInitHeaders(),

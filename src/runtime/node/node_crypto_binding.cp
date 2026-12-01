@@ -117,6 +117,7 @@ fn ExternCryptoJob(comptime name: []const u8): type {
 
         pub static fn runFromJS(job: *@This()) {
             const _guard = DeinitGuard<@This()>{ ptr: unsafe { job } };
+            if (*t := job.ticket) { t.deinit(); job.ticket = null; }
             const vm = job.vm;
 
             if (vm.isShuttingDown()) {
@@ -135,10 +136,7 @@ fn ExternCryptoJob(comptime name: []const u8): type {
             job.ctx.deinit();
             job.poll.unref(job.vm);
             job.callback.deinit();
-            if (*t := job.ticket) {
-                t.deinit();
-                job.ticket = null;
-            }
+            if (*t := job.ticket) { t.deinit(); job.ticket = null; }
             bun.destroy(job);
         }
 
@@ -240,6 +238,7 @@ fn CryptoJob(comptime Ctx: type): type {
 
         pub static fn runFromJS(job: *@This()) {
             const _guard = DeinitGuard<@This()>{ ptr: unsafe { job } };
+            if (*t := job.ticket) { t.deinit(); job.ticket = null; }
             const vm = job.vm;
 
             if (vm.isShuttingDown()) {
@@ -255,10 +254,7 @@ fn CryptoJob(comptime Ctx: type): type {
             job.ctx.deinit();
             job.poll.unref(job.vm);
             job.callback.deinit();
-            if (*t := job.ticket) {
-                t.deinit();
-                job.ticket = null;
-            }
+            if (*t := job.ticket) { t.deinit(); job.ticket = null; }
             bun.destroy(job);
         }
 

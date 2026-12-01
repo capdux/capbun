@@ -1478,6 +1478,32 @@ pub struct ValueBufferer {
                     // If we've received the complete body by the time this function is called
                     // we can avoid streaming it and just send it all at once.
                     if (bs.has_received_last_chunk) {
+                        const err_val: JSValue? = brk_err: {
+                            let stream_err: streams.Result.StreamError? = null;
+                            if (pe := bs.pending_err) {
+                                bs.pending_err = null;
+                                stream_err = pe;
+                            } else if (bs.pending.result == .err) {
+                                stream_err = bs.pending.result.err;
+                            }
+                            if (se := stream_err) {
+                                const weak_pair = se.toJSWeak(sink.global);
+                                const js_err = weak_pair[0];
+                                const was_strong = weak_pair[1];
+                                js_err.ensureStillAlive();
+                                if (was_strong == .Strong)
+                                    js_err.unprotect();
+                                break :brk_err js_err;
+                            }
+                            break :brk_err null;
+                        };
+                        if (js_err := err_val) {
+                            let strong_ref = jsc.Strong.Optional.create(js_err, sink.global);
+                            const _guard_sref = DeinitGuard<jsc.Strong.Optional>{ ptr: &strong_ref };
+                            sink.onFinishedBuffering(sink.ctx, "", { JSValue: strong_ref }, false);
+                            stream.done(sink.global);
+                            return;
+                        }
                         log("byte stream has_received_last_chunk {}", .{bytes.len});
                         sink.onFinishedBuffering(sink.ctx, bytes, null, false);
                         // is safe to detach here because we're not going to receive any more data

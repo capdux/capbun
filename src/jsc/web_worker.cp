@@ -763,6 +763,7 @@ pub struct LiveWorkers {
             if (h := target_vm.handle) {
                 h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);
             }
+            if (rare := target_vm.rare_data) rare.closeAllSocketGroups(target_vm);
             target_vm.pending_internal_promise.deinit();
             exit_code = target_vm.exit_handler.exit_code;
             globalObject = target_vm.global;
@@ -772,6 +773,7 @@ pub struct LiveWorkers {
         if (global := globalObject) {
             ScriptExecutionContext__markTerminating(global);
             WebWorker__teardownJSCVM(global);
+            if (loop_ := loop) loop_.drainClosedSockets();
         }
 
         // JSC is down; no more resolver/module-loader access past this point.

@@ -604,6 +604,7 @@ pub const FetchTasklet = struct {
     result: http.HTTPClientResult = .{},
     metadata: ?http.HTTPResponseMetadata = null,
     javascript_vm: *VirtualMachine = undefined,
+    vm_handle: ?jsc.VmHandle = null,
     global_this: *JSGlobalObject = undefined,
     request_body: HTTPRequestBody = undefined,
     request_body_streaming_buffer: ?*http.ThreadSafeStreamBuffer = null,
@@ -635,7 +636,7 @@ pub const FetchTasklet = struct {
     tracker: jsc.Debugger.AsyncTaskTracker,
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1),
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.vm_handle = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
 
 pub fn ref(self: *FetchTasklet) void {
             const count = self.ref_count.fetchAdd(1, .monotonic);
@@ -654,6 +655,24 @@ pub fn derefFromThread(self: *FetchTasklet) void {
             const count = self.ref_count.fetchSub(1, .monotonic);
             _ = debugAssert((count > 0));
             if ((count == 1)) {
+                if (self.vm_handle) |h| {
+                    _ = &h;
+                    if ((!h.scriptAllowed())) {
+                        _ = self.deinitWithoutJSC();
+                        return;
+                    }
+                    const ct = jsc.ConcurrentTask.fromCallback(self, FetchTasklet.deinit);
+                    switch (h.post(.regular, ct)) {
+.queued => {
+
+},
+.refused => |refused_ct| {
+_ = refused_ct.deinit();
+                    _ = self.deinitWithoutJSC();
+},
+}
+                    return;
+                }
                 if (self.javascript_vm.isShuttingDown()) {
                     _ = self.deinitWithoutJSC();
                     return;
@@ -728,6 +747,11 @@ pub fn clearData(self: *FetchTasklet, skip_jsc: bool) void {
                 if ((self.request_body != .ReadableStream)) {
                     _ = self.request_body.detach();
                 }
+            }
+            if (self.vm_handle) |*h| {
+                _ = &h;
+                _ = (h.*).deinit();
+                self.vm_handle = null;
             }
     }
 
@@ -1418,6 +1442,24 @@ pub fn abortListener(self: *FetchTasklet, reason: JSValue) void {
     }
 
 pub fn onWriteRequestDataDrain(self: *FetchTasklet) void {
+            if (self.vm_handle) |h| {
+                _ = &h;
+                if ((!h.scriptAllowed())) {
+                    return;
+                }
+                _ = self.ref();
+                const ct = jsc.ConcurrentTask.fromCallback(self, FetchTasklet.resumeRequestDataStream);
+                switch (h.post(.regular, ct)) {
+.queued => {
+
+},
+.refused => |refused_ct| {
+_ = refused_ct.deinit();
+                _ = self.derefFromThread();
+},
+}
+                return;
+            }
             if (self.javascript_vm.isShuttingDown()) {
                 return;
             }
@@ -1546,6 +1588,10 @@ pub fn queue(allocator: Allocator, global: *JSGlobalObject, fetch_options: *cons
             _ = &batch;
             _ = node.http.?.schedule(allocator, (&batch));
             _ = node.poll_ref.ref(global.bunVM());
+            if (global.bunVM().handle) |h| {
+                _ = &h;
+                node.vm_handle = h.clone();
+            }
             _ = node.ref();
             _ = bun.http.http_thread.schedule(batch);
             return node;
@@ -1607,6 +1653,15 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                 if (has_schedule_callback) {
                     return;
                 }
+            }
+            if (task.vm_handle) |h| {
+                _ = &h;
+                if ((!h.scriptAllowed())) {
+                    return;
+                }
+                const ct = task.concurrent_task.from(task, .manual_deinit);
+                _ = h.post(.regular, ct);
+                return;
             }
             if (task.javascript_vm.isShuttingDown()) {
                 return;

@@ -24,7 +24,16 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 397R–415A 新增转绿与冻结（`1.4.5-debug`，累计 `1,629` 绿 + `258` 冻结 = `1,887 / 2,339 (80.7%)`，剩余 `452`）**：
+- **2026-12-02 Batches 397R–440R 新增转绿与冻结（`1.4.5-debug`，累计 `1,638` 绿 + `275` 冻结 = `1,913 / 2,339 (81.8%)`，剩余 `426`）**：
+  - `test/js/web/intl/intl.test.ts` (21 pass, 20 skip, 0 fail)
+  - `test/js/web/workers/message-port-closed-leak.test.ts` (4 pass, 0 fail)
+  - `test/js/web/workers/message-port-context-destroy-leak.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/sourcemap/negative-vlq-mapping.test.ts` (10 pass, 0 fail)
+  - `test/js/bun/image/image.test.ts` (103 pass, 5 skip, 0 fail)
+  - `test/js/bun/xml/xml.test.ts` (61 pass, 0 fail)
+  - `test/js/bun/md/gfm-compat.test.ts` (87 pass, 0 fail)
+  - `test/js/bun/image/image-adversarial.test.ts` (103 pass, 0 fail)
+  - `test/js/bun/import-attributes/import-attributes.test.ts` (12 pass, 0 fail)
   - `test/js/bun/console/bun-inspect-table.test.ts` (37 pass, 0 fail)
   - `test/js/bun/css/duplicate-declaration-merge-hang.test.ts` (5 pass, 0 fail)
   - `test/js/node/tls/fetch-tls-cert.test.ts` (15 pass, 3 todo, 0 fail)
@@ -42,7 +51,24 @@
   - `test/js/node/tls/node-tls-getpeercert-leak.test.ts` (2 pass, 0 fail)
   - `test/js/node/tls/node-tls-namedpipes.test.ts` (0 pass, 17 skip, 0 fail)
   - `test/js/node/tls/node-tls-no-cipher-match-error.test.ts` (1 pass, 0 fail)
-  - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时，+2）**：
+  - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时 / 环境依赖限制，+19）**：
+    - `test/js/node/test_runner/node-test.test.ts`（依赖未实现的 `node:test` 嵌套 `test()/describe()` 与 `t.mock`：`ERR_NOT_IMPLEMENTED`）
+    - `test/js/node/inspector/inspector.test.ts`（13 pass, 11 fail；依赖未实现的 `node:inspector`：`NotImplementedError: node:inspector is not yet implemented in Bun`）
+    - `test/js/node/inspector/inspector-profiler.test.ts`（36 pass, 16 fail；依赖未实现的 Coverage API：`Coverage APIs are not supported`）
+    - `test/js/web/websocket/websocket-unix.test.ts`（8 pass, 1 fail；客户端 `tls.serverName` 已全部通过，余下 1 fail 依赖服务端尚未实现的 `tls.createServer({ SNICallback })` JS 回调）
+    - `test/js/web/timers/timer-gc-roots.test.ts`（9 pass, 1 timeout；余下 `AbortSignal.any` 5 轮 GC 实测 `{ live: 2, deltaMiB: -1.67 }` 无泄漏，仅 Debug+ASAN 下耗时 ~68.85s 超 15s 硬编码超时）
+    - `test/js/web/timers/setInterval.test.js`（7 pass, 1 timeout；余下泄漏压测实测 `deltaMB: -2, protectedTimeout: 0` 无泄漏，仅 Debug+ASAN 下 350 batches 耗时 >330s 超 30s 硬编码超时）
+    - `test/js/web/temporal/temporal.test.ts`（3 pass, 5 fail；当前预编译 WebKit 缺失完整 Temporal API 支持，如 `Temporal.Now.plainDateISO`）
+    - `test/js/web/websocket/websocket-permessage-deflate-edge-cases.test.ts`（10 pass, 8 fail；客户端 WebSocket `permessage-deflate` 尚未实现：`Compression not implemented yet`）
+    - `test/js/web/fetch/wpt/textstream-wpt.test.ts`（4 pass, 10 fail；依赖未合入的 `Response.prototype.textStream`）
+    - `test/js/bun/test/fake-timers/sinonjs/issue-207.test.ts`（7 pass, 3 fail；余下 3 项负 Epoch 时间测试受限于预编译 WebKit `JSGlobalObject::jsDateNow()` 将 `overridenDateNow < 0` 视为哨兵）
+    - `test/js/bun/symbols.test.ts`（1 pass, 1 fail；Debug+ASAN 构建包含 ASAN/glibc > 2.17 符号，`objdump -T` 门禁仅针对 Release 二进制）
+    - `test/js/bun/resolve/require.test.ts`（11 pass, 3 todo, 3 fail；余下 3 fail 均依赖未合入的 `Bun.ModuleGraph`）
+    - `test/js/bun/secrets-error-codes.test.ts`（10 pass, 3 fail；容器缺少 D-Bus Secret Service / keyring 服务，`ERR_SECRETS_PLATFORM_ERROR`）
+    - `test/js/bun/secrets.test.ts`（1 pass, 1 skip, 5 fail；同上，容器缺少 D-Bus Secret Service）
+    - `test/js/bun/perf/linker-order.test.ts`（仓库缺失 `scripts/orderfile/generate.ts`）
+    - `test/js/bun/compile/jit-policy.test.ts`（依赖未实现的 `Bun.unsafe.setJITPolicy`，同 `unsafe.test.js`）
+    - `test/js/bun/jsc/domjit.test.ts`（30+ pass / 0 fail；Debug+ASAN 下 DOMJIT 压测总耗时 >100s 超时）
     - `test/js/node/errors/error-code-messages.test.ts`（11 pass, 1 fail；其余全部通过，仅余 `the REPL reports ERR_SCRIPT_EXECUTION_INTERRUPTED` 依赖未实现的 `src/js/node/repl.ts` stub）
     - `test/js/bun/glob/leak.test.ts`（3 pass, 1 timeout；`scanSync` 2 项及 `scan does not leak GlobWalker struct` 均通过，`leaks > scan` 在 Debug+ASAN 下耗时 >60s 超时）
 

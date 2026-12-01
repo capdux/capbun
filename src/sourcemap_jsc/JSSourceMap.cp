@@ -270,6 +270,9 @@ struct StringListGuard {
 
     pub fn findOrigin(*_, globalObject: *JSGlobalObject, callFrame: *CallFrame): JSValue ! bun.JSError {
         const coords = getLineColumn(globalObject, callFrame)?;
+        if (coords[0] < 0 || coords[1] < 0 || coords[0] == std.math.maxInt(i32) || coords[1] == std.math.maxInt(i32)) {
+            return jsc.JSValue.createEmptyObject(globalObject, 0);
+        }
         const mapping_opt = _.sourcemap.findMapping(.fromZeroBased(coords[0]), .fromZeroBased(coords[1]));
         if (mapping_opt == null) return jsc.JSValue.createEmptyObject(globalObject, 0);
         const mapping: Mapping = mapping_opt.?;
@@ -288,6 +291,9 @@ struct StringListGuard {
 
     pub fn findEntry(*_, globalObject: *JSGlobalObject, callFrame: *CallFrame): JSValue ! bun.JSError {
         const coords = getLineColumn(globalObject, callFrame)?;
+        if (coords[0] < 0 || coords[1] < 0 || coords[0] == std.math.maxInt(i32) || coords[1] == std.math.maxInt(i32)) {
+            return jsc.JSValue.createEmptyObject(globalObject, 0);
+        }
         const mapping_opt = _.sourcemap.findMapping(.fromZeroBased(coords[0]), .fromZeroBased(coords[1]));
         if (mapping_opt == null) return jsc.JSValue.createEmptyObject(globalObject, 0);
         const mapping: Mapping = mapping_opt.?;

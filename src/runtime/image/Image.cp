@@ -371,8 +371,7 @@ static fn sourceFromJS(global: *jsc.JSGlobalObject, value: jsc.JSValue, this_val
         // through ITS OWN `.bytes()` at terminal time, so we inherit whatever
         // that store type does (file → ReadFile, S3 → fetch, etc.) without
         // knowing about it here.
-        if (blob.store != null)
-            return { blob: .create(value, global) };
+        return { blob: .create(value, global) };
     }
     return global.throwInvalidArguments("Image() input must be a path string, data: URL, ArrayBuffer, TypedArray or Blob", {});
 }

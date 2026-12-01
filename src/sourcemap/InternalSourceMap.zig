@@ -186,12 +186,18 @@ pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) bool {
                             pos = (pos + 1);
                             _ = readVarint(bytes, @as(*usize, @ptrCast(@alignCast(&(pos)))));
                         }
-                        pos = (pos + 1);
+                        if ((pos < bytes.len)) {
+                            pos = (pos + 1);
+                        }
                     }
                     if (((flags & flag_has_src_idx) != 0)) {
-                        self.src_idx_mask = (bytes.ptr + pos);
-                        pos = (pos + 8);
-                        self.src_idx_exc_pos = pos;
+                        if (((pos + 8) <= bytes.len)) {
+                            self.src_idx_mask = (bytes.ptr + pos);
+                            pos = (pos + 8);
+                            self.src_idx_exc_pos = pos;
+                        } else {
+                            self.flags = (self.flags & (~flag_has_src_idx));
+                        }
                     }
                 }
             }
@@ -256,7 +262,7 @@ pub fn nextRare(self: *WindowReader, delta_idx: u8, d_gen_line: *i32, d_orig_lin
                         d_orig_line.* = d_gen_line.*;
                     }
                     self.gen_line_exc_pos = p;
-                    self.gen_line_exc_next_idx = self.bytes[@as(usize, @intCast(p))];
+                    self.gen_line_exc_next_idx = (if ((p < self.bytes.len)) self.bytes[@as(usize, @intCast(p))] else 255);
                 }
                 if ((((self.flags & flag_has_src_idx) != 0) and (!testBit(self.src_idx_mask, delta_idx)))) {
                     state.source_index = (state.source_index + readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.src_idx_exc_pos))))));
@@ -1107,6 +1113,9 @@ pub fn readVarint(bytes: []const u8, pos: *usize) i32 {
 
 });
         _ = &i;
+        if ((i >= bytes.len)) {
+            return 0;
+        }
         const first = bytes[@as(usize, @intCast(i))];
         i = (i + 1);
         if ((first < 128)) {

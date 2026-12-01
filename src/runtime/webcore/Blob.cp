@@ -2592,7 +2592,7 @@ pub struct BlobExternalSharedDescriptor {
                     return;
                 }
 
-                if (store.data.file.seekable != null && store.data.file.seekable.? == false) {
+                if (store.data.file.seekable == null || !store.data.file.seekable.?) {
                     return;
                 }
             }

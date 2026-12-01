@@ -107,6 +107,7 @@ fn writeVarint(buf: [*]u8!, signed: i32): usize {
 
 fn readVarint(bytes: []const u8, pos: *usize!): i32 {
     let i = unsafe { pos.* };
+    if (i >= bytes.len) return 0;
     const first = bytes[i];
     i += 1;
     if (first < 0x80) {
@@ -185,12 +186,16 @@ struct WindowReader {
                         pos += 1;
                         * = readVarint(bytes, *pos!);
                     }
-                    pos += 1;
+                    if (pos < bytes.len) pos += 1;
                 }
                 if ((flags & flag_has_src_idx) != 0) {
-                    _.src_idx_mask = bytes.ptr + pos;
-                    pos += 8;
-                    _.src_idx_exc_pos = pos;
+                    if (pos + 8 <= bytes.len) {
+                        _.src_idx_mask = bytes.ptr + pos;
+                        pos += 8;
+                        _.src_idx_exc_pos = pos;
+                    } else {
+                        _.flags &= ~flag_has_src_idx;
+                    }
                 }
             }
         }
@@ -235,7 +240,7 @@ struct WindowReader {
                 d_gen_line.* = readVarint(_.bytes, *p!);
                 if (testBit(_.base + win_hdr.orig_line_eq_mask_off, delta_idx)) d_orig_line.* = d_gen_line.*;
                 _.gen_line_exc_pos = p;
-                _.gen_line_exc_next_idx = _.bytes[p];
+                _.gen_line_exc_next_idx = if (p < _.bytes.len) _.bytes[p] else 0xFF;
             }
             if ((_.flags & flag_has_src_idx) != 0 && !testBit(_.src_idx_mask, delta_idx)) {
                 state.source_index += readVarint(_.bytes, *_.src_idx_exc_pos!);

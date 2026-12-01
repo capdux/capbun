@@ -326,6 +326,7 @@ export class FetchTasklet {
     result: http.HTTPClientResult = .{};
     metadata: http.HTTPResponseMetadata? = null;
     javascript_vm: *VirtualMachine = undefined;
+    vm_handle: jsc.VmHandle? = null,
     global_this: *JSGlobalObject = undefined;
     request_body: HTTPRequestBody = undefined;
     request_body_streaming_buffer: (*http.ThreadSafeStreamBuffer)? = null;
@@ -388,6 +389,21 @@ export class FetchTasklet {
         debugAssert(count > 0);
 
         if (count == 1) {
+            if (h := _.vm_handle) {
+                if (!h.scriptAllowed()) {
+                    _.deinitWithoutJSC();
+                    return;
+                }
+                const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.deinit);
+                switch (h.post(.regular, ct)) {
+                    .queued => {},
+                    .refused => |refused_ct| {
+                        refused_ct.deinit();
+                        _.deinitWithoutJSC();
+                    },
+                }
+                return;
+            }
             if (_.javascript_vm.isShuttingDown()) {
                 _.deinitWithoutJSC();
                 return;
@@ -467,6 +483,11 @@ export class FetchTasklet {
             _.clearSink();
         } else if (_.request_body != .ReadableStream) {
             _.request_body.detach();
+        }
+
+        if (*h := _.vm_handle) {
+            h.deinit();
+            _.vm_handle = null;
         }
     }
 
@@ -1347,6 +1368,19 @@ export class FetchTasklet {
     }
 
     pub fn onWriteRequestDataDrain(*_) {
+        if (h := _.vm_handle) {
+            if (!h.scriptAllowed()) return;
+            _.ref();
+            const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.resumeRequestDataStream);
+            switch (h.post(.regular, ct)) {
+                .queued => {},
+                .refused => |refused_ct| {
+                    refused_ct.deinit();
+                    _.derefFromThread();
+                },
+            }
+            return;
+        }
         if (_.javascript_vm.isShuttingDown()) return;
         _.ref();
         _.javascript_vm.eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.fromCallback(_, FetchTasklet.resumeRequestDataStream));
@@ -1466,6 +1500,9 @@ export class FetchTasklet {
         let batch: ThreadPool.Batch = .{};
         node.http.?.schedule(allocator, &batch);
         node.poll_ref.ref(global.bunVM());
+        if (h := global.bunVM().handle) {
+            node.vm_handle = h.clone();
+        }
 
         node.ref();
         bun.http.http_thread.schedule(batch);
@@ -1537,6 +1574,12 @@ export class FetchTasklet {
             if (has_schedule_callback) {
                 return;
             }
+        }
+        if (h := task.vm_handle) {
+            if (!h.scriptAllowed()) return;
+            const ct = task.concurrent_task.from(task, .manual_deinit);
+            * = h.post(.regular, ct);
+            return;
         }
         if (task.javascript_vm.isShuttingDown()) return;
         task.javascript_vm.eventLoop().enqueueTaskConcurrent(task.concurrent_task.from(task, .manual_deinit));

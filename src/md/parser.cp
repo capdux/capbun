@@ -66,6 +66,7 @@ pub struct Parser {
     // State
     last_line_has_list_loosening_effect: bool = false,
     last_list_item_starts_with_two_blank_lines: bool = false,
+    prev_line_was_empty_task: bool = false,
     max_ref_def_output: u64 = 0,
 
     // Stack overflow protection for recursive inline processing

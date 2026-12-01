@@ -192,6 +192,18 @@ pub fn initExactRefs(globalThis: *JSGlobalObject, stream: ReadableStream, contex
                     if (byte_stream.has_received_last_chunk) {
                         sink.status = .done;
                         const err = brk_err: {
+                        if (byte_stream.pending_err) |pe| {
+                            _ = &pe;
+                            byte_stream.pending_err = null;
+                            const weak_pair = pe.toJSWeak(sink.globalThis);
+                            const js_err = weak_pair[0];
+                            const was_strong = weak_pair[1];
+                            _ = js_err.ensureStillAlive();
+                            if ((was_strong == .Strong)) {
+                                _ = js_err.unprotect();
+                            }
+                            break :brk_err js_err;
+                        }
                         const pending = byte_stream.pending.result;
                         if ((pending == .err)) {
                             const weak_pair = pending.err.toJSWeak(sink.globalThis);

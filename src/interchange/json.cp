@@ -1057,6 +1057,10 @@ fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, start_p
             i += 1;
             continue;
         }
+        if (c == 0xEF && i + 2 < contents.len && contents[i + 1] == 0xBB && contents[i + 2] == 0xBF) {
+            i += 3;
+            continue;
+        }
         if (c == '/') {
             if (i + 1 < contents.len && contents[i + 1] == '/') {
                 i += 2;

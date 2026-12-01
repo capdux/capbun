@@ -471,9 +471,7 @@ pub fn sourceFromJS(global: *jsc.JSGlobalObject, value: jsc.JSValue, this_value:
             if ((view.len > 0)) {
                 return .{ .owned = try bun.default_allocator.dupe(u8, view) };
             }
-            if ((blob.store != null)) {
-                return .{ .blob = .create(value, global) };
-            }
+            return .{ .blob = .create(value, global) };
         }
         return global.throwInvalidArguments("Image() input must be a path string, data: URL, ArrayBuffer, TypedArray or Blob", .{});
 }
@@ -694,7 +692,7 @@ return null;
 }
 }
 
-pub fn pinForTask(self: Image, this_value: jsc.JSValue, _: *jsc.JSGlobalObject) PinTaskError!PipelineTaskInput {
+pub fn pinForTask(self: *const Image, this_value: jsc.JSValue, _: *jsc.JSGlobalObject) PinTaskError!PipelineTaskInput {
         switch (self.source) {
 .js_buffer => {
 const v_opt = js.sourceJSGetCached(this_value);
@@ -793,7 +791,7 @@ pub fn getHeight(self: *Image, _: *jsc.JSGlobalObject) jsc.JSValue {
 pub fn doMetadata(self: *Image, global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         if (self.jsThreadBytes(callframe.@"this"(), global)) |buf| {
             _ = &buf;
-            if ((blk_catch_2: { break :blk_catch_2 ((codecs.probe(buf, self.max_pixels)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); })) |p| {
+            if (((codecs.probe(buf, self.max_pixels)) catch null)) |p| {
                 _ = &p;
                 var w = p.width;
                 _ = &w;
@@ -1038,19 +1036,19 @@ if ((image.source == .blob)) {
             }
             const this_val_opt = image.this_ref.tryGet();
             if ((this_val_opt == null)) {
-                _ = (blk_catch_6: { break :blk_catch_6 ((outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) catch |__ce_6| { _ = &__ce_6;  }); });
+                if (outer.reject(global, global.createErrorInstance("Image: collected before read completed", .{}))) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 _ = deliver.deinit();
                 return;
             }
             const this_value = this_val_opt.?;
             const inner = (blk_catch_7: { break :blk_catch_7 ((image.schedule(global, this_value, kind, deliver)) catch |__ce_7| { _ = &__ce_7; _ = deliver.deinit();
-            _ = (blk_catch_8: { break :blk_catch_8 ((outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) catch |__ce_8| { _ = &__ce_8;  }); });
+            if (outer.reject(global, global.createErrorInstance("Image: pipeline schedule failed", .{}))) |_| {} else |__ce_8| { _ = &__ce_8;  }
             return; }); });
-            _ = (blk_catch_9: { break :blk_catch_9 ((outer.resolve(global, inner)) catch |__ce_9| { _ = &__ce_9;  }); });
+            if (outer.resolve(global, inner)) |_| {} else |__ce_9| { _ = &__ce_9;  }
 },
 .err => |e| {
 _ = deliver.deinit();
-            _ = (blk_catch_10: { break :blk_catch_10 ((outer.reject(global, e.toErrorInstance(global))) catch |__ce_10| { _ = &__ce_10;  }); });
+            if (outer.reject(global, e.toErrorInstance(global))) |_| {} else |__ce_10| { _ = &__ce_10;  }
 },
 }
     }
@@ -1125,7 +1123,7 @@ pub fn run(self: *PipelineTask) void {
                 input = self.input.slice();
             }
             if ((self.kind == .metadata)) {
-                if ((blk_catch_11: { break :blk_catch_11 ((codecs.probe(input, self.max_pixels)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 null; }); })) |p| {
+                if (((codecs.probe(input, self.max_pixels)) catch null)) |p| {
                     _ = &p;
                     var w = p.width;
                     _ = &w;
@@ -1176,8 +1174,8 @@ pub fn run(self: *PipelineTask) void {
             if ((self.auto_orient and (src_format == .jpeg))) {
                 const orient = exif.readJpeg(input);
                 if ((orient != .normal)) {
-                    _ = (blk_catch_14: { break :blk_catch_14 ((PipelineTask.applyOrientation((&decoded), orient)) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
-                    return; }); });
+                    if (PipelineTask.applyOrientation((&decoded), orient)) |_| {} else |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+                    return; }
                 }
             }
             if ((self.kind == .metadata)) {
@@ -1188,8 +1186,8 @@ pub fn run(self: *PipelineTask) void {
                 self.result = (blk_catch_15: { break :blk_catch_15 ((PipelineTask.makePlaceholder(decoded.rgba, decoded.width, decoded.height)) catch |e| { _ = &e; break :blk_catch_15 @as(PipelineResult, PipelineResult{ .@"err" = e }); }); });
                 return;
             }
-            _ = (blk_catch_16: { break :blk_catch_16 ((self.applyPipeline((&decoded))) catch |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
-            return; }); });
+            if (self.applyPipeline((&decoded))) |_| {} else |e| { _ = &e; self.result = PipelineResult{ .@"err" = e };
+            return; }
             var enc: codecs.EncodeOptions = ((self.kind.encode) orelse (.{ .format = (switch (src_format) {
 .bmp, .tiff, .gif => .png,
 else => src_format,
@@ -1308,7 +1306,7 @@ var enc_out = enc.out;
 const dest_js_opt = dest.get();
             if ((dest_js_opt == null)) {
                 _ = enc.out.deinit();
-                _ = (blk_catch_21: { break :blk_catch_21 ((promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) catch |__ce_21| { _ = &__ce_21;  }); });
+                if (promise.reject(global, global.createErrorInstance("Image.write: destination was collected", .{}))) |_| {} else |__ce_21| { _ = &__ce_21;  }
                 return;
             }
             const dest_js = dest_js_opt.?;

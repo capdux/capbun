@@ -15,6 +15,7 @@
 #if !OS(WINDOWS)
 
 #include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <unicode/utypes.h>
 
@@ -37,9 +38,14 @@ extern "C" void Bun__ensureICUDefaultLocale()
     // is pinned too, which is harmless.
     char canonical[256];
     UErrorCode status = U_ZERO_ERROR;
-    uloc_canonicalize(localeID, canonical, sizeof(canonical), &status);
-    if (U_SUCCESS(status))
-        return;
+    int32_t len = uloc_canonicalize(localeID, canonical, sizeof(canonical), &status);
+    if (U_SUCCESS(status)) {
+        const char* at = (len >= 0 && len < static_cast<int32_t>(sizeof(canonical))) ? std::strchr(canonical, '@') : nullptr;
+        if (!at && status != U_STRING_NOT_TERMINATED_WARNING)
+            return;
+        if (at && std::strlen(at) < 157)
+            return;
+    }
 
     status = U_ZERO_ERROR;
     uloc_setDefault("en_US", &status);

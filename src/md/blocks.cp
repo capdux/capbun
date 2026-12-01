@@ -34,6 +34,8 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
     let n_children: u32 = 0;
     let container = Container{};
     const prev_line_has_list_loosening_effect = p.last_line_has_list_loosening_effect;
+    const prev_empty_task = p.prev_line_was_empty_task;
+    p.prev_line_was_empty_task = false;
 
     line.* = {};
     line.enforce_new_block = false;
@@ -179,6 +181,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 // md4c issue #6: Track empty list items that start with 2+ blank lines.
                 // A list item can begin with at most one blank line.
                 if (n_parents > 0 && p.containers.items[n_parents - 1].ch != '>' &&
+                    !p.containers.items[n_parents - 1].is_task &&
                     n_brothers + n_children == 0 && p.current_block == null &&
                     p.block_bytes.items.len > @sizeOf(BlockHeader))
                 {
@@ -465,7 +468,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
 
         // Default: normal text line
         line.type = .text;
-        if (effective_pivot_type == .text && n_brothers + n_children == 0) {
+        if ((effective_pivot_type == .text || prev_empty_task) && n_brothers + n_children == 0) {
             // Lazy continuation
             n_parents = p.n_containers;
         }
@@ -492,6 +495,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 line.beg = off;
                 if (off >= p.size || helpers.isNewline(p.text[off])) {
                     line.type = .blank;
+                    p.prev_line_was_empty_task = true;
                 }
             }
         }

@@ -197,7 +197,7 @@ pub fn terminateAllAndWait(timeout_ms: u64) void {
         if ((LiveWorkers.outstanding.load(.acquire) == 0)) {
             return;
         }
-        var timer = (blk_catch_0: { break :blk_catch_0 ((std.time.Timer.start()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+        var timer = ((std.time.Timer.start()) catch null);
         _ = &timer;
         const deadline_ns = (timeout_ms * std.time.ns_per_ms);
         while (true) {
@@ -237,9 +237,9 @@ pub fn terminateAllAndWait(timeout_ms: u64) void {
                     _ = log("terminateAllAndWait: timed out with {d} outstanding", .{ n });
                     return;
                 }
-                _ = (blk_catch_1: { break :blk_catch_1 ((bun.Futex.wait((&LiveWorkers.outstanding), n, (deadline_ns - elapsed))) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (bun.Futex.wait((&LiveWorkers.outstanding), n, (deadline_ns - elapsed))) |_| {} else |__ce_1| { _ = &__ce_1;  }
             } else {
-                _ = (blk_catch_2: { break :blk_catch_2 ((std.Thread.yield()) catch |__ce_2| { _ = &__ce_2;  }); });
+                if (std.Thread.yield()) |_| {} else |__ce_2| { _ = &__ce_2;  }
             }
         }
 }
@@ -404,7 +404,7 @@ pub fn threadMain(self: *WebWorker) void {
         if (self.hasRequestedTerminate()) {
             _ = self.shutdown();
         }
-        _ = (blk_catch_4: { break :blk_catch_4 ((self.startVM()) catch |e| { _ = &e; break :blk_catch_4 @as(void, Output.panic("An unhandled error occurred while starting a worker: {s}\n", .{ @errorName(e) })); }); });
+        if (self.startVM()) |_| {} else |e| { _ = &e; _ = Output.panic("An unhandled error occurred while starting a worker: {s}\n", .{ @errorName(e) }); }
         _ = self.vm.?.global.vm().holdAPILock(self, jsc.OpaqueWrap(WebWorker, WebWorker.spin));
 }
 
@@ -429,7 +429,7 @@ pub fn startVM(self: *WebWorker) !void {
             _ = &diag;
             var iter: bun.clap.args.SliceIterator = .init(new_args.items);
             _ = &iter;
-            var maybe_args = (blk_catch_5: { break :blk_catch_5 ((bun.clap.parseEx(bun.clap.Help, bun.cli.Command.Tag.RunCommand.params(), (&iter), .{ .diagnostic = (&diag), .allocator = bun.default_allocator, .stop_after_positional_at = 1 })) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 null; }); });
+            var maybe_args = ((bun.clap.parseEx(bun.clap.Help, bun.cli.Command.Tag.RunCommand.params(), (&iter), .{ .diagnostic = (&diag), .allocator = bun.default_allocator, .stop_after_positional_at = 1 })) catch null);
             _ = &maybe_args;
             if (maybe_args) |args_ro| {
                 _ = &args_ro;
@@ -498,7 +498,7 @@ pub fn startVM(self: *WebWorker) !void {
             }
             return;
         }
-        _ = (blk_catch_6: { break :blk_catch_6 ((b.configureDefines()) catch |__ce_6| { _ = &__ce_6; worker_vm.exit_handler.exit_code = 1;
+        if (b.configureDefines()) |_| {} else |__ce_6| { _ = &__ce_6; worker_vm.exit_handler.exit_code = 1;
         {
             _ = self.vm_lock.lock();
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
@@ -508,7 +508,7 @@ pub fn startVM(self: *WebWorker) !void {
             self.vm = worker_vm;
         }
         _ = self.setRequestedTerminate();
-        return; }); });
+        return; }
         _ = worker_vm.loadExtraEnvAndSourceCodePrinter();
         {
             _ = self.vm_lock.lock();
@@ -651,6 +651,10 @@ pub fn shutdown(self: *WebWorker) noreturn {
                 _ = &h;
                 _ = h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);
             }
+            if (target_vm.rare_data) |rare| {
+                _ = &rare;
+                _ = rare.closeAllSocketGroups(target_vm);
+            }
             _ = target_vm.pending_internal_promise.deinit();
             exit_code = target_vm.exit_handler.exit_code;
             globalObject = target_vm.global;
@@ -659,6 +663,10 @@ pub fn shutdown(self: *WebWorker) noreturn {
             _ = &global;
             _ = ScriptExecutionContext__markTerminating(global);
             _ = WebWorker__teardownJSCVM(global);
+            if (loop) |loop_| {
+                _ = &loop_;
+                _ = loop_.drainClosedSockets();
+            }
         }
         _ = LiveWorkers.unregister(self);
         _ = WebWorker__dispatchExit(cpp_worker, exit_code);
@@ -724,7 +732,7 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         _ = &_guard_str;
         var ___guard_str_moved = false; _ = &___guard_str_moved;
         defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_10: { break :blk_catch_10 ((bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, self.cpp_worker, str, err_val })) catch |e| { _ = &e; _ = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?); }); });
+        if (bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, self.cpp_worker, str, err_val })) |_| {} else |e| { _ = &e; _ = vm.global.reportUncaughtException((vm.global.takeException(e).asException(vm.global.vm())).?); }
 }
 
 pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_instance_or_exception: jsc.JSValue) void {
@@ -739,13 +747,12 @@ pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobal
         defer if (!___guard_array_moved) { ___guard_array_moved = true; const __T = @TypeOf(_guard_array); if (@typeInfo(__T) == .optional) { if (_guard_array) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_array.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_array; _drop_val.__cp_deinit(); } };
         const worker = ((vm.worker) orelse (@panic("Assertion failure: no worker")));
         const writer = (&array.writer);
-        _ = (blk_catch_11: { break :blk_catch_11 ((jsc.ConsoleObject.format2(.Debug, globalObject, (&error_instance)[0..1].ptr, 1, writer, .{ .enable_colors = false, .add_newline = false, .flush = false, .max_depth = 32 })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        if (jsc.ConsoleObject.format2(.Debug, globalObject, (&error_instance)[0..1].ptr, 1, writer, .{ .enable_colors = false, .add_newline = false, .flush = false, .max_depth = 32 })) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
             if ((globalObject.throwOutOfMemory() == error.JSError)) {
             }
         }
-        error_instance = (globalObject.tryTakeException()).?;
-        break :blk_catch_11 {}; }); });
-        _ = (blk_catch_12: { break :blk_catch_12 ((writer.flush()) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
+        error_instance = (globalObject.tryTakeException()).?; }
+        if (writer.flush()) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
         _ = jsc.markBinding(@src());
         _ = WebWorker__dispatchError(globalObject, worker.cpp_worker, bun.String.cloneUTF8(array.written()), error_instance);
         _ = worker.setRequestedTerminate();

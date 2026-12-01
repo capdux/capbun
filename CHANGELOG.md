@@ -2661,3 +2661,8 @@
 - **CP 源码与生成 Zig**：`src/css/generics.{cp,zig}`、`src/runtime/api/BunObject.{cp,zig}`、`src/runtime/node/net/BlockList.{cp,zig}`、`src/runtime/node/{node_fs,node_crypto_binding}.{cp,zig}`、`src/runtime/dns_jsc/dns.{cp,zig}`、`src/runtime/socket/{Listener,UpgradedDuplex,socket,ssl_wrapper}.{cp,zig}`、`src/http/InternalState.{cp,zig}`、`src/jsc/{JSValue,ipc}.{cp,zig}`。
 - **C++/C/TS**：`packages/bun-usockets/src/{context.c,loop.c}`、`src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`、`src/js/builtins/ReadableStreamInternals.ts`、`src/js/node/{net.ts,tls.ts,_http_server.ts,fs.promises.ts}`。
 - **台账**：`test/stats.md` 更新至 `1,887 / 2,339 (80.7%)`（`1,629` 绿 + `258` 冻结）。
+
+## [2026-12-02 09:08] Batches 416R–440R 里程碑（`1,638` 绿 + `275` 冻结 = `1,913 / 2,339 = 81.8%`，`+9` 绿 / `+17` 冻结）
+- **CP 源码与生成 Zig**：`src/md/{parser,blocks}.{cp,zig}`、`src/interchange/json.{cp,zig}`、`src/sourcemap/{InternalSourceMap,Mapping}.{cp,zig}`、`src/sourcemap_jsc/JSSourceMap.{cp,zig}`、`src/runtime/image/Image.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/runtime/webcore/{Body,Request,Response,ResumableSink,streams,fetch/FetchTasklet}.{cp,zig}`、`src/runtime/server/RequestContext.{cp,zig}`、`src/runtime/node/node_crypto_binding.{cp,zig}`、`src/jsc/web_worker.{cp,zig}`。
+- **C/C++**：`vendor/libjpeg-turbo/src/turbojpeg.c`、`src/jsc/bindings/bun_icu_default_locale.cpp`。
+- **台账**：`test/stats.md` 更新至 `1,913 / 2,339 (81.8%)`（`1,638` 绿 + `275` 冻结）。

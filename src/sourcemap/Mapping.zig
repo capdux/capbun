@@ -607,7 +607,8 @@ const c = remain[0];
                 }
                 remain = remain[name_index_delta.start..];
                 if (options.allow_names) {
-                    name_index = (name_index + (if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value));
+                    const next_name_idx: i64 = ((if (comptime @typeInfo(@TypeOf(name_index)) == .@"enum") cp_cast_int(i64, @intFromEnum(name_index)) else cp_cast_int(i64, name_index)) + (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))) else cp_cast_int(i64, (if (@typeInfo(@TypeOf(name_index_delta)) == .@"enum") @intFromEnum(name_index_delta) else name_index_delta.value))));
+                    name_index = @as(i32, @truncate(next_name_idx));
                     if ((!has_names)) {
                         if (mapping_guard.list.ensureWithNames(allocator)) |_| {} else |__ce_3| { _ = &__ce_3; return ParseResult{ .fail = .{ .msg = "Out of memory", .err = error.OutOfMemory, .loc = .{ .start = (if (comptime @typeInfo(@TypeOf((bytes.len - remain.len))) == .@"enum") cp_cast_int(i32, @intFromEnum((bytes.len - remain.len))) else cp_cast_int(i32, (bytes.len - remain.len))) } } }; }
                     }

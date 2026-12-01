@@ -139,8 +139,8 @@ pub const Init = struct {
     status_text: bun.String = bun.String.empty,
     method: Method = Method.GET,
 
-pub fn clone(self: Init, ctx: *JSGlobalObject) bun.JSError!Init {
-            var that = self;
+pub fn clone(self: *const Init, ctx: *JSGlobalObject) bun.JSError!Init {
+            var that: Init = self.*;
             _ = &that;
             const headers = self.headers;
             if (headers) |head| {
@@ -437,7 +437,12 @@ pub fn header(self: *const Response, name: bun.webcore.FetchHeaders.HTTPHeaderNa
 
 pub fn writeFormat(self: *Response, comptime Formatter: type, formatter: *Formatter, writer: anytype, comptime enable_ansi_colors: bool) anyerror!RespVoid {
         const Writer = @TypeOf(writer);
-        _ = try writer.print("Response ({f}) {{\n", .{ bun.fmt.size(self.#body.len(), .{}) });
+        const body_len = self.#body.len();
+        if ((body_len != Blob.max_size)) {
+            _ = try writer.print("Response ({f}) {{\n", .{ bun.fmt.size(body_len, .{}) });
+        } else {
+            _ = try writer.writeAll("Response {\n");
+        }
         {
             formatter.indent = (formatter.indent + 1);
             defer {

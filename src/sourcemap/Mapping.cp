@@ -598,7 +598,8 @@ export @root struct Mapping {
                         remain = remain[name_index_delta.start..];
 
                         if (options.allow_names) {
-                            name_index += name_index_delta.value;
+                            const next_name_idx: i64 = @as(i64, name_index) + @as(i64, name_index_delta.value);
+                            name_index = @as(i32, @truncate(next_name_idx));
                             if (!has_names) {
                                 mapping_guard.list.ensureWithNames(allocator) catch {
                                     return ParseResult{

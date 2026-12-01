@@ -1509,7 +1509,7 @@ pub fn resolveSize(self: *Blob) void {
                         self.size = Blob.windowSize(self.size, available);
                         return;
                     }
-                    if (((store.data.file.seekable != null) and (store.data.file.seekable.? == false))) {
+                    if (((store.data.file.seekable == null) or (!store.data.file.seekable.?))) {
                         return;
                     }
                 }

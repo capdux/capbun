@@ -1389,6 +1389,43 @@ _ = assert((bs.pipe.ctx == null));
                 _ = assert((sink.byte_stream == null));
                 const bytes = bs.buffer.items;
                 if (bs.has_received_last_chunk) {
+                    const err_val: ?JSValue = brk_err: {
+                    var stream_err: ?streams.Result.StreamError = null;
+                    _ = &stream_err;
+                    if (bs.pending_err) |pe| {
+                        _ = &pe;
+                        bs.pending_err = null;
+                        stream_err = pe;
+                    } else {
+                        if ((bs.pending.result == .err)) {
+                            stream_err = bs.pending.result.err;
+                        }
+                    }
+                    if (stream_err) |se| {
+                        _ = &se;
+                        const weak_pair = se.toJSWeak(sink.global);
+                        const js_err = weak_pair[0];
+                        const was_strong = weak_pair[1];
+                        _ = js_err.ensureStillAlive();
+                        if ((was_strong == .Strong)) {
+                            _ = js_err.unprotect();
+                        }
+                        break :brk_err js_err;
+                    }
+                    break :brk_err null;
+};
+                    if (err_val) |js_err| {
+                        _ = &js_err;
+                        var strong_ref = jsc.Strong.Optional.create(js_err, sink.global);
+                        _ = &strong_ref;
+                        var _guard_sref = DeinitGuard(jsc.Strong.Optional){ .ptr = (&strong_ref) };
+                        _ = &_guard_sref;
+                        var ___guard_sref_moved = false; _ = &___guard_sref_moved;
+                        defer if (!___guard_sref_moved) { ___guard_sref_moved = true; const __T = @TypeOf(_guard_sref); if (@typeInfo(__T) == .optional) { if (_guard_sref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sref; _drop_val.__cp_deinit(); } };
+                        _ = sink.onFinishedBuffering(sink.ctx, "", .{ .JSValue = strong_ref }, false);
+                        _ = stream.done(sink.global);
+                        return;
+                    }
                     _ = log("byte stream has_received_last_chunk {}", .{ bytes.len });
                     _ = sink.onFinishedBuffering(sink.ctx, bytes, null, false);
                     _ = stream.done(sink.global);

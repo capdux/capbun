@@ -354,7 +354,12 @@ pub static fn writeFormat(client: *Request, this_value: JSValue, comptime Format
         .zero => "Request",
         else => "BunRequest",
     };
-    writer.print("{s} ({f}) {{\n", .{ class_label, bun.fmt.size(client.#body.value.size(), {}) })?;
+    const body_len = client.#body.value.size();
+    if (body_len != Blob.max_size) {
+        writer.print("{s} ({f}) {{\n", .{ class_label, bun.fmt.size(body_len, {}) })?;
+    } else {
+        writer.print("{s} {{\n", .{class_label})?;
+    }
     {
         formatter.indent += 1;
         defer {

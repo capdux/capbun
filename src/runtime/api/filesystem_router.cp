@@ -347,7 +347,14 @@ pub struct FileSystemRouter {
         if (strings.hasPrefixComptime(path.slice(), "http://") || strings.hasPrefixComptime(path.slice(), "https://") || strings.hasPrefixComptime(path.slice(), "file://")) {
             let prev_path = path;
             const prev_path_guard = DeinitGuard<ZigString.Slice>{ ptr: &prev_path };
-            path = ZigString.Slice.initDupe(globalThis.allocator(), URL.parse(path.slice()).pathname)?;
+            const parsed = URL.parse(path.slice());
+            if (parsed.search.len > 0) {
+                const joined = std.fmt.allocPrint(globalThis.allocator(), "{s}{s}", .{ parsed.pathname, parsed.search })?;
+                defer globalThis.allocator().free(joined);
+                path = ZigString.Slice.initDupe(globalThis.allocator(), joined)?;
+            } else {
+                path = ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname)?;
+            }
         }
 
         const url_path = URLPath.parse(path.slice()) catch (e) {

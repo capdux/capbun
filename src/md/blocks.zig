@@ -139,6 +139,8 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         var container = Container{  };
         _ = &container;
         const prev_line_has_list_loosening_effect = p.last_line_has_list_loosening_effect;
+        const prev_empty_task = p.prev_line_was_empty_task;
+        p.prev_line_was_empty_task = false;
         line.* = .{};
         line.enforce_new_block = false;
         const indent_result = helpers.lineIndentation(p.text, total_indent, off);
@@ -242,7 +244,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                     if ((p.html_block_type >= 6)) {
                         p.html_block_type = 0;
                     }
-                    if ((((((n_parents > 0) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and (p.block_bytes.items.len > @sizeOf(BlockHeader)))) {
+                    if (((((((n_parents > 0) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and (!p.containers.items[@as(usize, @intCast((n_parents - 1)))].is_task)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and (p.block_bytes.items.len > @sizeOf(BlockHeader)))) {
                         const align_mask_: usize = (@alignOf(BlockHeader) - 1);
                         const top_off = (((p.block_bytes.items.len - @sizeOf(BlockHeader)) + align_mask_) & (~align_mask_));
                         if (((top_off + @sizeOf(BlockHeader)) <= p.block_bytes.items.len)) {
@@ -474,7 +476,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 }
             }
             line.type = .text;
-            if (((effective_pivot_type == .text) and ((n_brothers + n_children) == 0))) {
+            if ((((effective_pivot_type == .text) or prev_empty_task) and ((n_brothers + n_children) == 0))) {
                 n_parents = p.n_containers;
             }
             if ((((p.flags.tasklists and ((n_brothers + n_children) > 0)) and (p.n_containers > 0)) and isListItemMark(p.containers.items[@as(usize, @intCast((p.n_containers - 1)))].ch))) {
@@ -495,6 +497,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                     line.beg = off;
                     if (((off >= p.size) or helpers.isNewline(p.text[@as(usize, @intCast(off))]))) {
                         line.type = .blank;
+                        p.prev_line_was_empty_task = true;
                     }
                 }
             }

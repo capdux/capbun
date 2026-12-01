@@ -1517,27 +1517,10 @@ pub fn end(self: *@This(), e: ?sys.Error) bun.sys.Maybe(void) {
             const readable = self.readableSlice();
             self.end_len = readable.len;
             if ((readable.len == 0)) {
-                if ((e == null)) {
-                    if (self.res) |res| {
-                        _ = &res;
-                        if (res.state().isHttpWriteCalled()) {
-                            _ = res.endStream(false);
-                        } else {
-                            _ = res.end("", false);
-                        }
-                    }
-                }
                 _ = self.signal.close(e);
                 _ = self.markDone();
                 _ = self.finalize();
                 return .success;
-            }
-            if ((e == null)) {
-                if (self.send(readable)) {
-                    _ = self.signal.close(null);
-                    _ = self.markDone();
-                    _ = self.finalize();
-                }
             }
             return .success;
     }

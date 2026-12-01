@@ -353,7 +353,12 @@ pub fn writeFormat(client: *Request, this_value: JSValue, comptime Formatter: ty
 .zero => "Request",
 else => "BunRequest",
 });
-        _ = try writer.print("{s} ({f}) {{\n", .{ class_label, bun.fmt.size((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).size(), .{}) });
+        const body_len = (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).size();
+        if ((body_len != Blob.max_size)) {
+            _ = try writer.print("{s} ({f}) {{\n", .{ class_label, bun.fmt.size(body_len, .{}) });
+        } else {
+            _ = try writer.print("{s} {{\n", .{ class_label });
+        }
         {
             formatter.indent = (formatter.indent + 1);
             defer {

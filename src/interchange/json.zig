@@ -276,7 +276,7 @@ pub fn parseMaybeTrailingComma(self: *PackageJSONVersionChecker, closer: js_lexe
             _ = try self.lexer.expect(.t_comma);
             if ((self.lexer.token == closer)) {
                 if (comptime (!package_json_version_checker_opts.allow_trailing_commas)) {
-                    _ = ((self.log.addRangeError(self.source, comma_range, "JSON does not support trailing commas")) catch unreachable);
+                    _ = (self.log.addRangeError(self.source, comma_range, "JSON does not support trailing commas")) catch unreachable;
                 }
                 return false;
             }
@@ -367,7 +367,7 @@ pub fn parseJSONMaybeTrailingComma(p: anytype, comptime opts: js_lexer.JSONOptio
         _ = try p.lexer.expect(.t_comma);
         if ((p.lexer.token == closer)) {
             if ((!opts.allow_trailing_commas)) {
-                _ = ((p.log.addRangeError(p.source(), comma_range, "JSON does not support trailing commas")) catch unreachable);
+                _ = (p.log.addRangeError(p.source(), comma_range, "JSON does not support trailing commas")) catch unreachable;
             }
             return false;
         }
@@ -406,7 +406,7 @@ if ((!is_jsonc_root)) {
 var str: E.String = try p.lexer.toEString();
         _ = &str;
         if (force_utf8) {
-            _ = ((str.toUTF8(p.allocator)) catch unreachable);
+            _ = (str.toUTF8(p.allocator)) catch unreachable;
         }
         if ((!is_jsonc_root)) {
             _ = try p.lexer.next();
@@ -454,7 +454,7 @@ _ = try p.lexer.next();
                     is_single_line = false;
                 }
             }
-            _ = ((exprs.append(try parseJSONExprImpl(p, opts, false, force_utf8, false))) catch unreachable);
+            _ = (exprs.append(try parseJSONExprImpl(p, opts, false, force_utf8, false))) catch unreachable;
         }
         if (p.lexer.has_newline_before) {
             is_single_line = false;
@@ -510,12 +510,12 @@ _ = try p.lexer.next();
                 const duplicate_get_or_put = ((duplicates.getOrPut(hash_key)) catch unreachable);
                 duplicate_get_or_put.key_ptr.* = hash_key;
                 if (duplicate_get_or_put.found_existing) {
-                    _ = ((p.log.addRangeWarningFmt(p.source(), key_range, p.allocator, "Duplicate key \"{s}\" in object literal", .{ try str.string(p.allocator) })) catch unreachable);
+                    _ = (p.log.addRangeWarningFmt(p.source(), key_range, p.allocator, "Duplicate key \"{s}\" in object literal", .{ try str.string(p.allocator) })) catch unreachable;
                 }
             }
             _ = try p.lexer.expect(.t_colon);
             const value = try parseJSONExprImpl(p, opts, false, force_utf8, false);
-            _ = ((properties.append(G.Property{ .key = key, .value = value, .kind = js_ast.G.Property.Kind.normal, .initializer = null })) catch unreachable);
+            _ = (properties.append(G.Property{ .key = key, .value = value, .kind = js_ast.G.Property.Kind.normal, .initializer = null })) catch unreachable;
         }
         if (p.lexer.has_newline_before) {
             is_single_line = false;
@@ -673,7 +673,7 @@ if (value) |_value| {
         }
 },
 .@"enum" => {
-_ = (blk_catch_8: { break :blk_catch_8 ((std.meta.intToEnum(Type, @intFromEnum(value))) catch |__ce_8| { _ = &__ce_8; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }); });
+if (std.meta.intToEnum(Type, @intFromEnum(value))) |_| {} else |__ce_8| { _ = &__ce_8; return Expr{ .data = .{ .e_null = .{} }, .loc = logger.Loc{  } }; }
         return toAST(allocator, string, @as([]const u8, @tagName(value)));
 },
 .error_set => {
@@ -975,6 +975,10 @@ pub fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, sta
                 i = (i + 1);
                 continue;
             }
+            if (((((c == 239) and ((i + 2) < contents.len)) and (contents[@as(usize, @intCast((i + 1)))] == 187)) and (contents[@as(usize, @intCast((i + 2)))] == 191))) {
+                i = (i + 3);
+                continue;
+            }
             if ((c == 47)) {
                 if ((((i + 1) < contents.len) and (contents[@as(usize, @intCast((i + 1)))] == 47))) {
                     i = (i + 2);
@@ -994,19 +998,19 @@ pub fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, sta
                         }
                     }
                     if ((!closed)) {
-                        _ = (blk_catch_9: { break :blk_catch_9 ((log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) catch |__ce_9| { _ = &__ce_9;  }); });
+                        if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unterminated comment")) |_| {} else |__ce_9| { _ = &__ce_9;  }
                         return error.SyntaxError;
                     }
                     continue;
                 }
-                _ = (blk_catch_10: { break :blk_catch_10 ((log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) catch |__ce_10| { _ = &__ce_10;  }); });
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected '/'")) |_| {} else |__ce_10| { _ = &__ce_10;  }
                 return error.SyntaxError;
             }
             if ((c == 0)) {
-                _ = (blk_catch_11: { break :blk_catch_11 ((log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) catch |__ce_11| { _ = &__ce_11;  }); });
+                if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte")) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 return error.SyntaxError;
             }
-            _ = (blk_catch_12: { break :blk_catch_12 ((log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected trailing token")) catch |__ce_12| { _ = &__ce_12;  }); });
+            if (log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected trailing token")) |_| {} else |__ce_12| { _ = &__ce_12;  }
             return error.SyntaxError;
         }
 }
