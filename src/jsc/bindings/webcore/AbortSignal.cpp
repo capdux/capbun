@@ -289,6 +289,8 @@ void AbortSignal::signalFollow(AbortSignal& signal)
 
 void AbortSignal::releaseTimeoutIfUnobserved()
 {
+    if (wrapper())
+        return;
     if (!m_timeout || aborted() || hasAbortEventListener())
         return;
     if (!m_native_callbacks.isEmpty() || !m_algorithms.isEmpty() || hasPendingActivity())
@@ -314,14 +316,6 @@ void AbortSignal::eventListenersDidChange()
 {
     bool hasListeners = hasEventListeners(eventNames().abortEvent) or !m_native_callbacks.isEmpty();
     setHasAbortEventListener(hasListeners);
-
-    // When a timeout signal loses all observers (no JS listeners, no native
-    // callbacks, no algorithms, no dependent signals), there is nothing left
-    // to notify when the timer fires.  Cancel the timer and release the extra
-    // ref that timeout() took to keep the signal alive, so the C++ object can
-    // be destroyed normally.
-    if (!hasListeners)
-        releaseTimeoutIfUnobserved();
 }
 
 uint32_t AbortSignal::addAbortAlgorithmToSignal(AbortSignal& signal, Ref<AbortAlgorithm>&& algorithm)

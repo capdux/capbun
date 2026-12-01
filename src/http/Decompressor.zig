@@ -165,7 +165,10 @@ _ = @panic("Invalid encoding. This code should not be reachable");
             }
             switch (self.*) {
 .zlib => |reader| {
-_ = bun.assert((reader.zlib.avail_in == 0));
+if ((reader.state == .End)) {
+                return;
+            }
+            _ = bun.assert((reader.zlib.avail_in == 0));
             reader.zlib.next_in = buffer.ptr;
             reader.zlib.avail_in = @intCast(@min(buffer.len, std.math.maxInt(u32)));
             const initial = body_out_str.list.items.len;

@@ -1616,6 +1616,10 @@ pub fn constructBunFile(globalObject: *JSGlobalObject, callframe: *CallFrame) JS
                         defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
                         const slice = str.slice();
                         if (isValidBlobType(slice)) {
+                            if (blob.content_type_allocated) {
+                                _ = bun.default_allocator.free(blob.content_type);
+                                blob.content_type_allocated = false;
+                            }
                             blob.content_type_was_set = true;
                             if (vm.mimeType(slice)) |entry| {
                                 _ = &entry;
@@ -1797,6 +1801,10 @@ blob = try Blob.get(globalThis, args[0], false, true);
                         const slice = content_type_str.slice();
                         if ((!isValidBlobType(slice))) {
                             break :inner;
+                        }
+                        if (blob.content_type_allocated) {
+                            _ = bun.default_allocator.free(blob.content_type);
+                            blob.content_type_allocated = false;
                         }
                         blob.content_type_was_set = true;
                         if (globalThis.bunVM().mimeType(slice)) |mime| {
@@ -1992,6 +2000,26 @@ pub fn doReadFile(self: *Blob, comptime Function: anytype, global: *JSGlobalObje
         return promise_value;
 }
 
+pub fn cloneUTF16LE(buf: []const u8) String {
+        if ((((blk: {
+        break :blk @intFromPtr(buf.ptr);
+
+}) % @alignOf(u16)) == 0)) {
+            return String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+        }
+        const u16_len = (buf.len / 2);
+        if ((u16_len == 0)) {
+            return String.empty;
+        }
+        const aligned_buf = bun.handleOom(default_allocator.alloc(u16, u16_len));
+        var _guard_aligned = FreeGuard(u16){ .alloc = default_allocator, .slice = aligned_buf };
+        _ = &_guard_aligned;
+        var ___guard_aligned_moved = false; _ = &___guard_aligned_moved;
+        defer if (!___guard_aligned_moved) { ___guard_aligned_moved = true; const __T = @TypeOf(_guard_aligned); if (@typeInfo(__T) == .optional) { if (_guard_aligned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aligned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aligned; _drop_val.__cp_deinit(); } };
+        _ = @memcpy(std.mem.sliceAsBytes(aligned_buf), buf[0..(u16_len * 2)]);
+        return String.cloneUTF16(aligned_buf);
+}
+
 pub fn toStringWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const u8, comptime lifetime: webcore.Lifetime) JSError!JSValue {
         const bom_split = strings.BOM.detectAndSplit(raw_bytes);
         const bom = bom_split[0];
@@ -2007,7 +2035,7 @@ pub fn toStringWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []cons
             _ = &_guard_raw;
             var ___guard_raw_moved = false; _ = &___guard_raw_moved;
             defer if (!___guard_raw_moved) { ___guard_raw_moved = true; const __T = @TypeOf(_guard_raw); if (@typeInfo(__T) == .optional) { if (_guard_raw) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_raw.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_raw; _drop_val.__cp_deinit(); } };
-            var out = String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+            var out = cloneUTF16LE(buf);
             _ = &out;
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
@@ -2088,7 +2116,7 @@ pub fn toJSONWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const 
             _ = &_guard_blob;
             var ___guard_blob_moved = false; _ = &___guard_blob_moved;
             defer if (!___guard_blob_moved) { ___guard_blob_moved = true; const __T = @TypeOf(_guard_blob); if (@typeInfo(__T) == .optional) { if (_guard_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_blob; _drop_val.__cp_deinit(); } };
-            var out = String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+            var out = cloneUTF16LE(buf);
             _ = &out;
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
@@ -2946,99 +2974,55 @@ else => {
         var stack_allocator = std.heap.stackFallback(1024, bun.default_allocator);
         _ = &stack_allocator;
         const stack_mem_all = stack_allocator.get();
-        var stack = std.array_list.Managed(JSValue).init(stack_mem_all);
-        _ = &stack;
         var joiner = StringJoiner{ .allocator = stack_mem_all };
         _ = &joiner;
         var could_have_non_ascii = false;
         _ = &could_have_non_ascii;
-        var _guard_stack = DeinitGuard(std.array_list.Managed(JSValue)){ .ptr = (&stack) };
-        _ = &_guard_stack;
-        var ___guard_stack_moved = false; _ = &___guard_stack_moved;
-        defer if (!___guard_stack_moved) { ___guard_stack_moved = true; const __T = @TypeOf(_guard_stack); if (@typeInfo(__T) == .optional) { if (_guard_stack) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_stack.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_stack; _drop_val.__cp_deinit(); } };
-        while (true) {
-            switch (current.jsTypeLoose()) {
+        switch (current.jsTypeLoose()) {
 .NumberObject, .String, .StringObject, .DerivedStringObject => {
 var sliced = try current.toSlice(global, bun.default_allocator);
+        _ = &sliced;
+        const allocator = sliced.allocator.get();
+        could_have_non_ascii = (could_have_non_ascii or (!sliced.allocator.isWTFAllocator()));
+        _ = joiner.push(sliced.slice(), allocator);
+},
+.Array, .DerivedArray => {
+var iter = try jsc.JSArrayIterator.init(current, global);
+        _ = &iter;
+        while (try iter.next()) |item| {
+            if (item.isUndefinedOrNull()) {
+                continue;
+            }
+            switch (item.jsTypeLoose()) {
+.NumberObject, .Cell, .String, .StringObject, .DerivedStringObject => {
+var sliced = try item.toSlice(global, bun.default_allocator);
             _ = &sliced;
             const allocator = sliced.allocator.get();
             could_have_non_ascii = (could_have_non_ascii or (!sliced.allocator.isWTFAllocator()));
             _ = joiner.push(sliced.slice(), allocator);
 },
-.Array, .DerivedArray => {
-var iter = try jsc.JSArrayIterator.init(current, global);
-            _ = &iter;
-            _ = try stack.ensureUnusedCapacity(iter.len);
-            var any_arrays = false;
-            _ = &any_arrays;
-            while (try iter.next()) |item| {
-                if (item.isUndefinedOrNull()) {
-                    continue;
-                }
-                if ((!any_arrays)) {
-                    switch (item.jsTypeLoose()) {
-.NumberObject, .Cell, .String, .StringObject, .DerivedStringObject => {
-var sliced = try item.toSlice(global, bun.default_allocator);
-                    _ = &sliced;
-                    const allocator = sliced.allocator.get();
-                    could_have_non_ascii = (could_have_non_ascii or (!sliced.allocator.isWTFAllocator()));
-                    _ = joiner.push(sliced.slice(), allocator);
-                    continue;
-},
 .ArrayBuffer, .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .Float16Array, .Float32Array, .Float64Array, .BigInt64Array, .BigUint64Array, .DataView => {
 could_have_non_ascii = true;
-                    var buf = (item.asArrayBuffer(global)).?;
-                    _ = &buf;
-                    _ = joiner.pushCloned(buf.byteSlice());
-                    continue;
-},
-.Array, .DerivedArray => {
-any_arrays = true;
-                    could_have_non_ascii = true;
-                    break;
+            var buf = (item.asArrayBuffer(global)).?;
+            _ = &buf;
+            _ = joiner.pushCloned(buf.byteSlice());
 },
 .DOMWrapper => {
 if (item.as(Blob)) |blob| {
-                        _ = &blob;
-                        could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
-                        _ = joiner.pushStatic(blob.sharedView());
-                        continue;
-                    } else {
-                        const sliced = try item.toSliceClone(global);
-                        const allocator = sliced.allocator.get();
-                        could_have_non_ascii = (could_have_non_ascii or (allocator != null));
-                        _ = joiner.push(sliced.slice(), allocator);
-                        continue;
-                    }
-},
-else => {
-
-},
-}
-                }
-                _ = stack.appendAssumeCapacity(item);
-            }
-},
-.DOMWrapper => {
-if (current.as(Blob)) |blob| {
                 _ = &blob;
                 could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
-                _ = joiner.pushStatic(blob.sharedView());
+                _ = joiner.pushCloned(blob.sharedView());
             } else {
-                const sliced = try current.toSliceClone(global);
+                const sliced = try item.toSliceClone(global);
                 const allocator = sliced.allocator.get();
                 could_have_non_ascii = (could_have_non_ascii or (allocator != null));
                 _ = joiner.push(sliced.slice(), allocator);
             }
 },
-.ArrayBuffer, .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .Float16Array, .Float32Array, .Float64Array, .BigInt64Array, .BigUint64Array, .DataView => {
-var buf = (current.asArrayBuffer(global)).?;
-            _ = &buf;
-            _ = joiner.pushCloned(buf.slice());
-            could_have_non_ascii = true;
-},
 else => {
-var sliced = try current.toSlice(global, bun.default_allocator);
+var sliced = (blk_catch_12: { break :blk_catch_12 ((item.toSlice(global, bun.default_allocator)) catch |e| { _ = &e; const end_result = try joiner.done(bun.default_allocator);
+            _ = bun.default_allocator.free(end_result);
+            return e; }); });
             _ = &sliced;
             if (global.hasException()) {
                 const end_result = try joiner.done(bun.default_allocator);
@@ -3049,13 +3033,38 @@ var sliced = try current.toSlice(global, bun.default_allocator);
             _ = joiner.push(sliced.slice(), sliced.allocator.get());
 },
 }
-            if (stack.pop()) |next_item| {
-                _ = &next_item;
-                current = next_item;
-            } else {
-                break;
-            }
         }
+},
+.DOMWrapper => {
+if (current.as(Blob)) |blob| {
+            _ = &blob;
+            could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
+            _ = joiner.pushCloned(blob.sharedView());
+        } else {
+            const sliced = try current.toSliceClone(global);
+            const allocator = sliced.allocator.get();
+            could_have_non_ascii = (could_have_non_ascii or (allocator != null));
+            _ = joiner.push(sliced.slice(), allocator);
+        }
+},
+.ArrayBuffer, .Int8Array, .Uint8Array, .Uint8ClampedArray, .Int16Array, .Uint16Array, .Int32Array, .Uint32Array, .Float16Array, .Float32Array, .Float64Array, .BigInt64Array, .BigUint64Array, .DataView => {
+var buf = (current.asArrayBuffer(global)).?;
+        _ = &buf;
+        _ = joiner.pushCloned(buf.slice());
+        could_have_non_ascii = true;
+},
+else => {
+var sliced = try current.toSlice(global, bun.default_allocator);
+        _ = &sliced;
+        if (global.hasException()) {
+            const end_result = try joiner.done(bun.default_allocator);
+            _ = bun.default_allocator.free(end_result);
+            return error.JSError;
+        }
+        could_have_non_ascii = (could_have_non_ascii or (!sliced.allocator.isWTFAllocator()));
+        _ = joiner.push(sliced.slice(), sliced.allocator.get());
+},
+}
         const joined = try joiner.done(bun.default_allocator);
         if ((!could_have_non_ascii)) {
             return Blob.initWithAllASCII(joined, bun.default_allocator, global, true);
@@ -3096,7 +3105,7 @@ pub fn pipeReadableStreamToBlob(self: *Blob, globalThis: *JSGlobalObject, readab
         _ = &store;
         if (self.isS3()) {
             const s3 = (&self.store.?.data.s3);
-            var aws_options = (blk_catch_12: { break :blk_catch_12 ((s3.getCredentialsWithOptions(extra_options, globalThis)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.takeException(e)); }); });
+            var aws_options = (blk_catch_13: { break :blk_catch_13 ((s3.getCredentialsWithOptions(extra_options, globalThis)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.takeException(e)); }); });
             _ = &aws_options;
             var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
             _ = &_guard_aws;
@@ -3393,7 +3402,7 @@ pub fn encodeFormDataComponent(allocator: std.mem.Allocator, bytes: []const u8, 
         _ = &i;
         var remain = bytes;
         _ = &remain;
-        var out = (blk_catch_13: { break :blk_catch_13 ((std.array_list.Managed(u8).initCapacity(allocator, (bytes.len + 8))) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+        var out = (blk_catch_14: { break :blk_catch_14 ((std.array_list.Managed(u8).initCapacity(allocator, (bytes.len + 8))) catch |e| { _ = &e; break :blk_catch_14 bun.handleOom(e); }); });
         _ = &out;
         while (true) {
             _ = bun.handleOom(out.appendSlice(remain[0..i]));
@@ -3590,7 +3599,7 @@ _ = fd.close();
         }
 },
 .s3 => |*s3| {
-var aws_options = (blk_catch_14: { break :blk_catch_14 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
+var aws_options = (blk_catch_15: { break :blk_catch_15 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
         _ = &aws_options;
         var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
         _ = &_guard_aws;
@@ -3688,7 +3697,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                         } else {
                             if ((destination_type == .s3)) {
                                 const s3 = (&destination_store.data.s3);
-                                var aws_options = (blk_catch_17: { break :blk_catch_17 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
+                                var aws_options = (blk_catch_18: { break :blk_catch_18 ((s3.getCredentialsWithOptions(options.extra_options, ctx)) catch |e| { _ = &e; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e)); }); });
                                 _ = &aws_options;
                                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                                 _ = &_guard_aws;
@@ -3756,7 +3765,7 @@ pub fn writeStringToFileFast(globalThis: *JSGlobalObject, pathlike: jsc.Node.Pat
                 needs_async.* = true;
                 return .zero;
             }
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_18: { break :blk_catch_18 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_18| { _ = &__ce_18; return .zero; }); }));
+            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_19: { break :blk_catch_19 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_19| { _ = &__ce_19; return .zero; }); }));
         }
 },
 });
@@ -3798,9 +3807,9 @@ truncate = false;
                     return .zero;
                 }
                 if (comptime (!needs_open)) {
-                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_19: { break :blk_catch_19 ((e.toJS(globalThis)) catch |__ce_19| { _ = &__ce_19; return .zero; }); }));
+                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_20: { break :blk_catch_20 ((e.toJS(globalThis)) catch |__ce_20| { _ = &__ce_20; return .zero; }); }));
                 }
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_20: { break :blk_catch_20 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_20| { _ = &__ce_20; return .zero; }); }));
+                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_21: { break :blk_catch_21 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_21| { _ = &__ce_21; return .zero; }); }));
 },
 }
             }
@@ -3822,7 +3831,7 @@ pub fn writeBytesToFileFast(globalThis: *JSGlobalObject, pathlike: jsc.Node.Path
                     return .zero;
                 }
             }
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_21: { break :blk_catch_21 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_21| { _ = &__ce_21; return .zero; }); }));
+            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_22: { break :blk_catch_22 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_22| { _ = &__ce_22; return .zero; }); }));
         }
 },
 });
@@ -3857,9 +3866,9 @@ if ((!Environment.isWindows)) {
                 }
             }
             if (comptime (!needs_open)) {
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_22: { break :blk_catch_22 ((e.toJS(globalThis)) catch |__ce_22| { _ = &__ce_22; return .zero; }); }));
+                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_23: { break :blk_catch_23 ((e.toJS(globalThis)) catch |__ce_23| { _ = &__ce_23; return .zero; }); }));
             }
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_23: { break :blk_catch_23 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_23| { _ = &__ce_23; return .zero; }); }));
+            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_24: { break :blk_catch_24 ((e.withPath(pathlike.path.slice()).toJS(globalThis)) catch |__ce_24| { _ = &__ce_24; return .zero; }); }));
 },
 }
         }
@@ -4753,6 +4762,10 @@ blob.name = name_value_str.dupeRef();
                         if ((!isValidBlobType(slice))) {
                             break :inner;
                         }
+                        if (blob.content_type_allocated) {
+                            _ = bun.default_allocator.free(blob.content_type);
+                            blob.content_type_allocated = false;
+                        }
                         blob.content_type_was_set = true;
                         if (globalThis.bunVM().mimeType(slice)) |mime| {
                             _ = &mime;
@@ -4789,7 +4802,7 @@ blob.name = name_value_str.dupeRef();
 }
 
 pub export fn JSDOMFile__construct(globalThis: *JSGlobalObject, callframe: *CallFrame) callconv(jsc.conv) ?*Blob {
-        return (blk_catch_24: { break :blk_catch_24 ((JSDOMFile__construct_(globalThis, callframe)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        return (blk_catch_25: { break :blk_catch_25 ((JSDOMFile__construct_(globalThis, callframe)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             if ((globalThis.throwOutOfMemory() == error.JSError)) {
             }
         }

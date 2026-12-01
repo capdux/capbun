@@ -2725,6 +2725,10 @@ pub struct BlobExternalSharedDescriptor {
                         const _guard_str = DeinitGuard<ZigString.Slice>{ ptr: &str };
                         const slice = str.slice();
                         if (isValidBlobType(slice)) {
+                            if (blob.content_type_allocated) {
+                                bun.default_allocator.free(blob.content_type);
+                                blob.content_type_allocated = false;
+                            }
                             blob.content_type_was_set = true;
                             if (entry := vm.mimeType(slice)) {
                                 blob.content_type = entry.value;
@@ -2908,6 +2912,10 @@ pub struct BlobExternalSharedDescriptor {
                                     const slice = content_type_str.slice();
                                     if (!isValidBlobType(slice)) {
                                         break :inner;
+                                    }
+                                    if (blob.content_type_allocated) {
+                                        bun.default_allocator.free(blob.content_type);
+                                        blob.content_type_allocated = false;
                                     }
                                     blob.content_type_was_set = true;
 
@@ -3100,6 +3108,20 @@ pub struct BlobExternalSharedDescriptor {
         return promise_value;
     }
 
+    static fn cloneUTF16LE(buf: []const u8): String {
+        if (unsafe { @intFromPtr(buf.ptr) } % @alignOf(u16) == 0) {
+            return String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+        }
+        const u16_len = buf.len / 2;
+        if (u16_len == 0) {
+            return String.empty;
+        }
+        const aligned_buf = bun.handleOom(default_allocator.alloc(u16, u16_len));
+        const _guard_aligned = FreeGuard<u16>{ alloc: default_allocator, slice: aligned_buf };
+        @memcpy(std.mem.sliceAsBytes(aligned_buf), buf[0 .. u16_len * 2]);
+        return String.cloneUTF16(aligned_buf);
+    }
+
     static fn toStringWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const u8, comptime lifetime: webcore.Lifetime): JSError!JSValue {
         const bom_split = strings.BOM.detectAndSplit(raw_bytes);
         const bom = bom_split[0];
@@ -3112,7 +3134,7 @@ pub struct BlobExternalSharedDescriptor {
 
         if (bom == .utf16_le) {
             const _guard_raw = FreeGuard<u8>{ alloc: default_allocator, slice: if (lifetime == .temporary) raw_bytes else null };
-            let out = String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+            let out = cloneUTF16LE(buf);
             const _guard_out = DerefGuard<String>{ ptr: &out };
             return out.toJS(global);
         }
@@ -3170,7 +3192,7 @@ pub struct BlobExternalSharedDescriptor {
         if (bom == .utf16_le) {
             const _guard_raw = FreeGuard<u8>{ alloc: default_allocator, slice: if (lifetime == .temporary) raw_bytes else null };
             const _guard_blob = CondDetachGuard<Blob>{ ptr: if (lifetime == .transfer) blob else null };
-            let out = String.cloneUTF16(bun.reinterpretSlice(u16, buf));
+            let out = cloneUTF16LE(buf);
             const _guard_out = DerefGuard<String>{ ptr: &out };
             return out.toJSByParseJSON(global);
         }
@@ -4038,139 +4060,124 @@ pub struct BlobExternalSharedDescriptor {
 
         let stack_allocator = std.heap.stackFallback(1024, bun.default_allocator);
         const stack_mem_all = stack_allocator.get();
-        let stack = std.array_list.Managed(JSValue).init(stack_mem_all);
         let joiner = StringJoiner{ .allocator = stack_mem_all };
         let could_have_non_ascii = false;
 
-        const _guard_stack = DeinitGuard<std.array_list.Managed(JSValue)>{
-            ptr: &stack,
-        };
+        switch (current.jsTypeLoose()) {
+            .NumberObject,
+            .String,
+            .StringObject,
+            .DerivedStringObject => {
+                let sliced = current.toSlice(global, bun.default_allocator)?;
+                const allocator = sliced.allocator.get();
+                could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
+                joiner.push(sliced.slice(), allocator);
+            },
 
-        while (true) {
-            switch (current.jsTypeLoose()) {
-                .NumberObject,
-                .String,
-                .StringObject,
-                .DerivedStringObject => {
-                    let sliced = current.toSlice(global, bun.default_allocator)?;
-                    const allocator = sliced.allocator.get();
-                    could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
-                    joiner.push(sliced.slice(), allocator);
-                },
+            .Array, .DerivedArray => {
+                let iter = jsc.JSArrayIterator.init(current, global)?;
+                while (item := iter.next()?) {
+                    if (item.isUndefinedOrNull()) continue;
 
-                .Array, .DerivedArray => {
-                    let iter = jsc.JSArrayIterator.init(current, global)?;
-                    stack.ensureUnusedCapacity(iter.len)?;
-                    let any_arrays = false;
-                    while (item := iter.next()?) {
-                        if (item.isUndefinedOrNull()) continue;
-
-                        if (!any_arrays) {
-                            switch (item.jsTypeLoose()) {
-                                .NumberObject,
-                                .Cell,
-                                .String,
-                                .StringObject,
-                                .DerivedStringObject => {
-                                    let sliced = item.toSlice(global, bun.default_allocator)?;
-                                    const allocator = sliced.allocator.get();
-                                    could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
-                                    joiner.push(sliced.slice(), allocator);
-                                    continue;
-                                },
-                                .ArrayBuffer,
-                                .Int8Array,
-                                .Uint8Array,
-                                .Uint8ClampedArray,
-                                .Int16Array,
-                                .Uint16Array,
-                                .Int32Array,
-                                .Uint32Array,
-                                .Float16Array,
-                                .Float32Array,
-                                .Float64Array,
-                                .BigInt64Array,
-                                .BigUint64Array,
-                                .DataView => {
-                                    could_have_non_ascii = true;
-                                    let buf = item.asArrayBuffer(global).?;
-                                    joiner.pushCloned(buf.byteSlice());
-                                    continue;
-                                },
-                                .Array, .DerivedArray => {
-                                    any_arrays = true;
-                                    could_have_non_ascii = true;
-                                    break;
-                                },
-
-                                .DOMWrapper => {
-                                    if (blob := item.as(Blob)) {
-                                        could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
-                                        joiner.pushStatic(blob.sharedView());
-                                        continue;
-                                    } else {
-                                        const sliced = item.toSliceClone(global)?;
-                                        const allocator = sliced.allocator.get();
-                                        could_have_non_ascii = could_have_non_ascii || allocator != null;
-                                        joiner.push(sliced.slice(), allocator);
-                                        continue;
-                                    }
-                                },
-                                else => {},
+                    switch (item.jsTypeLoose()) {
+                        .NumberObject,
+                        .Cell,
+                        .String,
+                        .StringObject,
+                        .DerivedStringObject => {
+                            let sliced = item.toSlice(global, bun.default_allocator)?;
+                            const allocator = sliced.allocator.get();
+                            could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
+                            joiner.push(sliced.slice(), allocator);
+                        },
+                        .ArrayBuffer,
+                        .Int8Array,
+                        .Uint8Array,
+                        .Uint8ClampedArray,
+                        .Int16Array,
+                        .Uint16Array,
+                        .Int32Array,
+                        .Uint32Array,
+                        .Float16Array,
+                        .Float32Array,
+                        .Float64Array,
+                        .BigInt64Array,
+                        .BigUint64Array,
+                        .DataView => {
+                            could_have_non_ascii = true;
+                            let buf = item.asArrayBuffer(global).?;
+                            joiner.pushCloned(buf.byteSlice());
+                        },
+                        .DOMWrapper => {
+                            if (blob := item.as(Blob)) {
+                                could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
+                                joiner.pushCloned(blob.sharedView());
+                            } else {
+                                const sliced = item.toSliceClone(global)?;
+                                const allocator = sliced.allocator.get();
+                                could_have_non_ascii = could_have_non_ascii || allocator != null;
+                                joiner.push(sliced.slice(), allocator);
                             }
-                        }
-
-                        stack.appendAssumeCapacity(item);
+                        },
+                        else => {
+                            let sliced = item.toSlice(global, bun.default_allocator) catch |e| {
+                                const end_result = joiner.done(bun.default_allocator)?;
+                                bun.default_allocator.free(end_result);
+                                return e;
+                            };
+                            if (global.hasException()) {
+                                const end_result = joiner.done(bun.default_allocator)?;
+                                bun.default_allocator.free(end_result);
+                                return error.JSError;
+                            }
+                            could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
+                            joiner.push(sliced.slice(), sliced.allocator.get());
+                        },
                     }
-                },
+                }
+            },
 
-                .DOMWrapper => {
-                    if (blob := current.as(Blob)) {
-                        could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
-                        joiner.pushStatic(blob.sharedView());
-                    } else {
-                        const sliced = current.toSliceClone(global)?;
-                        const allocator = sliced.allocator.get();
-                        could_have_non_ascii = could_have_non_ascii || allocator != null;
-                        joiner.push(sliced.slice(), allocator);
-                    }
-                },
+            .DOMWrapper => {
+                if (blob := current.as(Blob)) {
+                    could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
+                    joiner.pushCloned(blob.sharedView());
+                } else {
+                    const sliced = current.toSliceClone(global)?;
+                    const allocator = sliced.allocator.get();
+                    could_have_non_ascii = could_have_non_ascii || allocator != null;
+                    joiner.push(sliced.slice(), allocator);
+                }
+            },
 
-                .ArrayBuffer,
-                .Int8Array,
-                .Uint8Array,
-                .Uint8ClampedArray,
-                .Int16Array,
-                .Uint16Array,
-                .Int32Array,
-                .Uint32Array,
-                .Float16Array,
-                .Float32Array,
-                .Float64Array,
-                .BigInt64Array,
-                .BigUint64Array,
-                .DataView => {
-                    let buf = current.asArrayBuffer(global).?;
-                    joiner.pushCloned(buf.slice());
-                    could_have_non_ascii = true;
-                },
+            .ArrayBuffer,
+            .Int8Array,
+            .Uint8Array,
+            .Uint8ClampedArray,
+            .Int16Array,
+            .Uint16Array,
+            .Int32Array,
+            .Uint32Array,
+            .Float16Array,
+            .Float32Array,
+            .Float64Array,
+            .BigInt64Array,
+            .BigUint64Array,
+            .DataView => {
+                let buf = current.asArrayBuffer(global).?;
+                joiner.pushCloned(buf.slice());
+                could_have_non_ascii = true;
+            },
 
-                else => {
-                    let sliced = current.toSlice(global, bun.default_allocator)?;
-                    if (global.hasException()) {
-                        const end_result = joiner.done(bun.default_allocator)?;
-                        bun.default_allocator.free(end_result);
-                        return error.JSError;
-                    }
-                    could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
-                    joiner.push(sliced.slice(), sliced.allocator.get());
-                },
-            }
-            if (next_item := stack.pop()) {
-                current = next_item;
-            } else {
-                break;
-            }
+            else => {
+                let sliced = current.toSlice(global, bun.default_allocator)?;
+                if (global.hasException()) {
+                    const end_result = joiner.done(bun.default_allocator)?;
+                    bun.default_allocator.free(end_result);
+                    return error.JSError;
+                }
+                could_have_non_ascii = could_have_non_ascii || !sliced.allocator.isWTFAllocator();
+                joiner.push(sliced.slice(), sliced.allocator.get());
+            },
         }
 
         const joined = joiner.done(bun.default_allocator)?;
@@ -4646,6 +4653,10 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         const slice = content_type_str.slice();
                         if (!isValidBlobType(slice)) {
                             break :inner;
+                        }
+                        if (blob.content_type_allocated) {
+                            bun.default_allocator.free(blob.content_type);
+                            blob.content_type_allocated = false;
                         }
                         blob.content_type_was_set = true;
 

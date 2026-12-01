@@ -127,7 +127,9 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSBroadcastChannelDOMCon
         RETURN_IF_EXCEPTION(throwScope, {});
     setSubclassStructureIfNeeded<BroadcastChannel>(lexicalGlobalObject, callFrame, asObject(jsValue));
     if (throwScope.exception()) [[unlikely]] {
-        static_cast<JSBroadcastChannel*>(asObject(jsValue))->wrapped().close();
+        auto& wrapped = static_cast<JSBroadcastChannel*>(asObject(jsValue))->wrapped();
+        wrapped.close();
+        wrapped.jsUnref(lexicalGlobalObject);
         return {};
     }
     return JSValue::encode(jsValue);

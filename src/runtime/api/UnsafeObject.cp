@@ -43,6 +43,9 @@ pub fn arrayBufferToString(
     }
 
     const array_buffer = jsc.ArrayBuffer.fromTypedArray(globalThis, args[0]);
+    if (array_buffer.len == 0 || array_buffer.ptr == null) {
+        return bun.String.empty.toJS(globalThis);
+    }
     switch (array_buffer.typed_array_type) {
         .Uint16Array, .Int16Array => {
             let zig_str = ZigString.init("");

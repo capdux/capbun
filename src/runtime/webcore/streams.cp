@@ -1185,6 +1185,15 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             const readable = _.readableSlice();
             _.end_len = readable.len;
             if (readable.len == 0) {
+                if (e == null) {
+                    if (res := _.res) {
+                        if (res.state().isHttpWriteCalled()) {
+                            res.endStream(false);
+                        } else {
+                            res.end("", false);
+                        }
+                    }
+                }
                 _.signal.close(e);
                 _.markDone();
                 _.finalize();

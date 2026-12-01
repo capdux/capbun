@@ -704,8 +704,8 @@ pub fn createAggregateErrorWithArray(self: *JSGlobalObject, message: bun.String,
             return bun.jsc.fromJSHostCall(self, @src(), JSC__JSGlobalObject__createAggregateErrorWithArray, .{ self, error_array, message, .js_undefined });
     }
 
-pub fn generateHeapSnapshot(self: *JSGlobalObject) JSValue {
-            return JSC__JSGlobalObject__generateHeapSnapshot(self);
+pub fn generateHeapSnapshot(self: *JSGlobalObject) bun.JSError!JSValue {
+            return bun.jsc.fromJSHostCall(self, @src(), JSC__JSGlobalObject__generateHeapSnapshot, .{ self });
     }
 
 pub fn hasException(self: *JSGlobalObject) bool {

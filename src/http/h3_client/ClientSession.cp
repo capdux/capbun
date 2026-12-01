@@ -127,11 +127,12 @@ export @root struct ClientSession {
         const ctx = ctx_opt.?;
         client.flags.h3_retried = true;
         _.closed = true;
+        const port = _.port;
         const host = bun.handleOom(bun.default_allocator.dupe(u8, _.hostname));
         const _host_guard = FreeDefaultGuard<@TypeOf(host)>{ slice: host };
         stream.abort();
         _.detach(stream);
-        if (!ctx.connect(client, host, _.port)) {
+        if (!ctx.connect(client, host, port)) {
             client.failFromH2(e);
         }
     }

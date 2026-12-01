@@ -203,6 +203,7 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         const ctx = ctx_opt.?;
         client.flags.h3_retried = true;
         self.closed = true;
+        const port = self.port;
         const host = bun.handleOom(bun.default_allocator.dupe(u8, self.hostname));
         var _host_guard = FreeDefaultGuard(@TypeOf(host)){ .slice = host };
         _ = &_host_guard;
@@ -210,7 +211,7 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
         _ = stream.abort();
         _ = self.detach(stream);
-        if ((!ctx.connect(client, host, self.port))) {
+        if ((!ctx.connect(client, host, port))) {
             _ = client.failFromH2(e);
         }
 }

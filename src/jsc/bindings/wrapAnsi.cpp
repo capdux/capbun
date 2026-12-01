@@ -1,6 +1,7 @@
 #include "root.h"
 #include "wrapAnsi.h"
 #include "ANSIHelpers.h"
+#include "VectorSizeLimit.h"
 
 #include <wtf/text/WTFString.h>
 #include <wtf/text/StringBuilder.h>
@@ -67,19 +68,28 @@ class Row {
 public:
     Vector<Char> m_data;
 
-    void append(Char c)
+    [[nodiscard]] bool append(Char c)
     {
-        m_data.append(c);
+        if (m_data.size() >= Bun::maxVectorSize<Char>())
+            return false;
+        return m_data.tryAppend(c);
     }
 
-    void append(const Char* start, const Char* end)
+    [[nodiscard]] bool append(const Char* start, const Char* end)
     {
-        m_data.append(std::span { start, end });
+        size_t len = static_cast<size_t>(end - start);
+        size_t maxLen = Bun::maxVectorSize<Char>();
+        if (m_data.size() > maxLen || len > maxLen - m_data.size())
+            return false;
+        return m_data.tryAppend(std::span { start, end });
     }
 
-    void append(const Row& other)
+    [[nodiscard]] bool append(const Row& other)
     {
-        m_data.appendVector(other.m_data);
+        size_t maxLen = Bun::maxVectorSize<Char>();
+        if (m_data.size() > maxLen || other.m_data.size() > maxLen - m_data.size())
+            return false;
+        return m_data.tryAppend(other.m_data.span());
     }
 
     size_t width(bool ambiguousIsNarrow) const
@@ -90,7 +100,7 @@ public:
         return stringWidth(span.data(), span.data() + span.size(), ambiguousIsNarrow);
     }
 
-    void trimLeadingSpaces()
+    [[nodiscard]] bool trimLeadingSpaces()
     {
         size_t removeCount = 0;
         bool inEscape = false;
@@ -114,11 +124,12 @@ public:
         }
 
         if (removeCount == 0)
-            return;
+            return true;
 
         // Remove spaces while preserving ANSI codes
         Vector<Char> newData;
-        newData.reserveCapacity(m_data.size() - removeCount);
+        if (!newData.tryReserveCapacity(m_data.size() - removeCount))
+            return false;
 
         inEscape = false;
         size_t removed = 0;
@@ -127,32 +138,44 @@ public:
             Char c = m_data[i];
             if (c == 0x1b) {
                 inEscape = true;
-                newData.append(c);
+                if (!newData.tryAppend(c))
+                    return false;
                 continue;
             }
             if (inEscape) {
                 if (c == 'm' || c == 0x07)
                     inEscape = false;
-                newData.append(c);
+                if (!newData.tryAppend(c))
+                    return false;
                 continue;
             }
             if ((c == ' ' || c == '\t') && removed < removeCount) {
                 removed++;
                 continue;
             }
-            newData.append(c);
+            if (!newData.tryAppend(c))
+                return false;
         }
 
         m_data = std::move(newData);
+        return true;
     }
 };
+
+template<typename Char>
+[[nodiscard]] static inline bool appendEmptyRow(Vector<Row<Char>>& rows)
+{
+    if (rows.size() >= Bun::maxVectorSize<Row<Char>>())
+        return false;
+    return rows.tryAppend(Row<Char>());
+}
 
 // ============================================================================
 // Word Wrapping Core Logic
 // ============================================================================
 
 template<typename Char>
-static void wrapWord(Vector<Row<Char>>& rows, const Char* wordStart, const Char* wordEnd, size_t columns, const WrapAnsiOptions& options)
+[[nodiscard]] static bool wrapWord(Vector<Row<Char>>& rows, const Char* wordStart, const Char* wordEnd, size_t columns, const WrapAnsiOptions& options)
 {
     bool isInsideEscape = false;
     bool isInsideLinkEscape = false;
@@ -193,15 +216,19 @@ static void wrapWord(Vector<Row<Char>>& rows, const Char* wordStart, const Char*
         }
 
         if (!isInsideEscape && vis + charWidth <= columns) {
-            rows.last().append(it, it + charLen);
+            if (!rows.last().append(it, it + charLen))
+                return false;
             vis += charWidth;
         } else if (!isInsideEscape) {
             // Character doesn't fit on current line, start a new line
-            rows.append(Row<Char>());
-            rows.last().append(it, it + charLen);
+            if (!appendEmptyRow(rows))
+                return false;
+            if (!rows.last().append(it, it + charLen))
+                return false;
             vis = charWidth; // Start with the width of the character we just added
         } else {
-            rows.last().append(*it);
+            if (!rows.last().append(*it))
+                return false;
         }
 
         if (isInsideEscape) {
@@ -226,7 +253,8 @@ static void wrapWord(Vector<Row<Char>>& rows, const Char* wordStart, const Char*
         }
 
         if (vis == columns && it + charLen < wordEnd) {
-            rows.append(Row<Char>());
+            if (!appendEmptyRow(rows))
+                return false;
             vis = 0;
         }
 
@@ -237,8 +265,11 @@ static void wrapWord(Vector<Row<Char>>& rows, const Char* wordStart, const Char*
     if (vis == 0 && !rows.last().m_data.isEmpty() && rows.size() > 1) {
         Row<Char> lastRow = std::move(rows.last());
         rows.removeLast();
-        rows.last().append(lastRow);
+        if (!rows.last().append(lastRow))
+            return false;
     }
+
+    return true;
 }
 
 // Helper to check if a character ends a CSI escape sequence
@@ -259,7 +290,7 @@ static bool isAnsiEscapeTerminator(Char c, bool isOscSequence)
 }
 
 template<typename Char>
-static void trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
+[[nodiscard]] static bool trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
 {
     // Find last visible word
     auto span = row.m_data.span();
@@ -291,7 +322,8 @@ static void trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
         bool inOscEscape = false;
         for (size_t i = 0; i < size; ++i) {
             if (data[i] == 0x1b || inEscape) {
-                ansiOnly.append(data[i]);
+                if (!ansiOnly.tryAppend(data[i]))
+                    return false;
                 if (data[i] == 0x1b) {
                     inEscape = true;
                     inOscEscape = (i + 1 < size && data[i + 1] == ']');
@@ -302,7 +334,7 @@ static void trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
             }
         }
         row.m_data = std::move(ansiOnly);
-        return;
+        return true;
     }
 
     if (lastVisibleEnd < size) {
@@ -312,7 +344,8 @@ static void trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
         bool inOscEscape = false;
         for (size_t i = lastVisibleEnd; i < size; ++i) {
             if (data[i] == 0x1b || inEscape) {
-                trailingAnsi.append(data[i]);
+                if (!trailingAnsi.tryAppend(data[i]))
+                    return false;
                 if (data[i] == 0x1b) {
                     inEscape = true;
                     inOscEscape = (i + 1 < size && data[i + 1] == ']');
@@ -324,8 +357,14 @@ static void trimRowTrailingSpaces(Row<Char>& row, bool ambiguousIsNarrow)
         }
 
         row.m_data.shrink(lastVisibleEnd);
-        row.m_data.appendVector(trailingAnsi);
+        size_t maxLen = Bun::maxVectorSize<Char>();
+        if (row.m_data.size() > maxLen || trailingAnsi.size() > maxLen - row.m_data.size())
+            return false;
+        if (!row.m_data.tryAppend(trailingAnsi.span()))
+            return false;
     }
+
+    return true;
 }
 
 // ============================================================================
@@ -412,7 +451,7 @@ static std::optional<uint32_t> getCloseCode(uint32_t code)
 }
 
 template<typename Char>
-static void joinRowsWithAnsiPreservation(const Vector<Row<Char>>& rows, StringBuilder& result)
+[[nodiscard]] static bool joinRowsWithAnsiPreservation(const Vector<Row<Char>>& rows, StringBuilder& result)
 {
     // First join all rows
     Vector<Char> joined;
@@ -420,12 +459,14 @@ static void joinRowsWithAnsiPreservation(const Vector<Row<Char>>& rows, StringBu
     for (const auto& row : rows)
         totalSize += row.m_data.size() + 1;
 
-    joined.reserveCapacity(totalSize);
+    if (!joined.tryReserveCapacity(totalSize))
+        return false;
 
     for (size_t i = 0; i < rows.size(); ++i) {
-        if (i > 0)
-            joined.append(static_cast<Char>('\n'));
-        joined.appendVector(rows[i].m_data);
+        if (i > 0 && !joined.tryAppend(static_cast<Char>('\n')))
+            return false;
+        if (!joined.tryAppend(rows[i].m_data.span()))
+            return false;
     }
 
     // Process for ANSI style preservation
@@ -488,6 +529,8 @@ static void joinRowsWithAnsiPreservation(const Vector<Row<Char>>& rows, StringBu
             }
         }
     }
+
+    return !result.hasOverflowed();
 }
 
 // ============================================================================
@@ -495,7 +538,7 @@ static void joinRowsWithAnsiPreservation(const Vector<Row<Char>>& rows, StringBu
 // ============================================================================
 
 template<typename Char>
-static void processLine(const Char* lineStart, const Char* lineEnd, size_t columns, const WrapAnsiOptions& options, Vector<Row<Char>>& rows)
+[[nodiscard]] static bool processLine(const Char* lineStart, const Char* lineEnd, size_t columns, const WrapAnsiOptions& options, Vector<Row<Char>>& rows)
 {
     // Handle empty or whitespace-only strings with trim
     if (options.trim) {
@@ -506,7 +549,7 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
         while (trimEnd > trimStart && (*(trimEnd - 1) == ' ' || *(trimEnd - 1) == '\t'))
             trimEnd--;
         if (trimStart >= trimEnd)
-            return;
+            return true;
     }
 
     // Calculate word lengths using WTF::find for space detection
@@ -518,11 +561,13 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
         size_t wordEndIdx = (spacePos == WTF::notFound) ? lineSpan.size() : spacePos;
 
         if (wordStartIdx < wordEndIdx) {
-            wordLengths.append(stringWidth(lineSpan.data() + wordStartIdx,
-                lineSpan.data() + wordEndIdx,
-                options.ambiguousIsNarrow));
+            if (!wordLengths.tryAppend(stringWidth(lineSpan.data() + wordStartIdx,
+                    lineSpan.data() + wordEndIdx,
+                    options.ambiguousIsNarrow)))
+                return false;
         } else {
-            wordLengths.append(0);
+            if (!wordLengths.tryAppend(0))
+                return false;
         }
 
         if (spacePos == WTF::notFound)
@@ -531,7 +576,8 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
     }
 
     // Start with empty first row
-    rows.append(Row<Char>());
+    if (!appendEmptyRow(rows))
+        return false;
 
     // Process each word
     const Char* wordStart = lineStart;
@@ -543,19 +589,23 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
 
         const Char* wordEnd = it;
 
-        if (options.trim)
-            rows.last().trimLeadingSpaces();
+        if (options.trim) {
+            if (!rows.last().trimLeadingSpaces())
+                return false;
+        }
 
         size_t rowLength = rows.last().width(options.ambiguousIsNarrow);
 
         if (wordIndex != 0) {
             if (rowLength >= columns && (!options.wordWrap || !options.trim)) {
-                rows.append(Row<Char>());
+                if (!appendEmptyRow(rows))
+                    return false;
                 rowLength = 0;
             }
 
             if (rowLength > 0 || !options.trim) {
-                rows.last().append(static_cast<Char>(' '));
+                if (!rows.last().append(static_cast<Char>(' ')))
+                    return false;
                 rowLength++;
             }
         }
@@ -567,10 +617,13 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
             size_t remainingColumns = columns > rowLength ? columns - rowLength : 0;
             size_t breaksStartingThisLine = 1 + (wordLen > remainingColumns ? (wordLen - remainingColumns - 1) / columns : 0);
             size_t breaksStartingNextLine = wordLen > 0 ? (wordLen - 1) / columns : 0;
-            if (breaksStartingNextLine < breaksStartingThisLine)
-                rows.append(Row<Char>());
+            if (breaksStartingNextLine < breaksStartingThisLine) {
+                if (!appendEmptyRow(rows))
+                    return false;
+            }
 
-            wrapWord(rows, wordStart, wordEnd, columns, options);
+            if (!wrapWord(rows, wordStart, wordEnd, columns, options))
+                return false;
             wordStart = it + 1;
             wordIndex++;
             continue;
@@ -578,33 +631,41 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
 
         if (rowLength + wordLen > columns && rowLength > 0 && wordLen > 0) {
             if (!options.wordWrap && rowLength < columns) {
-                wrapWord(rows, wordStart, wordEnd, columns, options);
+                if (!wrapWord(rows, wordStart, wordEnd, columns, options))
+                    return false;
                 wordStart = it + 1;
                 wordIndex++;
                 continue;
             }
 
-            rows.append(Row<Char>());
+            if (!appendEmptyRow(rows))
+                return false;
         }
 
         rowLength = rows.last().width(options.ambiguousIsNarrow);
         if (rowLength + wordLen > columns && !options.wordWrap) {
-            wrapWord(rows, wordStart, wordEnd, columns, options);
+            if (!wrapWord(rows, wordStart, wordEnd, columns, options))
+                return false;
             wordStart = it + 1;
             wordIndex++;
             continue;
         }
 
-        rows.last().append(wordStart, wordEnd);
+        if (!rows.last().append(wordStart, wordEnd))
+            return false;
         wordStart = it + 1;
         wordIndex++;
     }
 
     // Trim trailing whitespace from rows if needed
     if (options.trim) {
-        for (auto& row : rows)
-            trimRowTrailingSpaces(row, options.ambiguousIsNarrow);
+        for (auto& row : rows) {
+            if (!trimRowTrailingSpaces(row, options.ambiguousIsNarrow))
+                return false;
+        }
     }
+
+    return true;
 }
 
 // ============================================================================
@@ -612,7 +673,7 @@ static void processLine(const Char* lineStart, const Char* lineEnd, size_t colum
 // ============================================================================
 
 template<typename Char>
-static WTF::String wrapAnsiImpl(std::span<const Char> input, size_t columns, const WrapAnsiOptions& options)
+static std::optional<WTF::String> wrapAnsiImpl(std::span<const Char> input, size_t columns, const WrapAnsiOptions& options)
 {
     if (columns == 0 || input.empty()) {
         // Return copy of input
@@ -620,26 +681,33 @@ static WTF::String wrapAnsiImpl(std::span<const Char> input, size_t columns, con
         result.reserveCapacity(input.size());
         for (auto c : input)
             result.append(static_cast<UChar>(c));
+        if (result.hasOverflowed()) [[unlikely]]
+            return std::nullopt;
         return result.toString();
     }
 
     // Normalize \r\n to \n using WTF::findNextNewline
     Vector<Char> normalized;
-    normalized.reserveCapacity(input.size());
+    if (!normalized.tryReserveCapacity(input.size()))
+        return std::nullopt;
 
     size_t pos = 0;
     while (pos < input.size()) {
         auto newline = WTF::findNextNewline(input, pos);
         if (newline.position == WTF::notFound) {
             // Append remaining content
-            normalized.append(std::span { input.data() + pos, input.size() - pos });
+            if (!normalized.tryAppend(std::span { input.data() + pos, input.size() - pos }))
+                return std::nullopt;
             break;
         }
         // Append content before newline
-        if (newline.position > pos)
-            normalized.append(std::span { input.data() + pos, newline.position - pos });
+        if (newline.position > pos) {
+            if (!normalized.tryAppend(std::span { input.data() + pos, newline.position - pos }))
+                return std::nullopt;
+        }
         // Always append \n regardless of original (\r, \n, or \r\n)
-        normalized.append(static_cast<Char>('\n'));
+        if (!normalized.tryAppend(static_cast<Char>('\n')))
+            return std::nullopt;
         pos = newline.position + newline.length;
     }
 
@@ -665,15 +733,20 @@ static WTF::String wrapAnsiImpl(std::span<const Char> input, size_t columns, con
 
         // Process this input line
         Vector<Row<Char>> lineRows;
-        processLine(lineStart, lineEnd, columns, options, lineRows);
+        if (!processLine(lineStart, lineEnd, columns, options, lineRows))
+            return std::nullopt;
 
         // Join and append this line's rows with ANSI preservation
         if (!lineRows.isEmpty()) {
-            joinRowsWithAnsiPreservation(lineRows, result);
+            if (!joinRowsWithAnsiPreservation(lineRows, result))
+                return std::nullopt;
         }
 
         lineStart = lineEnd + 1;
     }
+
+    if (result.hasOverflowed()) [[unlikely]]
+        return std::nullopt;
 
     return result.toString();
 }
@@ -740,14 +813,19 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionBunWrapAnsi, (JSC::JSGlobalObject * globalObj
     }
 
     // Process based on encoding
-    WTF::String result;
+    std::optional<WTF::String> result;
     if (view->is8Bit()) {
         result = wrapAnsiImpl<Latin1Character>(view->span8(), columns, options);
     } else {
         result = wrapAnsiImpl<UChar>(view->span16(), columns, options);
     }
 
-    return JSC::JSValue::encode(JSC::jsString(vm, result));
+    if (!result) [[unlikely]] {
+        JSC::throwOutOfMemoryError(globalObject, scope);
+        return {};
+    }
+
+    return JSC::JSValue::encode(JSC::jsString(vm, *result));
 }
 
 } // namespace Bun

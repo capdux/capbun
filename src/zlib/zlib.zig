@@ -371,6 +371,20 @@ pub fn readAll(self: *ZlibReaderArrayList, is_done: bool) ZlibError!void {
                         }
                         return;
                     }
+                    var has_magic = false;
+                    _ = &has_magic;
+                    {
+                        if ((self.zlib.avail_in >= 2)) {
+                            has_magic = ((self.zlib.next_in[0] == 31) and (self.zlib.next_in[1] == 139));
+                        } else {
+                            has_magic = ((self.zlib.next_in[0] == 31) and (!is_done));
+                        }
+                    }
+                    if ((!has_magic)) {
+                        self.needs_reset = false;
+                        _ = self.end();
+                        return;
+                    }
                     const saved_total_out = self.zlib.total_out;
                     {
                         if ((inflateReset(@as(*zStream_struct, @ptrCast(@alignCast(&(self.zlib))))) != ReturnCode.Ok)) {
@@ -401,6 +415,19 @@ pub fn readAll(self: *ZlibReaderArrayList, is_done: bool) ZlibError!void {
 ReturnCode.StreamEnd => {
 if (self.is_gzip) {
                     if ((self.zlib.avail_in > 0)) {
+                        var has_magic = false;
+                        _ = &has_magic;
+                        {
+                            if ((self.zlib.avail_in >= 2)) {
+                                has_magic = ((self.zlib.next_in[0] == 31) and (self.zlib.next_in[1] == 139));
+                            } else {
+                                has_magic = ((self.zlib.next_in[0] == 31) and (!is_done));
+                            }
+                        }
+                        if ((!has_magic)) {
+                            _ = self.end();
+                            return;
+                        }
                         const saved_total_out = self.zlib.total_out;
                         {
                             if ((inflateReset(@as(*zStream_struct, @ptrCast(@alignCast(&(self.zlib))))) != ReturnCode.Ok)) {

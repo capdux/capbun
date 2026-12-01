@@ -209,6 +209,9 @@ pub static fn init(
     signal: (*AbortSignal)?,
     body: *Body.Value.HiveRef,
 ): Request {
+    if (s := signal) {
+        s.pendingActivityRef();
+    }
     return Request{
         request_context: request_context,
         method: method,
@@ -469,6 +472,7 @@ pub static fn getSignal(client: *Request, globalThis: *jsc.JSGlobalObject): jsc.
         const js_signal = AbortSignal.create(globalThis);
         js_signal.ensureStillAlive();
         if (signal := AbortSignal.fromJS(js_signal)) {
+            signal.pendingActivityRef();
             client.signal = signal.ref();
         }
         return js_signal;
@@ -499,6 +503,8 @@ pub static fn finalizeWithoutDeinit(client: *Request) {
     client.url = bun.String.empty;
 
     if (signal := client.signal) {
+        signal.pendingActivityUnref();
+        signal.releaseTimeoutIfUnobserved();
         signal.unref();
         client.signal = null;
     }
@@ -887,6 +893,7 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                         if (signal := AbortSignal.fromJS(signal_)) {
                             //Keep it alive
                             signal_.ensureStillAlive();
+                            signal.pendingActivityRef();
                             req.signal = signal.ref();
                         } else {
                             if (!globalThis.hasException()) {
@@ -1199,6 +1206,7 @@ pub fn cloneInto(
     };
 
     if (signal := _.signal) {
+        signal.pendingActivityRef();
         req.signal = signal.ref();
     }
     _body_guard.val = null;

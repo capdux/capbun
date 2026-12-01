@@ -608,12 +608,12 @@ pub struct BrowserMapPath {
 
         let ext_buf = bufs(.extension_path);
 
-        if (cleaned.len <= ext_buf.len) {
+        if (cleaned.len <= bun.MAX_PATH_BYTES) {
             bun.copy(u8, ext_buf, cleaned);
 
             // If that failed, try adding implicit extensions
             for (ext of _.extension_order) {
-                if (cleaned.len + ext.len > ext_buf.len) continue;
+                if (cleaned.len + ext.len > bun.MAX_PATH_BYTES) continue;
                 bun.copy(u8, ext_buf[cleaned.len..], ext);
                 const new_path = ext_buf[0 .. cleaned.len + ext.len];
                 if (_remapped := map.get(new_path)) {
@@ -2768,18 +2768,21 @@ pub struct Resolver {
 
                     // Try to have a friendly error message if people forget the extension
                     if (ends_with_star) {
-                        bun.copy(u8, bufs(.load_as_file), base);
-                        for (ext of extension_order) {
-                            let file_name = bufs(.load_as_file)[0 .. base.len + ext.len];
-                            bun.copy(u8, file_name[base.len..], ext);
-                            if (entries.get(file_name) != null) {
-                                if (*debug := r.debug_logs) {
-                                    const parts = [package_json.name, package_subpath];
-                                    debug.addNoteFmt("The import {s} is missing the extension {s}", .{ ResolvePath.join(parts, .auto), ext });
+                        if (base.len <= bun.MAX_PATH_BYTES) {
+                            bun.copy(u8, bufs(.load_as_file), base);
+                            for (ext of extension_order) {
+                                if (base.len + ext.len > bun.MAX_PATH_BYTES) continue;
+                                let file_name = bufs(.load_as_file)[0 .. base.len + ext.len];
+                                bun.copy(u8, file_name[base.len..], ext);
+                                if (entries.get(file_name) != null) {
+                                    if (*debug := r.debug_logs) {
+                                        const parts = [package_json.name, package_subpath];
+                                        debug.addNoteFmt("The import {s} is missing the extension {s}", .{ ResolvePath.join(parts, .auto), ext });
+                                    }
+                                    esm_resolution.status = .ModuleNotFoundMissingExtension;
+                                    missing_suffix = ext;
+                                    break;
                                 }
-                                esm_resolution.status = .ModuleNotFoundMissingExtension;
-                                missing_suffix = ext;
-                                break;
                             }
                         }
                     }
@@ -2796,19 +2799,22 @@ pub struct Resolver {
                         if (dir_info := r.dirInfoCached(abs_esm_path) catch null) {
                             if (dir_entries := dir_info.getEntries(r.generation)) {
                                 const index = "index";
-                                bun.copy(u8, bufs(.load_as_file), index);
-                                for (ext of extension_order) {
-                                    let file_name = bufs(.load_as_file)[0 .. index.len + ext.len];
-                                    bun.copy(u8, file_name[index.len..], ext);
-                                    const index_query = dir_entries.get(file_name);
-                                    if (index_query != null && index_query.?.entry.kind(&r.fs.fs, r.store_fd) == .file) {
-                                        if (*debug := r.debug_logs) {
-                                            missing_suffix = std.fmt.allocPrint(r.allocator, "/{s}", .{file_name}) catch unreachable;
-                                            const _guard_missing_suffix = FreeGuard<@TypeOf(missing_suffix)>{ allocator: r.allocator, slice: missing_suffix };
-                                            const parts = [package_json.name, package_subpath];
-                                            debug.addNoteFmt("The import {s} is missing the suffix {s}", .{ ResolvePath.join(parts, .auto), missing_suffix });
+                                if (index.len <= bun.MAX_PATH_BYTES) {
+                                    bun.copy(u8, bufs(.load_as_file), index);
+                                    for (ext of extension_order) {
+                                        if (index.len + ext.len > bun.MAX_PATH_BYTES) continue;
+                                        let file_name = bufs(.load_as_file)[0 .. index.len + ext.len];
+                                        bun.copy(u8, file_name[index.len..], ext);
+                                        const index_query = dir_entries.get(file_name);
+                                        if (index_query != null && index_query.?.entry.kind(&r.fs.fs, r.store_fd) == .file) {
+                                            if (*debug := r.debug_logs) {
+                                                missing_suffix = std.fmt.allocPrint(r.allocator, "/{s}", .{file_name}) catch unreachable;
+                                                const _guard_missing_suffix = FreeGuard<@TypeOf(missing_suffix)>{ allocator: r.allocator, slice: missing_suffix };
+                                                const parts = [package_json.name, package_subpath];
+                                                debug.addNoteFmt("The import {s} is missing the suffix {s}", .{ ResolvePath.join(parts, .auto), missing_suffix });
+                                            }
+                                            break;
                                         }
-                                        break;
                                     }
                                 }
                             }
@@ -2914,14 +2920,22 @@ pub struct Resolver {
             // this might leak
             if (!std.fs.path.isAbsolute(result.base_url)) {
                 const paths = [file_dir, result.base_url];
-                result.base_url = r.fs.dirname_store.append(string, r.fs.absBuf(&paths, bufs(.tsconfig_base_url))) catch unreachable;
+                if (abs := r.fs.absBufChecked(&paths, bufs(.tsconfig_base_url))) {
+                    result.base_url = r.fs.dirname_store.append(string, abs) catch unreachable;
+                } else {
+                    return null;
+                }
             }
         }
 
         if (result.paths.count() > 0 && (result.base_url_for_paths.len == 0 || !std.fs.path.isAbsolute(result.base_url_for_paths))) {
             // this might leak
             const paths = [file_dir, result.base_url];
-            result.base_url_for_paths = r.fs.dirname_store.append(string, r.fs.absBuf(&paths, bufs(.tsconfig_base_url))) catch unreachable;
+            if (abs := r.fs.absBufChecked(&paths, bufs(.tsconfig_base_url))) {
+                result.base_url_for_paths = r.fs.dirname_store.append(string, abs) catch unreachable;
+            } else {
+                return null;
+            }
         }
 
         return result;
@@ -3381,7 +3395,11 @@ pub struct Resolver {
 
                         if (!std.fs.path.isAbsolute(absolute_original_path)) {
                             const parts = [abs_base_url, original_path];
-                            absolute_original_path = r.fs.absBuf(&parts, bufs(.tsconfig_path_abs));
+                            if (abs := r.fs.absBufChecked(&parts, bufs(.tsconfig_path_abs))) {
+                                absolute_original_path = abs;
+                            } else {
+                                continue;
+                            }
                         }
 
                         if (res := r.loadAsFileOrDirectory(absolute_original_path, kind)) {
@@ -3413,6 +3431,7 @@ pub struct Resolver {
                 // because we want the output to always be deterministic
                 if (strings.startsWith(path, prefix) &&
                     strings.endsWith(path, suffix) &&
+                    path.len >= prefix.len + suffix.len &&
                     (prefix.len > longest_match_prefix_length ||
                         (prefix.len == longest_match_prefix_length && suffix.len > longest_match_suffix_length)))
                 {
@@ -3675,7 +3694,7 @@ pub struct Resolver {
             }
         }
         const _paths: [2][]const u8 = [path, field_rel_path];
-        const field_abs_path = r.fs.absBuf(&_paths, bufs(.field_abs_path));
+        const field_abs_path = r.fs.absBufChecked(&_paths, bufs(.field_abs_path)) ?? return null;
 
         // Is this a file?
         if (result := r.loadAsFile(field_abs_path, extension_order)) {
@@ -3736,9 +3755,12 @@ pub struct Resolver {
                     const out_buf = brk: {
                         if (lookup.entry.abs_path.isEmpty()) {
                             const parts = [dir_info.abs_path, base];
-                            const out_buf_ = r.fs.absBuf(&parts, bufs(.index));
-                            lookup.entry.abs_path =
-                                PathString.init(r.fs.dirname_store.append(@TypeOf(out_buf_), out_buf_) catch unreachable);
+                            if (out_buf_ := r.fs.absBufChecked(&parts, bufs(.index))) {
+                                lookup.entry.abs_path =
+                                    PathString.init(r.fs.dirname_store.append(@TypeOf(out_buf_), out_buf_) catch unreachable);
+                            } else {
+                                return null;
+                            }
                         }
                         break :brk lookup.entry.abs_path.slice();
                     };
@@ -3798,7 +3820,7 @@ pub struct Resolver {
                         // Is the path disabled?
                         if (remap.len == 0) {
                             const paths: [2][]const u8 = [path, field_rel_path];
-                            const new_path = r.fs.absBuf(&paths, bufs(.remap_path));
+                            const new_path = r.fs.absBufChecked(&paths, bufs(.remap_path)) ?? return null;
                             let _path = Path.init(new_path);
                             _path.is_disabled = true;
                             return MatchResult{
@@ -3810,7 +3832,7 @@ pub struct Resolver {
                         }
 
                         const new_paths: [2][]const u8 = [path, remap];
-                        const remapped_abs = r.fs.absBuf(&new_paths, bufs(.remap_path));
+                        const remapped_abs = r.fs.absBufChecked(&new_paths, bufs(.remap_path)) ?? return null;
 
                         // Is this a file
                         if (file_result := r.loadAsFile(remapped_abs, extension_order)) {
@@ -4049,7 +4071,11 @@ pub struct Resolver {
                 const abs_path = brk: {
                     if (query.entry.abs_path.isEmpty()) {
                         const abs_path_parts = [query.entry.dir, query.entry.base()];
-                        query.entry.abs_path = PathString.init(r.fs.dirname_store.append(string, r.fs.absBuf(&abs_path_parts, bufs(.load_as_file))) catch unreachable);
+                        if (abs_buf := r.fs.absBufChecked(&abs_path_parts, bufs(.load_as_file))) {
+                            query.entry.abs_path = PathString.init(r.fs.dirname_store.append(string, abs_buf) catch unreachable);
+                        } else {
+                            return null;
+                        }
                     }
 
                     break :brk query.entry.abs_path.slice();

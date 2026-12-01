@@ -71,7 +71,13 @@ export @root struct ClientContext {
             },
             .err => {
                 _.unregister(session);
-                PendingConnect.failSession(session, error.ConnectionRefused);
+                session.closed = true;
+                while (session.pending.items.len > 0) {
+                    const stream = session.pending.items[0];
+                    session.detach(stream);
+                }
+                * = bun.http.H3.live_sessions.fetchSub(1, .monotonic);
+                session.deref();
                 return false;
             },
         }

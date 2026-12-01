@@ -455,6 +455,19 @@ export struct ZlibReaderArrayList {
                     }
                     return;
                 }
+                let has_magic = false;
+                unsafe {
+                    if (_.zlib.avail_in >= 2) {
+                        has_magic = _.zlib.next_in[0] == 0x1f && _.zlib.next_in[1] == 0x8b;
+                    } else {
+                        has_magic = _.zlib.next_in[0] == 0x1f && !is_done;
+                    }
+                }
+                if (!has_magic) {
+                    _.needs_reset = false;
+                    _.end();
+                    return;
+                }
                 const saved_total_out = _.zlib.total_out;
                 unsafe {
                     if (inflateReset(*_.zlib!) != ReturnCode.Ok) {
@@ -488,6 +501,18 @@ export struct ZlibReaderArrayList {
                 ReturnCode.StreamEnd => {
                     if (_.is_gzip) {
                         if (_.zlib.avail_in > 0) {
+                            let has_magic = false;
+                            unsafe {
+                                if (_.zlib.avail_in >= 2) {
+                                    has_magic = _.zlib.next_in[0] == 0x1f && _.zlib.next_in[1] == 0x8b;
+                                } else {
+                                    has_magic = _.zlib.next_in[0] == 0x1f && !is_done;
+                                }
+                            }
+                            if (!has_magic) {
+                                _.end();
+                                return;
+                            }
                             const saved_total_out = _.zlib.total_out;
                             unsafe {
                                 if (inflateReset(*_.zlib!) != ReturnCode.Ok) {

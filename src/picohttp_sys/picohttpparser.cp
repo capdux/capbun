@@ -22,9 +22,11 @@ pub const phr_chunked_decoder = struct_phr_chunked_decoder;
 pub enum ChunkedEncodingState: u8 {
     CHUNKED_IN_CHUNK_SIZE = 0,
     CHUNKED_IN_CHUNK_EXT = 1,
-    CHUNKED_IN_CHUNK_DATA = 2,
-    CHUNKED_IN_CHUNK_CRLF = 3,
-    CHUNKED_IN_TRAILERS_LINE_HEAD = 4,
-    CHUNKED_IN_TRAILERS_LINE_MIDDLE = 5,
+    CHUNKED_IN_CHUNK_EXT_LF = 2,
+    CHUNKED_IN_CHUNK_DATA = 3,
+    CHUNKED_IN_CHUNK_CRLF = 4,
+    CHUNKED_IN_CHUNK_CRLF_LF = 5,
+    CHUNKED_IN_TRAILERS_LINE_HEAD = 6,
+    CHUNKED_IN_TRAILERS_LINE_MIDDLE = 7,
     _,
 }

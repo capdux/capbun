@@ -192,6 +192,10 @@ pub fn pendingActivityUnref(self: *AbortSignal) void {
             return WebCore__AbortSignal__decrementPendingActivity(self);
     }
 
+pub fn releaseTimeoutIfUnobserved(self: *AbortSignal) void {
+            return WebCore__AbortSignal__releaseTimeoutIfUnobserved(self);
+    }
+
 pub fn aborted(self: *AbortSignal) bool {
             return WebCore__AbortSignal__aborted(self);
     }
@@ -293,6 +297,8 @@ extern "c" fn WebCore__AbortSignal__signal(signal: *AbortSignal, global: *JSGlob
 extern "c" fn WebCore__AbortSignal__incrementPendingActivity(signal: *AbortSignal) callconv(.c) void;
 
 extern "c" fn WebCore__AbortSignal__decrementPendingActivity(signal: *AbortSignal) callconv(.c) void;
+
+extern "c" fn WebCore__AbortSignal__releaseTimeoutIfUnobserved(signal: *AbortSignal) callconv(.c) void;
 
 extern "c" fn WebCore__AbortSignal__reasonIfAborted(signal: *AbortSignal, global: *JSGlobalObject, reason: *u8) callconv(.c) JSValue;
 

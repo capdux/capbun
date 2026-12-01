@@ -90,6 +90,9 @@ export enum Decompressor {
 
         switch (_.*) {
             .zlib(reader) => {
+                if (reader.state == .End) {
+                    return;
+                }
                 bun.assert(reader.zlib.avail_in == 0);
                 reader.zlib.next_in = buffer.ptr;
                 reader.zlib.avail_in = @intCast(@min(buffer.len, std.math.maxInt(u32)));

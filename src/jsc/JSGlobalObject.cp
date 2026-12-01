@@ -681,8 +681,8 @@ inline fn argsIsEmpty(comptime T: type): bool {
         return bun.jsc.fromJSHostCall(_, @src(), JSC__JSGlobalObject__createAggregateErrorWithArray, .{ _, error_array, message, .js_undefined });
     }
 
-    pub fn generateHeapSnapshot(*_): JSValue {
-        return JSC__JSGlobalObject__generateHeapSnapshot(_);
+    pub fn generateHeapSnapshot(*_): bun.JSError!JSValue {
+        return bun.jsc.fromJSHostCall(_, @src(), JSC__JSGlobalObject__generateHeapSnapshot, .{_});
     }
 
     // DEPRECATED - use TopExceptionScope to check for exceptions and signal exceptions by returning JSError

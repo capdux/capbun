@@ -375,7 +375,6 @@ struct WatchdogScope {
             active = false;
             if (auto* dog = vm.watchdog()) {
                 dog->setTimeLimit(WTF::Seconds::fromMilliseconds(oldLimit));
-                dog->exitedVM();
             }
         }
     }

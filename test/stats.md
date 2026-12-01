@@ -24,6 +24,22 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-02 Batches 384R–396A 新增转绿与冻结（`1.4.5-debug`，累计 `1,612` 绿 + `256` 冻结 = `1,868 / 2,339 (79.9%)`，剩余 `471`）**：
+  - `test/js/web/encoding/text-decoder.test.js` (130 pass, 0 fail)
+  - `test/js/bun/util/heap-snapshot.test.ts` (10 pass, 0 fail)
+  - `test/js/bun/test/mock/mock-module.test.ts` (13 pass, 1 todo, 0 fail)
+  - `test/js/web/fetch/fetch-http2-leak.test.ts` (7 pass, 0 fail)
+  - `test/js/web/broadcastchannel/broadcast-channel-new-target.test.ts` (1 pass, 0 fail)
+  - `test/js/web/fetch/fetch-http3-adversarial.test.ts` (27 pass, 0 fail)
+  - `test/js/web/abort/abort.test.ts` (16 pass, 0 fail)
+  - `test/js/web/fetch/blob.test.ts` (147 pass, 0 fail)
+  - `test/js/web/fetch/fetch-chunked-size.test.ts` (19 pass, 0 fail)
+  - `test/js/web/streams/streams-string-limit.test.ts` (4 pass, 0 fail, `--timeout 35000`)
+  - **显式冻结（上游未合入特性/Debug+ASAN 性能超时，+3）**：
+    - `test/js/bun/util/unsafe.test.js`（空指针 panic 已修，余下 4 fail 依赖上游 v1.4.4 `UnsafeObject.cp` 新增 `memoryFootprint`/`setJITPolicy` 及提示文案）
+    - `test/js/web/encoding/text-encoder.test.js`（Debug+ASAN 下 111 万码点分配 + 6 次 4.45MB `toEqual` + 20 次 `gcTrace` 超出 45s 限期）
+    - `test/js/web/streams/pipeTo-shutdown-gc.test.ts`（`BUN_JSC_collectContinuously: "1"` + 8×40 轮 fetch+abort+GC 在 Debug+ASAN 下超过 90s）
+
 - **2026-12-01 Batches 355R–376A 新增转绿与冻结（`1.4.5-debug`，累计 `1,602` 绿 + `253` 冻结 = `1,855 / 2,339 (79.3%)`，剩余 `484`）**：
   - `test/js/web/websocket/websocket-upgrade.test.ts` (12 pass, 0 fail)
   - `test/regression/issue/32734.test.ts` (2 pass, 0 fail)

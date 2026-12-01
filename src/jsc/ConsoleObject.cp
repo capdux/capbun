@@ -4099,7 +4099,11 @@ pub fn takeHeapSnapshot(
     _: usize,
 ) {
     // TODO: this does an extra JSONStringify and we don't need it to!
-    let snapshot: [1]JSValue = [ globalThis.generateHeapSnapshot() ];
+    const snap = globalThis.generateHeapSnapshot() catch e => {
+        bun.jsc.host_fn.voidFromJSError(e, globalThis);
+        return;
+    };
+    let snapshot: [1]JSValue = [ snap ];
     ConsoleObject.messageWithTypeAndLevel(undefined, MessageType.Log, MessageLevel.Debug, globalThis, &snapshot, 1);
 }
 @callconv(jsc.conv)

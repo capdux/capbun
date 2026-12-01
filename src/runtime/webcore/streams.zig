@@ -411,13 +411,13 @@ pub fn fulfillPromise(result: ResultWritable, promise: *JSPromise, globalThis: *
             }
             switch (result) {
 .err => |e| {
-_ = (blk_catch_1: { break :blk_catch_1 ((promise.rejectWithAsyncStack(globalThis, e.toJS(globalThis))) catch |__ce_1| { _ = &__ce_1;  }); });
+if (promise.rejectWithAsyncStack(globalThis, e.toJS(globalThis))) |_| {} else |__ce_1| { _ = &__ce_1;  }
 },
 .done => {
-_ = (blk_catch_2: { break :blk_catch_2 ((promise.resolve(globalThis, JSValue.false)) catch |__ce_2| { _ = &__ce_2;  }); });
+if (promise.resolve(globalThis, JSValue.false)) |_| {} else |__ce_2| { _ = &__ce_2;  }
 },
 else => {
-_ = (blk_catch_3: { break :blk_catch_3 ((promise.resolve(globalThis, result.toJS(globalThis))) catch |__ce_3| { _ = &__ce_3;  }); });
+if (promise.resolve(globalThis, result.toJS(globalThis))) |_| {} else |__ce_3| { _ = &__ce_3;  }
 },
 }
     }
@@ -625,19 +625,19 @@ const err_pair = e.toJSWeak(globalThis);
                 _ = js_err.unprotect();
             }
             result.* = .{ .temporary = .{} };
-            _ = (blk_catch_6: { break :blk_catch_6 ((promise.rejectWithAsyncStack(globalThis, js_err)) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (promise.rejectWithAsyncStack(globalThis, js_err)) |_| {} else |__ce_6| { _ = &__ce_6;  }
 },
 .done => {
-_ = (blk_catch_7: { break :blk_catch_7 ((promise.resolve(globalThis, JSValue.false)) catch |__ce_7| { _ = &__ce_7;  }); });
+if (promise.resolve(globalThis, JSValue.false)) |_| {} else |__ce_7| { _ = &__ce_7;  }
 },
 else => {
 var value = (blk_catch_8: { break :blk_catch_8 ((result.toJS(globalThis)) catch |e| { _ = &e; result.* = .{ .temporary = .{} };
-            _ = (blk_catch_9: { break :blk_catch_9 ((promise.reject(globalThis, e)) catch |__ce_9| { _ = &__ce_9;  }); });
+            if (promise.reject(globalThis, e)) |_| {} else |__ce_9| { _ = &__ce_9;  }
             return; }); });
             _ = &value;
             _ = value.ensureStillAlive();
             result.* = .{ .temporary = .{} };
-            _ = (blk_catch_10: { break :blk_catch_10 ((promise.resolve(globalThis, value)) catch |__ce_10| { _ = &__ce_10;  }); });
+            if (promise.resolve(globalThis, value)) |_| {} else |__ce_10| { _ = &__ce_10;  }
 },
 }
     }
@@ -941,7 +941,7 @@ pub fn write(self: *NetworkSink, data: Result) Result.Writable {
             _ = &len;
             if (self.task) |task| {
                 _ = &task;
-                _ = (blk_catch_11: { break :blk_catch_11 ((task.writeBytes(bytes, false)) catch |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                if (task.writeBytes(bytes, false)) |_| {} else |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = len };
     }
@@ -956,7 +956,7 @@ pub fn writeLatin1(self: *NetworkSink, data: Result) Result.Writable {
             _ = &len;
             if (self.task) |task| {
                 _ = &task;
-                _ = (blk_catch_12: { break :blk_catch_12 ((task.writeLatin1(bytes, false)) catch |__ce_12| { _ = &__ce_12; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                if (task.writeLatin1(bytes, false)) |_| {} else |__ce_12| { _ = &__ce_12; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = len };
     }
@@ -969,7 +969,7 @@ pub fn writeUTF16(self: *NetworkSink, data: Result) Result.Writable {
             _ = &bytes;
             if (self.task) |task| {
                 _ = &task;
-                _ = (blk_catch_13: { break :blk_catch_13 ((task.writeUTF16(bytes, false)) catch |__ce_13| { _ = &__ce_13; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                if (task.writeUTF16(bytes, false)) |_| {} else |__ce_13| { _ = &__ce_13; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             }
             return .{ .owned = @as(Blob.SizeType, @intCast(bytes.len)) };
     }
@@ -1269,7 +1269,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             self.has_backpressure = false;
             if (self.aborted) {
                 _ = self.signal.close(null);
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.flushPromise()) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (self.flushPromise()) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 _ = self.finalize();
                 return false;
             }
@@ -1280,7 +1280,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             if ((chunk.len == 0)) {
                 if (self.done) {
                     _ = self.signal.close(null);
-                    _ = (blk_catch_1: { break :blk_catch_1 ((self.flushPromise()) catch |__ce_1| { _ = &__ce_1;  }); });
+                    if (self.flushPromise()) |_| {} else |__ce_1| { _ = &__ce_1;  }
                     _ = self.finalize();
                     return true;
                 }
@@ -1295,12 +1295,12 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                         _ = res.clearOnWritable();
                     }
                     _ = self.signal.close(null);
-                    _ = (blk_catch_2: { break :blk_catch_2 ((self.flushPromise()) catch |__ce_2| { _ = &__ce_2;  }); });
+                    if (self.flushPromise()) |_| {} else |__ce_2| { _ = &__ce_2;  }
                     _ = self.finalize();
                     return true;
                 }
             }
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.flushPromise()) catch |__ce_3| { _ = &__ce_3;  }); });
+            if (self.flushPromise()) |_| {} else |__ce_3| { _ = &__ce_3;  }
             if ((((!self.done) and (!self.requested_end)) and (!self.hasBackpressure()))) {
                 if (((total_written > 0) and (self.readableSlice().len == 0))) {
                     _ = self.signal.ready(@as(Blob.SizeType, @truncate(total_written)), null);
@@ -1317,7 +1317,7 @@ pub fn start(self: *@This(), stream_start: bun.webcore.streams.Start) bun.sys.Ma
             }
             self.wrote = 0;
             self.wrote_at_start_of_flush = 0;
-            _ = (blk_catch_4: { break :blk_catch_4 ((self.flushPromise()) catch |__ce_4| { _ = &__ce_4;  }); });
+            if (self.flushPromise()) |_| {} else |__ce_4| { _ = &__ce_4;  }
             if ((self.buffer.cap == 0)) {
                 _ = bun.assert((self.pooled_buffer == null));
                 if (comptime FeatureFlags.http_buffer_pooling) {
@@ -1340,7 +1340,7 @@ else => {
 },
 }
             _ = self.buffer.clearRetainingCapacity();
-            _ = (blk_catch_5: { break :blk_catch_5 ((self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) catch |__ce_5| { _ = &__ce_5; return .{ .err = sys.Error.oom }; }); });
+            if (self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) |_| {} else |__ce_5| { _ = &__ce_5; return .{ .err = sys.Error.oom }; }
             self.done = false;
             _ = self.signal.start();
             _ = log("start({d})", .{ self.highWaterMark });
@@ -1419,15 +1419,15 @@ pub fn write(self: *@This(), data: Result) Result.Writable {
                 if (self.send(bytes)) {
                     return .{ .owned = len };
                 }
-                _ = (blk_catch_6: { break :blk_catch_6 ((self.buffer.write(self.allocator, bytes)) catch |__ce_6| { _ = &__ce_6; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_6| { _ = &__ce_6; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    _ = (blk_catch_7: { break :blk_catch_7 ((self.buffer.write(self.allocator, bytes)) catch |__ce_7| { _ = &__ce_7; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_7| { _ = &__ce_7; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                     if (self.send(self.readableSlice())) {
                         return .{ .owned = len };
                     }
                 } else {
-                    _ = (blk_catch_8: { break :blk_catch_8 ((self.buffer.write(self.allocator, bytes)) catch |__ce_8| { _ = &__ce_8; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_8| { _ = &__ce_8; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 }
             }
             _ = self.registerAutoFlusher();
@@ -1455,7 +1455,7 @@ pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
                     }
                     do_send = false;
                 }
-                _ = (blk_catch_9: { break :blk_catch_9 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_9| { _ = &__ce_9; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_9| { _ = &__ce_9; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 if (do_send) {
                     if (self.send(self.readableSlice())) {
                         return .{ .owned = len };
@@ -1463,12 +1463,12 @@ pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
                 }
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    _ = (blk_catch_10: { break :blk_catch_10 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_10| { _ = &__ce_10; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_10| { _ = &__ce_10; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                     if (self.send(self.readableSlice())) {
                         return .{ .owned = len };
                     }
                 } else {
-                    _ = (blk_catch_11: { break :blk_catch_11 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 }
             }
             _ = self.registerAutoFlusher();
@@ -1517,6 +1517,16 @@ pub fn end(self: *@This(), e: ?sys.Error) bun.sys.Maybe(void) {
             const readable = self.readableSlice();
             self.end_len = readable.len;
             if ((readable.len == 0)) {
+                if ((e == null)) {
+                    if (self.res) |res| {
+                        _ = &res;
+                        if (res.state().isHttpWriteCalled()) {
+                            _ = res.endStream(false);
+                        } else {
+                            _ = res.end("", false);
+                        }
+                    }
+                }
                 _ = self.signal.close(e);
                 _ = self.markDone();
                 _ = self.finalize();
@@ -1566,7 +1576,7 @@ pub fn endFromJS(self: *@This(), globalThis: *JSGlobalObject) bun.sys.Maybe(JSVa
                 }
             }
             _ = self.markDone();
-            _ = (blk_catch_13: { break :blk_catch_13 ((self.flushPromise()) catch |__ce_13| { _ = &__ce_13;  }); });
+            if (self.flushPromise()) |_| {} else |__ce_13| { _ = &__ce_13;  }
             _ = self.signal.close(null);
             _ = self.finalize();
             return .{ .result = jsc.JSValue.jsNumber(self.wrote) };
@@ -1582,7 +1592,7 @@ pub fn abort(self: *@This()) void {
             self.res = null;
             _ = self.unregisterAutoFlusher();
             self.aborted = true;
-            _ = (blk_catch_14: { break :blk_catch_14 ((self.flushPromise()) catch |__ce_14| { _ = &__ce_14;  }); });
+            if (self.flushPromise()) |_| {} else |__ce_14| { _ = &__ce_14;  }
             _ = self.finalize();
             if ((!self.signal.isDead())) {
                 {

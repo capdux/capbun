@@ -34,6 +34,7 @@
 #include "isBuiltinModule.h"
 #include "AsyncContextFrame.h"
 #include "ImportMetaObject.h"
+#include "ZigGeneratedClasses.h"
 
 namespace Zig {
 
@@ -557,17 +558,22 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
         if (url.isValid() && url.protocolIsFile()) {
             auto fromString = url.fileSystemPath();
             BunString from = Bun::toString(fromString);
-            auto topExceptionScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
             auto result = JSValue::decode(Bun__resolveSyncWithSource(globalObject, JSValue::encode(specifierString), &from, true, false));
-            if (topExceptionScope.exception()) {
-                (void)topExceptionScope.tryClearException();
+            if (auto* exception = scope.exception()) {
+                if (exception->value().inherits<Zig::JSResolveMessage>()) {
+                    (void)scope.tryClearException();
+                } else {
+                    return;
+                }
             }
 
             if (result && result.isString()) {
                 auto* specifierStr = result.toString(globalObject);
+                RETURN_IF_EXCEPTION(scope, void());
                 if (specifierStr->length() > 0) {
                     specifierString = specifierStr;
                     specifier = specifierString->value(globalObject);
+                    RETURN_IF_EXCEPTION(scope, void());
                 }
             } else if (specifier.startsWith("./"_s) || specifier.startsWith(".."_s)) {
                 // If module resolution fails, we try to resolve it relative to the current file
@@ -654,15 +660,20 @@ extern "C" JSC_DEFINE_HOST_FUNCTION(JSMock__jsModuleMock, (JSC::JSGlobalObject *
                             JSObject::getOwnPropertyNames(object, globalObject, names, DontEnumPropertiesMode::Exclude);
                             RETURN_IF_EXCEPTION(scope, {});
 
+                            JSC::MarkedArgumentBuffer values;
                             for (auto& name : names) {
-                                // consistent with regular esm handling code
-                                auto topExceptionScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
                                 JSValue value = object->get(globalObject, name);
-                                if (scope.exception()) [[unlikely]] {
-                                    (void)scope.tryClearException();
-                                    value = jsUndefined();
-                                }
-                                moduleNamespaceObject->overrideExportValue(globalObject, name, value);
+                                RETURN_IF_EXCEPTION(scope, {});
+                                values.append(value);
+                            }
+                            if (values.hasOverflowed()) [[unlikely]] {
+                                JSC::throwOutOfMemoryError(globalObject, scope);
+                                return {};
+                            }
+
+                            size_t i = 0;
+                            for (auto& name : names) {
+                                moduleNamespaceObject->overrideExportValue(globalObject, name, values.at(i++));
                                 RETURN_IF_EXCEPTION(scope, {});
                             }
 

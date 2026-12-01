@@ -1890,10 +1890,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             if (sink_done) {
                 const had_resp = req.resp != null;
-                req.resp = null;
-                req.flags.has_abort_handler = false;
-                req.flags.has_timeout_handler = false;
-                req.flags.is_waiting_for_request_body = false;
+                req.detachResponse();
                 req.endRequestStreamingAndDrain();
                 if (had_resp) {
                     req.deref();
@@ -1971,10 +1968,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             if (sink_done) {
                 const had_resp = req.resp != null;
-                req.resp = null;
-                req.flags.has_abort_handler = false;
-                req.flags.has_timeout_handler = false;
-                req.flags.is_waiting_for_request_body = false;
+                req.detachResponse();
                 req.endRequestStreamingAndDrain();
                 if (had_resp) {
                     req.deref();

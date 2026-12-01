@@ -233,6 +233,9 @@ pub struct Buffered {
     }
 
     fn decodeSlice(*_, globalThis: *JSGlobalObject, buffer_slice: []const u8, comptime flush: bool): JSValue ! JSError {
+        if (buffer_slice.len > std.math.maxInt(i32)) {
+            return globalThis.throwOutOfMemory();
+        }
         switch (_.encoding) {
             EncodingLabel.latin1 => {
                 if (strings.isAllASCII(buffer_slice)) {

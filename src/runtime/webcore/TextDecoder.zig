@@ -332,6 +332,9 @@ pub fn stripUTF16BOM(self: *TextDecoder, buffer_slice: []const u8, comptime b0: 
 }
 
 pub fn decodeSlice(self: *TextDecoder, globalThis: *JSGlobalObject, buffer_slice: []const u8, comptime flush: bool) JSError!JSValue {
+        if ((buffer_slice.len > std.math.maxInt(i32))) {
+            return globalThis.throwOutOfMemory();
+        }
         switch (self.encoding) {
 EncodingLabel.latin1 => {
 if (strings.isAllASCII(buffer_slice)) {

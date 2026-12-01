@@ -52,6 +52,8 @@ const ClientContext = @import("./ClientContext.zig").ClientContext;
 const ClientSession = @import("./ClientSession.zig").ClientSession;
 const Stream = @import("./Stream.zig").Stream;
 pub const encode = @import("./encode.zig");
+const isMalformedResponseField = @import("../h2_client/dispatch.zig").isMalformedResponseField;
+const isMalformedResponseValue = @import("../h2_client/dispatch.zig").isMalformedResponseValue;
 const quic = bun.uws.quic;
 
 pub export fn register(qctx: *quic.Context) void {
@@ -160,6 +162,8 @@ pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
             _ = bun.handleOom(stream.decoded_headers.ensureTotalCapacity(bun.default_allocator, n));
             var status: u16 = 0;
             _ = &status;
+            var seen_regular = false;
+            _ = &seen_regular;
             var i: u32 = 0;
             _ = &i;
             while ((i < n)) {
@@ -167,12 +171,27 @@ pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
                     _ = &h;
                     const name = (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name)[0..h.name_len];
                     const value = (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value)[0..h.value_len];
+                    if (isMalformedResponseValue(value)) {
+                        _ = stream.session.fail(stream, error.HTTP3ProtocolError);
+                        return;
+                    }
                     if (bun.strings.hasPrefixComptime(name, ":")) {
-                        if (bun.strings.eqlComptime(name, ":status")) {
-                            status = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u16, value, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+                        if ((((seen_regular or (!bun.strings.eqlComptime(name, ":status"))) or (status != 0)) or (value.len != 3))) {
+                            _ = stream.session.fail(stream, error.HTTP3ProtocolError);
+                            return;
+                        }
+                        status = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u16, value, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+                        if (((status < 100) or (status > 999))) {
+                            _ = stream.session.fail(stream, error.HTTP3ProtocolError);
+                            return;
                         }
                         i = (i + 1);
                         continue;
+                    }
+                    seen_regular = true;
+                    if (isMalformedResponseField(name)) {
+                        _ = stream.session.fail(stream, error.HTTP3ProtocolError);
+                        return;
                     }
                     _ = stream.decoded_headers.appendAssumeCapacity(.{ .name = name, .value = value });
                 }

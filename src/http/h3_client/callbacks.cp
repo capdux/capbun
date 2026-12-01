@@ -8,6 +8,7 @@ import { ClientContext } from "./ClientContext.cp";
 import { ClientSession } from "./ClientSession.cp";
 import { Stream } from "./Stream.cp";
 import * as encode from "./encode.cp";
+import { isMalformedResponseField, isMalformedResponseValue } from "../h2_client/dispatch.cp";
 
 export fn register(qctx: *quic.Context) {
     qctx.onHskDone(onHskDone);
@@ -102,17 +103,33 @@ export fn register(qctx: *quic.Context) {
         stream.decoded_headers.clearRetainingCapacity();
         bun.handleOom(stream.decoded_headers.ensureTotalCapacity(bun.default_allocator, n));
         let status: u16 = 0;
+        let seen_regular = false;
         let i: u32 = 0;
         while (i < n) {
             if (h := s.header(i)) {
                 const name = h.name[0..h.name_len];
                 const value = h.value[0..h.value_len];
+                if (isMalformedResponseValue(value)) {
+                    stream.session.fail(stream, error.HTTP3ProtocolError);
+                    return;
+                }
                 if (bun.strings.hasPrefixComptime(name, ":")) {
-                    if (bun.strings.eqlComptime(name, ":status")) {
-                        status = std.fmt.parseInt(u16, value, 10) catch 0;
+                    if (seen_regular || !bun.strings.eqlComptime(name, ":status") || status != 0 || value.len != 3) {
+                        stream.session.fail(stream, error.HTTP3ProtocolError);
+                        return;
+                    }
+                    status = std.fmt.parseInt(u16, value, 10) catch 0;
+                    if (status < 100 || status > 999) {
+                        stream.session.fail(stream, error.HTTP3ProtocolError);
+                        return;
                     }
                     i += 1;
                     continue;
+                }
+                seen_regular = true;
+                if (isMalformedResponseField(name)) {
+                    stream.session.fail(stream, error.HTTP3ProtocolError);
+                    return;
                 }
                 stream.decoded_headers.appendAssumeCapacity({ name: name, value: value });
             }

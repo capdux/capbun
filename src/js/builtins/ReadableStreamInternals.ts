@@ -1022,6 +1022,7 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
 
 export function handleDirectStreamError(e) {
   var controller = this;
+  controller._needsFlush = false;
   var sink = controller.$sink;
   if (sink) {
     $putByIdDirectPrivate(controller, "sink", undefined);
@@ -1200,6 +1201,7 @@ export function tryUseReadableStreamBufferedFastPath(stream, method) {
 
 export function onCancelDirectStream(controller, reason) {
   if (!controller) return Promise.$resolve();
+  controller._needsFlush = false;
 
   var underlyingSource = controller.$underlyingSource;
   if (typeof underlyingSource?.cancel === "function") {
@@ -1240,6 +1242,7 @@ export function onCloseDirectStream(reason) {
     return;
   }
 
+  this._needsFlush = false;
   var sink = this.$sink;
   if (!sink) return;
 
@@ -1315,6 +1318,7 @@ export function onCloseDirectStream(reason) {
 }
 
 export function onFlushDirectStream() {
+  this._needsFlush = false;
   var stream = this.$controlledReadableStream;
   if (!stream) return;
   var sink = this.$sink;
@@ -1568,7 +1572,23 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
     $controlledReadableStream: this,
     $sink: sink,
     close: $onCloseDirectStream,
-    write: sink.write.bind(sink),
+    write: chunk => {
+      var written = sink.write(chunk);
+      if (written > 0 && !controller._needsFlush) {
+        controller._needsFlush = true;
+        if (!controller._flushScheduled) {
+          controller._flushScheduled = true;
+          process.nextTick(() => {
+            controller._flushScheduled = false;
+            if (controller._needsFlush) {
+              controller._needsFlush = false;
+              $onFlushDirectStream.$call(controller);
+            }
+          });
+        }
+      }
+      return written;
+    },
     error: $handleDirectStreamError,
     end: $onCloseDirectStream,
     $close: $onCloseDirectStream,
@@ -1579,6 +1599,8 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
     _deferFlush: 0,
     _deferCloseReason: undefined,
     _handleError: undefined,
+    _needsFlush: false,
+    _flushScheduled: false,
   };
 
   $putByIdDirectPrivate(this, "readableStreamController", controller);

@@ -227,6 +227,10 @@ pub export fn Request__clone(client: *Request, globalThis: *jsc.JSGlobalObject) 
 }
 
 pub fn init(method: Method, request_context: jsc.API.AnyRequestContext, https: bool, signal: ?*AbortSignal, body: *Body.Value.HiveRef) Request {
+        if (signal) |s| {
+            _ = &s;
+            _ = s.pendingActivityRef();
+        }
         return Request{ .request_context = request_context, .method = method, .flags = .{ .https = https }, .signal = signal, .#body = body };
 }
 
@@ -467,6 +471,7 @@ pub fn getSignal(client: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue 
             _ = js_signal.ensureStillAlive();
             if (AbortSignal.fromJS(js_signal)) |signal| {
                 _ = &signal;
+                _ = signal.pendingActivityRef();
                 client.signal = signal.ref();
             }
             return js_signal;
@@ -491,6 +496,8 @@ pub fn finalizeWithoutDeinit(client: *Request) void {
         client.url = bun.String.empty;
         if (client.signal) |signal| {
             _ = &signal;
+            _ = signal.pendingActivityUnref();
+            _ = signal.releaseTimeoutIfUnobserved();
             _ = signal.unref();
             client.signal = null;
         }
@@ -834,6 +841,7 @@ else => {
                             if (AbortSignal.fromJS(signal_)) |signal| {
                                 _ = &signal;
                                 _ = signal_.ensureStillAlive();
+                                _ = signal.pendingActivityRef();
                                 req.signal = signal.ref();
                             } else {
                                 if ((!globalThis.hasException())) {
@@ -1098,6 +1106,7 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
         req.* = Request{ .#body = body, .url = url, .method = self.method, .flags = self.flags, .#headers = headers };
         if (self.signal) |signal| {
             _ = &signal;
+            _ = signal.pendingActivityRef();
             req.signal = signal.ref();
         }
         _body_guard.val = null;
