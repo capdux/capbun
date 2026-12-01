@@ -176,7 +176,8 @@ on_abort: ?AbortFn,
 on_error: *const fn (*anyopaque, AnyResponse, bun.sys.Error) void,
 mode: Mode,
 reader: bun.io.BufferedReader = bun.io.BufferedReader.init(FileResponseStream),
-max_size: ?u64 = null,
+max_size: ?usize = null,
+total_readed: usize = 0,
 eof_task: ?jsc.AnyTask = null,
 sendfile: Sendfile = .{},
 state: State = .{},
@@ -194,7 +195,7 @@ pub fn start(opts: StartOptions) void {
             _ = stream.onSendfile();
             return;
         }
-        stream.max_size = opts.length;
+        stream.max_size = (if (opts.length) |l| @intCast(l) else null);
         stream.reader.flags.close_handle = false;
         stream.reader.flags.pollable = opts.pollable;
         stream.reader.flags.nonblocking = (opts.file_type != .file);
@@ -273,10 +274,11 @@ pub fn onReadChunk(self: *FileResponseStream, chunk_: []const u8, state_: bun.io
         var state = state_;
         _ = &state;
         if ((self.max_size != null)) {
-            const c = chunk_[0..@min(chunk_.len, self.max_size.?)];
-            self.max_size.? = (self.max_size.? -| c.len);
+            const remaining = (self.max_size.? -| self.total_readed);
+            const c = chunk_[0..@min(chunk_.len, remaining)];
+            self.total_readed = (self.total_readed + c.len);
             chunk = c;
-            if (((state_ != .eof) and (self.max_size.? == 0))) {
+            if (((state_ != .eof) and (self.total_readed >= self.max_size.?))) {
                 _ = self.reader.pause();
                 _ = self.ref();
                 self.eof_task = jsc.AnyTask.New(FileResponseStream, FileResponseStream.onEofTask).init(self);

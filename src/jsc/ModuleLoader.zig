@@ -551,9 +551,15 @@ else => @compileError("unreachable"),
                 return js_global.throwOutOfMemory();
             }
             return js_global.throwError(e, "converting module to JavaScript"); }); });
+            if (is_main) {
+                jsc_vm.has_loaded = true;
+            }
             return ResolvedSource{ .allocator = null, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .jsvalue_for_export = js_val, .tag = .exports_object };
         }
         if ((parse_result.already_bundled != .none)) {
+            if (is_main) {
+                jsc_vm.has_loaded = true;
+            }
             const bytecode_slice = parse_result.already_bundled.bytecodeSlice();
             return ResolvedSource{ .allocator = null, .source_code = bun.String.cloneLatin1(source.contents), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .already_bundled = true, .bytecode_cache = (if ((bytecode_slice.len > 0)) bytecode_slice.ptr else null), .bytecode_cache_size = bytecode_slice.len, .is_commonjs_module = parse_result.already_bundled.isCommonJS() };
         }
@@ -565,15 +571,18 @@ else => @compileError("unreachable"),
                 was_cjs = (strings.eqlComptime(ext, ".cjs") or strings.eqlComptime(ext, ".cts"));
             }
             if (was_cjs) {
+                if (is_main) {
+                    jsc_vm.has_loaded = true;
+                }
                 return ResolvedSource{ .allocator = null, .source_code = bun.String.static("(function(){})"), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .is_commonjs_module = true, .tag = .javascript };
             }
         }
         if (cache.entry) |*entry| {
             _ = &entry;
-            _ = (blk_catch_5: { break :blk_catch_5 ((jsc_vm.source_mappings.putMappings(source, .{ .list = .{ .items = (blk: {
+            if (jsc_vm.source_mappings.putMappings(source, .{ .list = .{ .items = (blk: {
             break :blk @constCast((entry.*).sourcemap);
 
-}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) catch |__ce_5| { _ = &__ce_5;  }); });
+}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) |_| {} else |__ce_5| { _ = &__ce_5;  }
             if (comptime Environment.allow_assert) {
                 _ = dumpSourceString(jsc_vm, specifier, (entry.*).output_code.byteSlice());
             }
@@ -591,7 +600,7 @@ else => @compileError("unreachable"),
                 var actual_package_json: ?*PackageJSON = package_json;
                 _ = &actual_package_json;
                 if ((actual_package_json == null)) {
-                    if ((blk_catch_6: { break :blk_catch_6 ((jsc_vm.transpiler.resolver.readDirInfo((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 null; }); })) |dir_info| {
+                    if (((jsc_vm.transpiler.resolver.readDirInfo((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir)) catch null)) |dir_info| {
                         _ = &dir_info;
                         actual_package_json = ((dir_info.package_json) orelse (dir_info.enclosing_package_json));
                     }
@@ -624,7 +633,7 @@ else => @compileError("unreachable"),
         }
         jsc_vm.transpiler.linker.import_counter = 0;
         const is_commonjs_module = (parse_result.ast.has_commonjs_export_names or (parse_result.ast.exports_kind == .cjs));
-        const module_info: ?*analyze_transpiled_module.ModuleInfo = (if (((jsc_vm.useIsolationSourceProviderCache() and (!is_commonjs_module)) and loader.isJavaScriptLike())) (blk_catch_7: { break :blk_catch_7 ((analyze_transpiled_module.ModuleInfo.create(bun.default_allocator, loader.isTypeScript())) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 null; }); }) else null);
+        const module_info: ?*analyze_transpiled_module.ModuleInfo = (if (((jsc_vm.useIsolationSourceProviderCache() and (!is_commonjs_module)) and loader.isJavaScriptLike())) ((analyze_transpiled_module.ModuleInfo.create(bun.default_allocator, loader.isTypeScript())) catch null) else null);
         var _guard_mi = ModuleInfoErrGuard{ .mi = module_info };
         _ = &_guard_mi;
         var ___guard_mi_moved = false; _ = &___guard_mi_moved;

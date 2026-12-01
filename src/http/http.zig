@@ -899,10 +899,8 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
             if (self.flags.is_streaming_request_body) {
                 if (original_content_length) |content_length| {
                     _ = &content_length;
-                    if (add_transfer_encoding) {
-                        request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = content_length };
-                        header_count = (header_count + 1);
-                    }
+                    request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = content_length };
+                    header_count = (header_count + 1);
                 } else {
                     if ((add_transfer_encoding and (self.flags.upgrade_state == .none))) {
                         request_headers_buf[cp_cast_int(usize, header_count)] = chunked_encoded_header;
@@ -1508,6 +1506,12 @@ pub fn closeAndFail(self: *HTTPClient, err: anyerror, comptime is_ssl: bool, soc
 
 pub fn startProxyHandshake(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, start_payload: []const u8) void {
         _ = log("startProxyHandshake", .{});
+        var stale_buf = self.state.response_message_buffer;
+        _ = &stale_buf;
+        self.state.response_message_buffer = MutableString.initEmpty(stale_buf.allocator);
+        defer {
+        _ = stale_buf.deinit();
+        }
         const ssl_options = (if ((self.tls_props != null)) (self.tls_props.?.get()).* else jsc.API.ServerConfig.SSLConfig.zero);
         _ = ProxyTunnel.start(self, is_ssl, socket, ssl_options, start_payload);
 }
@@ -3047,11 +3051,18 @@ pub fn stripPortFromHost(host: []const u8) []const u8 {
         return host;
 }
 
+pub fn stripIPv6Brackets(host: []const u8) []const u8 {
+        if ((((host.len >= 2) and (host[0] == 91)) and (host[@as(usize, @intCast((host.len - 1)))] == 93))) {
+            return host[1..(host.len - 1)];
+        }
+        return host;
+}
+
 pub fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool) []const u8 {
         if (allowProxyUrl) {
             if (client.http_proxy) |proxy| {
                 _ = &proxy;
-                return proxy.hostname;
+                return stripIPv6Brackets(proxy.hostname);
             }
         }
         if (client.tls_props) |props| {
@@ -3066,9 +3077,9 @@ pub fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool) []const u8 {
         }
         if (client.hostname) |host| {
             _ = &host;
-            return stripPortFromHost(host);
+            return stripIPv6Brackets(stripPortFromHost(host));
         }
-        return client.url.hostname;
+        return stripIPv6Brackets(client.url.hostname);
 }
 
 pub fn h3AltSvcEnabled() bool {

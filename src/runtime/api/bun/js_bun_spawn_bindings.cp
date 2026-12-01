@@ -1194,13 +1194,12 @@ pub fn spawnMaybeSync(
                             // the event loop again, but it should wake up
                             // ~instantly so we can drain the events.
                             jsc.Jest.bun_test.BunTest.bunTestTimeoutCallback(taken_active_file, &absolute_timespec, jsc_vm);
-                            * = subprocess.tryKill(subprocess.killSignal);
                         }
                     }
                 },
             }
 
-            if (did_timeout || bun_test_fired || subprocess.exited_due_to_maxbuf != null) {
+            if (did_timeout || subprocess.exited_due_to_maxbuf != null) {
                 subprocess.closeReadablePipes();
             }
         }

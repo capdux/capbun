@@ -707,7 +707,7 @@ return e.throwJS(globalThis);
         if ((!is_sync)) {
             if (maybe_ipc_mode) |ipc_mode| {
                 _ = &ipc_mode;
-                _ = (blk_catch_2: { break :blk_catch_2 ((env_array.ensureUnusedCapacity(allocator, 3)) catch |e| { _ = &e; return globalThis.throwError(e, "in Bun.spawn"); }); });
+                if (env_array.ensureUnusedCapacity(allocator, 3)) |_| {} else |e| { _ = &e; return globalThis.throwError(e, "in Bun.spawn"); }
                 const ipc_fd: i32 = brk: {
                 if ((ipc_channel == -1)) {
                     ipc_channel = (if (comptime @typeInfo(@TypeOf(extra_fds.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(extra_fds.items.len)) else cp_cast_int(i32, extra_fds.items.len));
@@ -1181,12 +1181,11 @@ now = bun.timespec.now(.allow_mocked_time);
                         defer if (!___guard_taken_active_file_moved) { ___guard_taken_active_file_moved = true; const __T = @TypeOf(_guard_taken_active_file); if (@typeInfo(__T) == .optional) { if (_guard_taken_active_file) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_taken_active_file.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_taken_active_file; _drop_val.__cp_deinit(); } };
                         _ = bun.jsc.Jest.Jest.runner.?.removeActiveTimeout(jsc_vm);
                         _ = jsc.Jest.bun_test.BunTest.bunTestTimeoutCallback(taken_active_file, (&absolute_timespec), jsc_vm);
-                        _ = subprocess.tryKill(subprocess.killSignal);
                     }
                 }
 },
 }
-                if (((did_timeout or bun_test_fired) or (subprocess.exited_due_to_maxbuf != null))) {
+                if ((did_timeout or (subprocess.exited_due_to_maxbuf != null))) {
                     _ = subprocess.closeReadablePipes();
                 }
             }

@@ -133,10 +133,18 @@ pub const Corker = struct {
     this_value: jsc.JSValue = .zero,
     callback: jsc.JSValue,
     result: JSValue = .zero,
+    server_ws: ?*ServerWebSocket = null,
+    buffered_before_uncork: usize = 0,
 
 pub fn run(self: *Corker) void {
             const this_value = self.this_value;
             self.result = (blk_catch_0: { break :blk_catch_0 ((self.callback.call(self.globalObject, (if ((this_value == .zero)) .js_undefined else this_value), self.args)) catch |e| { _ = &e; break :blk_catch_0 self.globalObject.takeException(e); }); });
+            if (self.server_ws) |sws| {
+                _ = &sws;
+                if ((!sws.isClosed())) {
+                    self.buffered_before_uncork = sws.websocket().getBufferedAmount();
+                }
+            }
     }
 };
 
@@ -297,7 +305,7 @@ pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
         if ((handler.onDrain != .zero)) {
             const globalObject = handler.globalObject;
             const drain_args: [1]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)) };
-            var corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain };
+            var corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain, .server_ws = self };
             _ = &corker;
             const loop = vm.eventLoop();
             _ = loop.enter();
@@ -310,6 +318,17 @@ pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
             if (result.toError()) |err_value| {
                 _ = &err_value;
                 _ = handler.runErrorCallback(vm, globalObject, err_value, drain_args[0]);
+                return;
+            }
+            if (((((corker.buffered_before_uncork > 0) and (!self.isClosed())) and (!vm.isShuttingDown())) and (self.websocket().getBufferedAmount() == 0))) {
+                var retry_corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain };
+                _ = &retry_corker;
+                _ = self.websocket().cork((&retry_corker), Corker.run);
+                const retry_result = retry_corker.result;
+                if (retry_result.toError()) |retry_err| {
+                    _ = &retry_err;
+                    _ = handler.runErrorCallback(vm, globalObject, retry_err, drain_args[0]);
+                }
             }
         }
 }

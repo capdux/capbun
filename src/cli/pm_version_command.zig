@@ -201,7 +201,7 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, positionals: []const []co
                     _ = &script;
                     if (script.asString(ctx.allocator)) |script_command| {
                         _ = &script_command;
-                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "preversion", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell);
+                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "preversion", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell, "");
                     }
                 }
             }
@@ -238,10 +238,10 @@ else => {
                 buffer_writer.append_newline = ((package_json_contents.len > 0) and (package_json_contents[@as(usize, @intCast((package_json_contents.len - 1)))] == 10));
                 var package_json_writer = JSPrinter.BufferPrinter.init(buffer_writer);
                 _ = &package_json_writer;
-                _ = (blk_catch_2: { break :blk_catch_2 ((JSPrinter.printJSON(@TypeOf((&package_json_writer)), (&package_json_writer), json, (&package_json_source), .{ .indent = json_result.indentation, .mangled_props = null })) catch |e| { _ = &e; _ = Output.errGeneric("Failed to save package.json: {s}", .{ @errorName(e) });
-                break :blk_catch_2 Global.exit(1); }); });
-                _ = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().writeFile(.{ .sub_path = package_json_path, .data = package_json_writer.ctx.writtenWithoutTrailingZero() })) catch |e| { _ = &e; _ = Output.errGeneric("Failed to write package.json: {s}", .{ @errorName(e) });
-                break :blk_catch_3 Global.exit(1); }); });
+                if (JSPrinter.printJSON(@TypeOf((&package_json_writer)), (&package_json_writer), json, (&package_json_source), .{ .indent = json_result.indentation, .mangled_props = null })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("Failed to save package.json: {s}", .{ @errorName(e) });
+                _ = Global.exit(1); }
+                if (std.fs.cwd().writeFile(.{ .sub_path = package_json_path, .data = package_json_writer.ctx.writtenWithoutTrailingZero() })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("Failed to write package.json: {s}", .{ @errorName(e) });
+                _ = Global.exit(1); }
             }
             if (scripts_obj) |s| {
                 _ = &s;
@@ -249,7 +249,7 @@ else => {
                     _ = &script;
                     if (script.asString(ctx.allocator)) |script_command| {
                         _ = &script_command;
-                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "version", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell);
+                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "version", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell, "");
                     }
                 }
             }
@@ -262,7 +262,7 @@ else => {
                     _ = &script;
                     if (script.asString(ctx.allocator)) |script_command| {
                         _ = &script_command;
-                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "postversion", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell);
+                        _ = try RunCommand.runPackageScriptForeground(ctx, ctx.allocator, script_command, "postversion", package_json_dir, pm.env, (&.{}), (pm.options.log_level == .silent), ctx.debug.use_system_shell, "");
                     }
                 }
             }

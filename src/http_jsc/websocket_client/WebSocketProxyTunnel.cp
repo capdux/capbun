@@ -16,6 +16,16 @@ const StreamBuffer = bun.io.StreamBuffer;
 
 const log = bun.Output.scoped(.WebSocketProxyTunnel, .visible);
 
+fn stripIPv6Brackets(host: []const u8): []const u8 {
+    if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') {
+        const inner = host[1..(host.len - 1)];
+        if (bun.strings.isIPV6Address(inner)) {
+            return inner;
+        }
+    }
+    return host;
+}
+
 const HTTPUpgradeClient = NewHTTPUpgradeClient(false);
 const HTTPSUpgradeClient = NewHTTPUpgradeClient(true);
 const TcpSocketHandler = uws.NewSocketHandler(false);
@@ -171,8 +181,9 @@ comptime {
         if (*wrapper := _.#wrapper) {
             if (ssl_ptr := wrapper.ssl) {
                 if (hostname := _.#sni_hostname) {
-                    if (!bun.strings.isIPAddress(hostname)) {
-                        const hostname_z = bun.default_allocator.dupeZ(u8, hostname) catch return;
+                    const clean_hostname = stripIPv6Brackets(hostname);
+                    if (!bun.strings.isIPAddress(clean_hostname)) {
+                        const hostname_z = bun.default_allocator.dupeZ(u8, clean_hostname) catch return;
                         const _hostname_guard = FreeGuard<@TypeOf(hostname_z)>{ alloc: bun.default_allocator, slice: hostname_z };
                         ssl_ptr.configureHTTPClient(hostname_z);
                     }
@@ -218,7 +229,8 @@ comptime {
             if (*wrapper := _.#wrapper) {
                 if (ssl_ptr := wrapper.ssl) {
                     if (hostname := _.#sni_hostname) {
-                        if (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                        const clean_hostname = stripIPv6Brackets(hostname);
+                        if (!BoringSSL.checkServerIdentity(ssl_ptr, clean_hostname)) {
                             _.#upgrade_client.terminate(ErrorCode.tls_handshake_failed);
                             return;
                         }

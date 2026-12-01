@@ -20,6 +20,7 @@
     static fn fromBytes(globalThis: *JSGlobalObject, bytes: []u8): jsc.JSValue {
         return JSUint8Array__fromDefaultAllocator(globalThis, bytes.ptr, bytes.len);
     }
+    static fn fromBytesThrows(globalThis: *JSGlobalObject, bytes: []u8): bun.JSError!jsc.JSValue { return jsc.fromJSHostCall(globalThis, @src(), JSUint8Array__fromDefaultAllocator, .{ globalThis, bytes.ptr, bytes.len }); }
 
     static fn fromBytesCopy(globalThis: *JSGlobalObject, bytes: []const u8): JSValue {
         return unsafe { Bun__createUint8ArrayForCopy(globalThis, @ptrCast(bytes.ptr), bytes.len, false) };

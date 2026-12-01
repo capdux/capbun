@@ -27,14 +27,14 @@ const log = bun.Output.scoped(.NodeHTTPResponse, .visible);
         statusMessageLength: usize,
         headersObjectValue: jsc.JSValue,
         response: *!,
-    );
+    ): bool;
     fn NodeHTTPServer__writeHead_https(
         globalObject: *jsc.JSGlobalObject,
         statusMessage: [*]const u8,
         statusMessageLength: usize,
         headersObjectValue: jsc.JSValue,
         response: *!,
-    );
+    ): bool;
 }
 
 struct DerefGuard<T> {
@@ -593,10 +593,11 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
         }
     }
 
+    let has_exception = false;
     do_it: {
         if (status_message_slice.len == 0) {
             if (status_message := HTTPStatusText.get(@as(u16, @intCast(status_code)))) {
-                writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
+                has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
                 break :do_it;
             }
         }
@@ -604,24 +605,24 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
         const message = if (status_message_slice.len > 0) status_message_slice.slice() else "HM";
         const status_message = bun.handleOom(std.fmt.allocPrint(allocator, "{d} {s}", .{ status_code, message }));
         const _guard_alloc_msg = FreeGuard<u8>{ allocator: allocator, slice: status_message };
-        writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
+        has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
         break :do_it;
     }
 
-    if (globalObject.hasException()) {
+    if (has_exception) {
         return error.JSError;
     }
 
     return .js_undefined;
 }
 
-static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalObject, status_message: []const u8, headers: jsc.JSValue) {
+static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalObject, status_message: []const u8, headers: jsc.JSValue): bool {
     log("writeHeadInternal({s})", .{status_message});
-    switch (response) {
+    return switch (response) {
         .TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.TCP) }),
         .SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.SSL) }),
         .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", {}),
-    }
+    };
 }
 
 static fn writeContinue(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {

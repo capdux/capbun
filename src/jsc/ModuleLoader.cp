@@ -499,6 +499,9 @@ pub fn transpileSourceCode(
                     if (e == error.OutOfMemory) return js_global.throwOutOfMemory();
                     return js_global.throwError(e, "converting module to JavaScript");
                 };
+                if (is_main) {
+                    jsc_vm.has_loaded = true;
+                }
                 return ResolvedSource{
                     allocator: null,
                     specifier: input_specifier,
@@ -509,6 +512,9 @@ pub fn transpileSourceCode(
             }
 
             if (parse_result.already_bundled != .none) {
+                if (is_main) {
+                    jsc_vm.has_loaded = true;
+                }
                 const bytecode_slice = parse_result.already_bundled.bytecodeSlice();
                 return ResolvedSource{
                     allocator: null,
@@ -529,6 +535,9 @@ pub fn transpileSourceCode(
                     was_cjs = strings.eqlComptime(ext, ".cjs") || strings.eqlComptime(ext, ".cts");
                 }
                 if (was_cjs) {
+                    if (is_main) {
+                        jsc_vm.has_loaded = true;
+                    }
                     return ResolvedSource{
                         allocator: null,
                         source_code: bun.String.static("(function(){})"),

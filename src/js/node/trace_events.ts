@@ -3,6 +3,12 @@
 class Tracing {
   enabled = false;
   categories = "";
+
+  constructor(opts) {
+    if (Array.isArray(opts?.categories)) {
+      this.categories = opts.categories.join(",");
+    }
+  }
 }
 
 function createTracing(opts) {

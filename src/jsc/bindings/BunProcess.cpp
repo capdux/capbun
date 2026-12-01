@@ -3926,6 +3926,41 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionReportUncaughtException, (JSC::JSGlobalObject
     return JSValue::encode(jsUndefined());
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionCallNextTickCallback, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue callback = callFrame->argument(0);
+    JSValue argsValue = callFrame->argument(1);
+
+    JSC::MarkedArgumentBuffer args;
+    if (!argsValue.isUndefined()) {
+        if (auto* array = dynamicDowncast<JSC::JSArray>(argsValue)) {
+            unsigned length = array->length();
+            args.ensureCapacity(length);
+            for (unsigned i = 0; i < length; ++i) {
+                JSValue elem = array->getIndex(globalObject, i);
+                if (JSC::Exception* exception = scope.exception()) [[unlikely]] {
+                    (void)scope.tryClearException();
+                    Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+                    RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));
+                }
+                args.append(elem);
+            }
+        }
+    }
+
+    auto callData = JSC::getCallData(callback);
+    JSC::profiledCall(globalObject, ProfilingReason::API, callback, callData, jsUndefined(), args);
+    if (JSC::Exception* exception = scope.exception()) [[unlikely]] {
+        (void)scope.tryClearException();
+        Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+    }
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsFunctionDrainMicrotaskQueue, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     JSC::getVM(globalObject).drainMicrotasks();
@@ -4053,6 +4088,7 @@ JSValue Process::constructNextTickFn(JSC::VM& vm, Zig::GlobalObject* globalObjec
     args.append(nextTickQueueObject);
     args.append(JSC::JSFunction::create(vm, globalObject, 1, String(), jsFunctionDrainMicrotaskQueue, ImplementationVisibility::Private));
     args.append(JSC::JSFunction::create(vm, globalObject, 1, String(), jsFunctionReportUncaughtException, ImplementationVisibility::Private));
+    args.append(JSC::JSFunction::create(vm, globalObject, 2, String(), jsFunctionCallNextTickCallback, ImplementationVisibility::Private));
 
     JSValue nextTickFunction = JSC::profiledCall(globalObject, ProfilingReason::API, initializer, JSC::getCallData(initializer), globalObject->globalThis(), args);
     if (nextTickFunction && nextTickFunction.isObject()) {

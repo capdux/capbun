@@ -31,6 +31,16 @@ const empty_u8: [0]u8 = std.mem.zeroes([0]u8);
 const empty_zig_slices: [0]ZigSlice = undefined;
 const empty_byte_slices: []const []const u8 = [];
 
+fn stripIPv6Brackets(host: []const u8): []const u8 {
+    if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') {
+        const inner = host[1..(host.len - 1)];
+        if (strings.isIPV6Address(inner)) {
+            return inner;
+        }
+    }
+    return host;
+}
+
 struct DeinitGuard<T> {
     ptr: (*T!)?,
     fn disarm(*_) {
@@ -664,8 +674,9 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     bun.analytics.Features.WebSocket += 1;
 
                     if (comptime ssl) {
-                        if (host_slice.slice().len > 0 && !strings.isIPAddress(host_slice.slice())) {
-                            client.hostname = bun.default_allocator.dupeZ(u8, host_slice.slice()) catch "";
+                        const clean_host = stripIPv6Brackets(host_slice.slice());
+                        if (clean_host.len > 0 && !strings.isIPAddress(clean_host)) {
+                            client.hostname = bun.default_allocator.dupeZ(u8, clean_host) catch "";
                         }
                     }
 
@@ -697,8 +708,9 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 bun.analytics.Features.WebSocket += 1;
 
                 if (comptime ssl) {
-                    if (!strings.isIPAddress(display_host_)) {
-                        out.hostname = bun.default_allocator.dupeZ(u8, display_host_) catch "";
+                    const clean_host = stripIPv6Brackets(display_host_);
+                    if (!strings.isIPAddress(clean_host)) {
+                        out.hostname = bun.default_allocator.dupeZ(u8, clean_host) catch "";
                     }
                 }
 

@@ -435,6 +435,7 @@ pub struct PublishCommand {
                     [],
                     context.manager.options.log_level == .silent,
                     context.command_ctx.debug.use_system_shell,
+                    "",
                 ) catch e => {
                     if (e == error.MissingShell) {
                         Output.errGeneric("failed to find shell executable to run publish script", {});
@@ -456,6 +457,7 @@ pub struct PublishCommand {
                     [],
                     context.manager.options.log_level == .silent,
                     context.command_ctx.debug.use_system_shell,
+                    "",
                 ) catch e => {
                     if (e == error.MissingShell) {
                         Output.errGeneric("failed to find shell executable to run postpublish script", {});

@@ -706,10 +706,17 @@ fn stripPortFromHost(host: string): string {
     return host;
 }
 
+fn stripIPv6Brackets(host: string): string {
+    if (host.len >= 2 && host[0] == '[' && host[host.len - 1] == ']') {
+        return host[1 .. host.len - 1];
+    }
+    return host;
+}
+
 fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool): string {
     if (allowProxyUrl) {
         if (proxy := client.http_proxy) {
-            return proxy.hostname;
+            return stripIPv6Brackets(proxy.hostname);
         }
     }
     if (props := client.tls_props) {
@@ -719,9 +726,9 @@ fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool): string {
         }
     }
     if (host := client.hostname) {
-        return stripPortFromHost(host);
+        return stripIPv6Brackets(stripPortFromHost(host));
     }
-    return client.url.hostname;
+    return stripIPv6Brackets(client.url.hostname);
 }
 
 fn h3AltSvcEnabled(): bool {
@@ -1373,13 +1380,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (body_len > 0 || _.method.hasRequestBody()) {
                 if (_.flags.is_streaming_request_body) {
                     if (content_length := original_content_length) {
-                        if (add_transfer_encoding) {
-                            request_headers_buf[header_count] = .{
-                                .name = content_length_header_name,
-                                .value = content_length,
-                            };
-                            header_count += 1;
-                        }
+                        request_headers_buf[header_count] = .{
+                            .name = content_length_header_name,
+                            .value = content_length,
+                        };
+                        header_count += 1;
                     } else if (add_transfer_encoding && _.flags.upgrade_state == .none) {
                         request_headers_buf[header_count] = chunked_encoded_header;
                         header_count += 1;
@@ -2080,6 +2085,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
         fn startProxyHandshake(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, start_payload: []const u8)  {
             log("startProxyHandshake", .{});
+            let stale_buf = _.state.response_message_buffer;
+            _.state.response_message_buffer = MutableString.initEmpty(stale_buf.allocator);
+            defer stale_buf.deinit();
             const ssl_options = if (_.tls_props != null) _.tls_props.?.get().* else jsc.API.ServerConfig.SSLConfig.zero;
             ProxyTunnel.start(_, is_ssl, socket, ssl_options, start_payload);
         }

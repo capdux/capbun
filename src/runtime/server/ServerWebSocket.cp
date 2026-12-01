@@ -53,6 +53,8 @@ struct Corker {
     this_value: jsc.JSValue = .zero,
     callback: jsc.JSValue,
     result: JSValue = .zero,
+    server_ws: (*ServerWebSocket)? = null,
+    buffered_before_uncork: usize = 0,
 
     fn run(*_) {
         const this_value = _.this_value;
@@ -61,6 +63,11 @@ struct Corker {
             if (this_value == .zero) .js_undefined else this_value,
             _.args,
         ) catch e => _.globalObject.takeException(e);
+        if (sws := _.server_ws) {
+            if (!sws.isClosed()) {
+                _.buffered_before_uncork = sws.websocket().getBufferedAmount();
+            }
+        }
     }
 }
 
@@ -253,6 +260,7 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
             args: &drain_args,
             globalObject: globalObject,
             callback: handler.onDrain,
+            server_ws: _,
         };
         const loop = vm.eventLoop();
         loop.enter();
@@ -262,6 +270,20 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
 
         if (err_value := result.toError()) {
             handler.runErrorCallback(vm, globalObject, err_value, drain_args[0]);
+            return;
+        }
+
+        if (corker.buffered_before_uncork > 0 && !_.isClosed() && !vm.isShuttingDown() && _.websocket().getBufferedAmount() == 0) {
+            let retry_corker = Corker{
+                args: &drain_args,
+                globalObject: globalObject,
+                callback: handler.onDrain,
+            };
+            _.websocket().cork(&retry_corker, Corker.run);
+            const retry_result = retry_corker.result;
+            if (retry_err := retry_result.toError()) {
+                handler.runErrorCallback(vm, globalObject, retry_err, drain_args[0]);
+            }
         }
     }
 }

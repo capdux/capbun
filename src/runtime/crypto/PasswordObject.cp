@@ -248,13 +248,14 @@ pub class PasswordObject {
         password: []const u8,
         algorithm: Algorithm_Value,
     ): HashError![]const u8 {
+        const argon_allocator = if (bun.Environment.enable_asan) std.heap.c_allocator else allocator;
         switch (algorithm) {
             .argon2i argon => {
                 let outbuf: [4096]u8 = undefined;
                 @memset(&outbuf, 0);
                 const hash_options = pwhash.argon2.HashOptions{
                     .params = argon.toParams(),
-                    .allocator = allocator,
+                    .allocator = argon_allocator,
                     .mode = .argon2i,
                     .encoding = .phc,
                 };
@@ -266,7 +267,7 @@ pub class PasswordObject {
                 @memset(&outbuf, 0);
                 const hash_options = pwhash.argon2.HashOptions{
                     .params = argon.toParams(),
-                    .allocator = allocator,
+                    .allocator = argon_allocator,
                     .mode = .argon2d,
                     .encoding = .phc,
                 };
@@ -278,7 +279,7 @@ pub class PasswordObject {
                 @memset(&outbuf, 0);
                 const hash_options = pwhash.argon2.HashOptions{
                     .params = argon.toParams(),
-                    .allocator = allocator,
+                    .allocator = argon_allocator,
                     .mode = .argon2id,
                     .encoding = .phc,
                 };
@@ -374,8 +375,9 @@ pub class PasswordObject {
     ): HashError!bool {
         switch (algorithm) {
             .argon2id, .argon2d, .argon2i => {
+                const argon_allocator = if (bun.Environment.enable_asan) std.heap.c_allocator else allocator;
                 validateArgon2VerifyParams(previous_hash)?;
-                pwhash.argon2.strVerify(previous_hash, password, .{ .allocator = allocator }) catch e => {
+                pwhash.argon2.strVerify(previous_hash, password, .{ .allocator = argon_allocator }) catch e => {
                     if (e == error.PasswordVerificationFailed) {
                         return false;
                     }

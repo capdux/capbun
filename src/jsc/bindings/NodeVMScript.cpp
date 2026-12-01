@@ -307,8 +307,11 @@ void NodeVMScript::destroy(JSCell* cell)
 
 static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, NodeVMScript* script, std::optional<double> timeout)
 {
-    if (vm.hasTerminationRequest()) {
+    if (vm.hasTerminationRequest() || vm.hasPendingTerminationException()) {
         vm.drainMicrotasksForGlobalObject(globalObject);
+        if (scope.exception() && vm.isTerminationException(scope.exception())) {
+            DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
+        }
         vm.clearHasTerminationRequest();
         if (script->getSigintReceived()) {
             script->setSigintReceived(false);
@@ -387,8 +390,6 @@ static JSC::EncodedJSValue runInContext(NodeVMGlobalObject* globalObject, NodeVM
     } else {
         run();
     }
-
-    RETURN_IF_EXCEPTION(scope, {});
 
     if (options.timeout) {
         vm.watchdog()->setTimeLimit(WTF::Seconds::fromMilliseconds(*oldLimit));

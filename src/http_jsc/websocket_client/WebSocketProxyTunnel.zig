@@ -228,8 +228,9 @@ pub fn onOpen(self: *WebSocketProxyTunnel) void {
                 _ = &ssl_ptr;
                 if (self.#sni_hostname) |hostname| {
                     _ = &hostname;
-                    if ((!bun.strings.isIPAddress(hostname))) {
-                        const hostname_z = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupeZ(u8, hostname)) catch |__ce_0| { _ = &__ce_0; return; }); });
+                    const clean_hostname = stripIPv6Brackets(hostname);
+                    if ((!bun.strings.isIPAddress(clean_hostname))) {
+                        const hostname_z = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupeZ(u8, clean_hostname)) catch |__ce_0| { _ = &__ce_0; return; }); });
                         var _hostname_guard = FreeGuard(@TypeOf(hostname_z)){ .alloc = bun.default_allocator, .slice = hostname_z };
                         _ = &_hostname_guard;
                         var ___hostname_guard_moved = false; _ = &___hostname_guard_moved;
@@ -284,7 +285,8 @@ pub fn onHandshake(self: *WebSocketProxyTunnel, success: bool, ssl_error: uws.us
                     _ = &ssl_ptr;
                     if (self.#sni_hostname) |hostname| {
                         _ = &hostname;
-                        if ((!BoringSSL.checkServerIdentity(ssl_ptr, hostname))) {
+                        const clean_hostname = stripIPv6Brackets(hostname);
+                        if ((!BoringSSL.checkServerIdentity(ssl_ptr, clean_hostname))) {
                             _ = self.#upgrade_client.terminate(ErrorCode.tls_handshake_failed);
                             return;
                         }
@@ -450,6 +452,16 @@ const SSLWrapperType = SSLWrapper(*WebSocketProxyTunnel);
 const RefCount = bun.ptr.RefCount(WebSocketProxyTunnel, "ref_count", WebSocketProxyTunnel.deinit, .{});
 pub const ref = RefCount.ref;
 pub const deref = RefCount.deref;
+
+pub fn stripIPv6Brackets(host: []const u8) []const u8 {
+        if ((((host.len >= 2) and (host[0] == 91)) and (host[@as(usize, @intCast((host.len - 1)))] == 93))) {
+            const inner = host[1..(host.len - 1)];
+            if (bun.strings.isIPV6Address(inner)) {
+                return inner;
+            }
+        }
+        return host;
+}
 
 pub fn webSocketProxyTunnel__setConnectedWebSocket(tunnel: *WebSocketProxyTunnel, ws: *WebSocketClient) callconv(.c) void {
         _ = tunnel.setConnectedWebSocket(ws);

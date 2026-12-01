@@ -375,14 +375,14 @@ extern fn Bun__makeTypedArrayWithArrayBuffer(globalObject: *jsc.JSGlobalObject, 
         return value.asArrayBuffer(ctx).?;
     }
 
-    static fn toJSFromDefaultAllocator(globalThis: *jsc.JSGlobalObject, bytes: []u8): jsc.JSValue {
-        return JSArrayBuffer__fromDefaultAllocator(globalThis, bytes.ptr, bytes.len);
+    static fn toJSFromDefaultAllocator(globalThis: *jsc.JSGlobalObject, bytes: []u8): bun.JSError!jsc.JSValue {
+        return bun.jsc.fromJSHostCall(globalThis, @src(), JSArrayBuffer__fromDefaultAllocator, .{ globalThis, bytes.ptr, bytes.len });
     }
 
-    static fn fromDefaultAllocator(globalThis: *jsc.JSGlobalObject, bytes: []u8, comptime typed_array_type: jsc.JSValue.JSType): jsc.JSValue {
+    static fn fromDefaultAllocator(globalThis: *jsc.JSGlobalObject, bytes: []u8, comptime typed_array_type: jsc.JSValue.JSType): bun.JSError!jsc.JSValue {
         return switch (typed_array_type) {
-            .ArrayBuffer => JSArrayBuffer__fromDefaultAllocator(globalThis, bytes.ptr, bytes.len),
-            .Uint8Array => jsc.JSUint8Array.fromBytes(globalThis, bytes),
+            .ArrayBuffer => bun.jsc.fromJSHostCall(globalThis, @src(), JSArrayBuffer__fromDefaultAllocator, .{ globalThis, bytes.ptr, bytes.len }),
+            .Uint8Array => jsc.JSUint8Array.fromBytesThrows(globalThis, bytes),
             else => @compileError("Not implemented yet"),
         };
     }

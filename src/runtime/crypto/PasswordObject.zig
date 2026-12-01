@@ -216,12 +216,13 @@ pub const PasswordObject = struct {
 pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; return self_ptr; }
 
 pub fn hash(allocator: std.mem.Allocator, password: []const u8, algorithm: Algorithm_Value) HashError![]const u8 {
+            const argon_allocator = (if (bun.Environment.enable_asan) std.heap.c_allocator else allocator);
             switch (algorithm) {
 .argon2i => |argon| {
 var outbuf: [4096]u8 = undefined;
             _ = &outbuf;
             _ = @memset((&outbuf), 0);
-            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = allocator, .mode = .argon2i, .encoding = .phc };
+            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = argon_allocator, .mode = .argon2i, .encoding = .phc };
             const out_bytes = try pwhash.argon2.strHash(password, hash_options, (&outbuf));
             return try allocator.dupe(u8, out_bytes);
 },
@@ -229,7 +230,7 @@ var outbuf: [4096]u8 = undefined;
 var outbuf: [4096]u8 = undefined;
             _ = &outbuf;
             _ = @memset((&outbuf), 0);
-            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = allocator, .mode = .argon2d, .encoding = .phc };
+            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = argon_allocator, .mode = .argon2d, .encoding = .phc };
             const out_bytes = try pwhash.argon2.strHash(password, hash_options, (&outbuf));
             return try allocator.dupe(u8, out_bytes);
 },
@@ -237,7 +238,7 @@ var outbuf: [4096]u8 = undefined;
 var outbuf: [4096]u8 = undefined;
             _ = &outbuf;
             _ = @memset((&outbuf), 0);
-            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = allocator, .mode = .argon2id, .encoding = .phc };
+            const hash_options = pwhash.argon2.HashOptions{ .params = argon.toParams(), .allocator = argon_allocator, .mode = .argon2id, .encoding = .phc };
             const out_bytes = try pwhash.argon2.strHash(password, hash_options, (&outbuf));
             return try allocator.dupe(u8, out_bytes);
 },
@@ -334,11 +335,12 @@ pub fn validateArgon2VerifyParams(encoded: []const u8) std.crypto.pwhash.Error!v
 pub fn verifyWithAlgorithm(allocator: std.mem.Allocator, password: []const u8, previous_hash: []const u8, algorithm: AlgorithmEnum) HashError!bool {
             switch (algorithm) {
 .argon2id, .argon2d, .argon2i => {
-_ = try validateArgon2VerifyParams(previous_hash);
-            _ = (blk_catch_1: { break :blk_catch_1 ((pwhash.argon2.strVerify(previous_hash, password, .{ .allocator = allocator })) catch |e| { _ = &e; if ((e == error.PasswordVerificationFailed)) {
+const argon_allocator = (if (bun.Environment.enable_asan) std.heap.c_allocator else allocator);
+            _ = try validateArgon2VerifyParams(previous_hash);
+            if (pwhash.argon2.strVerify(previous_hash, password, .{ .allocator = argon_allocator })) |_| {} else |e| { _ = &e; if ((e == error.PasswordVerificationFailed)) {
                 return false;
             }
-            return e; }); });
+            return e; }
             return true;
 },
 .bcrypt => {
@@ -358,10 +360,10 @@ var password_to_use = password;
                 _ = sha_512.final(outbuf[0..64]);
                 password_to_use = outbuf[0..64];
             }
-            _ = (blk_catch_2: { break :blk_catch_2 ((pwhash.bcrypt.strVerify(previous_hash, password_to_use, .{ .allocator = allocator, .silently_truncate_password = true })) catch |e| { _ = &e; if ((e == error.PasswordVerificationFailed)) {
+            if (pwhash.bcrypt.strVerify(previous_hash, password_to_use, .{ .allocator = allocator, .silently_truncate_password = true })) |_| {} else |e| { _ = &e; if ((e == error.PasswordVerificationFailed)) {
                 return false;
             }
-            return e; }); });
+            return e; }
             return true;
 },
 }

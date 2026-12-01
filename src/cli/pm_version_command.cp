@@ -138,6 +138,7 @@ pub struct PmVersionCommand {
                         &.{},
                         pm.options.log_level == .silent,
                         ctx.debug.use_system_shell,
+                        "",
                     )?;
                 }
             }
@@ -208,6 +209,7 @@ pub struct PmVersionCommand {
                         &.{},
                         pm.options.log_level == .silent,
                         ctx.debug.use_system_shell,
+                        "",
                     )?;
                 }
             }
@@ -230,6 +232,7 @@ pub struct PmVersionCommand {
                         &.{},
                         pm.options.log_level == .silent,
                         ctx.debug.use_system_shell,
+                        "",
                     )?;
                 }
             }

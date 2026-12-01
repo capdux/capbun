@@ -124,15 +124,21 @@ export function overridableRequire(this: JSCommonJSModule, originalId: string, o
       // So instead of either of those, we make it so that the __esModule property can be set at runtime.
       // It only supports "true" and undefined. Anything non-truthy is treated as undefined.
       // https://github.com/oven-sh/bun/issues/14411
-      if (namespace.__esModule === undefined) {
-        try {
+      try {
+        if (namespace.__esModule === undefined) {
           namespace.__esModule = true;
-        } catch {
-          // https://github.com/oven-sh/bun/issues/17816
         }
+      } catch {
+        // https://github.com/oven-sh/bun/issues/17816
       }
 
-      return (mod.exports = namespace["module.exports"] ?? namespace);
+      let exports = namespace;
+      try {
+        exports = namespace["module.exports"] ?? namespace;
+      } catch {
+        // Fall back to namespace if module.exports cannot be accessed
+      }
+      return (mod.exports = exports);
     }
   }
 
@@ -344,15 +350,21 @@ export function requireESMFromHijackedExtension(this: JSCommonJSModule, id: stri
     // So instead of either of those, we make it so that the __esModule property can be set at runtime.
     // It only supports "true" and undefined. Anything non-truthy is treated as undefined.
     // https://github.com/oven-sh/bun/issues/14411
-    if (namespace.__esModule === undefined) {
-      try {
+    try {
+      if (namespace.__esModule === undefined) {
         namespace.__esModule = true;
-      } catch {
-        // https://github.com/oven-sh/bun/issues/17816
       }
+    } catch {
+      // https://github.com/oven-sh/bun/issues/17816
     }
 
-    this.exports = namespace["module.exports"] ?? namespace;
+    let exports = namespace;
+    try {
+      exports = namespace["module.exports"] ?? namespace;
+    } catch {
+      // Fall back to namespace if module.exports cannot be accessed
+    }
+    this.exports = exports;
     return;
   }
 }

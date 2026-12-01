@@ -8,6 +8,13 @@ namespace Bun {
 
 extern "C" JSC::EncodedJSValue JSUint8Array__fromDefaultAllocator(JSC::JSGlobalObject* lexicalGlobalObject, uint8_t* ptr, size_t length)
 {
+    if (length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        mi_free(ptr);
+        auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+        JSC::throwOutOfMemoryError(lexicalGlobalObject, scope);
+        return {};
+    }
+
     JSC::JSUint8Array* uint8Array;
 
     if (length > 0) [[likely]] {
@@ -25,6 +32,12 @@ extern "C" JSC::EncodedJSValue JSUint8Array__fromDefaultAllocator(JSC::JSGlobalO
 
 extern "C" JSC::EncodedJSValue JSArrayBuffer__fromDefaultAllocator(JSC::JSGlobalObject* lexicalGlobalObject, uint8_t* ptr, size_t length)
 {
+    if (length > MAX_ARRAY_BUFFER_SIZE) [[unlikely]] {
+        mi_free(ptr);
+        auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+        JSC::throwOutOfMemoryError(lexicalGlobalObject, scope);
+        return {};
+    }
 
     RefPtr<ArrayBuffer> buffer;
 

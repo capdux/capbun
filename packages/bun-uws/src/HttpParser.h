@@ -470,6 +470,7 @@ namespace uWS
         std::string fallback;
          /* This guy really has only 30 bits since we reserve two highest bits to chunked encoding parsing state */
         uint64_t remainingStreamingBytes = 0;
+        uint16_t chunkExtensionBytes = 0;
 
         const size_t MAX_FALLBACK_SIZE = BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
 
@@ -1047,13 +1048,16 @@ namespace uWS
                 if constexpr (!ConsumeMinimally) {
                     /* Go ahead and parse it (todo: better heuristics for emitting FIN to the app level) */
                     std::string_view dataToConsume(data, length);
-                    for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes)) {
+                    for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
                         void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
                         if (returnedUser != user) {
                             /* The data handler closed or shut down the socket; stop parsing
                              * so we do not dispatch pipelined requests on a dead socket. */
                             return HttpParserResult::success(consumedTotal, returnedUser);
                         }
+                    }
+                    if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
+                        return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
                     }
                     if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) [[unlikely]] {
                         // TODO: what happen if we already responded?
@@ -1118,11 +1122,14 @@ public:
             } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                  /* It's either chunked or with a content-length */
                 std::string_view dataToConsume(data, length);
-                for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes)) {
+                for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
                     void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
                     if (returnedUser != user) {
                         return HttpParserResult::success(0, returnedUser);
                     }
+                }
+                if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
+                    return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
                 }
                 if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
                     return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
@@ -1184,11 +1191,14 @@ public:
                     } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                         /* It's either chunked or with a content-length */
                         std::string_view dataToConsume(data, length);
-                        for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes)) {
+                        for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
                             void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
                             if (returnedUser != user) {
                                 return HttpParserResult::success(0, returnedUser);
                             }
+                        }
+                        if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
+                            return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
                         }
                         if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
                             return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);

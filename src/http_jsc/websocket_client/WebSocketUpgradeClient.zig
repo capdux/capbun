@@ -351,6 +351,16 @@ const empty_u8: [0]u8 = std.mem.zeroes([0]u8);
 const empty_zig_slices: [0]ZigSlice = undefined;
 const empty_byte_slices: []const []const u8 = &.{};
 
+pub fn stripIPv6Brackets(host: []const u8) []const u8 {
+        if ((((host.len >= 2) and (host[0] == 91)) and (host[@as(usize, @intCast((host.len - 1)))] == 93))) {
+            const inner = host[1..(host.len - 1)];
+            if (strings.isIPV6Address(inner)) {
+                return inner;
+            }
+        }
+        return host;
+}
+
 pub fn parseWindowBits(value: []const u8) ?u8 {
         if ((value.len == 0)) {
             return null;
@@ -479,8 +489,7 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
             if ((decoded_len == 16)) {
                 var decode_ok = true;
                 _ = &decode_ok;
-                _ = (blk_catch_2: { break :blk_catch_2 ((std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) catch |__ce_2| { _ = &__ce_2; decode_ok = false;
-                break :blk_catch_2 {}; }); });
+                if (std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) |_| {} else |__ce_2| { _ = &__ce_2; decode_ok = false; }
                 if (decode_ok) {
                     break :blk k_slice;
                 }
@@ -700,7 +709,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
             var it = bun.http.HeaderValueIterator.init(protocol_for_subprotocols);
             _ = &it;
             while (it.next()) |protocol| {
-                _ = (blk_catch_6: { break :blk_catch_6 ((subprotocols.insert(protocol)) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); });
+                if (subprotocols.insert(protocol)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
             break :brk subprotocols;
 } });
@@ -735,7 +744,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
 } else null);
             if (unix_socket_path_slice) |usp| {
                 _ = &usp;
-                if ((blk_catch_7: { break :blk_catch_7 ((Socket.connectUnixGroup(group, kind, secure_ptr, usp.slice(), client, false)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 null; }); })) |socket| {
+                if (((Socket.connectUnixGroup(group, kind, secure_ptr, usp.slice(), client, false)) catch null)) |socket| {
                     _ = &socket;
                     client.tcp = socket;
                     if ((client.state == .failed)) {
@@ -744,8 +753,9 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                     }
                     bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
                     if (comptime ssl) {
-                        if (((host_slice.slice().len > 0) and (!strings.isIPAddress(host_slice.slice())))) {
-                            client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, host_slice.slice())) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
+                        const clean_host = stripIPv6Brackets(host_slice.slice());
+                        if (((clean_host.len > 0) and (!strings.isIPAddress(clean_host)))) {
+                            client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
                         }
                     }
                     _ = client.tcp.timeout(120);
@@ -757,7 +767,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                 }
                 return null;
             }
-            if ((blk_catch_9: { break :blk_catch_9 ((Socket.connectGroup(group, kind, secure_ptr, display_host, connect_port, client, false)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); })) |sock| {
+            if (((Socket.connectGroup(group, kind, secure_ptr, display_host, connect_port, client, false)) catch null)) |sock| {
                 _ = &sock;
                 client.tcp = sock;
                 var out = client;
@@ -768,8 +778,9 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                 }
                 bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
                 if (comptime ssl) {
-                    if ((!strings.isIPAddress(display_host_))) {
-                        out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, display_host_)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
+                    const clean_host = stripIPv6Brackets(display_host_);
+                    if ((!strings.isIPAddress(clean_host))) {
+                        out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
                     }
                 }
                 _ = out.tcp.timeout(120);
@@ -1169,9 +1180,9 @@ pub fn startProxyTLSHandshake(self: *@This(), socket: Socket, initial_data: []co
                 break :blk (self.ssl_config.?).*;
 
 }) else SSLConfig{ .reject_unauthorized = 0, .request_cert = 1 });
-                _ = (blk_catch_16: { break :blk_catch_16 ((tunnel.start(ssl_options, initial_data)) catch |__ce_16| { _ = &__ce_16; _ = tunnel.deref();
+                if (tunnel.start(ssl_options, initial_data)) |_| {} else |__ce_16| { _ = &__ce_16; _ = tunnel.deref();
                 _ = self.terminate(ErrorCode.proxy_tunnel_failed);
-                return; }); });
+                return; }
                 _ = (p.*).setTunnel(tunnel);
                 self.state = .proxy_tls_handshake;
             } else {
@@ -1253,7 +1264,7 @@ pub fn processResponse(self: *@This(), response: PicoHTTP.Response, remain_buf: 
                     if ((hdrs_slice.len <= 64)) {
                         out_hdrs = stack_hdrs[0..hdrs_slice.len];
                     } else {
-                        if ((blk_catch_18: { break :blk_catch_18 ((bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 null; }); })) |alloc_hdrs| {
+                        if (((bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len)) catch null)) |alloc_hdrs| {
                             _ = &alloc_hdrs;
                             heap_hdrs = alloc_hdrs;
                             out_hdrs = alloc_hdrs;

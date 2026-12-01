@@ -1712,6 +1712,7 @@ pub struct PackCommand {
                             [],
                             manager.options.log_level == .silent,
                             ctx.command_ctx.debug.use_system_shell,
+                            "",
                         ) catch e => {
                             if (e == error.MissingShell) {
                                 Output.errGeneric("failed to find shell executable to run prepublishOnly script", {});
@@ -1737,6 +1738,7 @@ pub struct PackCommand {
                         [],
                         manager.options.log_level == .silent,
                         ctx.command_ctx.debug.use_system_shell,
+                        "",
                     ) catch e => {
                         if (e == error.MissingShell) {
                             Output.errGeneric("failed to find shell executable to run prepack script", {});
@@ -1761,6 +1763,7 @@ pub struct PackCommand {
                         [],
                         manager.options.log_level == .silent,
                         ctx.command_ctx.debug.use_system_shell,
+                        "",
                     ) catch e => {
                         if (e == error.MissingShell) {
                             Output.errGeneric("failed to find shell executable to run prepare script", {});
@@ -2016,6 +2019,7 @@ pub struct PackCommand {
                     [],
                     manager.options.log_level == .silent,
                     ctx.command_ctx.debug.use_system_shell,
+                    "",
                 ) catch e => {
                     if (e == error.MissingShell) {
                         Output.errGeneric("failed to find shell executable to run postpack script", {});
@@ -2369,6 +2373,7 @@ pub struct PackCommand {
                 [],
                 manager.options.log_level == .silent,
                 ctx.command_ctx.debug.use_system_shell,
+                "",
             ) catch e => {
                 if (e == error.MissingShell) {
                     Output.errGeneric("failed to find shell executable to run postpack script", {});

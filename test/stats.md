@@ -24,6 +24,63 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batch 312A/313A 新增转绿（`1.4.6-debug`，累计 `1,533` 绿 + `223` 冻结 = `1,756 / 2,339 (75.1%)`，剩余 `583`）**：
+  - `test/js/web/websocket/websocket.tls.ipv6.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/websocket/websocket-server-backpressure-buffer.test.ts` (22 pass, 0 fail)
+  - `test/js/bun/shell/commands/ls.test.ts` (30 pass, 2 skip, 0 fail)
+  - `test/js/node/tls/ssl-ctx-cache.test.ts` (18 pass, 0 fail)
+  - `test/js/bun/test/bun_test.test.ts` (7 pass, 0 fail)
+
+- **2026-12-01 Batch 312 重扫新增转绿（`1.4.6-debug`，累计 `1,528` 绿 + `223` 冻结 = `1,751 / 2,339 (74.9%)`，剩余 `588`）**：
+  - `test/cli/env/bun-options.test.ts` (7 pass, 0 fail)
+  - `test/cli/install/bun-run-bunfig.test.ts` (28 pass, 0 fail)
+  - `test/cli/install/public-hoist-pattern.test.ts` (14 pass, 0 fail)
+  - `test/cli/run/as-node.test.ts` (12 pass, 0 fail)
+
+- **2026-12-01 Batch 305A/310A 新增转绿（`1.4.6-debug`，累计 `1,524` 绿 + `223` 冻结 = `1,747 / 2,339 (74.7%)`，剩余 `592`）**：
+  - `test/js/bun/http/serve-file-slice-read-error.test.ts` (1 pass, 0 fail)
+  - `test/js/web/fetch/fetch-proxy-connect-tunnel-split-envelope.test.ts` (5 pass, 0 fail)
+  - `test/js/bun/spawn/spawnsync-no-microtask-drain.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/resolve/import-custom-condition.test.ts` (8 pass, 0 fail)
+  - `test/js/bun/util/password.test.ts` (77 pass, 9 skip, 0 fail)
+
+- **2026-12-01 Batch 309 重扫新增转绿与 Batch 308R 冻结（`1.4.6-debug`，累计 `1,519` 绿 + `223` 冻结 = `1,742 / 2,339 (74.5%)`，剩余 `597`）**：
+  - `test/js/bun/jsc/shadow.test.js` (1 pass, 0 fail)
+  - `test/js/bun/jsc/native-constructor-identity.test.ts` (4 pass, 0 fail)
+  - `test/js/bun/jsc/string-noAtomize.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/jsc/exception-checks.test.ts` (4 pass, 0 fail)
+  - `test/js/bun/jsc/heapStats-mimalloc.test.ts` (5 pass, 4 skip, 0 fail)
+  - `test/js/bun/jsc/temporal-global.test.ts` (2 pass, 0 fail)
+  - `test/js/node/tls/node-tls-duplex-write-throw-error-value.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/shell/shell-write-fault.test.ts` (1 pass, 0 fail)
+  - **显式冻结（预编译 WebKit #30634 / 未合入 TOML 1.0 Temporal，+3）**：
+    - `test/js/bun/resolve/dynamic-import-tla-cycle.test.ts`（预编译 WebKit 缺 #30634 `EvaluatingAsync` TLA 修复）
+    - `test/js/bun/resolve/toml/toml.test.js`（未合入 v1.4.0 TOML 1.0 日期时间 `Temporal` 解析）
+    - `test/js/bun/resolve/toml/toml-parse.test.ts`（未合入 v1.4.0 TOML 1.0 日期时间 `Temporal` 解析）
+
+- **2026-12-01 Batch 304R/307R 重扫新增转绿与冻结（`1.4.6-debug`，累计 `1,511` 绿 + `220` 冻结 = `1,731 / 2,339 (74.0%)`，剩余 `608`）**：
+  - `test/js/bun/resolve/require-esm-gc-roots.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/util/bun-file.test.ts` (11 pass, 0 fail)
+  - **显式冻结（上游未合入 API / 测试钩子，+4）**：
+    - `test/js/web/fetch/fetch-connection-header.test.ts`（缺失 `Bun.FetchSession`）
+    - `test/js/bun/util/bunstring-thread-shareable.test.ts`（缺失 `bun:internal-for-testing` `BunString_threadIsolatedCopyRefCountDelta`）
+    - `test/js/bun/util/highway-strings.test.ts`（缺失 `bun:internal-for-testing` `highwayStringsForTesting`）
+    - `test/js/bun/util/socket-fault-injection.test.ts`（fault injection 测试钩子未开启）
+
+- **2026-12-01 Batch 302A 新增转绿（`1.4.6-debug`，累计 `1,509` 绿 + `216` 冻结 = `1,725 / 2,339 (73.7%)`，剩余 `614`）**：
+  - `test/js/web/fetch/fetch.tls.ipv6.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/http/http-server-chunking.test.ts` (13 pass, 0 fail)
+
+- **2026-12-01 Batch 299A 新增转绿（`1.4.6-debug`，累计 `1,507` 绿 + `216` 冻结 = `1,723 / 2,339 (73.7%)`，剩余 `616`）**：
+  - `test/cli/run/run-shell.test.ts` (3 pass, 0 fail)
+  - `test/cli/run/run-cjs.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/resolve/require-esm-evaluating-cycle.test.ts` (2 pass, 0 fail)
+  - `test/js/node/util/node-inspect-tests/parallel/util-inspect.test.js` (6 pass, 0 fail)
+
+- **2026-12-01 Batch 300R 重扫新增转绿（`1.4.6-debug`，累计 `1,503` 绿 + `216` 冻结 = `1,719 / 2,339 (73.5%)`，剩余 `620`）**：
+  - `test/js/bun/http/bun-serve-static-stress-no-body.test.ts` (12 pass, 0 fail)
+  - `test/js/node/http/node-http-res-settimeout-unref.test.ts` (1 pass, 0 fail)
+
 - **2026-12-01 Batch 296A/297A 新增转绿（`1.4.6-debug`，累计 `1,501` 绿 + `216` 冻结 = `1,717 / 2,339 (73.4%)`，剩余 `622`）**：
   - `test/js/bun/css/invalid-utf8-column.test.ts` (6 pass, 0 fail)
   - `test/js/bun/bun-object/deep-equals.test.ts` (46 pass, 2 skip, 0 fail)

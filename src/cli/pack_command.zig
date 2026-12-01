@@ -436,7 +436,7 @@ _ = Output.errGeneric("failed to migrate lockfile: {s}", .{ @errorName((if (@typ
 else => null,
 }) };
             _ = &pack_ctx;
-            _ = (blk_catch_5: { break :blk_catch_5 ((pack((&pack_ctx), manager.original_package_json_path, false)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if (pack((&pack_ctx), manager.original_package_json_path, false)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             } else {
                 if (((e == error.MissingPackageName) or (e == error.MissingPackageVersion))) {
@@ -456,7 +456,7 @@ else => null,
                     }
                 }
             }
-            return; }); });
+            return; }
     }
 
 pub fn exec(ctx: Command.Context) !void {
@@ -596,7 +596,7 @@ pub fn iterateIncludedProjectTree(allocator: std.mem.Allocator, pack_queue: *Pac
                 const dir_depth = dir_info[2];
                 var dir_iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
                 _ = &dir_iter;
-                next_entry: while ((blk_catch_10: { break :blk_catch_10 ((dir_iter.next().unwrap()) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 null; }); })) |entry| {
+                next_entry: while (((dir_iter.next().unwrap()) catch null)) |entry| {
                     if (((entry.kind != .file) and (entry.kind != .directory))) {
                         continue;
                     }
@@ -760,7 +760,7 @@ pub fn addEntireTree(allocator: std.mem.Allocator, bins: []const BinInfo, exclud
                 }
                 var iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
                 _ = &iter;
-                next_entry: while ((blk_catch_11: { break :blk_catch_11 ((iter.next().unwrap()) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 null; }); })) |entry| {
+                next_entry: while (((iter.next().unwrap()) catch null)) |entry| {
                     if (((entry.kind != .file) and (entry.kind != .directory))) {
                         continue;
                     }
@@ -853,7 +853,7 @@ pub fn iterateBundledDeps(ctx: *Context, root_dir: std.fs.Dir, log_level: LogLev
             defer if (!__additional_bundled_deps_guard_moved) { __additional_bundled_deps_guard_moved = true; const __T = @TypeOf(additional_bundled_deps_guard); if (@typeInfo(__T) == .optional) { if (additional_bundled_deps_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { additional_bundled_deps_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = additional_bundled_deps_guard; _drop_val.__cp_deinit(); } };
             var iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
             _ = &iter;
-            while ((blk_catch_14: { break :blk_catch_14 ((iter.next().unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 null; }); })) |entry| {
+            while (((iter.next().unwrap()) catch null)) |entry| {
                 if ((entry.kind != .directory)) {
                     continue;
                 }
@@ -867,7 +867,7 @@ pub fn iterateBundledDeps(ctx: *Context, root_dir: std.fs.Dir, log_level: LogLev
                     const scoped_dir = scoped_dir_guard.dir;
                     var scoped_iter = bun.DirIterator.iterate(bun.FD.fromStdDir(scoped_dir), .@"u8");
                     _ = &scoped_iter;
-                    while ((blk_catch_16: { break :blk_catch_16 ((scoped_iter.next().unwrap()) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 null; }); })) |sub_entry| {
+                    while (((scoped_iter.next().unwrap()) catch null)) |sub_entry| {
                         const entry_name = try entrySubpath(ctx.allocator, _entry_name, (if (@typeInfo(@TypeOf(sub_entry)) == .@"enum" or @typeInfo(@TypeOf(sub_entry)) == .@"union") @tagName(sub_entry) else sub_entry.name).slice());
                         for (ctx.bundled_deps.items) |*dep| {
                             _ = &dep;
@@ -941,7 +941,7 @@ pub fn addBundledDep(ctx: *Context, root_dir: std.fs.Dir, bundled_dir_info: DirI
                 const dir_depth = dir_info[2];
                 var iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
                 _ = &iter;
-                while ((blk_catch_17: { break :blk_catch_17 ((iter.next().unwrap()) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 null; }); })) |entry| {
+                while (((iter.next().unwrap()) catch null)) |entry| {
                     if (((entry.kind != .file) and (entry.kind != .directory))) {
                         continue;
                     }
@@ -1140,7 +1140,7 @@ pub fn iterateProjectTree(allocator: std.mem.Allocator, pack_queue: *PackQueue, 
                 }
                 var dir_iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
                 _ = &dir_iter;
-                next_entry: while ((blk_catch_22: { break :blk_catch_22 ((dir_iter.next().unwrap()) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 null; }); })) |entry| {
+                next_entry: while (((dir_iter.next().unwrap()) catch null)) |entry| {
                     if (((entry.kind != .file) and (entry.kind != .directory))) {
                         continue;
                     }
@@ -1240,7 +1240,7 @@ for (cp_mut_slice(&dependencies.properties.slice())) |*dependency| {
                     if (((if (@typeInfo(@TypeOf((dependency.*))) == .@"enum") @intFromEnum((dependency.*)) else (dependency.*).value) == null)) {
                         continue;
                     }
-                    const maybe_bdep = (blk_catch_23: { break :blk_catch_23 (((dependency.*).key.?.asStringCloned(allocator)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 null; }); });
+                    const maybe_bdep = (((dependency.*).key.?.asStringCloned(allocator)) catch null);
                     if ((maybe_bdep == null)) {
                         break :invalid_field;
                     }
@@ -1454,7 +1454,7 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
 .parse_err => |e| {
 {
                 _ = Output.err(e, "failed to parse package.json: {s}", .{ abs_package_json_path });
-                _ = (blk_catch_24: { break :blk_catch_24 ((manager.log.print(Output.errorWriter())) catch |__ce_24| { _ = &__ce_24;  }); });
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_24| { _ = &__ce_24;  }
                 _ = Global.crash();
             }
 },
@@ -1543,12 +1543,12 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
             }
             var this_transpiler: bun.transpiler.Transpiler = undefined;
             _ = &this_transpiler;
-            _ = (blk_catch_27: { break :blk_catch_27 ((RunCommand.configureEnvForRun(ctx.command_ctx, (&this_transpiler), manager.env, (manager.options.log_level != .silent), false)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if (RunCommand.configureEnvForRun(ctx.command_ctx, (&this_transpiler), manager.env, (manager.options.log_level != .silent), false)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 return error.OutOfMemory;
             } else {
                 _ = Output.errGeneric("failed to run pack scripts due to error: {s}\n", .{ @errorName(e) });
                 _ = Global.crash();
-            } }); });
+            } }
             const abs_workspace_path: []const u8 = strings.withoutTrailingSlash(strings.withoutSuffixComptime(abs_package_json_path, "package.json"));
             _ = try manager.env.map.put("npm_command", "pack");
             _ = try manager.env.map.put("npm_package_name", package_name);
@@ -1574,14 +1574,14 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
                     if (prepublish_only_script_str.asString(ctx.allocator)) |prepublish_only| {
                         _ = &prepublish_only;
                         did_run_scripts = true;
-                        _ = (blk_catch_28: { break :blk_catch_28 ((RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepublish_only, "prepublishOnly", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                        if (RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepublish_only, "prepublishOnly", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                             _ = Output.errGeneric("failed to find shell executable to run prepublishOnly script", .{});
                             _ = Global.crash();
                         } else {
                             if ((e == error.OutOfMemory)) {
                                 return error.OutOfMemory;
                             }
-                        } }); });
+                        } }
                     }
                 }
             }
@@ -1590,14 +1590,14 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
                 if (prepack_script.asString(ctx.allocator)) |prepack_script_str| {
                     _ = &prepack_script_str;
                     did_run_scripts = true;
-                    _ = (blk_catch_29: { break :blk_catch_29 ((RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepack_script_str, "prepack", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                    if (RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepack_script_str, "prepack", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                         _ = Output.errGeneric("failed to find shell executable to run prepack script", .{});
                         _ = Global.crash();
                     } else {
                         if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
-                    } }); });
+                    } }
                 }
             }
             if (scripts.expr.get("prepare")) |prepare_script| {
@@ -1605,14 +1605,14 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
                 if (prepare_script.asString(ctx.allocator)) |prepare_script_str| {
                     _ = &prepare_script_str;
                     did_run_scripts = true;
-                    _ = (blk_catch_30: { break :blk_catch_30 ((RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepare_script_str, "prepare", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                    if (RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, prepare_script_str, "prepare", abs_workspace_path, this_transpiler.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                         _ = Output.errGeneric("failed to find shell executable to run prepare script", .{});
                         _ = Global.crash();
                     } else {
                         if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
-                    } }); });
+                    } }
                 }
             }
             var postpack_script: ?[]const u8 = null;
@@ -1661,7 +1661,7 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
 .parse_err => |e| {
 {
                     _ = Output.err(e, "failed to parse package.json: {s}", .{ abs_package_json_path });
-                    _ = (blk_catch_31: { break :blk_catch_31 ((manager.log.print(Output.errorWriter())) catch |__ce_31| { _ = &__ce_31;  }); });
+                    if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_31| { _ = &__ce_31;  }
                     _ = Global.crash();
                 }
 },
@@ -1828,14 +1828,14 @@ const bin_dir = (blk_catch_35: { break :blk_catch_35 ((root_dir.openDir(bin.path
                 _ = Context.printSummary(ctx.stats, null, null, log_level);
                 if (postpack_script) |postpack_script_str| {
                     _ = &postpack_script_str;
-                    _ = (blk_catch_37: { break :blk_catch_37 ((RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, postpack_script_str, "postpack", abs_workspace_path, manager.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                    if (RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, postpack_script_str, "postpack", abs_workspace_path, manager.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                         _ = Output.errGeneric("failed to find shell executable to run postpack script", .{});
                         _ = Global.crash();
                     } else {
                         if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
-                    } }); });
+                    } }
                 }
                 if (comptime for_publish) {
                     var dest_buf: bun.PathBuffer = undefined;
@@ -1910,7 +1910,7 @@ else => {
                 const most_likely_a_slash = dest_buf[@as(usize, @intCast(abs_tarball_dest_dir_end))];
                 dest_buf[cp_cast_int(usize, abs_tarball_dest_dir_end)] = 0;
                 const abs_tarball_dest_dir = dest_buf[0..abs_tarball_dest_dir_end :0];
-                _ = (blk_catch_38: { break :blk_catch_38 ((bun.makePath(std.fs.cwd(), abs_tarball_dest_dir)) catch |__ce_38| { _ = &__ce_38;  }); });
+                if (bun.makePath(std.fs.cwd(), abs_tarball_dest_dir)) |_| {} else |__ce_38| { _ = &__ce_38;  }
                 dest_buf[cp_cast_int(usize, abs_tarball_dest_dir_end)] = most_likely_a_slash;
             }
             switch (archive.writeOpenFilename(abs_tarball_dest)) {
@@ -2080,14 +2080,14 @@ else => {
             if (postpack_script) |postpack_script_str| {
                 _ = &postpack_script_str;
                 _ = Output.pretty("\n", .{});
-                _ = (blk_catch_48: { break :blk_catch_48 ((RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, postpack_script_str, "postpack", abs_workspace_path, manager.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                if (RunCommand.runPackageScriptForeground(ctx.command_ctx, ctx.allocator, postpack_script_str, "postpack", abs_workspace_path, manager.env, &.{}, (manager.options.log_level == .silent), ctx.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                     _ = Output.errGeneric("failed to find shell executable to run postpack script", .{});
                     _ = Global.crash();
                 } else {
                     if ((e == error.OutOfMemory)) {
                         return error.OutOfMemory;
                     }
-                } }); });
+                } }
             }
             if (comptime for_publish) {
                 return .{ .allocator = ctx.allocator, .command_ctx = ctx.command_ctx, .manager = manager, .package_name = package_name, .package_version = package_version, .abs_tarball_path = try ctx.allocator.dupeZ(u8, abs_tarball_dest), .tarball_bytes = tarball_bytes, .shasum = shasum, .integrity = integrity, .uses_workspaces = false, .publish_script = publish_script, .postpublish_script = postpublish_script, .script_env = this_transpiler.env, .normalized_pkg_info = normalized_pkg_info };

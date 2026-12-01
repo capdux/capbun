@@ -1568,7 +1568,18 @@ pub struct BlobInternal {
     }
 
     fn toOwnedSlice(*_): []u8 {
-        return bun.handleOom(_.bytes.toOwnedSlice());
+        const bytes = _.bytes.items;
+        const capacity = _.bytes.capacity;
+        let empty: [0]u8 = undefined;
+        if (bytes.len == 0 && capacity > 0) {
+            _.bytes.clearAndFree();
+            return empty[0..0];
+        }
+
+        _.bytes.items = empty[0..0];
+        _.bytes.capacity = 0;
+
+        return bytes;
     }
 
     fn clearAndFree(*_) {

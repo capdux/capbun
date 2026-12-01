@@ -319,12 +319,13 @@ export function initializeNextTickQueue(
   nextTickQueue,
   drainMicrotasksFn,
   reportUncaughtExceptionFn,
+  callNextTickCallbackFn,
 ) {
   var queue;
   var process;
   var nextTickQueue = nextTickQueue;
   var drainMicrotasks = drainMicrotasksFn;
-  var reportUncaughtException = reportUncaughtExceptionFn;
+  var callNextTickCallback = callNextTickCallbackFn;
 
   const { validateFunction } = require("internal/validators");
 
@@ -343,29 +344,7 @@ export function initializeNextTickQueue(
           var restore = $getInternalField($asyncContext, 0);
           $putInternalField($asyncContext, 0, frame);
           try {
-            if (args === undefined) {
-              callback();
-            } else {
-              switch (args.length) {
-                case 1:
-                  callback(args[0]);
-                  break;
-                case 2:
-                  callback(args[0], args[1]);
-                  break;
-                case 3:
-                  callback(args[0], args[1], args[2]);
-                  break;
-                case 4:
-                  callback(args[0], args[1], args[2], args[3]);
-                  break;
-                default:
-                  callback(...args);
-                  break;
-              }
-            }
-          } catch (e) {
-            reportUncaughtException(e);
+            callNextTickCallback(callback, args);
           } finally {
             $putInternalField($asyncContext, 0, restore);
           }

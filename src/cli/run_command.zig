@@ -203,7 +203,7 @@ pub const _RemoteImageDownload = struct {
 pub fn onDone(self: *_RemoteImageDownload, async_http: *bun.http.AsyncHTTP, _: bun.http.HTTPClientResult) void {
             (async_http.real.?).* = async_http.*;
             async_http.real.?.response_buffer = async_http.response_buffer;
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.done.writeItem(0)) catch |__ce_0| { _ = &__ce_0;  }); });
+            if (self.done.writeItem(0)) |_| {} else |__ce_0| { _ = &__ce_0;  }
     }
     const DoneChannel = bun.threading.Channel(u32, .{ .Static = 256 });
 };
@@ -418,14 +418,14 @@ pub fn escapeScriptForDisplay(allocator: std.mem.Allocator, input: []const u8) !
             return out.items;
     }
 
-pub fn runPackageScriptForeground(ctx: Command.Context, allocator: std.mem.Allocator, original_script: []const u8, name: []const u8, cwd: []const u8, env: *DotEnv.Loader, passthrough: []const []const u8, silent: bool, use_system_shell: bool) !void {
-            const shell_bin_opt = findShell(((env.get("PATH")) orelse ("")), cwd);
+pub fn runPackageScriptForeground(ctx: Command.Context, allocator: std.mem.Allocator, original_script: []const u8, name: []const u8, cwd: []const u8, env: *DotEnv.Loader, passthrough: []const []const u8, silent: bool, use_system_shell: bool, original_path: []const u8) !void {
+            const shell_bin_opt = findShell((if ((original_path.len > 0)) original_path else ((env.get("PATH")) orelse (""))), cwd);
             if ((shell_bin_opt == null)) {
                 return error.MissingShell;
             }
             const shell_bin = shell_bin_opt.?;
-            _ = ((env.map.put("npm_lifecycle_event", name)) catch unreachable);
-            _ = ((env.map.put("npm_lifecycle_script", original_script)) catch unreachable);
+            _ = (env.map.put("npm_lifecycle_event", name)) catch unreachable;
+            _ = (env.map.put("npm_lifecycle_script", original_script)) catch unreachable;
             var copy_script_capacity: usize = original_script.len;
             _ = &copy_script_capacity;
             for (cp_iter_slice(passthrough)) |part| {
@@ -760,9 +760,9 @@ pub fn createFakeTemporaryNodeExecutable(PATH: *std.array_list.Managed(u8), init
                                     var link_buf: bun.PathBuffer = undefined;
                                     _ = &link_buf;
                                     const argv0_slice = bun.sliceTo(argv0, 0);
-                                    const existing = (blk_catch_16: { break :blk_catch_16 ((std.posix.readlinkZ(path, (&link_buf))) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 null; }); });
+                                    const existing = ((std.posix.readlinkZ(path, (&link_buf))) catch null);
                                     if (((existing == null) or (!std.mem.eql(u8, existing.?, argv0_slice)))) {
-                                        _ = (blk_catch_17: { break :blk_catch_17 ((std.posix.unlinkZ(path)) catch |__ce_17| { _ = &__ce_17;  }); });
+                                        if (std.posix.unlinkZ(path)) |_| {} else |__ce_17| { _ = &__ce_17;  }
                                         retried = true;
                                         continue;
                                     }
@@ -773,7 +773,7 @@ pub fn createFakeTemporaryNodeExecutable(PATH: *std.array_list.Managed(u8), init
                         if (retried) {
                             return out_bun_path;
                         }
-                        _ = (blk_catch_18: { break :blk_catch_18 ((std.fs.makeDirAbsoluteZ(node_dir)) catch |__ce_18| { _ = &__ce_18;  }); });
+                        if (std.fs.makeDirAbsoluteZ(node_dir)) |_| {} else |__ce_18| { _ = &__ce_18;  }
                         retried = true;
                         continue; }); });
 
@@ -809,8 +809,8 @@ pub fn createFakeTemporaryNodeExecutable(PATH: *std.array_list.Managed(u8), init
                         _ = &_g_dir_slice;
                         var ___g_dir_slice_moved = false; _ = &___g_dir_slice_moved;
                         defer if (!___g_dir_slice_moved) { ___g_dir_slice_moved = true; const __T = @TypeOf(_g_dir_slice); if (@typeInfo(__T) == .optional) { if (_g_dir_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_dir_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_dir_slice; _drop_val.__cp_deinit(); } };
-                        _ = (blk_catch_20: { break :blk_catch_20 ((std.fs.deleteTreeAbsolute(dir_slice_u8)) catch |__ce_20| { _ = &__ce_20;  }); });
-                        _ = (blk_catch_21: { break :blk_catch_21 ((std.fs.makeDirAbsolute(dir_slice_u8)) catch |__ce_21| { _ = &__ce_21; @panic("huh?"); }); });
+                        if (std.fs.deleteTreeAbsolute(dir_slice_u8)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                        if (std.fs.makeDirAbsolute(dir_slice_u8)) |_| {} else |__ce_21| { _ = &__ce_21; @panic("huh?"); }
                     }
                     const image_path = bun.windows.exePathW();
                     inline for (.{ "node.exe", "bun.exe" }) |name| {
@@ -829,7 +829,7 @@ else => {
 {
                                 _ = bun.assert((target_path_buffer[@as(usize, @intCast(dir_slice.len))] == 92));
                                 target_path_buffer[cp_cast_int(usize, dir_slice.len)] = 0;
-                                _ = (blk_catch_22: { break :blk_catch_22 ((std.posix.mkdirW(target_path_buffer[0..dir_slice.len :0], 0)) catch |__ce_22| { _ = &__ce_22;  }); });
+                                if (std.posix.mkdirW(target_path_buffer[0..dir_slice.len :0], 0)) |_| {} else |__ce_22| { _ = &__ce_22;  }
                                 target_path_buffer[cp_cast_int(usize, dir_slice.len)] = 92;
                             }
                             if ((bun.windows.CreateHardLinkW((blk: {
@@ -867,12 +867,12 @@ pub fn configureEnvForRun(ctx: Command.Context, this_transpiler: *transpiler.Tra
             const root_dir_info_opt = (blk_catch_23: { break :blk_catch_23 ((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch |e| { _ = &e; if ((!log_errors)) {
                 return error.CouldntReadCurrentDirectory;
             }
-            _ = (blk_catch_24: { break :blk_catch_24 ((ctx.log.print(Output.errorWriter())) catch |__ce_24| { _ = &__ce_24;  }); });
+            if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_24| { _ = &__ce_24;  }
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> <b>{s}<r> loading directory {f}", .{ @errorName(e), bun.fmt.QuotedFormatter{ .text = this_transpiler.fs.top_level_dir } });
             _ = Output.flush();
             return e; }); });
             if ((root_dir_info_opt == null)) {
-                _ = (blk_catch_25: { break :blk_catch_25 ((ctx.log.print(Output.errorWriter())) catch |__ce_25| { _ = &__ce_25;  }); });
+                if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_25| { _ = &__ce_25;  }
                 _ = Output.prettyErrorln("error loading current directory", .{});
                 _ = Output.flush();
                 return error.CouldntReadCurrentDirectory;
@@ -887,30 +887,30 @@ pub fn configureEnvForRun(ctx: Command.Context, this_transpiler: *transpiler.Tra
                         this_transpiler.options.production = true;
                     }
                 }
-                _ = (blk_catch_26: { break :blk_catch_26 ((this_transpiler.runEnvLoader(true)) catch |__ce_26| { _ = &__ce_26;  }); });
+                if (this_transpiler.runEnvLoader(true)) |_| {} else |__ce_26| { _ = &__ce_26;  }
             }
-            _ = ((this_transpiler.env.map.putDefault("npm_config_local_prefix", this_transpiler.fs.top_level_dir)) catch unreachable);
+            _ = (this_transpiler.env.map.putDefault("npm_config_local_prefix", this_transpiler.fs.top_level_dir)) catch unreachable;
             if (bun.ParentDeathWatchdog.isEnabled()) {
-                _ = ((this_transpiler.env.map.put("BUN_FEATURE_FLAG_NO_ORPHANS", "1")) catch unreachable);
+                _ = (this_transpiler.env.map.put("BUN_FEATURE_FLAG_NO_ORPHANS", "1")) catch unreachable;
             }
-            _ = ((this_transpiler.env.map.putDefault("npm_config_user_agent", ((((((("bun/" ++ Global.package_json_version) ++ " npm/? node/v") ++ Environment.reported_nodejs_version) ++ " ") ++ Global.os_name) ++ " ") ++ Global.arch_name))) catch unreachable);
+            _ = (this_transpiler.env.map.putDefault("npm_config_user_agent", ((((((("bun/" ++ Global.package_json_version) ++ " npm/? node/v") ++ Environment.reported_nodejs_version) ++ " ") ++ Global.os_name) ++ " ") ++ Global.arch_name))) catch unreachable;
             if ((this_transpiler.env.get("npm_execpath") == null)) {
-                if ((blk_catch_30: { break :blk_catch_30 ((bun.selfExePath()) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 null; }); })) |self_exe_path| {
+                if (((bun.selfExePath()) catch null)) |self_exe_path| {
                     _ = &self_exe_path;
-                    _ = ((this_transpiler.env.map.putDefault("npm_execpath", self_exe_path)) catch unreachable);
+                    _ = (this_transpiler.env.map.putDefault("npm_execpath", self_exe_path)) catch unreachable;
                 }
             }
             if (root_dir_info.enclosing_package_json) |package_json| {
                 _ = &package_json;
                 if (((if (@typeInfo(@TypeOf(package_json)) == .@"enum" or @typeInfo(@TypeOf(package_json)) == .@"union") @tagName(package_json) else package_json.name).len > 0)) {
                     if ((this_transpiler.env.map.get(NpmArgs.package_name) == null)) {
-                        _ = ((this_transpiler.env.map.put(NpmArgs.package_name, (if (@typeInfo(@TypeOf(package_json)) == .@"enum" or @typeInfo(@TypeOf(package_json)) == .@"union") @tagName(package_json) else package_json.name))) catch unreachable);
+                        _ = (this_transpiler.env.map.put(NpmArgs.package_name, (if (@typeInfo(@TypeOf(package_json)) == .@"enum" or @typeInfo(@TypeOf(package_json)) == .@"union") @tagName(package_json) else package_json.name))) catch unreachable;
                     }
                 }
-                _ = ((this_transpiler.env.map.putDefault("npm_package_json", package_json.source.path.text)) catch unreachable);
+                _ = (this_transpiler.env.map.putDefault("npm_package_json", package_json.source.path.text)) catch unreachable;
                 if ((package_json.version.len > 0)) {
                     if ((this_transpiler.env.map.get(NpmArgs.package_version) == null)) {
-                        _ = ((this_transpiler.env.map.put(NpmArgs.package_version, package_json.version)) catch unreachable);
+                        _ = (this_transpiler.env.map.put(NpmArgs.package_version, package_json.version)) catch unreachable;
                     }
                 }
                 if (package_json.config) |config| {
@@ -1040,7 +1040,7 @@ pub fn completions(ctx: Command.Context, default_completions: ?[]const []const u
             }
             }
             _ = this_transpiler.configureLinker();
-            const root_dir_info_opt = (blk_catch_38: { break :blk_catch_38 ((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 null; }); });
+            const root_dir_info_opt = ((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch null);
             if ((root_dir_info_opt == null)) {
                 return shell_out;
             }
@@ -1076,7 +1076,7 @@ pub fn completions(ctx: Command.Context, default_completions: ?[]const []const u
             if ((((filter == Filter.bin) or (filter == Filter.all)) or (filter == Filter.all_plus_bun_js))) {
                 for (cp_iter_slice(this_transpiler.resolver.binDirs())) |bin_path| {
                     _ = &bin_path;
-                    if ((blk_catch_39: { break :blk_catch_39 ((this_transpiler.resolver.readDirInfo(bin_path)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 null; }); })) |bin_dir| {
+                    if (((this_transpiler.resolver.readDirInfo(bin_path)) catch null)) |bin_dir| {
                         _ = &bin_dir;
                         if (bin_dir.getEntriesConst()) |entries| {
                             _ = &entries;
@@ -1118,7 +1118,7 @@ pub fn completions(ctx: Command.Context, default_completions: ?[]const []const u
                 }
             }
             if (((filter == Filter.all_plus_bun_js) or (filter == Filter.bun_js))) {
-                if ((blk_catch_41: { break :blk_catch_41 ((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 null; }); })) |dir_info| {
+                if (((this_transpiler.resolver.readDirInfo(this_transpiler.fs.top_level_dir)) catch null)) |dir_info| {
                     _ = &dir_info;
                     if (dir_info.getEntriesConst()) |entries| {
                         _ = &entries;
@@ -1147,7 +1147,7 @@ pub fn completions(ctx: Command.Context, default_completions: ?[]const []const u
                         _ = &max_description_len;
                         if (this_transpiler.env.get("MAX_DESCRIPTION_LEN")) |max| {
                             _ = &max;
-                            if ((blk_catch_43: { break :blk_catch_43 ((std.fmt.parseInt(usize, max, 10)) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 null; }); })) |max_len| {
+                            if (((std.fmt.parseInt(usize, max, 10)) catch null)) |max_len| {
                                 _ = &max_len;
                                 max_description_len = max_len;
                             }
@@ -1269,7 +1269,7 @@ pub fn prefetchRemoteImages(contents: []const u8, md_opts: bun.md.Options, out_m
             _ = &_g_collector;
             var ___g_collector_moved = false; _ = &___g_collector_moved;
             defer if (!___g_collector_moved) { ___g_collector_moved = true; const __T = @TypeOf(_g_collector); if (@typeInfo(__T) == .optional) { if (_g_collector) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_collector.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_collector; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_46: { break :blk_catch_46 ((bun.md.renderWithRenderer(contents, allocator, md_opts, collector.renderer())) catch |__ce_46| { _ = &__ce_46; return; }); });
+            if (bun.md.renderWithRenderer(contents, allocator, md_opts, collector.renderer())) |_| {} else |__ce_46| { _ = &__ce_46; return; }
             if ((collector.urls.items.len == 0)) {
                 return;
             }
@@ -1294,7 +1294,7 @@ pub fn prefetchRemoteImages(contents: []const u8, md_opts: bun.md.Options, out_m
                 if (gop.found_existing) {
                     continue;
                 }
-                _ = (blk_catch_48: { break :blk_catch_48 ((remote_urls.append(allocator, u)) catch |__ce_48| { _ = &__ce_48; continue; }); });
+                if (remote_urls.append(allocator, u)) |_| {} else |__ce_48| { _ = &__ce_48; continue; }
             }
             if ((remote_urls.items.len == 0)) {
                 return;
@@ -1317,9 +1317,9 @@ pub fn prefetchRemoteImages(contents: []const u8, md_opts: bun.md.Options, out_m
                 d.* = .{ .async_http = undefined, .response_buffer = (blk_catch_50: { break :blk_catch_50 ((bun.MutableString.init(allocator, (8 * 1024))) catch |__ce_50| { _ = &__ce_50; _ = allocator.destroy(d);
                 continue; }); }), .url = raw_url, .done = (&done_channel) };
                 d.async_http = HTTP.AsyncHTTP.init(allocator, .GET, bun.URL.parse(raw_url), .{}, "", (&d.response_buffer), "", HTTP.HTTPClientResult.Callback.New(*RemoteImageDownload, RemoteImageDownload.onDone).init(d), HTTP.FetchRedirect.follow, .{});
-                _ = (blk_catch_51: { break :blk_catch_51 ((downloads.append(allocator, d)) catch |__ce_51| { _ = &__ce_51; _ = d.response_buffer.deinit();
+                if (downloads.append(allocator, d)) |_| {} else |__ce_51| { _ = &__ce_51; _ = d.response_buffer.deinit();
                 _ = allocator.destroy(d);
-                continue; }); });
+                continue; }
                 _ = d.async_http.schedule(allocator, (&batch));
             }
             if ((downloads.items.len == 0)) {
@@ -1329,7 +1329,7 @@ pub fn prefetchRemoteImages(contents: []const u8, md_opts: bun.md.Options, out_m
             var completed: usize = 0;
             _ = &completed;
             while ((completed < downloads.items.len)) : (completed = (completed + 1)) {
-                _ = (blk_catch_52: { break :blk_catch_52 ((done_channel.readItem()) catch |__ce_52| { _ = &__ce_52; break; }); });
+                if (done_channel.readItem()) |_| {} else |__ce_52| { _ = &__ce_52; break; }
             }
             const tmpdir = bun.fs.FileSystem.RealFS.tmpdirPath();
             for (downloads.items) |d| {
@@ -1375,10 +1375,10 @@ pub fn prefetchRemoteImages(contents: []const u8, md_opts: bun.md.Options, out_m
                 const key = (blk_catch_55: { break :blk_catch_55 ((allocator.dupe(u8, d.url)) catch |__ce_55| { _ = &__ce_55; _ = unlinkStagedPath(path);
                 _ = allocator.free(path);
                 continue; }); });
-                _ = (blk_catch_56: { break :blk_catch_56 ((out_map.put(allocator, key, path)) catch |__ce_56| { _ = &__ce_56; _ = unlinkStagedPath(path);
+                if (out_map.put(allocator, key, path)) |_| {} else |__ce_56| { _ = &__ce_56; _ = unlinkStagedPath(path);
                 _ = allocator.free(key);
                 _ = allocator.free(path);
-                continue; }); });
+                continue; }
             }
     }
 
@@ -1403,7 +1403,7 @@ pub fn renderMarkdownFileAndExit(path: []const u8) noreturn {
             const columns: u16 = brk: {
             if (bun.getenvZ("COLUMNS")) |env| {
                 _ = &env;
-                if ((blk_catch_57: { break :blk_catch_57 ((std.fmt.parseInt(u16, env, 10)) catch |__ce_57| { _ = &__ce_57; break :blk_catch_57 null; }); })) |n| {
+                if (((std.fmt.parseInt(u16, env, 10)) catch null)) |n| {
                     _ = &n;
                     if ((n > 0)) {
                         break :brk n;
@@ -1423,7 +1423,7 @@ pub fn renderMarkdownFileAndExit(path: []const u8) noreturn {
                 }
             } else {
                 if (comptime bun.Environment.isWindows) {
-                    if ((blk_catch_58: { break :blk_catch_58 ((windows.GetStdHandle(windows.STD_OUTPUT_HANDLE)) catch |__ce_58| { _ = &__ce_58; break :blk_catch_58 null; }); })) |handle| {
+                    if (((windows.GetStdHandle(windows.STD_OUTPUT_HANDLE)) catch null)) |handle| {
                         _ = &handle;
                         var csbi: windows.CONSOLE_SCREEN_BUFFER_INFO = undefined;
                         _ = &csbi;
@@ -1478,7 +1478,7 @@ pub fn renderMarkdownFileAndExit(path: []const u8) noreturn {
 }; }); });
             if (rendered_opt) |rendered| {
                 _ = &rendered;
-                _ = (blk_catch_60: { break :blk_catch_60 ((Output.writer().writeAll(rendered)) catch |__ce_60| { _ = &__ce_60;  }); });
+                if (Output.writer().writeAll(rendered)) |_| {} else |__ce_60| { _ = &__ce_60;  }
             } else {
                 _ = Output.prettyErrorln("<r><red>error<r>: failed to render markdown", .{});
                 _ = Output.flush();
@@ -1497,10 +1497,10 @@ pub fn _bootAndHandleError(ctx: Command.Context, path: []const u8, loader: ?bun.
                 }
             }
             _ = Global.configureAllocator(.{ .long_running = true });
-            _ = (blk_catch_62: { break :blk_catch_62 ((Run.boot(ctx, (blk_catch_61: { break :blk_catch_61 ((ctx.allocator.dupe(u8, path)) catch |__ce_61| { _ = &__ce_61; return false; }); }), loader)) catch |e| { _ = &e; _ = (blk_catch_63: { break :blk_catch_63 ((ctx.log.print(Output.errorWriter())) catch |__ce_63| { _ = &__ce_63;  }); });
+            if (Run.boot(ctx, (blk_catch_61: { break :blk_catch_61 ((ctx.allocator.dupe(u8, path)) catch |__ce_61| { _ = &__ce_61; return false; }); }), loader)) |_| {} else |e| { _ = &e; if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_63| { _ = &__ce_63;  }
             _ = Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r> due to error <b>{s}<r>", .{ std.fs.path.basename(path), @errorName(e) });
             _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-            break :blk_catch_62 Global.exit(1); }); });
+            _ = Global.exit(1); }
             return true;
     }
 
@@ -1623,7 +1623,7 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
                 }
             }
             if ((!ctx.debug.loaded_bunfig)) {
-                _ = (blk_catch_79: { break :blk_catch_79 ((bun.cli.Arguments.loadConfigPath(ctx.allocator, true, "bunfig.toml", ctx, .RunCommand)) catch |__ce_79| { _ = &__ce_79;  }); });
+                if (bun.cli.Arguments.loadConfigPath(ctx.allocator, true, "bunfig.toml", ctx, .RunCommand)) |_| {} else |__ce_79| { _ = &__ce_79;  }
             }
             if ((try_fast_run and maybeOpenWithBunJS(ctx))) {
                 return true;
@@ -1635,7 +1635,7 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
             _ = &this_transpiler;
             const root_dir_info = try configureEnvForRun(ctx, (&this_transpiler), null, log_errors, false);
             _ = try configurePathForRun(ctx, root_dir_info, (&this_transpiler), (&ORIGINAL_PATH), root_dir_info.abs_path, force_using_bun);
-            _ = ((this_transpiler.env.map.put("npm_command", "run-script")) catch unreachable);
+            _ = (this_transpiler.env.map.put("npm_command", "run-script")) catch unreachable;
             if ((target_name.len == 0)) {
                 if (root_dir_info.enclosing_package_json) |package_json| {
                     _ = &package_json;
@@ -1659,7 +1659,7 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
                 defer if (!___g_list_moved) { ___g_list_moved = true; const __T = @TypeOf(_g_list); if (@typeInfo(__T) == .optional) { if (_g_list) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_list.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_list; _drop_val.__cp_deinit(); } };
                 var file_reader = std.fs.File.stdin().readerStreaming(&.{});
                 _ = &file_reader;
-                _ = (blk_catch_81: { break :blk_catch_81 ((file_reader.interface.streamRemaining((&list.writer))) catch |__ce_81| { _ = &__ce_81; return false; }); });
+                if (file_reader.interface.streamRemaining((&list.writer))) |_| {} else |__ce_81| { _ = &__ce_81; return false; }
                 ctx.runtime_options.eval.script = list.written();
                 const trigger = bun.pathLiteral("/[stdin]");
                 const entry_point_buf_len = (bun.MAX_PATH_BYTES + trigger.len);
@@ -1674,10 +1674,10 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
                 _ = passthrough_list.appendAssumeCapacity("-");
                 _ = passthrough_list.appendSliceAssumeCapacity(ctx.passthrough);
                 ctx.passthrough = passthrough_list.items;
-                _ = (blk_catch_83: { break :blk_catch_83 ((Run.boot(ctx, (blk_catch_82: { break :blk_catch_82 ((ctx.allocator.dupe(u8, entry_path)) catch |__ce_82| { _ = &__ce_82; return false; }); }), null)) catch |e| { _ = &e; _ = (blk_catch_84: { break :blk_catch_84 ((ctx.log.print(Output.errorWriter())) catch |__ce_84| { _ = &__ce_84;  }); });
+                if (Run.boot(ctx, (blk_catch_82: { break :blk_catch_82 ((ctx.allocator.dupe(u8, entry_path)) catch |__ce_82| { _ = &__ce_82; return false; }); }), null)) |_| {} else |e| { _ = &e; if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_84| { _ = &__ce_84;  }
                 _ = Output.prettyErrorln("<r><red>error<r>: Failed to run <b>{s}<r> due to error <b>{s}<r>", .{ std.fs.path.basename(target_name), @errorName(e) });
                 _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                break :blk_catch_83 Global.exit(1); }); });
+                _ = Global.exit(1); }
                 _g_list.ptr = null;
                 return true;
             }
@@ -1690,7 +1690,7 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
                             _ = &script_content;
                             _ = log("Found matching script `{s}`", .{ script_content });
                             _ = Global.configureAllocator(.{ .long_running = false });
-                            _ = ((this_transpiler.env.map.put("npm_lifecycle_event", target_name)) catch unreachable);
+                            _ = (this_transpiler.env.map.put("npm_lifecycle_event", target_name)) catch unreachable;
                             var temp_script_buffer = try std.fmt.allocPrint(ctx.allocator, "\x00pre{s}", .{ target_name });
                             _ = &temp_script_buffer;
                             var _g_temp_script = FreeGuard(u8){ .alloc = ctx.allocator, .slice = temp_script_buffer };
@@ -1702,13 +1702,13 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
                             _ = log("Running in dir `{s}`", .{ package_json_dir });
                             if (scripts.get(temp_script_buffer[1..])) |prescript| {
                                 _ = &prescript;
-                                _ = try runPackageScriptForeground(ctx, ctx.allocator, prescript, temp_script_buffer[1..], package_json_dir, this_transpiler.env, &.{}, ctx.debug.silent, ctx.debug.use_system_shell);
+                                _ = try runPackageScriptForeground(ctx, ctx.allocator, prescript, temp_script_buffer[1..], package_json_dir, this_transpiler.env, &.{}, ctx.debug.silent, ctx.debug.use_system_shell, ORIGINAL_PATH);
                             }
-                            _ = try runPackageScriptForeground(ctx, ctx.allocator, script_content, target_name, package_json_dir, this_transpiler.env, passthrough, ctx.debug.silent, ctx.debug.use_system_shell);
+                            _ = try runPackageScriptForeground(ctx, ctx.allocator, script_content, target_name, package_json_dir, this_transpiler.env, passthrough, ctx.debug.silent, ctx.debug.use_system_shell, ORIGINAL_PATH);
                             _ = @memcpy(temp_script_buffer[0.."post".len], "post");
                             if (scripts.get(temp_script_buffer)) |postscript| {
                                 _ = &postscript;
-                                _ = try runPackageScriptForeground(ctx, ctx.allocator, postscript, temp_script_buffer, package_json_dir, this_transpiler.env, &.{}, ctx.debug.silent, ctx.debug.use_system_shell);
+                                _ = try runPackageScriptForeground(ctx, ctx.allocator, postscript, temp_script_buffer, package_json_dir, this_transpiler.env, &.{}, ctx.debug.silent, ctx.debug.use_system_shell, ORIGINAL_PATH);
                             }
                             return true;
                         }
@@ -1727,7 +1727,7 @@ pub fn exec(ctx: Command.Context, cfg: ExecCfg) !bool {
 };
             var resolved_to_unrunnable_file: ?UnrunnableFile = null;
             _ = &resolved_to_unrunnable_file;
-            if ((blk_catch_87: { break :blk_catch_87 ((resolution) catch |__ce_87| { _ = &__ce_87; break :blk_catch_87 null; }); })) |resolved| {
+            if (((resolution) catch null)) |resolved| {
                 _ = &resolved;
                 var resolved_mutable = resolved;
                 _ = &resolved_mutable;
@@ -1853,9 +1853,9 @@ pub fn execAsIfNode(ctx: Command.Context) !void {
             const alloc_buf = try ctx.allocator.alloc(u8, (((cwd.len + 1) + filename.len) + 2));
             break :brk resolve_path.joinAbsStringBuf(path_buf[0..(cwd.len + 1)], alloc_buf, (&parts), .loose);
 });
-            _ = (blk_catch_88: { break :blk_catch_88 ((Run.boot(ctx, normalized_filename, null)) catch |e| { _ = &e; _ = (blk_catch_89: { break :blk_catch_89 ((ctx.log.print(Output.errorWriter())) catch |__ce_89| { _ = &__ce_89;  }); });
+            if (Run.boot(ctx, normalized_filename, null)) |_| {} else |e| { _ = &e; if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_89| { _ = &__ce_89;  }
             _ = Output.err(e, "Failed to run script \"<b>{s}<r>\"", .{ std.fs.path.basename(normalized_filename) });
-            break :blk_catch_88 Global.exit(1); }); });
+            _ = Global.exit(1); }
     }
 
 pub fn @"bun feedback"(ctx: Command.Context) !noreturn {
@@ -1996,9 +1996,9 @@ pub fn tryLaunch(ctx: Command.Context, path_to_use: [:0]u16, env: *DotEnv.Loader
 
 pub fn directLaunchCallback(wpath: []u16, ctx: Command.Context) void {
             const utf8 = (blk_catch_93: { break :blk_catch_93 ((bun.strings.convertUTF16toUTF8InBuffer(bun.reinterpretSlice(u8, (&direct_launch_buffer)), wpath)) catch |__ce_93| { _ = &__ce_93; return; }); });
-            _ = (blk_catch_94: { break :blk_catch_94 ((Run.boot(ctx, utf8, null)) catch |e| { _ = &e; _ = (blk_catch_95: { break :blk_catch_95 ((ctx.log.print(Output.errorWriter())) catch |__ce_95| { _ = &__ce_95;  }); });
+            if (Run.boot(ctx, utf8, null)) |_| {} else |e| { _ = &e; if (ctx.log.print(Output.errorWriter())) |_| {} else |__ce_95| { _ = &__ce_95;  }
             _ = Output.err(e, "Failed to run bin \"<b>{s}<r>\"", .{ std.fs.path.basename(utf8) });
-            break :blk_catch_94 Global.exit(1); }); });
+            _ = Global.exit(1); }
     }
     const debug = Output.scoped(.BunXFastPath, .visible);
 };

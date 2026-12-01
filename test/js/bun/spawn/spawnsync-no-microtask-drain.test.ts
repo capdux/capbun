@@ -71,6 +71,7 @@ console.log('OK: microtask did not drain inside spawnSync')
 test("spawnSync still works correctly with maxBuffer", () => {
   const result = Bun.spawnSync({
     cmd: [bunExe(), "-e", "console.log('hello')"],
+    env: bunEnv,
     maxBuffer: 1048576,
   });
 
@@ -81,6 +82,7 @@ test("spawnSync still works correctly with maxBuffer", () => {
 test("spawnSync with timeout still works", () => {
   const result = Bun.spawnSync({
     cmd: [bunExe(), "-e", "Bun.sleepSync(10000)"],
+    env: bunEnv,
     timeout: 100,
   });
 

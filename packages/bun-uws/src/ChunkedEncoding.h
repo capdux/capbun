@@ -39,6 +39,8 @@ namespace uWS {
     constexpr uint64_t STATE_HAS_HEXDIG = 1ull << (sizeof(uint64_t) * 8 - 5);//0x0800000000000000;
     constexpr uint64_t STATE_SIZE_MASK = ~(STATE_HAS_SIZE | STATE_IS_CHUNKED | STATE_IS_CHUNKED_EXTENSION | STATE_WAITING_FOR_LF | STATE_HAS_HEXDIG);//0x07FFFFFFFFFFFFFF;
     constexpr uint64_t STATE_IS_ERROR = ~0ull;//0xFFFFFFFFFFFFFFFF;
+    constexpr uint64_t STATE_IS_EXTENSION_TOO_LARGE = ~0ull - 1;
+    constexpr size_t MAX_CHUNK_EXTENSION_SIZE = 16 * 1024;
     /* Overflow guard: if any of bits 54-58 are set before the next *16, one more
      * hex digit (plus the +2 for the trailing CRLF of chunk-data) would carry into
      * STATE_HAS_HEXDIG at bit 59. Limits chunk size to 14 hex digits (~72 PB). */
@@ -70,7 +72,7 @@ namespace uWS {
      *   chunk-ext-name = token
      *   chunk-ext-val  = token / quoted-string  (TODO: quoted-string unsupported)
      */
-    inline uint64_t consumeHexNumber(std::string_view &data, uint64_t state) {
+    inline uint64_t consumeHexNumber(std::string_view &data, uint64_t state, uint16_t *chunkExtensionBytes = nullptr) {
         /* Resume: '\r' was the last byte of the previous segment. Rare path,
          * use data directly to avoid the p/len load on the hot path. */
         if (state & STATE_WAITING_FOR_LF) [[unlikely]] {
@@ -78,6 +80,7 @@ namespace uWS {
             if (data[0] != '\n') return STATE_IS_ERROR;
             if (!(state & STATE_HAS_HEXDIG)) return STATE_IS_ERROR;
             data.remove_prefix(1);
+            if (chunkExtensionBytes) *chunkExtensionBytes = 0;
             return ((state & ~(STATE_WAITING_FOR_LF | STATE_IS_CHUNKED_EXTENSION | STATE_HAS_HEXDIG)) + 2)
                    | STATE_HAS_SIZE | STATE_IS_CHUNKED;
         }
@@ -122,11 +125,18 @@ namespace uWS {
                 if (!(state & STATE_HAS_HEXDIG)) return STATE_IS_ERROR;
                 ++p; --len;
                 data = std::string_view(p, len);
+                if (chunkExtensionBytes) *chunkExtensionBytes = 0;
                 return ((state & ~(STATE_IS_CHUNKED_EXTENSION | STATE_HAS_HEXDIG)) + 2)
                        | STATE_HAS_SIZE | STATE_IS_CHUNKED;
             }
             if (c <= 32) return STATE_IS_ERROR;
             state |= STATE_IS_CHUNKED_EXTENSION;
+            if (chunkExtensionBytes) {
+                if (*chunkExtensionBytes >= MAX_CHUNK_EXTENSION_SIZE) [[unlikely]] {
+                    return STATE_IS_EXTENSION_TOO_LARGE;
+                }
+                (*chunkExtensionBytes)++;
+            }
         }
         data = std::string_view(p, len);
         return state; /* short read */
@@ -149,8 +159,12 @@ namespace uWS {
         return state == STATE_IS_ERROR;
     }
 
+    inline bool isParsingChunkExtensionTooLarge(uint64_t state) {
+        return state == STATE_IS_EXTENSION_TOO_LARGE;
+    }
+
     /* Returns next chunk (empty or not), or if all data was consumed, nullopt is returned. */
-    static std::optional<std::string_view> getNextChunk(std::string_view &data, uint64_t &state, bool trailer = false) {
+    static std::optional<std::string_view> getNextChunk(std::string_view &data, uint64_t &state, bool trailer = false, uint16_t *chunkExtensionBytes = nullptr) {
         while (data.length()) {
 
             // if in "drop trailer mode", consume the terminator bytes after the
@@ -184,8 +198,8 @@ namespace uWS {
             }
 
             if (!hasChunkSize(state)) {
-                state = consumeHexNumber(data, state);
-                if (isParsingInvalidChunkedEncoding(state)) [[unlikely]] {
+                state = consumeHexNumber(data, state, chunkExtensionBytes);
+                if (isParsingInvalidChunkedEncoding(state) || isParsingChunkExtensionTooLarge(state)) [[unlikely]] {
                     return std::nullopt;
                 }
                 if (hasChunkSize(state) && chunkSize(state) == 2) {
@@ -306,9 +320,10 @@ namespace uWS {
         std::optional<std::string_view> chunk;
         uint64_t *state;
         bool trailer;
+        uint16_t *chunkExtensionBytes = nullptr;
 
-        ChunkIterator(std::string_view *data, uint64_t *state, bool trailer = false) : data(data), state(state), trailer(trailer) {
-            chunk = uWS::getNextChunk(*data, *state, trailer);
+        ChunkIterator(std::string_view *data, uint64_t *state, bool trailer = false, uint16_t *chunkExtensionBytes = nullptr) : data(data), state(state), trailer(trailer), chunkExtensionBytes(chunkExtensionBytes) {
+            chunk = uWS::getNextChunk(*data, *state, trailer, chunkExtensionBytes);
         }
 
         ChunkIterator() {
@@ -335,7 +350,7 @@ namespace uWS {
         }
 
         ChunkIterator &operator++() {
-            chunk = uWS::getNextChunk(*data, *state, trailer);
+            chunk = uWS::getNextChunk(*data, *state, trailer, chunkExtensionBytes);
             return *this;
         }
 

@@ -307,7 +307,7 @@ _ = Output.errGeneric("failed to migrate lockfile: {s}", .{ @errorName((if (@typ
 },
 }
             if (manager.log.hasErrors()) {
-                _ = (blk_catch_2: { break :blk_catch_2 ((manager.log.print(Output.errorWriter())) catch |__ce_2| { _ = &__ce_2;  }); });
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_2| { _ = &__ce_2;  }
             }
             break :e Global.crash();
 
@@ -366,7 +366,7 @@ pub fn exec(ctx: Command.Context) !void {
                                     _ = Output.errGeneric("failed to find package.json in tarball '{s}'", .{ cli.positionals[1] });
                                 } else {
                                     if ((e == error.InvalidPackageJSON)) {
-                                        _ = (blk_catch_2: { break :blk_catch_2 ((manager.log.print(Output.errorWriter())) catch |__ce_2| { _ = &__ce_2;  }); });
+                                        if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_2| { _ = &__ce_2;  }
                                         _ = Output.errGeneric("failed to parse tarball package.json", .{});
                                     } else {
                                         if ((e == error.PrivatePackage)) {
@@ -383,14 +383,14 @@ pub fn exec(ctx: Command.Context) !void {
                     }
                 }
                 break :blk_catch_1 Global.crash(); }); });
-                _ = (blk_catch_3: { break :blk_catch_3 ((publish(false, (&context))) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                if (publish(false, (&context))) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } else {
                     if ((e == error.NeedAuth)) {
                         _ = Output.errGeneric("missing authentication (run <cyan>`bunx npm login`<r>)", .{});
                         _ = Global.crash();
                     }
-                } }); });
+                } }
                 _ = Output.prettyln("\n<green> +<r> {s}@{s}{s}", .{ context.package_name, Dependency.withoutBuildTag(context.package_version), (if (manager.options.dry_run) " (dry-run)" else "") });
                 return;
             }
@@ -423,39 +423,39 @@ pub fn exec(ctx: Command.Context) !void {
             }
             break :blk_catch_4 Global.crash(); }); });
             _ = bun.sys.unlink(context.abs_tarball_path);
-            _ = (blk_catch_5: { break :blk_catch_5 ((publish(true, (&context))) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if (publish(true, (&context))) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             } else {
                 if ((e == error.NeedAuth)) {
                     _ = Output.errGeneric("missing authentication (run <cyan>`bunx npm login`<r>)", .{});
                     _ = Global.crash();
                 }
-            } }); });
+            } }
             _ = Output.prettyln("\n<green> +<r> {s}@{s}{s}", .{ context.package_name, Dependency.withoutBuildTag(context.package_version), (if (manager.options.dry_run) " (dry-run)" else "") });
             if (manager.options.do.run_scripts) {
                 const abs_workspace_path: []const u8 = strings.withoutTrailingSlash(strings.withoutSuffixComptime(manager.original_package_json_path, "package.json"));
                 _ = try context.script_env.map.put("npm_command", "publish");
                 if (context.publish_script) |publish_script| {
                     _ = &publish_script;
-                    _ = (blk_catch_6: { break :blk_catch_6 ((Run.runPackageScriptForeground(context.command_ctx, context.allocator, publish_script, "publish", abs_workspace_path, context.script_env, &.{}, (context.manager.options.log_level == .silent), context.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                    if (Run.runPackageScriptForeground(context.command_ctx, context.allocator, publish_script, "publish", abs_workspace_path, context.script_env, &.{}, (context.manager.options.log_level == .silent), context.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                         _ = Output.errGeneric("failed to find shell executable to run publish script", .{});
                         _ = Global.crash();
                     } else {
                         if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
-                    } }); });
+                    } }
                 }
                 if (context.postpublish_script) |postpublish_script| {
                     _ = &postpublish_script;
-                    _ = (blk_catch_7: { break :blk_catch_7 ((Run.runPackageScriptForeground(context.command_ctx, context.allocator, postpublish_script, "postpublish", abs_workspace_path, context.script_env, &.{}, (context.manager.options.log_level == .silent), context.command_ctx.debug.use_system_shell)) catch |e| { _ = &e; if ((e == error.MissingShell)) {
+                    if (Run.runPackageScriptForeground(context.command_ctx, context.allocator, postpublish_script, "postpublish", abs_workspace_path, context.script_env, &.{}, (context.manager.options.log_level == .silent), context.command_ctx.debug.use_system_shell, "")) |_| {} else |e| { _ = &e; if ((e == error.MissingShell)) {
                         _ = Output.errGeneric("failed to find shell executable to run postpublish script", .{});
                         _ = Global.crash();
                     } else {
                         if ((e == error.OutOfMemory)) {
                             return error.OutOfMemory;
                         }
-                    } }); });
+                    } }
                 }
             }
     }
@@ -469,7 +469,7 @@ pub fn checkPackageVersionExists(allocator: std.mem.Allocator, package_name: []c
             defer if (!__url_buf_guard_moved) { __url_buf_guard_moved = true; const __T = @TypeOf(url_buf_guard); if (@typeInfo(__T) == .optional) { if (url_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { url_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = url_buf_guard; _drop_val.__cp_deinit(); } };
             const registry_url = strings.withoutTrailingSlash(registry.url.href);
             const encoded_name = bun.fmt.dependencyUrl(package_name);
-            _ = (blk_catch_8: { break :blk_catch_8 ((url_buf.writer().print("{s}/{f}", .{ registry_url, encoded_name })) catch |__ce_8| { _ = &__ce_8; return false; }); });
+            if (url_buf.writer().print("{s}/{f}", .{ registry_url, encoded_name })) |_| {} else |__ce_8| { _ = &__ce_8; return false; }
             const package_url = URL.parse(url_buf.items);
             var response_buf = (blk_catch_9: { break :blk_catch_9 ((MutableString.init(allocator, 1024)) catch |__ce_9| { _ = &__ce_9; return false; }); });
             _ = &response_buf;
@@ -487,24 +487,24 @@ pub fn checkPackageVersionExists(allocator: std.mem.Allocator, package_name: []c
             var __auth_buf_guard_moved = false; _ = &__auth_buf_guard_moved;
             defer if (!__auth_buf_guard_moved) { __auth_buf_guard_moved = true; const __T = @TypeOf(auth_buf_guard); if (@typeInfo(__T) == .optional) { if (auth_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { auth_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = auth_buf_guard; _drop_val.__cp_deinit(); } };
             if ((registry.token.len > 0)) {
-                _ = (blk_catch_10: { break :blk_catch_10 ((auth_buf.writer().print("Bearer {s}", .{ registry.token })) catch |__ce_10| { _ = &__ce_10; return false; }); });
+                if (auth_buf.writer().print("Bearer {s}", .{ registry.token })) |_| {} else |__ce_10| { _ = &__ce_10; return false; }
                 _ = headers.count("authorization", auth_buf.items);
             } else {
                 if ((registry.auth.len > 0)) {
-                    _ = (blk_catch_11: { break :blk_catch_11 ((auth_buf.writer().print("Basic {s}", .{ registry.auth })) catch |__ce_11| { _ = &__ce_11; return false; }); });
+                    if (auth_buf.writer().print("Basic {s}", .{ registry.auth })) |_| {} else |__ce_11| { _ = &__ce_11; return false; }
                     _ = headers.count("authorization", auth_buf.items);
                 }
             }
-            _ = (blk_catch_12: { break :blk_catch_12 ((headers.allocate(allocator)) catch |__ce_12| { _ = &__ce_12; return false; }); });
+            if (headers.allocate(allocator)) |_| {} else |__ce_12| { _ = &__ce_12; return false; }
             _ = headers.append("accept", "application/json");
             if ((registry.token.len > 0)) {
                 _ = auth_buf.clearRetainingCapacity();
-                _ = (blk_catch_13: { break :blk_catch_13 ((auth_buf.writer().print("Bearer {s}", .{ registry.token })) catch |__ce_13| { _ = &__ce_13; return false; }); });
+                if (auth_buf.writer().print("Bearer {s}", .{ registry.token })) |_| {} else |__ce_13| { _ = &__ce_13; return false; }
                 _ = headers.append("authorization", auth_buf.items);
             } else {
                 if ((registry.auth.len > 0)) {
                     _ = auth_buf.clearRetainingCapacity();
-                    _ = (blk_catch_14: { break :blk_catch_14 ((auth_buf.writer().print("Basic {s}", .{ registry.auth })) catch |__ce_14| { _ = &__ce_14; return false; }); });
+                    if (auth_buf.writer().print("Basic {s}", .{ registry.auth })) |_| {} else |__ce_14| { _ = &__ce_14; return false; }
                     _ = headers.append("authorization", auth_buf.items);
                 }
             }
@@ -637,7 +637,7 @@ pub fn pressEnterToOpenInBrowser(auth_url: stringZ) void {
             var original_mode: ?bun.windows.DWORD = null;
             _ = &original_mode;
             if (comptime Environment.isWindows) {
-                original_mode = (blk_catch_19: { break :blk_catch_19 ((bun.windows.updateStdioModeFlags(.std_in, .{ .unset = bun.windows.ENABLE_VIRTUAL_TERMINAL_INPUT })) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 null; }); });
+                original_mode = ((bun.windows.updateStdioModeFlags(.std_in, .{ .unset = bun.windows.ENABLE_VIRTUAL_TERMINAL_INPUT })) catch null);
             }
             defer {
             if (comptime Environment.isWindows) {
@@ -651,7 +651,7 @@ pub fn pressEnterToOpenInBrowser(auth_url: stringZ) void {
             }
             var child = std.process.Child.init((&.{ Open.opener, auth_url }), bun.default_allocator);
             _ = &child;
-            _ = (blk_catch_21: { break :blk_catch_21 ((child.spawnAndWait()) catch |__ce_21| { _ = &__ce_21; return; }); });
+            if (child.spawnAndWait()) |_| {} else |__ce_21| { _ = &__ce_21; return; }
     }
 
 pub fn getOTP(comptime directory_publish: bool, ctx: *const Context(directory_publish), registry: *const Npm.Registry.Scope, response_buf: *MutableString, print_buf: *std.ArrayListUnmanaged(u8)) GetOTPError![]const u8 {
@@ -952,7 +952,7 @@ pub fn findWorkspaceReadme(allocator: std.mem.Allocator, abs_workspace_path: []c
             defer if (!__workspace_dir_guard_moved) { __workspace_dir_guard_moved = true; const __T = @TypeOf(workspace_dir_guard); if (@typeInfo(__T) == .optional) { if (workspace_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { workspace_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = workspace_dir_guard; _drop_val.__cp_deinit(); } };
             var iter = bun.DirIterator.iterate(bun.FD.fromStdDir(workspace_dir), .@"u8");
             _ = &iter;
-            while ((blk_catch_32: { break :blk_catch_32 ((iter.next().unwrap()) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 null; }); })) |entry| {
+            while (((iter.next().unwrap()) catch null)) |entry| {
                 if ((entry.kind == .directory)) {
                     continue;
                 }
@@ -1077,7 +1077,7 @@ else => {
                             defer if (!__dir_guard_moved) { __dir_guard_moved = true; const __T = @TypeOf(dir_guard); if (@typeInfo(__T) == .optional) { if (dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dir_guard; _drop_val.__cp_deinit(); } };
                             var iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
                             _ = &iter;
-                            while ((blk_catch_34: { break :blk_catch_34 ((iter.next().unwrap()) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 null; }); })) |entry| {
+                            while (((iter.next().unwrap()) catch null)) |entry| {
                                 const name_and_subpath_res = name_and_subpath: {
                                 const name = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).slice();
                                 const join = try std.fmt.allocPrintSentinel(allocator, "{s}{s}{s}", .{ dir_subpath, (if ((dir_subpath.len == 0)) "" else std.fs.path.sep_str_posix), strings.withoutTrailingSlash(name) }, 0);

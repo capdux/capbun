@@ -392,8 +392,9 @@ pub struct RunCommand {
         passthrough: []const string,
         silent: bool,
         use_system_shell: bool,
+        original_path: string,
     )! {
-        const shell_bin_opt = findShell(env.get("PATH") ?? "", cwd);
+        const shell_bin_opt = findShell(if (original_path.len > 0) original_path else (env.get("PATH") ?? ""), cwd);
         if (shell_bin_opt == null) return error.MissingShell;
         const shell_bin = shell_bin_opt.?;
         env.map.put("npm_lifecycle_event", name) catch unreachable;
@@ -1990,6 +1991,7 @@ pub struct RunCommand {
                             [],
                             ctx.debug.silent,
                             ctx.debug.use_system_shell,
+                            ORIGINAL_PATH,
                         )?;
                     }
 
@@ -2003,6 +2005,7 @@ pub struct RunCommand {
                         passthrough,
                         ctx.debug.silent,
                         ctx.debug.use_system_shell,
+                        ORIGINAL_PATH,
                     )?;
 
                     @memcpy(temp_script_buffer[0.."post".len], "post");
@@ -2018,6 +2021,7 @@ pub struct RunCommand {
                             [],
                             ctx.debug.silent,
                             ctx.debug.use_system_shell,
+                            ORIGINAL_PATH,
                         )?;
                     }
 

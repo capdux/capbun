@@ -1290,3 +1290,12 @@
     - `test/js/bun/http/bun-serve-html-manifest.test.ts` (6 pass, 0 fail)：`server.cp` `bundledHTMLManifestItemFromJS` 增加 `MAX_PATH_BYTES` 校验；
     - `test/bundler/bundler_drop.test.ts` (14 pass, 0 fail)：`visitExpr.cp` `.un_delete` 对已替换为 `e_undefined` 的节点折叠为 `true`。
   - 同期大幅收敛但尚余少量尾项的模块（已编译验证）：`glob/matcher.cp`（修复花括号 $O(N^2)$ 与 `!` negation `glob_start`）、`NodeVM*.cpp`（修复 `JIT=0` `cachedData` 与 `filename`）、`webstreams_adapters.ts` / `end-of-stream.ts` / `WritableStreamInternals.ts` / `ReadableStream.cpp`（`node-stream.test.js` 收敛至 `102/14`）、`node:zlib`（`zlib.cp` / `BunObject.cp` / `node_zlib_binding.cp` / `Native*.cp` / `zlib.ts`，`zlib.test.js` 收敛至 `461/11`）、`node:cluster` / `node:tls` / `node:https`（`Listener.cp` / `socket.cp` / `tls.ts` / `https.ts` / `_http_client.ts` / `net.ts` / `cluster/*.ts` / `node/test.ts` / `internal/http.ts`）。
+
+- **[2026-12-01 19:35] Batches 299A–313A 里程碑验收提交（`1,533` 绿 + `223` 冻结 = `1,756 / 2,339 = 75.1%`，剩余 `583`）**：
+  - 较 `5d4e812d7d2` 新增 **+32 个全绿** 与 **+7 项显式冻结**（共 `+39` 闭合），记入 `test/stats.md`：
+    - **Batch 299A**（+4）：`run-shell.test.ts` (3/3)、`run-cjs.test.ts` (2/2)、`require-esm-evaluating-cycle.test.ts` (2/2)、`util-inspect.test.js` (6/6)；
+    - **Batch 302A**（+2）：`fetch.tls.ipv6.test.ts` (1/1)、`http-server-chunking.test.ts` (13/13)，且 `scripts/build/bun.ts` 修复 `depDefines` 彻底消除 HTTP/3 `xxhash.c:228` ASAN 栈越界崩溃；
+    - **Batch 305A/310A**（+5）：`serve-file-slice-read-error.test.ts` (1/1)、`fetch-proxy-connect-tunnel-split-envelope.test.ts` (5/5)、`spawnsync-no-microtask-drain.test.ts` (3/3)、`import-custom-condition.test.ts` (8/8)、`password.test.ts` (77 pass, 9 skip, 0 fail)；
+    - **Batch 312A/313A**（+5）：`websocket.tls.ipv6.test.ts` (1/1)、`websocket-server-backpressure-buffer.test.ts` (22/22)、`ls.test.ts` (30 pass, 2 skip, 0 fail)、`ssl-ctx-cache.test.ts` (18/18)、`bun_test.test.ts` (7/7)；
+    - **重扫收割**（+16 绿 + 7 冻结）：`300R` (+2)、`307R` (+2 绿 + 4 冻结)、`309` (+8 绿 + 3 冻结)、`312` (+4 绿)。
+  - 清理了 4 个历史超时残留 `bun-debug` 孤儿进程（PID `1020315/1155839/1403546/1591411`）并恢复被 install 测试污染的 `bun.lock`/`package.json`。

@@ -657,7 +657,7 @@ pub fn deinit(self: *BlobInternal) void {
 
 pub fn toStringOwned(self: *BlobInternal, globalThis: *JSGlobalObject) JSError!JSValue {
             const bytes_without_bom = strings.withoutUTF8BOM(self.bytes.items);
-            if ((blk_catch_1: { break :blk_catch_1 ((strings.toUTF16Alloc(bun.default_allocator, bytes_without_bom, false, false)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |out| {
+            if (((strings.toUTF16Alloc(bun.default_allocator, bytes_without_bom, false, false)) catch null)) |out| {
                 _ = &out;
                 const return_value = ZigString.toExternalU16(out.ptr, out.len, globalThis);
                 _ = return_value.ensureStillAlive();
@@ -701,7 +701,17 @@ pub fn sliceConst(self: *const BlobInternal) []const u8 {
     }
 
 pub fn toOwnedSlice(self: *BlobInternal) []u8 {
-            return bun.handleOom(self.bytes.toOwnedSlice());
+            const bytes = self.bytes.items;
+            const capacity = self.bytes.capacity;
+            var empty: [0]u8 = undefined;
+            _ = &empty;
+            if (((bytes.len == 0) and (capacity > 0))) {
+                _ = self.bytes.clearAndFree();
+                return empty[0..0];
+            }
+            self.bytes.items = empty[0..0];
+            self.bytes.capacity = 0;
+            return bytes;
     }
 
 pub fn clearAndFree(self: *BlobInternal) void {
@@ -2100,7 +2110,7 @@ pub fn toJSONWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const 
             var stack_fallback = std.heap.stackFallback(4096, default_allocator);
             _ = &stack_fallback;
             const allocator = stack_fallback.get();
-            if ((blk_catch_9: { break :blk_catch_9 ((strings.toUTF16Alloc(allocator, buf, false, false)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); })) |external| {
+            if (((strings.toUTF16Alloc(allocator, buf, false, false)) catch null)) |external| {
                 _ = &external;
                 if (comptime (lifetime != .temporary)) {
                     blob.charset = .fromBool(false);
@@ -2757,7 +2767,7 @@ pub fn onStructuredCloneSerialize(self: *Blob, globalThis: *JSGlobalObject, ctx:
         _ = &globalThis;
         const Writer = std.Io.GenericWriter(StructuredCloneWriter, StructuredCloneWriter.WriteError, StructuredCloneWriter.write);
         const writer = Writer{ .context = .{ .ctx = ctx, .impl = writeBytes } };
-        _ = (blk_catch_10: { break :blk_catch_10 ((_onStructuredCloneSerialize(self, Writer, writer)) catch |__ce_10| { _ = &__ce_10;  }); });
+        if (_onStructuredCloneSerialize(self, Writer, writer)) |_| {} else |__ce_10| { _ = &__ce_10;  }
 }
 
 pub fn onStructuredCloneTransfer(self: *Blob, globalThis: *JSGlobalObject, ctx: *anyopaque, write: *const fn (*anyopaque, [*]const u8, usize) callconv(.c) void) void {
@@ -3360,10 +3370,10 @@ pub fn alloc(_: *anyopaque, _: usize, _: std.mem.Alignment, _: usize) ?[*]u8 {
     }
 
 pub fn free(_: *anyopaque, buf: []u8, _: std.mem.Alignment, _: usize) void {
-            _ = (blk_catch_0: { break :blk_catch_0 ((sys.munmap((blk: {
+            if (sys.munmap((blk: {
             break :blk @ptrCast(@alignCast(buf));
 
-})).unwrap()) catch |e| { _ = &e; break :blk_catch_0 Output.debugWarn("Blob mmap-store munmap failed: {}", .{ e }); }); });
+})).unwrap()) |_| {} else |e| { _ = &e; _ = Output.debugWarn("Blob mmap-store munmap failed: {}", .{ e }); }
     }
     const vtable_: std.mem.Allocator.VTable = .{ .alloc = (&alloc), .resize = (&std.mem.Allocator.noResize), .remap = (&std.mem.Allocator.noRemap), .free = (&free) };
     pub const vtable: *const std.mem.Allocator.VTable = (&vtable_);
@@ -3633,9 +3643,9 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                 const promise_value = promise.asValue(ctx);
                 _ = promise_value.ensureStillAlive();
                 _ = write_file_promise.promise.strong.set(ctx, promise_value);
-                _ = (blk_catch_15: { break :blk_catch_15 ((write_file_mod.WriteFileWindows.create(ctx.bunVM().eventLoop(), destination_blob.*, source_blob.*, WriteFilePromisePtr, write_file_promise, (&WriteFilePromise.run), ((options.mkdirp_if_not_exists) orelse (true)))) catch |e| { _ = &e; if ((e == error.JSTerminated)) {
+                if (write_file_mod.WriteFileWindows.create(ctx.bunVM().eventLoop(), destination_blob.*, source_blob.*, WriteFilePromisePtr, write_file_promise, (&WriteFilePromise.run), ((options.mkdirp_if_not_exists) orelse (true)))) |_| {} else |e| { _ = &e; if ((e == error.JSTerminated)) {
                     return error.JSTerminated;
-                } }); });
+                } }
                 return promise_value;
             }
             const file_copier = ((write_file_mod.WriteFile.create(destination_blob.*, source_blob.*, WriteFilePromisePtr, write_file_promise, WriteFilePromise.run, ((options.mkdirp_if_not_exists) orelse (true)))) catch unreachable);
