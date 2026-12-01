@@ -24,6 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-02 Batches 442R–445R 新增转绿（`1.4.5-debug`，累计 `1,641` 绿 + `275` 冻结 = `1,916 / 2,339 (81.9%)`，剩余 `423`）**：
+  - `test/js/sql/postgres-string-leak.test.ts` (2 pass, 0 fail)
+  - `test/js/node/readline/stdin-pause-pty.test.ts` (1 pass, 0 fail)
+  - `test/js/node/net/node-net-server.test.ts` (27 pass, 0 fail)
+
 - **2026-12-02 Batches 397R–440R 新增转绿与冻结（`1.4.5-debug`，累计 `1,638` 绿 + `275` 冻结 = `1,913 / 2,339 (81.8%)`，剩余 `426`）**：
   - `test/js/web/intl/intl.test.ts` (21 pass, 20 skip, 0 fail)
   - `test/js/web/workers/message-port-closed-leak.test.ts` (4 pass, 0 fail)

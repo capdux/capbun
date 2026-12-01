@@ -634,6 +634,11 @@ pub fn NewSocket(comptime ssl: bool): type {
                 _.ref_pollref_on_connect = true;
                 _.poll_ref.unref(jsc.VirtualMachine.get());
             }
+            if (_.isServer()) {
+                if (h := _.handlers) {
+                    _.poll_ref.ref(h.vm);
+                }
+            }
             jsc.markBinding(@src());
 
             if (comptime ssl) {

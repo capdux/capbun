@@ -2646,7 +2646,8 @@ function addServerAbortSignalOption(self, options) {
   if (signal.aborted) {
     process.nextTick(onAborted);
   } else {
-    signal.addEventListener("abort", onAborted);
+    signal.addEventListener("abort", onAborted, { once: true });
+    self.once("close", () => signal.removeEventListener("abort", onAborted));
   }
 }
 

@@ -1208,6 +1208,12 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                 self.ref_pollref_on_connect = true;
                 _ = self.poll_ref.unref(jsc.VirtualMachine.get());
             }
+            if (self.isServer()) {
+                if (self.handlers) |h| {
+                    _ = &h;
+                    _ = self.poll_ref.ref(h.vm);
+                }
+            }
             _ = jsc.markBinding(@src());
             if (comptime ssl) {
                 if (self.socket.ssl()) |ssl_ptr| {

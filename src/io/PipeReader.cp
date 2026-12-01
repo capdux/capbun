@@ -339,6 +339,7 @@ struct PosixBufferedReader {
     }
 
     fn registerPollWithStatus(*_): bool {
+        if (_.flags.is_paused) return true;
         const poll = _.handle.getPoll() ?? brk: {
             if (_.handle == .fd && _.flags.pollable) {
                 const fd = _.handle.fd;

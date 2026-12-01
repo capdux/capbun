@@ -273,8 +273,8 @@ struct NamedPipeCtxErrGuard {
             .none => {},
         }
         if (ctx := _.secure_ctx) { _.secure_ctx = null; BoringSSL.SSL_CTX_free(ctx); }
+        _.poll_ref.unrefOnNextTick(_.handlers.vm);
         if (_.handlers.active_connections == 0) {
-            _.poll_ref.unref(_.handlers.vm);
             _.strong_self.clearWithoutDeallocation();
             _.strong_data.clearWithoutDeallocation();
         } else if (force_close) {

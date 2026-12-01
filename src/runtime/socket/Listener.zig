@@ -401,8 +401,8 @@ _ = (if (Environment.isWindows) namedPipe.closePipeAndDeinit() else @as(void, un
             self.secure_ctx = null;
             _ = BoringSSL.SSL_CTX_free(ctx);
         }
+        _ = self.poll_ref.unrefOnNextTick(self.handlers.vm);
         if ((self.handlers.active_connections == 0)) {
-            _ = self.poll_ref.unref(self.handlers.vm);
             _ = self.strong_self.clearWithoutDeallocation();
             _ = self.strong_data.clearWithoutDeallocation();
         } else {

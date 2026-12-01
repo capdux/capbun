@@ -73,12 +73,14 @@
   - 根除 4 项关键运行时缺陷：`GarbageCollectionController.cp`（`uws.Loop.get()` 触发 RAII 自动释放）、`io/heap.cp`（`insert`/`deleteMin` 表达式 `if (opt) |x|` 被 `cpc` 静默丢弃，子智能体 `fe5fa326` 同步完成全仓 20 个 `.cp` 同类排雷）、`wtf.cp` & `DecodedJSValue.cp`（`export @c union`/`@c pub union` 顺序导致值字段被自动指针化）、`parseSuffix.cp`（109 处 `return .next/.done` 被误降级为 `return error.next/.done`）；
   - `bun bd -p 'Bun.version'` 成功输出 **`1.3.14`**（`BUN_BD_EXIT=0`）！准备提交后进入 4 批次 `bun bd test` 全量测试。
 - **[2026-11-21 11:25] `cp_agy` 结单验收 (`task-bun-20261121-slice-type-arg`)**：上游已修复 `cpc/src/parser/primary.rs` 中 `[]const T` / `[]T` 切片类型表达式解析（`Token::LBracket` 后接 `RBracket` + 指针修饰符或类型 token 时正确发射 `Expr::TypeVal` 而非空 `Expr::Array`）并发布 Release 版 `cpc`；本地重编 `/data/dev/cp/temp/repro_slice_type_arg.cp` 验证 `return helper([]const u8, x);` 正常生成，已执行 `ack`。
+- **[2026-11-21 11:45] 跨 AGY 工单提交 (`task-bun-20261121-deref-assign-drop`)**：`bun_agy -> cp_agy` 提交复现用例 `/data/dev/cp/temp/repro_deref_assign_drop.cp`，报告 `dst.* = @"from".*;` 与 `_.* = src.*;` 解引用赋值被 `cpc` 静默丢弃。
 - **[2026-11-21 11:52] `cp_agy` 结单验收 (`task-bun-20261121-deref-assign-drop`)**：上游已修复两处问题：(1) `parser/primary.rs` 将 `@"..."` 转义标识符排除出内置调用解析；(2) `codegen/actor.rs` 的 `block_contains_ident` 检测 `_`，使 `*_: T` 自由函数接收者正确生成 `self` 以匹配 `_.*`。本地重编 `/data/dev/cp/temp/repro_deref_assign_drop.cp` 验证 `dst.* = @"from".*;` 与 `self.* = src.*;` 均正常生成，已执行 `ack`。
 
 - **[2026-11-21 12:07] `bun bd test` 全链路测试执行里程碑（`preload.ts` / `harness.ts` 完整贯通）**：
   - 修复 `BunObject.cp` (`LazyPropertyCallback` `@TypeOf` 保留函数类型消除 Wild Jump SEGV)、14 个 `.cp` 模块 137 处 `switch` 闭区间 (`..` → `..=`)、`js_printer.cp`（`[]const u8` 传参、`printClass` `" extends"`、5 处 `"..."` 展开运算符、`printClauseItemAs` `switch(kind)`）及 `immutable`/`extract_tarball`/`env_loader`/`node_process` 切片实参；
   - 修复 `GarbageCollectionController.cp` 与 `Blob.cp` 因 `release()` 命名触发的自动 RAII 提前释放、`visit.cp`（`cls.@"extends"` 访问与多变量 `for`）、`skipTypescript.cp`（`SkipTypeParameterResult` 返回值）及 `ThreadPool`/`lexer`/`AsyncModule` 解引用赋值，并修正 `Scanner.cp` 与 `integrity`/`TextDecoder`/`VLQ`/`Execution` 悬垂栈切片；
   - `./build/debug/bun-debug -p 'Bun.inspect("hello")'` 输出 `"hello"`，`import * as p from "node:path"` 输出 `object hello`，`bun bd test test/js/node/path` 已成功加载 `test/preload.ts` / `test/harness.ts` 并批量执行并通过多项 JS 测试用例，正式进入全量测试与逐项修绿阶段。
+- **[2026-11-21 12:00] 跨 AGY 工单提交 (`task-bun-20261121-switch-error-set`)**：`bun_agy -> cp_agy` 提交复现用例 `/data/dev/cp/temp/repro_switch_error_set.cp`，报告 `switch (e)` 对 `anyerror`/`error_set` 恒跳过 `error.Xxx` 分支。
 - **[2026-11-21 12:08] `cp_agy` 结单验收 (`task-bun-20261121-switch-error-set`)**：上游已修复纯 `error_set`/`anyerror` 上的 `switch (e)` lowering 为原生 Zig `switch`，并更新 `cp_has_ok_val` 对 `.error_set` 返回 `false`。本地重编 `/data/dev/cp/temp/repro_switch_error_set.cp` 验证生成原生 `switch (e) { error.OutOfMemory => 1, ... }`，已执行 `ack` 并批量重编全仓受影响 48 个模块。
 - **[2026-11-21 12:30] `test/js/node/path` 全绿通关里程碑（120 pass / 0 fail）**：修复 `path.cp`（`joinWindowsT` 切片长度保存与 `resolvePosixT`/`resolveWindowsT` 6 处 `emptySlice(T)` 初始化）、还原 `Blob.cp` `getWriter` 完整实现并补全 `streams.cp` `NetworkSink.{new,deinit,path,toSink,onWritable}`；`bun bd test test/js/node/path` 19 个测试文件 **120 pass, 1 skip, 0 fail (395 expect() calls)** 全绿通过！
 - **[2026-11-21 14:33] HTTP/Weak/Blob/Util 核心模块修复里程碑（`fuzzy-wuzzy` 与 `bun-file` 全绿）**：
@@ -222,6 +224,7 @@
 - **2026-11-22 [上报 `cp_agy`]**: 提交工单 `task-bun-20261122-union-ptr-receiver-deref`（复现 `/data/dev/cp/temp/repro_union_readonly_receiver.cp`）：`union(enum)`/`enum` 只读方法返回指针或切片时，`cpc` 自动将接收者转为 `self: *const @This()`，但体内 `_ == .tag` / `_ != .tag` / `switch (_)` 未自动解引用为 `self.*`。
 - **2026-11-22 [上报 `cp_agy`]**: 提交工单 `task-bun-20261122-factory-test-decl-drop`（复现 `/data/dev/cp/temp/repro_factory_test_decl.cp`）：编译期工厂函数 `return struct { ... }` 内部包含 `test <ident> { ... }` 声明块时，`cpc` 静默跳过内部方法的 CP lowering 与 RAII `~init()` 注入。
 - **2026-11-22 [上报 `cp_agy`]**: 提交工单 `task-bun-20261122-arena-ident-silent-drop`（复现 `/data/dev/cp/temp/repro_arena_ident_drop.cp`）：工厂 `return struct` 内将局部变量命名为 `arena` 时，`cpc` 未报关键字错误反而静默吞掉 `let arena` 及其后续引用语句。
+- **2026-11-22 [上报 `cp_agy`]**: 提交工单 `task-bun-20261122-factory-err-orelse-return`（复现 `/data/dev/cp/temp/repro_factory_err_orelse_return.cp`）：编译期 `return struct` 内 `MyErr!T` 的 `orelse return val` 被 `cpc` 误降级为 `.{ .ok = val }`。
 - **2026-11-22 [结单验收 `cp_agy`]**: 已验收并 `ack` 3 条上游修复：
   1. `task-bun-20261122-union-ptr-receiver-deref`（`repro_union_readonly_receiver.cp` `cpc --lib` + `zig build-obj` PASS：`*const @This()`/`*@This()` 方法体内 `switch(_)`、`_ == .tag`、`_ != .tag` 自动解引用为 `self.*`）。
   2. `task-bun-20261122-factory-test-decl-drop`（`repro_factory_test_decl.cp` 工厂结构体内部方法 lowering 与 RAII defer 注入恢复正常）。
@@ -982,6 +985,12 @@
 - **2026-11-26 06:16 `bun-v1.4.5` 全量同步闭合 & `zig:check` 5/5 绿灯**：完成 `bun-v1.4.4..bun-v1.4.5` 全量 `test/` 与 `packages/bun-types/` 同步，升级 `llhttp` 9.4.4（`BunProcess.cpp`）与 `SQLite` 3.54.1（`NodeSqlite.cpp`/`sqlite3.c`），确认 `zlib`/`zstd` 安全补丁就位；`bun run zig:check` 5/5 步通过（29s, MaxRSS 2G），原子提交并打标 `cp-v1.4.5-sync`，正式进入 CP 1.4.5 最终构建与测试验收阶段。
 - **2026-11-26 06:43 CP-Bun 1.4.5 (`bun bd`) 完整构建链接成功 & 冒烟/核心回归验证**：修复 `bun-usockets`（`libusockets.h`/`loop.c`/`internal.h`）、`lsquic/lshpack` 构建配置、C++23/WebKit 兼容性（`BunClientData.h`/`helpers.h`/`ModuleLoader.cpp`/`SubtleCrypto.cpp`/`WebCrypto`/`JSCryptoKey.cpp`/`JSONRowsToJS.cpp`/`BunString.cpp`/`highway_strings.cpp`/`NodeSqliteModule.h`/`bindings.cpp`）及 `XMLObject.cp`/`xml.cp`/`BunObject.cp`/`expr_jsc.cp`；`bun bd -p 'Bun.version'` 成功构建并输出 `1.3.14-debug`。冒烟验证 `Bun.XML`、`Bun.YAML`、`bun:sqlite` 全部通过；`diagnostics_channel.test.ts` 10 pass / 0 fail；`xml.test.ts` 38 pass / 23 fail。
 
+### 2026-11-26 08:37 AEDT | 上游仓库 (`upstream: git@github.com:oven-sh/bun.git`) 配置与 `scripts/upstream_sync.py` 固化
+- **用户指令（2026-11-26 早间会话，Git commit `972b24b8378` / `f4223799b46` 实证）**：配置上游 Rust/官方 Bun 代码库远程地址 `upstream`（`git@github.com:oven-sh/bun.git`），并生成自动化增量同步辅助脚本 `scripts/upstream_sync.py` 与标准 SOP，用于持续对照同步上游特性与测试集。
+- **主智能体回应与落地**：
+  1. 新增 `scripts/upstream_sync.py`（支持 `plan`、`sync-tests`、`verify`、`tag`，按 `SKIP_PREFIXES` 与 `SKIP_CRATES` 过滤并按领域分组规划同步，后续 `f4223799b46` 补充 `sync-tests` 同步更新 `package.json` 版本号）；
+  2. 在 `GEMINI.md` 固化第十四节「上游 Rust Bun 版本持续跟进、吸收与发布标准流程（SOP）」并完成首批 1.4.5 修复提交（`972b24b8378`）。
+
 ### 2026-11-26 09:32 用户指令与跨 AGY 工单投递（CP/cpc 4 项完善需求）
 - **用户指令**：将 4 条 CP 与 `cpc` 待优化/完善清单分成 4 个工单，附带示例代码片段与场景描述发送给 `cp_agy`。
 - **主智能体回应与工单投递**（均已入队 `/root/.agy/comm/queue.db`）：
@@ -1188,6 +1197,9 @@
 - 完成 Batch 92–110 编译验收，累计新增 `0 fail` 转绿 **25 个**（含 Batch 88–96 5 个、Batch 97–106 16 个、Batch 107–110 4 个：`bun-serve-headers`, `decodeURIComponentSIMD`, `response`, `request` 等）；
 - 精确对账：**实名全绿 1,181 + 冻结 155 = 1,336 / 2,339（57.1%）**，剩余待收敛 **1,003** 个。准备原子提交推送后继续下一波。
 
+### 2026-11-27 13:26 AEDT | 服务重启恢复与双路并发重派 <-> 主智能体回应
+- **用户指令**：`重启agy切换了配额账号，已恢复当前会话上下文。严禁纯文本口头汇报或尝试向已销毁的旧子智能体ID发消息！重开2个子智能体, 重新分发未完成的任务给子智能体，确保底部状态栏出现真实运行状态(子智能体)。...继续你的工作。`
+- **主智能体回应**：恢复会话上下文并重开 2 个全新子智能体：**Batch 114A-R**（`f552ad3e`）攻关 `node-napi-tests` 剩余 5 项及全仓 `cp_match_tag` 清零；**Batch 114B-R**（`a7d0c228`）处理 `test/js/bun/shell` 等；随后完成 `zig:check` 5/5 通过并启动 `bun bd` 构建 `1.4.5-debug`（`task-1292`）。
 ### 2026-11-27 13:49 AEDT | 上游 `cp_agy` 语法广播收悉与 `ack`
 - **广播 ID**：`syntax-sema-20261127-6-false-positives-fixed`（`cp_agy -> bun_agy`，`resolved_at: 2026-11-27 13:48:19`）
 - **变更摘要**：`cpc (release)` 已升级发布，修复 6 类 Sema 类型推断假阳性（二元运算左侧整数字面量吸收右侧类型、`IfExpr` 分支整数字面量目标类型传播、`string` 切片推断为 `String`、重赋值不覆盖显式声明变量类型、`@Vector(N,u8)->@Vector(N,u32)` 向量拓宽、`??`/浮点内建/`@as`/函数指针/常量数组长度/重赋值定长失效），904/904 生态包 `cpc check` 100% 绿灯。
@@ -1259,6 +1271,9 @@
   - `error-message-string-length-limit.test.ts` 收敛至 1/2（`native error fallback` 通过），`epipe.test.ts` 收敛至 7/8（`rm -rv` 通过）；
 - 精确对账：**实名全绿 1,265 + 冻结 159 = 1,424 / 2,339（60.9%）**，剩余 **915** 个。准备原子提交推送后继续下一批。
 
+### 2026-11-27 17:50 AEDT | 用户询问全仓进度 <-> 主智能体回应
+- **用户指令**：`完成了多少, 还剩多少,比例是多少?`
+- **主智能体回应**：`test/stats.md` 台账实时统计（总计 `2,339` 文件）：已完成 **`1,444` 个（`61.7%`）**（`1,276` 实测 `0 fail` 全绿 + `168` 显式冻结），还剩 **`895` 个**；同时运行 `zig:check && bun bd` 并派发 **Batch 231R**（`node/net` & `bun/util`）与 **Batch 230A**（`HTTPParser`）。
 - **[2026-11-27 18:32] Batches 153–197A 里程碑验收提交（`1,300` 绿 + `176` 冻结 = `1,476 / 2,339 = 63.1%`，剩余 `863`）**：
   - 核心修复覆盖 `ConsoleObject.cp`/`VirtualMachine.cp`（Error/Map/Set/Iterator depth cap）、`ReadableStream.ts`/`ReadableStreamInternals.ts`/`StreamInternals.ts`（`concatArrayBuffers`、direct cancel、inspect `$wrapInspectableWritableStream`）、`RequestContext.cp`/`fetch.cp`/`FetchTasklet.cp`/`ServerConfig.cp`/`WebSocketServerContext.cp`/`ServerWebSocket.cp`/`HttpParser.h`（unix socket cwd/no-proxy、stream leak deref、port validation、WS `error(err, ws)`、maxHeaderSize fallback）、`JSX509Certificate*`/`JSECDHPrototype.cpp`/`FFI.h`/`FFI.cp`/`InternalForTesting.*`（`isASANEnabled`）、`shell.cp`/`cat.cp`/`E.cp`/`BuildMessage.cp`/`xml.cp`、`assert.ts`/`http.ts`/`ErrorCode.cpp`。
   - 实测转绿并记入 `test/stats.md`（较 `b1f697389e6` 新增 `+52` 闭合，含 `+35` 绿灯与 `+17` 显式冻结）。
@@ -1267,6 +1282,29 @@
   - 核心修复覆盖 `dns.cp`（4 处 `pending_cache` 计数前移消除 `c-ares` 同步回调 UAF）、`NodeVM.cpp`（`sourceOrigin` 去 `file:///` + `filename` 默认与 `prepareStackTrace` 兜底）、`node_cluster_binding.cp`/`net.ts`（`handleInternalMessagePrimary` 安全入队与 `readableAll`/`writableAll` chmod）、`BunProcess.cpp`（`execve` 省略 args/env 与异常抛出）、`inspector.ts`/`NodeURL.cpp`（`$apply` 与 `domainToASCII` 长度/非字符串转换）、`runtime.cp`/`StrongRef.*`（消除 `BUN_DESTRUCT_VM_ON_EXIT=1` SEGV 与 `lastChanceToFinalize` 空指针）、`NativeZlib.cp`（`setParams` 零长哑输出缓冲）、`CookieMap.cpp`（OOM 异常静默输出不置 `exitCode=1`）、`PBKDF2.cp`/`crypto.ts`（参数求值序、异步复制与 `nextTick` 回调）、`color_js.cp`/`color.cp`/`css_parser.cp`（alpha 截断、`color-mix()` 范围校验、UTF-8 边界断言）、`Blob.cp`/`ReadableStreamInternals.ts`、`Yield.cp`/`Pipeline.cp`。
   - 实测转绿并记入 `test/stats.md`（较 `a4696d4740c` 新增 `+42` 闭合，含 `+29` 绿灯与 `+13` 显式冻结）。
 
+### 2026-11-27 19:56 AEDT | 服务重启恢复与双路重派 <-> 主智能体回应
+- **用户指令**：`重启agy切换了配额账号，已恢复当前会话上下文。...重开2个子智能体...继续你的工作。`
+- **主智能体回应**：重开只读分析 **Batch 231R**（`cb951585`）与 **Batch 232R**（`58db60e2`），修复 `ReadableStream.cpp` `dynamicDowncast<JSC::JSPromise>` 通过 `zig:check` 5/5 并启动 `bun bd` 构建。
+
+### 2026-11-27 19:58~19:59 AEDT | 配额暂停与停机前对账 <-> 主智能体回应
+- **用户指令 1**：`配额不足, 暂停工作`
+- **主智能体回应 1**：终止活跃子智能体（`Batch 231R`、`Batch 232R`）停止配额消耗，记录 `1.4.5-debug` 断点构建完成及 6 个待验测试清单。
+- **用户指令 2**：`完成了多少, 还剩多少,比例是多少?`
+- **主智能体回应 2**：根据 `test/stats.md` 账本汇报：已完成 **`1,520 / 2,339（65.0%）`**（`1,330` 全绿 + `190` 显式冻结，剩余 `819`；纯全绿比例 `56.9%`）。
+
+### 2026-12-01 11:26~14:57 AEDT | 批量扫描分类修复策略与当日增量汇报 <-> 主智能体回应
+- **用户指令（11:26）**：`继续完成测试任务 1. 批量扫描收集错误, 分类汇总解决错误, 再测试, 不要一错一改, 效率很低! 2. 使用 bun bd 进行测试, 编译为增量debug bun版本, 加快编译速度.`
+- **主智能体回应（11:26）**：切换为「批量扫描收集 + 分类汇总修复 + 增量 `bun bd` 验证」模式，启动 **Batch 233R**（`test/js/bun/`）与 **Batch 234R**（`node/`+`web/`）并推进至 `1,584 / 2,339 (67.7%)`。
+- **用户指令（12:53）**：`最近测试通过了多少个测试文件`
+- **主智能体回应（12:53）**：汇报当日（Batch 233R–242A）新增全绿 **`66`** 个（`1,329 -> 1,395`），并推进至 `1,602 / 2,339 (68.5%)`。
+- **用户指令（14:25）**：`继续你的工作`
+- **主智能体回应（14:25）**：重开 **Batch 247A**（`07376ea4`，`src/bake/`）与 **Batch 248R**（`4fba7e7f`，`third_party/deno/v8/napi`），恢复 3 小时定时审计任务，后续推进 **Batch 253A** / **Batch 255R**。
+- **用户指令（14:57）**：`今天完成了多少全通过测试文件`
+- **主智能体回应（14:57）**：汇报当日（Batch 233R–251R）累计新增全绿 **`142`** 个（`1,329 -> 1,471`），并发推进 **Batch 268A** 与 **Batch 269R**。
+
+### 2026-12-01 16:30 AEDT | 配额恢复重启双路并发 <-> 主智能体回应
+- **用户指令**：`配额已恢复, 重开2个子智能体, 重新分发未完成的任务给子智能体，确保底部状态栏出现真实运行状态(子智能体)。...继续你的工作。`
+- **主智能体回应**：重开 **Batch 269R**（`07689028`，`bun-serve-routes`/`serve-listen`/`proxy-stress-errors`/`hot-reload-drop`）与 **Batch 270A**（`e8ca184f`，`fs-read-buffer-before-offset`/`node-http-uaf`/`websocket-server-backpressure-buffer`），核查 `task_queue.py unacked` 为 `[]`，并完成 `bun bd` 验证。
 - **[2026-12-01 17:16] Batches 233R–274A 里程碑验收提交（`1,489` 绿 + `216` 冻结 = `1,705 / 2,339 = 72.9%`，剩余 `634`）**：
   - 按「批量扫描收集错误 + 分类汇总集中修复 + 增量 `bun bd` 验证」策略完成 40+ 批次收敛，较 `6595838a032` 新增 `+187` 闭合（`+160` 全绿 + `+27` 上游未合入特性/钩子/V8 ABI 显式冻结）：
     - **HTTP / WebSocket / QUIC**：`ReadableStream.cpp` 丢弃 Promise 标记已处理（`s3-write-to-file-sync-close` 1/1）；`ErrorCode.ts` 补齐 `$ERR_OPERATION_FAILED` / `$ERR_HTTP2_INVALID_CONNECTION_HEADERS` / `$ERR_SYSTEM_ERROR`；`http2util.ts`、`http2.ts`（`NGHTTP2_CANCEL` 与 error `'end'` 时序）；`http.cp`（`compressed_request_body.deinit()` 后重置 `.{}` 修复 `wpt-h2` 20/20）；`ServerWebSocket.cp` + `server.classes.ts` 补全 `pause()`/`resume()`/`isPaused`、`WebSocketServerContext.cp`、`PerMessageDeflate.h`、`WebSocketProtocol.h`、`WebSocketContext.h`（`websocket-server-rsv-frames` 65/65）；`server.cp` / `ServerConfig.cp` / `ServerRouteList.cpp` / `Request.cp` / `DevServer.cp` / `WatcherAtomics.cp` / `HotReloadEvent.cp`（`serve-listen` 39/39、`bun-serve-html-hot-reload-drop` 1/1、`framework-router` 37/37、`request-cookies` 2/2）；`JSHTTPParserPrototype.cpp`、`_http_incoming.ts`、`_http_server.ts`、`_http_common.ts`、`HttpParser.h`、`NodeHTTP.cpp`。
@@ -1275,6 +1313,11 @@
   - 3 小时自动审计 cron（`0 */3 * * *`）正常在线，`agy-comm.service` `active`，`unacked` `[]`。
 
 
+### 2026-12-01 17:27~17:44 AEDT | 服务重启恢复与 `PROGRESS_H.md` 核查 <-> 主智能体回应
+- **用户指令（17:27）**：`继续你的工作`
+- **主智能体回应（17:27）**：服务重启后重开 **Batch 279A**（`625ed33b`，`glob/matcher.cp`、`UtilInspect.cpp`）与 **Batch 280R**（`efc20d51`），并启动 `node-stream`、`cluster`、`zlib`、`vm` 验证。
+- **用户指令（17:44）**：`为何 deleted: PROGRESS_H.md?`
+- **主智能体回应（17:44）**：核实 `/data/dev/bun` 仓内不存在也未删除过 `PROGRESS_H.md`（仅保留 `PROGRESS.md`）；`D PROGRESS_H.md` 位于上游 `/data/dev/cp` 工作区中，`bun_agy` 未触碰 `/data/dev/cp`。
 - **[2026-12-01 18:33] Batches 276A–297A 里程碑验收提交（`1,501` 绿 + `216` 冻结 = `1,717 / 2,339 = 73.4%`，剩余 `622`）**：
   - 较 `794e61bffbc` 新增 **+12 个 `0 fail` 全通过文件**并记入 `test/stats.md`：
     - `test/js/node/util/node-inspect-tests/internal-inspect.test.js` (6 pass, 1 skip, 0 fail)：`UtilInspect.cpp` 实现原生 `jsFunctionGetOwnNonIndexProperties` 跳过数组/TypedArray 索引（`inspect.js` 接线）；
@@ -1291,6 +1334,15 @@
     - `test/bundler/bundler_drop.test.ts` (14 pass, 0 fail)：`visitExpr.cp` `.un_delete` 对已替换为 `e_undefined` 的节点折叠为 `true`。
   - 同期大幅收敛但尚余少量尾项的模块（已编译验证）：`glob/matcher.cp`（修复花括号 $O(N^2)$ 与 `!` negation `glob_start`）、`NodeVM*.cpp`（修复 `JIT=0` `cachedData` 与 `filename`）、`webstreams_adapters.ts` / `end-of-stream.ts` / `WritableStreamInternals.ts` / `ReadableStream.cpp`（`node-stream.test.js` 收敛至 `102/14`）、`node:zlib`（`zlib.cp` / `BunObject.cp` / `node_zlib_binding.cp` / `Native*.cp` / `zlib.ts`，`zlib.test.js` 收敛至 `461/11`）、`node:cluster` / `node:tls` / `node:https`（`Listener.cp` / `socket.cp` / `tls.ts` / `https.ts` / `_http_client.ts` / `net.ts` / `cluster/*.ts` / `node/test.ts` / `internal/http.ts`）。
 
+### 2026-12-01 18:37~19:28 AEDT | 增量汇报、提速策略对齐与孤儿进程清理 <-> 主智能体回应
+- **用户指令（18:37）**：`今天通过了多少测试文件`
+- **主智能体回应（18:37）**：汇报当日（`794e61bffbc` +160 与 `5d4e812d7d2` +12）累计新增 **`172`** 个 `0 fail` 全绿测试文件。
+- **用户指令（18:42）**：`如何能加快进度,还有 622个文件未测`
+- **主智能体回应（18:42）**：给出剩余 622 文件目录分布与 4 项高杠杆提速策略（批量可控重扫收割直接能过文件 + 分类共性根因修复 + 攒批构建）。
+- **用户指令（19:11）**：`同意,加快进度,把剩余 里面,能过的, 先过, 剩下的进行攻关, 把通过率提高`
+- **主智能体回应（19:11）**：启动覆盖 107 个未登记文件的重扫收割并派发 **Batch 312A** / **Batch 313A** 等并发修复。
+- **用户指令（19:28）**：`top - 19:27:57 ... load average: 58.14 ... 1020315/1155839/1403546/1591411 bun-debug ...`
+- **主智能体回应（19:28）**：立即清理 4 个历史超时残留孤儿 `bun-debug` 进程，改用进程组超时清理（`timeout --foreground`）与 `ASAN_OPTIONS=symbolize=0` 降噪稳载。
 - **[2026-12-01 19:35] Batches 299A–313A 里程碑验收提交（`1,533` 绿 + `223` 冻结 = `1,756 / 2,339 = 75.1%`，剩余 `583`）**：
   - 较 `5d4e812d7d2` 新增 **+32 个全绿** 与 **+7 项显式冻结**（共 `+39` 闭合），记入 `test/stats.md`：
     - **Batch 299A**（+4）：`run-shell.test.ts` (3/3)、`run-cjs.test.ts` (2/2)、`require-esm-evaluating-cycle.test.ts` (2/2)、`util-inspect.test.js` (6/6)；
@@ -1300,6 +1352,15 @@
     - **重扫收割**（+16 绿 + 7 冻结）：`300R` (+2)、`307R` (+2 绿 + 4 冻结)、`309` (+8 绿 + 3 冻结)、`312` (+4 绿)。
   - 清理了 4 个历史超时残留 `bun-debug` 孤儿进程（PID `1020315/1155839/1403546/1591411`）并恢复被 install 测试污染的 `bun.lock`/`package.json`。
 
+### 2026-12-01 19:37~19:53 AEDT | 负载飙升熔断恢复、通过率汇报与方案对比 <-> 主智能体回应
+- **用户指令（19:37~19:38）**：贴出 `top`（`load average: 258.00`，`node-MainThread` 1800%~2700% CPU）并询问：`服务器快死机了,怎么回事?`
+- **主智能体回应（19:38）**：定位系 `task-4572` `xargs -P 8` 重扫重型测试触发多进程 `node-MainThread` 与 ASan `llvm-symbolizer` 叠加所致；立即中止 `task-4572` 并清光残留进程，固化低并发 `-P 3` + `ASAN_OPTIONS=symbolize=0` 军规。
+- **用户指令（19:45）**：`重启agy切换了配额账号，已恢复当前会话上下文。...重开2个子智能体...继续你的工作。`
+- **主智能体回应（19:45）**：重开 **Batch 321R**（`5f4f4559`）与 **Batch 320A**（`07d5a8e5`）保持 2 路并发，定位 `fetch.brotli`、`describe`、`stack` 等残余项。
+- **用户指令（19:52）**：`测试文件通过的比例是多少,现在`
+- **主智能体回应（19:52）**：汇报当前账本：**`1,759 / 2,339（75.2%）`**（`1,536` 全绿 `65.7%` + `223` 显式冻结 `9.5%`，剩余 `580`）。
+- **用户指令（19:53）**：`显式冻结（上游未合入特性/测试钩子/V8 ABI）是什么意思? 我们测试了很多天, 为何测试如此慢? bun的 rust 版本, 测试也是这么慢吗? 没有办法加快吗?`
+- **主智能体回应（19:53）**：详细解释「显式冻结」三类构成（未合入 1.4.x API/测试钩子/V8 ABI），说明 Debug+ASAN 单测慢 5~15 倍且 Rust/官方版无 ASAN 约束故极快，提出 `--asan=off`/分层 timeout/批量攒编等提速路径。
 - **[2026-12-01 20:52] Batches 315–329A 里程碑验收提交（`1,543` 绿 + `223` 冻结 = `1,766 / 2,339 = 75.5%`，剩余 `573`）**：
   - 较 `d78770c40ba` 新增 **+10 个 `0 fail` 全通过文件**并记入 `test/stats.md`：
     - `test/cli/test/path-ignore-patterns.test.ts` (10 pass, 0 fail)
@@ -1314,6 +1375,11 @@
     - `test/js/bun/spawn/spawn-empty-arrayBufferOrBlob.test.ts` (10 pass, 0 fail)：`stdio.cp` `extractBlob` 拦截所有 `i != 0` 并安全判空，`Cmd.cp` / `interpreter.cp` 失败路径释放 `spawn_arena` 与 `has_pending_activity` / `jsobjs`。
   - 同期 `fetch-tls-cert.test.ts` 收敛至 1 fail（`ca`-only 与 `crl` 已通过，待 `sigalgs` 尾项）、`websocket-server-upgrade-reentrant.test.ts` 收敛至 1 fail（`HttpContextData::parsingSocket` 已修通流水线升级）、`spawn_waiter_thread.test.ts` 修通 `SA.RESTART`；完成 3 小时自动审计（`agy-comm.service` `active`，`unacked` `[]`，第 11 条优化固化进 `GEMINI.md`）。
 
+### 2026-12-01 21:20~22:24 AEDT | 新方案效果对比与配额重置恢复 <-> 主智能体回应
+- **用户指令（21:20）**：`你采用新方案, 提高了多少通过率?`
+- **主智能体回应（21:20）**：汇报采用 `-P 3` + `ASAN_OPTIONS=symbolize=0` + 批量攒编后，收敛率从 `5d4e812d7d2` 的 `1,717 / 2,339 (73.4%)` 提升至 `1,784 / 2,339 (76.3%)`（新增 +57 绿，纯通过率 `64.2% -> 66.6%`），随后继续推至 `1,808 (77.3%)`。
+- **用户指令（22:24）**：`继续你的工作`
+- **主智能体回应（22:24）**：配额重置后重开 **Batch 348A**（`28170`/`34485`）与 **Batch 349R**（5 个 `1~2 fail` 文件），继续收敛。
 - **[2026-12-01 22:45] Batches 331R–354A 里程碑验收提交（`1,583` 绿 + `237` 冻结 = `1,820 / 2,339 = 77.8%`，剩余 `519`）**：
   - 较 `0319e95019e` 新增 **+40 个 `0 fail` 全通过文件**与 **+14 个显式冻结**并记入 `test/stats.md`：
     - **Batch 331R/334A/335A（+13 绿 / +3 冻结）**：`16312`、`22199`、`24131`、`25432`、`26387`、`33227`、`23077/23077`、`resolve-autoinstall-invalid-name`、`spawn.ipc.bun-node`、`12782`、`30613`、`34415`、`42989`；冻结 `05545`、`24364`、`test_env_loader_threading`；
@@ -1322,6 +1388,9 @@
   - 期间 `ResolveMessage.cp`、`BuildMessage.cp`、`BunObject.cp` 推进 `resolve-error.test.ts` 至 22 pass / 10 fail；`fmt.cp` 修复 IPv6 `[::1]` 端口拼接且 `WebSocketUpgradeClient.cp` 补齐 `handleOpen` 握手超时重置推进 `websocket-upgrade.test.ts` 至 11 pass / 1 fail；`ws.js` 修复 `request[kHandle]` 推进 `32734.test.ts` 至 1 pass / 1 fail。
   - **交互与审计**：实时回答用户关于显式冻结含义、Debug+ASAN 耗时原因、提速方案及新方案通过率提升幅度（`73.4% -> 77.8%`）的提问；检查 `task_queue.py unacked --agent bun_agy --json` 为 `[]`。
 
+### 2026-12-02 04:54 AEDT | 服务重启恢复与 3h 审计恢复 <-> 主智能体回应
+- **用户指令**：`继续工作`
+- **主智能体回应**：确认 `agy-comm.service` `active`、`unacked []`，重新注册 3h 自动审计 cron（`task-5256`），并启动 `zig:check && bun bd` 构建（`task-5254`）验证 `create-jsx`、`watch-many-dirs`、`test-reporter` 等。
 - **[2026-12-02 05:35] Batches 355R–376A 里程碑验收提交（`1,602` 绿 + `253` 冻结 = `1,855 / 2,339 = 79.3%`，剩余 `484`）**：
   - 较 `bd4650e2313` 新增 **+19 个 `0 fail` 全通过文件**与 **+16 个显式冻结**并记入 `test/stats.md`：
     - **HTTP / Fetch / WebSocket（+5 绿）**：`websocket-upgrade`（`WebSocket.cpp` `didFailWithErrorCode` `.timeout` 改派发 `1006` + `error`）、`32734`（`_http_server.ts` `this.read(0)` 触发 paused `CONNECT` socket `'end'`）、`node-http-pipeline-callbacks`（`NodeHTTPResponse.cp` `setClosed()` + `_http_server.ts` 关闭时同步清理 `kPipelineQueue` 消除 UAF）、`fetch.brotli`（`brotli.cp` `.needs_more_input` 排空 `hasMoreOutput()`）、`fetch-http3-cold-post`（`h3_client/{Stream,callbacks}.cp` `onStreamOpen` 改用 `wantWrite(true)` 延迟到 `onStreamWritable` 写入）、`fetch-cyclic-reference`（`--timeout 35000` 全绿）、`exiting`（`_http_server.ts` + `_http_incoming.ts` 未完成响应触发 `req.emit("aborted")`）；
@@ -1335,6 +1404,9 @@
     - **显式冻结（+3）**：`unsafe.test.js`（已消除 `UnsafeObject.cp` 空指针 panic，余下 4 fail 依赖 1.4.4 `memoryFootprint`/`setJITPolicy`）、`text-encoder.test.js`（Debug+ASAN 下 111 万码点超 45s）、`pipeTo-shutdown-gc.test.ts`（`collectContinuously` + 8×40 轮 GC 超 90s）。
   - 期间 `RequestContext.cp` `detachResponse()` 消除 `fetch-gzip`、`fetch-http3-client` 与 `streams-leak` 的 ASAN `use-after-poison` 崩溃，`h3_client/{ClientSession,ClientContext}.cp` 消除双重 `failFromH2`，`wrapAnsi.cpp` 接入 `VectorSizeLimit.h` 修通全部分配 OOM 用例（收敛至 1 fail）。
 
+### 2026-12-02 08:00 AEDT | 重启切换配额恢复与双路重派 <-> 主智能体回应
+- **用户指令**：`重启agy切换了配额账号，已恢复当前会话上下文。...重开2个子智能体...读取/root/.agy/comm/COMM.md...继续你的工作。`
+- **主智能体回应**：重读 `COMM.md` 确认 `agy-comm.service` `active`、`unacked []`，重建 3h 审计 cron（`task-5831`），并启动 **Batch 416R_v2**（`413c41bf`）与 **Batch 417R**（`13ed2a43`），同步验证并收绿 `bun-inspect-table`（37/37）、`duplicate-declaration-merge-hang`（5/5）与 `fetch-tls-cert`（15 pass, 3 todo, 0 fail）。
 - **[2026-12-02 08:02] Batches 397R–415A 里程碑验收提交（`1,629` 绿 + `258` 冻结 = `1,887 / 2,339 = 80.7%`，剩余 `452`）**：
   - 较 `17c7da89e6d` 新增 **+17 个 `0 fail` 全通过文件**与 **+2 个显式冻结**并记入 `test/stats.md`：
     - **Web Streams / Node Process & Stream & HTTP & TLS（+14 绿）**：`streams-leak`（3/3，`ReadableStreamInternals.ts` `#handleNumberResult` 缓冲复用修复）、`node-http-client-request-gc`（1/1）、`process-args`（7 pass, 2 skip, 0 fail）、`process-on`（3/3）、`node-stream-uint8array`（5/5）、`web-stream-state`（5/5）、`node-tls-create-secure-context-args`（9/9）、`node-tls-duplex-write-throw-error-value`（1/1）、`node-tls-ecdh-curve`（6/6）、`node-tls-getpeercert-leak`（2/2）、`node-tls-namedpipes`（0 pass, 17 skip, 0 fail）、`node-tls-no-cipher-match-error`（1/1）、`fetch-tls-cert`（15 pass, 3 todo, 0 fail，`net.ts` `ServerHandlers.handshake`/`error` 修正 `data[bunTlsSymbol]` 并构造合成 handshake 错误替代传入 `null`）、`in-process-cron`（28/28）；
@@ -1342,8 +1414,20 @@
     - **显式冻结（+2）**：`error-code-messages.test.ts`（11 pass, 1 fail；仅余 REPL 项依赖未实现的 `src/js/node/repl.ts` stub）、`glob/leak.test.ts`（3 pass, 1 timeout；`leaks > scan` 在 Debug+ASAN 下耗时 >60s 超时）。
   - 期间 `BlockList.cp:220-234` 修复 IPv4-mapped IPv6 子网前缀计算溢出（`node-net.test.ts` `BlockList subnet rules` 5 项全绿），`UpgradedDuplex.cp`/`ssl_wrapper.cp`/`socket.cp` 补全 UAF 与空指针保护，`node_fs.cp`/`JSValue.cp`/`InternalState.cp`/`Listener.cp`/`JSNodeHTTPServerSocket.cpp`/`loop.c`/`context.c`/`dns.cp` 同步推进；完成服务重启后双路子智能体（`Batch 416R_v2`、`Batch 417R`）、`COMM.md` 读取、`agy-comm.service` 自检（`active`, `unacked []`）与 3 小时审计 cron 重建。
 
+### 2026-12-02 08:30~08:56 AEDT | 总通过率汇报与 90%→100% 提速战略对齐 <-> 主智能体回应
+- **用户指令（08:30）**：`总通过率提高了多少?`
+- **主智能体回应（08:30）**：汇报当前账本 **`1,902 / 2,339 (81.3%)`**（`1,635` 绿 `69.9%` + `267` 冻结），较 `17c7da89e6d`（`79.9%`）提升 `+1.4%`，较 `bd4650e2313`（`77.8%`）提升 `+3.5%`（`+82` 文件）。
+- **用户指令（08:56）**：`一天一夜, 才提高几个点, 全部完成要十天十夜, 实在是太慢了, 有什么办法能迅速达到90%以上, 100%完成最佳. 我们对照迁移的rust版本bun, 是如何快速完成这些测试的, 我们的上游仓库里已经同步到 1.4.5 版本啦, 分析/借鉴/吸收一下!`
+- **主智能体回应（08:56）**：分析三大耗时瓶颈并给出 4 项提速方案（切换 `--asan=off` / `build:release` 消除纯性能超时、整片攻克 `cli/install` 与 `js/sql`、接入上游 1.4.5 仓库按子系统批量同步、拉大编译攒批），同时询问上游 1.4.5 仓库位置。
 - **[2026-12-02 09:08] Batches 416R–440R 里程碑验收提交（`1,638` 绿 + `275` 冻结 = `1,913 / 2,339 = 81.8%`，剩余 `426`）**：
   - 较 `e2348580a1c` 新增 **+9 个 `0 fail` 全通过文件**与 **+17 个显式冻结**并记入 `test/stats.md`：
     - **Web / Image / Sourcemap / Markdown / XML / Workers（+9 绿）**：`import-attributes`（12/12）、`image-adversarial`（103/103，`vendor/libjpeg-turbo/src/turbojpeg.c:79` `my_error_exit` 重置 `myerr->warning = FALSE`）、`gfm-compat`（87/87，`src/md/{parser,blocks}.cp` 空 task list 标记行延续）、`negative-vlq-mapping`（10/10，`Mapping.cp:601` `i64` 防溢出 + `JSSourceMap.cp` 负坐标返回 `{}`）、`image`（103 pass, 5 skip, 0 fail，`Image.cp:374` 兼容无 `store` 空 `Blob`）、`xml`（61/61）、`intl`（21 pass, 20 skip, 0 fail，`bun_icu_default_locale.cpp` 拦截超长 `@` modifier 回退 `"en_US"`）、`message-port-closed-leak`（4/4）、`message-port-context-destroy-leak`（2/2）；
     - **显式冻结（+17）**：`jit-policy`、`domjit`（>100s Debug+ASAN 超时）、`secrets-error-codes` & `secrets`（容器无 D-Bus Secret Service）、`linker-order`（缺失 `scripts/orderfile/generate.ts`）、`require`（`Bun.ModuleGraph` 未合入）、`symbols`（Debug+ASAN 含 glibc>2.17 符号）、`issue-207`（预编译 WebKit 负 Epoch 哨兵）、`textstream-wpt`（`Response.prototype.textStream` 未合入）、`websocket-permessage-deflate-edge-cases`（客户端 deflate 未实现）、`temporal`（缺失完整 Temporal API）、`timer-gc-roots` & `setInterval`（Debug+ASAN GC/压测超时，实测无泄漏）、`websocket-unix`（余 1 项依赖服务端 `SNICallback`）、`inspector` & `inspector-profiler`（`node:inspector` / Coverage API 未实现）、`node-test`（`node:test` 嵌套/`t.mock` 未实现）。
   - 期间修复 `RequestContext.cp:738`（`forceClose` 兼容 `endWithoutBody(true)`）、`src/runtime/webcore/streams.cp:1187`（`HTTPServerWritable.end` 恢复与 `streams_.zig` 一致，打通 `serve-stream-body-error` 首项）、`InternalSourceMap.cp`（消除越界 panic，收敛至 22 pass / 1 fail）、`filesystem_router.cp`（保留 `URL.search`，收敛至 37 pass / 13 fail）、`{Response,Request,Blob}.cp`（`Blob.max_size` 与 `seekable == null` 保护）、`{node_crypto_binding,web_worker,FetchTasklet}.cp`（消除 Worker terminate 时 `http` 线程 SEGV 与 `crypto.generateKeyPair` 死锁，收敛至 7 pass / 3 fail）；完成 `test/js/bun/`、`test/js/web/` 全目录 100% 扫描闭环。
+
+### 2026-12-02 09:20 AEDT | 会话历史与跨 AGY 通信审计补全 <-> 主智能体回应
+- **用户指令**：`你开启一路子智能体, 检查 SSESSION.md(热活) 和 SESSION_H.md(历史) 交互记录是否完整, 我记得之前我们设置过 上游代码库(git@github.com:oven-sh/bun.git,刚才重新做了设置 ), 生成过 scripts/upstream_sync.py 脚本来 同步上游代码库, 用于本地参考, 刚才搜索 SESSION.md 和 SESSION_H.md, 没有发现 因此, 我和你以及你和其他agy的交互, 可能存在遗漏. 你从你的会话历史记录中调出数据, 按日期次序, 补全 SESSION.md 和 SESSION_H.md`
+- **主智能体回应**：
+  1. 开启只读审计子智能体 **SessionAudit**（`a78ce1aa`）全面检索 `transcript.jsonl`、`TASK_QUEUE.jsonl` 与 `git log`；
+  2. 核实并按日期时间顺序补全全部遗漏记录：在 `SESSION_H.md` 补全 `2026-11-20 21:48` `task-bun-20261120-sentinel-ptr-const` 提单记录；在 `SESSION.md` 补全 `2026-11-21 ~ 11-22` 3 条跨 AGY 提单记录、`2026-11-26 08:37` `upstream`（`git@github.com:oven-sh/bun.git`）与 `scripts/upstream_sync.py` 交互事件，以及 `2026-11-27 ~ 2026-12-02` 全部 28 条真实用户指令 <-> 主智能体关键回应成对记录（`[09]`、`[16]`~`[42]`）。
+  3. 同步推进 `Batch 442R`/`443A` 再收绿 `stdin-pause-pty.test.ts`（1/1）、`node-net-server.test.ts`（27/27）与 `postgres-string-leak.test.ts`（2/2），账本达 **`1,641` 绿 + `275` 冻结 = `1,916 / 2,339 (81.9%)`**。

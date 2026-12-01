@@ -315,7 +315,6 @@ pub struct QuicEndpoint {
     inner: *EndpointInner,
 
     pub static fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSValue): bun.JSError!(*QuicEndpoint) {
-        * = this_value;
         if (!lsquic_initialized) {
             lsquic_initialized = true;
             ffi.globalInit();
@@ -409,7 +408,7 @@ pub struct QuicEndpoint {
             }
         }
 
-        const js_handle = ep.toJS(global);
+        const js_handle = this_value;
         js_handle.ensureStillAlive();
 
         const state_ptr = allocExposedArrayBuffer(global, js_handle, "state", @sizeOf(EndpointState))?;

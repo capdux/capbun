@@ -361,8 +361,8 @@ pub fn finalBuffer(self: *PosixBufferedReader) *std.array_list.Managed(u8) {
                 _ = &_handle_guard;
                 var ___handle_guard_moved = false; _ = &___handle_guard_moved;
                 defer if (!___handle_guard_moved) { ___handle_guard_moved = true; const __T = @TypeOf(_handle_guard); if (@typeInfo(__T) == .optional) { if (_handle_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _handle_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _handle_guard; _drop_val.__cp_deinit(); } };
-                _ = (blk_catch_0: { break :blk_catch_0 ((bun.sys.File.readToEndWithArrayList(.{ .handle = self.handle.fd }, self.buffer(), .unknown_size).unwrap()) catch |e| { _ = &e; _ = bun.Output.debugWarn("error reading from memfd\n{}", .{ e });
-                return self.buffer(); }); });
+                if (bun.sys.File.readToEndWithArrayList(.{ .handle = self.handle.fd }, self.buffer(), .unknown_size).unwrap()) |_| {} else |e| { _ = &e; _ = bun.Output.debugWarn("error reading from memfd\n{}", .{ e });
+                return self.buffer(); }
             }
             return self.buffer();
     }
@@ -428,6 +428,9 @@ pub fn registerPoll(self: *PosixBufferedReader) void {
     }
 
 pub fn registerPollWithStatus(self: *PosixBufferedReader) bool {
+            if (self.flags.is_paused) {
+                return true;
+            }
             const poll = ((self.handle.getPoll()) orelse (brk: {
             if (((self.handle == .fd) and self.flags.pollable)) {
                 const fd = self.handle.fd;

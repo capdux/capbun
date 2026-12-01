@@ -253,7 +253,6 @@ pub const QuicEndpoint = struct {
     inner: *EndpointInner,
 
 pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSValue) bun.JSError!*QuicEndpoint {
-            _ = &this_value;
             if ((!lsquic_initialized)) {
                 lsquic_initialized = true;
                 _ = ffi.globalInit();
@@ -333,7 +332,7 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
                     }
                 }
             }
-            const js_handle = ep.toJS(global);
+            const js_handle = this_value;
             _ = js_handle.ensureStillAlive();
             const state_ptr = try allocExposedArrayBuffer(global, js_handle, "state", @sizeOf(EndpointState));
             const stats_ptr = try allocExposedArrayBuffer(global, js_handle, "stats", (ENDPOINT_STATS_FIELDS.len * @sizeOf(u64)));
@@ -544,7 +543,7 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
                 }
             }
             if ((!already)) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((endpoint_registry.append(bun.default_allocator, self)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+                if (endpoint_registry.append(bun.default_allocator, self)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
             }
             return true;
     }
@@ -770,7 +769,7 @@ pub fn onTimerFire(self: *QuicEndpoint, vm: *jsc.VirtualMachine) void {
     }
 
 pub fn bufferEarlyKeylog(self: *QuicEndpoint, ssl_ptr: *anyopaque, peer: session.StoredAddr, line: []u8) void {
-            _ = (blk_catch_7: { break :blk_catch_7 ((self.inner.early_keylog.append(bun.default_allocator, EarlyKeylogEntry{ .ssl_ptr = ssl_ptr, .peer = peer, .line = line })) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); });
+            if (self.inner.early_keylog.append(bun.default_allocator, EarlyKeylogEntry{ .ssl_ptr = ssl_ptr, .peer = peer, .line = line })) |_| {} else |__ce_7| { _ = &__ce_7; _ = bun.outOfMemory(); }
     }
 
 pub fn discardEarlyKeylog(self: *QuicEndpoint, peer: session.StoredAddr) void {
@@ -896,8 +895,8 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
             _ = ffi.lsquic_conn_abort_silent(conn);
             return null; }); });
             _ = self.applyServerSessionOptions(self.global, sess);
-            _ = (blk_catch_11: { break :blk_catch_11 ((self.inner.sessions.append(bun.default_allocator, sess)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); });
-            _ = (blk_catch_12: { break :blk_catch_12 ((self.inner.pending_new_sessions.append(bun.default_allocator, sess)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
+            if (self.inner.sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_11| { _ = &__ce_11; _ = bun.outOfMemory(); }
+            if (self.inner.pending_new_sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
             _ = self.addStat(IDX_STATS_SERVER_SESSIONS, 1);
             _ = sess.pushEvent(session.SessionEvent{ .handshake_done = true });
             return (blk: {
@@ -909,7 +908,7 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
 pub fn applyServerSessionOptions(self: *QuicEndpoint, global: *JSGlobalObject, sess: *session.QuicSession) void {
             if (self.inner.server_session_options.get()) |opts| {
                 _ = &opts;
-                _ = (blk_catch_13: { break :blk_catch_13 ((sess.applyOptions(global, opts)) catch |e| { _ = &e; break :blk_catch_13 global.reportUncaughtExceptionFromError(e); }); });
+                if (sess.applyOptions(global, opts)) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e); }
             }
     }
 
@@ -1111,8 +1110,8 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                                 var len_be: [2]u8 = undefined;
                                 _ = &len_be;
                                 _ = std.mem.writeInt(u16, (&len_be), @intCast(sl.len), .big);
-                                _ = (blk_catch_16: { break :blk_catch_16 ((blob.appendSlice(bun.default_allocator, (&len_be))) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
-                                _ = (blk_catch_17: { break :blk_catch_17 ((blob.appendSlice(bun.default_allocator, sl)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); });
+                                if (blob.appendSlice(bun.default_allocator, (&len_be))) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
+                                if (blob.appendSlice(bun.default_allocator, sl)) |_| {} else |__ce_17| { _ = &__ce_17; _ = bun.outOfMemory(); }
                             }
                             if ((self.inner.origin_blob.len > 0)) {
                                 _ = bun.default_allocator.free(self.inner.origin_blob);
@@ -1127,10 +1126,10 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                 _ = config.__cp_deinit();
                 }
                 if ((config.alpn.items.len == 0)) {
-                    _ = (blk_catch_19: { break :blk_catch_19 ((config.alpn.appendSlice(bun.default_allocator, "\x02h3")) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 bun.outOfMemory(); }); });
+                    if (config.alpn.appendSlice(bun.default_allocator, "\x02h3")) |_| {} else |__ce_19| { _ = &__ce_19; _ = bun.outOfMemory(); }
                 }
                 _ = self.inner.server_alpn_wire.clearRetainingCapacity();
-                _ = (blk_catch_20: { break :blk_catch_20 ((self.inner.server_alpn_wire.appendSlice(bun.default_allocator, config.alpn.items)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 bun.outOfMemory(); }); });
+                if (self.inner.server_alpn_wire.appendSlice(bun.default_allocator, config.alpn.items)) |_| {} else |__ce_20| { _ = &__ce_20; _ = bun.outOfMemory(); }
                 if (tls_val.isObject()) {
                     if (try tls_val.get(global, "sni")) |sni_val| {
                         _ = &sni_val;
@@ -1176,7 +1175,7 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                _ = (blk_catch_21: { break :blk_catch_21 ((config.alpn.appendSlice(bun.default_allocator, "\x02h3")) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 bun.outOfMemory(); }); });
+                if (config.alpn.appendSlice(bun.default_allocator, "\x02h3")) |_| {} else |__ce_21| { _ = &__ce_21; _ = bun.outOfMemory(); }
             }
             if ((self.client_engine == null)) {
                 self.client_engine = try self.buildEngine(false, (blk: {
@@ -1212,7 +1211,7 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
 
 }), self, frame.this(), null, false);
             _ = try sess.applyOptions(global, options);
-            _ = (blk_catch_24: { break :blk_catch_24 ((self.inner.sessions.append(bun.default_allocator, sess)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); });
+            if (self.inner.sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_24| { _ = &__ce_24; _ = bun.outOfMemory(); }
             _ = self.addStat(IDX_STATS_CLIENT_SESSIONS, 1);
             const local_sa = ((self.local_addr.asSockaddrPtr()) orelse { return global.throw("Endpoint has no local address", .{}); });
             const peer_sa = ((remote.asSockaddrPtr()) orelse { return global.throw("Invalid remote address", .{}); });
@@ -1490,14 +1489,14 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                _ = (blk_catch_26: { break :blk_catch_26 ((config.alpn.appendSlice(bun.default_allocator, alpn)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 bun.outOfMemory(); }); });
+                if (config.alpn.appendSlice(bun.default_allocator, alpn)) |_| {} else |__ce_26| { _ = &__ce_26; _ = bun.outOfMemory(); }
             }
             const ctx = (blk_catch_27: { break :blk_catch_27 ((tls.TlsContext.init((blk: {
             break :blk (&config);
 
 }))) catch |__ce_27| { _ = &__ce_27; return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw(); }); });
             const host_copy = (blk_catch_28: { break :blk_catch_28 ((bun.default_allocator.dupe(u8, host)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); });
-            _ = (blk_catch_29: { break :blk_catch_29 ((out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx })) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 bun.outOfMemory(); }); });
+            if (out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
         }
 }
 
@@ -1809,7 +1808,7 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                         break :blk @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
 
 });
-                        _ = (blk_catch_32: { break :blk_catch_32 ((ep.inner.send_scratch.appendSlice(bun.default_allocator, src)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 bun.outOfMemory(); }); });
+                        if (ep.inner.send_scratch.appendSlice(bun.default_allocator, src)) |_| {} else |__ce_32| { _ = &__ce_32; _ = bun.outOfMemory(); }
                     }
                     total = ep.inner.send_scratch.items.len;
                     if ((total > 0)) {
