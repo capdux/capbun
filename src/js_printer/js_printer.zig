@@ -1031,7 +1031,11 @@ var codepoint_bytes: [4]u8 = undefined;
             }
             switch (c) {
 7 => {
-_ = try writer.writeAll("\\x07");
+if (comptime json) {
+                _ = try writer.writeAll("\\u0007");
+            } else {
+                _ = try writer.writeAll("\\x07");
+            }
             i = (i + 1);
 },
 8 => {
@@ -1055,7 +1059,11 @@ _ = try writer.writeAll("\\r");
             i = (i + 1);
 },
 11 => {
-_ = try writer.writeAll("\\v");
+if (comptime json) {
+                _ = try writer.writeAll("\\u000b");
+            } else {
+                _ = try writer.writeAll("\\v");
+            }
             i = (i + 1);
 },
 '\\' => {

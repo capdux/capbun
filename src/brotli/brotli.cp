@@ -169,6 +169,11 @@ export struct BrotliReaderArrayList {
                     if (in_remaining > 0) {
                         @panic("Brotli wants more data");
                     }
+                    if (_.brotli.hasMoreOutput()) {
+                        _.list.ensureTotalCapacity(_.list_allocator, _.list.capacity + 4096)?;
+                        _.state = .Inflating;
+                        continue;
+                    }
                     _.state = .Inflating;
                     if (is_done) {
                         // Stream is truncated - we're at EOF but decoder needs more data

@@ -118,7 +118,7 @@ pub export fn Bun__getVM() callconv(.c) *jsc.VirtualMachine {
 }
 
 pub export fn Bun__drainMicrotasks() callconv(.c) void {
-        _ = (blk_catch_0: { break :blk_catch_0 ((jsc.VirtualMachine.get().eventLoop().drainMicrotasks()) catch |__ce_0| { _ = &__ce_0;  }); });
+        if (jsc.VirtualMachine.get().eventLoop().drainMicrotasks()) |_| {} else |__ce_0| { _ = &__ce_0;  }
 }
 
 pub export fn Bun__readOriginTimer(vm: *jsc.VirtualMachine) callconv(.c) u64 {
@@ -164,7 +164,18 @@ pub fn Bun__Process__send_(globalObject: *JSGlobalObject, callFrame: *jsc.CallFr
 }
 
 pub export fn Bun__isBunMain(globalObject: *JSGlobalObject, str: *const bun.String) callconv(.c) bool {
-        return str.eqlUTF8(globalObject.bunVM().main);
+        const vm = globalObject.bunVM();
+        if (vm.overridden_main.get()) |overridden_main| {
+            _ = &overridden_main;
+            if (overridden_main.isString()) {
+                const overridden_str = (blk_catch_1: { break :blk_catch_1 ((overridden_main.toBunString(globalObject)) catch |__ce_1| { _ = &__ce_1; return false; }); });
+                defer {
+                _ = overridden_str.deref();
+                }
+                return str.eql(overridden_str);
+            }
+        }
+        return str.eqlUTF8(vm.main);
 }
 
 pub export fn Bun__ensureProcessIPCInitialized(globalObject: *JSGlobalObject) callconv(.c) void {

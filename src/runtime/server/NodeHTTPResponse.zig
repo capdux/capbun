@@ -1289,6 +1289,12 @@ _ = NodeHTTPResponse__resetForPipeline(1, (blk: {
         return .js_undefined;
 }
 
+pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        client.flags.socket_closed = true;
+        client.raw_response = null;
+        return .js_undefined;
+}
+
 pub fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(1).slice();
         if ((arguments.len == 0)) {

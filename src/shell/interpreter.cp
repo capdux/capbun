@@ -368,7 +368,8 @@ pub const AssignCtx = Interpreter.Assigns.AssignCtx;
 @packed(u8) pub struct InterpreterFlags {
     done: bool = false,
     quiet: bool = false,
-    __unused: u6 = 0,
+    killed_by_sigint: bool = false,
+    __unused: u5 = 0,
 }
 
 pub enum CleanupState: u8 {
@@ -1183,6 +1184,14 @@ pub struct Interpreter {
     }
 
     static fn initAndRunFromSource(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ([]const u8)?): ExitCode! {
+        return ThisInterpreter.initAndRunFromSourceImpl(ctx, mini, path_for_errors, src, cwd, null);
+    }
+
+    static fn initAndRunFromSourceWithSigint(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ([]const u8)?, out_killed_by_sigint: *bool): ExitCode! {
+        return ThisInterpreter.initAndRunFromSourceImpl(ctx, mini, path_for_errors, src, cwd, out_killed_by_sigint);
+    }
+
+    static fn initAndRunFromSourceImpl(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ([]const u8)?, out_killed_by_sigint: (*bool)?): ExitCode! {
         bun.analytics.Features.standalone_shell += 1;
         let shargs = ShellArgs.init();
         const _guard_shargs = DeinitGuard<ShellArgs>{ ptr: shargs };
@@ -1236,6 +1245,9 @@ pub struct Interpreter {
             else => {},
         }
         mini.tick(&is_done, &IsDone.isDone);
+        if (out := out_killed_by_sigint) {
+            out.* = interp.flags.killed_by_sigint;
+        }
         const code = interp.exit_code.?;
         interp.deinitFromExec();
         return code;

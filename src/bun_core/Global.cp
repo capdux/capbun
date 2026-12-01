@@ -158,6 +158,9 @@ pub fn raiseIgnoringPanicHandler(sig: bun.SignalCode): noreturn {
             flags: std.posix.SA.RESETHAND,
         };
         bun.sys.sigaction(@intFromEnum(sig), &sa, null);
+        let unblock_mask = bun.sys.sigemptyset();
+        bun.sys.sigaddset(&unblock_mask, @intCast(@intFromEnum(sig)));
+        std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblock_mask, null);
     }
 
     // kill self

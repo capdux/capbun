@@ -939,7 +939,7 @@ static void Bun__forwardSignalFromParentToChildAndRestorePreviousAction(pid_t pi
     sigaddset(&restore_mask, sig);
     pthread_sigmask(SIG_BLOCK, &mask, &restore_mask);
     kill(pid, sig);
-    pthread_sigmask(SIG_UNBLOCK, &restore_mask, nullptr);
+    pthread_sigmask(SIG_SETMASK, &restore_mask, nullptr);
 }
 
 extern "C" void Bun__sendPendingSignalIfNecessary()

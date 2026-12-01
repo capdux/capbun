@@ -41,7 +41,7 @@ pub enum TickState { timeout, completed }
             tasks: jsc.EventLoop.Queue.init(bun.default_allocator),
             global: vm.global,
             virtual_machine: vm,
-            uws_loop: if (bun.Environment.isWindows) _.uws_loop else {},
+            uws_loop: _.uws_loop,
         };
 
         _.uws_loop.internal_loop_data.setParentEventLoop(jsc.EventLoopHandle.init(&_.event_loop));

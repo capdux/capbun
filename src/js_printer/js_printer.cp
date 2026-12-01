@@ -263,7 +263,11 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
         }
         switch (c) {
             0x07 => {
-                writer.writeAll("\\x07")?;
+                if (comptime json) {
+                    writer.writeAll("\\u0007")?;
+                } else {
+                    writer.writeAll("\\x07")?;
+                }
                 i += 1;
             },
             0x08 => {
@@ -288,7 +292,11 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
             },
             // \v
             0x0B => {
-                writer.writeAll("\\v")?;
+                if (comptime json) {
+                    writer.writeAll("\\u000b")?;
+                } else {
+                    writer.writeAll("\\v")?;
+                }
                 i += 1;
             },
             // "\\"

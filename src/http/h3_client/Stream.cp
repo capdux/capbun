@@ -23,6 +23,7 @@ export @root struct Stream {
     request_body_done: bool = false,
     is_streaming_body: bool = false,
     headers_delivered: bool = false,
+    pending_request_write: bool = false,
 
     fn deinit(*_) {
         _.decoded_headers.deinit(bun.default_allocator);

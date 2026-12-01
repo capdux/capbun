@@ -9,6 +9,7 @@ const buffer_size: usize = 8192;
     signals: [buffer_size]u8 = @splat(0),
     // Packed atomic word: low 16 bits = tail (producer), high 16 bits = head (consumer).
     state: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
+    pending_unhandled_sigint: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
     pub const new = bun.TrivialNew(@This());
 
@@ -30,6 +31,9 @@ const buffer_size: usize = 8192;
                 continue;
             }
             @atomicStore(u8, &_.signals[tail % buffer_size], signal, .release);
+            if (signal == @intFromEnum(bun.SignalCode.SIGINT)) {
+                _.pending_unhandled_sigint.store(true, .release);
+            }
             if (vm := VirtualMachine.getMainThreadVM()) {
                 vm.eventLoop().wakeup();
             }
@@ -64,8 +68,7 @@ const buffer_size: usize = 8192;
     /// Called by the main thread.
     pub fn drain(_: *PosixSignalHandle, event_loop: *jsc.EventLoop) {
         while (signal := _.dequeue()) {
-            let posix_signal_task: PosixSignalTask = undefined;
-            let task = jsc.Task.init(&posix_signal_task);
+            let task = jsc.Task.init(&dummy_posix_signal_task);
             task.setUintptr(signal);
             event_loop.enqueueTask(task);
         }
@@ -81,8 +84,10 @@ const buffer_size: usize = 8192;
 }
 
 @c {
-    fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject);
+    fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject): bool;
 }
+
+let dummy_posix_signal_task: PosixSignalTask = PosixSignalTask{ number: 0 };
 
 pub struct PosixSignalTask {
     number: u8;
@@ -90,7 +95,14 @@ pub struct PosixSignalTask {
     pub const new = bun.TrivialNew(@This());
 
     pub static fn runFromJSThread(number: u8, globalObject: *jsc.JSGlobalObject) {
-        Bun__onSignalForJS(number, globalObject);
+        const handled = Bun__onSignalForJS(number, globalObject);
+        if (handled && number == @intFromEnum(bun.SignalCode.SIGINT)) {
+            if (vm := VirtualMachine.getMainThreadVM()) {
+                if (sh := vm.eventLoop().signal_handler) {
+                    sh.pending_unhandled_sigint.store(false, .release);
+                }
+            }
+        }
     }
 }
 

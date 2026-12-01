@@ -108,7 +108,7 @@ pub union(enum) ScriptState {
 
     fn childDone(*_, child: ChildPtr, exit_code: ExitCode): Yield {
         child.deinit();
-        if (_.state.normal.idx >= _.node.stmts.len) {
+        if (_.base.interpreter.flags.killed_by_sigint || _.state.normal.idx >= _.node.stmts.len) {
             return _.finish(exit_code);
         }
         return _.next();

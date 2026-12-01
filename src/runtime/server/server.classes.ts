@@ -131,6 +131,10 @@ export default [
         fn: "activatePipeline",
         length: 0,
       },
+      setClosed: {
+        fn: "setClosed",
+        length: 0,
+      },
       ref: {
         fn: "jsRef",
       },

@@ -218,7 +218,7 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
         if (strings.containsChar(name, 47)) {
             encoded_name = try std.mem.replaceOwned(u8, stack_alloc, name, "/", "%2f");
         }
-        const trimmed_pathname = strings.trim(scope.url.path, "/");
+        const trimmed_pathname = strings.trim(scope.url.pathname, "/");
         const base_url = (if ((trimmed_pathname.len == 0)) try std.fmt.allocPrint(stack_alloc, "{s}://{f}/", .{ scope.url.displayProtocol(), scope.url.displayHost() }) else try std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", .{ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname }));
         var tmp_guard = DerefGuard(bun.String){ .val = bun.jsc.URL.join(bun.String.borrowUTF8(base_url), bun.String.borrowUTF8(encoded_name)) };
         _ = &tmp_guard;

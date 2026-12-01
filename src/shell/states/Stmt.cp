@@ -141,6 +141,9 @@ pub const ChildPtr = StatePtrUnion(.{
         log("{d} {d}", .{data, data2});
         child.deinit();
         _.currently_executing = null;
+        if (_.base.interpreter.flags.killed_by_sigint) {
+            return _.parent.childDone(_, exit_code);
+        }
         return _.next();
     }
 

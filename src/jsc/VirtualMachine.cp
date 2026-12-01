@@ -1249,10 +1249,14 @@ pub fn onExit(client: *VirtualMachine) {
         };
         if (comptime Environment.isPosix) {
             if (sh := client.eventLoop().signal_handler) {
+                let has_sigint = sh.pending_unhandled_sigint.swap(false, .acq_rel);
                 while (sig := sh.dequeue()) {
                     if (sig == @intFromEnum(bun.SignalCode.SIGINT)) {
-                        bun.Global.raiseIgnoringPanicHandler(.SIGINT);
+                        has_sigint = true;
                     }
+                }
+                if (has_sigint) {
+                    bun.Global.raiseIgnoringPanicHandler(.SIGINT);
                 }
             }
         }

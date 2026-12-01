@@ -97,6 +97,25 @@ pub fn __cp_deinit(self: *@This()) void {
     };
 }
 
+pub const FileLockGuard = struct {
+    file: ?std.fs.File,
+    locked: bool,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *FileLockGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.file) |f| {
+                _ = &f;
+                if (self.locked) {
+                    _ = f.unlock();
+                }
+                _ = f.close();
+                self.file = null;
+            }
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: ?*T,
@@ -467,7 +486,7 @@ break :is_stale true;
 };
             if (is_stale) {
                 _ = target_package_json.close();
-                _ = (blk_catch_4: { break :blk_catch_4 ((std.fs.cwd().deleteTree(tempdir_name)) catch |__ce_4| { _ = &__ce_4;  }); });
+                if (std.fs.cwd().deleteTree(tempdir_name)) |_| {} else |__ce_4| { _ = &__ce_4;  }
                 return error.NeedToInstall;
             }
             _ = target_package_json.close();
@@ -563,9 +582,9 @@ pub fn bunxExec(ctx: bun.cli.Command.Context, argv: [][:0]const u8) !void {
         _ = &ORIGINAL_PATH;
         const root_dir_info = try Run.configureEnvForRun(ctx, (&this_transpiler), null, true, true);
         _ = try Run.configurePathForRun(ctx, root_dir_info, (&this_transpiler), (&ORIGINAL_PATH), root_dir_info.abs_path, ctx.debug.run_in_bun);
-        _ = ((this_transpiler.env.map.put("npm_command", "exec")) catch unreachable);
-        _ = ((this_transpiler.env.map.put("npm_lifecycle_event", "bunx")) catch unreachable);
-        _ = ((this_transpiler.env.map.put("npm_lifecycle_script", opts.package_name)) catch unreachable);
+        _ = (this_transpiler.env.map.put("npm_command", "exec")) catch unreachable;
+        _ = (this_transpiler.env.map.put("npm_lifecycle_event", "bunx")) catch unreachable;
+        _ = (this_transpiler.env.map.put("npm_lifecycle_script", opts.package_name)) catch unreachable;
         if (strings.eqlComptime(opts.package_name, "bun-repl")) {
             _ = this_transpiler.env.map.remove("BUN_INSPECT_CONNECT_TO");
             _ = this_transpiler.env.map.remove("BUN_INSPECT_NOTIFY");
@@ -659,7 +678,7 @@ inline else => |path_is_nonzero| try std.fmt.allocPrint(ctx.allocator, bun.pathL
                 if (bun.strings.hasPrefix(out, bunx_cache_dir)) {
                     const is_stale = is_stale: {
                     if (Environment.isWindows) {
-                        var fd_open = (blk_catch_12: { break :blk_catch_12 ((bun.sys.openat(.cwd(), destination, bun.O.RDONLY, 0).unwrap()) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 null; }); });
+                        var fd_open = ((bun.sys.openat(.cwd(), destination, bun.O.RDONLY, 0).unwrap()) catch null);
                         _ = &fd_open;
                         if ((fd_open == null)) {
                             break :is_stale false;
@@ -739,34 +758,73 @@ break :is_stale true;
             _ = Global.exit(1);
         }
         const bunx_install_dir = try std.fs.cwd().makeOpenPath(bunx_cache_dir, .{});
+        _ = install_locked: {
+        const lock_file: ?std.fs.File = ((bunx_install_dir.createFileZ(".bunx.lock", .{ .truncate = false })) catch null);
+        var lock_acquired = false;
+        _ = &lock_acquired;
+        if (lock_file) |lf| {
+            _ = &lf;
+            var ok = true;
+            _ = &ok;
+            if (lf.lock(.exclusive)) |_| {} else |__ce_16| { _ = &__ce_16; ok = false; }
+            lock_acquired = ok;
+        }
+        var _guard_lock = FileLockGuard{ .file = lock_file, .locked = lock_acquired };
+        _ = &_guard_lock;
+        var ___guard_lock_moved = false; _ = &___guard_lock_moved;
+        defer if (!___guard_lock_moved) { ___guard_lock_moved = true; const __T = @TypeOf(_guard_lock); if (@typeInfo(__T) == .optional) { if (_guard_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_lock; _drop_val.__cp_deinit(); } };
+        if ((!do_cache_bust)) {
+            if (bun.which((&path_buf), bunx_cache_dir, (if ((ignore_cwd.len > 0)) "" else this_transpiler.fs.top_level_dir), absolute_in_cache_dir)) |maybe_dest| {
+                _ = &maybe_dest;
+                _ = &maybe_dest;
+                break :install_locked;
+            }
+            if ((opts.binary_name == null)) {
+                const pkg_bin_opt: ?[]const u8 = pkg_bin_blk: {
+                const v = (blk_catch_17: { break :blk_catch_17 ((bunxGetBinNameFromTempDirectory((&this_transpiler), bunx_cache_dir, result_package_name, false)) catch |__ce_17| { _ = &__ce_17; break :pkg_bin_blk null; }); });
+                break :pkg_bin_blk v;
+};
+                if (pkg_bin_opt) |package_name_for_bin| {
+                    _ = &package_name_for_bin;
+                    if ((!strings.eqlLong(package_name_for_bin, initial_bin_name, true))) {
+                        const alt_bin = (blk_catch_18: { break :blk_catch_18 ((std.fmt.bufPrint((&absolute_in_cache_dir_buf), bun.pathLiteral("{s}/node_modules/.bin/{s}{s}"), .{ bunx_cache_dir, package_name_for_bin, bun.exe_suffix })) catch |__ce_18| { _ = &__ce_18; return error.PathTooLong; }); });
+                        if (bun.which((&path_buf), bunx_cache_dir, (if ((ignore_cwd.len > 0)) "" else this_transpiler.fs.top_level_dir), alt_bin)) |maybe_dest2| {
+                            _ = &maybe_dest2;
+                            _ = &maybe_dest2;
+                            break :install_locked;
+                        }
+                    }
+                }
+            }
+        }
         _ = create_package_json: {
-        var package_json = (blk_catch_15: { break :blk_catch_15 ((bunx_install_dir.createFileZ("package.json", .{ .truncate = true })) catch |__ce_15| { _ = &__ce_15; break :create_package_json; }); });
+        var package_json = (blk_catch_19: { break :blk_catch_19 ((bunx_install_dir.createFileZ("package.json", .{ .truncate = true })) catch |__ce_19| { _ = &__ce_19; break :create_package_json; }); });
         _ = &package_json;
         var _guard_pkg_json = CloseGuard(std.fs.File){ .val = package_json };
         _ = &_guard_pkg_json;
         var ___guard_pkg_json_moved = false; _ = &___guard_pkg_json_moved;
         defer if (!___guard_pkg_json_moved) { ___guard_pkg_json_moved = true; const __T = @TypeOf(_guard_pkg_json); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json; _drop_val.__cp_deinit(); } };
-        break :create_package_json (blk_catch_16: { break :blk_catch_16 ((package_json.writeAll("{}\n")) catch |__ce_16| { _ = &__ce_16;  }); });
+        break :create_package_json (blk_catch_20: { break :blk_catch_20 ((package_json.writeAll("{}\n")) catch |__ce_20| { _ = &__ce_20;  }); });
 
 };
         const init_args: [4][]const u8 = .{ try bun.selfExePath(), "add", install_param, "--no-summary" };
         var args = ((bun.BoundedArray(string, 8).fromSlice((&init_args))) catch unreachable);
         _ = &args;
         if (do_cache_bust) {
-            _ = ((args.append("--no-cache")) catch unreachable);
-            _ = ((args.append("--force")) catch unreachable);
+            _ = (args.append("--no-cache")) catch unreachable;
+            _ = (args.append("--force")) catch unreachable;
         }
         if (opts.verbose_install) {
-            _ = ((args.append("--verbose")) catch unreachable);
+            _ = (args.append("--verbose")) catch unreachable;
         }
         if (opts.silent_install) {
-            _ = ((args.append("--silent")) catch unreachable);
+            _ = (args.append("--silent")) catch unreachable;
         }
         const argv_to_use = args.slice();
         _ = debug("installing package: {f}", .{ bun.fmt.fmtSlice(argv_to_use, " ") });
         _ = bun.handleOom(this_transpiler.env.map.put("BUN_INTERNAL_BUNX_INSTALL", "true"));
-        const spawn_res = (blk_catch_22: { break :blk_catch_22 ((bun.spawnSync((&.{ .argv = argv_to_use, .envp = try this_transpiler.env.map.createNullDelimitedEnvMap(bun.default_allocator), .cwd = bunx_cache_dir, .stderr = .inherit, .stdout = .inherit, .stdin = .inherit, .windows = (if (Environment.isWindows) .{ .loop = bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(this_transpiler.env, null)) } else @as(void, undefined)) }))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error <b>{s}<r>", .{ install_param, @errorName(e) });
-        break :blk_catch_22 Global.exit(1); }); });
+        const spawn_res = (blk_catch_26: { break :blk_catch_26 ((bun.spawnSync((&.{ .argv = argv_to_use, .envp = try this_transpiler.env.map.createNullDelimitedEnvMap(bun.default_allocator), .cwd = bunx_cache_dir, .stderr = .inherit, .stdout = .inherit, .stdin = .inherit, .windows = (if (Environment.isWindows) .{ .loop = bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(this_transpiler.env, null)) } else @as(void, undefined)) }))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error <b>{s}<r>", .{ install_param, @errorName(e) });
+        break :blk_catch_26 Global.exit(1); }); });
         const spawn_result = (switch (spawn_res) {
 .err => |e| {
 {
@@ -776,33 +834,42 @@ break :is_stale true;
 },
 .result => |result| result,
 });
-        switch (spawn_result.status) {
+        break :install_locked (switch (spawn_result.status) {
 .exited => |exit| {
-if (exit.signal.valid()) {
-            if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
-                _ = bun.crash_handler.suppressReporting();
+{
+            if (exit.signal.valid()) {
+                if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
+                    _ = bun.crash_handler.suppressReporting();
+                }
+                _ = Global.raiseIgnoringPanicHandler(exit.signal);
             }
-            _ = Global.raiseIgnoringPanicHandler(exit.signal);
-        }
-        if ((exit.code != 0)) {
-            _ = Global.exit(exit.code);
+            if ((exit.code != 0)) {
+                _ = Global.exit(exit.code);
+            }
         }
 },
 .signaled => |signal| {
-if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
-            _ = bun.crash_handler.suppressReporting();
+{
+            if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
+                _ = bun.crash_handler.suppressReporting();
+            }
+            _ = Global.raiseIgnoringPanicHandler(signal);
         }
-        _ = Global.raiseIgnoringPanicHandler(signal);
 },
 .err => |e| {
-_ = Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error:\n{f}", .{ install_param, e });
-        _ = Global.exit(1);
+{
+            _ = Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error:\n{f}", .{ install_param, e });
+            _ = Global.exit(1);
+        }
 },
 else => {
-
+{
+        }
 },
-}
-        absolute_in_cache_dir = (blk_catch_23: { break :blk_catch_23 ((std.fmt.bufPrint((&absolute_in_cache_dir_buf), bun.pathLiteral("{s}/node_modules/.bin/{s}{s}"), .{ bunx_cache_dir, initial_bin_name, bun.exe_suffix })) catch |__ce_23| { _ = &__ce_23; return error.PathTooLong; }); });
+});
+
+};
+        absolute_in_cache_dir = (blk_catch_27: { break :blk_catch_27 ((std.fmt.bufPrint((&absolute_in_cache_dir_buf), bun.pathLiteral("{s}/node_modules/.bin/{s}{s}"), .{ bunx_cache_dir, initial_bin_name, bun.exe_suffix })) catch |__ce_27| { _ = &__ce_27; return error.PathTooLong; }); });
         if (bun.which((&path_buf), bunx_cache_dir, (if ((ignore_cwd.len > 0)) "" else this_transpiler.fs.top_level_dir), absolute_in_cache_dir)) |dest| {
             _ = &dest;
             const out = bun.asByteSlice(dest);
@@ -811,13 +878,13 @@ else => {
         }
         if ((opts.binary_name == null)) {
             const pkg_bin_opt2: ?[]const u8 = pkg_bin_blk2: {
-            const v = (blk_catch_24: { break :blk_catch_24 ((bunxGetBinNameFromTempDirectory((&this_transpiler), bunx_cache_dir, result_package_name, false)) catch |__ce_24| { _ = &__ce_24; break :pkg_bin_blk2 null; }); });
+            const v = (blk_catch_28: { break :blk_catch_28 ((bunxGetBinNameFromTempDirectory((&this_transpiler), bunx_cache_dir, result_package_name, false)) catch |__ce_28| { _ = &__ce_28; break :pkg_bin_blk2 null; }); });
             break :pkg_bin_blk2 v;
 };
             if (pkg_bin_opt2) |package_name_for_bin| {
                 _ = &package_name_for_bin;
                 if ((!strings.eqlLong(package_name_for_bin, initial_bin_name, true))) {
-                    absolute_in_cache_dir = (blk_catch_25: { break :blk_catch_25 ((std.fmt.bufPrint((&absolute_in_cache_dir_buf), "{s}/node_modules/.bin/{s}{s}", .{ bunx_cache_dir, package_name_for_bin, bun.exe_suffix })) catch |__ce_25| { _ = &__ce_25; return error.PathTooLong; }); });
+                    absolute_in_cache_dir = (blk_catch_29: { break :blk_catch_29 ((std.fmt.bufPrint((&absolute_in_cache_dir_buf), "{s}/node_modules/.bin/{s}{s}", .{ bunx_cache_dir, package_name_for_bin, bun.exe_suffix })) catch |__ce_29| { _ = &__ce_29; return error.PathTooLong; }); });
                     if (bun.which((&path_buf), bunx_cache_dir, (if ((ignore_cwd.len > 0)) "" else this_transpiler.fs.top_level_dir), absolute_in_cache_dir)) |dest| {
                         _ = &dest;
                         const out = bun.asByteSlice(dest);

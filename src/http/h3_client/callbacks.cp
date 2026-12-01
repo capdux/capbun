@@ -79,10 +79,9 @@ export fn register(qctx: *quic.Context) {
             if (target != null) {
                 let st = target.?;
                 st.qstream = s;
+                st.pending_request_write = true;
                 s.ext(Stream).* = st;
-                encode.writeRequest(session, st, s) catch (e) {
-                    session.fail(st, e);
-                };
+                s.wantWrite(true);
             } else {
                 s.close();
                 return;
@@ -143,6 +142,13 @@ export fn register(qctx: *quic.Context) {
 
 @c pub fn onStreamWritable(s: *quic.Stream) {
     if (stream := s.ext(Stream).*) {
+        if (stream.pending_request_write) {
+            stream.pending_request_write = false;
+            encode.writeRequest(stream.session, stream, s) catch (e) {
+                stream.session.fail(stream, e);
+            };
+            return;
+        }
         encode.drainSendBody(stream, s);
     }
 }

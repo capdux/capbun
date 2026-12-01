@@ -874,6 +874,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
 
       this.push(null);
+      this.read(0);
     }
   }
   #closeHandle(handle, callback) {
@@ -883,7 +884,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     // lets sync check and destroy the request if it's not complete
     const message = this._httpMessage;
     const req = message?.req;
-    if (req && !req.complete) {
+    if (req && (!req.complete || !message.writableFinished)) {
       // at this point the handle is not destroyed yet, lets destroy the request
       req.destroy();
     }
@@ -895,7 +896,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     const message = this._httpMessage;
     const req = message?.req;
 
-    if (req && !req.complete && !req[kHandle]?.upgraded) {
+    if (req && (!req.complete || !message.writableFinished) && !req[kHandle]?.upgraded) {
       // At this point the socket is already destroyed; let's avoid UAF
       req[kHandle] = undefined;
       if (req.listenerCount("error") > 0) {
@@ -912,6 +913,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       for (let i = 0; i < queue.length; i++) {
         const entry = queue[i];
         const { http_req, http_res } = entry;
+        entry.handle?.setClosed?.();
+        http_res[kHandle]?.setClosed?.();
         http_res[kQueued] = false;
         if (http_req && !http_req.complete && !http_req[kHandle]?.upgraded) {
           http_req[kHandle] = undefined;

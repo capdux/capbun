@@ -103,7 +103,7 @@ export enum Decompressor {
                 reader.list = body_out_str.list;
                 reader.zlib.next_out = unsafe { @ptrCast(&body_out_str.list.items[initial]) };
                 reader.zlib.avail_out = @intCast(@min(body_out_str.list.capacity - initial, std.math.maxInt(u32)));
-                reader.zlib.total_out = @intCast(@min(initial, std.math.maxInt(u32)));
+                reader.zlib.total_out = @intCast(@min(initial, std.math.maxInt(bun.zlib.uLong)));
             },
             .brotli(reader) => {
                 reader.input = buffer;

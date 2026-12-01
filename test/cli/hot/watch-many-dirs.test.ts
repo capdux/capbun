@@ -207,6 +207,8 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
       cwd: String(dir),
       env: {
         ...bunEnv,
+        BUN_DEBUG_QUIET_LOGS: undefined,
+        BUN_DEBUG_hot_reloader: "1",
         // Bun's built-in ASAN defaults turn LSan off. Destructing the VM on exit
         // frees what JS still referenced, so only lost allocations get reported.
         ASAN_OPTIONS: [bunEnv.ASAN_OPTIONS, "detect_leaks=1"].filter(Boolean).join(":"),
@@ -219,11 +221,13 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
     });
     const stderrText = proc.stderr.text();
 
+    let stdoutEvictions = 0;
     const iter = forEachLine(proc.stdout);
     const waitForLine = async (expected: string) => {
       while (true) {
         const { value: line, done } = await iter.next();
         if (done) throw new Error(`--hot exited before printing "${expected}" (exit ${proc.exitCode})`);
+        if (line.includes("Removing file:")) stdoutEvictions++;
         if (line === expected) return;
       }
     };
@@ -233,10 +237,17 @@ if (globalThis.reloaded++ >= ${maxCount}) process.exit(0);
       writeFileSync(join(dir, "lib", "dep.js"), `export const value = ${i};`);
       await waitForLine(`RELOAD ${i}`);
     }
-    const [stderr, exitCode] = await Promise.all([stderrText, proc.exited]);
+    const drainStdout = async () => {
+      while (true) {
+        const { value: line, done } = await iter.next();
+        if (done) break;
+        if (line.includes("Removing file:")) stdoutEvictions++;
+      }
+    };
+    const [stderr, exitCode] = await Promise.all([stderrText, proc.exited, drainStdout()]);
 
     // One edit can produce more than one directory event, so this is a lower bound.
-    const evictions = stderr.split("\n").filter(line => line.includes("Removing file:")).length;
+    const evictions = stdoutEvictions + stderr.split("\n").filter(line => line.includes("Removing file:")).length;
     expect(evictions).toBeGreaterThanOrEqual(edits);
     expect(stderr).toContain("LeakSanitizer: checking for leaks");
     // LSan prints one blank-line-separated block per leaking allocation stack

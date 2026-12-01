@@ -1052,10 +1052,10 @@ return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, e.toS
             if (bun.Environment.isPosix) {
                 spawn_options.no_sigpipe = no_sigpipe;
             }
-            _ = (blk_catch_0: { break :blk_catch_0 ((spawn_args.cmd_parent.args.append(null)) catch |__ce_0| { _ = &__ce_0; _ = spawn_options.deinit();
-            return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, "out of memory")) } }; }); });
-            _ = (blk_catch_1: { break :blk_catch_1 ((spawn_args.env_array.append(allocator, null)) catch |__ce_1| { _ = &__ce_1; _ = spawn_options.deinit();
-            return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, "out of memory")) } }; }); });
+            if (spawn_args.cmd_parent.args.append(null)) |_| {} else |__ce_0| { _ = &__ce_0; _ = spawn_options.deinit();
+            return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, "out of memory")) } }; }
+            if (spawn_args.env_array.append(allocator, null)) |_| {} else |__ce_1| { _ = &__ce_1; _ = spawn_options.deinit();
+            return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, "out of memory")) } }; }
             var spawn_result = (switch ((blk_catch_2: { break :blk_catch_2 (((blk: {
             break :blk bun.spawn.spawnProcess((&spawn_options), @ptrCast(spawn_args.cmd_parent.args.items.ptr), @ptrCast(spawn_args.env_array.items.ptr));
 
@@ -1149,6 +1149,17 @@ pub fn onProcessExit(self: *ShellSubprocess, _proc: *Process, status: bun.spawn.
             }
             const exit_code: ?u8 = brk: {
             if ((status == .exited)) {
+                if (comptime bun.Environment.isWindows) {
+                    if ((status.exited.raw == bun.cli.ctrl_c.STATUS_CONTROL_C_EXIT)) {
+                        self.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
+                }
+                if (status.signalCode()) |sig| {
+                    _ = &sig;
+                    if ((sig == .SIGINT)) {
+                        self.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
+                }
                 break :brk status.exited.code;
             }
             if ((status == .err)) {
@@ -1156,6 +1167,9 @@ pub fn onProcessExit(self: *ShellSubprocess, _proc: *Process, status: bun.spawn.
             if ((status == .signaled)) {
                 if (status.signalCode()) |code| {
                     _ = &code;
+                    if ((code == .SIGINT)) {
+                        self.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
                     break :brk (code.toExitCode()).?;
                 }
             }

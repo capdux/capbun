@@ -129,8 +129,7 @@ virtual_machine: *VirtualMachine = undefined,
 waker: ?Waker = null,
 forever_timer: ?*uws.Timer = null,
 deferred_tasks: DeferredTaskQueue = .{},
-uws_loop: if (Environment.isWindows) ?*uws.Loop else void = (if (Environment.isWindows) null else ({
-})),
+uws_loop: ?*uws.Loop = null,
 debug: Debug = .{},
 entered_event_loop_count: isize = 0,
 concurrent_ref: std.atomic.Value(i32) = std.atomic.Value(i32).init(0),
@@ -151,7 +150,7 @@ pub fn exit(self: *EventLoop) void {
         _ = self.debug.exit();
         }
         if (((count == 1) and (!self.virtual_machine.is_inside_deferred_task_queue))) {
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.drainMicrotasksWithGlobal(self.global, self.virtual_machine.jsc_vm)) catch |__ce_0| { _ = &__ce_0;  }); });
+            if (self.drainMicrotasksWithGlobal(self.global, self.virtual_machine.jsc_vm)) |_| {} else |__ce_0| { _ = &__ce_0;  }
         }
         self.entered_event_loop_count = (self.entered_event_loop_count - 1);
 }
@@ -213,7 +212,7 @@ pub fn drainMicrotasks(self: *EventLoop) bun.JSTerminated!void {
 
 pub fn maybeDrainMicrotasks(self: *EventLoop) void {
         if (((self.entered_event_loop_count == 0) and (!self.virtual_machine.is_inside_deferred_task_queue))) {
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.drainMicrotasksWithGlobal(self.global, self.virtual_machine.jsc_vm)) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (self.drainMicrotasksWithGlobal(self.global, self.virtual_machine.jsc_vm)) |_| {} else |__ce_1| { _ = &__ce_1;  }
         }
 }
 
@@ -222,7 +221,7 @@ pub fn runCallback(self: *EventLoop, callback: jsc.JSValue, globalObject: *jsc.J
         defer {
         _ = self.exit();
         }
-        _ = (blk_catch_2: { break :blk_catch_2 ((callback.call(globalObject, recv, arguments)) catch |e| { _ = &e; break :blk_catch_2 globalObject.reportActiveExceptionAsUnhandled(e); }); });
+        if (callback.call(globalObject, recv, arguments)) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
 }
 
 pub fn runCallbackWithResultAndForcefullyDrainMicrotasks(self: *EventLoop, callback: jsc.JSValue, globalObject: *jsc.JSGlobalObject, recv: jsc.JSValue, arguments: []const jsc.JSValue) !jsc.JSValue {
@@ -245,7 +244,7 @@ pub fn runCallbackWithResult(self: *EventLoop, callback: jsc.JSValue, globalObje
 pub fn tickWithCount(self: *EventLoop, virtual_machine: *VirtualMachine) u32 {
         var counter: u32 = 0;
         _ = &counter;
-        _ = (blk_catch_4: { break :blk_catch_4 ((tickQueueWithCount(self, virtual_machine, (&counter))) catch |__ce_4| { _ = &__ce_4;  }); });
+        if (tickQueueWithCount(self, virtual_machine, (&counter))) |_| {} else |__ce_4| { _ = &__ce_4;  }
         return counter;
 }
 
@@ -288,7 +287,7 @@ pub fn hasPendingRefs(self: EventLoop) bool {
 
 pub fn updateCounts(self: *EventLoop) void {
         const delta = self.concurrent_ref.swap(0, .seq_cst);
-        var loop = self.virtual_machine.event_loop_handle.?;
+        var loop = self.usocketsLoop();
         _ = &loop;
         if (comptime Environment.isWindows) {
             if ((delta > 0)) {
@@ -337,7 +336,7 @@ pub fn tickConcurrentWithCount(self: *EventLoop) usize {
         if ((start_count == 0)) {
             self.tasks.head = 0;
         }
-        _ = ((self.tasks.ensureUnusedCapacity(count)) catch unreachable);
+        _ = (self.tasks.ensureUnusedCapacity(count)) catch unreachable;
         var writable = self.tasks.writableSlice(0);
         _ = &writable;
         var to_destroy: ?*ConcurrentTask = null;
@@ -369,7 +368,7 @@ pub fn usocketsLoop(self: *const EventLoop) *uws.Loop {
         if (comptime Environment.isWindows) {
             return self.uws_loop.?;
         }
-        return self.virtual_machine.event_loop_handle.?;
+        return ((self.uws_loop) orelse (self.virtual_machine.event_loop_handle.?));
 }
 
 pub fn autoTick(self: *EventLoop) void {
@@ -518,7 +517,7 @@ pub fn tick(self: *EventLoop) void {
                     return;
                 }
             }
-            _ = (blk_catch_9: { break :blk_catch_9 ((self.drainMicrotasksWithGlobal(global, global_vm)) catch |__ce_9| { _ = &__ce_9; return; }); });
+            if (self.drainMicrotasksWithGlobal(global, global_vm)) |_| {} else |__ce_9| { _ = &__ce_9; return; }
             if ((scope.hasException() or global_vm.hasTerminationRequest())) {
                 return;
             }
@@ -589,7 +588,7 @@ else => {
 }
 
 pub fn enqueueTask(self: *EventLoop, task: Task) void {
-        _ = ((self.tasks.writeItem(task)) catch unreachable);
+        _ = (self.tasks.writeItem(task)) catch unreachable;
 }
 
 pub fn enqueueImmediateTask(self: *EventLoop, task: *Timer.ImmediateObject) void {
@@ -603,14 +602,14 @@ pub fn ensureWaker(self: *EventLoop) void {
                 self.uws_loop = bun.uws.Loop.get();
                 self.virtual_machine.event_loop_handle = Async.Loop.get();
             } else {
-                self.virtual_machine.event_loop_handle = bun.Async.Loop.get();
+                const loop = bun.Async.Loop.get();
+                self.uws_loop = loop;
+                self.virtual_machine.event_loop_handle = loop;
             }
             _ = self.virtual_machine.gc_controller.init(self.virtual_machine);
         }
-        if (comptime Environment.isWindows) {
-            if ((self.uws_loop == null)) {
-                self.uws_loop = bun.uws.Loop.get();
-            }
+        if ((self.uws_loop == null)) {
+            self.uws_loop = bun.uws.Loop.get();
         }
         _ = bun.uws.Loop.get().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(self));
 }

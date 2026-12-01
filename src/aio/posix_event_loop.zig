@@ -373,6 +373,7 @@ pub const FilePoll = struct {
     owner: Owner = Owner.Null,
     generation_number: KQueueGenerationNumber = 0,
     next_to_free: ?*FilePoll = null,
+    registered_loop: ?*Loop = null,
     allocator_type: AllocatorType = .js,
     pub var max_generation_number: KQueueGenerationNumber = 0;
 
@@ -458,7 +459,7 @@ pub fn deinit(self: *FilePoll) void {
 .js => {
 const vm = jsc.VirtualMachine.get();
             const handle = jsc.AbstractVM(vm);
-            const loop = bun.uws.Loop.get();
+            const loop = ((self.registered_loop) orelse (bun.uws.Loop.get()));
             const file_polls = handle.filePolls();
             _ = self.deinitPossiblyDefer(vm, loop, file_polls, false);
 },
@@ -477,7 +478,7 @@ pub fn deinitForceUnregister(self: *FilePoll) void {
 .js => {
 var vm = jsc.VirtualMachine.get();
             _ = &vm;
-            const loop = bun.uws.Loop.get();
+            const loop = ((self.registered_loop) orelse (bun.uws.Loop.get()));
             _ = self.deinitPossiblyDefer(vm, loop, vm.rareData().filePolls(vm), true);
 },
 .mini => {
@@ -500,7 +501,7 @@ pub fn deinitPossiblyDefer(self: *FilePoll, vm: anytype, loop: *Loop, polls: *Fi
 
 pub fn deinitWithVM(self: *FilePoll, vm_: anytype) void {
             const vm = jsc.AbstractVM(vm_);
-            const loop = (if ((self.allocator_type == .js)) bun.uws.Loop.get() else vm.platformEventLoop());
+            const loop = (if ((self.allocator_type == .js)) ((self.registered_loop) orelse (bun.uws.Loop.get())) else vm.platformEventLoop());
             _ = self.deinitPossiblyDefer(vm_, loop, vm.filePolls(), false);
     }
 
@@ -652,6 +653,7 @@ pub fn enableKeepingProcessAlive(self: *FilePoll, event_loop_ctx_: anytype) void
     }
 
 pub fn deactivate(self: *FilePoll, loop: *Loop) void {
+            self.registered_loop = null;
             if (self.flags.contains(.has_incremented_poll_count)) {
                 _ = loop.dec();
             }
@@ -662,6 +664,7 @@ pub fn deactivate(self: *FilePoll, loop: *Loop) void {
     }
 
 pub fn activate(self: *FilePoll, loop: *Loop) void {
+            self.registered_loop = loop;
             _ = self.flags.remove(.closed);
             if ((!self.flags.contains(.has_incremented_poll_count))) {
                 _ = loop.inc();

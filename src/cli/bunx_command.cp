@@ -34,6 +34,20 @@ struct CloseGuard<T> {
     }
 }
 
+struct FileLockGuard {
+    file: std.fs.File?,
+    locked: bool,
+    ~init() {
+        if (f := _.file) {
+            if (_.locked) {
+                f.unlock();
+            }
+            f.close();
+            _.file = null;
+        }
+    }
+}
+
 struct DeinitGuard<T> {
     ptr: *T!?,
     ~init() {
@@ -687,87 +701,132 @@ pub fn bunxExec(ctx: bun.cli.Command.Context, argv: [][:0]const u8)! {
 
     const bunx_install_dir = std.fs.cwd().makeOpenPath(bunx_cache_dir, .{})?;
 
-    create_package_json: {
-        let package_json = bunx_install_dir.createFileZ("package.json", .{ .truncate = true }) catch break :create_package_json;
-        const _guard_pkg_json = CloseGuard<std.fs.File>{ val: package_json };
-        package_json.writeAll("{}\n") catch {};
-    }
+    install_locked: {
+        const lock_file: std.fs.File? = bunx_install_dir.createFileZ(".bunx.lock", .{ .truncate = false }) catch null;
+        let lock_acquired = false;
+        if (lf := lock_file) {
+            let ok = true;
+            lf.lock(.exclusive) catch {
+                ok = false;
+            };
+            lock_acquired = ok;
+        }
+        const _guard_lock = FileLockGuard{ file: lock_file, locked: lock_acquired };
 
-    const init_args: [4][]const u8 = [
-        bun.selfExePath()?,
-        "add",
-        install_param,
-        "--no-summary",
-    ];
-    let args = bun.BoundedArray(string, 8).fromSlice(&init_args) catch unreachable;
+        if (!do_cache_bust) {
+            if (maybe_dest := bun.which(
+                &path_buf,
+                bunx_cache_dir,
+                if (ignore_cwd.len > 0) "" else this_transpiler.fs.top_level_dir,
+                absolute_in_cache_dir,
+            )) {
+                * = maybe_dest;
+                break :install_locked;
+            }
+            if (opts.binary_name == null) {
+                const pkg_bin_opt: ([]const u8)? = pkg_bin_blk: {
+                    const v = bunxGetBinNameFromTempDirectory(&this_transpiler, bunx_cache_dir, result_package_name, false) catch break :pkg_bin_blk null;
+                    break :pkg_bin_blk v;
+                };
+                if (package_name_for_bin := pkg_bin_opt) {
+                    if (!strings.eqlLong(package_name_for_bin, initial_bin_name, true)) {
+                        const alt_bin = std.fmt.bufPrint(&absolute_in_cache_dir_buf, bun.pathLiteral("{s}/node_modules/.bin/{s}{s}"), .{ bunx_cache_dir, package_name_for_bin, bun.exe_suffix }) catch return error.PathTooLong;
+                        if (maybe_dest2 := bun.which(
+                            &path_buf,
+                            bunx_cache_dir,
+                            if (ignore_cwd.len > 0) "" else this_transpiler.fs.top_level_dir,
+                            alt_bin,
+                        )) {
+                            * = maybe_dest2;
+                            break :install_locked;
+                        }
+                    }
+                }
+            }
+        }
 
-    if (do_cache_bust) {
-        args.append("--no-cache") catch unreachable;
-        args.append("--force") catch unreachable;
-    }
+        create_package_json: {
+            let package_json = bunx_install_dir.createFileZ("package.json", .{ .truncate = true }) catch break :create_package_json;
+            const _guard_pkg_json = CloseGuard<std.fs.File>{ val: package_json };
+            package_json.writeAll("{}\n") catch {};
+        }
 
-    if (opts.verbose_install) {
-        args.append("--verbose") catch unreachable;
-    }
+        const init_args: [4][]const u8 = [
+            bun.selfExePath()?,
+            "add",
+            install_param,
+            "--no-summary",
+        ];
+        let args = bun.BoundedArray(string, 8).fromSlice(&init_args) catch unreachable;
 
-    if (opts.silent_install) {
-        args.append("--silent") catch unreachable;
-    }
+        if (do_cache_bust) {
+            args.append("--no-cache") catch unreachable;
+            args.append("--force") catch unreachable;
+        }
 
-    const argv_to_use = args.slice();
+        if (opts.verbose_install) {
+            args.append("--verbose") catch unreachable;
+        }
 
-    debug("installing package: {f}", .{ bun.fmt.fmtSlice(argv_to_use, " ") });
-    bun.handleOom(this_transpiler.env.map.put("BUN_INTERNAL_BUNX_INSTALL", "true"));
+        if (opts.silent_install) {
+            args.append("--silent") catch unreachable;
+        }
 
-    const spawn_res = bun.spawnSync(&.{
-        .argv = argv_to_use,
-        .envp = this_transpiler.env.map.createNullDelimitedEnvMap(bun.default_allocator)?,
-        .cwd = bunx_cache_dir,
-        .stderr = .inherit,
-        .stdout = .inherit,
-        .stdin = .inherit,
-        .windows = if (Environment.isWindows) .{
-            .loop = bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(this_transpiler.env, null)),
-        } else @as(void, undefined),
-    }) catch e => {
-        Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error <b>{s}<r>", .{ install_param, @errorName(e) });
-        Global.exit(1);
-    };
+        const argv_to_use = args.slice();
 
-    const spawn_result = switch (spawn_res) {
-        .err e => {
-            * = e;
+        debug("installing package: {f}", .{ bun.fmt.fmtSlice(argv_to_use, " ") });
+        bun.handleOom(this_transpiler.env.map.put("BUN_INTERNAL_BUNX_INSTALL", "true"));
+
+        const spawn_res = bun.spawnSync(&.{
+            .argv = argv_to_use,
+            .envp = this_transpiler.env.map.createNullDelimitedEnvMap(bun.default_allocator)?,
+            .cwd = bunx_cache_dir,
+            .stderr = .inherit,
+            .stdout = .inherit,
+            .stdin = .inherit,
+            .windows = if (Environment.isWindows) .{
+                .loop = bun.jsc.EventLoopHandle.init(bun.jsc.MiniEventLoop.initGlobal(this_transpiler.env, null)),
+            } else @as(void, undefined),
+        }) catch e => {
+            Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error <b>{s}<r>", .{ install_param, @errorName(e) });
             Global.exit(1);
-        },
-        .result result => result,
-    };
+        };
 
-    switch (spawn_result.status) {
-        .exited exit => {
-            if (exit.signal.valid()) {
+        const spawn_result = switch (spawn_res) {
+            .err e => {
+                * = e;
+                Global.exit(1);
+            },
+            .result result => result,
+        };
+
+        switch (spawn_result.status) {
+            .exited exit => {
+                if (exit.signal.valid()) {
+                    if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
+                        bun.crash_handler.suppressReporting();
+                    }
+
+                    Global.raiseIgnoringPanicHandler(exit.signal);
+                }
+
+                if (exit.code != 0) {
+                    Global.exit(exit.code);
+                }
+            },
+            .signaled signal => {
                 if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
                     bun.crash_handler.suppressReporting();
                 }
 
-                Global.raiseIgnoringPanicHandler(exit.signal);
-            }
-
-            if (exit.code != 0) {
-                Global.exit(exit.code);
-            }
-        },
-        .signaled signal => {
-            if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
-                bun.crash_handler.suppressReporting();
-            }
-
-            Global.raiseIgnoringPanicHandler(signal);
-        },
-        .err e => {
-            Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error:\n{f}", .{ install_param, e });
-            Global.exit(1);
-        },
-        else => {},
+                Global.raiseIgnoringPanicHandler(signal);
+            },
+            .err e => {
+                Output.prettyErrorln("<r><red>error<r>: bunx failed to install <b>{s}<r> due to error:\n{f}", .{ install_param, e });
+                Global.exit(1);
+            },
+            else => {},
+        }
     }
 
     absolute_in_cache_dir = std.fmt.bufPrint(&absolute_in_cache_dir_buf, bun.pathLiteral("{s}/node_modules/.bin/{s}{s}"), .{ bunx_cache_dir, initial_bin_name, bun.exe_suffix }) catch return error.PathTooLong;

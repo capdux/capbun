@@ -792,6 +792,24 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
 } else null);
             if (unix_socket_path_slice) |usp| {
                 _ = &usp;
+                if (comptime ssl) {
+                    const sni_host = brk: {
+                    if (ssl_config) |cfg| {
+                        _ = &cfg;
+                        if (cfg.server_name) |sn_ptr| {
+                            _ = &sn_ptr;
+                            const sn = std.mem.span(sn_ptr);
+                            if ((sn.len > 0)) {
+                                break :brk stripIPv6Brackets(sn);
+                            }
+                        }
+                    }
+                    break :brk stripIPv6Brackets(host_slice.slice());
+};
+                    if (((sni_host.len > 0) and (!isStrictIPAddress(sni_host)))) {
+                        client.hostname = (blk_catch_7: { break :blk_catch_7 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 ""; }); });
+                    }
+                }
                 if (((Socket.connectUnixGroup(group, kind, secure_ptr, usp.slice(), client, false)) catch null)) |socket| {
                     _ = &socket;
                     client.tcp = socket;
@@ -800,24 +818,6 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                         return null;
                     }
                     bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
-                    if (comptime ssl) {
-                        const sni_host = brk: {
-                        if (ssl_config) |cfg| {
-                            _ = &cfg;
-                            if (cfg.server_name) |sn_ptr| {
-                                _ = &sn_ptr;
-                                const sn = std.mem.span(sn_ptr);
-                                if ((sn.len > 0)) {
-                                    break :brk stripIPv6Brackets(sn);
-                                }
-                            }
-                        }
-                        break :brk stripIPv6Brackets(host_slice.slice());
-};
-                        if (((sni_host.len > 0) and (!isStrictIPAddress(sni_host)))) {
-                            client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
-                        }
-                    }
                     _ = client.tcp.timeout(getHandshakeTimeout());
                     client.state = .reading;
                     _ = client.ref();

@@ -455,7 +455,8 @@ pub fn take(self: *ShellCatch) Syscall.Error {
 pub const InterpreterFlags = packed struct(u8) {
     done: bool = false,
     quiet: bool = false,
-    __unused: u6 = 0,
+    killed_by_sigint: bool = false,
+    __unused: u5 = 0,
 };
 
 pub const _ShellExecEnvBufio = union(enum) {
@@ -1079,6 +1080,14 @@ else => {
     }
 
 pub fn initAndRunFromSource(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ?[]const u8) !ExitCode {
+            return ThisInterpreter.initAndRunFromSourceImpl(ctx, mini, path_for_errors, src, cwd, null);
+    }
+
+pub fn initAndRunFromSourceWithSigint(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ?[]const u8, out_killed_by_sigint: *bool) !ExitCode {
+            return ThisInterpreter.initAndRunFromSourceImpl(ctx, mini, path_for_errors, src, cwd, out_killed_by_sigint);
+    }
+
+pub fn initAndRunFromSourceImpl(ctx: bun.cli.Command.Context, mini: *jsc.MiniEventLoop, path_for_errors: []const u8, src: []const u8, cwd: ?[]const u8, out_killed_by_sigint: ?*bool) !ExitCode {
             bun.analytics.Features.standalone_shell = (bun.analytics.Features.standalone_shell + 1);
             var shargs = ShellArgs.init();
             _ = &shargs;
@@ -1126,6 +1135,10 @@ else => {
 },
 }
             _ = mini.tick((&is_done), (&IsDone.isDone));
+            if (out_killed_by_sigint) |out| {
+                _ = &out;
+                out.* = interp.flags.killed_by_sigint;
+            }
             const code = interp.exit_code.?;
             _ = interp.deinitFromExec();
             return code;

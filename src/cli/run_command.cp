@@ -427,14 +427,43 @@ pub struct RunCommand {
         }
 
         if (!use_system_shell) {
+            let old_sigint: bun.sys.Sigaction = undefined;
+            let has_old_sigint = false;
+            if (!Environment.isWindows) {
+                let ignore_sa = bun.sys.Sigaction{
+                    handler: { handler: std.posix.SIG.IGN },
+                    mask: bun.sys.sigemptyset(),
+                    flags: 0,
+                };
+                bun.sys.sigaction(std.posix.SIG.INT, &ignore_sa, &old_sigint);
+                has_old_sigint = true;
+            }
             const mini = bun.jsc.MiniEventLoop.initGlobal(env, cwd);
-            const code = bun.shell.Interpreter.initAndRunFromSource(ctx, mini, name, copy_script.items, cwd) catch e => {
+            let killed_by_sigint = false;
+            const code = bun.shell.Interpreter.initAndRunFromSourceWithSigint(ctx, mini, name, copy_script.items, cwd, &killed_by_sigint) catch e => {
+                if (!Environment.isWindows && has_old_sigint) {
+                    bun.sys.sigaction(std.posix.SIG.INT, &old_sigint, null);
+                }
                 if (!silent) {
                     Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r> due to error <b>{s}<r>", .{ name, @errorName(e) });
                 }
 
                 Global.exit(1);
             };
+            if (!Environment.isWindows && has_old_sigint) {
+                bun.sys.sigaction(std.posix.SIG.INT, &old_sigint, null);
+            }
+
+            if (killed_by_sigint) {
+                if (comptime Environment.isWindows) {
+                    ctrl_c.exitLikeChild();
+                } else {
+                    if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
+                        bun.crash_handler.suppressReporting();
+                    }
+                    Global.raiseIgnoringPanicHandler(.SIGINT);
+                }
+            }
 
             if (code > 0) {
                 if (code != 2 && !silent) {

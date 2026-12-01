@@ -391,7 +391,7 @@ console.log(Component);
 
 // The stylesheets that `bun create` writes, byte for byte. A test that puts one of
 // them on disk sets up what an earlier run left behind.
-const projects = path.join(import.meta.dir, "../../../src/runtime/cli/create/projects");
+const projects = path.join(import.meta.dir, "../../../src/cli/create/projects");
 const REACT_CSS = readFileSync(path.join(projects, "react-spa/REPLACE_ME_WITH_YOUR_APP_FILE_NAME.css"), "utf8");
 const TAILWIND_CSS = readFileSync(
   path.join(projects, "react-tailwind-spa/REPLACE_ME_WITH_YOUR_APP_FILE_NAME.css"),

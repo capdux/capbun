@@ -147,7 +147,7 @@ pub const ParentPtr = StatePtrUnion(.{
 
         if (_.left == null) {
             _.left = exit_code;
-            if ((_.node.op == .And && exit_code != 0) || (_.node.op == .Or && exit_code == 0)) {
+            if (_.base.interpreter.flags.killed_by_sigint || (_.node.op == .And && exit_code != 0) || (_.node.op == .Or && exit_code == 0)) {
                 return _.parent.childDone(_, exit_code);
             }
 

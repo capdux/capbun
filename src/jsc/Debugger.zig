@@ -166,10 +166,11 @@ return;
             const file_path = runner.files.get(active_file.file_id).source.path.text;
             var source_url = bun.String.init(file_path);
             _ = &source_url;
-            var max_id: i32 = 0;
+            var max_id: i32 = bun_test.ScopeFunctions.max_test_id_for_debugger;
             _ = &max_id;
             const root_scope = active_file.collection.root_scope;
             _ = retroactivelyReportScope(agent, root_scope, -1, (&max_id), (&source_url));
+            bun_test.ScopeFunctions.max_test_id_for_debugger = max_id;
             _ = debug("retroactively reported {} tests", .{ max_id });
     }
 
@@ -468,7 +469,7 @@ pub fn startJSDebuggerThread(other_vm: *VirtualMachine) void {
         _ = &vm;
         vm.allocator = arena_.allocator();
         vm.@"arena" = (&arena_);
-        _ = (blk_catch_3: { break :blk_catch_3 ((env_loader.loadProcess()) catch |__ce_3| { _ = &__ce_3; @panic("Failed to load process env"); }); });
+        if (env_loader.loadProcess()) |_| {} else |__ce_3| { _ = &__ce_3; @panic("Failed to load process env"); }
         vm.is_main_thread = false;
         _ = vm.eventLoop().ensureWaker();
         const callback = jsc.OpaqueWrap(VirtualMachine, start);
@@ -596,7 +597,7 @@ pub fn start(other_vm: *VirtualMachine) void {
         }
         _ = vm.global.handleRejectedPromises();
         if ((vm.log.msgs.items.len > 0)) {
-            _ = (blk_catch_4: { break :blk_catch_4 ((vm.log.print(Output.errorWriter())) catch |__ce_4| { _ = &__ce_4;  }); });
+            if (vm.log.print(Output.errorWriter())) |_| {} else |__ce_4| { _ = &__ce_4;  }
             _ = Output.prettyErrorln("\n", .{});
             _ = Output.flush();
         }

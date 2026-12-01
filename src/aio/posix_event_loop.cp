@@ -321,6 +321,7 @@ pub struct FilePoll {
 
     generation_number: KQueueGenerationNumber = 0,
     next_to_free: (*FilePoll)? = null,
+    registered_loop: (*Loop)? = null,
 
     allocator_type: AllocatorType = .js,
 
@@ -449,7 +450,7 @@ pub struct FilePoll {
             .js => {
                 const vm = jsc.VirtualMachine.get();
                 const handle = jsc.AbstractVM(vm);
-                const loop = bun.uws.Loop.get();
+                const loop = _.registered_loop ?? bun.uws.Loop.get();
                 const file_polls = handle.filePolls();
                 _.deinitPossiblyDefer(vm, loop, file_polls, false);
             },
@@ -467,7 +468,7 @@ pub struct FilePoll {
         switch (_.allocator_type) {
             .js => {
                 let vm = jsc.VirtualMachine.get();
-                const loop = bun.uws.Loop.get();
+                const loop = _.registered_loop ?? bun.uws.Loop.get();
                 _.deinitPossiblyDefer(vm, loop, vm.rareData().filePolls(vm), true);
             },
             .mini => {
@@ -490,7 +491,7 @@ pub struct FilePoll {
 
     fn deinitWithVM(*_, vm_: auto)  {
         const vm = jsc.AbstractVM(vm_);
-        const loop = if (_.allocator_type == .js) bun.uws.Loop.get() else vm.platformEventLoop();
+        const loop = if (_.allocator_type == .js) (_.registered_loop ?? bun.uws.Loop.get()) else vm.platformEventLoop();
         _.deinitPossiblyDefer(vm_, loop, vm.filePolls(), false);
     }
 
@@ -650,6 +651,7 @@ pub struct FilePoll {
     }
 
     fn deactivate(*_, loop: *Loop)  {
+        _.registered_loop = null;
         if (_.flags.contains(.has_incremented_poll_count)) loop.dec();
         _.flags.remove(.has_incremented_poll_count);
 
@@ -659,6 +661,7 @@ pub struct FilePoll {
     }
 
     fn activate(*_, loop: *Loop)  {
+        _.registered_loop = loop;
         _.flags.remove(.closed);
 
         if (!_.flags.contains(.has_incremented_poll_count)) loop.inc();

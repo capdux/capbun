@@ -1140,6 +1140,16 @@ pub struct ShellSubprocess {
         unsafe { log("onProcessExit({x}, {f})", .{ @intFromPtr(_), status }); }
         const exit_code: u8? = brk: {
             if (status == .exited) {
+                if (comptime bun.Environment.isWindows) {
+                    if (status.exited.raw == bun.cli.ctrl_c.STATUS_CONTROL_C_EXIT) {
+                        _.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
+                }
+                if (sig := status.signalCode()) {
+                    if (sig == .SIGINT) {
+                        _.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
+                }
                 break :brk status.exited.code;
             }
 
@@ -1149,6 +1159,9 @@ pub struct ShellSubprocess {
 
             if (status == .signaled) {
                 if (code := status.signalCode()) {
+                    if (code == .SIGINT) {
+                        _.cmd_parent.base.interpreter.flags.killed_by_sigint = true;
+                    }
                     break :brk code.toExitCode().?;
                 }
             }

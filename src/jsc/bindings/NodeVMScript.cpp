@@ -305,14 +305,15 @@ void NodeVMScript::destroy(JSCell* cell)
     static_cast<NodeVMScript*>(cell)->NodeVMScript::~NodeVMScript();
 }
 
-static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, NodeVMScript* script, std::optional<double> timeout)
+static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, NodeVMScript* script, std::optional<double> timeout, JSC::Exception* caughtException = nullptr)
 {
-    if (vm.hasTerminationRequest() || vm.hasPendingTerminationException()) {
-        vm.drainMicrotasksForGlobalObject(globalObject);
+    if (vm.hasTerminationRequest() || vm.hasPendingTerminationException() || (caughtException && vm.isTerminationException(caughtException))) {
         if (scope.exception() && vm.isTerminationException(scope.exception())) {
+            (void)scope.tryClearException();
             DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
         }
         vm.clearHasTerminationRequest();
+        vm.drainMicrotasksForGlobalObject(globalObject);
         if (script->getSigintReceived()) {
             script->setSigintReceived(false);
             throwError(globalObject, scope, ErrorCode::ERR_SCRIPT_EXECUTION_INTERRUPTED, "Script execution was interrupted by `SIGINT`"_s);
@@ -350,6 +351,42 @@ void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeou
     }
 }
 
+namespace {
+struct WatchdogScope {
+    JSC::VM& vm;
+    bool active { false };
+    double oldLimit { 0 };
+    std::optional<double> newLimit;
+
+    explicit WatchdogScope(JSC::VM& vm, std::optional<double> timeout)
+        : vm(vm)
+    {
+        if (timeout) {
+            double newLimitVal = 0;
+            setupWatchdog(vm, *timeout, &oldLimit, &newLimitVal);
+            newLimit = newLimitVal;
+            active = true;
+        }
+    }
+
+    void exit()
+    {
+        if (active) {
+            active = false;
+            if (auto* dog = vm.watchdog()) {
+                dog->setTimeLimit(WTF::Seconds::fromMilliseconds(oldLimit));
+                dog->exitedVM();
+            }
+        }
+    }
+
+    ~WatchdogScope()
+    {
+        exit();
+    }
+};
+}
+
 static JSC::EncodedJSValue runInContext(NodeVMGlobalObject* globalObject, NodeVMScript* script, JSObject* contextifiedObject, JSValue optionsArg, bool allowStringInPlaceOfOptions = false)
 {
     VM& vm = JSC::getVM(globalObject);
@@ -376,11 +413,7 @@ static JSC::EncodedJSValue runInContext(NodeVMGlobalObject* globalObject, NodeVM
         result = JSC::evaluate(globalObject, script->source(), globalObject, exception);
     };
 
-    std::optional<double> oldLimit, newLimit;
-
-    if (options.timeout) {
-        setupWatchdog(vm, *options.timeout, &oldLimit.emplace(), &newLimit.emplace());
-    }
+    WatchdogScope watchdogScope(vm, options.timeout);
 
     script->setSigintReceived(false);
 
@@ -391,11 +424,10 @@ static JSC::EncodedJSValue runInContext(NodeVMGlobalObject* globalObject, NodeVM
         run();
     }
 
-    if (options.timeout) {
-        vm.watchdog()->setTimeLimit(WTF::Seconds::fromMilliseconds(*oldLimit));
-    }
+    watchdogScope.exit();
 
-    if (checkForTermination(vm, globalObject, scope, script, newLimit)) {
+    if (checkForTermination(vm, globalObject, scope, script, watchdogScope.newLimit, exception.get())) {
+        exception = nullptr;
         return {};
     }
 
@@ -438,11 +470,7 @@ JSC_DEFINE_HOST_FUNCTION(scriptRunInThisContext, (JSGlobalObject * globalObject,
         result = JSC::evaluate(globalObject, script->source(), globalObject, exception);
     };
 
-    std::optional<double> oldLimit, newLimit;
-
-    if (options.timeout) {
-        setupWatchdog(vm, *options.timeout, &oldLimit.emplace(), &newLimit.emplace());
-    }
+    WatchdogScope watchdogScope(vm, options.timeout);
 
     script->setSigintReceived(false);
 
@@ -454,11 +482,10 @@ JSC_DEFINE_HOST_FUNCTION(scriptRunInThisContext, (JSGlobalObject * globalObject,
         run();
     }
 
-    if (options.timeout) {
-        vm.watchdog()->setTimeLimit(WTF::Seconds::fromMilliseconds(*oldLimit));
-    }
+    watchdogScope.exit();
 
-    if (checkForTermination(vm, globalObject, scope, script, newLimit)) {
+    if (checkForTermination(vm, globalObject, scope, script, watchdogScope.newLimit, exception.get())) {
+        exception = nullptr;
         return {};
     }
 

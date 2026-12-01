@@ -336,6 +336,8 @@ export struct ZlibReaderArrayList {
     zlib: zStream_struct,
     allocator: std.mem.Allocator,
     state: State = State.Uninitialized,
+    is_gzip: bool = false,
+    needs_reset: bool = false,
 
     pub fn deinit(*_) {
         let allocator = _.allocator;
@@ -379,6 +381,7 @@ export struct ZlibReaderArrayList {
                 list_ptr: list,
                 allocator: allocator,
                 zlib: undefined,
+                is_gzip: options.gzip || options.windowBits > 15,
             };
         }
 
@@ -389,7 +392,7 @@ export struct ZlibReaderArrayList {
 
             next_out: zlib_reader.list.items.ptr,
             avail_out: zlib_reader.list.items.len as u32,
-            total_out: zlib_reader.list.items.len as u32,
+            total_out: @intCast(@min(zlib_reader.list.items.len, std.math.maxInt(uLong))),
 
             err_msg: null,
             alloc_func: ZlibAllocator.alloc,
@@ -444,6 +447,25 @@ export struct ZlibReaderArrayList {
         }
 
         while (_.state == State.Uninitialized || _.state == State.Inflating) {
+            if (_.needs_reset) {
+                if (_.zlib.avail_in == 0) {
+                    if (is_done) {
+                        _.end();
+                        return;
+                    }
+                    return;
+                }
+                const saved_total_out = _.zlib.total_out;
+                unsafe {
+                    if (inflateReset(*_.zlib!) != ReturnCode.Ok) {
+                        _.state = State.Error;
+                        return ZlibError.ZlibError;
+                    }
+                }
+                _.zlib.total_out = saved_total_out;
+                _.needs_reset = false;
+            }
+
             if (_.zlib.avail_out == 0) {
                 _.list.items.len = _.zlib.total_out;
                 const initial = _.list.items.len;
@@ -464,6 +486,23 @@ export struct ZlibReaderArrayList {
 
             switch (rc) {
                 ReturnCode.StreamEnd => {
+                    if (_.is_gzip) {
+                        if (_.zlib.avail_in > 0) {
+                            const saved_total_out = _.zlib.total_out;
+                            unsafe {
+                                if (inflateReset(*_.zlib!) != ReturnCode.Ok) {
+                                    _.state = State.Error;
+                                    return ZlibError.ZlibError;
+                                }
+                            }
+                            _.zlib.total_out = saved_total_out;
+                            continue;
+                        }
+                        if (!is_done) {
+                            _.needs_reset = true;
+                            return;
+                        }
+                    }
                     _.end();
                     return;
                 },

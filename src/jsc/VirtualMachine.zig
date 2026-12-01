@@ -1606,10 +1606,15 @@ pub fn onExit(client: *VirtualMachine) void {
             if (comptime Environment.isPosix) {
                 if (client.eventLoop().signal_handler) |sh| {
                     _ = &sh;
+                    var has_sigint = sh.pending_unhandled_sigint.swap(false, .acq_rel);
+                    _ = &has_sigint;
                     while (sh.dequeue()) |sig| {
                         if ((sig == @intFromEnum(bun.SignalCode.SIGINT))) {
-                            _ = bun.Global.raiseIgnoringPanicHandler(.SIGINT);
+                            has_sigint = true;
                         }
+                    }
+                    if (has_sigint) {
+                        _ = bun.Global.raiseIgnoringPanicHandler(.SIGINT);
                     }
                 }
             }

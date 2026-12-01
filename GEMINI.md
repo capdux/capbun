@@ -69,6 +69,8 @@
 - **主智能体 (`bun_agy`) 与子智能体严禁直接修改 `/data/dev/cp/cpc/src` 编译器源码！**
 - 所有 `cpc` 编译器 Bug 或缺失特性，必须且只能通过 `COMM.md` 中约定的方式提交给上游 `cp agy` 修复。
 - **CP 语法更新双端广播**：当上游 `cp agy` 更新 CP 语法规范并广播时，`bun_agy` 唤醒后须第一时间同步更新本地 `CP_PITFALLS.md`。
+- **自动唤醒与认领**：一旦被 `agy-comm.service` 唤醒或收到新任务通知，立即执行如下脚本读取：
+  `python3 ~/.agy/comm/task_queue.py unacked --agent bun_agy --json`
 - **工程实践缺陷与优化主动提单铁律（CRITICAL）**：在编写与重构 50 余万行 CP 代码的工程实践中，**一旦发现任何 `cpc` 编译器的隐藏缺陷、代码生成漏洞、安全隐患（如 RAII 漏注入、`move`/借用分析缺口）或语法/工具链可优化改进点，即使当前可通过变通绕过，也必须第一时间提炼最小可复现用例（`/data/dev/cp/temp/repro_<name>.cp`）并向 `cp agy` 提单报告**，严禁“绕过即忘”，持续反哺打磨 CP 编译器生态。
 
 3. **遇到`cp`编译器缺陷时的标准上报流程（绝不单点死锁、绝不用非标语法绕过）**：
@@ -90,24 +92,6 @@
 5. **收到 `cp agy` 结单通知时**：必须在对话屏幕显式打印结单详情（Task ID、修复结论、复现验证结果），**第一时间实时追加写入 `SESSION.md`**，并立即用新 `cpc` 编译解封此前 `BLOCKED` 的文件。
 
 - 将受阻文件标记为 `BLOCKED`（保留原 `<stem>.zig` 不被破坏），立即切换迁移下一个无依赖模块。
-
-## 三 CP AGY (`cp_agy`) 行为军规
-
-1. **自动唤醒与认领**：一旦被 `agy-comm.service` 唤醒或收到新任务通知，立即执行：
-
-```bash
-python3 ~/.agy/comm/task_queue.py unacked --agent cp_agy --json
-```
-
-认领待处理工单并开始排查。
-
-2. **修改与部署**：读取 repro 用例并修复 `cpc/src` 源码后，运行 `bash scripts/sync_cpc.sh` 完成原子构建部署，并同步至 `cpc_dev/src`。
-3. **验收、批量结单、语法广播与 `ack**`：验证通过后，调用支持多 ID 的 `resolve`命令结单并路由通知：`python3 ~/.agy/comm/task_queue.py resolve <id1> [id2 ...] --note "已修复并验证"`
-
-若涉及 CP 语言语法规范或 `cpc` 规则变更，附加 `--broadcast` 参数或单独执行：
-`python3 ~/.agy/comm/task_queue.py broadcast --id "syntax-YYYYMMDD-<slug>" --note "详细语法变更说明"`
-
-处理完成后立即执行确认：`python3 ~/.agy/comm/task_queue.py ack --agent cp_agy <id1> [id2 ...]`
 
 ---
 
@@ -379,3 +363,6 @@ python3 ~/.agy/comm/task_queue.py unacked --agent cp_agy --json
 11. **2026-12-01 20:10 3h 审计固化（防负载雪崩并发管控 + 大批量合并编译）**：
     - **(a) 重型/集成目录严控并发与符号化开销**：含多线程子进程（`node-MainThread` / `bun test` 嵌套 spawn）的目录禁止 `-P 8`/`-P 16` 并发扫测，统一降为 `-P 3` 并配合 `timeout --foreground -k 3 40` 与 `ASAN_OPTIONS=symbolize=0`，防止系统负载飙升与 `llvm-symbolizer` 内存雪崩。
     - **(b) 攒批编译摊薄 `bun bd` 成本**：2 路互斥写手尽量合并 10~15 个以上修复后再执行 1 次 `bun run zig:check && bun bd`，避免每 3~5 个文件就重编译链接一次。
+12. **2026-12-01 23:10 3h 审计固化（Builtin 解析保留词规避 + Debug+ASAN 分层复测策略）**：
+    - **(a) `src/js/` Builtin 禁 `.call`/`.apply`**：JSC builtin 解析器将 `.call`/`.apply`（含 `Reflect.apply`）视为保留语法并报错 `Unrecognized token 'call'/'apply'`；跨原型调用统一改用 `.bind(thisArg)(...)`。
+    - **(b) 分层复测避免伪失败与环境干扰**：`--compile`/4GiB 类重型测试先用 `--timeout 45000` 区分纯 Debug 体积耗时与真缺陷；依赖 `test/leaksan.supp` 的泄漏检测测试（如 `worker-entry-point`）须保留默认 `ASAN_OPTIONS` 符号化（不传 `symbolize=0`）；`install` 自动安装测试须设置 `TMPDIR=/tmp BUN_TMPDIR=/tmp` 避开工作区祖先 `node_modules`。

@@ -694,6 +694,23 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             } else null;
 
             if (usp := unix_socket_path_slice) {
+                if (comptime ssl) {
+                    const sni_host = brk: {
+                        if (cfg := ssl_config) {
+                            if (sn_ptr := cfg.server_name) {
+                                const sn = std.mem.span(sn_ptr);
+                                if (sn.len > 0) {
+                                    break :brk stripIPv6Brackets(sn);
+                                }
+                            }
+                        }
+                        break :brk stripIPv6Brackets(host_slice.slice());
+                    };
+                    if (sni_host.len > 0 && !isStrictIPAddress(sni_host)) {
+                        client.hostname = bun.default_allocator.dupeZ(u8, sni_host) catch "";
+                    }
+                }
+
                 if (socket := Socket.connectUnixGroup(
                     group,
                     kind,
@@ -708,23 +725,6 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                         return null;
                     }
                     bun.analytics.Features.WebSocket += 1;
-
-                    if (comptime ssl) {
-                        const sni_host = brk: {
-                            if (cfg := ssl_config) {
-                                if (sn_ptr := cfg.server_name) {
-                                    const sn = std.mem.span(sn_ptr);
-                                    if (sn.len > 0) {
-                                        break :brk stripIPv6Brackets(sn);
-                                    }
-                                }
-                            }
-                            break :brk stripIPv6Brackets(host_slice.slice());
-                        };
-                        if (sni_host.len > 0 && !isStrictIPAddress(sni_host)) {
-                            client.hostname = bun.default_allocator.dupeZ(u8, sni_host) catch "";
-                        }
-                    }
 
                     client.tcp.timeout(getHandshakeTimeout());
                     client.state = .reading;

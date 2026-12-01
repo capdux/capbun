@@ -1878,7 +1878,7 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::timeout: {
-        didReceiveClose(CleanStatus::Clean, 1013, "Timeout"_s);
+        didReceiveClose(CleanStatus::NotClean, 1006, "Timeout"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::closed: {

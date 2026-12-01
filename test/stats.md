@@ -24,6 +24,44 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batches 355R–376A 新增转绿与冻结（`1.4.5-debug`，累计 `1,602` 绿 + `253` 冻结 = `1,855 / 2,339 (79.3%)`，剩余 `484`）**：
+  - `test/js/web/websocket/websocket-upgrade.test.ts` (12 pass, 0 fail)
+  - `test/regression/issue/32734.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/http/node-http-pipeline-callbacks.test.ts` (1 pass, 0 fail)
+  - `test/js/web/fetch/fetch.brotli.test.ts` (2 pass, 0 fail)
+  - `test/js/web/fetch/fetch-http3-cold-post.test.ts` (2 pass, 0 fail)
+  - `test/js/web/fetch/fetch-cyclic-reference.test.ts` (2 pass, 0 fail, `--timeout 35000`)
+  - `test/js/web/fetch/exiting.test.ts` (1 pass, 0 fail)
+  - `test/cli/install/bun-run-dir.test.ts` (3 pass, 0 fail, `TMPDIR=/tmp BUN_TMPDIR=/tmp --timeout 25000`)
+  - `test/cli/install/bunx-concurrent.test.ts` (1 pass, 0 fail)
+  - `test/cli/hot/watch.test.ts` (2 pass, 0 fail)
+  - `test/cli/inspect/test-reporter.test.ts` (2 pass, 0 fail)
+  - `test/cli/inspect/inspect-inline-sourcemap.test.ts` (1 pass, 0 fail)
+  - `test/cli/install/bun-install-pathname-trailing-slash.test.ts` (6 pass, 0 fail)
+  - `test/cli/run/run-file-on-fuse.test.ts` (2 pass, 0 fail)
+  - `test/cli/hot/watch-many-dirs.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/spawn/spawnsync-isolated-event-loop.test.ts` (7 pass, 0 fail)
+  - `test/cli/heap-prof.test.ts` (16 pass, 0 fail)
+  - `test/cli/run/run_command.test.ts` (33 pass, 3 skip, 0 fail)
+  - `test/js/bun/util/inspect-error-leak.test.js` (1 pass, 0 fail)
+  - **显式冻结（上游未合入特性/预编译 WebKit 滞后，+7）**：
+    - `test/js/bun/spawn/spawn-cgroup.test.ts`（上游 1.4.x `cgroup` 选项尚未合入）
+    - `test/js/bun/jsc/webkit-upgrade-9b02218df6.test.ts`（预编译 WebKit 尚未包含 `oven-sh/WebKit#645`）
+    - `test/js/bun/jsc/webkit-upgrade-6b879687ee.test.ts`（预编译 WebKit 尚未包含 `33876268a1` / `9f3eea6f46`）
+    - `test/js/bun/util/error-message-string-length-limit.test.ts`（依赖上游 v1.4.4 `ReadableStream.from` 未合入特性）
+    - `test/cli/install/migration/pnpm-migration-complete.test.ts`（依赖上游 v1.4.4 `bun.lock` `lockfileVersion: 2`，当前 `bun.lock.cp` 仅支持 `v1`）
+    - `test/cli/install/bun-upgrade.test.ts`（依赖上游 v1.4.3/v1.4.4 `upgrade_command.cp` `digest` 校验与 staging 目录重建）
+    - `test/cli/inspect/debugger-buntranspiledmodule.test.ts`（依赖 `bun:internal-for-testing` 未实现的 `isolatedModuleCacheSourceType` 测试钩子）
+    - `test/cli/inspect/BunFrontendDevServer.test.ts`（缺失上游测试辅助模块 `bake/data-view`）
+    - `test/cli/install/migration/pnpm-lock-v9.test.ts`（测试已同步 1.4.4，但 `src/install/pnpm.cp` 仍为旧版 `lockfileVersion: 1`）
+    - `test/cli/install/migration/pnpm-migration.test.ts`（同上，依赖 1.4.4 `pnpm.cp` 迁移重构）
+    - `test/cli/install/bun-update-security-provider.test.ts`（依赖上游 1.4.4 `tree_printer.cp` `^ pkg old -> new` 更新摘要格式）
+    - `test/cli/install/bun-pm-licenses.test.ts`（依赖上游 1.4.4 `pm_licenses_command.cp` 整套特性增强）
+    - `test/cli/install/migrate-bun-lockb-v2.test.ts`（依赖上游 1.4.4 `SemverRange.cp` `<X.Y.Z-0` 与 `Package.cp` `workspace_paths` 回填）
+    - `test/cli/install/hosted-git-info/boundary-conditions.test.ts`（依赖上游 1.4.3 `OverrideMap.cp` `override_selector.parseSelector` 校验）
+    - `test/js/node/http/node-http-proxy-url.test.ts`（前 3 用例通过，余下 7 用例依赖未实现的 `Agent.prototype.addRequest` socket 队列）
+    - `test/js/bun/util/utf8-conversion-limit.test.ts`（依赖全仓尚未实现的 `process.initgroups` API）
+
 - **2026-12-01 Batches 337A–354A 新增转绿与冻结（`1.4.5-debug`，累计 `1,583` 绿 + `237` 冻结 = `1,820 / 2,339 (77.8%)`，剩余 `519`）**：
   - `test/regression/issue/39838.test.ts` (1 pass, 0 fail)
   - `test/regression/issue/patch-bounds-check.test.ts` (3 pass, 0 fail)

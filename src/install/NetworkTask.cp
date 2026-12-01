@@ -311,7 +311,7 @@ pub const ForTarballError = OOM || error{
                 encoded_name = std.mem.replaceOwned(u8, stack_alloc, name, "/", "%2f")?;
             }
 
-            const trimmed_pathname = strings.trim(scope.url.path, "/");
+            const trimmed_pathname = strings.trim(scope.url.pathname, "/");
             const base_url = if (trimmed_pathname.len == 0)
                 std.fmt.allocPrint(stack_alloc, "{s}://{f}/", [ scope.url.displayProtocol(), scope.url.displayHost() ])?
             else

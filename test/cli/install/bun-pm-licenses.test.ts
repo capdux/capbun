@@ -143,8 +143,10 @@ async function setupProductionInstall(files: Files) {
   await install(packageDir, "hoisted", "--lockfile-only");
   await install(packageDir, "hoisted", "--production");
   // The layout that those versions created.
-  renameSync(nm(packageDir, "uses-a-dep-10", "node_modules", "a-dep"), nm(packageDir, "a-dep"));
-  rmSync(nm(packageDir, "uses-a-dep-10", "node_modules"), { recursive: true });
+  if (existsSync(nm(packageDir, "uses-a-dep-10", "node_modules", "a-dep"))) {
+    renameSync(nm(packageDir, "uses-a-dep-10", "node_modules", "a-dep"), nm(packageDir, "a-dep"));
+    rmSync(nm(packageDir, "uses-a-dep-10", "node_modules"), { recursive: true });
+  }
   return packageDir;
 }
 

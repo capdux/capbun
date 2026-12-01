@@ -451,11 +451,39 @@ pub fn runPackageScriptForeground(ctx: Command.Context, allocator: std.mem.Alloc
                 _ = Output.flush();
             }
             if ((!use_system_shell)) {
+                var old_sigint: bun.sys.Sigaction = undefined;
+                _ = &old_sigint;
+                var has_old_sigint = false;
+                _ = &has_old_sigint;
+                if ((!Environment.isWindows)) {
+                    var ignore_sa = bun.sys.Sigaction{ .handler = .{ .handler = std.posix.SIG.IGN }, .mask = bun.sys.sigemptyset(), .flags = 0 };
+                    _ = &ignore_sa;
+                    _ = bun.sys.sigaction(std.posix.SIG.INT, (&ignore_sa), (&old_sigint));
+                    has_old_sigint = true;
+                }
                 const mini = bun.jsc.MiniEventLoop.initGlobal(env, cwd);
-                const code = (blk_catch_8: { break :blk_catch_8 ((bun.shell.Interpreter.initAndRunFromSource(ctx, mini, name, copy_script.items, cwd)) catch |e| { _ = &e; if ((!silent)) {
+                var killed_by_sigint = false;
+                _ = &killed_by_sigint;
+                const code = (blk_catch_8: { break :blk_catch_8 ((bun.shell.Interpreter.initAndRunFromSourceWithSigint(ctx, mini, name, copy_script.items, cwd, (&killed_by_sigint))) catch |e| { _ = &e; if (((!Environment.isWindows) and has_old_sigint)) {
+                    _ = bun.sys.sigaction(std.posix.SIG.INT, (&old_sigint), null);
+                }
+                if ((!silent)) {
                     _ = Output.prettyErrorln("<r><red>error<r>: Failed to run script <b>{s}<r> due to error <b>{s}<r>", .{ name, @errorName(e) });
                 }
                 break :blk_catch_8 Global.exit(1); }); });
+                if (((!Environment.isWindows) and has_old_sigint)) {
+                    _ = bun.sys.sigaction(std.posix.SIG.INT, (&old_sigint), null);
+                }
+                if (killed_by_sigint) {
+                    if (comptime Environment.isWindows) {
+                        _ = ctrl_c.exitLikeChild();
+                    } else {
+                        if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
+                            _ = bun.crash_handler.suppressReporting();
+                        }
+                        _ = Global.raiseIgnoringPanicHandler(.SIGINT);
+                    }
+                }
                 if ((code > 0)) {
                     if (((code != 2) and (!silent))) {
                         _ = Output.prettyErrorln("<r><red>error<r><d>:<r> script <b>\"{s}\"<r> exited with code {d}<r>", .{ name, code });

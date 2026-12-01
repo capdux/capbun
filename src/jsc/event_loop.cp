@@ -79,7 +79,7 @@ pub struct DeinitGuard<T> {
     waker: Waker? = null,
     forever_timer: (*uws.Timer)? = null,
     deferred_tasks: DeferredTaskQueue = {},
-    uws_loop: if (Environment.isWindows) (*uws.Loop)? else void = if (Environment.isWindows) null else {},
+    uws_loop: (*uws.Loop)? = null,
 
     debug: Debug = {},
     entered_event_loop_count: isize = 0,
@@ -242,7 +242,7 @@ pub struct DeinitGuard<T> {
 
     fn updateCounts(*_) {
         const delta = _.concurrent_ref.swap(0, .seq_cst);
-        let loop = _.virtual_machine.event_loop_handle.?;
+        let loop = _.usocketsLoop();
         if (comptime Environment.isWindows) {
             if (delta > 0) {
                 loop.addActive(@intCast(delta));
@@ -323,7 +323,7 @@ pub struct DeinitGuard<T> {
             return _.uws_loop.?;
         }
 
-        return _.virtual_machine.event_loop_handle.?;
+        return _.uws_loop ?? _.virtual_machine.event_loop_handle.?;
     }
 
     fn autoTick(*_) {
@@ -555,15 +555,15 @@ pub struct DeinitGuard<T> {
                 _.uws_loop = bun.uws.Loop.get();
                 _.virtual_machine.event_loop_handle = Async.Loop.get();
             } else {
-                _.virtual_machine.event_loop_handle = bun.Async.Loop.get();
+                const loop = bun.Async.Loop.get();
+                _.uws_loop = loop;
+                _.virtual_machine.event_loop_handle = loop;
             }
 
             _.virtual_machine.gc_controller.init(_.virtual_machine);
         }
-        if (comptime Environment.isWindows) {
-            if (_.uws_loop == null) {
-                _.uws_loop = bun.uws.Loop.get();
-            }
+        if (_.uws_loop == null) {
+            _.uws_loop = bun.uws.Loop.get();
         }
         bun.uws.Loop.get().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init(_));
     }

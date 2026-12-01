@@ -180,7 +180,7 @@ _ = bun.assert((reader.zlib.avail_in == 0));
 
 });
             reader.zlib.avail_out = @intCast(@min((body_out_str.list.capacity - initial), std.math.maxInt(u32)));
-            reader.zlib.total_out = @intCast(@min(initial, std.math.maxInt(u32)));
+            reader.zlib.total_out = @intCast(@min(initial, std.math.maxInt(bun.zlib.uLong)));
 },
 .brotli => |reader| {
 reader.input = buffer;

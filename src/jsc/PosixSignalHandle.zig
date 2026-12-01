@@ -40,6 +40,7 @@ pub const PosixSignalHandle = @This();
 
 signals: [buffer_size]u8 = @splat(0),
 state: std.atomic.Value(u32) = std.atomic.Value(u32).init(0),
+pending_unhandled_sigint: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
 pub fn enqueue(self: *PosixSignalHandle, signal: u8) bool {
         if ((signal == 0)) {
@@ -61,6 +62,9 @@ pub fn enqueue(self: *PosixSignalHandle, signal: u8) bool {
                 continue;
             }
             _ = @atomicStore(u8, (&self.signals[@as(usize, @intCast((tail % buffer_size)))]), signal, .release);
+            if ((signal == @intFromEnum(bun.SignalCode.SIGINT))) {
+                _ = self.pending_unhandled_sigint.store(true, .release);
+            }
             if (VirtualMachine.getMainThreadVM()) |vm| {
                 _ = &vm;
                 _ = vm.eventLoop().wakeup();
@@ -93,9 +97,7 @@ pub fn dequeue(self: *PosixSignalHandle) ?u8 {
 
 pub fn drain(self: *PosixSignalHandle, event_loop: *jsc.EventLoop) void {
         while (self.dequeue()) |signal| {
-            var posix_signal_task: PosixSignalTask = undefined;
-            _ = &posix_signal_task;
-            var task = jsc.Task.init((&posix_signal_task));
+            var task = jsc.Task.init((&dummy_posix_signal_task));
             _ = &task;
             _ = task.setUintptr(signal);
             _ = event_loop.enqueueTask(task);
@@ -114,15 +116,25 @@ pub const PosixSignalTask = struct {
     number: u8,
 
 pub fn runFromJSThread(number: u8, globalObject: *jsc.JSGlobalObject) void {
-            _ = Bun__onSignalForJS(number, globalObject);
+            const handled = Bun__onSignalForJS(number, globalObject);
+            if ((handled and (number == @intFromEnum(bun.SignalCode.SIGINT)))) {
+                if (VirtualMachine.getMainThreadVM()) |vm| {
+                    _ = &vm;
+                    if (vm.eventLoop().signal_handler) |sh| {
+                        _ = &sh;
+                        _ = sh.pending_unhandled_sigint.store(false, .release);
+                    }
+                }
+            }
     }
     pub const new = bun.TrivialNew(@This());
 };
 
 const VirtualMachine = jsc.VirtualMachine;
 const buffer_size: usize = 8192;
+var dummy_posix_signal_task: PosixSignalTask = PosixSignalTask{ .number = 0 };
 
-extern "c" fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject) callconv(.c) void;
+extern "c" fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject) callconv(.c) bool;
 
 pub export fn Bun__onPosixSignal(number: i32) callconv(.c) void {
         if (comptime Environment.isPosix) {

@@ -159,7 +159,7 @@ fn getDescription(gpa: std.mem.Allocator, globalThis: *jsc.JSGlobalObject, descr
     return globalThis.throwPretty("{f}() expects first argument to be a named class, named function, number, or string", .{signature});
 }
 
-let max_test_id_for_debugger: i32 = 0;
+pub let max_test_id_for_debugger: i32 = 0;
 
 pub struct DescriptionCallbackOptions {
     description: JSValue = .js_undefined,
@@ -539,7 +539,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
     }
 
     @callconv("c")
-    pub fn finalize(client: *ScopeFunctions) {
+    pub static fn finalize(client: *ScopeFunctions) {
         groupLog.begin(@src());
         const _group_guard = GroupEndGuard{};
 

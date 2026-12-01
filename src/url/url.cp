@@ -302,6 +302,7 @@ export struct URL {
 
         url.origin = base[0..offset];
         let hash_offset: u32 = std.math.maxInt(u32);
+        let search_offset: u32 = std.math.maxInt(u32);
 
         if (offset > base.len) {
             return url;
@@ -317,6 +318,7 @@ export struct URL {
 
         if (q := strings.indexOfChar(base[offset..], '?')) {
             offset += @as(u31, @intCast(q));
+            search_offset = @intCast(offset);
             url.path = base[path_offset..][0..q];
             can_update_path = false;
             url.search = base[offset..];
@@ -335,10 +337,10 @@ export struct URL {
             }
         }
 
-        if (base.len > path_offset && base[path_offset] == '/' && offset > 0) {
+        if (base.len > path_offset && base[path_offset] == '/' && (offset > 0 || search_offset < std.math.maxInt(u32) || hash_offset < std.math.maxInt(u32))) {
             if (url.search.len > 0) {
                 url.pathname = base[path_offset..@min(
-                    @min(offset + url.search.len, base.len),
+                    @min(search_offset, base.len),
                     hash_offset,
                 )];
             } else if (hash_offset < std.math.maxInt(u32)) {

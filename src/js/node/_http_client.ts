@@ -14,7 +14,7 @@ const { urlToHttpOptions } = require("internal/url");
 const { throwOnInvalidTLSArray } = require("internal/tls");
 const { validateHeaderName, _checkInvalidHeaderChar: checkInvalidHeaderChar } = require("node:_http_common");
 const { getTimerDuration } = require("internal/timers");
-const { ConnResetException, getLazy } = require("internal/shared");
+const { ConnResetException, getLazy, once } = require("internal/shared");
 const tlsModule = getLazy(() => require("node:tls"));
 const {
   kBodyChunks,
@@ -547,7 +547,7 @@ function ClientRequest(input, options, cb) {
             if (err.code === "ConnectionRefused") {
               err = new Error("ECONNREFUSED");
               err.code = "ECONNREFUSED";
-            } else if (err.code === "ConnectionClosed" && protocol === "https:") {
+            } else if ((err.code === "ConnectionClosed" || err.code === "ECONNRESET") && protocol === "https:") {
               err = new ConnResetException(
                 "Client network socket disconnected before secure TLS connection was established",
               );
@@ -597,7 +597,7 @@ function ClientRequest(input, options, cb) {
             path: this[kSocketPath],
             ...options,
           },
-          (err, _socket) => {
+          once((err, _socket) => {
             if (err) {
               if (!!$debug) globalReportError(err);
               try {
@@ -609,7 +609,7 @@ function ClientRequest(input, options, cb) {
               return;
             }
             go(url, proxy, false);
-          },
+          }),
         );
       } catch (err) {
         if (!!$debug) globalReportError(err);

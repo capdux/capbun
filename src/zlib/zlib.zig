@@ -280,6 +280,8 @@ pub const ZlibReaderArrayList = struct {
     zlib: zStream_struct,
     allocator: std.mem.Allocator,
     state: State = State.Uninitialized,
+    is_gzip: bool = false,
+    needs_reset: bool = false,
 
 pub fn deinit(self: *ZlibReaderArrayList) void {
             var allocator = self.allocator;
@@ -310,9 +312,9 @@ pub fn initWithOptionsAndListAllocator(input: []const u8, list: *std.ArrayListUn
             var zlib_reader = try allocator.create(ZlibReader);
             _ = &zlib_reader;
             {
-                zlib_reader.* = ZlibReader{ .input = input, .list = list.*, .list_allocator = list_allocator, .list_ptr = list, .allocator = allocator, .zlib = undefined };
+                zlib_reader.* = ZlibReader{ .input = input, .list = list.*, .list_allocator = list_allocator, .list_ptr = list, .allocator = allocator, .zlib = undefined, .is_gzip = (options.gzip or (options.windowBits > 15)) };
             }
-            zlib_reader.zlib = ZStreamStruct{ .next_in = input.ptr, .avail_in = (if (comptime @typeInfo(@TypeOf(input.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(input.len)) else cp_cast_int(u32, input.len)), .total_in = (if (comptime @typeInfo(@TypeOf(input.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(input.len)) else cp_cast_int(u32, input.len)), .next_out = zlib_reader.list.items.ptr, .avail_out = (if (comptime @typeInfo(@TypeOf(zlib_reader.list.items.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(zlib_reader.list.items.len)) else cp_cast_int(u32, zlib_reader.list.items.len)), .total_out = (if (comptime @typeInfo(@TypeOf(zlib_reader.list.items.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(zlib_reader.list.items.len)) else cp_cast_int(u32, zlib_reader.list.items.len)), .err_msg = null, .alloc_func = ZlibAllocator.alloc, .free_func = ZlibAllocator.free, .internal_state = null, .user_data = zlib_reader, .data_type = DataType.Unknown, .adler = 0, .reserved = 0 };
+            zlib_reader.zlib = ZStreamStruct{ .next_in = input.ptr, .avail_in = (if (comptime @typeInfo(@TypeOf(input.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(input.len)) else cp_cast_int(u32, input.len)), .total_in = (if (comptime @typeInfo(@TypeOf(input.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(input.len)) else cp_cast_int(u32, input.len)), .next_out = zlib_reader.list.items.ptr, .avail_out = (if (comptime @typeInfo(@TypeOf(zlib_reader.list.items.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(zlib_reader.list.items.len)) else cp_cast_int(u32, zlib_reader.list.items.len)), .total_out = @intCast(@min(zlib_reader.list.items.len, std.math.maxInt(uLong))), .err_msg = null, .alloc_func = ZlibAllocator.alloc, .free_func = ZlibAllocator.free, .internal_state = null, .user_data = zlib_reader, .data_type = DataType.Unknown, .adler = 0, .reserved = 0 };
             {
                 switch (inflateInit2_(@as(*zStream_struct, @ptrCast(@alignCast(@as(*anyopaque, @ptrCast(@alignCast(&(zlib_reader.zlib))))))), options.windowBits, zlibVersion(), @sizeOf(zStream_struct))) {
 ReturnCode.Ok => {
@@ -361,6 +363,24 @@ pub fn readAll(self: *ZlibReaderArrayList, is_done: bool) ZlibError!void {
             }
             }
             while (((self.state == State.Uninitialized) or (self.state == State.Inflating))) {
+                if (self.needs_reset) {
+                    if ((self.zlib.avail_in == 0)) {
+                        if (is_done) {
+                            _ = self.end();
+                            return;
+                        }
+                        return;
+                    }
+                    const saved_total_out = self.zlib.total_out;
+                    {
+                        if ((inflateReset(@as(*zStream_struct, @ptrCast(@alignCast(&(self.zlib))))) != ReturnCode.Ok)) {
+                            self.state = State.Error;
+                            return error.ZlibError;
+                        }
+                    }
+                    self.zlib.total_out = saved_total_out;
+                    self.needs_reset = false;
+                }
                 if ((self.zlib.avail_out == 0)) {
                     self.list.items.len = self.zlib.total_out;
                     const initial = self.list.items.len;
@@ -379,7 +399,24 @@ pub fn readAll(self: *ZlibReaderArrayList, is_done: bool) ZlibError!void {
                 self.state = State.Inflating;
                 switch (rc) {
 ReturnCode.StreamEnd => {
-_ = self.end();
+if (self.is_gzip) {
+                    if ((self.zlib.avail_in > 0)) {
+                        const saved_total_out = self.zlib.total_out;
+                        {
+                            if ((inflateReset(@as(*zStream_struct, @ptrCast(@alignCast(&(self.zlib))))) != ReturnCode.Ok)) {
+                                self.state = State.Error;
+                                return error.ZlibError;
+                            }
+                        }
+                        self.zlib.total_out = saved_total_out;
+                        continue;
+                    }
+                    if ((!is_done)) {
+                        self.needs_reset = true;
+                        return;
+                    }
+                }
+                _ = self.end();
                 return;
 },
 ReturnCode.MemError => {

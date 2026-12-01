@@ -84,8 +84,7 @@ did_timeout: bool = false,
 pub fn init(self: *SpawnSyncEventLoop, vm: *jsc.VirtualMachine) !void {
         const loop = ((uws.Loop.tryCreate(Handler)) orelse { return error.EMFILE; });
         self.* = .{ .event_loop = undefined, .uws_loop = loop };
-        self.event_loop = .{ .tasks = jsc.EventLoop.Queue.init(bun.default_allocator), .global = vm.global, .virtual_machine = vm, .uws_loop = (if (bun.Environment.isWindows) self.uws_loop else ({
-})) };
+        self.event_loop = .{ .tasks = jsc.EventLoop.Queue.init(bun.default_allocator), .global = vm.global, .virtual_machine = vm, .uws_loop = self.uws_loop };
         _ = self.uws_loop.internal_loop_data.setParentEventLoop(jsc.EventLoopHandle.init((&self.event_loop)));
         self.uws_loop.internal_loop_data.jsc_vm = null;
 }

@@ -123,10 +123,11 @@ pub struct TestReporterAgent {
         const file_path = runner.files.get(active_file.file_id).source.path.text;
         let source_url = bun.String.init(file_path);
 
-        let max_id: i32 = 0;
+        let max_id: i32 = bun_test.ScopeFunctions.max_test_id_for_debugger;
 
         const root_scope = active_file.collection.root_scope;
         retroactivelyReportScope(agent, root_scope, -1, &max_id, &source_url);
+        bun_test.ScopeFunctions.max_test_id_for_debugger = max_id;
 
         debug("retroactively reported {} tests", .{max_id});
     }

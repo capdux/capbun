@@ -64,7 +64,15 @@ pub fn Bun__Process__send_(globalObject: *JSGlobalObject, callFrame: *jsc.CallFr
 }
 
 @export @c fn Bun__isBunMain(globalObject: *JSGlobalObject, str: *const bun.String): bool {
-    return str.eqlUTF8(globalObject.bunVM().main);
+    const vm = globalObject.bunVM();
+    if (overridden_main := vm.overridden_main.get()) {
+        if (overridden_main.isString()) {
+            const overridden_str = overridden_main.toBunString(globalObject) catch return false;
+            defer overridden_str.deref();
+            return str.eql(overridden_str);
+        }
+    }
+    return str.eqlUTF8(vm.main);
 }
 
 /// When IPC environment variables are passed, the socket is not immediately opened,
