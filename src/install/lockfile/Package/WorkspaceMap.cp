@@ -168,6 +168,31 @@ fn processWorkspaceName(
     return entry;
 }
 
+fn addGlobError(
+    log: *logger.Log,
+    source: *const logger.Source,
+    loc: logger.Loc,
+    allocator: Allocator,
+    user_pattern: []const u8,
+    cwd: []const u8,
+    e: bun.sys.Error,
+): anyerror {
+    let path_buf: bun.PathBuffer = undefined;
+    const err_path = e.path;
+    const failed_path = if (err_path.len > 0)
+        Path.joinAbsStringBuf(cwd, &path_buf, &[err_path], .auto)
+    else
+        cwd;
+    log.addErrorFmt(
+        source,
+        loc,
+        allocator,
+        "Failed to run workspace pattern <b>{s}<r> due to error <b>{s}<r> ({s} \"{s}\")",
+        [ user_pattern, e.name(), @tagName(e.syscall), failed_path ],
+    ) catch {};
+    return error.InstallFailed;
+}
+
 pub fn processNamesArray(
     workspace_names: *WorkspaceMap,
     allocator: Allocator,
@@ -190,7 +215,7 @@ pub fn processNamesArray(
         allocator: allocator,
         ptr: filepath_bufOS,
     };
-    const filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
+    let filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
 
     for (item of arr.slice()) {
         const input_path_opt = item.asStringZ(allocator)?;
@@ -207,12 +232,26 @@ pub fn processNamesArray(
             continue;
         }
 
-        const abs_package_json_path: stringZ = Path.joinAbsStringBufZ(
+        const non_glob_parts: [2]string = [ input_path, "package.json" ];
+        const joined_opt = Path.joinAbsStringBufChecked(
             source.path.name.dir,
-            filepath_buf,
-            &[ input_path, "package.json" ],
+            filepath_buf[0 .. filepath_buf.len - 1],
+            &non_glob_parts,
             .auto,
         );
+        if (joined_opt == null) {
+            log.addErrorFmt(
+                source,
+                loc,
+                allocator,
+                "ENAMETOOLONG reading package.json for workspace package \"{s}\"",
+                [input_path],
+            ) catch {};
+            continue;
+        }
+        const joined_len = joined_opt.?.len;
+        filepath_buf[joined_len] = 0;
+        const abs_package_json_path: stringZ = filepath_buf[0..joined_len :0];
 
         if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), source.path.name.dir, true)) continue;
 
@@ -294,7 +333,10 @@ pub fn processNamesArray(
 
             const glob_pattern = if (user_pattern.len == 0) "package.json" else brk: {
                 const parts: [2][]const u8 = [ user_pattern, "package.json" ];
-                break :brk bun.handleOom(arena_alloc.val.allocator().dupe(u8, bun.path.join(&parts, .auto)));
+                let spill: std.ArrayListUnmanaged(u8) = {};
+                defer spill.deinit(arena_alloc.val.allocator());
+                const joined_glob = bun.handleOom(Path.joinSpill(&spill, arena_alloc.val.allocator(), &parts, .auto));
+                break :brk bun.handleOom(arena_alloc.val.allocator().dupe(u8, joined_glob));
             };
 
             let walker: GlobWalker = {};
@@ -302,15 +344,7 @@ pub fn processNamesArray(
             cwd = if (bun.strings.eql(cwd, "")) bun.fs.FileSystem.instance.top_level_dir else cwd;
             const init_res = walker.initWithCwd(unsafe { &arena_alloc.val }, glob_pattern, cwd, false, false, false, false, true)?;
             if (err_opt := init_res.asErr()) {
-                const e = err_opt;
-                log.addErrorFmt(
-                    source,
-                    loc,
-                    allocator,
-                    "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>",
-                    [ user_pattern, e ],
-                ) catch {};
-                return error.GlobError;
+                return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
             }
             let walker_guard = DeinitBoolGuard<GlobWalker>{
                 val: walker,
@@ -324,15 +358,7 @@ pub fn processNamesArray(
             };
             const iter_res = iter.val.init()?;
             if (err_opt := iter_res.asErr()) {
-                const e = err_opt;
-                log.addErrorFmt(
-                    source,
-                    loc,
-                    allocator,
-                    "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>",
-                    [ user_pattern, e ],
-                ) catch {};
-                return error.GlobError;
+                return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
             }
 
             next_match: while (true) {
@@ -347,14 +373,7 @@ pub fn processNamesArray(
                         }
                     },
                     .err => |e| {
-                        log.addErrorFmt(
-                            source,
-                            loc,
-                            allocator,
-                            "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>",
-                            [ user_pattern, e ],
-                        ) catch {};
-                        return error.GlobError;
+                        return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
                     },
                 }
 
@@ -381,7 +400,14 @@ pub fn processNamesArray(
                     }
                 }
 
-                if (cwd.len + entry_dir.len + "package.json".len + 3 > filepath_buf.len) {
+                const glob_parts: [2]string = [ entry_dir, "package.json" ];
+                const glob_joined_opt = Path.joinAbsStringBufChecked(
+                    cwd,
+                    filepath_buf[0 .. filepath_buf.len - 1],
+                    &glob_parts,
+                    .auto,
+                );
+                if (glob_joined_opt == null) {
                     const entry_base: []const u8 = Path.basename(matched_path);
                     log.addErrorFmt(
                         source,
@@ -392,13 +418,9 @@ pub fn processNamesArray(
                     ) catch {};
                     continue;
                 }
-
-                const abs_package_json_path: stringZ = Path.joinAbsStringBufZ(
-                    cwd,
-                    filepath_buf,
-                    &[ entry_dir, "package.json" ],
-                    .auto,
-                );
+                const glob_joined_len = glob_joined_opt.?.len;
+                filepath_buf[glob_joined_len] = 0;
+                const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
                 const abs_workspace_dir_path: string = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
 
                 const workspace_entry = processWorkspaceName(
@@ -409,10 +431,10 @@ pub fn processNamesArray(
                 ) catch e => {
                     bun.handleErrorReturnTrace(e, @errorReturnTrace());
 
-                    const entry_base: []const u8 = Path.basename(matched_path);
                     if (e == error.FileNotFound || e == error.PermissionDenied) {
                         continue;
                     } else if (e == error.MissingPackageName) {
+                        const entry_base: []const u8 = Path.basename(matched_path);
                         log.addErrorFmt(
                             source,
                             logger.Loc.Empty,
@@ -425,8 +447,8 @@ pub fn processNamesArray(
                             source,
                             logger.Loc.Empty,
                             allocator,
-                            "{s} reading package.json for workspace package \"{s}\" from \"{s}\"",
-                            [ @errorName(e), entry_dir, entry_base ],
+                            "{s} reading package.json for workspace package \"{s}\"",
+                            [ @errorName(e), entry_dir ],
                         ) catch {};
                     }
 

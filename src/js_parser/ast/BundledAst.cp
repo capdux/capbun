@@ -68,6 +68,7 @@ let empty_u32s: [0]u32 = undefined;
     /// will be .browser when it is a client component, and the server's target
     /// on the server.
     target: bun.options.Target = .browser,
+    module_type: bun.options.ModuleType = .unknown,
 
     // const_values: ConstValuesMap = .{},
     ts_enums: Ast.TsEnumsMap = .{},

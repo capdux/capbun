@@ -823,11 +823,21 @@ pub struct Chunk {
     }
 
     fn getJSChunkForHTML(chunks: []Chunk): (*Chunk)? {
+        if (idx := _.getJSChunkIndexForHTML(chunks)) {
+            return &chunks[idx];
+        }
+        return null;
+    }
+
+    fn getJSChunkIndexForHTML(chunks: []Chunk): usize? {
+        // Non-entry chunks created under code splitting carry a default
+        // entry_point_id of 0, so the id alone is ambiguous; require
+        // is_entry_point to find the actual entry chunk.
         const entry_point_id = _.entry_point.entry_point_id;
         for (i of 0..chunks.len) {
-            if (chunks[i].content == .javascript) {
+            if (chunks[i].content == .javascript && chunks[i].entry_point.is_entry_point) {
                 if (chunks[i].entry_point.entry_point_id == entry_point_id) {
-                    return &chunks[i];
+                    return @intCast(i);
                 }
             }
         }
@@ -847,7 +857,7 @@ pub struct Chunk {
         // Fallback: match by entry_point_id for cases without a JS chunk.
         const entry_point_id = _.entry_point.entry_point_id;
         for (i of 0..chunks.len) {
-            if (chunks[i].content == .css) {
+            if (chunks[i].content == .css && chunks[i].entry_point.is_entry_point) {
                 if (chunks[i].entry_point.entry_point_id == entry_point_id) {
                     return &chunks[i];
                 }
@@ -856,7 +866,34 @@ pub struct Chunk {
         return null;
     }
 
-    inline fn entryBits(): *const AutoBitSet {
+    /// The chunks reachable from chunk `start` through cross-chunk imports of the given kinds, `start` first.
+    static fn reachableChunks(chunks: []Chunk, start: u32, kinds: []const ImportKind, allocator: std.mem.Allocator): std.array_list.Managed(u32)! {
+        let seen = AutoBitSet.initEmpty(allocator, chunks.len)?;
+        defer seen.deinit(allocator);
+        let order = std.array_list.Managed(u32).init(allocator);
+        errdefer order.deinit();
+        order.append(start)?;
+        seen.set(usize(start));
+        let i: usize = 0;
+        while (i < order.items.len) : (i += 1) {
+            for (imp of chunks[order.items[i]].cross_chunk_imports.slice()) {
+                let kind_match = false;
+                for (k of kinds) {
+                    if (imp.import_kind == k) {
+                        kind_match = true;
+                        break;
+                    }
+                }
+                if (kind_match && !seen.isSet(usize(imp.chunk_index))) {
+                    seen.set(usize(imp.chunk_index));
+                    order.append(imp.chunk_index)?;
+                }
+            }
+        }
+        return order;
+    }
+
+    inline fn entryBits(*_): *const AutoBitSet {
         return &_.entry_bits;
     }
 }

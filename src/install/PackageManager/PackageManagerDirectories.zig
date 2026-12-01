@@ -117,7 +117,14 @@ var getTemporaryDirectoryOnce = bun.once((struct {
 pub fn run(manager: *PackageManager) TemporaryDirectory {
             var cache_directory = manager.getCacheDirectory();
             _ = &cache_directory;
-            const temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
+            var temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
+            _ = &temp_dir_name;
+            if (manager.env.get("BUN_INSTALL_TEMP_DIR")) |dir| {
+                _ = &dir;
+                if ((dir.len > 0)) {
+                    temp_dir_name = dir;
+                }
+            }
             var tried_dot_tmp = false;
             _ = &tried_dot_tmp;
             var tempdir: std.fs.Dir = (blk_catch_0: { break :blk_catch_0 ((bun.MakePath.makeOpenPath(std.fs.cwd(), temp_dir_name, .{})) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 brk: {
@@ -145,9 +152,9 @@ pub fn run(manager: *PackageManager) TemporaryDirectory {
                 break :blk_catch_4 Global.crash(); }); });
                 _ = &file;
                 _ = file.close();
-                _ = (blk_catch_6: { break :blk_catch_6 ((std.posix.renameatZ(tempdir.fd, tmpname, cache_directory.fd, tmpname)) catch |e| { _ = &e; if ((!tried_dot_tmp)) {
+                if (std.posix.renameatZ(tempdir.fd, tmpname, cache_directory.fd, tmpname)) |_| {} else |e| { _ = &e; if ((!tried_dot_tmp)) {
                     tried_dot_tmp = true;
-                    _ = (blk_catch_7: { break :blk_catch_7 ((tempdir.deleteFileZ(tmpname)) catch |__ce_7| { _ = &__ce_7;  }); });
+                    if (tempdir.deleteFileZ(tmpname)) |_| {} else |__ce_7| { _ = &__ce_7;  }
                     _ = tempdir.close();
                     tempdir = (blk_catch_8: { break :blk_catch_8 ((cache_directory.makeOpenPath(".tmp", .{})) catch |err2| { _ = &err2; _ = Output.prettyErrorln("<r><red>error<r>: bun is unable to write files to tempdir: {s}", .{ @errorName(err2) });
                     break :blk_catch_8 Global.crash(); }); });
@@ -157,8 +164,8 @@ pub fn run(manager: *PackageManager) TemporaryDirectory {
                     continue :brk;
                 }
                 _ = Output.prettyErrorln("<r><red>error<r>: {s} accessing temporary directory. Please set <b>$BUN_TMPDIR<r> or <b>$BUN_INSTALL<r>", .{ @errorName(e) });
-                break :blk_catch_6 Global.crash(); }); });
-                _ = (blk_catch_9: { break :blk_catch_9 ((cache_directory.deleteFileZ(tmpname)) catch |__ce_9| { _ = &__ce_9;  }); });
+                _ = Global.crash(); }
+                if (cache_directory.deleteFileZ(tmpname)) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 break;
             }
             if (tried_dot_tmp) {
@@ -225,7 +232,7 @@ pub noinline fn ensureCacheDirectory(manager: *PackageManager) std.fs.Dir {
             if (manager.options.enable.cache) {
                 const cache_dir = fetchCacheDirectoryPath(manager.env, (&manager.options));
                 manager.cache_directory_path = bun.handleOom(manager.allocator.dupeZ(u8, cache_dir.path));
-                if ((blk_catch_0: { break :blk_catch_0 ((std.fs.cwd().makeOpenPath(cache_dir.path, .{})) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |open_result| {
+                if (((std.fs.cwd().makeOpenPath(cache_dir.path, .{})) catch null)) |open_result| {
                     _ = &open_result;
                     return open_result;
                 }
@@ -655,8 +662,8 @@ pub fn writeYarnLock(client: *PackageManager) !void {
         const tmpname__ = ((std.fmt.bufPrint(tmpname_buf[8..], "{x}", .{ (&base64_bytes) })) catch unreachable);
         tmpname_buf[cp_cast_int(usize, (tmpname__.len + 8))] = 0;
         const tmpname = tmpname_buf[0..(tmpname__.len + 8) :0];
-        _ = (blk_catch_25: { break :blk_catch_25 ((tmpfile.create((&FileSystem.instance.fs), tmpname)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> failed to create tmpfile: {s}", .{ @errorName(e) });
-        break :blk_catch_25 Global.crash(); }); });
+        if (tmpfile.create((&FileSystem.instance.fs), tmpname)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> failed to create tmpfile: {s}", .{ @errorName(e) });
+        _ = Global.crash(); }
         var file = tmpfile.file();
         _ = &file;
         var file_buffer: [4096]u8 = undefined;

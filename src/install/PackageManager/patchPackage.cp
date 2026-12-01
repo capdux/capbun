@@ -679,6 +679,12 @@ pub fn doPatchCommit(
             Global.crash();
         },
     };
+    let keep_tmpfile = false;
+    defer {
+        if (!keep_tmpfile) {
+            * = bun.sys.unlinkat(.fromStdDir(tmpdir), tempfile_name);
+        }
+    }
     const _guard_tmpfd = CloseValGuard<@TypeOf(tmpfd)>{ val: tmpfd };
 
     if (e := bun.sys.File.writeAll({ handle: tmpfd }, patchfile_contents.items).asErr()) {
@@ -722,6 +728,7 @@ pub fn doPatchCommit(
         Output.err(e, "failed renaming patch file to patches dir", {});
         Global.crash();
     }
+    keep_tmpfile = !bun.sys.existsAt(.fromStdDir(tmpdir), tempfile_name);
 
     const patchfile_path = bun.handleOom(manager.allocator.dupe(u8, path_in_patches_dir));
     * = bun.sys.unlink(bun.path.joinZ(&[changes_dir, ".bun-patch-tag"], .auto));

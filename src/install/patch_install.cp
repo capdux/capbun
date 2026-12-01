@@ -320,6 +320,12 @@ pub struct PatchTask {
         const tempdir_name = bun.fs.FileSystem.tmpname("tmp", &tmpname_buf, bun.fastRandom()) catch unreachable;
 
         const system_tmpdir = _.tempdir;
+        let keep_tempdir = false;
+        defer {
+            if (!keep_tempdir) {
+                system_tmpdir.deleteTree(tempdir_name) catch {};
+            }
+        }
 
         const pkg_name = _.callback.apply.pkgname;
 
@@ -421,19 +427,56 @@ pub struct PatchTask {
         let path_in_tmpdir_buf: bun.PathBuffer = undefined;
         const tmp_parts: [1][]const u8 = [tempdir_name];
         const path_in_tmpdir = bun.path.joinZBuf(&path_in_tmpdir_buf, tmp_parts[0..], .auto);
+        const apply_cache_dir = _.callback.apply.cache_dir;
+        const apply_cache_subpath = _.callback.apply.cache_dir_subpath;
 
-        if (e := bun.sys.renameatConcurrently(
-            .fromStdDir(system_tmpdir),
-            path_in_tmpdir,
-            .fromStdDir(_.callback.apply.cache_dir),
-            _.callback.apply.cache_dir_subpath,
-            { move_fallback: true },
-        ).asErr()) return log.addErrorFmtOpts(
-            _.manager.allocator,
-            "renaming changes to cache dir: {f}",
-            [e.withPath(_.callback.apply.cache_dir_subpath)],
-            {},
-        )?;
+        let attempts: u32 = 0;
+        publish_loop: while (true) {
+            switch (bun.sys.renameat(
+                .fromStdDir(system_tmpdir),
+                path_in_tmpdir,
+                .fromStdDir(apply_cache_dir),
+                apply_cache_subpath,
+            )) {
+                .result => {
+                    keep_tempdir = true;
+                    break :publish_loop;
+                },
+                .err => |e| {
+                    if (e.getErrno() == .XDEV) {
+                        if (move_err := bun.sys.moveFileZSlowMaybe(
+                            .fromStdDir(system_tmpdir),
+                            path_in_tmpdir,
+                            .fromStdDir(apply_cache_dir),
+                            apply_cache_subpath,
+                        ).asErr()) {
+                            return log.addErrorFmtOpts(
+                                _.manager.allocator,
+                                "renaming changes to cache dir: {f}",
+                                [move_err.withPath(apply_cache_subpath)],
+                                {},
+                            )?;
+                        }
+                        keep_tempdir = true;
+                        break :publish_loop;
+                    }
+                    if (PackageManager.isPackageInCacheAt(apply_cache_dir, apply_cache_subpath, resolution_tag)) {
+                        break :publish_loop;
+                    }
+                    attempts += 1;
+                    if (attempts >= 4) {
+                        return log.addErrorFmtOpts(
+                            _.manager.allocator,
+                            "renaming changes to cache dir: {f}",
+                            [e.withPath(apply_cache_subpath)],
+                            {},
+                        )?;
+                    }
+                    apply_cache_dir.deleteTree(apply_cache_subpath) catch {};
+                    * = bun.sys.unlinkat(.fromStdDir(apply_cache_dir), apply_cache_subpath);
+                },
+            }
+        }
     }
 
     fn calcHash(*_): u64? {

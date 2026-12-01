@@ -32,6 +32,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -229,6 +230,15 @@ pub fn processWorkspaceName(allocator: std.mem.Allocator, json_cache: *PackageMa
         return entry;
 }
 
+pub fn addGlobError(log: *logger.Log, source: *const logger.Source, loc: logger.Loc, allocator: Allocator, user_pattern: []const u8, cwd: []const u8, e: bun.sys.Error) anyerror {
+        var path_buf: bun.PathBuffer = undefined;
+        _ = &path_buf;
+        const err_path = e.path;
+        const failed_path = (if ((err_path.len > 0)) Path.joinAbsStringBuf(cwd, (&path_buf), (&.{ err_path }), .auto) else cwd);
+        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{s}<r> ({s} \"{s}\")", .{ user_pattern, e.name(), @tagName(e.syscall), failed_path })) |_| {} else |__ce_0| { _ = &__ce_0;  }
+        return error.InstallFailed;
+}
+
 pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, json_cache: *PackageManager.WorkspacePackageJSONCache, log: *logger.Log, arr: *JSAst.E.Array, source: *const logger.Source, loc: logger.Loc, string_builder: ?*StringBuilder) !u32 {
         if ((arr.items.len == 0)) {
             return 0;
@@ -243,12 +253,13 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
         _ = &filepath_buf_guard;
         var __filepath_buf_guard_moved = false; _ = &__filepath_buf_guard_moved;
         defer if (!__filepath_buf_guard_moved) { __filepath_buf_guard_moved = true; const __T = @TypeOf(filepath_buf_guard); if (@typeInfo(__T) == .optional) { if (filepath_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { filepath_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = filepath_buf_guard; _drop_val.__cp_deinit(); } };
-        const filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
+        var filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
+        _ = &filepath_buf;
         for (cp_iter_slice(arr.slice())) |item| {
             _ = &item;
             const input_path_opt = try item.asStringZ(allocator);
             if ((input_path_opt == null)) {
-                if (log.addErrorFmt(source, item.loc, allocator, "Workspaces expects an array of strings, like:\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                if (log.addErrorFmt(source, item.loc, allocator, "Workspaces expects an array of strings, like:\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) |_| {} else |__ce_2| { _ = &__ce_2;  }
                 return error.InvalidPackageJSON;
             }
             const input_path = input_path_opt.?;
@@ -259,18 +270,26 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                 _ = bun.handleOom(workspace_globs.val.append(input_path));
                 continue;
             }
-            const abs_package_json_path: stringZ = Path.joinAbsStringBufZ((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir, filepath_buf, (&.{ input_path, "package.json" }), .auto);
+            const non_glob_parts: [2][]const u8 = .{ input_path, "package.json" };
+            const joined_opt = Path.joinAbsStringBufChecked((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir, filepath_buf[0..(filepath_buf.len - 1)], (&non_glob_parts), .auto);
+            if ((joined_opt == null)) {
+                if (log.addErrorFmt(source, loc, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\"", .{ input_path })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                continue;
+            }
+            const joined_len = joined_opt.?.len;
+            filepath_buf[cp_cast_int(usize, joined_len)] = 0;
+            const abs_package_json_path: stringZ = filepath_buf[0..joined_len :0];
             if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir, true)) {
                 continue;
             }
-            const workspace_entry = (blk_catch_2: { break :blk_catch_2 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+            const workspace_entry = (blk_catch_4: { break :blk_catch_4 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             if (((((((e == error.EISNOTDIR) or (e == error.EISDIR)) or (e == error.EACCESS)) or (e == error.EPERM)) or (e == error.ENOENT)) or (e == error.FileNotFound))) {
-                if (log.addErrorFmt(source, item.loc, allocator, "Workspace not found \"{s}\"", .{ input_path })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                if (log.addErrorFmt(source, item.loc, allocator, "Workspace not found \"{s}\"", .{ input_path })) |_| {} else |__ce_5| { _ = &__ce_5;  }
             } else {
                 if ((e == error.MissingPackageName)) {
-                    if (log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                    if (log.addErrorFmt(source, loc, allocator, "Missing \"name\" from package.json in {s}", .{ input_path })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 } else {
-                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), input_path })) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                    if (log.addErrorFmt(source, loc, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), input_path })) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
             }
             continue; }); });
@@ -318,7 +337,13 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                     _ = (&arena_reset);
                     const glob_pattern = (if ((user_pattern.len == 0)) "package.json" else brk: {
                     const parts: [2][]const u8 = .{ user_pattern, "package.json" };
-                    break :brk bun.handleOom(arena_alloc.val.allocator().dupe(u8, bun.path.join((&parts), .auto)));
+                    var spill: std.ArrayListUnmanaged(u8) = .{};
+                    _ = &spill;
+                    defer {
+                    _ = spill.deinit(arena_alloc.val.allocator());
+                    }
+                    const joined_glob = bun.handleOom(Path.joinSpill((&spill), arena_alloc.val.allocator(), (&parts), .auto));
+                    break :brk bun.handleOom(arena_alloc.val.allocator().dupe(u8, joined_glob));
 });
                     var walker: GlobWalker = .{};
                     _ = &walker;
@@ -331,9 +356,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
 }), glob_pattern, cwd, false, false, false, false, true);
                     if (init_res.asErr()) |err_opt| {
                         _ = &err_opt;
-                        const e = err_opt;
-                        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_6| { _ = &__ce_6;  }
-                        return error.GlobError;
+                        return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
                     }
                     var walker_guard = DeinitBoolGuard(GlobWalker){ .val = walker, .arg = false };
                     _ = &walker_guard;
@@ -349,9 +372,7 @@ pub fn processNamesArray(workspace_names: *WorkspaceMap, allocator: Allocator, j
                     const iter_res = try iter.val.init();
                     if (iter_res.asErr()) |err_opt| {
                         _ = &err_opt;
-                        const e = err_opt;
-                        if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_7| { _ = &__ce_7;  }
-                        return error.GlobError;
+                        return addGlobError(log, source, loc, allocator, user_pattern, cwd, err_opt);
                     }
                     next_match: while (true) {
                         const match_result = try iter.val.next();
@@ -367,8 +388,7 @@ if (r) |path_slice| {
                         }
 },
 .err => |e| {
-if (log.addErrorFmt(source, loc, allocator, "Failed to run workspace pattern <b>{s}<r> due to error <b>{f}<r>", .{ user_pattern, e })) |_| {} else |__ce_8| { _ = &__ce_8;  }
-                        return error.GlobError;
+return addGlobError(log, source, loc, allocator, user_pattern, cwd, e);
 },
 }
                         const entry_dir: []const u8 = Path.dirname(matched_path, .auto);
@@ -389,22 +409,26 @@ continue :next_match;
 }
                             }
                         }
-                        if (((((cwd.len + entry_dir.len) + "package.json".len) + 3) > filepath_buf.len)) {
+                        const glob_parts: [2][]const u8 = .{ entry_dir, "package.json" };
+                        const glob_joined_opt = Path.joinAbsStringBufChecked(cwd, filepath_buf[0..(filepath_buf.len - 1)], (&glob_parts), .auto);
+                        if ((glob_joined_opt == null)) {
                             const entry_base: []const u8 = Path.basename(matched_path);
-                            if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\" from \"{s}\"", .{ entry_dir, entry_base })) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                            if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "ENAMETOOLONG reading package.json for workspace package \"{s}\" from \"{s}\"", .{ entry_dir, entry_base })) |_| {} else |__ce_8| { _ = &__ce_8;  }
                             continue;
                         }
-                        const abs_package_json_path: stringZ = Path.joinAbsStringBufZ(cwd, filepath_buf, (&.{ entry_dir, "package.json" }), .auto);
+                        const glob_joined_len = glob_joined_opt.?.len;
+                        filepath_buf[cp_cast_int(usize, glob_joined_len)] = 0;
+                        const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
                         const abs_workspace_dir_path: []const u8 = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
-                        const workspace_entry = (blk_catch_10: { break :blk_catch_10 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                        const entry_base: []const u8 = Path.basename(matched_path);
+                        const workspace_entry = (blk_catch_9: { break :blk_catch_9 ((processWorkspaceName(allocator, json_cache, abs_package_json_path, log)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                         if (((e == error.FileNotFound) or (e == error.PermissionDenied))) {
                             continue;
                         } else {
                             if ((e == error.MissingPackageName)) {
-                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "Missing \"name\" from package.json in {s}/{s}", .{ entry_dir, entry_base })) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                                const entry_base: []const u8 = Path.basename(matched_path);
+                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "Missing \"name\" from package.json in {s}/{s}", .{ entry_dir, entry_base })) |_| {} else |__ce_10| { _ = &__ce_10;  }
                             } else {
-                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\" from \"{s}\"", .{ @errorName(e), entry_dir, entry_base })) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                                if (log.addErrorFmt(source, logger.Loc.Empty, allocator, "{s} reading package.json for workspace package \"{s}\"", .{ @errorName(e), entry_dir })) |_| {} else |__ce_11| { _ = &__ce_11;  }
                             }
                         }
                         continue; }); });

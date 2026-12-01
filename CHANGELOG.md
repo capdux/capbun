@@ -2671,3 +2671,7 @@
 - **CP 源码与生成 Zig**：`src/bun.js.{cp,zig}`、`src/cli/{Arguments,filter_run,multi_run,run_command}.{cp,zig}`、`src/cli/test/parallel/{Coordinator,Worker,runner}.{cp,zig}`、`src/md/ansi_renderer.{cp,zig}`、`src/sql_jsc/postgres/{DataCell,PostgresSQLConnection,PostgresSQLQuery,PostgresSQLStatement}.{cp,zig}`、`src/test_runner/jest.{cp,zig}`。
 - **C++ / TS**：`src/jsc/bindings/SQLClient.cpp`、`packages/bun-lambda/runtime.ts`。
 - **台账**：`test/stats.md` 更新至 `1,938 / 2,339 (82.9%)`（`1,656` 绿 + `282` 冻结）。
+
+## [2026-12-02 10:35] Batches 463R–472A 里程碑（`1,662` 绿 + `282` 冻结 = `1,944 / 2,339 = 83.1%`，`+5` 绿）
+- **CP 源码与生成 Zig**：`src/dotenv/env_loader.{cp,zig}`、`src/runtime/api/JSBundler.{cp,zig}`、`src/bundler/{Chunk,HTMLScanner,LinkerContext,ParseTask}.{cp,zig}`、`src/bundler/linker_context/{doStep5,generateCompileResultForHtmlChunk}.{cp,zig}`、`src/js_parser/ast/BundledAst.{cp,zig}`、`src/install/{PackageManager,extract_tarball,patch_install}.{cp,zig}`、`src/install/PackageManager/{PackageManagerDirectories,patchPackage}.{cp,zig}`、`src/install/lockfile/{Package,Package/WorkspaceMap}.{cp,zig}`。
+- **台账**：`test/stats.md` 更新至 `1,944 / 2,339 (83.1%)`（`1,662` 绿 + `282` 冻结）。

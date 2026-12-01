@@ -322,6 +322,9 @@ pub fn get(self: *const BundlerFileMap, specifier: []const u8) ?[]const u8 {
             _ = &buf_guard;
             var __buf_guard_moved = false; _ = &__buf_guard_moved;
             defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
+            if ((specifier.len > buf_guard.buf.len)) {
+                return null;
+            }
             const normalized = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
             if (self.map.get(normalized)) |entry| {
                 _ = &entry;
@@ -341,6 +344,9 @@ pub fn contains(self: BundlerFileMap, specifier: []const u8) bool {
             _ = &buf_guard;
             var __buf_guard_moved = false; _ = &__buf_guard_moved;
             defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
+            if ((specifier.len > buf_guard.buf.len)) {
+                return false;
+            }
             const normalized = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
             return self.map.contains(normalized);
     }
@@ -359,6 +365,9 @@ pub fn resolve(self: BundlerFileMap, source_file: []const u8, specifier: []const
                 _ = &buf_guard;
                 var __buf_guard_moved = false; _ = &__buf_guard_moved;
                 defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
+                if ((specifier.len > buf_guard.buf.len)) {
+                    return null;
+                }
                 const normalized_specifier = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
                 if (self.map.getKey(normalized_specifier)) |key| {
                     _ = &key;
@@ -370,11 +379,24 @@ pub fn resolve(self: BundlerFileMap, source_file: []const u8, specifier: []const
                 _ = &abs_source_buf_guard;
                 var __abs_source_buf_guard_moved = false; _ = &__abs_source_buf_guard_moved;
                 defer if (!__abs_source_buf_guard_moved) { __abs_source_buf_guard_moved = true; const __T = @TypeOf(abs_source_buf_guard); if (@typeInfo(__T) == .optional) { if (abs_source_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { abs_source_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = abs_source_buf_guard; _drop_val.__cp_deinit(); } };
-                const abs_source_file = (if (BundlerFileMap.isAbsolutePath(source_file)) source_file else Fs.FileSystem.instance.absBuf((&.{ .source_file = source_file }), abs_source_buf_guard.buf));
+                var abs_source_file = source_file;
+                _ = &abs_source_file;
+                if ((!BundlerFileMap.isAbsolutePath(source_file))) {
+                    const src_parts: [1][]const u8 = .{ source_file };
+                    if (Fs.FileSystem.instance.absBufChecked((&src_parts), abs_source_buf_guard.buf)) |abs| {
+                        _ = &abs;
+                        abs_source_file = abs;
+                    } else {
+                        return null;
+                    }
+                }
                 var source_file_buf_guard = PathBufferGuard{ .buf = bun.path_buffer_pool.get() };
                 _ = &source_file_buf_guard;
                 var __source_file_buf_guard_moved = false; _ = &__source_file_buf_guard_moved;
                 defer if (!__source_file_buf_guard_moved) { __source_file_buf_guard_moved = true; const __T = @TypeOf(source_file_buf_guard); if (@typeInfo(__T) == .optional) { if (source_file_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { source_file_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = source_file_buf_guard; _drop_val.__cp_deinit(); } };
+                if ((abs_source_file.len > source_file_buf_guard.buf.len)) {
+                    return null;
+                }
                 const normalized_source_file = bun.path.pathToPosixBuf(u8, abs_source_file, source_file_buf_guard.buf);
                 var buf_guard = PathBufferGuard{ .buf = bun.path_buffer_pool.get() };
                 _ = &buf_guard;
@@ -383,7 +405,15 @@ pub fn resolve(self: BundlerFileMap, source_file: []const u8, specifier: []const
                 const buf = buf_guard.buf;
                 const source_dir = bun.path.dirname(normalized_source_file, .posix);
                 const effective_source_dir = (if ((source_dir.len == 0)) (if ((((normalized_source_file.len >= 3) and (normalized_source_file[1] == 58)) and (normalized_source_file[2] == 47))) normalized_source_file[0..3] else (if (((normalized_source_file.len > 0) and (normalized_source_file[0] == 47))) "/" else Fs.FileSystem.instance.top_level_dir)) else source_dir);
-                const joined_len = bun.path.joinAbsStringBuf(effective_source_dir, buf, (&.{ .specifier = specifier }), .loose).len;
+                var joined_len: usize = 0;
+                _ = &joined_len;
+                const spec_parts: [1][]const u8 = .{ specifier };
+                if (bun.path.joinAbsStringBufChecked(effective_source_dir, buf, (&spec_parts), .loose)) |j| {
+                    _ = &j;
+                    joined_len = j.len;
+                } else {
+                    return null;
+                }
                 const joined = (blk: {
                 if (bun.Environment.isWindows) {
                     _ = bun.path.platformToPosixInPlace(u8, buf[0..joined_len]);
@@ -2005,27 +2035,27 @@ pub fn writeFormat(self: *BuildArtifact, comptime Formatter: type, formatter: *F
                 defer if (!__indent_guard_moved) { __indent_guard_moved = true; const __T = @TypeOf(indent_guard); if (@typeInfo(__T) == .optional) { if (indent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { indent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = indent_guard; _drop_val.__cp_deinit(); } };
                 _ = try formatter.writeIndent(Writer, writer);
                 _ = try writer.print((comptime Output.prettyFmt("<r>path<r>: <green>\"{s}\"<r>", enable_ansi_colors)), .{ self.path });
-                _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                 _ = try writer.writeAll("\n");
                 _ = try formatter.writeIndent(Writer, writer);
                 _ = try writer.print((comptime Output.prettyFmt("<r>loader<r>: <green>\"{s}\"<r>", enable_ansi_colors)), .{ @tagName(self.loader) });
-                _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                 _ = try writer.writeAll("\n");
                 _ = try formatter.writeIndent(Writer, writer);
                 _ = try writer.print((comptime Output.prettyFmt("<r>kind<r>: <green>\"{s}\"<r>", enable_ansi_colors)), .{ @tagName(self.output_kind) });
                 if ((self.hash != 0)) {
-                    _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                    _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                     _ = try writer.writeAll("\n");
                     _ = try formatter.writeIndent(Writer, writer);
                     _ = try writer.print((comptime Output.prettyFmt("<r>hash<r>: <green>\"{f}\"<r>", enable_ansi_colors)), .{ bun.fmt.truncatedHash32(self.hash) });
                 }
-                _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                 _ = try writer.writeAll("\n");
                 _ = try formatter.writeIndent(Writer, writer);
                 _ = formatter.resetLine();
                 _ = try self.blob.writeFormat(Formatter, formatter, writer, enable_ansi_colors);
                 if ((self.output_kind != .sourcemap)) {
-                    _ = ((formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable);
+                    _ = (formatter.printComma(Writer, writer, enable_ansi_colors)) catch unreachable;
                     _ = try writer.writeAll("\n");
                     _ = try formatter.writeIndent(Writer, writer);
                     _ = try writer.writeAll((comptime Output.prettyFmt("<r>sourcemap<r>: ", enable_ansi_colors)));

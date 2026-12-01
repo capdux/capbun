@@ -559,7 +559,7 @@ pub struct Loader {
 
                             let str_data: []u8 = empty_u8[0..0];
                             if (value.len > 0) {
-                                unsafe { str_data = @constCast(value); }
+                                str_data = allocator.dupe(u8, value)?;
                             }
                             e_strings[0] = js_ast.E.String{
                                 .data = str_data,
@@ -583,7 +583,7 @@ pub struct Loader {
                             if (key_i := std.mem.indexOfScalar(u64, string_map_hashes, hash)) {
                                 let str_data: []u8 = empty_u8[0..0];
                             if (value.len > 0) {
-                                unsafe { str_data = @constCast(value); }
+                                str_data = allocator.dupe(u8, value)?;
                             }
                                 e_strings[0] = js_ast.E.String{
                                     .data = str_data,
@@ -613,7 +613,7 @@ pub struct Loader {
 
                         let str_data: []u8 = empty_u8[0..0];
                         if (value.len > 0) {
-                            unsafe { str_data = @constCast(value); }
+                            str_data = allocator.dupe(u8, value)?;
                         }
                         e_strings[0] = js_ast.E.String{
                             .data = str_data,

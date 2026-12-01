@@ -625,7 +625,7 @@ pub fn processHtmlImportFiles(self: *LinkerContext) void {
                     _ = bun.handleOom(html_source_indices.append(self.allocator(), source_index));
                     const original_ref = parts[@as(usize, @intCast(html_import))].at(1).stmts[0].data.s_lazy_export.e_call.target.data.e_import_identifier.ref;
                     (self.graph.symbols.get(original_ref)).?.link = actual_ref;
-                    _ = (blk_catch_2: { break :blk_catch_2 ((self.graph.generateSymbolImportAndUse(html_import, Index.part(1).get(), actual_ref, 1, Index.runtime)) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                    if (self.graph.generateSymbolImportAndUse(html_import, Index.part(1).get(), actual_ref, 1, Index.runtime)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
             }
     }
@@ -722,7 +722,7 @@ pub fn scanCSSImports(self: *LinkerContext, file_source_index: u32, file_import_
                         const loader = loaders[@as(usize, @intCast((record.*).source_index.get()))];
                         switch (loader) {
 .jsx, .js, .ts, .tsx, .napi, .sqlite, .json, .jsonc, .json5, .yaml, .html, .sqlite_embedded, .md, .xml => {
-_ = (blk_catch_3: { break :blk_catch_3 ((log.addErrorFmt(source, (record.*).range.loc, self.allocator(), "Cannot import a \".{s}\" file into a CSS file", .{ @tagName(loader) })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
+if (log.addErrorFmt(source, (record.*).range.loc, self.allocator(), "Cannot import a \".{s}\" file into a CSS file", .{ @tagName(loader) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
 },
 .css, .file, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {
 
@@ -821,13 +821,13 @@ pub fn generateChunk(ctx: GenerateChunkCtx, chunk: *Chunk, chunk_index: usize) v
             defer if (!___worker_guard_moved) { ___worker_guard_moved = true; const __T = @TypeOf(_worker_guard); if (@typeInfo(__T) == .optional) { if (_worker_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _worker_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _worker_guard; _drop_val.__cp_deinit(); } };
             switch (chunk.content) {
 .javascript => {
-_ = (blk_catch_4: { break :blk_catch_4 ((postProcessJSChunk(ctx, worker, chunk, chunk_index)) catch |e| { _ = &e; break :blk_catch_4 Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }); });
+if (postProcessJSChunk(ctx, worker, chunk, chunk_index)) |_| {} else |e| { _ = &e; _ = Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }
 },
 .css => {
-_ = (blk_catch_5: { break :blk_catch_5 ((postProcessCSSChunk(ctx, worker, chunk)) catch |e| { _ = &e; break :blk_catch_5 Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }); });
+if (postProcessCSSChunk(ctx, worker, chunk)) |_| {} else |e| { _ = &e; _ = Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }
 },
 .html => {
-_ = (blk_catch_6: { break :blk_catch_6 ((postProcessHTMLChunk(ctx, worker, chunk)) catch |e| { _ = &e; break :blk_catch_6 Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }); });
+if (postProcessHTMLChunk(ctx, worker, chunk)) |_| {} else |e| { _ = &e; _ = Output.panic("TODO: handle error: {s}", .{ @errorName(e) }); }
 },
 }
     }
@@ -967,7 +967,7 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
                 const offset = offsets[@as(usize, @intCast(_smc_i))];
                 const current_source_index = source_indices[@as(usize, @intCast(_smc_i))];
                 _smc_i = (_smc_i + 1);
-                const mapping_source_index = ((source_id_map.get(current_source_index)) orelse (unreachable));
+                const mapping_source_index = ((source_id_map.get(current_source_index)) orelse unreachable);
                 var start_state = SourceMap.SourceMapState{ .source_index = mapping_source_index, .generated_line = offset.lines.zeroBased(), .generated_column = offset.columns.zeroBased() };
                 _ = &start_state;
                 if ((offset.lines.zeroBased() == 0)) {
@@ -1106,7 +1106,7 @@ pub fn validateTLA(self: *LinkerContext, source_index: Index.Int, tla_keywords: 
                                 if ((parent_result_tla_keyword.len > 0)) {
                                     const source = (&input_files[@as(usize, @intCast(other_source_index))]);
                                     tla_pretty_path = source.path.pretty;
-                                    _ = (blk_catch_8: { break :blk_catch_8 ((notes.append(Logger.Data{ .text = bun.handleOom(std.fmt.allocPrint(self.allocator(), "The top-level await in {s} is here:", .{ tla_pretty_path })), .location = .initOrNull(source, parent_result_tla_keyword) })) catch |e| { _ = &e; break :blk_catch_8 bun.handleOom(e); }); });
+                                    if (notes.append(Logger.Data{ .text = bun.handleOom(std.fmt.allocPrint(self.allocator(), "The top-level await in {s} is here:", .{ tla_pretty_path })), .location = .initOrNull(source, parent_result_tla_keyword) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                                     break;
                                 }
                                 if ((!Index.isValid(Index.init(parent_tla_check.parent)))) {
@@ -1139,7 +1139,7 @@ pub fn shouldRemoveImportExportStmt(self: *LinkerContext, stmts: *StmtList, loc:
                 if (self.options.output_format.keepES6ImportExportSyntax()) {
                     return false;
                 }
-                _ = ((stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.Local, S.Local{ .decls = ((G.Decl.List.fromSlice(alloc, (&.{ .{ .binding = Binding.alloc(alloc, B.Identifier{ .ref = namespace_ref }, loc), .value = Expr.init(E.RequireString, E.RequireString{ .import_record_index = import_record_index }, loc) } }))) catch unreachable) }, record.range.loc))) catch unreachable);
+                _ = (stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.Local, S.Local{ .decls = ((G.Decl.List.fromSlice(alloc, (&.{ .{ .binding = Binding.alloc(alloc, B.Identifier{ .ref = namespace_ref }, loc), .value = Expr.init(E.RequireString, E.RequireString{ .import_record_index = import_record_index }, loc) } }))) catch unreachable) }, record.range.loc))) catch unreachable;
                 return true;
             }
             if (((ast.exports_kind == .cjs) and self.graph.symbols.follow(namespace_ref).eql(ast.exports_ref))) {
@@ -1179,7 +1179,7 @@ pub fn runtimeFunction(self: *LinkerContext, name: []const u8) Ref {
 pub fn printCodeForFileInChunkJS(self: *LinkerContext, r: renamer.Renamer, alloc: std.mem.Allocator, writer: *js_printer.BufferWriter, out_stmts: []Stmt, ast: *const js_ast.BundledAst, flags: JSMeta.Flags, to_esm_ref: Ref, to_commonjs_ref: Ref, runtime_require_ref: ?Ref, source_index: Index, source: *const bun.logger.Source) js_printer.PrintResult {
             const parts_to_print_arr: [1]Part = .{ Part{ .stmts = out_stmts } };
             const parts_to_print = (&parts_to_print_arr);
-            const print_options = js_printer.Options{ .bundling = true, .indent = .{}, .commonjs_named_exports = ast.commonjs_named_exports, .commonjs_named_exports_ref = ast.exports_ref, .commonjs_module_ref = (if (ast.flags.uses_module_ref) ast.module_ref else Ref.None), .commonjs_named_exports_deoptimized = (flags.wrap == .cjs), .commonjs_module_exports_assigned_deoptimized = ast.flags.commonjs_module_exports_assigned_deoptimized, .ts_enums = self.graph.ts_enums, .minify_whitespace = self.options.minify_whitespace, .minify_syntax = self.options.minify_syntax, .input_module_type = ast.exports_kind.toModuleType(), .module_type = self.options.output_format, .print_dce_annotations = self.options.emit_dce_annotations, .has_run_symbol_renamer = true, .allocator = alloc, .source_map_allocator = (if (((self.dev_server != null) and self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index.get()))].isJavaScriptLike())) writer.buffer.allocator else alloc), .to_esm_ref = to_esm_ref, .to_commonjs_ref = to_commonjs_ref, .require_ref = (switch (self.options.output_format) {
+            const print_options = js_printer.Options{ .bundling = true, .indent = .{}, .commonjs_named_exports = ast.commonjs_named_exports, .commonjs_named_exports_ref = ast.exports_ref, .commonjs_module_ref = (if (ast.flags.uses_module_ref) ast.module_ref else Ref.None), .commonjs_named_exports_deoptimized = (flags.wrap == .cjs), .commonjs_module_exports_assigned_deoptimized = ast.flags.commonjs_module_exports_assigned_deoptimized, .ts_enums = self.graph.ts_enums, .minify_whitespace = self.options.minify_whitespace, .minify_syntax = self.options.minify_syntax, .input_module_type = ast.module_type, .module_type = self.options.output_format, .print_dce_annotations = self.options.emit_dce_annotations, .has_run_symbol_renamer = true, .allocator = alloc, .source_map_allocator = (if (((self.dev_server != null) and self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index.get()))].isJavaScriptLike())) writer.buffer.allocator else alloc), .to_esm_ref = to_esm_ref, .to_commonjs_ref = to_commonjs_ref, .require_ref = (switch (self.options.output_format) {
 .cjs => null,
 else => runtime_require_ref,
 }), .require_or_import_meta_for_source_callback = .init(LinkerContext, requireOrImportMetaForSource, self), .line_offset_tables = self.graph.files.items(.line_offset_table)[@as(usize, @intCast(source_index.get()))], .target = self.options.target, .hmr_ref = (if ((self.options.output_format == .internal_bake_dev)) ast.wrapper_ref else .None), .input_files_for_dev_server = (if ((self.options.output_format == .internal_bake_dev)) self.parse_graph.input_files.items(.source) else null), .mangled_props = (&self.mangled_props) };
@@ -1329,7 +1329,7 @@ pub fn sortedCrossChunkExportItems(self: *LinkerContext, export_refs: ChunkMeta.
             list.* = result;
             }
             _ = result.clearRetainingCapacity();
-            _ = ((result.ensureTotalCapacity(export_refs.count())) catch unreachable);
+            _ = (result.ensureTotalCapacity(export_refs.count())) catch unreachable;
             result.items.len = export_refs.count();
             var _er_i: usize = 0;
             _ = &_er_i;
@@ -1626,7 +1626,7 @@ if (((status == .external) and self.options.output_format.keepES6ImportExportSyn
                 }
                 if ((status == .cjs_without_exports)) {
                     const source = self.getSource(tracker.source_index.get());
-                    _ = ((self.log.addRangeWarningFmt(source, source.rangeOfIdentifier(named_import.alias_loc.?), self.allocator(), "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports", .{ named_import.alias.?, source.path.pretty })) catch unreachable);
+                    _ = (self.log.addRangeWarningFmt(source, source.rangeOfIdentifier(named_import.alias_loc.?), self.allocator(), "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports", .{ named_import.alias.?, source.path.pretty })) catch unreachable;
                 }
 },
 .dynamic_fallback_interop_default => {
@@ -1661,15 +1661,15 @@ const symbol = (self.graph.symbols.get(tracker.import_ref)).?;
                 if ((symbol.import_item_status == .generated)) {
                     symbol.import_item_status = .missing;
                     if (((self.resolver.opts.target == .browser) and jsc.ModuleLoader.HardcodedModule.Alias.has(next_source.path.pretty, .bun, .{}))) {
-                        _ = ((self.log.addRangeWarningFmtWithNote(source, r, self.allocator(), "Browser polyfill for module \"{s}\" doesn't have a matching export named \"{s}\"", .{ next_source.path.pretty, named_import.alias.? }, "Bun's bundler defaults to browser builds instead of node or bun builds. If you want to use node or bun builds, you can set the target to \"node\" or \"bun\" in the transpiler options.", .{}, r)) catch unreachable);
+                        _ = (self.log.addRangeWarningFmtWithNote(source, r, self.allocator(), "Browser polyfill for module \"{s}\" doesn't have a matching export named \"{s}\"", .{ next_source.path.pretty, named_import.alias.? }, "Bun's bundler defaults to browser builds instead of node or bun builds. If you want to use node or bun builds, you can set the target to \"node\" or \"bun\" in the transpiler options.", .{}, r)) catch unreachable;
                     } else {
-                        _ = ((self.log.addRangeWarningFmt(source, r, self.allocator(), "Import \"{s}\" will always be undefined because there is no matching export in \"{s}\"", .{ named_import.alias.?, next_source.path.pretty })) catch unreachable);
+                        _ = (self.log.addRangeWarningFmt(source, r, self.allocator(), "Import \"{s}\" will always be undefined because there is no matching export in \"{s}\"", .{ named_import.alias.?, next_source.path.pretty })) catch unreachable;
                     }
                 } else {
                     if (((self.resolver.opts.target == .browser) and bun.strings.hasPrefixComptime(next_source.path.text, NodeFallbackModules.import_path))) {
-                        _ = ((self.log.addRangeErrorFmtWithNote(source, r, self.allocator(), "Browser polyfill for module \"{s}\" doesn't have a matching export named \"{s}\"", .{ next_source.path.pretty, named_import.alias.? }, "Bun's bundler defaults to browser builds instead of node or bun builds. If you want to use node or bun builds, you can set the target to \"node\" or \"bun\" in the transpiler options.", .{}, r)) catch unreachable);
+                        _ = (self.log.addRangeErrorFmtWithNote(source, r, self.allocator(), "Browser polyfill for module \"{s}\" doesn't have a matching export named \"{s}\"", .{ next_source.path.pretty, named_import.alias.? }, "Bun's bundler defaults to browser builds instead of node or bun builds. If you want to use node or bun builds, you can set the target to \"node\" or \"bun\" in the transpiler options.", .{}, r)) catch unreachable;
                     } else {
-                        _ = ((self.log.addRangeErrorFmt(source, r, self.allocator(), "No matching export in \"{s}\" for import \"{s}\"", .{ next_source.path.pretty, named_import.alias.? })) catch unreachable);
+                        _ = (self.log.addRangeErrorFmt(source, r, self.allocator(), "No matching export in \"{s}\" for import \"{s}\"", .{ next_source.path.pretty, named_import.alias.? })) catch unreachable;
                     }
                 }
 },
@@ -1681,15 +1681,15 @@ for (cp_mut_slice(&potentially_ambiguous_export_star_refs)) |*ambiguous_tracker|
                     _ = &ambiguous_tracker;
                     if (named_imports[@as(usize, @intCast((ambiguous_tracker.*).data.source_index.get()))].contains((ambiguous_tracker.*).data.import_ref)) {
                         const ambig = self.matchImportWithExport((ambiguous_tracker.*).data, re_exports);
-                        _ = ((ambiguous_results.append(ambig)) catch unreachable);
+                        _ = (ambiguous_results.append(ambig)) catch unreachable;
                     } else {
-                        _ = ((ambiguous_results.append(.{ .kind = .normal, .source_index = (ambiguous_tracker.*).data.source_index.get(), .ref = (ambiguous_tracker.*).data.import_ref, .name_loc = (ambiguous_tracker.*).data.name_loc })) catch unreachable);
+                        _ = (ambiguous_results.append(.{ .kind = .normal, .source_index = (ambiguous_tracker.*).data.source_index.get(), .ref = (ambiguous_tracker.*).data.import_ref, .name_loc = (ambiguous_tracker.*).data.name_loc })) catch unreachable;
                     }
                 }
                 result = .{ .kind = .normal, .source_index = next_tracker.source_index.get(), .ref = next_tracker.import_ref, .name_loc = next_tracker.name_loc };
                 {
                     const deps = self.topLevelSymbolsToParts(prev_source_index, tracker.import_ref);
-                    _ = ((re_exports.ensureUnusedCapacity(deps.len)) catch unreachable);
+                    _ = (re_exports.ensureUnusedCapacity(deps.len)) catch unreachable;
                     for (cp_iter_slice(deps)) |dep| {
                         _ = &dep;
                         _ = re_exports.appendAssumeCapacity(.{ .part_index = dep, .source_index = tracker.source_index });
@@ -1762,7 +1762,7 @@ const common_js_parts = self.topLevelSymbolsToPartsForRuntime(self.cjs_runtime_r
             _ = bun.assert((part_index != js_ast.namespace_export_part_index));
             wrapper_part_index.* = Index.part(part_index);
             if ((self.options.output_format != .internal_bake_dev)) {
-                _ = ((self.graph.generateSymbolImportAndUse(source_index, part_index, self.cjs_runtime_ref, 1, Index.runtime)) catch unreachable);
+                _ = (self.graph.generateSymbolImportAndUse(source_index, part_index, self.cjs_runtime_ref, 1, Index.runtime)) catch unreachable;
             }
 },
 .esm => {
@@ -1808,9 +1808,9 @@ var async_import_count: usize = 0;
             _ = bun.assert((part_index != js_ast.namespace_export_part_index));
             wrapper_part_index.* = Index.part(part_index);
             if ((wrapper_ref.isValid() and (self.options.output_format != .internal_bake_dev))) {
-                _ = (blk_catch_26: { break :blk_catch_26 ((self.graph.generateSymbolImportAndUse(source_index, part_index, self.esm_runtime_ref, 1, Index.runtime)) catch |e| { _ = &e; break :blk_catch_26 bun.handleOom(e); }); });
+                if (self.graph.generateSymbolImportAndUse(source_index, part_index, self.esm_runtime_ref, 1, Index.runtime)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 if (needs_promise_all) {
-                    _ = (blk_catch_27: { break :blk_catch_27 ((self.graph.generateSymbolImportAndUse(source_index, part_index, self.promise_all_runtime_ref, 1, Index.runtime)) catch |e| { _ = &e; break :blk_catch_27 bun.handleOom(e); }); });
+                    if (self.graph.generateSymbolImportAndUse(source_index, part_index, self.promise_all_runtime_ref, 1, Index.runtime)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
             }
 },
@@ -1896,22 +1896,22 @@ pub fn matchImportsWithExportsForFile(self: *LinkerContext, named_imports_ptr: *
                 const result = self.matchImportWithExport(.{ .source_index = Index.source(source_index), .import_ref = import_ref }, (&re_exports));
                 switch (result.kind) {
 .normal => {
-_ = ((imports_to_bind.put(self.allocator(), import_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(re_exports.items), .data = .{ .source_index = Index.source(result.source_index), .import_ref = result.ref } })) catch unreachable);
+_ = (imports_to_bind.put(self.allocator(), import_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(re_exports.items), .data = .{ .source_index = Index.source(result.source_index), .import_ref = result.ref } })) catch unreachable;
 },
 .namespace => {
 (self.graph.symbols.get(import_ref)).?.namespace_alias = js_ast.G.NamespaceAlias{ .namespace_ref = result.namespace_ref, .alias = result.alias };
 },
 .normal_and_namespace => {
-_ = ((imports_to_bind.put(self.allocator(), import_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(re_exports.items), .data = .{ .source_index = Index.source(result.source_index), .import_ref = result.ref } })) catch unreachable);
+_ = (imports_to_bind.put(self.allocator(), import_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(re_exports.items), .data = .{ .source_index = Index.source(result.source_index), .import_ref = result.ref } })) catch unreachable;
                 (self.graph.symbols.get(import_ref)).?.namespace_alias = js_ast.G.NamespaceAlias{ .namespace_ref = result.namespace_ref, .alias = result.alias };
 },
 .cycle => {
 const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index))]);
                 const r = lex.rangeOfIdentifier(source, ((named_import.alias_loc) orelse (Logger.Loc.Empty)));
-                _ = ((self.log.addRangeErrorFmt(source, r, self.allocator(), "Detected cycle while resolving import \"{s}\"", .{ named_import.alias.? })) catch unreachable);
+                _ = (self.log.addRangeErrorFmt(source, r, self.allocator(), "Detected cycle while resolving import \"{s}\"", .{ named_import.alias.? })) catch unreachable;
 },
 .probably_typescript_type => {
-_ = ((self.graph.meta.items(.probably_typescript_type)[@as(usize, @intCast(source_index))].put(self.allocator(), import_ref, undefined)) catch unreachable);
+_ = (self.graph.meta.items(.probably_typescript_type)[@as(usize, @intCast(source_index))].put(self.allocator(), import_ref, undefined)) catch unreachable;
 },
 .ambiguous => {
 const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast(source_index))]);
@@ -1919,9 +1919,9 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
                 const symbol: *Symbol = (self.graph.symbols.get(import_ref)).?;
                 if ((symbol.import_item_status == .generated)) {
                     symbol.import_item_status = .missing;
-                    _ = ((self.log.addRangeWarningFmt(source, r, self.allocator(), "Import \"{s}\" will always be undefined because there are multiple matching exports", .{ named_import.alias.? })) catch unreachable);
+                    _ = (self.log.addRangeWarningFmt(source, r, self.allocator(), "Import \"{s}\" will always be undefined because there are multiple matching exports", .{ named_import.alias.? })) catch unreachable;
                 } else {
-                    _ = ((self.log.addRangeErrorFmt(source, r, self.allocator(), "Ambiguous import \"{s}\" has multiple matching exports", .{ named_import.alias.? })) catch unreachable);
+                    _ = (self.log.addRangeErrorFmt(source, r, self.allocator(), "Ambiguous import \"{s}\" has multiple matching exports", .{ named_import.alias.? })) catch unreachable;
                 }
 },
 .ignore => {

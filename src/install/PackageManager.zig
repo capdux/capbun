@@ -873,6 +873,26 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
         _ = &workspace_name_hash;
         var root_package_json_name_at_time_of_init: []const u8 = "";
         _ = &root_package_json_name_at_time_of_init;
+        const __cp_trampoline_isSharedDirectory = struct {
+            pub fn isSharedDirectory(dir: []const u8) bool {
+                if (comptime Environment.isWindows) {
+                    return false;
+                }
+                if ((dir.len == 0)) {
+                    return false;
+                }
+                var buf: bun.PathBuffer = undefined;
+                _ = &buf;
+                if ((dir.len >= buf.len)) {
+                    return false;
+                }
+                _ = @memcpy(buf[0..dir.len], dir);
+                buf[cp_cast_int(usize, dir.len)] = 0;
+                const st = (blk_catch_7: { break :blk_catch_7 ((bun.sys.stat(buf[0..dir.len :0]).unwrap()) catch |__ce_7| { _ = &__ce_7; return false; }); });
+                _ = &st;
+                return (((st.mode & bun.S.ISVTX) != 0) and ((st.mode & (bun.S.IWGRP | bun.S.IWOTH)) != 0));
+            }
+        };
         var no_project = false;
         _ = &no_project;
         const root_package_json_file = root_package_json_file: {
@@ -885,11 +905,30 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
         while (true) {
             var package_json_path_buf: bun.PathBuffer = undefined;
             _ = &package_json_path_buf;
+            if (((this_cwd.len + "/package.json".len) >= package_json_path_buf.len)) {
+                const full_package_json_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}/package.json", .{ this_cwd }));
+                defer {
+                _ = bun.default_allocator.free(full_package_json_path);
+                }
+                _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
+                return error.NameTooLong;
+            }
             _ = @memcpy(package_json_path_buf[0..this_cwd.len], this_cwd);
             _ = @memcpy(package_json_path_buf[this_cwd.len..(this_cwd.len + "/package.json".len)], "/package.json");
             package_json_path_buf[cp_cast_int(usize, (this_cwd.len + "/package.json".len))] = 0;
             const package_json_path = package_json_path_buf[0..(this_cwd.len + "/package.json".len) :0];
-            break :child (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().openFileZ(package_json_path, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+            const opened_opt: ?std.fs.File = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().openFileZ(package_json_path, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; break :blk_catch_8 brk_err: {
+            if ((((e != error.FileNotFound) and (this_cwd.len != original_cwd.len)) and __cp_trampoline_isSharedDirectory.isSharedDirectory(this_cwd))) {
+                _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ this_cwd });
+                if (std.fs.path.dirname(this_cwd)) |parent| {
+                    _ = &parent;
+                    this_cwd = strings.withoutTrailingSlash(parent);
+                    continue;
+                } else {
+                    break;
+                }
+            }
+            if ((e == error.FileNotFound)) {
                 if (std.fs.path.dirname(this_cwd)) |parent| {
                     _ = &parent;
                     this_cwd = strings.withoutTrailingSlash(parent);
@@ -910,7 +949,24 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
                     _ = Output.err(e, "could not open \"{s}\"", .{ package_json_path });
                     return e;
                 }
-            } }); });
+            }
+            break :brk_err null;
+}; }); });
+            if (opened_opt) |opened_file| {
+                _ = &opened_file;
+                if (((this_cwd.len != original_cwd.len) and __cp_trampoline_isSharedDirectory.isSharedDirectory(this_cwd))) {
+                    _ = opened_file.close();
+                    _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ this_cwd });
+                    if (std.fs.path.dirname(this_cwd)) |parent| {
+                        _ = &parent;
+                        this_cwd = strings.withoutTrailingSlash(parent);
+                        continue;
+                    } else {
+                        break;
+                    }
+                }
+                break :child opened_file;
+            }
         }
         if ((subcommand == .install)) {
             if ((cli.positionals.len > 1)) {
@@ -940,11 +996,22 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);
                     var parent_path_buf: bun.PathBuffer = undefined;
                     _ = &parent_path_buf;
+                    if (((parent_without_trailing_slash.len + "/package.json".len) >= parent_path_buf.len)) {
+                        continue;
+                    }
                     _ = @memcpy(parent_path_buf[0..parent_without_trailing_slash.len], parent_without_trailing_slash);
                     _ = @memcpy(parent_path_buf[parent_without_trailing_slash.len..(parent_without_trailing_slash.len + "/package.json".len)], "/package.json");
                     parent_path_buf[cp_cast_int(usize, (parent_without_trailing_slash.len + "/package.json".len))] = 0;
-                    var json_file = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = .read_write })) catch |__ce_8| { _ = &__ce_8; continue; }); });
+                    var json_file = (blk_catch_9: { break :blk_catch_9 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = .read_write })) catch |e| { _ = &e; if (((e != error.FileNotFound) and __cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash))) {
+                        _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ parent_without_trailing_slash });
+                    }
+                    continue; }); });
                     _ = &json_file;
+                    if (__cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash)) {
+                        _ = json_file.close();
+                        _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ parent_without_trailing_slash });
+                        continue;
+                    }
                     var json_file_guard = CloseGuard(std.fs.File){ .ptr = (&json_file) };
                     _ = &json_file_guard;
                     var __json_file_guard_moved = false; _ = &__json_file_guard_moved;
@@ -997,7 +1064,17 @@ else => null,
                         _ = &_log_guard;
                         var ___log_guard_moved = false; _ = &___log_guard_moved;
                         defer if (!___log_guard_moved) { ___log_guard_moved = true; const __T = @TypeOf(_log_guard); if (@typeInfo(__T) == .optional) { if (_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _log_guard; _drop_val.__cp_deinit(); } };
-                        if (workspace_names.processNamesArray(ctx.allocator, (&workspace_package_json_cache), (&log), json_array, (&json_source), prop.loc, null)) |_| {} else |__ce_10| { _ = &__ce_10; break :ws_while; }
+                        var ws_err = false;
+                        _ = &ws_err;
+                        if (workspace_names.processNamesArray(ctx.allocator, (&workspace_package_json_cache), (&log), json_array, (&json_source), prop.loc, null)) |_| {} else |e| { _ = &e; _ = brk: {
+                        if ((e != error.InstallFailed)) {
+                            ws_err = true;
+                        }
+                        break :brk 0;
+}; }
+                        if (ws_err) {
+                            break :ws_while;
+                        }
                         const ws_keys = workspace_names.keys();
                         const ws_vals = workspace_names.values();
                         var ws_i: usize = 0;
@@ -1193,7 +1270,7 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         const cpu_count = bun.getThreadCount();
         _ = PackageManager.allocatePackageManager();
         const manager = PackageManager.get();
-        var root_dir = (blk_catch_12: { break :blk_catch_12 ((Fs.FileSystem.instance.fs.readDirectory(Fs.FileSystem.instance.top_level_dir, null, 0, true)) catch |e| { _ = &e; _ = Output.err(e, "failed to read root directory: '{s}'", .{ Fs.FileSystem.instance.top_level_dir });
+        var root_dir = (blk_catch_13: { break :blk_catch_13 ((Fs.FileSystem.instance.fs.readDirectory(Fs.FileSystem.instance.top_level_dir, null, 0, true)) catch |e| { _ = &e; _ = Output.err(e, "failed to read root directory: '{s}'", .{ Fs.FileSystem.instance.top_level_dir });
         @panic("Failed to initialize package manager"); }); });
         _ = &root_dir;
         const top_level_dir_no_trailing_slash = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);

@@ -1402,6 +1402,7 @@ fn runWithSourceCode(
         getEmptyAST(log, transpiler, opts, allocator, source, E.Object)?;
 
     ast.target = target;
+    ast.module_type = task.module_type;
     if (ast.parts.len <= 1 && ast.css == null && (task.loader == null || task.loader.? != .html)) {
         task.side_effects = .no_side_effects__empty_ast;
     }

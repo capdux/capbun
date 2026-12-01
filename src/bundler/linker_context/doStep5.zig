@@ -198,7 +198,9 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
             re_exports_count = (re_exports_count + inner_count);
             _ = aliases.appendAssumeCapacity(alias);
         }
-        _ = strings.sortAsc(aliases.items);
+        if ((!c.graph.ast.items(.flags)[@as(usize, @intCast(id))].commonjs_lifted_to_esm)) {
+            _ = strings.sortAsc(aliases.items);
+        }
         const export_aliases = ((aliases.toOwnedSlice()) catch unreachable);
         c.graph.meta.items(.sorted_and_filtered_export_aliases)[cp_cast_int(usize, id)] = export_aliases;
         _ = createExportsForFile(c, allocator, id, resolved_exports, imports_to_bind, export_aliases, re_exports_count);

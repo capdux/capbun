@@ -754,7 +754,7 @@ const root = Expr.init(E.String, E.String{ .data = source.contents }, Logger.Loc
         return ast;
 },
 .md => {
-const html = (blk_catch_3: { break :blk_catch_3 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_3| { _ = &__ce_3; _ = (blk_catch_4: { break :blk_catch_4 ((log.addError(source, Logger.Loc.Empty, "Failed to render markdown to HTML")) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+const html = (blk_catch_3: { break :blk_catch_3 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_3| { _ = &__ce_3; if (log.addError(source, Logger.Loc.Empty, "Failed to render markdown to HTML")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         return error.ParserError; }); });
         const root = Expr.init(E.String, E.String{ .data = html }, Logger.Loc{ .start = 0 });
         var ast = JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")).?);
@@ -764,7 +764,7 @@ const html = (blk_catch_3: { break :blk_catch_3 ((bun.md.renderToHtml(source.con
 },
 .sqlite_embedded, .sqlite => {
 if ((!transpiler.options.target.isBun())) {
-            _ = (blk_catch_5: { break :blk_catch_5 ((log.addError(source, Logger.Loc.Empty, "To use the \"sqlite\" loader, set target to \"bun\"")) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+            if (log.addError(source, Logger.Loc.Empty, "To use the \"sqlite\" loader, set target to \"bun\"")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             return error.ParserError;
         }
         const path_to_use = brk: {
@@ -791,7 +791,7 @@ if ((!transpiler.options.target.isBun())) {
 },
 .napi => {
 if ((transpiler.options.target == .browser)) {
-            _ = (blk_catch_9: { break :blk_catch_9 ((log.addError(source, Logger.Loc.Empty, "Loading .node files won't work in the browser. Make sure to set target to \"bun\" or \"node\"")) catch |e| { _ = &e; break :blk_catch_9 bun.handleOom(e); }); });
+            if (log.addError(source, Logger.Loc.Empty, "Loading .node files won't work in the browser. Make sure to set target to \"bun\" or \"node\"")) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             return error.ParserError;
         }
         const unique_key = ((std.fmt.allocPrint(allocator, "{f}A{d:0>8}", .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() })) catch unreachable);
@@ -944,10 +944,10 @@ file_path.* = Fs.Path.init(path);
         }
         break :brk (blk_catch_12: { break :blk_catch_12 ((resolver.caches.fs.readFileWithAllocator((if (loader.shouldCopyForBundling()) bun.default_allocator else allocator), transpiler.fs, file_path.text, task.contents_or_fd.fd.dir, false, contents.file.unwrapValid())) catch |e| { _ = &e; const source = (&Logger.Source.initEmptyFile(((log.msgs.allocator.dupe(u8, file_path.text)) catch unreachable)));
         if (((e == error.ENOENT) or (e == error.FileNotFound))) {
-            _ = (blk_catch_14: { break :blk_catch_14 ((log.addErrorFmt(source, Logger.Loc.Empty, allocator, "File not found {f}", .{ bun.fmt.quote(file_path.text) })) catch |__ce_14| { _ = &__ce_14;  }); });
+            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "File not found {f}", .{ bun.fmt.quote(file_path.text) })) |_| {} else |__ce_14| { _ = &__ce_14;  }
             return error.FileNotFound;
         } else {
-            _ = (blk_catch_15: { break :blk_catch_15 ((log.addErrorFmt(source, Logger.Loc.Empty, allocator, "{s} reading file: {f}", .{ @errorName(e), bun.fmt.quote(file_path.text) })) catch |__ce_15| { _ = &__ce_15;  }); });
+            if (log.addErrorFmt(source, Logger.Loc.Empty, allocator, "{s} reading file: {f}", .{ @errorName(e), bun.fmt.quote(file_path.text) })) |_| {} else |__ce_15| { _ = &__ce_15;  }
         }
         return e; }); });
 },
@@ -1092,6 +1092,7 @@ else => (switch (use_directive) {
         var ast: JSAst = (if (((!is_empty) or loader.handlesEmptyFile())) try getAST(log, transpiler, opts, allocator, resolver, source, loader, task.ctx.unique_key, (&unique_key_for_additional_file), (&task.ctx.linker.has_any_css_locals)) else (if (loader.isCSS()) try getEmptyCSSAST(log, transpiler, opts, allocator, source) else (if ((opts.module_type == .esm)) try getEmptyAST(log, transpiler, opts, allocator, source, E.Undefined) else try getEmptyAST(log, transpiler, opts, allocator, source, E.Object))));
         _ = &ast;
         ast.target = target;
+        ast.module_type = task.module_type;
         if ((((ast.parts.len <= 1) and (ast.css == null)) and ((task.loader == null) or (task.loader.? != .html)))) {
             task.side_effects = .no_side_effects__empty_ast;
         }

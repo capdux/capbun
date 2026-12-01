@@ -645,6 +645,17 @@ pub fn init(
     let workspace_name_hash: PackageNameHash? = null;
     let root_package_json_name_at_time_of_init: []const u8 = "";
 
+fn isSharedDirectory(dir: []const u8): bool {
+    if (comptime Environment.isWindows) return false;
+    if (dir.len == 0) return false;
+    let buf: bun.PathBuffer = undefined;
+    if (dir.len >= buf.len) return false;
+    @memcpy(buf[0..dir.len], dir);
+    buf[dir.len] = 0;
+    const st = bun.sys.stat(buf[0..dir.len :0]).unwrap() catch return false;
+    return (st.mode & bun.S.ISVTX) != 0 && (st.mode & (bun.S.IWGRP | bun.S.IWOTH)) != 0;
+}
+
     // Step 1. Find the nearest package.json directory
     //
     // We will walk up from the cwd, trying to find the nearest package.json file.
@@ -664,15 +675,30 @@ pub fn init(
 
             while (true) {
                 let package_json_path_buf: bun.PathBuffer = undefined;
+                if (this_cwd.len + "/package.json".len >= package_json_path_buf.len) {
+                    const full_package_json_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}/package.json", .{ this_cwd }));
+                    defer bun.default_allocator.free(full_package_json_path);
+                    Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "could not open \"{s}\"", .{ full_package_json_path });
+                    return error.NameTooLong;
+                }
                 @memcpy(package_json_path_buf[0..this_cwd.len], this_cwd);
                 @memcpy(package_json_path_buf[this_cwd.len .. this_cwd.len + "/package.json".len], "/package.json");
                 package_json_path_buf[this_cwd.len + "/package.json".len] = 0;
                 const package_json_path = package_json_path_buf[0 .. this_cwd.len + "/package.json".len :0];
 
-                break :child std.fs.cwd().openFileZ(
+                const opened_opt: (std.fs.File)? = std.fs.cwd().openFileZ(
                     package_json_path,
                     { mode: if (need_write) .read_write else .read_only },
-                ) catch e => {
+                ) catch e => brk_err: {
+                    if (e != error.FileNotFound && this_cwd.len != original_cwd.len && isSharedDirectory(this_cwd)) {
+                        Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{this_cwd});
+                        if (parent := std.fs.path.dirname(this_cwd)) {
+                            this_cwd = strings.withoutTrailingSlash(parent);
+                            continue;
+                        } else {
+                            break;
+                        }
+                    }
                     if (e == error.FileNotFound) {
                         if (parent := std.fs.path.dirname(this_cwd)) {
                             this_cwd = strings.withoutTrailingSlash(parent);
@@ -696,7 +722,21 @@ pub fn init(
                         });
                         return e;
                     }
+                    break :brk_err null;
                 };
+                if (opened_file := opened_opt) {
+                    if (this_cwd.len != original_cwd.len && isSharedDirectory(this_cwd)) {
+                        opened_file.close();
+                        Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{this_cwd});
+                        if (parent := std.fs.path.dirname(this_cwd)) {
+                            this_cwd = strings.withoutTrailingSlash(parent);
+                            continue;
+                        } else {
+                            break;
+                        }
+                    }
+                    break :child opened_file;
+                }
             }
 
             if (subcommand == .install) {
@@ -736,6 +776,7 @@ pub fn init(
                 ws_while: while (parent := std.fs.path.dirname(this_cwd)) : (this_cwd = parent) {
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);
                     let parent_path_buf: bun.PathBuffer = undefined;
+                    if (parent_without_trailing_slash.len + "/package.json".len >= parent_path_buf.len) continue;
                     @memcpy(parent_path_buf[0..parent_without_trailing_slash.len], parent_without_trailing_slash);
                     @memcpy(parent_path_buf[parent_without_trailing_slash.len .. parent_without_trailing_slash.len + "/package.json".len], "/package.json");
                     parent_path_buf[parent_without_trailing_slash.len + "/package.json".len] = 0;
@@ -743,9 +784,17 @@ pub fn init(
                     let json_file = std.fs.cwd().openFileZ(
                         parent_path_buf[0 .. parent_without_trailing_slash.len + "/package.json".len :0].ptr,
                         { mode: .read_write },
-                    ) catch {
+                    ) catch e => {
+                        if (e != error.FileNotFound && isSharedDirectory(parent_without_trailing_slash)) {
+                            Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{parent_without_trailing_slash});
+                        }
                         continue;
                     };
+                    if (isSharedDirectory(parent_without_trailing_slash)) {
+                        json_file.close();
+                        Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{parent_without_trailing_slash});
+                        continue;
+                    }
                     let json_file_guard = CloseGuard<std.fs.File>{ ptr: &json_file };
                     const json_stat_size = json_file.getEndPos()?;
                     const json_buf = ctx.allocator.alloc(u8, json_stat_size + 64)?;
@@ -778,6 +827,7 @@ pub fn init(
                         const json_array = json_array_opt.?;
                         let log = logger.Log.init(ctx.allocator);
                         const _log_guard = DeinitGuard<logger.Log>{ ptr: &log };
+                        let ws_err = false;
                         * = workspace_names.processNamesArray(
                             ctx.allocator,
                             &workspace_package_json_cache,
@@ -786,7 +836,11 @@ pub fn init(
                             &json_source,
                             prop.loc,
                             null,
-                        ) catch break :ws_while;
+                        ) catch e => brk: {
+                            if (e != error.InstallFailed) ws_err = true;
+                            break :brk 0;
+                        };
+                        if (ws_err) break :ws_while;
 
                         const ws_keys = workspace_names.keys();
                         const ws_vals = workspace_names.values();

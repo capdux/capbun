@@ -1474,7 +1474,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         dependency_version.value.workspace = path;
                     } else {
                         const workspace = dependency_version.value.workspace.slice(buf);
-                        const path = string_builder.append(String, if (strings.eqlComptime(workspace, "*")) "*" else brk: {
+                        const path = string_builder.append(String, if (strings.eqlComptime(workspace, "*") || strings.trim(workspace, strings.whitespace_chars).len == 0) "*" else brk: {
                             let buf2: bun.PathBuffer = undefined;
                             const rel = Path.relativePlatform(
                                 FileSystem.instance.top_level_dir,
@@ -1493,13 +1493,17 @@ pub fn Package(comptime SemverIntType: type): type {
                             if (comptime Environment.isWindows) {
                                 bun.path.dangerouslyConvertPathToPosixInPlace(u8, Path.relative_to_common_path_buf()[0..rel.len]);
                             }
-                            break :brk rel;
+                            break :brk if (rel.len == 0) "." else rel;
                         });
                         if (comptime Environment.allow_assert) {
                             assert(path.len() > 0);
                             assert(!std.fs.path.isAbsolute(path.slice(buf)));
                         }
                         dependency_version.value.workspace = path;
+
+                        if (strings.eqlComptime(path.slice(buf), ".")) {
+                            break :workspace;
+                        }
 
                         const workspace_entry = lockfile.workspace_paths.getOrPut(allocator, name_hash)?;
                         const found_matching_workspace = workspace_entry.found_existing;
@@ -2089,8 +2093,8 @@ pub fn Package(comptime SemverIntType: type): type {
 
             inline for (group of dependency_groups) {
                 if (group.behavior.isWorkspace()) {
-                    let seen_workspace_names = TrustedDependenciesSet{};
-                    const seen_ws_guard = DeinitWithAllocGuard<TrustedDependenciesSet>{ ptr: &seen_workspace_names, alloc: allocator };
+                    let seen_workspace_names = SeenWorkspaceNamesSet{};
+                    const seen_ws_guard = DeinitWithAllocGuard<SeenWorkspaceNamesSet>{ ptr: &seen_workspace_names, alloc: allocator };
                     const ws_keys = workspace_names.keys();
                     let ws_idx: usize = 0;
                     for (entry of workspace_names.values()) {
@@ -2098,7 +2102,7 @@ pub fn Package(comptime SemverIntType: type): type {
                         defer ws_idx += 1;
 
                         // workspace names from their package jsons. duplicates not allowed
-                        const gop = seen_workspace_names.getOrPut(allocator, @truncate(String.Builder.stringHash(entry.name)))?;
+                        const gop = seen_workspace_names.getOrPut(allocator, entry.name)?;
                         if (gop.found_existing) {
                             // this path does alot of extra work to format the error message
                             // but this is ok because the install is going to fail anyways, so this
@@ -2450,5 +2454,6 @@ const PackageIDSlice = Lockfile.PackageIDSlice;
 const Stream = Lockfile.Stream;
 const StringBuilder = Lockfile.StringBuilder;
 const TrustedDependenciesSet = Lockfile.TrustedDependenciesSet;
+const SeenWorkspaceNamesSet = std.StringHashMapUnmanaged(void);
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 const default_trusted_dependencies = Lockfile.default_trusted_dependencies;

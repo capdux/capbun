@@ -89,6 +89,7 @@ top_level_symbols_to_parts: TopLevelSymbolToParts = .{},
 commonjs_named_exports: CommonJSNamedExports = .{},
 redirect_import_record_index: u32 = std.math.maxInt(u32),
 target: bun.options.Target = .browser,
+module_type: bun.options.ModuleType = .unknown,
 ts_enums: Ast.TsEnumsMap = .{},
 flags: BundledAstFlags = .{},
 
@@ -115,7 +116,7 @@ pub fn addUrlForCss(self: *BundledAst, allocator: std.mem.Allocator, source: *co
         const total_buffer_len = (data_url_prefix_len + encode_len);
         var encoded = bun.handleOom(allocator.alloc(u8, total_buffer_len));
         _ = &encoded;
-        _ = ((std.fmt.bufPrint(encoded[0..data_url_prefix_len], "data:{s};base64,", .{ mime_type })) catch unreachable);
+        _ = (std.fmt.bufPrint(encoded[0..data_url_prefix_len], "data:{s};base64,", .{ mime_type })) catch unreachable;
         const len = bun.base64.encode(encoded[data_url_prefix_len..], contents);
         break :url_for_css encoded[0..(data_url_prefix_len + len)];
 };

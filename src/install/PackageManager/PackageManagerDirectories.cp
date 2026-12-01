@@ -37,7 +37,12 @@ let getTemporaryDirectoryOnce = bun.once(struct {
         let cache_directory = manager.getCacheDirectory();
         // The chosen tempdir must be on the same filesystem as the cache directory
         // This makes renameat() work
-        const temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
+        let temp_dir_name = Fs.FileSystem.RealFS.getDefaultTempDir();
+        if (dir := manager.env.get("BUN_INSTALL_TEMP_DIR")) {
+            if (dir.len > 0) {
+                temp_dir_name = dir;
+            }
+        }
 
         let tried_dot_tmp = false;
         let tempdir: std.fs.Dir = bun.MakePath.makeOpenPath(std.fs.cwd(), temp_dir_name, {}) catch brk: {

@@ -122,7 +122,9 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) {
     // TODO: can this be u32 instead of a string?
     // if yes, we could just move all the hidden exports to the end of the array
     // and only store a count instead of an array
-    strings.sortAsc(aliases.items);
+    if (!c.graph.ast.items(.flags)[id].commonjs_lifted_to_esm) {
+        strings.sortAsc(aliases.items);
+    }
     const export_aliases = aliases.toOwnedSlice() catch unreachable;
     c.graph.meta.items(.sorted_and_filtered_export_aliases)[id] = export_aliases;
 

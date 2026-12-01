@@ -255,7 +255,7 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
             }
             if (self.get("S3_ENDPOINT")) |endpoint_| {
                 _ = &endpoint_;
-                if ((blk_catch_0: { break :blk_catch_0 ((s3.S3Credentials.parseEndpoint(self.allocator, endpoint_)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |parsed| {
+                if (((s3.S3Credentials.parseEndpoint(self.allocator, endpoint_)) catch null)) |parsed| {
                     _ = &parsed;
                     endpoint = parsed.host_with_path;
                     insecure_http = parsed.insecure_http;
@@ -267,7 +267,7 @@ pub fn getS3Credentials(self: *Loader) s3.S3Credentials {
             } else {
                 if (self.get("AWS_ENDPOINT")) |endpoint_| {
                     _ = &endpoint_;
-                    if ((blk_catch_1: { break :blk_catch_1 ((s3.S3Credentials.parseEndpoint(self.allocator, endpoint_)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |parsed| {
+                    if (((s3.S3Credentials.parseEndpoint(self.allocator, endpoint_)) catch null)) |parsed| {
                         _ = &parsed;
                         endpoint = parsed.host_with_path;
                         insecure_http = parsed.insecure_http;
@@ -453,7 +453,7 @@ pub fn loadCCachePath(self: *Loader, fs: *Fs.FileSystem) void {
                 return;
             }
             did_load_ccache_path = true;
-            _ = (blk_catch_2: { break :blk_catch_2 ((self.loadCCachePathImpl(fs)) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (self.loadCCachePathImpl(fs)) |_| {} else |__ce_2| { _ = &__ce_2;  }
     }
 
 pub fn loadCCachePathImpl(self: *Loader, fs: *Fs.FileSystem) !void {
@@ -623,15 +623,13 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                         while (iter.next()) |entry| {
                             const value: []const u8 = (if (@typeInfo(@TypeOf(entry.value_ptr)) == .@"enum") @intFromEnum(entry.value_ptr) else entry.value_ptr.value);
                             if (strings.startsWith(entry.key_ptr.*, prefix)) {
-                                _ = ((key_writer.print("process.env.{s}", .{ entry.key_ptr.* })) catch unreachable);
+                                _ = (key_writer.print("process.env.{s}", .{ entry.key_ptr.* })) catch unreachable;
                                 const key_str = key_writer.buffered();
                                 key_writer = std.Io.Writer.fixed(key_writer.unusedCapacitySlice());
                                 var str_data: []u8 = empty_u8[0..0];
                                 _ = &str_data;
                                 if ((value.len > 0)) {
-                                    {
-                                        str_data = @constCast(value);
-                                    }
+                                    str_data = try allocator.dupe(u8, value);
                                 }
                                 e_strings[cp_cast_int(usize, 0)] = js_ast.E.String{ .data = str_data };
                                 const expr_data = js_ast.Expr.Data{ .e_string = (&e_strings[0]) };
@@ -645,9 +643,7 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                                     var str_data: []u8 = empty_u8[0..0];
                                     _ = &str_data;
                                     if ((value.len > 0)) {
-                                        {
-                                            str_data = @constCast(value);
-                                        }
+                                        str_data = try allocator.dupe(u8, value);
                                     }
                                     e_strings[cp_cast_int(usize, 0)] = js_ast.E.String{ .data = str_data };
                                     const expr_data = js_ast.Expr.Data{ .e_string = (&e_strings[0]) };
@@ -659,15 +655,13 @@ pub fn copyForDefine(self: *Loader, comptime JSONStore: type, to_json: *JSONStor
                     } else {
                         while (iter.next()) |entry| {
                             const value: []const u8 = (if (@typeInfo(@TypeOf(entry.value_ptr)) == .@"enum") @intFromEnum(entry.value_ptr) else entry.value_ptr.value);
-                            _ = ((key_writer.print("process.env.{s}", .{ entry.key_ptr.* })) catch unreachable);
+                            _ = (key_writer.print("process.env.{s}", .{ entry.key_ptr.* })) catch unreachable;
                             const key_str = key_writer.buffered();
                             key_writer = std.Io.Writer.fixed(key_writer.unusedCapacitySlice());
                             var str_data: []u8 = empty_u8[0..0];
                             _ = &str_data;
                             if ((value.len > 0)) {
-                                {
-                                    str_data = @constCast(value);
-                                }
+                                str_data = try allocator.dupe(u8, value);
                             }
                             e_strings[cp_cast_int(usize, 0)] = js_ast.E.String{ .data = str_data };
                             const expr_data = js_ast.Expr.Data{ .e_string = (&e_strings[0]) };

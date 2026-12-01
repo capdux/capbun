@@ -24,7 +24,12 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 442R–459A 新增转绿与冻结（`1.4.5-debug`，累计 `1,657` 绿 + `282` 冻结 = `1,939 / 2,339 (82.9%)`，剩余 `400`）**：
+- **2026-12-02 Batches 442R–467A 新增转绿与冻结（`1.4.5-debug`，累计 `1,662` 绿 + `282` 冻结 = `1,944 / 2,339 (83.1%)`，剩余 `395`）**：
+  - `test/bundler/bundler_env.test.ts` (8 pass, 0 fail)
+  - `test/bundler/bundler_files.test.ts` (28 pass, 0 fail)
+  - `test/bundler/bundler_html.test.ts` (26 pass, 0 fail)
+  - `test/cli/install/bun-install-cache-publish.test.ts` (6 pass, 0 fail)
+  - `test/bundler/bundler_feature_flag.test.ts` (41 pass, 0 fail)
   - `test/integration/svelte/server-side.test.ts` (0 pass, 0 skip, 0 fail)
   - `test/cli/test/test-randomize.test.ts` (3 pass, 0 fail)
   - `test/cli/test/parallel-startup-failure.test.ts` (2 pass, 0 fail)

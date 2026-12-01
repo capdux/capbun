@@ -250,6 +250,12 @@ struct DirnameReader {
             return error.InstallFailed;
         };
 
+        let moved_to_cache = false;
+        defer {
+            if (!moved_to_cache) {
+                tmpdir.deleteTree(tmpname) catch {};
+            }
+        }
         let _extract_dest_guard = CloseGuard<@TypeOf(extract_destination)>{ ptr: unsafe { &extract_destination } };
 
         const Archiver = bun.libarchive.Archiver;
@@ -388,6 +394,7 @@ struct DirnameReader {
             Output.flush();
         }
 
+        moved_to_cache = true;
         return _.moveToCacheDirectory(log, tmpname, name, basename, resolved);
     }
 
@@ -399,6 +406,12 @@ struct DirnameReader {
         resolved: []const u8,
     ): !Install.ExtractData {
         const tmpdir = _.temp_dir;
+        let keep_tmpname = false;
+        defer {
+            if (!keep_tmpname) {
+                tmpdir.deleteTree(tmpname) catch {};
+            }
+        }
         const bufs = tl_bufs.get();
         const folder_name = switch (_.resolution.tag) {
             .npm => _.package_manager.cachedNPMPackageFolderNamePrint(&bufs.folder_name_buf, name, _.resolution.value.npm.version, null),
@@ -478,6 +491,7 @@ struct DirnameReader {
                     },
                     .result => {
                         dir_to_move.close();
+                        keep_tmpname = true;
                     },
                 }
 
@@ -490,21 +504,57 @@ struct DirnameReader {
                 }
             }
 
-            if (err_opt := bun.sys.renameatConcurrently(
-                .fromStdDir(tmpdir),
-                tmpname,
-                .fromStdDir(cache_dir),
-                folder_name,
-                .{ .move_fallback = true },
-            ).asErr()) {
-                log.addErrorFmt(
-                    null,
-                    logger.Loc.Empty,
-                    bun.default_allocator,
-                    "moving \"{s}\" to cache dir failed: {f}\n  From: {s}\n    To: {s}",
-                    .{ name, err_opt, tmpname, folder_name },
-                ) catch unreachable;
-                return error.InstallFailed;
+            let attempts: u32 = 0;
+            publish_loop: while (true) {
+                switch (bun.sys.renameat(
+                    .fromStdDir(tmpdir),
+                    tmpname,
+                    .fromStdDir(cache_dir),
+                    folder_name,
+                )) {
+                    .result => {
+                        keep_tmpname = true;
+                        break :publish_loop;
+                    },
+                    .err => |e| {
+                        if (e.getErrno() == .XDEV) {
+                            if (move_err := bun.sys.moveFileZSlowMaybe(
+                                .fromStdDir(tmpdir),
+                                tmpname,
+                                .fromStdDir(cache_dir),
+                                folder_name,
+                            ).asErr()) {
+                                log.addErrorFmt(
+                                    null,
+                                    logger.Loc.Empty,
+                                    bun.default_allocator,
+                                    "moving \"{s}\" to cache dir failed: {f}\n  From: {s}\n    To: {s}",
+                                    .{ name, move_err, tmpname, folder_name },
+                                ) catch unreachable;
+                                return error.InstallFailed;
+                            }
+                            keep_tmpname = true;
+                            break :publish_loop;
+                        }
+                        if (PackageManager.isPackageInCacheAt(cache_dir, folder_name, _.resolution.tag)) {
+                            // Another process already published a complete cache entry; keep it and let defer delete tmpname.
+                            break :publish_loop;
+                        }
+                        attempts += 1;
+                        if (attempts >= 4) {
+                            log.addErrorFmt(
+                                null,
+                                logger.Loc.Empty,
+                                bun.default_allocator,
+                                "moving \"{s}\" to cache dir failed: {f}\n  From: {s}\n    To: {s}",
+                                .{ name, e, tmpname, folder_name },
+                            ) catch unreachable;
+                            return error.InstallFailed;
+                        }
+                        cache_dir.deleteTree(folder_name) catch {};
+                        * = bun.sys.unlinkat(.fromStdDir(cache_dir), folder_name);
+                    },
+                }
             }
         }
 

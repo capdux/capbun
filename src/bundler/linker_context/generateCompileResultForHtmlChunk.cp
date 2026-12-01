@@ -29,9 +29,10 @@ pub struct FreeGuard<T> {
 
 pub struct SlicesFreeGuard {
     allocator: std.mem.Allocator,
-    slices: bun.BoundedArray(string, 2),
+    slices: std.array_list.Managed(string),
     ~init() {
-        for (slice of _.slices.slice()) _.allocator.free(slice);
+        for (slice of _.slices.items) _.allocator.free(slice);
+        _.slices.deinit();
     }
 }
 
@@ -165,7 +166,7 @@ pub struct HTMLLoader {
             allocator: allocator,
             slices: _.getHeadTags(allocator),
         };
-        for (slice of slices_guard.slices.slice())
+        for (slice of slices_guard.slices.items)
             endTag.before(slice, true)?;
     }
 
@@ -185,24 +186,33 @@ pub struct HTMLLoader {
         }
     }
 
-    fn getHeadTags(*_, allocator: std.mem.Allocator): bun.BoundedArray(string, 2) {
-        let array: bun.BoundedArray(string, 2) = .{};
+    fn getHeadTags(*_, allocator: std.mem.Allocator): std.array_list.Managed(string) {
+        let array = std.array_list.Managed(string).init(allocator);
         if (_.compile_to_standalone_html) {
             // In standalone HTML mode, only put CSS in <head>; JS goes before </body>
             if (css_chunk := _.chunk.getCSSChunkForHTML(_.chunks)) {
                 const style_tag = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "<style>{s}</style>", .{ css_chunk.unique_key }, 0));
-                array.appendAssumeCapacity(style_tag);
+                bun.handleOom(array.append(style_tag));
             }
         } else {
             // Put CSS before JS to reduce chances of flash of unstyled content
             if (css_chunk := _.chunk.getCSSChunkForHTML(_.chunks)) {
                 const link_tag = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "<link rel=\"stylesheet\" crossorigin href=\"{s}\">", .{ css_chunk.unique_key }, 0));
-                array.appendAssumeCapacity(link_tag);
+                bun.handleOom(array.append(link_tag));
             }
-            if (js_chunk := _.chunk.getJSChunkForHTML(_.chunks)) {
+            if (js_chunk_index := _.chunk.getJSChunkIndexForHTML(_.chunks)) {
                 // type="module" scripts do not block rendering, so it is okay to put them in head
-                const script = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "<script type=\"module\" crossorigin src=\"{s}\"></script>", .{ js_chunk.unique_key }, 0));
-                array.appendAssumeCapacity(script);
+                const script = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "<script type=\"module\" crossorigin src=\"{s}\"></script>", .{ _.chunks[js_chunk_index].unique_key }, 0));
+                bun.handleOom(array.append(script));
+                if (_.linker.options.target == .browser && _.linker.options.output_format == .esm && _.linker.graph.code_splitting) {
+                    const kinds: [1]ImportKind = [ .stmt ];
+                    let closure = bun.handleOom(Chunk.reachableChunks(_.chunks, @intCast(js_chunk_index), &kinds, allocator));
+                    defer closure.deinit();
+                    for (other of closure.items[1..]) {
+                        const preload_tag = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "<link rel=\"modulepreload\" crossorigin href=\"{s}\">", .{ _.chunks[usize(other)].unique_key }, 0));
+                        bun.handleOom(array.append(preload_tag));
+                    }
+                }
             }
         }
         return array;
@@ -322,8 +332,9 @@ fn generateCompileResultForHTMLChunkImpl(worker: *ThreadPool.Worker, c: *LinkerC
             let html_appender = std.heap.stackFallback(256, bun.default_allocator);
             const allocator = html_appender.get();
             if (!html_loader.added_head_tags) {
-                const slices = html_loader.getHeadTags(allocator);
-                for (slice of slices.slice()) {
+                let slices = html_loader.getHeadTags(allocator);
+                defer slices.deinit();
+                for (slice of slices.items) {
                     bun.handleOom(html_loader.output.appendSlice(slice));
                     allocator.free(slice);
                 }

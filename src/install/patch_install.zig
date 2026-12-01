@@ -376,6 +376,15 @@ pub fn apply(self: *PatchTask) bun.OOM!void {
             _ = &tmpname_buf;
             const tempdir_name = ((bun.fs.FileSystem.tmpname("tmp", (&tmpname_buf), bun.fastRandom())) catch unreachable);
             const system_tmpdir = self.tempdir;
+            var keep_tempdir = false;
+            _ = &keep_tempdir;
+            defer {
+            {
+                if ((!keep_tempdir)) {
+                    if (system_tmpdir.deleteTree(tempdir_name)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                }
+            }
+            }
             const pkg_name = self.callback.apply.pkgname;
             const dummy_node_modules: PackageManager.PackageInstaller.NodeModulesFolder = .{ .path = std.array_list.Managed(u8).init(self.manager.allocator), .tree_id = 0 };
             const resolution_pair = brk: {
@@ -431,9 +440,36 @@ return try log.addErrorFmtOpts(self.manager.allocator, "failed adding bun tag: {
             _ = &path_in_tmpdir_buf;
             const tmp_parts: [1][]const u8 = .{ tempdir_name };
             const path_in_tmpdir = bun.path.joinZBuf((&path_in_tmpdir_buf), tmp_parts[0..], .auto);
-            if (bun.sys.renameatConcurrently(.fromStdDir(system_tmpdir), path_in_tmpdir, .fromStdDir(self.callback.apply.cache_dir), self.callback.apply.cache_dir_subpath, .{ .move_fallback = true }).asErr()) |e| {
-                _ = &e;
-                return try log.addErrorFmtOpts(self.manager.allocator, "renaming changes to cache dir: {f}", .{ e.withPath(self.callback.apply.cache_dir_subpath) }, .{});
+            const apply_cache_dir = self.callback.apply.cache_dir;
+            const apply_cache_subpath = self.callback.apply.cache_dir_subpath;
+            var attempts: u32 = 0;
+            _ = &attempts;
+            publish_loop: while (true) {
+                switch (bun.sys.renameat(.fromStdDir(system_tmpdir), path_in_tmpdir, .fromStdDir(apply_cache_dir), apply_cache_subpath)) {
+.result => {
+keep_tempdir = true;
+                break :publish_loop;
+},
+.err => |e| {
+if ((e.getErrno() == .XDEV)) {
+                    if (bun.sys.moveFileZSlowMaybe(.fromStdDir(system_tmpdir), path_in_tmpdir, .fromStdDir(apply_cache_dir), apply_cache_subpath).asErr()) |move_err| {
+                        _ = &move_err;
+                        return try log.addErrorFmtOpts(self.manager.allocator, "renaming changes to cache dir: {f}", .{ move_err.withPath(apply_cache_subpath) }, .{});
+                    }
+                    keep_tempdir = true;
+                    break :publish_loop;
+                }
+                if (PackageManager.isPackageInCacheAt(apply_cache_dir, apply_cache_subpath, resolution_tag)) {
+                    break :publish_loop;
+                }
+                attempts = (attempts + 1);
+                if ((attempts >= 4)) {
+                    return try log.addErrorFmtOpts(self.manager.allocator, "renaming changes to cache dir: {f}", .{ e.withPath(apply_cache_subpath) }, .{});
+                }
+                if (apply_cache_dir.deleteTree(apply_cache_subpath)) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                _ = bun.sys.unlinkat(.fromStdDir(apply_cache_dir), apply_cache_subpath);
+},
+}
             }
     }
 

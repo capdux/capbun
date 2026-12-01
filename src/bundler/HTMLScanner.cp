@@ -243,8 +243,8 @@ pub fn HTMLProcessor(
             }
 
             const memory_settings = lol.MemorySettings{
-                preallocated_parsing_buffer_size: @max(input.len / 4, 1024),
-                max_allowed_memory_usage: 1024 * 1024 * 10,
+                preallocated_parsing_buffer_size: 1024,
+                max_allowed_memory_usage: std.math.maxInt(u32),
             };
 
             const err_guard = LastErrorGuard<@TypeOf(target)>{ target: target };
@@ -329,10 +329,12 @@ const processor = HTMLProcessor(HTMLScanner, false);
     }
 
     pub fn onHTMLParseError(*_, message: []const u8) {
-        _.log.addError(
+        _.log.addErrorFmt(
             _.source,
             logger.Loc.Empty,
-            message,
+            _.allocator,
+            "{s}",
+            .{ message },
         ) catch e => bun.handleOom(e);
     }
 

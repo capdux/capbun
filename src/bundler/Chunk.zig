@@ -545,7 +545,7 @@ else => {
                     var fixed_buffer_stream = std.io.fixedBufferStream(remain);
                     _ = &fixed_buffer_stream;
                     const writer = fixed_buffer_stream.writer();
-                    _ = ((HTMLImportManifest.writeEscapedJSON(index, graph, linker_graph, chunks, writer)) catch unreachable);
+                    _ = (HTMLImportManifest.writeEscapedJSON(index, graph, linker_graph, chunks, writer)) catch unreachable;
                     remain = remain[fixed_buffer_stream.pos..];
                     if (enable_source_map_shifts) {
                         _ = shift.before.advance(chunk.unique_key);
@@ -649,15 +649,23 @@ pub fn closingTagForContent(self: *const Chunk) []const u8 {
     }
 
 pub fn getJSChunkForHTML(self: *const Chunk, chunks: []Chunk) ?*Chunk {
+            if (self.getJSChunkIndexForHTML(chunks)) |idx| {
+                _ = &idx;
+                return (&chunks[@as(usize, @intCast(idx))]);
+            }
+            return null;
+    }
+
+pub fn getJSChunkIndexForHTML(self: Chunk, chunks: []Chunk) ?usize {
             const entry_point_id = self.entry_point.entry_point_id;
             {
                 var i: i32 = 0;
                 _ = &i;
                 const __end_6 = chunks.len;
                 while (i < __end_6) : (i += 1) {
-                    if ((chunks[@as(usize, @intCast(i))].content == .javascript)) {
+                    if (((chunks[@as(usize, @intCast(i))].content == .javascript) and chunks[@as(usize, @intCast(i))].entry_point.is_entry_point)) {
                         if ((chunks[@as(usize, @intCast(i))].entry_point.entry_point_id == entry_point_id)) {
-                            return (&chunks[@as(usize, @intCast(i))]);
+                            return @intCast(i);
                         }
                     }
                 }
@@ -679,7 +687,7 @@ pub fn getCSSChunkForHTML(self: *const Chunk, chunks: []Chunk) ?*Chunk {
                 _ = &i;
                 const __end_7 = chunks.len;
                 while (i < __end_7) : (i += 1) {
-                    if ((chunks[@as(usize, @intCast(i))].content == .css)) {
+                    if (((chunks[@as(usize, @intCast(i))].content == .css) and chunks[@as(usize, @intCast(i))].entry_point.is_entry_point)) {
                         if ((chunks[@as(usize, @intCast(i))].entry_point.entry_point_id == entry_point_id)) {
                             return (&chunks[@as(usize, @intCast(i))]);
                         }
@@ -689,7 +697,43 @@ pub fn getCSSChunkForHTML(self: *const Chunk, chunks: []Chunk) ?*Chunk {
             return null;
     }
 
-pub inline fn entryBits(self: *const Chunk) *const AutoBitSet {
+pub fn reachableChunks(chunks: []Chunk, start: u32, kinds: []const ImportKind, allocator: std.mem.Allocator) !std.array_list.Managed(u32) {
+            var seen = try AutoBitSet.initEmpty(allocator, chunks.len);
+            _ = &seen;
+            defer {
+            _ = seen.deinit(allocator);
+            }
+            var order = std.array_list.Managed(u32).init(allocator);
+            _ = &order;
+            errdefer {
+            _ = order.deinit();
+            }
+            _ = try order.append(start);
+            _ = seen.set((if (comptime @typeInfo(@TypeOf(start)) == .@"enum") cp_cast_int(usize, @intFromEnum(start)) else cp_cast_int(usize, start)));
+            var i: usize = 0;
+            _ = &i;
+            while ((i < order.items.len)) : (i = (i + 1)) {
+                for (cp_iter_slice(chunks[@as(usize, @intCast(order.items[@as(usize, @intCast(i))]))].cross_chunk_imports.slice())) |imp| {
+                    _ = &imp;
+                    var kind_match = false;
+                    _ = &kind_match;
+                    for (cp_iter_slice(kinds)) |k| {
+                        _ = &k;
+                        if ((imp.import_kind == k)) {
+                            kind_match = true;
+                            break;
+                        }
+                    }
+                    if ((kind_match and (!seen.isSet((if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(imp.chunk_index)) else cp_cast_int(usize, imp.chunk_index)))))) {
+                        _ = seen.set((if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(imp.chunk_index)) else cp_cast_int(usize, imp.chunk_index)));
+                        _ = try order.append(imp.chunk_index);
+                    }
+                }
+            }
+            return order;
+    }
+
+pub inline fn entryBits(self: *Chunk) *const AutoBitSet {
             return (&self.entry_bits);
     }
     pub const CodeResult = _CodeResult;

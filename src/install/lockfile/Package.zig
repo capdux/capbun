@@ -655,7 +655,7 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                             _ = package_json_path.append("package.json");
                             var source_file: bun.logger.Source = undefined;
                             _ = &source_file;
-                            if ((blk_catch_0: { break :blk_catch_0 ((bun.sys.File.toSource(package_json_path.sliceZ(), allocator, .{}).unwrap()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |src_opt| {
+                            if (((bun.sys.File.toSource(package_json_path.sliceZ(), allocator, .{}).unwrap()) catch null)) |src_opt| {
                                 _ = &src_opt;
                                 source_file = src_opt;
                             } else {
@@ -666,7 +666,7 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                             _ = &workspace_pkg;
                             var json_root: bun.ast.Expr = undefined;
                             _ = &json_root;
-                            if ((blk_catch_1: { break :blk_catch_1 ((pm.workspace_package_json_cache.getWithSource(bun.default_allocator, log, source, .{}).unwrap()) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |json_opt| {
+                            if (((pm.workspace_package_json_cache.getWithSource(bun.default_allocator, log, source, .{}).unwrap()) catch null)) |json_opt| {
                                 _ = &json_opt;
                                 json_root = json_opt.root;
                             } else {
@@ -753,6 +753,7 @@ const PackageIDSlice = Lockfile.PackageIDSlice;
 const Stream = Lockfile.Stream;
 const StringBuilder = Lockfile.StringBuilder;
 const TrustedDependenciesSet = Lockfile.TrustedDependenciesSet;
+const SeenWorkspaceNamesSet = std.StringHashMapUnmanaged(void);
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 const default_trusted_dependencies = Lockfile.default_trusted_dependencies;
 
@@ -1125,7 +1126,7 @@ pub fn hash(name: []const u8, version: Semver.Version) u64 {
 
 pub fn parse(package: *@This(), lockfile: *Lockfile, pm: *PackageManager, allocator: Allocator, log: *logger.Log, source: *const logger.Source, comptime ResolverContext: type, resolver: *ResolverContext, comptime features: Features) !void {
             _ = initializeStore();
-            const json = (blk_catch_0: { break :blk_catch_0 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; _ = (blk_catch_1: { break :blk_catch_1 ((log.print(Output.errorWriter())) catch |__ce_1| { _ = &__ce_1;  }); });
+            const json = (blk_catch_0: { break :blk_catch_0 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; if (log.print(Output.errorWriter())) |_| {} else |__ce_1| { _ = &__ce_1;  }
             _ = Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), source.path.prettyDir() });
             break :blk_catch_0 Global.crash(); }); });
             _ = try package.parseWithJSON(lockfile, pm, allocator, log, source, json, ResolverContext, resolver, features);
@@ -1246,20 +1247,23 @@ _ = workspace: {
                 (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
             } else {
                 const workspace = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace.slice(buf);
-                const path = string_builder.append(String, (if (strings.eqlComptime(workspace, "*")) "*" else brk: {
+                const path = string_builder.append(String, (if ((strings.eqlComptime(workspace, "*") or (strings.trim(workspace, strings.whitespace_chars).len == 0))) "*" else brk: {
                 var buf2: bun.PathBuffer = undefined;
                 _ = &buf2;
                 const rel = Path.relativePlatform(FileSystem.instance.top_level_dir, Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), .{ (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).dir, workspace }, .auto), .auto, false);
                 if (comptime Environment.isWindows) {
                     _ = bun.path.dangerouslyConvertPathToPosixInPlace(u8, Path.relative_to_common_path_buf()[0..rel.len]);
                 }
-                break :brk rel;
+                break :brk (if ((rel.len == 0)) "." else rel);
 }));
                 if (comptime Environment.allow_assert) {
                     _ = assert((path.len() > 0));
                     _ = assert((!std.fs.path.isAbsolute(path.slice(buf))));
                 }
                 (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).workspace = path;
+                if (strings.eqlComptime(path.slice(buf), ".")) {
+                    break :workspace;
+                }
                 const workspace_entry = try lockfile.workspace_paths.getOrPut(allocator, name_hash);
                 const found_matching_workspace = workspace_entry.found_existing;
                 if (workspace_version) |ver| {
@@ -1488,7 +1492,7 @@ else => {
 .e_array => |arr| {
 {
                         if ((!group.behavior.isWorkspace())) {
-                            _ = (blk_catch_4: { break :blk_catch_4 ((log.addErrorFmt(source, dependencies_q.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) catch |__ce_4| { _ = &__ce_4;  }); });
+                            if (log.addErrorFmt(source, dependencies_q.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) |_| {} else |__ce_4| { _ = &__ce_4;  }
                             return error.InvalidPackageJSON;
                         }
                         total_dependencies_count = (total_dependencies_count + try workspace_names.processNamesArray(allocator, (&pm.workspace_package_json_cache), log, arr, source, dependencies_q.loc, (&string_builder)));
@@ -1500,7 +1504,7 @@ else => {
                             if (obj.get("packages")) |packages_query| {
                                 _ = &packages_query;
                                 if ((packages_query.data != .e_array)) {
-                                    _ = (blk_catch_5: { break :blk_catch_5 ((log.addErrorFmt(source, packages_query.loc, allocator, "\"workspaces.packages\" expects an array of strings, e.g.\n  \"workspaces\": {{\n    \"packages\": [\n      \"path/to/package\"\n    ]\n  }}", .{})) catch |__ce_5| { _ = &__ce_5;  }); });
+                                    if (log.addErrorFmt(source, packages_query.loc, allocator, "\"workspaces.packages\" expects an array of strings, e.g.\n  \"workspaces\": {{\n    \"packages\": [\n      \"path/to/package\"\n    ]\n  }}", .{})) |_| {} else |__ce_5| { _ = &__ce_5;  }
                                     return error.InvalidPackageJSON;
                                 }
                                 total_dependencies_count = (total_dependencies_count + try workspace_names.processNamesArray(allocator, (&pm.workspace_package_json_cache), log, packages_query.data.e_array, source, packages_query.loc, (&string_builder)));
@@ -1516,7 +1520,7 @@ else => {
                                 _ = &val_opt;
                                 value = val_opt;
                             } else {
-                                _ = (blk_catch_6: { break :blk_catch_6 ((log.addErrorFmt(source, (if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value).?.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) catch |__ce_6| { _ = &__ce_6;  }); });
+                                if (log.addErrorFmt(source, (if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value).?.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                                 return error.InvalidPackageJSON;
                             }
                             _ = string_builder.count(key);
@@ -1536,9 +1540,9 @@ else => {
 else => {
 {
                         if (group.behavior.isWorkspace()) {
-                            _ = (blk_catch_7: { break :blk_catch_7 ((log.addErrorFmt(source, dependencies_q.loc, allocator, "\"workspaces\" expects an array of strings, e.g.\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) catch |__ce_7| { _ = &__ce_7;  }); });
+                            if (log.addErrorFmt(source, dependencies_q.loc, allocator, "\"workspaces\" expects an array of strings, e.g.\n  <r><green>\"workspaces\"<r>: [\n    <green>\"path/to/package\"<r>\n  ]", .{})) |_| {} else |__ce_7| { _ = &__ce_7;  }
                         } else {
-                            _ = (blk_catch_8: { break :blk_catch_8 ((log.addErrorFmt(source, dependencies_q.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) catch |__ce_8| { _ = &__ce_8;  }); });
+                            if (log.addErrorFmt(source, dependencies_q.loc, allocator, "{0s} expects a map of specifiers, e.g.\n  <r><green>\"{0s}\"<r>: {{\n    <green>\"bun\"<r>: <green>\"latest\"<r>\n  }}", .{ group.prop })) |_| {} else |__ce_8| { _ = &__ce_8;  }
                         }
                         return error.InvalidPackageJSON;
                     }
@@ -1566,14 +1570,14 @@ if ((lockfile.trusted_dependencies == null)) {
                             _ = &name_opt;
                             name = name_opt;
                         } else {
-                            _ = (blk_catch_9: { break :blk_catch_9 ((log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an array of strings, e.g.\n  <r><green>\"trustedDependencies\"<r>: [\n    <green>\"package_name\"<r>\n  ]", .{})) catch |__ce_9| { _ = &__ce_9;  }); });
+                            if (log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an array of strings, e.g.\n  <r><green>\"trustedDependencies\"<r>: [\n    <green>\"package_name\"<r>\n  ]", .{})) |_| {} else |__ce_9| { _ = &__ce_9;  }
                             return error.InvalidPackageJSON;
                         }
                         _ = lockfile.trusted_dependencies.?.putAssumeCapacity(@as(TruncatedPackageNameHash, @truncate(String.Builder.stringHash(name))), undefined);
                     }
 },
 else => {
-_ = (blk_catch_10: { break :blk_catch_10 ((log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an array of strings, e.g.\n  <r><green>\"trustedDependencies\"<r>: [\n    <green>\"package_name\"<r>\n  ]", .{})) catch |__ce_10| { _ = &__ce_10;  }); });
+if (log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an array of strings, e.g.\n  <r><green>\"trustedDependencies\"<r>: [\n    <green>\"package_name\"<r>\n  ]", .{})) |_| {} else |__ce_10| { _ = &__ce_10;  }
                     return error.InvalidPackageJSON;
 },
 }
@@ -1637,7 +1641,7 @@ _ = (blk_catch_10: { break :blk_catch_10 ((log.addErrorFmt(source, q.loc, alloca
                 if (json.asProperty("patchedDependencies")) |patched_deps| {
                     _ = &patched_deps;
                     const obj = patched_deps.expr.data.e_object;
-                    _ = ((lockfile.patched_dependencies.ensureTotalCapacity(allocator, obj.properties.len)) catch unreachable);
+                    _ = (lockfile.patched_dependencies.ensureTotalCapacity(allocator, obj.properties.len)) catch unreachable;
                     for (cp_iter_slice(obj.properties.slice())) |prop| {
                         _ = &prop;
                         const key = prop.key.?;
@@ -1647,7 +1651,7 @@ _ = (blk_catch_10: { break :blk_catch_10 ((log.addErrorFmt(source, q.loc, alloca
                             _ = &sfb;
                             const keyhash = (try key.asStringHash(sfb.get(), String.Builder.stringHash)).?;
                             const patch_path = string_builder.append(String, (value.asString(allocator)).?);
-                            _ = ((lockfile.patched_dependencies.put(allocator, keyhash, .{ .path = patch_path })) catch unreachable);
+                            _ = (lockfile.patched_dependencies.put(allocator, keyhash, .{ .path = patch_path })) catch unreachable;
                         }
                     }
                 }
@@ -1751,9 +1755,9 @@ else => {
             total_dependencies_count = 0;
             inline for (dependency_groups) |group| {
                 if (group.behavior.isWorkspace()) {
-                    var seen_workspace_names = TrustedDependenciesSet{  };
+                    var seen_workspace_names = SeenWorkspaceNamesSet{  };
                     _ = &seen_workspace_names;
-                    var seen_ws_guard = DeinitWithAllocGuard(TrustedDependenciesSet){ .ptr = (&seen_workspace_names), .alloc = allocator };
+                    var seen_ws_guard = DeinitWithAllocGuard(SeenWorkspaceNamesSet){ .ptr = (&seen_workspace_names), .alloc = allocator };
                     _ = &seen_ws_guard;
                     var __seen_ws_guard_moved = false; _ = &__seen_ws_guard_moved;
                     defer if (!__seen_ws_guard_moved) { __seen_ws_guard_moved = true; const __T = @TypeOf(seen_ws_guard); if (@typeInfo(__T) == .optional) { if (seen_ws_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { seen_ws_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = seen_ws_guard; _drop_val.__cp_deinit(); } };
@@ -1766,7 +1770,7 @@ else => {
                         defer {
                         ws_idx = (ws_idx + 1);
                         }
-                        const gop = try seen_workspace_names.getOrPut(allocator, @truncate(String.Builder.stringHash((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name))));
+                        const gop = try seen_workspace_names.getOrPut(allocator, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name));
                         if (gop.found_existing) {
                             var cwd_buf: bun.PathBuffer = undefined;
                             _ = &cwd_buf;
@@ -1809,7 +1813,7 @@ else => {
 };
                             const abs_path = Path.joinAbsStringZ(cwd, .{ path, "package.json" }, .auto);
                             const src = (blk_catch_14: { break :blk_catch_14 ((bun.sys.File.toSource(abs_path, allocator, .{}).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 logger.Source.initEmptyFile(abs_path); }); });
-                            _ = (blk_catch_15: { break :blk_catch_15 ((log.addRangeErrorFmtWithNotes((&src), nameRangeOnDisk(allocator, (&src)), allocator, notes, "Workspace name \"{s}\" already exists", .{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name) })) catch |__ce_15| { _ = &__ce_15;  }); });
+                            if (log.addRangeErrorFmtWithNotes((&src), nameRangeOnDisk(allocator, (&src)), allocator, notes, "Workspace name \"{s}\" already exists", .{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name) })) |_| {} else |__ce_15| { _ = &__ce_15;  }
                             return error.InstallFailed;
                         }
                         const external_name = string_builder.append(ExternalString, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name));

@@ -523,7 +523,7 @@ _ = Output.prettyError("<r><red>error<r> migrating lockfile:<r> {s}\n<r>", .{ @e
         var ___guard_pkg_json_moved = false; _ = &___guard_pkg_json_moved;
         defer if (!___guard_pkg_json_moved) { ___guard_pkg_json_moved = true; const __T = @TypeOf(_guard_pkg_json); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json; _drop_val.__cp_deinit(); } };
         _ = initializeStore();
-        const json = (blk_catch_0: { break :blk_catch_0 ((JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator)) catch |e| { _ = &e; _ = (blk_catch_1: { break :blk_catch_1 ((manager.log.print(Output.errorWriter())) catch |__ce_1| { _ = &__ce_1;  }); });
+        const json = (blk_catch_0: { break :blk_catch_0 ((JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator)) catch |e| { _ = &e; if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_1| { _ = &__ce_1;  }
         _ = Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), package_json_source.path.prettyDir() });
         break :blk_catch_0 Global.crash(); }); });
         const version = version: {
@@ -754,6 +754,15 @@ _ = Output.prettyError("<r><red>error<r> migrating lockfile:<r> {s}\n<r>", .{ @e
         }
 },
 });
+        var keep_tmpfile = false;
+        _ = &keep_tmpfile;
+        defer {
+        {
+            if ((!keep_tmpfile)) {
+                _ = bun.sys.unlinkat(.fromStdDir(tmpdir), tempfile_name);
+            }
+        }
+        }
         var _guard_tmpfd = CloseValGuard(@TypeOf(tmpfd)){ .val = tmpfd };
         _ = &_guard_tmpfd;
         var ___guard_tmpfd_moved = false; _ = &___guard_tmpfd_moved;
@@ -794,6 +803,7 @@ _ = Output.prettyError("<r><red>error<r> migrating lockfile:<r> {s}\n<r>", .{ @e
             _ = Output.err(e, "failed renaming patch file to patches dir", .{});
             _ = Global.crash();
         }
+        keep_tmpfile = (!bun.sys.existsAt(.fromStdDir(tmpdir), tempfile_name));
         const patchfile_path = bun.handleOom(manager.allocator.dupe(u8, path_in_patches_dir));
         _ = bun.sys.unlink(bun.path.joinZ((&.{ changes_dir, ".bun-patch-tag" }), .auto));
         return .{ .patch_key = patch_key, .patchfile_path = patchfile_path, .not_in_workspace_root = not_in_workspace_root };
@@ -914,7 +924,7 @@ pub fn preparePatch(manager: *PackageManager) !void {
         var ___guard_pkg_json_moved = false; _ = &___guard_pkg_json_moved;
         defer if (!___guard_pkg_json_moved) { ___guard_pkg_json_moved = true; const __T = @TypeOf(_guard_pkg_json); if (@typeInfo(__T) == .optional) { if (_guard_pkg_json) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pkg_json.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pkg_json; _drop_val.__cp_deinit(); } };
         _ = initializeStore();
-        const json = (blk_catch_9: { break :blk_catch_9 ((JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator)) catch |e| { _ = &e; _ = (blk_catch_10: { break :blk_catch_10 ((manager.log.print(Output.errorWriter())) catch |__ce_10| { _ = &__ce_10;  }); });
+        const json = (blk_catch_9: { break :blk_catch_9 ((JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator)) catch |e| { _ = &e; if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_10| { _ = &__ce_10;  }
         _ = Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), package_json_source.path.prettyDir() });
         break :blk_catch_9 Global.crash(); }); });
         const version = version: {
@@ -1029,8 +1039,8 @@ pub fn preparePatch(manager: *PackageManager) !void {
         const module_folder: []const u8 = cache_info[2];
         const pkg_name: []const u8 = cache_info[3];
         _ = detachModuleFolderFromSharedStore(module_folder);
-        _ = (blk_catch_13: { break :blk_catch_13 ((overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, module_folder)) catch |e| { _ = &e; _ = Output.prettyError("<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>", .{ @errorName(e) });
-        break :blk_catch_13 @as(void, Global.crash()); }); });
+        if (overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, module_folder)) |_| {} else |e| { _ = &e; _ = Output.prettyError("<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>", .{ @errorName(e) });
+        _ = Global.crash(); }
         if (not_in_workspace_root) {
             var bufn: bun.PathBuffer = undefined;
             _ = &bufn;
@@ -1147,7 +1157,7 @@ pub fn detachModuleFolderFromSharedStore(module_folder: []const u8) void {
                 }
                 const parent = bun.path.dirname(native, .auto);
                 if ((parent.len > 0)) {
-                    _ = (blk_catch_14: { break :blk_catch_14 ((FD.cwd().makePath(u8, parent)) catch |__ce_14| { _ = &__ce_14;  }); });
+                    if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 }
                 return;
             }
@@ -1156,7 +1166,7 @@ pub fn detachModuleFolderFromSharedStore(module_folder: []const u8) void {
 }
 
 pub fn overwritePackageInNodeModulesFolder(cache_dir: std.fs.Dir, cache_dir_subpath: []const u8, node_modules_folder_path: []const u8) !void {
-        _ = (blk_catch_15: { break :blk_catch_15 ((FD.cwd().deleteTree(node_modules_folder_path)) catch |__ce_15| { _ = &__ce_15;  }); });
+        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_15| { _ = &__ce_15;  }
         var dest_subpath = bun.Path(.{ .sep = .auto, .unit = .os }).@"from"(node_modules_folder_path);
         _ = &dest_subpath;
         var _guard_dest = DeinitGuard(*@TypeOf(dest_subpath)){ .ptr = (&dest_subpath) };

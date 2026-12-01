@@ -1450,7 +1450,7 @@ pub struct LinkerContext {
 
             .minify_whitespace = _.options.minify_whitespace,
             .minify_syntax = _.options.minify_syntax,
-            .input_module_type = ast.exports_kind.toModuleType(),
+            .input_module_type = ast.module_type,
             .module_type = _.options.output_format,
             .print_dce_annotations = _.options.emit_dce_annotations,
             .has_run_symbol_renamer = true,

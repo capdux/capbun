@@ -133,6 +133,7 @@ struct IndentGuard {
             // Normalize backslashes to forward slashes for consistent lookup
             // Map keys are stored with forward slashes (normalized in fromJS)
             const buf_guard = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
+            if (specifier.len > buf_guard.buf.len) return null;
             const normalized = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
             if (entry := _.map.get(normalized)) {
                 return entry.slice();
@@ -150,6 +151,7 @@ struct IndentGuard {
 
             // Normalize backslashes to forward slashes for consistent lookup
             const buf_guard = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
+            if (specifier.len > buf_guard.buf.len) return false;
             const normalized = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
             return _.map.contains(normalized);
         }
@@ -176,6 +178,7 @@ struct IndentGuard {
                 }
             } else {
                 const buf_guard = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
+                if (specifier.len > buf_guard.buf.len) return null;
                 const normalized_specifier = bun.path.pathToPosixBuf(u8, specifier, buf_guard.buf);
 
                 if (key := _.map.getKey(normalized_specifier)) {
@@ -196,15 +199,21 @@ struct IndentGuard {
                 // First, ensure source_file is absolute. It may be relative (e.g., "../../Windows/Temp/...")
                 // on Windows when the bundler stores paths relative to cwd.
                 const abs_source_buf_guard = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
-                const abs_source_file = if (isAbsolutePath(source_file))
-                    source_file
-                else
-                    Fs.FileSystem.instance.absBuf(&{ source_file}, abs_source_buf_guard.buf);
+                let abs_source_file = source_file;
+                if (!isAbsolutePath(source_file)) {
+                    const src_parts: [1]string = [ source_file ];
+                    if (abs := Fs.FileSystem.instance.absBufChecked(&src_parts, abs_source_buf_guard.buf)) {
+                        abs_source_file = abs;
+                    } else {
+                        return null;
+                    }
+                }
 
                 // Normalize source_file to use forward slashes (for Windows compatibility)
                 // On Windows, source_file may have backslashes from the real filesystem
                 // Use pathToPosixBuf which always converts \ to / regardless of platform
                 const source_file_buf_guard = PathBufferGuard{ buf: bun.path_buffer_pool.get() };
+                if (abs_source_file.len > source_file_buf_guard.buf.len) return null;
                 const normalized_source_file = bun.path.pathToPosixBuf(u8, abs_source_file, source_file_buf_guard.buf);
 
                 // Extract directory from source_file using posix path handling
@@ -224,7 +233,13 @@ struct IndentGuard {
                 else
                     source_dir;
                 // Use .loose to preserve Windows drive letters, then normalize in-place on Windows
-                const joined_len = bun.path.joinAbsStringBuf(effective_source_dir, buf, &{ specifier}, .loose).len;
+                let joined_len: usize = 0;
+                const spec_parts: [1]string = [ specifier ];
+                if (j := bun.path.joinAbsStringBufChecked(effective_source_dir, buf, &spec_parts, .loose)) {
+                    joined_len = j.len;
+                } else {
+                    return null;
+                }
                 const joined = unsafe {
                     if (bun.Environment.isWindows) {
                         bun.path.platformToPosixInPlace(u8, buf[0..joined_len]);
