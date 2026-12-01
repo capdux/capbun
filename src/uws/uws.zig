@@ -114,6 +114,7 @@ pub const create_bun_socket_error_t = enum(c_int) {
     invalid_ca_file,
     invalid_ca,
     invalid_ciphers,
+    invalid_crl,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -126,6 +127,7 @@ pub fn message(self: create_bun_socket_error_t) ?[]const u8 {
 .invalid_ca_file => "Invalid CA file",
 .invalid_ca => "Invalid CA",
 .invalid_ciphers => "Invalid ciphers",
+.invalid_crl => "Invalid CRL",
 });
     }
     

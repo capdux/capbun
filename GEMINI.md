@@ -376,3 +376,6 @@ python3 ~/.agy/comm/task_queue.py unacked --agent cp_agy --json
 10. **2026-11-27 18:59 3h 审计固化（只读诊断/写手接力 + 全局根因优先收割）**：
     - **(a) 只读分析与写手精准接力**：在 `bun bd` 构建或批量验收窗口期保持 1~2 路只读分析子智能体深挖未闭合目录并直接输出 `file:line` FixPlan，主智能体收到后即刻派发写手落地并在下一轮 `bun bd` 批量合入验证，避免写手空转或互相踩踏构建产物。
     - **(b) 优先收割全局共性根因**：遇到跨多套件的共性缺陷（如 `isASANEnabled()` 缺失导致 `test.skipIf(isASAN)` 失效、`runtime.cp` 静态空集合地址不等导致 `BUN_DESTRUCT_VM_ON_EXIT=1` SEGV、`dns.cp` 同步回调前未递增计数导致 UAF），优先一次性根治并扫平所有同类调用点，单点修复即可连片转绿多个测试文件。
+11. **2026-12-01 20:10 3h 审计固化（防负载雪崩并发管控 + 大批量合并编译）**：
+    - **(a) 重型/集成目录严控并发与符号化开销**：含多线程子进程（`node-MainThread` / `bun test` 嵌套 spawn）的目录禁止 `-P 8`/`-P 16` 并发扫测，统一降为 `-P 3` 并配合 `timeout --foreground -k 3 40` 与 `ASAN_OPTIONS=symbolize=0`，防止系统负载飙升与 `llvm-symbolizer` 内存雪崩。
+    - **(b) 攒批编译摊薄 `bun bd` 成本**：2 路互斥写手尽量合并 10~15 个以上修复后再执行 1 次 `bun run zig:check && bun bd`，避免每 3~5 个文件就重编译链接一次。

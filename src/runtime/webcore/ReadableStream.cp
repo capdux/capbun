@@ -415,6 +415,12 @@ static fn fromPipe(
         },
     });
     source.context.reader.@"from"(buffered_reader, &source.context);
+    if (Environment.isPosix) {
+        if (source.context.reader.flags.pollable && !source.context.reader.isDone()) {
+            source.context.waiting_for_onReaderDone = true;
+            * = source.incrementCount();
+        }
+    }
 
     return source.toReadableStream(globalThis);
 }
@@ -452,6 +458,7 @@ static fn NewSource(
         cancel_ctx: *!? = null,
         globalThis: *JSGlobalObject = undefined,
         this_jsvalue: jsc.JSValue = .zero,
+        this_jsvalue_ref: jsc.Strong.Optional = .empty,
         is_closed: bool = false,
 
         const This = @This();
@@ -459,6 +466,7 @@ static fn NewSource(
 
         pub const new = bun.TrivialNew(@This());
         pub fn deinit(*_) {
+            _.this_jsvalue_ref.deinit();
             bun.destroy(_);
         }
 
@@ -526,6 +534,9 @@ static fn NewSource(
 
         pub fn incrementCount(*_) {
             _.ref_count += 1;
+            if (_.ref_count > 1 && _.this_jsvalue != .zero && !_.this_jsvalue_ref.has()) {
+                _.this_jsvalue_ref.set(_.globalThis, _.this_jsvalue);
+            }
         }
 
         pub fn decrementCount(*_): u32 {
@@ -536,6 +547,12 @@ static fn NewSource(
             }
 
             _.ref_count -= 1;
+            if (_.ref_count <= 1) {
+                if (_.this_jsvalue != .zero) {
+                    _.this_jsvalue.ensureStillAlive();
+                }
+                _.this_jsvalue_ref.deinit();
+            }
             if (_.ref_count == 0) {
                 deinit_fn(&_.context);
                 return 0;
@@ -562,6 +579,7 @@ static fn NewSource(
         }
 
         pub fn toReadableStream(*_, globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
+            _.globalThis = globalThis;
             const out_value = brk: {
                 if (_.this_jsvalue != .zero) {
                     break :brk _.this_jsvalue;
@@ -571,6 +589,9 @@ static fn NewSource(
             };
             out_value.ensureStillAlive();
             _.this_jsvalue = out_value;
+            if (_.ref_count > 1) {
+                _.this_jsvalue_ref.set(globalThis, out_value);
+            }
             return ReadableStream.fromNative(globalThis, out_value);
         }
 
@@ -808,6 +829,7 @@ fn MakeJSReadableStreamSource(
             }
 
             pub static fn finalize(src: *ReadableStreamSourceType) {
+                src.this_jsvalue_ref.deinit();
                 src.this_jsvalue = .zero;
 
                 * = src.decrementCount();

@@ -1434,6 +1434,8 @@ pub struct H2FrameParser {
     pending_send_window_consumed: u64 = 0,
     pending_stream_send_consumed: StreamConsumeList = .{},
     pending_engine_stream_closes: U32List = .{},
+    dispatch_depth: u32 = 0,
+    deferred_closes: U32List = .{},
     hdr_entries: HdrEntryList = .{},
     maxSettings: u32 = 32,
     maxSessionInvalidFrames: u32 = 1000,
@@ -1621,6 +1623,20 @@ pub struct H2FrameParser {
         }
 
         * = _.write(&buffer);
+        if (_.dispatch_depth > 0) { _.deferred_closes.append(_.allocator, stream.id) catch {}; } else _.closeStreamEntry(stream.id);
+    }
+
+    fn closeStreamEntry(*_, stream_id: u32) { if (entry := _.streams.fetchRemove(stream_id)) { entry.value.freeResources(_, false); bun.destroy(entry.value); } }
+
+    fn drainDeferredCloses(*_) {
+        if (_.dispatch_depth > 0 || _.deferred_closes.items.len == 0) return;
+        for (stream_id of _.deferred_closes.items) _.closeStreamEntry(stream_id);
+        _.deferred_closes.clearRetainingCapacity();
+    }
+
+    fn leaveDispatch(*_) {
+        _.dispatch_depth -= 1;
+        if (_.dispatch_depth == 0) _.drainDeferredCloses();
     }
 
     fn sendGoAway(*_, streamIdentifier: u32, rstCode: ErrorCode, debug_data: []const u8, lastStreamID: u32, emitError: bool) {
@@ -3042,12 +3058,14 @@ pub struct H2FrameParser {
 
         _.ref();
         defer _.deref();
+        _.dispatch_depth += 1;
+        defer _.dispatch_depth -= 1;
         const _args = [ ctx_value, jsc.JSValue.jsNumber(streamIdentifier) ];
         const result = callback.call(_.handlers.globalObject, ctx_value, &_args) catch e => blk: {
             _.handlers.globalObject.reportActiveExceptionAsUnhandled(e);
             break :blk JSValue.js_undefined;
         };
-        if (result.isObject()) stream.setContext(result, _.handlers.globalObject);
+        if (result.isObject() && stream.state != .CLOSED) stream.setContext(result, _.handlers.globalObject);
         return stream;
     }
 
@@ -5044,6 +5062,8 @@ pub struct H2FrameParser {
             return globalObject.throw("Expected 1 argument", {});
         }
         const _win_guard = IncrementWindowGuard{ parser: _ };
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         const buffer = args_list.ptr[0];
         buffer.ensureStillAlive();
         if (array_buffer := buffer.asArrayBuffer(globalObject)) {
@@ -5059,6 +5079,8 @@ pub struct H2FrameParser {
         _.ref();
         const _deref_guard = DerefGuard<H2FrameParser>{ ptr: _ };
         const _win_guard = IncrementWindowGuard{ parser: _ };
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         _.rewriteRead(data);
     }
 
@@ -5161,33 +5183,15 @@ pub struct H2FrameParser {
                 const p = bun.handleOom(h2_pool.?.tryGet());
 
                 p.* = H2FrameParser{
-                    ref_count: .init(),
-                    handlers: handlers,
-                    globalThis: globalObject,
-                    allocator: bun.default_allocator,
-                    readBuffer: {
-                        allocator: bun.default_allocator,
-                        list: {
-                            items: [],
-                            capacity: 0,
-                        },
-                    },
+                    ref_count: .init(), handlers: handlers, globalThis: globalObject, allocator: bun.default_allocator,
+                    readBuffer: { allocator: bun.default_allocator, list: { items: [], capacity: 0 } },
                     streams: bun.U32HashMap(*Stream).init(bun.default_allocator),
                 };
                 break :brk p;
             } else {
                 break :brk bun.new(H2FrameParser, {
-                    ref_count: .init(),
-                    handlers: handlers,
-                    globalThis: globalObject,
-                    allocator: bun.default_allocator,
-                    readBuffer: {
-                        allocator: bun.default_allocator,
-                        list: {
-                            items: [],
-                            capacity: 0,
-                        },
-                    },
+                    ref_count: .init(), handlers: handlers, globalThis: globalObject, allocator: bun.default_allocator,
+                    readBuffer: { allocator: bun.default_allocator, list: { items: [], capacity: 0 } },
                     streams: bun.U32HashMap(*Stream).init(bun.default_allocator),
                 });
             }
@@ -5804,6 +5808,7 @@ pub struct H2FrameParser {
         _.rewrite_tail.deinit(_.allocator);
         _.pending_stream_send_consumed.deinit(_.allocator);
         _.pending_engine_stream_closes.deinit(_.allocator);
+        _.deferred_closes.deinit(_.allocator);
         _.clearHdrEntries();
         _.hdr_entries.deinit(_.allocator);
         let it = _.streams.valueIterator();

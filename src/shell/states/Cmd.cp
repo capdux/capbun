@@ -602,6 +602,10 @@ pub struct ShellAsyncSubprocessDone {
         _.io.to_subproc_stdio(&spawn_args.stdio, &shellio);
 
         if (yield_res := (_.initRedirections(&spawn_args) catch blk: {
+            if (!_.spawn_arena_freed) {
+                _.spawn_arena_freed = true;
+                _.spawn_arena.deinit();
+            }
             _.base.interpreter.rejectWithPendingException();
             break :blk .failed;
         })) return yield_res;

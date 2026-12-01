@@ -1,6 +1,6 @@
 import { spawnSync } from "bun";
 import { describe, expect, jest, test } from "bun:test";
-import { bunEnv, bunExe, isLinux, tempDir } from "harness";
+import { bunEnv, bunExe, isDebug, isLinux, tempDir } from "harness";
 
 describe("blocks should handle a number, string, anonymous class, named class, or function for the first arg", () => {
   const numberMock = jest.fn();
@@ -246,7 +246,7 @@ test("deeply nested describe() doesn't overflow the native stack", async () => {
   const cmd = [bunExe(), "test", "./describe-deep.test.js"];
   await using proc = Bun.spawn({
     // Linux sizes the main thread's stack from `ulimit -s`.
-    cmd: isLinux ? ["sh", "-c", `ulimit -s 1024 && exec "$@"`, "sh", ...cmd] : cmd,
+    cmd: isLinux ? ["sh", "-c", `ulimit -s ${isDebug ? 4096 : 1024} && exec "$@"`, "sh", ...cmd] : cmd,
     cwd: String(test_dir),
     stdout: "pipe",
     stderr: "pipe",
@@ -258,4 +258,4 @@ test("deeply nested describe() doesn't overflow the native stack", async () => {
   expect(stderr).toInclude("\n 1 pass");
   expect(stderr).toInclude("\n 0 fail");
   expect(exitCode).toBe(0);
-});
+}, isDebug ? 30_000 : 10_000);

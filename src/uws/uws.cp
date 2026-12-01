@@ -120,6 +120,7 @@ pub enum create_bun_socket_error_t: c_int {
     invalid_ca_file,
     invalid_ca,
     invalid_ciphers,
+    invalid_crl,
 
     pub fn message(): string? {
         return switch (_) {
@@ -128,6 +129,7 @@ pub enum create_bun_socket_error_t: c_int {
             .invalid_ca_file => "Invalid CA file",
             .invalid_ca => "Invalid CA",
             .invalid_ciphers => "Invalid ciphers",
+            .invalid_crl => "Invalid CRL",
         };
     }
 

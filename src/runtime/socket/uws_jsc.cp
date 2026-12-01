@@ -23,6 +23,7 @@ pub fn createBunSocketErrorToJS(err: uws.create_bun_socket_error_t, globalObject
         .invalid_ca_file => globalObject.ERR(.BORINGSSL, "Invalid CA file", .{}).toJS(),
         .invalid_ca => globalObject.ERR(.BORINGSSL, "Invalid CA", .{}).toJS(),
         .invalid_ciphers => globalObject.ERR(.BORINGSSL, "Invalid ciphers", .{}).toJS(),
+        .invalid_crl => globalObject.ERR(.BORINGSSL, "Invalid CRL", .{}).toJS(),
     };
 }
 

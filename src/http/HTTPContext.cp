@@ -736,6 +736,7 @@ export class HTTPContext<const ssl: bool> {
                 .load_ca_file => error.LoadCAFile,
                 .invalid_ca_file => error.InvalidCAFile,
                 .invalid_ca => error.InvalidCA,
+                .invalid_crl => error.InvalidCRL,
                 else => error.FailedToOpenSocket,
             };
         }

@@ -41,6 +41,38 @@ fn stripIPv6Brackets(host: []const u8): []const u8 {
     return host;
 }
 
+fn isStrictIPAddress(host: []const u8): bool {
+    if ((std.net.Ip4Address.parse(host, 0) catch null) != null) return true;
+    if ((std.net.Ip6Address.parse(host, 0) catch null) != null) return true;
+    return false;
+}
+
+fn encodeIsomorphicHeaderBytes(s: bun.String, allocator: std.mem.Allocator): std.mem.Allocator.Error!ZigSlice {
+    if (!s.isUTF16()) {
+        const bytes = s.latin1();
+        if (bytes.len == 0) return ZigSlice.empty;
+        return ZigSlice.initDupe(allocator, bytes);
+    }
+    const u16_slice = s.utf16();
+    let all_latin1 = true;
+    for (cu of u16_slice) {
+        if (cu > 0xFF) {
+            all_latin1 = false;
+            break;
+        }
+    }
+    if (all_latin1) {
+        if (u16_slice.len == 0) return ZigSlice.empty;
+        let buf = allocator.alloc(u8, u16_slice.len)?;
+        let idx: usize = 0;
+        while (idx < u16_slice.len) : (idx += 1) {
+            buf[idx] = @as(u8, @truncate(u16_slice[idx]));
+        }
+        return ZigSlice.init(allocator, buf);
+    }
+    return s.toUTF8(allocator);
+}
+
 struct DeinitGuard<T> {
     ptr: (*T!)?,
     fn disarm(*_) {
@@ -170,9 +202,9 @@ export struct Headers8Bit {
         let _guard_decoded = SlicesDecodeGuard{ slices: slices };
         let i: usize = 0;
         while (i < len) {
-            slices[i * 2] = names_in[i].toUTF8(allocator);
+            slices[i * 2] = encodeIsomorphicHeaderBytes(names_in[i], allocator)?;
             _guard_decoded.count += 1;
-            slices[i * 2 + 1] = values_in[i].toUTF8(allocator);
+            slices[i * 2 + 1] = encodeIsomorphicHeaderBytes(values_in[i], allocator)?;
             _guard_decoded.count += 1;
             name_slices[i] = slices[i * 2].slice();
             value_slices[i] = slices[i * 2 + 1].slice();
@@ -674,9 +706,19 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     bun.analytics.Features.WebSocket += 1;
 
                     if (comptime ssl) {
-                        const clean_host = stripIPv6Brackets(host_slice.slice());
-                        if (clean_host.len > 0 && !strings.isIPAddress(clean_host)) {
-                            client.hostname = bun.default_allocator.dupeZ(u8, clean_host) catch "";
+                        const sni_host = brk: {
+                            if (cfg := ssl_config) {
+                                if (sn_ptr := cfg.server_name) {
+                                    const sn = std.mem.span(sn_ptr);
+                                    if (sn.len > 0) {
+                                        break :brk stripIPv6Brackets(sn);
+                                    }
+                                }
+                            }
+                            break :brk stripIPv6Brackets(host_slice.slice());
+                        };
+                        if (sni_host.len > 0 && !isStrictIPAddress(sni_host)) {
+                            client.hostname = bun.default_allocator.dupeZ(u8, sni_host) catch "";
                         }
                     }
 
@@ -709,7 +751,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
 
                 if (comptime ssl) {
                     const clean_host = stripIPv6Brackets(display_host_);
-                    if (!strings.isIPAddress(clean_host)) {
+                    if (clean_host.len > 0 && !isStrictIPAddress(clean_host)) {
                         out.hostname = bun.default_allocator.dupeZ(u8, clean_host) catch "";
                     }
                 }

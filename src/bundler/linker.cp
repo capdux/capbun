@@ -167,14 +167,6 @@ pub struct Linker {
                             continue;
                         }
 
-                        if (strings.hasPrefixComptime(import_record.path.text, "bun:")) {
-                            import_record.path = Fs.Path.init(import_record.path.text["bun:".len..]);
-                            import_record.path.namespace = "bun";
-
-                            // don't link bun
-                            continue;
-                        }
-
                         // Resolve dynamic imports lazily for perf
                         if (import_record.kind == .dynamic) {
                             continue;

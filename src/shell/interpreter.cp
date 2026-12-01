@@ -1393,6 +1393,13 @@ pub struct Interpreter {
 
     pub fn rejectWithPendingException(*_) {
         if (_.event_loop != .js) return;
+        defer {
+            if (_.hasPendingActivity()) {
+                decrPendingActivityFlag(&_.has_pending_activity);
+            }
+        }
+        let empty_jsvals: [0]JSValue = [];
+        _.jsobjs = empty_jsvals[0..0];
         const globalThis = _.globalThis;
         const err_raw = globalThis.tryTakeException() ?? return;
         const err = if (exc := err_raw.asException(globalThis.vm())) JSC__Exception__getValue(exc) else err_raw;
@@ -1402,6 +1409,7 @@ pub struct Interpreter {
                 if (!reject.isUndefined()) {
                     const loop = _.event_loop.js;
                     _.keep_alive.disable();
+                    _.#derefRootShellAndIOIfNeeded(true);
                     loop.enter();
                     * = reject.call(globalThis, .js_undefined, &.{err}) catch e => globalThis.reportActiveExceptionAsUnhandled(e);
                     jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);

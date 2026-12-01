@@ -2088,6 +2088,7 @@ function rstNextTick(id: number, rstCode: number) {
 function uncorkNT(stream: Http2Stream) {
   stream.uncork();
 }
+function onStreamPause() {}
 class Http2Stream extends Duplex {
   #id: number;
   [bunHTTP2Session]: ClientHttp2Session | ServerHttp2Session | null = null;
@@ -2108,6 +2109,7 @@ class Http2Stream extends Duplex {
     this.#id = streamId;
     this[bunHTTP2Session] = session;
     this[bunHTTP2Headers] = headers;
+    this.on("pause", onStreamPause);
   }
 
   get scheme() {
@@ -5912,6 +5914,10 @@ function getDefaultSettings() {
   return getUnpackedSettings();
 }
 
+function performServerHandshake(socket, options) {
+  return new ServerHttp2Session(socket, options);
+}
+
 Object.defineProperty(connect, promisify.custom, {
   __proto__: null,
   value: function (authority, options) {
@@ -5932,6 +5938,7 @@ export default {
   getDefaultSettings,
   getPackedSettings,
   getUnpackedSettings,
+  performServerHandshake,
   sensitiveHeaders,
   Http2ServerRequest,
   Http2ServerResponse,
@@ -5962,6 +5969,7 @@ hideFromStack([
   getDefaultSettings,
   getPackedSettings,
   getUnpackedSettings,
+  performServerHandshake,
   ClientHttp2Session,
   ClientHttp2Stream,
 ]);

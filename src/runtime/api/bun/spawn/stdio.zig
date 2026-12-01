@@ -231,12 +231,12 @@ else => {
 pub fn toPosix(self: *Stdio, i: i32) Result {
             return Result{ .result = (switch (self.*) {
 .blob => |blob| brk: {
-            const expected_fd = (bun.FD.Stdio.fromInt(i)).?.fd();
+            const expected_fd: ?bun.FD = (if (bun.FD.Stdio.fromInt(i)) |tag| tag.fd() else null);
             if (blob.needsToReadFile()) {
                 if (blob.store()) |store| {
                     _ = &store;
                     if ((store.data.file.pathlike == .fd)) {
-                        if ((store.data.file.pathlike.fd == expected_fd)) {
+                        if (((expected_fd != null) and (store.data.file.pathlike.fd == expected_fd.?))) {
                             break :brk SpawnStdio.inherit;
                         }
                         if (store.data.file.pathlike.fd.stdioTag()) |tag| {
@@ -278,12 +278,12 @@ if ((i == 0)) {
 pub fn toWindows(self: *Stdio, i: i32) Result {
             return Result{ .result = (switch (self.*) {
 .blob => |blob| brk: {
-            const expected_fd = (bun.FD.Stdio.fromInt(i)).?.fd();
+            const expected_fd: ?bun.FD = (if (bun.FD.Stdio.fromInt(i)) |tag| tag.fd() else null);
             if (blob.needsToReadFile()) {
                 if (blob.store()) |store| {
                     _ = &store;
                     if ((store.data.file.pathlike == .fd)) {
-                        if ((store.data.file.pathlike.fd == expected_fd)) {
+                        if (((expected_fd != null) and (store.data.file.pathlike.fd == expected_fd.?))) {
                             break :brk SpawnStdio.inherit;
                         }
                         if (store.data.file.pathlike.fd.stdioTag()) |tag| {
@@ -535,12 +535,12 @@ else => unreachable,
     }
 
 pub fn extractBlob(stdio: *Stdio, globalThis: *jsc.JSGlobalObject, blob: jsc.WebCore.Blob.Any, i: i32) bun.JSError!void {
-            const fd = (bun.FD.Stdio.fromInt(i)).?.fd();
+            const fd: ?bun.FD = (if (bun.FD.Stdio.fromInt(i)) |tag| tag.fd() else null);
             if (blob.needsToReadFile()) {
                 if (blob.store()) |store| {
                     _ = &store;
                     if ((store.data.file.pathlike == .fd)) {
-                        if ((store.data.file.pathlike.fd == fd)) {
+                        if (((fd != null) and (store.data.file.pathlike.fd == fd.?))) {
                             stdio.* = .inherit;
                         } else {
                             if (bun.FD.Stdio.fromInt(i)) |tag| {
@@ -566,7 +566,7 @@ _ = (if ((i == 0)) ({
                     return;
                 }
             }
-            if (((i == 1) or (i == 2))) {
+            if ((i != 0)) {
                 var b = blob;
                 _ = &b;
                 _ = b.detach();

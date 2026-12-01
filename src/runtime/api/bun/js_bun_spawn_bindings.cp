@@ -645,18 +645,30 @@ pub fn spawnMaybeSync(
 
     // For spawnSync, use an isolated event loop to prevent JavaScript timers from firing
     // and to avoid interfering with the main event loop
+    const sync_event_loop = if (comptime is_sync)
+        jsc_vm.rareData().spawnSyncEventLoop(jsc_vm) catch e => {
+            if (e == error.EMFILE) {
+                let systemerror = bun.sys.Error.fromCode(.MFILE, .posix_spawn).toSystemError();
+                systemerror.errno = -(bun.sys.UV_E.MFILE);
+                return globalThis.throwValue(systemerror.toErrorInstance(globalThis));
+            }
+            return globalThis.throwError(e, ": failed to initialize spawnSync event loop");
+        }
+    else
+        null;
+
     const event_loop: *jsc.EventLoop = if (comptime is_sync)
-        &jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).event_loop
+        &sync_event_loop.event_loop
     else
         jsc_vm.eventLoop();
 
     if (comptime is_sync) {
-        jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).prepare(jsc_vm);
+        sync_event_loop.prepare(jsc_vm);
     }
 
     defer {
         if (comptime is_sync) {
-            jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).cleanup(jsc_vm, jsc_vm.eventLoop());
+            sync_event_loop.cleanup(jsc_vm, jsc_vm.eventLoop());
         }
     }
 
@@ -1120,7 +1132,7 @@ pub fn spawnMaybeSync(
         const has_user_timespec = !user_timespec.eql(&bun.timespec.epoch);
         let bun_test_fired = false;
 
-        const sync_loop = jsc_vm.rareData().spawnSyncEventLoop(jsc_vm);
+        const sync_loop = jsc_vm.rareData().spawnSyncEventLoop(jsc_vm) catch unreachable;
 
         while (subprocess.computeHasPendingActivity()) {
             // Re-evaluate this at each iteration of the loop since it may change between iterations.

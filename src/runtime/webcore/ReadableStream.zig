@@ -122,7 +122,7 @@ pub fn init(stream: ReadableStream, global: *JSGlobalObject) Strong {
 pub fn get(self: Strong, global: *jsc.JSGlobalObject) ?ReadableStream {
             if (self.held.get()) |value| {
                 _ = &value;
-                return (blk_catch_0: { break :blk_catch_0 ((ReadableStream.fromJS(value, global)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 @as(?ReadableStream, null); }); });
+                return ((ReadableStream.fromJS(value, global)) catch null);
             }
             return null;
     }
@@ -186,7 +186,7 @@ pub fn toAnyBlob(self: *ReadableStream, globalThis: *jsc.JSGlobalObject) ?Blob.A
         if ((self.isDisturbed(globalThis) or self.isLocked(globalThis))) {
             return null;
         }
-        _ = (blk_catch_1: { break :blk_catch_1 ((self.reloadTag(globalThis)) catch |__ce_1| { _ = &__ce_1;  }); });
+        if (self.reloadTag(globalThis)) |_| {} else |__ce_1| { _ = &__ce_1;  }
         switch (self.ptr) {
 .Blob => |blobby| {
 if (blobby.toAnyBlob(globalThis)) |blob| {
@@ -390,6 +390,12 @@ pub fn fromPipe(globalThis: *JSGlobalObject, parent: anytype, buffered_reader: a
         var source = webcore.FileReader.Source.new(.{ .globalThis = globalThis, .context = .{ .event_loop = jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()) } });
         _ = &source;
         _ = source.context.reader.@"from"(buffered_reader, (&source.context));
+        if (Environment.isPosix) {
+            if ((source.context.reader.flags.pollable and (!source.context.reader.isDone()))) {
+                source.context.waiting_for_onReaderDone = true;
+                _ = source.incrementCount();
+            }
+        }
         return source.toReadableStream(globalThis);
 }
 
@@ -415,9 +421,11 @@ pub fn NewSource(comptime Context: type, comptime name_: []const u8, comptime on
     cancel_ctx: ?*anyopaque = null,
     globalThis: *JSGlobalObject = undefined,
     this_jsvalue: jsc.JSValue = .zero,
+    this_jsvalue_ref: jsc.Strong.Optional = .empty,
     is_closed: bool = false,
 
 pub fn deinit(self: *@This()) void {
+            _ = self.this_jsvalue_ref.deinit();
             _ = bun.destroy(self);
     }
 
@@ -488,6 +496,9 @@ pub fn onClose(self: *@This()) void {
 
 pub fn incrementCount(self: *@This()) void {
             self.ref_count = (self.ref_count + 1);
+            if ((((self.ref_count > 1) and (self.this_jsvalue != .zero)) and (!self.this_jsvalue_ref.has()))) {
+                _ = self.this_jsvalue_ref.set(self.globalThis, self.this_jsvalue);
+            }
     }
 
 pub fn decrementCount(self: *@This()) u32 {
@@ -497,6 +508,12 @@ pub fn decrementCount(self: *@This()) u32 {
                 }
             }
             self.ref_count = (self.ref_count - 1);
+            if ((self.ref_count <= 1)) {
+                if ((self.this_jsvalue != .zero)) {
+                    _ = self.this_jsvalue.ensureStillAlive();
+                }
+                _ = self.this_jsvalue_ref.deinit();
+            }
             if ((self.ref_count == 0)) {
                 _ = deinit_fn((&self.context));
                 return 0;
@@ -522,6 +539,7 @@ pub fn drain(self: *@This()) bun.ByteList {
     }
 
 pub fn toReadableStream(self: *@This(), globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
+            self.globalThis = globalThis;
             const out_value = brk: {
             if ((self.this_jsvalue != .zero)) {
                 break :brk self.this_jsvalue;
@@ -530,6 +548,9 @@ pub fn toReadableStream(self: *@This(), globalThis: *JSGlobalObject) bun.JSError
 };
             _ = out_value.ensureStillAlive();
             self.this_jsvalue = out_value;
+            if ((self.ref_count > 1)) {
+                _ = self.this_jsvalue_ref.set(globalThis, out_value);
+            }
             return ReadableStream.fromNative(globalThis, out_value);
     }
 
@@ -794,6 +815,7 @@ pub fn onClose(ptr: ?*anyopaque) void {
     }
 
 pub fn finalize(src: *ReadableStreamSourceType) void {
+            _ = src.this_jsvalue_ref.deinit();
             src.this_jsvalue = .zero;
             _ = src.decrementCount();
     }

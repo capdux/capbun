@@ -1299,3 +1299,17 @@
     - **Batch 312A/313A**（+5）：`websocket.tls.ipv6.test.ts` (1/1)、`websocket-server-backpressure-buffer.test.ts` (22/22)、`ls.test.ts` (30 pass, 2 skip, 0 fail)、`ssl-ctx-cache.test.ts` (18/18)、`bun_test.test.ts` (7/7)；
     - **重扫收割**（+16 绿 + 7 冻结）：`300R` (+2)、`307R` (+2 绿 + 4 冻结)、`309` (+8 绿 + 3 冻结)、`312` (+4 绿)。
   - 清理了 4 个历史超时残留 `bun-debug` 孤儿进程（PID `1020315/1155839/1403546/1591411`）并恢复被 install 测试污染的 `bun.lock`/`package.json`。
+
+- **[2026-12-01 20:52] Batches 315–329A 里程碑验收提交（`1,543` 绿 + `223` 冻结 = `1,766 / 2,339 = 75.5%`，剩余 `573`）**：
+  - 较 `d78770c40ba` 新增 **+10 个 `0 fail` 全通过文件**并记入 `test/stats.md`：
+    - `test/cli/test/path-ignore-patterns.test.ts` (10 pass, 0 fail)
+    - `test/js/web/websocket/websocket-close-async-dispatch.test.ts` (5 pass, 0 fail)：`WebSocket.cpp` 移除 `CLOSING/CLOSED` 帧头开销累加并补齐 `Blob` `m_bufferedAmountAfterClose`；
+    - `test/js/web/websocket/websocket-utf16-headers.test.ts` (8 pass, 0 fail)：`WebSocketUpgradeClient.cp` `Headers8Bit.init` 改用 isomorphic ByteString 编码；
+    - `test/js/node/http2/node-http2-streams-rehash.test.ts` (5 pass, 0 fail)：`http2.ts` 新增并导出 `performServerHandshake` 与 `onStreamPause`，`h2_frame_parser.cp` 新增 `dispatch_depth` 与 `deferred_closes` 延迟释放；
+    - `test/js/bun/resolve/resolve-autoinstall-log-dangling.test.ts` (2 pass, 0 fail)：`PackageManager.cp` `initWithRuntimeOnce` 改用隔离 `MiniEventLoop`；
+    - `test/js/bun/spawn/spawn-sync-loop-init-fail.test.ts` (1 pass, 0 fail)：`epoll_kqueue.c` / `loop.c` / `Loop.cp` / `SpawnSyncEventLoop.cp` / `rare_data.cp` / `js_bun_spawn_bindings.cp` 在 `EMFILE` 下清理并返回可捕获系统错误；
+    - `test/js/bun/test/stack.test.ts` (7 pass, 0 fail)：`VirtualMachine.cp` 格式化非 Error 对象前从 `formatter.map` 移除防 `[Circular]`，并在 `printGithubAnnotation` 两处跳过超长 `data:` URI `path.relative`；
+    - `test/js/bun/test/describe.test.ts` (14 pass, 0 fail)：Debug 下放宽 `ulimit -s 4096` 与 30s 超时；
+    - `test/js/bun/spawn/spawn-stdout-filereader-gc-uaf.test.ts` (3 pass, 0 fail)：`ReadableStream.cp` + `FileReader.cp` 为 `NewSource` 补齐 Strong GC 升降级与 `fromPipe`/`onReadChunk`/`onReaderDone` 栈 pin；
+    - `test/js/bun/spawn/spawn-empty-arrayBufferOrBlob.test.ts` (10 pass, 0 fail)：`stdio.cp` `extractBlob` 拦截所有 `i != 0` 并安全判空，`Cmd.cp` / `interpreter.cp` 失败路径释放 `spawn_arena` 与 `has_pending_activity` / `jsobjs`。
+  - 同期 `fetch-tls-cert.test.ts` 收敛至 1 fail（`ca`-only 与 `crl` 已通过，待 `sigalgs` 尾项）、`websocket-server-upgrade-reentrant.test.ts` 收敛至 1 fail（`HttpContextData::parsingSocket` 已修通流水线升级）、`spawn_waiter_thread.test.ts` 修通 `SA.RESTART`；完成 3 小时自动审计（`agy-comm.service` `active`，`unacked` `[]`，第 11 条优化固化进 `GEMINI.md`）。

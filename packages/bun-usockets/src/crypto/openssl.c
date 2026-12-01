@@ -432,6 +432,32 @@ end:
   return count > 0;
 }
 
+static int add_crl_to_ctx_store(SSL_CTX *ctx, const char *content, X509_STORE *store) {
+  X509_CRL *crl = NULL;
+  ERR_clear_error();
+  int count = 0;
+  if (content == NULL) return 0;
+  BIO *in = BIO_new_mem_buf(content, strlen(content));
+  if (in == NULL) {
+    OPENSSL_PUT_ERROR(SSL, ERR_R_BUF_LIB);
+    goto end;
+  }
+
+  while ((crl = PEM_read_bio_X509_CRL(in, NULL, SSL_CTX_get_default_passwd_cb(ctx),
+                                    SSL_CTX_get_default_passwd_cb_userdata(ctx)))) {
+    if (!X509_STORE_add_crl(store, crl)) {
+      X509_CRL_free(crl);
+      BIO_free(in);
+      return 0;
+    }
+    count++;
+    X509_CRL_free(crl);
+  }
+end:
+  BIO_free(in);
+  return count > 0;
+}
+
 static int us_ssl_ctx_use_certificate_chain(SSL_CTX *ctx, const char *content) {
   BIO *in;
   int ret = 0;
@@ -632,8 +658,9 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       return NULL;
     }
     SSL_CTX_set_verify(ssl_context,
-        options.reject_unauthorized ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
-                                    : SSL_VERIFY_PEER,
+        (options.request_cert && options.reject_unauthorized)
+            ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+            : SSL_VERIFY_PEER,
         us_verify_callback);
 
   } else if (options.ca && options.ca_count > 0) {
@@ -650,8 +677,9 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       }
       ERR_clear_error();
       SSL_CTX_set_verify(ssl_context,
-          options.reject_unauthorized ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
-                                      : SSL_VERIFY_PEER,
+          (options.request_cert && options.reject_unauthorized)
+              ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+              : SSL_VERIFY_PEER,
           us_verify_callback);
     }
   } else if (options.request_cert) {
@@ -660,6 +688,23 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
         options.reject_unauthorized ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
                                     : SSL_VERIFY_PEER,
         us_verify_callback);
+  }
+
+  if (options.crl && options.crl_count > 0) {
+    X509_STORE *crl_store = SSL_CTX_get_cert_store(ssl_context);
+    if (crl_store == NULL) {
+      crl_store = us_get_default_ca_store();
+      SSL_CTX_set_cert_store(ssl_context, crl_store);
+    }
+    for (unsigned int i = 0; i < options.crl_count; i++) {
+      if (!add_crl_to_ctx_store(ssl_context, options.crl[i], crl_store)) {
+        *err = CREATE_BUN_SOCKET_ERROR_INVALID_CRL;
+        ssl_ctx_build_fail(ssl_context);
+        return NULL;
+      }
+      ERR_clear_error();
+    }
+    X509_STORE_set_flags(crl_store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
   }
 
   if (options.dh_params_file_name) {
@@ -696,6 +741,14 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     }
   } else {
     if (!SSL_CTX_set_cipher_list(ssl_context, DEFAULT_CIPHER_LIST ":!kRSA")) {
+      ssl_ctx_build_fail(ssl_context);
+      return NULL;
+    }
+  }
+
+  if (options.sigalgs) {
+    if (!SSL_CTX_set1_sigalgs_list(ssl_context, options.sigalgs)) {
+      *err = CREATE_BUN_SOCKET_ERROR_INVALID_CIPHERS;
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
@@ -1225,7 +1278,16 @@ restart:
         if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
           unsigned long ssl_err = ERR_peek_error();
           ERR_clear_error();
+          int has_peer_cert = 0;
+          if (s->ssl_handshake_state != HANDSHAKE_COMPLETED) {
+            X509 *peer_cert = SSL_get_peer_certificate(s_ssl(s));
+            if (peer_cert) {
+              has_peer_cert = 1;
+              X509_free(peer_cert);
+            }
+          }
           if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+              has_peer_cert &&
               us_internal_ssl_verify_error(s).error != 0) {
             ssl_trigger_handshake(s, 0);
             if (ssl_gone(s)) return NULL;

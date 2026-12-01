@@ -80,12 +80,20 @@ void us_internal_loop_data_init(struct us_loop_t *loop, void (*wakeup_cb)(struct
     // We allocate with calloc, so we only need to initialize the specific fields in use.
     loop->data.sweep_timer = us_create_timer(loop, 1, 0);
     loop->data.sweep_timer_count = 0;
+    loop->data.pre_cb = pre_cb;
+    loop->data.post_cb = post_cb;
+    if (!loop->data.sweep_timer) {
+        return;
+    }
+    loop->data.wakeup_async = us_internal_create_async(loop, 1, 0);
+    if (!loop->data.wakeup_async) {
+        us_timer_close(loop->data.sweep_timer, 1);
+        loop->data.sweep_timer = NULL;
+        return;
+    }
     loop->data.recv_buf = malloc(LIBUS_RECV_BUFFER_LENGTH + LIBUS_RECV_BUFFER_PADDING * 2);
     loop->data.send_buf = malloc(LIBUS_SEND_BUFFER_LENGTH);
     if (!loop->data.recv_buf || !loop->data.send_buf) Bun__outOfMemory();
-    loop->data.pre_cb = pre_cb;
-    loop->data.post_cb = post_cb;
-    loop->data.wakeup_async = us_internal_create_async(loop, 1, 0);
     us_internal_async_set(loop->data.wakeup_async, (void (*)(struct us_internal_async *)) wakeup_cb);
 #if ASSERT_ENABLED
     if (Bun__lock__size != sizeof(loop->data.mutex)) {

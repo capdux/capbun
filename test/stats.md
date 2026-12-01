@@ -24,6 +24,24 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batch 328A/329A 新增转绿（`1.4.5-debug`，累计 `1,543` 绿 + `223` 冻结 = `1,766 / 2,339 (75.5%)`，剩余 `573`）**：
+  - `test/js/bun/test/stack.test.ts` (7 pass, 0 fail)
+  - `test/js/bun/test/describe.test.ts` (14 pass, 0 fail)
+  - `test/js/bun/spawn/spawn-stdout-filereader-gc-uaf.test.ts` (3 pass, 0 fail)
+  - `test/js/bun/spawn/spawn-empty-arrayBufferOrBlob.test.ts` (10 pass, 0 fail)
+
+- **2026-12-01 Batch 322A/325A/326A 新增转绿（`1.4.5-debug`，累计 `1,539` 绿 + `223` 冻结 = `1,762 / 2,339 (75.3%)`，剩余 `577`）**：
+  - `test/js/node/http2/node-http2-streams-rehash.test.ts` (5 pass, 0 fail)
+  - `test/js/bun/resolve/resolve-autoinstall-log-dangling.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/spawn/spawn-sync-loop-init-fail.test.ts` (1 pass, 0 fail)
+
+- **2026-12-01 Batch 316A 新增转绿（`1.4.6-debug`，累计 `1,536` 绿 + `223` 冻结 = `1,759 / 2,339 (75.2%)`，剩余 `580`）**：
+  - `test/js/web/websocket/websocket-close-async-dispatch.test.ts` (5 pass, 0 fail)
+  - `test/js/web/websocket/websocket-utf16-headers.test.ts` (8 pass, 0 fail)
+
+- **2026-12-01 Batch 315 重扫新增转绿（`1.4.6-debug`，累计 `1,534` 绿 + `223` 冻结 = `1,757 / 2,339 (75.1%)`，剩余 `582`）**：
+  - `test/cli/test/path-ignore-patterns.test.ts` (10 pass, 0 fail)
+
 - **2026-12-01 Batch 312A/313A 新增转绿（`1.4.6-debug`，累计 `1,533` 绿 + `223` 冻结 = `1,756 / 2,339 (75.1%)`，剩余 `583`）**：
   - `test/js/web/websocket/websocket.tls.ipv6.test.ts` (1 pass, 0 fail)
   - `test/js/bun/websocket/websocket-server-backpressure-buffer.test.ts` (22 pass, 0 fail)

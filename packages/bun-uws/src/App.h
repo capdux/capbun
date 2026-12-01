@@ -79,6 +79,9 @@ namespace uWS {
         unsigned int client_renegotiation_limit = 3;
         unsigned int client_renegotiation_window = 600;
         int allow_partial_trust_chain = 0;
+        const char * const *crl = nullptr;
+        unsigned int crl_count = 0;
+        const char *sigalgs = nullptr;
 
         /* Conversion operator used internally */
         operator struct us_bun_socket_context_options_t() const {

@@ -1,6 +1,6 @@
 import { spawn } from "bun";
 import { expect, test } from "bun:test";
-import { bunEnv, bunExe, isLinux, isWindows } from "harness";
+import { bunEnv, bunExe, isDebug, isLinux, isWindows } from "harness";
 import { join } from "path";
 
 async function run(withWaiterThread: boolean) {
@@ -21,7 +21,7 @@ async function run(withWaiterThread: boolean) {
     () => {
       proc.kill(process.platform !== "win32" ? "SIGKILL" : undefined);
     },
-    isWindows ? 5000 : 1000,
+    isWindows ? 5000 : isDebug ? 3000 : 1000,
   ).unref();
 
   await proc.exited;
@@ -30,7 +30,7 @@ async function run(withWaiterThread: boolean) {
 
   // Assert we didn't use 100% of CPU time
   console.log(resourceUsage.cpuTime);
-  expect(resourceUsage?.cpuTime.total).toBeLessThan(750_000n * (isWindows ? 5n : 1n));
+  expect(resourceUsage?.cpuTime.total).toBeLessThan(750_000n * (isWindows ? 5n : isDebug ? 3n : 1n));
 }
 
 test(

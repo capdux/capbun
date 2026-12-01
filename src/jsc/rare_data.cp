@@ -884,13 +884,17 @@ pub enum StdinFdType: i32 {
         return res;
     }
 
-    pub fn spawnSyncEventLoop(*_, vm: *jsc.VirtualMachine): *SpawnSyncEventLoop {
+    pub fn spawnSyncEventLoop(*_, vm: *jsc.VirtualMachine): (*SpawnSyncEventLoop)! {
         if (loop := _.@"#spawn_sync_event_loop".get()) {
             return loop;
         }
-        _.@"#spawn_sync_event_loop" = SpawnSyncEventLoopOwned.new(undefined);
-        const ptr: *SpawnSyncEventLoop = _.@"#spawn_sync_event_loop".get().?;
-        ptr.init(vm);
+        let owned = SpawnSyncEventLoopOwned.new(undefined);
+        const ptr: *SpawnSyncEventLoop = owned.get().?;
+        ptr.init(vm) catch e => {
+            owned.deinitShallow();
+            return e;
+        };
+        _.@"#spawn_sync_event_loop" = owned;
         return ptr;
     }
 }

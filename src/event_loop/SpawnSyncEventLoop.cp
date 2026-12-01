@@ -29,8 +29,8 @@ pub enum TickState { timeout, completed }
     uv_timer: if (bun.Environment.isWindows) (*bun.windows.libuv.Timer)? else void = if (bun.Environment.isWindows) null else {},
     did_timeout: bool = false,
 
-    fn init(*_, vm: *jsc.VirtualMachine) {
-        const loop = uws.Loop.create(Handler);
+    fn init(*_, vm: *jsc.VirtualMachine)! {
+        const loop = uws.Loop.tryCreate(Handler) ?? return error.EMFILE;
 
         _.* = .{
             event_loop: undefined,

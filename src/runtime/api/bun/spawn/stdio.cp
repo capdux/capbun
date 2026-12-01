@@ -152,11 +152,11 @@ pub union(enum) Stdio {
         return Result{
             result: switch (_.*) {
                 .blob blob => brk: {
-                    const expected_fd = bun.FD.Stdio.fromInt(i).?.fd();
+                    const expected_fd: bun.FD? = if (tag := bun.FD.Stdio.fromInt(i)) tag.fd() else null;
                     if (blob.needsToReadFile()) {
                         if (store := blob.store()) {
                             if (store.data.file.pathlike == .fd) {
-                                if (store.data.file.pathlike.fd == expected_fd) {
+                                if (expected_fd != null && store.data.file.pathlike.fd == expected_fd.?) {
                                     break :brk SpawnStdio.inherit;
                                 }
                                 if (tag := store.data.file.pathlike.fd.stdioTag()) {
@@ -199,11 +199,11 @@ pub union(enum) Stdio {
         return Result{
             result: switch (_.*) {
                 .blob blob => brk: {
-                    const expected_fd = bun.FD.Stdio.fromInt(i).?.fd();
+                    const expected_fd: bun.FD? = if (tag := bun.FD.Stdio.fromInt(i)) tag.fd() else null;
                     if (blob.needsToReadFile()) {
                         if (store := blob.store()) {
                             if (store.data.file.pathlike == .fd) {
-                                if (store.data.file.pathlike.fd == expected_fd) {
+                                if (expected_fd != null && store.data.file.pathlike.fd == expected_fd.?) {
                                     break :brk SpawnStdio.inherit;
                                 }
                                 if (tag := store.data.file.pathlike.fd.stdioTag()) {
@@ -424,12 +424,12 @@ pub union(enum) Stdio {
     }
 
     static fn extractBlob(stdio: *Stdio, globalThis: *jsc.JSGlobalObject, blob: jsc.WebCore.Blob.Any, i: i32): bun.JSError!void {
-        const fd = bun.FD.Stdio.fromInt(i).?.fd();
+        const fd: bun.FD? = if (tag := bun.FD.Stdio.fromInt(i)) tag.fd() else null;
 
         if (blob.needsToReadFile()) {
             if (store := blob.store()) {
                 if (store.data.file.pathlike == .fd) {
-                    if (store.data.file.pathlike.fd == fd) {
+                    if (fd != null && store.data.file.pathlike.fd == fd.?) {
                         stdio.* = .inherit;
                     } else {
                         if (tag := bun.FD.Stdio.fromInt(i)) {
@@ -451,7 +451,7 @@ pub union(enum) Stdio {
             }
         }
 
-        if (i == 1 || i == 2) {
+        if (i != 0) {
             let b = blob;
             b.detach();
             return globalThis.throwInvalidArguments("Blobs are immutable, and cannot be used for stdout/stderr", .{});

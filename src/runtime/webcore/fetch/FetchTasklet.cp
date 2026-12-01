@@ -921,6 +921,7 @@ export class FetchTasklet {
             .message = switch (fail_err) {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.FailedToOpenSocket => BunString.static("Was there a typo in the url or port?"),
+                error.InvalidCRL => BunString.static("Invalid CRL"),
                 error.TooManyRedirects => BunString.static("TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.ConnectionRefused => BunString.static("ECONNREFUSED: Unable to connect. Is the computer able to access the url?"),
                 error.RedirectURLInvalid => BunString.static("Redirect URL in Location header is invalid."),
@@ -1132,6 +1133,8 @@ export class FetchTasklet {
         log("ignoreRemainingResponseBody", .{});
         if (http_ := _.http) {
             http_.enableResponseBodyStreaming();
+            _.signal_store.aborted.store(true, .monotonic);
+            bun.http.http_thread.scheduleShutdown(http_);
         }
         const vm = _.javascript_vm;
         _.poll_ref.unref(vm);

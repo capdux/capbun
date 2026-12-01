@@ -634,8 +634,14 @@ pub struct Process {
             _.poller = { waiter_thread: {} };
             _.poller.waiter_thread.ref(_.event_loop);
             _.ref();
-            WaiterThread.append(_);
-            return .success;
+            switch (WaiterThread.append(_)) {
+                .result => return .success,
+                .err => |e| {
+                    _.poller.waiter_thread.unref(_.event_loop);
+                    _.deref();
+                    return { err: e };
+                },
+            }
         }
 
         const watchfd = if (comptime Environment.isLinux) _.pidfd else _.pid;
@@ -672,8 +678,14 @@ pub struct Process {
                 _.poller = { waiter_thread: {} };
             _.poller.waiter_thread.ref(_.event_loop);
             _.ref();
-            WaiterThread.append(_);
-            return .success;
+            switch (WaiterThread.append(_)) {
+                .result => return .success,
+                .err => |e| {
+                    _.poller.waiter_thread.unref(_.event_loop);
+                    _.deref();
+                    return { err: e };
+                },
+            }
         }
 
         if (_.poller == .fd) {
@@ -1191,38 +1203,66 @@ struct WaiterThreadPosix {
         return @atomicLoad(bool, &should_use_waiter_thread, .monotonic);
     }
 
-    static fn append(process: auto) {
+    static fn append(process: auto): bun.sys.Maybe(void) {
+        switch (init()) {
+            .err => |e| return { err: e },
+            .result => {},
+        }
+
         switch (comptime @TypeOf(process)) {
             *Process => instance.js_process.append(process),
             else => @compileError("Unknown Process type"),
         }
 
-        init() catch @panic("Failed to start WaiterThread");
-
         if (comptime Environment.isLinux) {
             const one = @as([8]u8, @bitCast(@as(usize, 1)));
             * = std.posix.write(instance.eventfd.cast(), &one) catch @panic("Failed to write to eventfd");
         }
+        return .success;
     }
 
     static let should_use_waiter_thread: bool = false;
 
     const stack_size = 512 * 1024;
     static let instance: WaiterThread = {};
-    static fn init()! {
+    static fn init(): bun.sys.Maybe(void) {
         bun.assert(should_use_waiter_thread);
 
-        if (instance.started.fetchMax(1, .monotonic) > 0) {
-            return;
+        if (instance.started.load(.acquire) > 0) {
+            return .success;
         }
 
         if (comptime Environment.isLinux) {
             const linux = std.os.linux;
-            instance.eventfd = .fromNative(std.posix.eventfd(0, linux.EFD.NONBLOCK | linux.EFD.CLOEXEC | 0)?);
+            const efd = std.posix.eventfd(0, linux.EFD.NONBLOCK | linux.EFD.CLOEXEC | 0) catch e => {
+                if (e == error.ProcessFdQuotaExceeded) {
+                    return { err: bun.sys.Error.fromCode(.MFILE, .watch) };
+                } else if (e == error.SystemFdQuotaExceeded) {
+                    return { err: bun.sys.Error.fromCode(.NFILE, .watch) };
+                } else if (e == error.SystemResources) {
+                    return { err: bun.sys.Error.fromCode(.NOMEM, .watch) };
+                } else {
+                    return { err: bun.sys.Error.fromCode(.INVAL, .watch) };
+                }
+            };
+            instance.eventfd = .fromNative(efd);
         }
 
-        let thread = std.Thread.spawn({ stack_size: stack_size }, loop, {})?;
+        let thread = std.Thread.spawn({ stack_size: stack_size }, loop, {}) catch e => {
+            if (comptime Environment.isLinux) {
+                instance.eventfd.close();
+            }
+            if (e == error.ThreadQuotaExceeded) {
+                return { err: bun.sys.Error.fromCode(.AGAIN, .posix_spawn) };
+            } else if (e == error.SystemResources || e == error.LockedMemoryLimitExceeded || e == error.OutOfMemory) {
+                return { err: bun.sys.Error.fromCode(.NOMEM, .posix_spawn) };
+            } else {
+                return { err: bun.sys.Error.fromCode(.INVAL, .posix_spawn) };
+            }
+        };
+        instance.started.store(1, .release);
         thread.detach();
+        return .success;
     }
 
     @callconv("c")
@@ -1242,7 +1282,7 @@ struct WaiterThreadPosix {
             const act = bun.sys.Sigaction{
                 handler: { handler: &wakeup },
                 mask: current_mask,
-                flags: std.posix.SA.NOCLDSTOP,
+                flags: std.posix.SA.NOCLDSTOP | std.posix.SA.RESTART,
             };
             bun.sys.sigaction(std.posix.SIG.CHLD, &act, null);
         }

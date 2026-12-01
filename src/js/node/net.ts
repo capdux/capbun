@@ -271,6 +271,15 @@ const SocketHandlers: SocketHandler = {
     self.secureConnecting = false;
     self._secureEstablished = !!success;
 
+    if (!success && socket.getCipher()?.name == null) {
+      self.authorized = false;
+      if (verifyError) {
+        self.authorizationError = verifyError.code || verifyError.message;
+      }
+      self.destroy(verifyError);
+      return;
+    }
+
     self.emit("secure", self);
     self.alpnProtocol = socket.alpnProtocol;
     const { checkServerIdentity, checkServerIdentityThis } = self[bunTLSConnectOptions];
@@ -438,6 +447,16 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     self.servername = socket.getServername();
     const server = self.server!;
     self.alpnProtocol = socket.alpnProtocol;
+    if (!success && socket.getCipher()?.name == null) {
+      self.authorized = false;
+      if (verifyError) {
+        self.authorizationError = verifyError.code || verifyError.message;
+      }
+      server.emit("tlsClientError", verifyError, self);
+      self._hadError = true;
+      self.destroy();
+      return;
+    }
     if (self._requestCert || self._rejectUnauthorized) {
       if (verifyError) {
         self.authorized = false;
@@ -606,6 +625,15 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self._securePending = false;
     self.secureConnecting = false;
     self._secureEstablished = !!success;
+
+    if (!success && socket.getCipher()?.name == null) {
+      self.authorized = false;
+      if (verifyError) {
+        self.authorizationError = verifyError.code || verifyError.message;
+      }
+      self.destroy(verifyError);
+      return;
+    }
 
     self.emit("secure", self);
     self.alpnProtocol = socket.alpnProtocol;

@@ -164,8 +164,12 @@ pub fn drainQuicIfNecessary(self: *PosixLoop) void {
             _ = us_quic_loop_flush_if_pending(@as(*Loop, @ptrCast(@alignCast(self))));
     }
 
+pub fn tryCreate(comptime Handler: type) ?*Loop {
+            return us_create_loop(null, Handler.wakeup, (if (@hasDecl(Handler, "pre")) Handler.pre else null), (if (@hasDecl(Handler, "post")) Handler.post else null), 0);
+    }
+
 pub fn create(comptime Handler: type) *Loop {
-            return (us_create_loop(null, Handler.wakeup, (if (@hasDecl(Handler, "pre")) Handler.pre else null), (if (@hasDecl(Handler, "post")) Handler.post else null), 0)).?;
+            return (tryCreate(Handler)).?;
     }
 
 pub fn wakeup(self: *PosixLoop) void {

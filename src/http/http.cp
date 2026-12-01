@@ -2343,6 +2343,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             if (_.state.body_out_str == null) return;
+            if (_.state.compressed_body.list.items.len > 0) {
+                _.state.flags.is_libdeflate_fast_path_disabled = true;
+                * = _.state.processBodyBuffer(_.state.compressed_body, false) catch e => {
+                    _.closeAndFail(e, is_ssl, socket);
+                    return;
+                };
+            }
             const body_out_str = _.state.body_out_str.?;
             if (body_out_str.list.items.len == 0) {
                 return;

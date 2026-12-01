@@ -746,14 +746,21 @@ inline else => |t| ("NODE_CHANNEL_SERIALIZATION_MODE=" ++ @tagName(t)),
             }
         }
         const can_block_entire_thread_to_reduce_cpu_usage_in_fast_path = (((((((((((((comptime Environment.isPosix) and is_sync) and (abort_signal == null)) and (timeout == null)) and (maxBuffer == null)) and (!stdio[0].isPiped())) and (!stdio[1].isPiped())) and (!stdio[2].isPiped())) and (extra_fds.items.len == 0)) and (!jsc_vm.auto_killer.enabled)) and (!jsc_vm.jsc_vm.hasExecutionTimeLimit())) and (!jsc_vm.isInspectorEnabled())) and (!bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_SPAWNSYNC_FAST_PATH.get()));
-        const event_loop: *jsc.EventLoop = (if (comptime is_sync) (&jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).event_loop) else jsc_vm.eventLoop());
+        const sync_event_loop = (if (comptime is_sync) (blk_catch_4: { break :blk_catch_4 ((jsc_vm.rareData().spawnSyncEventLoop(jsc_vm)) catch |e| { _ = &e; if ((e == error.EMFILE)) {
+            var systemerror = bun.sys.Error.fromCode(.MFILE, .posix_spawn).toSystemError();
+            _ = &systemerror;
+            systemerror.errno = (-bun.sys.UV_E.MFILE);
+            return globalThis.throwValue(systemerror.toErrorInstance(globalThis));
+        }
+        return globalThis.throwError(e, ": failed to initialize spawnSync event loop"); }); }) else null);
+        const event_loop: *jsc.EventLoop = (if (comptime is_sync) (&sync_event_loop.event_loop) else jsc_vm.eventLoop());
         if (comptime is_sync) {
-            _ = jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).prepare(jsc_vm);
+            _ = sync_event_loop.prepare(jsc_vm);
         }
         defer {
         {
             if (comptime is_sync) {
-                _ = jsc_vm.rareData().spawnSyncEventLoop(jsc_vm).cleanup(jsc_vm, jsc_vm.eventLoop());
+                _ = sync_event_loop.cleanup(jsc_vm, jsc_vm.eventLoop());
             }
         }
         }
@@ -793,7 +800,7 @@ return e.throwJS(globalThis);
 } else ({
 })), .windows = (if (Environment.isWindows) .{ .hide_window = windows_hide, .verbatim_arguments = windows_verbatim_arguments, .loop = loop_handle } else ({
 })) };
-        const spawn_res = (blk_catch_4: { break :blk_catch_4 ((bun.spawn.spawnProcess((&spawn_options), (blk: {
+        const spawn_res = (blk_catch_5: { break :blk_catch_5 ((bun.spawn.spawnProcess((&spawn_options), (blk: {
         break :blk @ptrCast(argv.items.ptr);
 
 }), (blk: {
@@ -860,7 +867,7 @@ else => {
             }
         }
         subprocess.* = Subprocess{ .globalThis = globalThis, .process = process, .pid_rusage = null, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore, .ref_count = .initExactRefs(2), .stdio_pipes = spawned.extra_pipes.moveToUnmanaged(), .ipc_data = ipc_data_val, .flags = Subprocess.Flags{ .is_sync = is_sync }, .killSignal = killSignal, .stderr_maxbuf = subprocess.stderr_maxbuf, .stdout_maxbuf = subprocess.stdout_maxbuf, .terminal = terminal_val };
-        subprocess.stdin = (blk_catch_5: { break :blk_catch_5 ((Writable.init((&stdio[0]), event_loop, subprocess, spawned.stdin, (&promise_for_stream))) catch |e| { _ = &e; if (Environment.isPosix) {
+        subprocess.stdin = (blk_catch_6: { break :blk_catch_6 ((Writable.init((&stdio[0]), event_loop, subprocess, spawned.stdin, (&promise_for_stream))) catch |e| { _ = &e; if (Environment.isPosix) {
             if (spawned.stdout) |fd| {
                 _ = &fd;
                 _ = fd.close();
@@ -1013,7 +1020,7 @@ send_exit_notification = true;
                 _ = &e;
                 _ = subprocess.tryKill(subprocess.killSignal);
                 _ = subprocess.closeReadablePipes();
-                if ((globalThis.throwValue((blk_catch_6: { break :blk_catch_6 ((e.toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; return error.JSError; }); })) == error.JSError)) {
+                if ((globalThis.throwValue((blk_catch_7: { break :blk_catch_7 ((e.toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
             }
@@ -1023,7 +1030,7 @@ send_exit_notification = true;
                 _ = &e;
                 _ = subprocess.tryKill(subprocess.killSignal);
                 _ = subprocess.closeReadablePipes();
-                if ((globalThis.throwValue((blk_catch_7: { break :blk_catch_7 ((e.toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; return error.JSError; }); })) == error.JSError)) {
+                if ((globalThis.throwValue((blk_catch_8: { break :blk_catch_8 ((e.toJS(globalThis)) catch |__ce_8| { _ = &__ce_8; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
             }
@@ -1036,7 +1043,7 @@ send_exit_notification = true;
                 _ = &e;
                 _ = subprocess.tryKill(subprocess.killSignal);
                 _ = subprocess.closeReadablePipes();
-                if ((globalThis.throwValue((blk_catch_8: { break :blk_catch_8 ((e.toJS(globalThis)) catch |__ce_8| { _ = &__ce_8; return error.JSError; }); })) == error.JSError)) {
+                if ((globalThis.throwValue((blk_catch_9: { break :blk_catch_9 ((e.toJS(globalThis)) catch |__ce_9| { _ = &__ce_9; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
             }
@@ -1107,7 +1114,7 @@ _ = subprocess.process.wait(true);
             const has_user_timespec = (!user_timespec.eql((&bun.timespec.epoch)));
             var bun_test_fired = false;
             _ = &bun_test_fired;
-            const sync_loop = jsc_vm.rareData().spawnSyncEventLoop(jsc_vm);
+            const sync_loop = ((jsc_vm.rareData().spawnSyncEventLoop(jsc_vm)) catch unreachable);
             while (subprocess.computeHasPendingActivity()) {
                 var bun_test_timeout: bun.timespec = bun.timespec.epoch;
                 _ = &bun_test_timeout;

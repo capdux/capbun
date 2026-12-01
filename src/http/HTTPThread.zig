@@ -299,8 +299,12 @@ pub fn onInitErrorNoop(err: InitError, opts: InitOpts) noreturn {
                 if ((err == error.InvalidCA)) {
                     _ = bun.Output.err("HTTPThread", "the provided CA is invalid", &.{});
                 } else {
-                    if ((err == error.FailedToOpenSocket)) {
-                        _ = bun.Output.errGeneric("failed to start HTTP client thread", &.{});
+                    if ((err == error.InvalidCRL)) {
+                        _ = bun.Output.err("HTTPThread", "the provided CRL is invalid", &.{});
+                    } else {
+                        if ((err == error.FailedToOpenSocket)) {
+                            _ = bun.Output.errGeneric("failed to start HTTP client thread", &.{});
+                        }
                     }
                 }
             }
@@ -368,7 +372,10 @@ pub fn connect(self: *HTTPThread, comptime is_ssl: bool, client: *bun.http.HTTPC
                     var custom_context = try bun.default_allocator.create(HTTPContextTLS);
                     _ = &custom_context;
                     custom_context.* = .{ .ref_count = .init(), .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty };
-                    if (custom_context.initWithClientConfig(client)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.default_allocator.destroy(custom_context);
+                    if (custom_context.initWithClientConfig(client)) |_| {} else |e| { _ = &e; _ = bun.default_allocator.destroy(custom_context);
+                    if ((e == error.InvalidCRL)) {
+                        return error.InvalidCRL;
+                    }
                     return error.FailedToOpenSocket; }
                     const now = self.timer.read();
                     _ = bun.handleOom(custom_ssl_context_map.put(requested_config, .{ .ctx = custom_context, .last_used_ns = now, .config_ref = tls.clone() }));

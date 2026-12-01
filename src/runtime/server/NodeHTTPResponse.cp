@@ -316,16 +316,21 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
     }
 
     if (raw_response := client.raw_response) {
+        let upgraded_socket: (*bun.uws.Socket)? = null;
+        if (raw_response == .SSL) {
+            upgraded_socket = raw_response.SSL.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
+        } else {
+            upgraded_socket = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
+        }
+        if (upgraded_socket == null) {
+            ws.finalize();
+            return false;
+        }
         client.raw_response = null;
         client.flags.upgraded = true;
         // Unref the poll_ref since the socket is now upgraded to WebSocket
         // and will have its own lifecycle management
         client.poll_ref.unref(client.server.globalThis().bunVM());
-        if (raw_response == .SSL) {
-            * = raw_response.SSL.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
-        } else {
-            * = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
-        }
     }
     return true;
 }

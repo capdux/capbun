@@ -726,8 +726,16 @@ pub fn watch(self: *Process) bun.sys.Maybe(void) {
                 self.poller = .{ .waiter_thread = .{} };
                 _ = self.poller.waiter_thread.ref(self.event_loop);
                 _ = self.ref();
-                _ = WaiterThread.append(self);
-                return .success;
+                switch (WaiterThread.append(self)) {
+.result => {
+return .success;
+},
+.err => |e| {
+_ = self.poller.waiter_thread.unref(self.event_loop);
+                _ = self.deref();
+                return .{ .err = e };
+},
+}
             }
             const watchfd = (if (comptime Environment.isLinux) self.pidfd else self.pid);
             const poll = (if ((self.poller == .fd)) self.poller.fd else bun.Async.FilePoll.init(self.event_loop, .fromNative(watchfd), .{}, Process, self));
@@ -753,8 +761,16 @@ pub fn rewatchPosix(self: *Process) bun.sys.Maybe(void) {
                 }
                 _ = self.poller.waiter_thread.ref(self.event_loop);
                 _ = self.ref();
-                _ = WaiterThread.append(self);
-                return .success;
+                switch (WaiterThread.append(self)) {
+.result => {
+return .success;
+},
+.err => |e| {
+_ = self.poller.waiter_thread.unref(self.event_loop);
+                _ = self.deref();
+                return .{ .err = e };
+},
+}
             }
             if ((self.poller == .fd)) {
                 const maybe = self.poller.fd.register(self.event_loop.loop(), .process, process_poll_one_shot);
@@ -1225,36 +1241,70 @@ pub fn shouldUseWaiterThread() bool {
             return @atomicLoad(bool, (&should_use_waiter_thread), .monotonic);
     }
 
-pub fn append(process: anytype) void {
+pub fn append(process: anytype) bun.sys.Maybe(void) {
+            switch (init()) {
+.err => |e| {
+return .{ .err = e };
+},
+.result => {
+
+},
+}
             if ((comptime @TypeOf(process)) == *Process) {
 _ = instance.js_process.append(process);
 } else {
 _ = @compileError("Unknown Process type");
 }
-            if (init()) |_| {} else |__ce_2| { _ = &__ce_2; @panic("Failed to start WaiterThread"); }
             if (comptime Environment.isLinux) {
                 const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
-                if (std.posix.write(instance.eventfd.cast(), (&one))) |_| {} else |__ce_3| { _ = &__ce_3; @panic("Failed to write to eventfd"); }
+                if (std.posix.write(instance.eventfd.cast(), (&one))) |_| {} else |__ce_2| { _ = &__ce_2; @panic("Failed to write to eventfd"); }
             }
+            return .success;
     }
 
-pub fn init() !void {
+pub fn init() bun.sys.Maybe(void) {
             _ = bun.assert(should_use_waiter_thread);
-            if ((instance.started.fetchMax(1, .monotonic) > 0)) {
-                return;
+            if ((instance.started.load(.acquire) > 0)) {
+                return .success;
             }
             if (comptime Environment.isLinux) {
                 const linux = std.os.linux;
-                instance.eventfd = .fromNative(try std.posix.eventfd(0, ((linux.EFD.NONBLOCK | linux.EFD.CLOEXEC) | 0)));
+                const efd = (blk_catch_3: { break :blk_catch_3 ((std.posix.eventfd(0, ((linux.EFD.NONBLOCK | linux.EFD.CLOEXEC) | 0))) catch |e| { _ = &e; if ((e == error.ProcessFdQuotaExceeded)) {
+                    return .{ .err = bun.sys.Error.fromCode(.MFILE, .watch) };
+                } else {
+                    if ((e == error.SystemFdQuotaExceeded)) {
+                        return .{ .err = bun.sys.Error.fromCode(.NFILE, .watch) };
+                    } else {
+                        if ((e == error.SystemResources)) {
+                            return .{ .err = bun.sys.Error.fromCode(.NOMEM, .watch) };
+                        } else {
+                            return .{ .err = bun.sys.Error.fromCode(.INVAL, .watch) };
+                        }
+                    }
+                } }); });
+                instance.eventfd = .fromNative(efd);
             }
-            var thread = try std.Thread.spawn(.{ .stack_size = stack_size }, loop, .{});
+            var thread = (blk_catch_4: { break :blk_catch_4 ((std.Thread.spawn(.{ .stack_size = stack_size }, loop, .{})) catch |e| { _ = &e; if (comptime Environment.isLinux) {
+                _ = instance.eventfd.close();
+            }
+            if ((e == error.ThreadQuotaExceeded)) {
+                return .{ .err = bun.sys.Error.fromCode(.AGAIN, .posix_spawn) };
+            } else {
+                if ((((e == error.SystemResources) or (e == error.LockedMemoryLimitExceeded)) or (e == error.OutOfMemory))) {
+                    return .{ .err = bun.sys.Error.fromCode(.NOMEM, .posix_spawn) };
+                } else {
+                    return .{ .err = bun.sys.Error.fromCode(.INVAL, .posix_spawn) };
+                }
+            } }); });
             _ = &thread;
+            _ = instance.started.store(1, .release);
             _ = thread.detach();
+            return .success;
     }
 
 pub fn wakeup(_: c_int) callconv(.c) void {
             const one = @as([8]u8, @bitCast((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else cp_cast_int(usize, 1))));
-            if (bun.sys.write(instance.eventfd, (&one)).unwrap()) |_| {} else |__ce_4| { _ = &__ce_4; _ = 0; }
+            if (bun.sys.write(instance.eventfd, (&one)).unwrap()) |_| {} else |__ce_5| { _ = &__ce_5; _ = 0; }
     }
 
 pub fn reloadHandlers() void {
@@ -1265,7 +1315,7 @@ pub fn reloadHandlers() void {
                 var current_mask = bun.sys.sigemptyset();
                 _ = &current_mask;
                 _ = bun.sys.sigaddset((&current_mask), std.posix.SIG.CHLD);
-                const act = bun.sys.Sigaction{ .handler = .{ .handler = (&wakeup) }, .mask = current_mask, .flags = std.posix.SA.NOCLDSTOP };
+                const act = bun.sys.Sigaction{ .handler = .{ .handler = (&wakeup) }, .mask = current_mask, .flags = (std.posix.SA.NOCLDSTOP | std.posix.SA.RESTART) };
                 _ = bun.sys.sigaction(std.posix.SIG.CHLD, (&act), null);
             }
     }
@@ -1283,10 +1333,10 @@ pub fn loop() void {
                     _ = &polls;
                     var buf: [8]u8 = undefined;
                     _ = &buf;
-                    if (((blk_catch_5: { break :blk_catch_5 ((bun.sys.read(inst.eventfd, (&buf)).unwrap()) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 0; }); }) > 0)) {
+                    if (((blk_catch_6: { break :blk_catch_6 ((bun.sys.read(inst.eventfd, (&buf)).unwrap()) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); }) > 0)) {
                         continue :outer;
                     }
-                    if (std.posix.poll((&polls), std.math.maxInt(i32))) |_| {} else |__ce_6| { _ = &__ce_6; _ = 0; }
+                    if (std.posix.poll((&polls), std.math.maxInt(i32))) |_| {} else |__ce_7| { _ = &__ce_7; _ = 0; }
                 } else {
                     var mask = std.posix.sigemptyset();
                     _ = &mask;
@@ -1859,7 +1909,7 @@ pub fn spawnPosix(options: *const Options, argv: [*:null]OptCStr, envp: [*:null]
             const siblings = (if ((Environment.isLinux and no_orphans)) bun.ParentDeathWatchdog.snapshotChildren((&siblings_buf)) else siblings_buf[0..0]);
             if (comptime Environment.isLinux) {
                 if (no_orphans) {
-                    if (std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 1 })) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    if (std.posix.prctl(.SET_CHILD_SUBREAPER, .{ 1 })) |_| {} else |__ce_8| { _ = &__ce_8;  }
                 }
             }
             var subreaper_guard = SubreaperGuard{ .no_orphans = no_orphans, .siblings = siblings };
@@ -2180,7 +2230,7 @@ if ((e.getErrno() == .SRCH)) {
             var __ppid_fd_guard_moved = false; _ = &__ppid_fd_guard_moved;
             defer if (!__ppid_fd_guard_moved) { __ppid_fd_guard_moved = true; const __T = @TypeOf(ppid_fd_guard); if (@typeInfo(__T) == .optional) { if (ppid_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ppid_fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ppid_fd_guard; _drop_val.__cp_deinit(); } };
             if ((ppid > 1)) {
-                if (std.posix.prctl(.SET_PDEATHSIG, .{ 0 })) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                if (std.posix.prctl(.SET_PDEATHSIG, .{ 0 })) |_| {} else |__ce_10| { _ = &__ce_10;  }
             }
             var pdeathsig_guard = PdeathsigRestoreGuard{ .ppid = ppid };
             _ = &pdeathsig_guard;
@@ -2284,7 +2334,7 @@ pub fn drainFd(fd: *bun.FD, out_fd: *bun.FD, bytes: *std.array_list.Managed(u8))
                 return null;
             }
             while (true) {
-                if (bytes.ensureUnusedCapacity(16384)) |_| {} else |__ce_10| { _ = &__ce_10; return bun.sys.Error.fromCode(.NOMEM, .recv); }
+                if (bytes.ensureUnusedCapacity(16384)) |_| {} else |__ce_11| { _ = &__ce_11; return bun.sys.Error.fromCode(.NOMEM, .recv); }
                 switch (bun.sys.recvNonBlock(fd.*, bytes.unusedCapacitySlice())) {
 .err => |e| {
 if ((e.isRetry() or (e.getErrno() == .PIPE))) {
@@ -2415,7 +2465,7 @@ pub fn uv_getrusage(process: *uv.uv_process_t) win_rusage {
         _ = GetProcessIoCounters(process_pid, (&counters));
         usage_info.inblock = counters.ReadOperationCount;
         usage_info.oublock = counters.WriteOperationCount;
-        const memory = (blk_catch_11: { break :blk_catch_11 ((std.os.windows.GetProcessMemoryInfo(process_pid)) catch |__ce_11| { _ = &__ce_11; return usage_info; }); });
+        const memory = (blk_catch_12: { break :blk_catch_12 ((std.os.windows.GetProcessMemoryInfo(process_pid)) catch |__ce_12| { _ = &__ce_12; return usage_info; }); });
         usage_info.maxrss = (memory.PeakWorkingSetSize / 1024);
         return usage_info;
 }
@@ -2511,8 +2561,8 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         _ = &err_fds_guard;
         var __err_fds_guard_moved = false; _ = &__err_fds_guard_moved;
         defer if (!__err_fds_guard_moved) { __err_fds_guard_moved = true; const __T = @TypeOf(err_fds_guard); if (@typeInfo(__T) == .optional) { if (err_fds_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { err_fds_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = err_fds_guard; _drop_val.__cp_deinit(); } };
-        if (attr.set(@intCast(flags))) |_| {} else |__ce_12| { _ = &__ce_12;  }
-        if (attr.resetSignals()) |_| {} else |__ce_13| { _ = &__ce_13;  }
+        if (attr.set(@intCast(flags))) |_| {} else |__ce_13| { _ = &__ce_13;  }
+        if (attr.resetSignals()) |_| {} else |__ce_14| { _ = &__ce_14;  }
         if (options.ipc) |ipc| {
             _ = &ipc;
             _ = try actions.inherit(ipc);
@@ -2559,9 +2609,9 @@ if (Environment.isLinux) {
 2 => "spawn_stdio_stderr",
 else => "spawn_stdio_generic",
 });
-                        const fd = (blk_catch_14: { break :blk_catch_14 ((bun.sys.memfd_create(label, .cross_process).unwrap()) catch |__ce_14| { _ = &__ce_14; break :use_memfd; }); });
-                        if (to_close_on_error.append(fd)) |_| {} else |__ce_15| { _ = &__ce_15;  }
-                        if (to_set_cloexec.append(fd)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                        const fd = (blk_catch_15: { break :blk_catch_15 ((bun.sys.memfd_create(label, .cross_process).unwrap()) catch |__ce_15| { _ = &__ce_15; break :use_memfd; }); });
+                        if (to_close_on_error.append(fd)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                        if (to_set_cloexec.append(fd)) |_| {} else |__ce_17| { _ = &__ce_17;  }
                         _ = try actions.dup2(fd, fileno);
                         stdio.* = fd;
                         spawned.memfds[cp_cast_int(usize, i)] = true;

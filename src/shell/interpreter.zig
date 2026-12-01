@@ -1282,6 +1282,16 @@ pub fn rejectWithPendingException(self: *Interpreter) void {
             if ((self.event_loop != .js)) {
                 return;
             }
+            defer {
+            {
+                if (self.hasPendingActivity()) {
+                    _ = Interpreter.decrPendingActivityFlag((&self.has_pending_activity));
+                }
+            }
+            }
+            var empty_jsvals: [0]JSValue = .{};
+            _ = &empty_jsvals;
+            self.jsobjs = empty_jsvals[0..0];
             const globalThis = self.globalThis;
             const err_raw = ((globalThis.tryTakeException()) orelse { return; });
             const err = (if (err_raw.asException(globalThis.vm())) |exc| JSC__Exception__getValue(exc) else err_raw);
@@ -1292,6 +1302,7 @@ pub fn rejectWithPendingException(self: *Interpreter) void {
                     if ((!reject.isUndefined())) {
                         const loop = self.event_loop.js;
                         _ = self.keep_alive.disable();
+                        _ = self.#derefRootShellAndIOIfNeeded(true);
                         _ = loop.enter();
                         if (reject.call(globalThis, .js_undefined, (&.{ err }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
                         _ = jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);

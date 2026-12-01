@@ -3,4 +3,5 @@ export err InitError {
     LoadCAFile,
     InvalidCAFile,
     InvalidCA,
+    InvalidCRL,
 }

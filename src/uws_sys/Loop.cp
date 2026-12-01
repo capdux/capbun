@@ -142,14 +142,18 @@ export @c struct PosixLoop {
         us_quic_loop_flush_if_pending(_ as *Loop);
     }
 
-    static fn create(comptime Handler: type): *Loop {
+    static fn tryCreate(comptime Handler: type): (*Loop)? {
         return us_create_loop(
             null,
             Handler.wakeup,
             if (@hasDecl(Handler, "pre")) Handler.pre else null,
             if (@hasDecl(Handler, "post")) Handler.post else null,
             0,
-        ).?;
+        );
+    }
+
+    static fn create(comptime Handler: type): *Loop {
+        return tryCreate(Handler).?;
     }
 
     fn wakeup(*_) {

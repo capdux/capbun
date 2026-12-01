@@ -4088,6 +4088,10 @@ fn printErrorInstance(
             }
         }
     } else if (mode == .js && error_instance != .zero) {
+        if (added_to_visited_map) {
+            * = formatter.map.remove(error_instance);
+            added_to_visited_map = false;
+        }
         // If you do reportError([1,2,3]] we should still show something at least.
         const tag = jsc.Formatter.Tag.getAdvanced(
             error_instance,
@@ -4244,9 +4248,24 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
         if (!frame.position.isInvalid()) {
             const source_url = frame.source_url.toUTF8(allocator);
             const _src_url_guard = DeinitGuard<@TypeOf(source_url)>{ val: source_url };
-            const file = bun.path.relative(dir, source_url.slice());
-            writer.print("\n::error file={s},line={d},col={d},title=", .{
-                file,
+            const src_slice = source_url.slice();
+            const is_uri = src_slice.len >= bun.MAX_PATH_BYTES ||
+                bun.strings.indexOf(src_slice, "://") != null ||
+                bun.strings.hasPrefixComptime(src_slice, "data:") ||
+                bun.strings.hasPrefixComptime(src_slice, "blob:");
+            const file = if (is_uri) src_slice else bun.path.relative(dir, src_slice);
+            writer.writeAll("\n::error file=") catch {};
+            for (c of file) {
+                switch (c) {
+                    '%' => writer.writeAll("%25") catch {},
+                    '\r' => writer.writeAll("%0D") catch {},
+                    '\n' => writer.writeAll("%0A") catch {},
+                    ':' => writer.writeAll("%3A") catch {},
+                    ',' => writer.writeAll("%2C") catch {},
+                    else => writer.writeByte(c) catch {},
+                }
+            }
+            writer.print(",line={d},col={d},title=", .{
                 frame.position.line.oneBased(),
                 frame.position.column.oneBased(),
             }) catch {};
@@ -4309,7 +4328,12 @@ pub noinline fn printGithubAnnotation(exception: *ZigException)  {
             const frame = frames[@as(usize, i32(i))];
             const source_url = frame.source_url.toUTF8(allocator);
             const _src_url_guard = DeinitGuard<@TypeOf(source_url)>{ val: source_url };
-            const file = bun.path.relative(dir, source_url.slice());
+            const src_slice = source_url.slice();
+            const is_uri = src_slice.len >= bun.MAX_PATH_BYTES ||
+                bun.strings.indexOf(src_slice, "://") != null ||
+                bun.strings.hasPrefixComptime(src_slice, "data:") ||
+                bun.strings.hasPrefixComptime(src_slice, "blob:");
+            const file = if (is_uri) src_slice else bun.path.relative(dir, src_slice);
             const func = frame.function_name.toUTF8(allocator);
 
             if (file.len == 0 && func.len == 0) continue;

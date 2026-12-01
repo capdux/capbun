@@ -123,16 +123,16 @@ pub const AnyResponse = union(enum) {
     pub fn has(s: []const u8) bool { if (comptime @typeInfo(@This()).@"union".tag_type) |TagType| { return std.meta.stringToEnum(TagType, s) != null; } return false; }
     pub fn name(self: @This()) []const u8 { return @tagName(self); }
 
-pub fn assertSSL(self: AnyResponse) *ResponseTLS {
-            return (switch (self) {
+pub fn assertSSL(self: *const AnyResponse) *ResponseTLS {
+            return (switch (self.*) {
 .SSL => |resp| resp,
 .TCP => bun.Output.panic("Expected SSL response, got TCP response", .{}),
 .H3 => bun.Output.panic("Expected SSL response, got H3 response", .{}),
 });
     }
 
-pub fn assertNoSSL(self: AnyResponse) *ResponseTCP {
-            return (switch (self) {
+pub fn assertNoSSL(self: *const AnyResponse) *ResponseTCP {
+            return (switch (self.*) {
 .SSL => bun.Output.panic("Expected TCP response, got SSL response", .{}),
 .TCP => |resp| resp,
 .H3 => bun.Output.panic("Expected TCP response, got H3 response", .{}),
@@ -271,8 +271,8 @@ pub fn init(response: anytype) AnyResponse {
             }
     }
 
-pub fn socket(self: AnyResponse) *uws_res {
-            return (switch (self) {
+pub fn socket(self: *const AnyResponse) *uws_res {
+            return (switch (self.*) {
 .H3 => bun.Output.panic("socket() is not available for HTTP/3 responses", .{}),
 .TCP => |r| r.downcast(),
 .SSL => |r| r.downcast(),
@@ -287,8 +287,8 @@ pub fn getRemoteSocketInfo(self: AnyResponse) ?bun.uws.SocketAddress {
 });
     }
 
-pub fn getSocketData(self: AnyResponse) ?*anyopaque {
-            return (switch (self) {
+pub fn getSocketData(self: *const AnyResponse) ?*anyopaque {
+            return (switch (self.*) {
 .TCP => |r| r.getSocketData(),
 .SSL => |r| r.getSocketData(),
 .H3 => |r| r.getSocketData(),
@@ -765,7 +765,7 @@ extern "c" fn uws_res_get_remote_address_as_text(ssl: i32, res: *uws_res, dest: 
 
 extern "c" fn uws_res_on_data(ssl: i32, res: *uws_res, handler: ResDataHandler, optional_data: ?*anyopaque) callconv(.c) void;
 
-extern "c" fn uws_res_upgrade(ssl: i32, res: *uws_res, data: ?*anyopaque, key: [*c]const u8, kl: usize, proto: [*c]const u8, pl: usize, ext: [*c]const u8, el: usize, ws: ?*bun.uws.WebSocketUpgradeContext) callconv(.c) *bun.uws.Socket;
+extern "c" fn uws_res_upgrade(ssl: i32, res: *uws_res, data: ?*anyopaque, key: [*c]const u8, kl: usize, proto: [*c]const u8, pl: usize, ext: [*c]const u8, el: usize, ws: ?*bun.uws.WebSocketUpgradeContext) callconv(.c) ?*bun.uws.Socket;
 
 extern "c" fn uws_res_cork(ssl: i32, res: *uws_res, ctx: ?*anyopaque, corker: ResCorkHandler) callconv(.c) void;
 
@@ -1006,7 +1006,7 @@ pub fn runCorkedWithType(self: *@This(), ud: anytype, comptime handler: anytype)
             }
     }
 
-pub fn upgrade(self: *@This(), comptime Data: type, data: Data, sec_web_socket_key: []const u8, sec_web_socket_protocol: []const u8, sec_web_socket_extensions: []const u8, ctx: ?*bun.uws.WebSocketUpgradeContext) *bun.uws.Socket {
+pub fn upgrade(self: *@This(), comptime Data: type, data: Data, sec_web_socket_key: []const u8, sec_web_socket_protocol: []const u8, sec_web_socket_extensions: []const u8, ctx: ?*bun.uws.WebSocketUpgradeContext) ?*bun.uws.Socket {
             return uws_res_upgrade(ssl_flag, self.downcast(), data, sec_web_socket_key.ptr, sec_web_socket_key.len, sec_web_socket_protocol.ptr, sec_web_socket_protocol.len, sec_web_socket_extensions.ptr, sec_web_socket_extensions.len, ctx);
     }
 

@@ -152,6 +152,8 @@ passphrase: ?[*:0]const u8 = null,
 key: ?CStringSlice = null,
 cert: ?CStringSlice = null,
 ca: ?CStringSlice = null,
+crl: ?CStringSlice = null,
+sigalgs: ?[*:0]const u8 = null,
 secure_options: u32 = 0,
 request_cert: i32 = 0,
 reject_unauthorized: i32 = 0,
@@ -212,6 +214,17 @@ pub fn asUSockets(self: *const SSLConfig) uws.SocketContext.BunSocketContextOpti
 });
             ctx_opts.ca_count = @intCast(ca.len);
         }
+        if (self.crl) |crl| {
+            _ = &crl;
+            ctx_opts.crl = (blk: {
+            break :blk @ptrCast(@constCast(crl.ptr));
+
+});
+            ctx_opts.crl_count = @intCast(crl.len);
+        }
+        if ((self.sigalgs != null)) {
+            ctx_opts.sigalgs = self.sigalgs;
+        }
         if ((self.ssl_ciphers != null)) {
             ctx_opts.ssl_ciphers = self.ssl_ciphers;
         }
@@ -266,6 +279,12 @@ pub fn isSame(self: *const SSLConfig, other: *const SSLConfig) bool {
         if ((!stringSlicesEqualOpt(self.ca, other.ca))) {
             return false;
         }
+        if ((!stringSlicesEqualOpt(self.crl, other.crl))) {
+            return false;
+        }
+        if ((!stringsEqualOpt(self.sigalgs, other.sigalgs))) {
+            return false;
+        }
         if ((self.secure_options != other.secure_options)) {
             return false;
         }
@@ -313,6 +332,8 @@ pub fn release(self: *SSLConfig) void {
         _ = freeStrings((&self.key));
         _ = freeStrings((&self.cert));
         _ = freeStrings((&self.ca));
+        _ = freeStrings((&self.crl));
+        _ = freeString((&self.sigalgs));
         _ = freeString((&self.ssl_ciphers));
         _ = freeString((&self.protos));
 }
@@ -322,7 +343,7 @@ pub fn deinit(self: *SSLConfig) void {
 }
 
 pub fn clone(self: *const SSLConfig) SSLConfig {
-        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
+        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .crl = cloneStrings(self.crl), .sigalgs = cloneString(self.sigalgs), .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
 }
 
 pub fn contentHash(self: *SSLConfig) u64 {
@@ -336,7 +357,7 @@ pub fn contentHash(self: *SSLConfig) u64 {
                 continue;
             }
             const value = @field(self, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name));
-            if (comptime ((std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "key") or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "cert")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "ca"))) {
+            if (comptime (((std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "key") or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "cert")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "ca")) or std.mem.eql(u8, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name), "crl"))) {
                 if (value) |slice| {
                     _ = &slice;
                     for (cp_iter_slice(slice)) |s| {
@@ -413,7 +434,13 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         result.ca = try handleFileForField(global, "ca", (&generated.ca));
         result.cert = try handleFileForField(global, "cert", (&generated.cert));
         result.key = try handleFileForField(global, "key", (&generated.key));
-        result.requires_custom_request_ctx = ((((result.requires_custom_request_ctx or (result.ca != null)) or (result.cert != null)) or (result.key != null)) or (result.allow_partial_trust_chain != 0));
+        result.crl = try handleFileForField(global, "crl", (&generated.crl));
+        if (generated.sigalgs.get()) |sigalgs| {
+            _ = &sigalgs;
+            result.sigalgs = sigalgs.toOwnedSliceZ(bun.default_allocator).ptr;
+            result.requires_custom_request_ctx = true;
+        }
+        result.requires_custom_request_ctx = (((((result.requires_custom_request_ctx or (result.ca != null)) or (result.cert != null)) or (result.key != null)) or (result.crl != null)) or (result.allow_partial_trust_chain != 0));
         if (generated.key_file.get()) |key_file| {
             _ = &key_file;
             const key_path = try handlePath(global, "keyFile", key_file);

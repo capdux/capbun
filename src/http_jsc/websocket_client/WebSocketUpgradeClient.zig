@@ -259,9 +259,9 @@ pub fn init(allocator: std.mem.Allocator, names_ptr: ?[*]const bun.String, value
             var i: usize = 0;
             _ = &i;
             while ((i < len)) {
-                slices[cp_cast_int(usize, (i * 2))] = names_in[@as(usize, @intCast(i))].toUTF8(allocator);
+                slices[cp_cast_int(usize, (i * 2))] = try encodeIsomorphicHeaderBytes(names_in[@as(usize, @intCast(i))], allocator);
                 _guard_decoded.count = (_guard_decoded.count + 1);
-                slices[cp_cast_int(usize, ((i * 2) + 1))] = values_in[@as(usize, @intCast(i))].toUTF8(allocator);
+                slices[cp_cast_int(usize, ((i * 2) + 1))] = try encodeIsomorphicHeaderBytes(values_in[@as(usize, @intCast(i))], allocator);
                 _guard_decoded.count = (_guard_decoded.count + 1);
                 name_slices[cp_cast_int(usize, i)] = slices[@as(usize, @intCast((i * 2)))].slice();
                 value_slices[cp_cast_int(usize, i)] = slices[@as(usize, @intCast(((i * 2) + 1)))].slice();
@@ -361,6 +361,50 @@ pub fn stripIPv6Brackets(host: []const u8) []const u8 {
         return host;
 }
 
+pub fn isStrictIPAddress(host: []const u8) bool {
+        if ((((std.net.Ip4Address.parse(host, 0)) catch null) != null)) {
+            return true;
+        }
+        if ((((std.net.Ip6Address.parse(host, 0)) catch null) != null)) {
+            return true;
+        }
+        return false;
+}
+
+pub fn encodeIsomorphicHeaderBytes(s: bun.String, allocator: std.mem.Allocator) std.mem.Allocator.Error!ZigSlice {
+        if ((!s.isUTF16())) {
+            const bytes = s.latin1();
+            if ((bytes.len == 0)) {
+                return ZigSlice.empty;
+            }
+            return ZigSlice.initDupe(allocator, bytes);
+        }
+        const u16_slice = s.utf16();
+        var all_latin1 = true;
+        _ = &all_latin1;
+        for (cp_iter_slice(u16_slice)) |cu| {
+            _ = &cu;
+            if ((cu > 255)) {
+                all_latin1 = false;
+                break;
+            }
+        }
+        if (all_latin1) {
+            if ((u16_slice.len == 0)) {
+                return ZigSlice.empty;
+            }
+            var buf = try allocator.alloc(u8, u16_slice.len);
+            _ = &buf;
+            var idx: usize = 0;
+            _ = &idx;
+            while ((idx < u16_slice.len)) : (idx = (idx + 1)) {
+                buf[cp_cast_int(usize, idx)] = @as(u8, @truncate(u16_slice[@as(usize, @intCast(idx))]));
+            }
+            return ZigSlice.init(allocator, buf);
+        }
+        return s.toUTF8(allocator);
+}
+
 pub fn parseWindowBits(value: []const u8) ?u8 {
         if ((value.len == 0)) {
             return null;
@@ -379,7 +423,7 @@ pub fn parseWindowBits(value: []const u8) ?u8 {
                 return null;
             }
         }
-        const bits = (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u8, unquoted, 10)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+        const bits = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(u8, unquoted, 10)) catch |__ce_2| { _ = &__ce_2; return null; }); });
         if (((bits < DeflateParams.MIN_WINDOW_BITS) or (bits > DeflateParams.MAX_WINDOW_BITS))) {
             return null;
         }
@@ -410,8 +454,8 @@ pub fn buildConnectRequest(target_host: []const u8, target_port: u16, proxy_auth
             {
                 var idx: i32 = 0;
                 _ = &idx;
-                const __end_2 = hdr_names.len;
-                while (idx < __end_2) : (idx += 1) {
+                const __end_3 = hdr_names.len;
+                while (idx < __end_3) : (idx += 1) {
                     const name_ptr = hdr_names[@as(usize, @intCast(idx))];
                     const name = hdrs.asStr(name_ptr);
                     if (((proxy_authorization != null) and strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true))) {
@@ -457,8 +501,8 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_3 = extra_names.len;
-            while (idx < __end_3) : (idx += 1) {
+            const __end_4 = extra_names.len;
+            while (idx < __end_4) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((user_host == null) and strings.eqlCaseInsensitiveASCII(name_slice, "host", true))) {
@@ -485,11 +529,11 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
             _ = &k_slice;
             var decoded_buf: [24]u8 = undefined;
             _ = &decoded_buf;
-            const decoded_len = (blk_catch_1: { break :blk_catch_1 ((std.base64.standard.Decoder.calcSizeForSlice(k_slice)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 0; }); });
+            const decoded_len = (blk_catch_3: { break :blk_catch_3 ((std.base64.standard.Decoder.calcSizeForSlice(k_slice)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
             if ((decoded_len == 16)) {
                 var decode_ok = true;
                 _ = &decode_ok;
-                if (std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) |_| {} else |__ce_2| { _ = &__ce_2; decode_ok = false; }
+                if (std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) |_| {} else |__ce_4| { _ = &__ce_4; decode_ok = false; }
                 if (decode_ok) {
                     break :blk k_slice;
                 }
@@ -523,8 +567,8 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_4 = extra_names.len;
-            while (idx < __end_4) : (idx += 1) {
+            const __end_5 = extra_names.len;
+            while (idx < __end_5) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((((((strings.eqlCaseInsensitiveASCII(name_slice, "host", true) or strings.eqlCaseInsensitiveASCII(name_slice, "connection", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "upgrade", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-version", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-extensions", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-key", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-protocol", true))) {
@@ -543,7 +587,7 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
 
 pub fn parseSSLConfig(globalThis: *jsc.JSGlobalObject, tls_value: jsc.JSValue) callconv(.c) ?*SSLConfig {
         const vm = globalThis.bunVM();
-        const config_opt = (blk_catch_3: { break :blk_catch_3 ((SSLConfig.fromJS(vm, globalThis, tls_value)) catch |__ce_3| { _ = &__ce_3; return null; }); });
+        const config_opt = (blk_catch_5: { break :blk_catch_5 ((SSLConfig.fromJS(vm, globalThis, tls_value)) catch |__ce_5| { _ = &__ce_5; return null; }); });
         if (config_opt) |config| {
             _ = &config;
             var config_ptr = bun.handleOom(bun.default_allocator.create(SSLConfig));
@@ -753,9 +797,21 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                     }
                     bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
                     if (comptime ssl) {
-                        const clean_host = stripIPv6Brackets(host_slice.slice());
-                        if (((clean_host.len > 0) and (!strings.isIPAddress(clean_host)))) {
-                            client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
+                        const sni_host = brk: {
+                        if (ssl_config) |cfg| {
+                            _ = &cfg;
+                            if (cfg.server_name) |sn_ptr| {
+                                _ = &sn_ptr;
+                                const sn = std.mem.span(sn_ptr);
+                                if ((sn.len > 0)) {
+                                    break :brk stripIPv6Brackets(sn);
+                                }
+                            }
+                        }
+                        break :brk stripIPv6Brackets(host_slice.slice());
+};
+                        if (((sni_host.len > 0) and (!isStrictIPAddress(sni_host)))) {
+                            client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
                         }
                     }
                     _ = client.tcp.timeout(120);
@@ -779,7 +835,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                 bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
                 if (comptime ssl) {
                     const clean_host = stripIPv6Brackets(display_host_);
-                    if ((!strings.isIPAddress(clean_host))) {
+                    if (((clean_host.len > 0) and (!isStrictIPAddress(clean_host)))) {
                         out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
                     }
                 }

@@ -150,7 +150,7 @@ pub fn onStart(self: *FileReader) streams.Start {
             }
         } else {
             if (Environment.isPosix) {
-                if ((self.reader.flags.pollable and (!self.reader.isDone()))) {
+                if (((self.reader.flags.pollable and (!self.reader.isDone())) and (!self.waiting_for_onReaderDone))) {
                     self.waiting_for_onReaderDone = true;
                     _ = self.parent().incrementCount();
                 }
@@ -224,6 +224,10 @@ pub fn deinit(self: *FileReader) void {
 }
 
 pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadState) bool {
+        _ = self.parent().incrementCount();
+        defer {
+        _ = self.parent().decrementCount();
+        }
         var buf = init_buf;
         _ = &buf;
         _ = log("onReadChunk() = {d} ({s}) - read_inside_on_pull: {s}", .{ buf.len, @tagName(state), @tagName(self.read_inside_on_pull) });
@@ -508,6 +512,10 @@ pub fn consumeReaderBuffer(self: *FileReader) void {
 }
 
 pub fn onReaderDone(self: *FileReader) void {
+        _ = self.parent().incrementCount();
+        defer {
+        _ = self.parent().decrementCount();
+        }
         _ = log("onReaderDone()", .{});
         if ((!self.isPulling())) {
             _ = self.consumeReaderBuffer();

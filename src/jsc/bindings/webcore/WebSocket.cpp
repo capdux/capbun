@@ -102,7 +102,7 @@ static URL urlWithoutCredentials(const URL& url)
     return sanitized;
 }
 
-static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String& reason, JSC::JSGlobalObject* globalObject)
+static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String& reason, JSC::JSGlobalObject* globalObject, ASCIILiteral errorCode = {})
 {
     ErrorEvent::Init eventInit = {};
     auto url = urlWithoutCredentials(webSocket.url());
@@ -115,7 +115,12 @@ static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String&
     eventInit.bubbles = false;
     eventInit.cancelable = false;
     eventInit.colno = 0;
-    eventInit.error = JSC::createError(globalObject, eventInit.message);
+    auto* errorObj = JSC::createError(globalObject, eventInit.message);
+    if (!errorCode.isEmpty() && errorObj) {
+        auto& vm = globalObject->vm();
+        errorObj->putDirect(vm, JSC::Identifier::fromString(vm, "code"_s), JSC::jsString(vm, String(errorCode)), 0);
+    }
+    eventInit.error = errorObj;
     return eventInit;
 }
 
@@ -847,7 +852,6 @@ ExceptionOr<void> WebSocket::send(const String& message)
         auto utf8 = message.utf8(StrictConversionReplacingUnpairedSurrogatesWithFFFD);
         size_t payloadSize = utf8.length();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
-        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, getFramingOverhead(payloadSize));
         return {};
     }
 
@@ -864,7 +868,6 @@ ExceptionOr<void> WebSocket::send(ArrayBuffer& binaryData)
     if (m_state == CLOSING || m_state == CLOSED) {
         unsigned payloadSize = binaryData.byteLength();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
-        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, getFramingOverhead(payloadSize));
         return {};
     }
     char* data = static_cast<char*>(binaryData.data());
@@ -884,7 +887,6 @@ ExceptionOr<void> WebSocket::send(ArrayBufferView& arrayBufferView)
     if (m_state == CLOSING || m_state == CLOSED) {
         unsigned payloadSize = arrayBufferView.byteLength();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
-        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, getFramingOverhead(payloadSize));
         return {};
     }
 
@@ -919,6 +921,7 @@ WebCore::ExceptionOr<void> WebCore::WebSocket::send(WebCore::JSBlob* blob)
     if (m_state == CONNECTING)
         return Exception { InvalidStateError };
     if (m_state == CLOSING || m_state == CLOSED) {
+        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, Blob__getSize(JSC::JSValue::encode(blob)));
         return {};
     }
 
@@ -1293,7 +1296,6 @@ ExceptionOr<void> WebSocket::pong(const String& message)
         auto utf8 = message.utf8(StrictConversionReplacingUnpairedSurrogatesWithFFFD);
         size_t payloadSize = utf8.length();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
-        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, getFramingOverhead(payloadSize));
         return {};
     }
 
@@ -1311,7 +1313,6 @@ ExceptionOr<void> WebSocket::pong(ArrayBuffer& binaryData)
     if (m_state == CLOSING || m_state == CLOSED) {
         unsigned payloadSize = binaryData.byteLength();
         m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, payloadSize);
-        m_bufferedAmountAfterClose = saturateAdd(m_bufferedAmountAfterClose, getFramingOverhead(payloadSize));
         return {};
     }
 
@@ -1662,7 +1663,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
     // });
 }
 
-void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError)
+void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError, ASCIILiteral errorCode)
 {
     // LOG(Network, "WebSocket %p didReceiveErrorMessage()", this);
     if (m_state == CLOSED)
@@ -1684,14 +1685,14 @@ void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::
     m_state = CLOSING;
     if (auto* context = scriptExecutionContext()) {
         this->incPendingActivityCount();
-        context->postTask([protectedThis = Ref { *this }, wasConnecting, isConnectionError, wasClean, code, reason = WTF::move(reason)](ScriptExecutionContext& context) {
+        context->postTask([protectedThis = Ref { *this }, wasConnecting, isConnectionError, wasClean, code, reason = WTF::move(reason), errorCode](ScriptExecutionContext& context) {
             if (protectedThis->m_state == CLOSED) {
                 protectedThis->decPendingActivityCount();
                 return;
             }
             protectedThis->m_state = CLOSED;
             if (wasConnecting && isConnectionError) {
-                auto eventInit = createErrorEventInit(protectedThis, reason, context.jsGlobalObject());
+                auto eventInit = createErrorEventInit(protectedThis, reason, context.jsGlobalObject(), errorCode);
                 protectedThis->dispatchEvent(ErrorEvent::create(eventNames().errorEvent, WTF::move(eventInit), EventIsTrusted::Yes));
             }
             protectedThis->dispatchEvent(CloseEvent::create(wasClean == CleanStatus::Clean, code, reason));
@@ -1897,7 +1898,7 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::ended: {
-        didReceiveClose(CleanStatus::NotClean, 1006, "Connection ended"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1006, "Connection ended"_s, true, "ECONNRESET"_s);
         break;
     }
 
@@ -1938,7 +1939,7 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::tls_handshake_failed: {
-        didReceiveClose(CleanStatus::NotClean, 1015, "TLS handshake failed"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1015, "TLS handshake failed"_s, true, "ERR_TLS_CERT_ALTNAME_INVALID"_s);
         break;
     }
     case Bun::WebSocketErrorCode::message_too_big: {

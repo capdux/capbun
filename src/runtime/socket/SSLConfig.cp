@@ -57,6 +57,8 @@ struct MutexUnlockGuard {
     key: CStringSlice? = null,
     cert: CStringSlice? = null,
     ca: CStringSlice? = null,
+    crl: CStringSlice? = null,
+    sigalgs: ([*:0]const u8)? = null,
 
     secure_options: u32 = 0,
     request_cert: i32 = 0,
@@ -114,6 +116,13 @@ struct MutexUnlockGuard {
             ctx_opts.ca = unsafe { @ptrCast(@constCast(ca.ptr)) };
             ctx_opts.ca_count = @intCast(ca.len);
         }
+        if (crl := _.crl) {
+            ctx_opts.crl = unsafe { @ptrCast(@constCast(crl.ptr)) };
+            ctx_opts.crl_count = @intCast(crl.len);
+        }
+        if (_.sigalgs != null) {
+            ctx_opts.sigalgs = _.sigalgs;
+        }
 
         if (_.ssl_ciphers != null) {
             ctx_opts.ssl_ciphers = _.ssl_ciphers;
@@ -156,6 +165,8 @@ struct MutexUnlockGuard {
         if (!stringSlicesEqualOpt(_.key, other.key)) return false;
         if (!stringSlicesEqualOpt(_.cert, other.cert)) return false;
         if (!stringSlicesEqualOpt(_.ca, other.ca)) return false;
+        if (!stringSlicesEqualOpt(_.crl, other.crl)) return false;
+        if (!stringsEqualOpt(_.sigalgs, other.sigalgs)) return false;
         if (_.secure_options != other.secure_options) return false;
         if (_.request_cert != other.request_cert) return false;
         if (_.reject_unauthorized != other.reject_unauthorized) return false;
@@ -181,6 +192,8 @@ struct MutexUnlockGuard {
         freeStrings(&_.key);
         freeStrings(&_.cert);
         freeStrings(&_.ca);
+        freeStrings(&_.crl);
+        freeString(&_.sigalgs);
         freeString(&_.ssl_ciphers);
         freeString(&_.protos);
     }
@@ -200,6 +213,8 @@ struct MutexUnlockGuard {
             .key = cloneStrings(_.key),
             .cert = cloneStrings(_.cert),
             .ca = cloneStrings(_.ca),
+            .crl = cloneStrings(_.crl),
+            .sigalgs = cloneString(_.sigalgs),
             .secure_options = _.secure_options,
             .request_cert = _.request_cert,
             .reject_unauthorized = _.reject_unauthorized,
@@ -221,7 +236,7 @@ struct MutexUnlockGuard {
         inline for (field of std.meta.fields(SSLConfig)) {
             if (comptime std.mem.eql(u8, field.name, "cached_hash")) continue;
             const value = @field(_, field.name);
-            if (comptime std.mem.eql(u8, field.name, "key") || std.mem.eql(u8, field.name, "cert") || std.mem.eql(u8, field.name, "ca")) {
+            if (comptime std.mem.eql(u8, field.name, "key") || std.mem.eql(u8, field.name, "cert") || std.mem.eql(u8, field.name, "ca") || std.mem.eql(u8, field.name, "crl")) {
                 if (slice := value) {
                     for (s of slice) {
                         hasher.update(bun.asByteSlice(s));
@@ -293,10 +308,16 @@ struct MutexUnlockGuard {
         result.ca = handleFileForField(global, "ca", &generated.ca)?;
         result.cert = handleFileForField(global, "cert", &generated.cert)?;
         result.key = handleFileForField(global, "key", &generated.key)?;
+        result.crl = handleFileForField(global, "crl", &generated.crl)?;
+        if (sigalgs := generated.sigalgs.get()) {
+            result.sigalgs = sigalgs.toOwnedSliceZ(bun.default_allocator).ptr;
+            result.requires_custom_request_ctx = true;
+        }
         result.requires_custom_request_ctx = result.requires_custom_request_ctx ||
             result.ca != null ||
             result.cert != null ||
             result.key != null ||
+            result.crl != null ||
             result.allow_partial_trust_chain != 0;
 
         if (key_file := generated.key_file.get()) {

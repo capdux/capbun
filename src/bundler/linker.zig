@@ -180,11 +180,6 @@ const records = result.ast.import_records.slice();
                         }
                         continue;
                     }
-                    if (strings.hasPrefixComptime(import_record.path.text, "bun:")) {
-                        import_record.path = Fs.Path.init(import_record.path.text["bun:".len..]);
-                        import_record.path.namespace = "bun";
-                        continue;
-                    }
                     if ((import_record.kind == .dynamic)) {
                         continue;
                     }
@@ -315,7 +310,7 @@ _ = unreachable;
     }
 
 pub fn resolveResultHashKey(linker: *ThisLinker, resolve_result: *const Resolver.Result) u64 {
-            const path = ((resolve_result.pathConst()) orelse (unreachable));
+            const path = ((resolve_result.pathConst()) orelse unreachable);
             var hash_key = path.text;
             _ = &hash_key;
             if (strings.startsWith(path.text, linker.fs.top_level_dir)) {

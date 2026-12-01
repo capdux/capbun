@@ -1387,7 +1387,11 @@ class WebSocketServer extends EventEmitter {
       }
       cb(ws, request);
     } else {
-      abortHandshake(response, 500);
+      if (response && !response.writableEnded) {
+        abortHandshake(response, 500);
+      } else {
+        socket.destroy();
+      }
     }
   }
   /**

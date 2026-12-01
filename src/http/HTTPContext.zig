@@ -735,6 +735,7 @@ pub fn initWithOpts(self: *@This(), opts: *const bun.uws.SocketContext.BunSocket
 .load_ca_file => error.LoadCAFile,
 .invalid_ca_file => error.InvalidCAFile,
 .invalid_ca => error.InvalidCA,
+.invalid_crl => error.InvalidCRL,
 else => error.FailedToOpenSocket,
 });
                 }

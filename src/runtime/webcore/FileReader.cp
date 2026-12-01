@@ -255,7 +255,7 @@ pub union(enum) Lazy {
                 }
             }
         } else if (Environment.isPosix) {
-            if (_.reader.flags.pollable && !_.reader.isDone()) {
+            if (_.reader.flags.pollable && !_.reader.isDone() && !_.waiting_for_onReaderDone) {
                 _.waiting_for_onReaderDone = true;
                 * = _.parent().incrementCount();
             }
@@ -330,6 +330,8 @@ pub union(enum) Lazy {
     }
 
     pub fn onReadChunk(*_, init_buf: []const u8, state: bun.io.ReadState): bool {
+        * = _.parent().incrementCount();
+        defer * = _.parent().decrementCount();
         let buf = init_buf;
         log("onReadChunk() = {d} ({s}) - read_inside_on_pull: {s}", .{ buf.len, @tagName(state), @tagName(_.read_inside_on_pull) });
 
@@ -615,6 +617,8 @@ pub union(enum) Lazy {
     }
 
     pub fn onReaderDone(*_) {
+        * = _.parent().incrementCount();
+        defer * = _.parent().decrementCount();
         log("onReaderDone()", .{});
         if (!_.isPulling()) {
             _.consumeReaderBuffer();

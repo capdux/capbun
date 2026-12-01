@@ -605,6 +605,10 @@ pub fn initSubproc(self: *Cmd) Yield {
         _ = &_sio_guard;
         _ = self.io.to_subproc_stdio((&spawn_args.stdio), (&shellio));
         if ((blk_catch_1: { break :blk_catch_1 ((self.initRedirections((&spawn_args))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 @as(?Yield, blk: {
+        if ((!self.spawn_arena_freed)) {
+            self.spawn_arena_freed = true;
+            _ = self.spawn_arena.deinit();
+        }
         _ = self.base.interpreter.rejectWithPendingException();
         break :blk .failed;
 }); }); })) |yield_res| {

@@ -222,6 +222,8 @@ export @root @value struct HTTPThread {
             bun.Output.err("HTTPThread", "the CA file is invalid: '{s}'", [opts.abs_ca_file_name]);
         } else if (err == error.InvalidCA) {
             bun.Output.err("HTTPThread", "the provided CA is invalid", []);
+        } else if (err == error.InvalidCRL) {
+            bun.Output.err("HTTPThread", "the provided CRL is invalid", []);
         } else if (err == error.FailedToOpenSocket) {
             bun.Output.errGeneric("failed to start HTTP client thread", []);
         }
@@ -312,8 +314,9 @@ export @root @value struct HTTPThread {
                         .ref_count = .init(),
                         .pending_sockets = HTTPContextTLS.PooledSocketHiveAllocator.empty,
                     };
-                    custom_context.initWithClientConfig(client) catch {
+                    custom_context.initWithClientConfig(client) catch (e) {
                         bun.default_allocator.destroy(custom_context);
+                        if (e == error.InvalidCRL) return error.InvalidCRL;
                         return error.FailedToOpenSocket;
                     };
 

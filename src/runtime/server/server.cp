@@ -1310,7 +1310,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             upgrader.deref();
 
-            * = resp.upgrade(
+            const upgraded_socket = resp.upgrade(
                 _Ptrs.ServerWebSocketPtr,
                 ws,
                 sec_websocket_key_str.slice(),
@@ -1318,6 +1318,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 sec_websocket_extensions_str.slice(),
                 ctx,
             );
+            if (upgraded_socket == null) {
+                ws.finalize();
+                return JSValue.false;
+            }
 
             return JSValue.true;
         }

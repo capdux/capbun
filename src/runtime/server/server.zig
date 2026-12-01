@@ -2063,7 +2063,11 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = resp.clearOnWritable();
             _ = resp.clearTimeout();
             _ = upgrader.deref();
-            _ = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, sec_websocket_key_str.slice(), sec_websocket_protocol_str.slice(), sec_websocket_extensions_str.slice(), ctx);
+            const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, sec_websocket_key_str.slice(), sec_websocket_protocol_str.slice(), sec_websocket_extensions_str.slice(), ctx);
+            if ((upgraded_socket == null)) {
+                _ = ws.finalize();
+                return JSValue.false;
+            }
             return JSValue.true;
     }
 

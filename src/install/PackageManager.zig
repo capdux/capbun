@@ -408,7 +408,7 @@ pub fn run(client: *PackageManager, ctx: Command.Context, log_level: Options.Log
                         var int_buf: [10]u8 = undefined;
                         _ = &int_buf;
                         const jobs_str = ((std.fmt.bufPrint((&int_buf), "{d}", .{ thread_count })) catch unreachable);
-                        _ = ((this_transpiler.env.map.putAllocValue(bun.default_allocator, "JOBS", jobs_str)) catch unreachable);
+                        _ = (this_transpiler.env.map.putAllocValue(bun.default_allocator, "JOBS", jobs_str)) catch unreachable;
                     }
                 }
             }
@@ -508,8 +508,8 @@ else => 493,
 .windows => "if not defined npm_config_node_gyp (\n  bun x --silent node-gyp %*\n) else (\n  node \"%npm_config_node_gyp%\" %*\n)\n",
 else => ((if (Environment.isAndroid) "#!/system/bin/sh\n" else "#!/bin/sh\n") ++ "if [ \"x$npm_config_node_gyp\" = \"x\" ]; then\n  bun x --silent node-gyp $@\nelse\n  \"$npm_config_node_gyp\" $@\nfi\n"),
 });
-            _ = (blk_catch_5: { break :blk_catch_5 ((node_gyp_file.writeAll(content)) catch |e| { _ = &e; _ = Output.prettyErrorln((("<r><red>error<r>: <b><red>{s}<r> writing to " ++ file_name) ++ " file"), .{ @errorName(e) });
-            break :blk_catch_5 Global.crash(); }); });
+            if (node_gyp_file.writeAll(content)) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln((("<r><red>error<r>: <b><red>{s}<r> writing to " ++ file_name) ++ " file"), .{ @errorName(e) });
+            _ = Global.crash(); }
             const existing_path = ((manager.env.get("PATH")) orelse (""));
             var PATH = try std.array_list.Managed(u8).initCapacity(bun.default_allocator, ((((existing_path.len + 1) + (if (@typeInfo(@TypeOf(tempdir)) == .@"enum" or @typeInfo(@TypeOf(tempdir)) == .@"union") @tagName(tempdir) else tempdir.name).len) + 1) + manager.node_gyp_tempdir_name.len));
             _ = &PATH;
@@ -727,7 +727,7 @@ pub fn deinitCaches(client: *PackageManager) void {
 
 pub fn crash(client: *PackageManager) noreturn {
         if ((client.options.log_level != .silent)) {
-            _ = (blk_catch_6: { break :blk_catch_6 ((client.log.print(Output.errorWriter())) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (client.log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
         }
         _ = Global.crash();
 }
@@ -961,7 +961,7 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
                     _ = initializeStore();
                     const json = try JSON.parsePackageJSONUTF8((&json_source), ctx.log, ctx.allocator);
                     if ((subcommand == .pm)) {
-                        if ((blk_catch_9: { break :blk_catch_9 ((json.getStringCloned(ctx.allocator, "name")) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); })) |name| {
+                        if (((json.getStringCloned(ctx.allocator, "name")) catch null)) |name| {
                             _ = &name;
                             root_package_json_name_at_time_of_init = name;
                         }
@@ -997,7 +997,7 @@ else => null,
                         _ = &_log_guard;
                         var ___log_guard_moved = false; _ = &___log_guard_moved;
                         defer if (!___log_guard_moved) { ___log_guard_moved = true; const __T = @TypeOf(_log_guard); if (@typeInfo(__T) == .optional) { if (_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _log_guard; _drop_val.__cp_deinit(); } };
-                        _ = (blk_catch_10: { break :blk_catch_10 ((workspace_names.processNamesArray(ctx.allocator, (&workspace_package_json_cache), (&log), json_array, (&json_source), prop.loc, null)) catch |__ce_10| { _ = &__ce_10; break :ws_while; }); });
+                        if (workspace_names.processNamesArray(ctx.allocator, (&workspace_package_json_cache), (&log), json_array, (&json_source), prop.loc, null)) |_| {} else |__ce_10| { _ = &__ce_10; break :ws_while; }
                         const ws_keys = workspace_names.keys();
                         const ws_vals = workspace_names.values();
                         var ws_i: usize = 0;
@@ -1169,7 +1169,7 @@ else => null,
         if (comptime bun.Environment.allow_assert) {
             if (env.get("BUN_CONFIG_MANIFEST_CACHE_CONTROL_TIMESTAMP")) |cache_control| {
                 _ = &cache_control;
-                if ((blk_catch_11: { break :blk_catch_11 ((std.fmt.parseInt(u32, cache_control, 10)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 null; }); })) |int| {
+                if (((std.fmt.parseInt(u32, cache_control, 10)) catch null)) |int| {
                     _ = &int;
                     break :brk int;
                 }
@@ -1201,7 +1201,8 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
         _ = &original_package_json_path;
         _ = @memcpy(original_package_json_path[0..top_level_dir_no_trailing_slash.len], top_level_dir_no_trailing_slash);
         _ = @memcpy(original_package_json_path[top_level_dir_no_trailing_slash.len..][0.."/package.json".len], "/package.json");
-        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))) }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .js = jsc.VirtualMachine.get().eventLoop() }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
+        manager.* = PackageManager{ .preallocated_network_tasks = .init(bun.default_allocator), .preallocated_resolve_tasks = .init(bun.default_allocator), .options = .{ .max_concurrent_lifecycle_scripts = ((cli.concurrent_scripts) orelse ((cpu_count * 2))) }, .active_lifecycle_scripts = .{ .context = manager }, .network_task_fifo = NetworkQueue.init(), .allocator = allocator, .log = log, .root_dir = root_dir.entries, .env = env, .cpu_count = cpu_count, .thread_pool = ThreadPool.init(.{ .max_threads = cpu_count }), .lockfile = undefined, .root_package_json_file = undefined, .event_loop = .{ .mini = jsc.MiniEventLoop.init(bun.default_allocator) }, .original_package_json_path = original_package_json_path[0..original_package_json_path.len :0], .subcommand = .install };
+        _ = manager.event_loop.loop().internal_loop_data.setParentEventLoop(bun.jsc.EventLoopHandle.init((&manager.event_loop)));
         manager.lockfile = bun.handleOom(allocator.create(Lockfile));
         if (Output.enable_ansi_colors_stderr) {
             manager.progress = Progress{  };
@@ -1229,7 +1230,7 @@ pub fn initWithRuntimeOnce(log: *logger.Log, bun_install: ?*Api.BunInstall, allo
                 }
             }
         }
-        _ = (blk_catch_13: { break :blk_catch_13 ((manager.options.load(allocator, log, env, cli, bun_install, .install)) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+        if (manager.options.load(allocator, log, env, cli, bun_install, .install)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         manager.timestamp_for_manifest_cache_control = (@as(u32, @truncate(@as(u64, @intCast(@max(std.time.timestamp(), 0))))) -| std.time.s_per_day);
         if (root_dir.entries.hasComptimeQuery("bun.lockb")) {
             switch (manager.lockfile.loadFromCwd(manager, allocator, log, true)) {

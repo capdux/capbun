@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bunEnv, bunExe, tempDir } from "harness";
+import { bunEnv, bunExe, isASAN, isDebug, tempDir } from "harness";
 import path from "path";
 
 // A worker thread resolves its own entry point. These run the parent in a child process so that the
@@ -46,7 +46,7 @@ describe.concurrent("package.json imports alias as the entry point", () => {
     expect(stderr).toBe("");
     expect(stdout).toBe("message: hi\nclosed\n");
     expect(exitCode).toBe(0);
-  });
+  }, isDebug ? 30_000 : isASAN ? 15_000 : 10_000);
 
   test("an alias of a builtin fires the error event", async () => {
     // `new Worker("node:fs")` fails to resolve. An alias of a builtin resolves to the builtin marked

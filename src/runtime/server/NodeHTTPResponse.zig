@@ -419,14 +419,20 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
         }
         if (client.raw_response) |raw_response| {
             _ = &raw_response;
+            var upgraded_socket: ?*bun.uws.Socket = null;
+            _ = &upgraded_socket;
+            if ((raw_response == .SSL)) {
+                upgraded_socket = raw_response.SSL.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
+            } else {
+                upgraded_socket = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
+            }
+            if ((upgraded_socket == null)) {
+                _ = ws.finalize();
+                return false;
+            }
             client.raw_response = null;
             client.flags.upgraded = true;
             _ = client.poll_ref.unref(client.server.globalThis().bunVM());
-            if ((raw_response == .SSL)) {
-                _ = raw_response.SSL.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
-            } else {
-                _ = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
-            }
         }
         return true;
 }

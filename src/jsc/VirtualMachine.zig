@@ -244,7 +244,7 @@ pub fn FlushErrorGuard(comptime T: type) type {
 pub fn __cp_deinit(self: *@This()) void {
             if (self.__cp_dropped) return;
             self.__cp_dropped = true;
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.val.flush()) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (self.val.flush()) |_| {} else |__ce_0| { _ = &__ce_0;  }
         }
     };
 }
@@ -291,7 +291,7 @@ pub const DrainMicrotasksGuard = struct {
 pub fn __cp_deinit(self: *DrainMicrotasksGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.client.eventLoop().drainMicrotasks()) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (self.client.eventLoop().drainMicrotasks()) |_| {} else |__ce_1| { _ = &__ce_1;  }
     }
 };
 
@@ -374,7 +374,7 @@ pub fn __cp_deinit(self: *AddToErrorListGuard) void {
         self.__cp_dropped = true;
             if (self.exception_list) |list| {
                 _ = &list;
-                _ = ((self.exception.addToErrorList(list, self.client.transpiler.fs.top_level_dir, (&self.client.origin))) catch unreachable);
+                _ = (self.exception.addToErrorList(list, self.client.transpiler.fs.top_level_dir, (&self.client.origin))) catch unreachable;
             }
     }
 };
@@ -471,14 +471,14 @@ pub fn __cp_deinit(self: *@This()) void {
                         _ = exception_.getStackTrace(self.vm.global, (&zig_exception.stack));
                         if ((zig_exception.stack.frames_len > 0)) {
                             if (self.allow_ansi_color) {
-                                _ = (blk_catch_3: { break :blk_catch_3 ((printStackTrace(Writer, self.writer, zig_exception.stack, true)) catch |__ce_3| { _ = &__ce_3;  }); });
+                                if (printStackTrace(Writer, self.writer, zig_exception.stack, true)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                             } else {
-                                _ = (blk_catch_4: { break :blk_catch_4 ((printStackTrace(Writer, self.writer, zig_exception.stack, false)) catch |__ce_4| { _ = &__ce_4;  }); });
+                                if (printStackTrace(Writer, self.writer, zig_exception.stack, false)) |_| {} else |__ce_4| { _ = &__ce_4;  }
                             }
                         }
                         if (self.exception_list) |list| {
                             _ = &list;
-                            _ = (blk_catch_5: { break :blk_catch_5 ((zig_exception.addToErrorList(list, self.vm.transpiler.fs.top_level_dir, (&self.vm.origin))) catch |__ce_5| { _ = &__ce_5;  }); });
+                            if (zig_exception.addToErrorList(list, self.vm.transpiler.fs.top_level_dir, (&self.vm.origin))) |_| {} else |__ce_5| { _ = &__ce_5;  }
                         }
                     }
                 }
@@ -819,7 +819,7 @@ _ = IPC.log("Received IPC internal message from parent", .{});
             _ = &_exit_guard;
             var ___exit_guard_moved = false; _ = &___exit_guard_moved;
             defer if (!___exit_guard_moved) { ___exit_guard_moved = true; const __T = @TypeOf(_exit_guard); if (@typeInfo(__T) == .optional) { if (_exit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _exit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _exit_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_6: { break :blk_catch_6 ((node_cluster_binding.handleInternalMessageChild(globalThis, data)) catch |__ce_6| { _ = &__ce_6; return; }); });
+            if (node_cluster_binding.handleInternalMessageChild(globalThis, data)) |_| {} else |__ce_6| { _ = &__ce_6; return; }
 },
 }
     }
@@ -879,7 +879,7 @@ pub fn dispatchOnBeforeExit(self: *ExitHandler) void {
             break :blk @alignCast(@fieldParentPtr("exit_handler", self));
 
 });
-            _ = (blk_catch_7: { break :blk_catch_7 ((jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, self.exit_code })) catch |__ce_7| { _ = &__ce_7; return; }); });
+            if (jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, self.exit_code })) |_| {} else |__ce_7| { _ = &__ce_7; return; }
     }
 };
 
@@ -1184,7 +1184,7 @@ pub fn loadExtraEnvAndSourceCodePrinter(client: *VirtualMachine) void {
                 }
             }
             _ = IPC.log("IPC environment variables: NODE_CHANNEL_FD={s}, NODE_CHANNEL_SERIALIZATION_MODE={s}", .{ fd_s, @tagName(mode) });
-            if ((blk_catch_9: { break :blk_catch_9 ((std.fmt.parseInt(u31, fd_s, 10)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); })) |fd| {
+            if (((std.fmt.parseInt(u31, fd_s, 10)) catch null)) |fd| {
                 _ = &fd;
                 _ = client.initIPCInstance(.fromUV(fd), mode);
             } else {
@@ -1214,7 +1214,7 @@ pub fn loadExtraEnvAndSourceCodePrinter(client: *VirtualMachine) void {
             }
             if (map.get("BUN_FEATURE_FLAG_SYNTHETIC_MEMORY_LIMIT")) |value| {
                 _ = &value;
-                if ((blk_catch_10: { break :blk_catch_10 ((std.fmt.parseInt(usize, value, 10)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 null; }); })) |limit| {
+                if (((std.fmt.parseInt(usize, value, 10)) catch null)) |limit| {
                     _ = &limit;
                     synthetic_allocation_limit = limit;
                     string_allocation_limit = limit;
@@ -1299,7 +1299,7 @@ var _drain_guard = DrainMicrotasksGuard{ .client = client };
         var ___drain_guard_moved = false; _ = &___drain_guard_moved;
         defer if (!___drain_guard_moved) { ___drain_guard_moved = true; const __T = @TypeOf(_drain_guard); if (@typeInfo(__T) == .optional) { if (_drain_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _drain_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _drain_guard; _drop_val.__cp_deinit(); } };
         _ = Bun__handleUnhandledRejection(globalObject, reason, promise);
-        _ = (blk_catch_12: { break :blk_catch_12 ((jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) catch |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }); });
+        if (jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) |_| {} else |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }
         return;
 },
 .warn_with_error_code => {
@@ -1310,7 +1310,7 @@ var _drain_guard = DrainMicrotasksGuard{ .client = client };
         if ((Bun__handleUnhandledRejection(globalObject, reason, promise) > 0)) {
             return;
         }
-        _ = (blk_catch_13: { break :blk_catch_13 ((jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) catch |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }); });
+        if (jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) |_| {} else |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }
         client.exit_handler.exit_code = 1;
         return;
 },
@@ -1324,20 +1324,20 @@ var _drain_guard = DrainMicrotasksGuard{ .client = client };
         if ((Bun__handleUnhandledRejection(globalObject, reason, promise) > 0)) {
             return;
         }
-        _ = (blk_catch_14: { break :blk_catch_14 ((jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) catch |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }); });
+        if (jsc.fromJSHostCallGeneric(globalObject, @src(), Bun__promises__emitUnhandledRejectionWarning, .{ globalObject, reason, promise })) |_| {} else |e| { _ = &e; _ = globalObject.reportUncaughtException((globalObject.takeException(e).asException(globalObject.vm())).?); }
         return;
 },
 .throw => {
 if ((Bun__handleUnhandledRejection(globalObject, reason, promise) > 0)) {
-            _ = (blk_catch_15: { break :blk_catch_15 ((client.eventLoop().drainMicrotasks()) catch |__ce_15| { _ = &__ce_15;  }); });
+            if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_15| { _ = &__ce_15;  }
             return;
         }
         const wrapped_reason = wrapUnhandledRejectionErrorForUncaughtException(globalObject, reason);
         if (client.uncaughtException(globalObject, wrapped_reason, true)) {
-            _ = (blk_catch_16: { break :blk_catch_16 ((client.eventLoop().drainMicrotasks()) catch |__ce_16| { _ = &__ce_16;  }); });
+            if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_16| { _ = &__ce_16;  }
             return;
         }
-        _ = (blk_catch_17: { break :blk_catch_17 ((client.eventLoop().drainMicrotasks()) catch |__ce_17| { _ = &__ce_17; return; }); });
+        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_17| { _ = &__ce_17; return; }
 },
 }
         client.unhandled_error_counter = (client.unhandled_error_counter + 1);
@@ -1498,9 +1498,9 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
             _ = Output.enableBuffering();
         }
         _ = jsc.API.cron.CronJob.clearAllForVM(client, .reload);
-        _ = (blk_catch_18: { break :blk_catch_18 ((client.global.reload()) catch |__ce_18| { _ = &__ce_18; @panic("Failed to reload"); }); });
+        if (client.global.reload()) |_| {} else |__ce_18| { _ = &__ce_18; @panic("Failed to reload"); }
         client.hot_reload_counter = (client.hot_reload_counter + 1);
-        _ = (blk_catch_19: { break :blk_catch_19 ((client.reloadEntryPoint(client.main)) catch |__ce_19| { _ = &__ce_19; @panic("Failed to reload"); }); });
+        if (client.reloadEntryPoint(client.main)) |_| {} else |__ce_19| { _ = &__ce_19; @panic("Failed to reload"); }
 }
 
 pub inline fn nodeFS(client: *VirtualMachine) *Node.fs.NodeFS {
@@ -1597,12 +1597,12 @@ pub fn onExit(client: *VirtualMachine) void {
         if (client.cpu_profiler_config) |config| {
             _ = &config;
             client.cpu_profiler_config = null;
-            _ = (blk_catch_23: { break :blk_catch_23 ((CPUProfiler.stopAndWriteProfile(client.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_23 Output.err(e, "Failed to write CPU profile", .{}); }); });
+            if (CPUProfiler.stopAndWriteProfile(client.jsc_vm, config)) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to write CPU profile", .{}); }
         }
         if (client.heap_profiler_config) |config| {
             _ = &config;
             client.heap_profiler_config = null;
-            _ = (blk_catch_24: { break :blk_catch_24 ((HeapProfiler.generateAndWriteProfile(client.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_24 Output.err(e, "Failed to write heap profile", .{}); }); });
+            if (HeapProfiler.generateAndWriteProfile(client.jsc_vm, config)) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to write heap profile", .{}); }
             if (comptime Environment.isPosix) {
                 if (client.eventLoop().signal_handler) |sh| {
                     _ = &sh;
@@ -1646,7 +1646,7 @@ pub export fn Bun__flushHeapProfilerOnSigint(globalObject: *JSGlobalObject) call
         if (vm.heap_profiler_config) |config| {
             _ = &config;
             vm.heap_profiler_config = null;
-            _ = (blk_catch_25: { break :blk_catch_25 ((HeapProfiler.generateAndWriteProfile(vm.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_25 Output.err(e, "Failed to write heap profile", .{}); }); });
+            if (HeapProfiler.generateAndWriteProfile(vm.jsc_vm, config)) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to write heap profile", .{}); }
             _ = bun.Global.raiseIgnoringPanicHandler(.SIGINT);
         }
         return false;
@@ -1740,7 +1740,7 @@ pub fn enableMacroMode(client: *VirtualMachine) void {
         if ((!client.has_enabled_macro_mode)) {
             client.has_enabled_macro_mode = true;
             client.macro_event_loop.tasks = EventLoop.Queue.init(default_allocator);
-            _ = ((client.macro_event_loop.tasks.ensureTotalCapacity(16)) catch unreachable);
+            _ = (client.macro_event_loop.tasks.ensureTotalCapacity(16)) catch unreachable;
             client.macro_event_loop.global = client.global;
             client.macro_event_loop.virtual_machine = client;
             client.macro_event_loop.concurrent_tasks = .{};
@@ -1789,7 +1789,7 @@ pub fn initWithModuleGraph(opts: Options) !*VirtualMachine {
         _ = vm.source_mappings.init((&vm.saved_source_map_table));
         vm.regular_event_loop.tasks = EventLoop.Queue.init(default_allocator);
         vm.regular_event_loop.virtual_machine = VMHolder.vm.?;
-        _ = ((vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable);
+        _ = (vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable;
         vm.regular_event_loop.concurrent_tasks = .{};
         vm.event_loop = (&vm.regular_event_loop);
         vm.transpiler.macro_context = null;
@@ -1843,7 +1843,7 @@ pub fn init(opts: Options) !*VirtualMachine {
         _ = vm.source_mappings.init((&vm.saved_source_map_table));
         vm.regular_event_loop.tasks = EventLoop.Queue.init(default_allocator);
         vm.regular_event_loop.virtual_machine = VMHolder.vm.?;
-        _ = ((vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable);
+        _ = (vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable;
         vm.regular_event_loop.concurrent_tasks = .{};
         vm.event_loop = (&vm.regular_event_loop);
         vm.transpiler.options.emit_dce_annotations = false;
@@ -1940,7 +1940,7 @@ pub fn initWorker(worker: *webcore.WebWorker, opts: Options) anyerror!*VirtualMa
         vm.regular_event_loop.tasks = EventLoop.Queue.init(default_allocator);
         vm.transpiler.options.emit_dce_annotations = false;
         vm.regular_event_loop.virtual_machine = VMHolder.vm.?;
-        _ = ((vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable);
+        _ = (vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable;
         vm.regular_event_loop.concurrent_tasks = .{};
         vm.event_loop = (&vm.regular_event_loop);
         vm.hot_reload = worker.parent.hot_reload;
@@ -1989,7 +1989,7 @@ pub fn initBake(opts: Options) anyerror!*VirtualMachine {
         _ = vm.source_mappings.init((&vm.saved_source_map_table));
         vm.regular_event_loop.tasks = EventLoop.Queue.init(default_allocator);
         vm.regular_event_loop.virtual_machine = VMHolder.vm.?;
-        _ = ((vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable);
+        _ = (vm.regular_event_loop.tasks.ensureUnusedCapacity(64)) catch unreachable;
         vm.regular_event_loop.concurrent_tasks = .{};
         vm.event_loop = (&vm.regular_event_loop);
         if (comptime bun.Environment.isWindows) {
@@ -2308,7 +2308,7 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
         _ = &_restore_log_guard;
         var ___restore_log_guard_moved = false; _ = &___restore_log_guard_moved;
         defer if (!___restore_log_guard_moved) { ___restore_log_guard_moved = true; const __T = @TypeOf(_restore_log_guard); if (@typeInfo(__T) == .optional) { if (_restore_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _restore_log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _restore_log_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_40: { break :blk_catch_40 ((jsc_vm._resolve((&result), specifier_utf8.slice(), normalizeSource(source_utf8.slice()), is_esm, is_a_file_path)) catch |err_| { _ = &err_; var e = err_;
+        if (jsc_vm._resolve((&result), specifier_utf8.slice(), normalizeSource(source_utf8.slice()), is_esm, is_a_file_path)) |_| {} else |err_| { _ = &err_; var e = err_;
         _ = &e;
         const msg: logger.Msg = brk: {
         const msgs: []logger.Msg = log.msgs.items;
@@ -2326,7 +2326,7 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
         {
             res.* = ErrorableString.err(e, try bun.api.ResolveMessage.create(global, VirtualMachine.get().allocator, msg, source_utf8.slice()));
         }
-        return; }); });
+        return; }
         if (query_string) |query| {
             _ = &query;
             query.* = (if ((result.query_string.len > 0)) bun.String.cloneUTF8(result.query_string) else bun.String.empty);
@@ -2341,7 +2341,7 @@ pub export fn Bun__drainMicrotasksFromJS(globalObject: *JSGlobalObject, callfram
 }
 
 pub fn drainMicrotasks(client: *VirtualMachine) void {
-        _ = (blk_catch_41: { break :blk_catch_41 ((client.eventLoop().drainMicrotasks()) catch |__ce_41| { _ = &__ce_41;  }); });
+        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_41| { _ = &__ce_41;  }
 }
 
 pub fn processFetchLog(globalThis: *JSGlobalObject, specifier: bun.String, referrer: bun.String, log: *logger.Log, ret: *ErrorableResolvedSource, e: anyerror) void {
@@ -2499,13 +2499,13 @@ pub fn loadPreloads(client: *VirtualMachine) !?*JSInternalPromise {
 .success => |r| r,
 .failure => |e| {
 {
-                _ = ((client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} resolving preload {f}", .{ @errorName(e), bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable);
+                _ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} resolving preload {f}", .{ @errorName(e), bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable;
                 return e;
             }
 },
 .pending, .not_found => {
 {
-                _ = ((client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "preload not found {f}", .{ bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable);
+                _ = (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "preload not found {f}", .{ bun.fmt.formatJSONStringLatin1(preload) })) catch unreachable;
                 return error.ModuleNotFound;
             }
 },
@@ -2757,7 +2757,7 @@ pub fn removeListeningSocketForWatchMode(client: *VirtualMachine, socket: bun.FD
 
 pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         _ = bun.debugAssert(client.test_isolation_enabled);
-        _ = (blk_catch_54: { break :blk_catch_54 ((client.eventLoop().drainMicrotasks()) catch |__ce_54| { _ = &__ce_54;  }); });
+        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_54| { _ = &__ce_54;  }
         if (client.rare_data) |rare| {
             _ = &rare;
             _ = rare.closeAllWatchersForIsolation();
@@ -2804,7 +2804,7 @@ skip_process_ipc = inst.group;
             _ = rare.listening_sockets_for_watch_mode.clearRetainingCapacity();
             _ = rare.listening_sockets_for_watch_mode_lock.unlock();
         }
-        _ = (blk_catch_55: { break :blk_catch_55 ((client.eventLoop().drainMicrotasks()) catch |__ce_55| { _ = &__ce_55;  }); });
+        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_55| { _ = &__ce_55;  }
         _ = client.auto_killer.kill();
         _ = client.auto_killer.clear();
         _ = client.timer.event_loop_delay.disable();
@@ -2893,7 +2893,7 @@ pub fn printErrorLikeObjectToConsole(client: *VirtualMachine, value: JSValue) vo
 
 pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*Exception, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: *std.Io.Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool) void {
         if (((formatter.depth > formatter.max_depth) or (!formatter.stack_check.isSafeToRecurse()))) {
-            _ = (blk_catch_57: { break :blk_catch_57 ((writer.print((comptime Output.prettyFmt("<r><cyan>[Error ...]<r>", allow_ansi_color)), .{})) catch |__ce_57| { _ = &__ce_57;  }); });
+            if (writer.print((comptime Output.prettyFmt("<r><cyan>[Error ...]<r>", allow_ansi_color)), .{})) |_| {} else |__ce_57| { _ = &__ce_57;  }
             return;
         }
         var was_internal = false;
@@ -2921,19 +2921,15 @@ pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*
             _ = &ok;
             if (comptime allow_ansi_color) {
                 if (comptime allow_side_effects) {
-                    _ = (blk_catch_59: { break :blk_catch_59 ((errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithColorAndSideEffects)) catch |__ce_59| { _ = &__ce_59; ok = false;
-                    break :blk_catch_59 {}; }); });
+                    if (errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithColorAndSideEffects)) |_| {} else |__ce_59| { _ = &__ce_59; ok = false; }
                 } else {
-                    _ = (blk_catch_60: { break :blk_catch_60 ((errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithColorNoSideEffects)) catch |__ce_60| { _ = &__ce_60; ok = false;
-                    break :blk_catch_60 {}; }); });
+                    if (errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithColorNoSideEffects)) |_| {} else |__ce_60| { _ = &__ce_60; ok = false; }
                 }
             } else {
                 if (comptime allow_side_effects) {
-                    _ = (blk_catch_61: { break :blk_catch_61 ((errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithoutColorAndSideEffects)) catch |__ce_61| { _ = &__ce_61; ok = false;
-                    break :blk_catch_61 {}; }); });
+                    if (errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithoutColorAndSideEffects)) |_| {} else |__ce_61| { _ = &__ce_61; ok = false; }
                 } else {
-                    _ = (blk_catch_62: { break :blk_catch_62 ((errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithoutColorNoSideEffects)) catch |__ce_62| { _ = &__ce_62; ok = false;
-                    break :blk_catch_62 {}; }); });
+                    if (errors.forEach(self.global, (&iter), AggregateErrorIterator(Writer).iteratorWithoutColorNoSideEffects)) |_| {} else |__ce_62| { _ = &__ce_62; ok = false; }
                 }
             }
             if ((!ok)) {
@@ -2952,15 +2948,15 @@ pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exc
                 defer if (!___out_guard_moved) { ___out_guard_moved = true; const __T = @TypeOf(_out_guard); if (@typeInfo(__T) == .optional) { if (_out_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _out_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _out_guard; _drop_val.__cp_deinit(); } };
                 if ((!build_error.logged)) {
                     if (self.had_errors) {
-                        _ = (blk_catch_63: { break :blk_catch_63 ((writer.writeAll("\n")) catch |__ce_63| { _ = &__ce_63;  }); });
+                        if (writer.writeAll("\n")) |_| {} else |__ce_63| { _ = &__ce_63;  }
                     }
-                    _ = (blk_catch_64: { break :blk_catch_64 ((build_error.msg.writeFormat(writer, allow_ansi_color)) catch |__ce_64| { _ = &__ce_64;  }); });
+                    if (build_error.msg.writeFormat(writer, allow_ansi_color)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                     build_error.logged = true;
-                    _ = (blk_catch_65: { break :blk_catch_65 ((writer.writeAll("\n")) catch |__ce_65| { _ = &__ce_65;  }); });
+                    if (writer.writeAll("\n")) |_| {} else |__ce_65| { _ = &__ce_65;  }
                 }
                 self.had_errors = (self.had_errors or (build_error.msg.kind == .err));
                 if ((exception_list != null)) {
-                    _ = (blk_catch_66: { break :blk_catch_66 ((self.log.addMsg(build_error.msg)) catch |__ce_66| { _ = &__ce_66;  }); });
+                    if (self.log.addMsg(build_error.msg)) |_| {} else |__ce_66| { _ = &__ce_66;  }
                 }
                 return true;
             } else {
@@ -2972,28 +2968,28 @@ pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exc
                     defer if (!___out_guard_moved) { ___out_guard_moved = true; const __T = @TypeOf(_out_guard); if (@typeInfo(__T) == .optional) { if (_out_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _out_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _out_guard; _drop_val.__cp_deinit(); } };
                     if ((!resolve_error.logged)) {
                         if (self.had_errors) {
-                            _ = (blk_catch_67: { break :blk_catch_67 ((writer.writeAll("\n")) catch |__ce_67| { _ = &__ce_67;  }); });
+                            if (writer.writeAll("\n")) |_| {} else |__ce_67| { _ = &__ce_67;  }
                         }
-                        _ = (blk_catch_68: { break :blk_catch_68 ((resolve_error.msg.writeFormat(writer, allow_ansi_color)) catch |__ce_68| { _ = &__ce_68;  }); });
+                        if (resolve_error.msg.writeFormat(writer, allow_ansi_color)) |_| {} else |__ce_68| { _ = &__ce_68;  }
                         resolve_error.logged = true;
-                        _ = (blk_catch_69: { break :blk_catch_69 ((writer.writeAll("\n")) catch |__ce_69| { _ = &__ce_69;  }); });
+                        if (writer.writeAll("\n")) |_| {} else |__ce_69| { _ = &__ce_69;  }
                     }
                     self.had_errors = (self.had_errors or (resolve_error.msg.kind == .err));
                     if ((exception_list != null)) {
-                        _ = (blk_catch_70: { break :blk_catch_70 ((self.log.addMsg(resolve_error.msg)) catch |__ce_70| { _ = &__ce_70;  }); });
+                        if (self.log.addMsg(resolve_error.msg)) |_| {} else |__ce_70| { _ = &__ce_70;  }
                     }
                     return true;
                 }
             }
         }
-        _ = (blk_catch_71: { break :blk_catch_71 ((self.printErrorInstance(.js, value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects)) catch |e| { _ = &e; if ((e == error.JSError)) {
+        if (self.printErrorInstance(.js, value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects)) |_| {} else |e| { _ = &e; if ((e == error.JSError)) {
             _ = self.global.clearException();
         } else {
             if (comptime Environment.isDebug) {
                 _ = Output.printErrorln("Error while printing Error-like object: {s}", .{ @errorName(e) });
                 _ = Output.flush();
             }
-        } }); });
+        } }
         return false;
 }
 
@@ -3685,7 +3681,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                                 _ = client.global.clearException();
                             }
                         }
-                        _ = (blk_catch_75: { break :blk_catch_75 ((formatter.format(try jsc.Formatter.Tag.getAdvanced(value, client.global, .{ .disable_inspect_custom = true, .hide_global = true }), Writer, writer, value, client.global, allow_ansi_color)) catch |__ce_75| { _ = &__ce_75;  }); });
+                        if (formatter.format(try jsc.Formatter.Tag.getAdvanced(value, client.global, .{ .disable_inspect_custom = true, .hide_global = true }), Writer, writer, value, client.global, allow_ansi_color)) |_| {} else |__ce_75| { _ = &__ce_75;  }
                         if (allow_side_effects) {
                             if (client.global.hasException()) {
                                 _ = client.global.clearException();
@@ -3726,6 +3722,10 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
             }
         } else {
             if (((mode == .js) and (error_instance != .zero))) {
+                if (added_to_visited_map) {
+                    _ = formatter.map.remove(error_instance);
+                    added_to_visited_map = false;
+                }
                 const tag = try jsc.Formatter.Tag.getAdvanced(error_instance, client.global, .{ .disable_inspect_custom = true, .hide_global = true });
                 if ((tag.tag != .NativeCode)) {
                     _ = try formatter.format(tag, Writer, writer, error_instance, client.global, allow_ansi_color);
@@ -3851,18 +3851,44 @@ pub noinline fn printGithubAnnotation(exception: *ZigException) void {
                 _ = &_src_url_guard;
                 var ___src_url_guard_moved = false; _ = &___src_url_guard_moved;
                 defer if (!___src_url_guard_moved) { ___src_url_guard_moved = true; const __T = @TypeOf(_src_url_guard); if (@typeInfo(__T) == .optional) { if (_src_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _src_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _src_url_guard; _drop_val.__cp_deinit(); } };
-                const file = bun.path.relative(dir, source_url.slice());
-                _ = (blk_catch_77: { break :blk_catch_77 ((writer.print("\n::error file={s},line={d},col={d},title=", .{ file, frame.position.line.oneBased(), frame.position.column.oneBased() })) catch |__ce_77| { _ = &__ce_77;  }); });
+                const src_slice = source_url.slice();
+                const is_uri = ((((src_slice.len >= bun.MAX_PATH_BYTES) or (bun.strings.indexOf(src_slice, "://") != null)) or bun.strings.hasPrefixComptime(src_slice, "data:")) or bun.strings.hasPrefixComptime(src_slice, "blob:"));
+                const file = (if (is_uri) src_slice else bun.path.relative(dir, src_slice));
+                if (writer.writeAll("\n::error file=")) |_| {} else |__ce_77| { _ = &__ce_77;  }
+                for (cp_iter_slice(file)) |c| {
+                    _ = &c;
+                    switch (c) {
+'%' => {
+if (writer.writeAll("%25")) |_| {} else |__ce_78| { _ = &__ce_78;  }
+},
+13 => {
+if (writer.writeAll("%0D")) |_| {} else |__ce_79| { _ = &__ce_79;  }
+},
+10 => {
+if (writer.writeAll("%0A")) |_| {} else |__ce_80| { _ = &__ce_80;  }
+},
+':' => {
+if (writer.writeAll("%3A")) |_| {} else |__ce_81| { _ = &__ce_81;  }
+},
+',' => {
+if (writer.writeAll("%2C")) |_| {} else |__ce_82| { _ = &__ce_82;  }
+},
+else => {
+if (writer.writeByte(c)) |_| {} else |__ce_83| { _ = &__ce_83;  }
+},
+}
+                }
+                if (writer.print(",line={d},col={d},title=", .{ frame.position.line.oneBased(), frame.position.column.oneBased() })) |_| {} else |__ce_84| { _ = &__ce_84;  }
                 has_location = true;
             }
         }
         if ((!has_location)) {
-            _ = (blk_catch_78: { break :blk_catch_78 ((writer.print("\n::error title=", .{})) catch |__ce_78| { _ = &__ce_78;  }); });
+            if (writer.print("\n::error title=", .{})) |_| {} else |__ce_85| { _ = &__ce_85;  }
         }
         if ((name.isEmpty() or name.eqlComptime("Error"))) {
-            _ = (blk_catch_79: { break :blk_catch_79 ((writer.print("error", .{})) catch |__ce_79| { _ = &__ce_79;  }); });
+            if (writer.print("error", .{})) |_| {} else |__ce_86| { _ = &__ce_86;  }
         } else {
-            _ = (blk_catch_80: { break :blk_catch_80 ((writer.print("{f}", .{ name.githubAction() })) catch |__ce_80| { _ = &__ce_80;  }); });
+            if (writer.print("{f}", .{ name.githubAction() })) |_| {} else |__ce_87| { _ = &__ce_87;  }
         }
         if ((!message.isEmpty())) {
             const message_slice = message.toUTF8(allocator);
@@ -3879,13 +3905,13 @@ pub noinline fn printGithubAnnotation(exception: *ZigException) void {
                 cursor = (i + 1);
                 if ((msg[@as(usize, @intCast(i))] == 10)) {
                     const first_line = bun.String.borrowUTF8(msg[0..i]);
-                    _ = (blk_catch_81: { break :blk_catch_81 ((writer.print(": {f}::", .{ first_line.githubAction() })) catch |__ce_81| { _ = &__ce_81;  }); });
+                    if (writer.print(": {f}::", .{ first_line.githubAction() })) |_| {} else |__ce_88| { _ = &__ce_88;  }
                     found_newline = true;
                     break;
                 }
             }
             if ((!found_newline)) {
-                _ = (blk_catch_82: { break :blk_catch_82 ((writer.print(": {f}::", .{ message.githubAction() })) catch |__ce_82| { _ = &__ce_82;  }); });
+                if (writer.print(": {f}::", .{ message.githubAction() })) |_| {} else |__ce_89| { _ = &__ce_89;  }
             }
             while (strings.indexOfNewlineOrNonASCIIOrANSI(msg, cursor)) |i| {
                 cursor = (i + 1);
@@ -3895,10 +3921,10 @@ pub noinline fn printGithubAnnotation(exception: *ZigException) void {
             }
             if ((cursor > 0)) {
                 const body = ZigString.initUTF8(msg[cursor..]);
-                _ = (blk_catch_83: { break :blk_catch_83 ((writer.print("{f}", .{ body.githubAction() })) catch |__ce_83| { _ = &__ce_83;  }); });
+                if (writer.print("{f}", .{ body.githubAction() })) |_| {} else |__ce_90| { _ = &__ce_90;  }
             }
         } else {
-            _ = (blk_catch_84: { break :blk_catch_84 ((writer.print("::", .{})) catch |__ce_84| { _ = &__ce_84;  }); });
+            if (writer.print("::", .{})) |_| {} else |__ce_91| { _ = &__ce_91;  }
         }
         if (top_frame) |_| {
             const vm = VirtualMachine.get();
@@ -3912,20 +3938,22 @@ pub noinline fn printGithubAnnotation(exception: *ZigException) void {
                 _ = &_src_url_guard;
                 var ___src_url_guard_moved = false; _ = &___src_url_guard_moved;
                 defer if (!___src_url_guard_moved) { ___src_url_guard_moved = true; const __T = @TypeOf(_src_url_guard); if (@typeInfo(__T) == .optional) { if (_src_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _src_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _src_url_guard; _drop_val.__cp_deinit(); } };
-                const file = bun.path.relative(dir, source_url.slice());
+                const src_slice = source_url.slice();
+                const is_uri = ((((src_slice.len >= bun.MAX_PATH_BYTES) or (bun.strings.indexOf(src_slice, "://") != null)) or bun.strings.hasPrefixComptime(src_slice, "data:")) or bun.strings.hasPrefixComptime(src_slice, "blob:"));
+                const file = (if (is_uri) src_slice else bun.path.relative(dir, src_slice));
                 const func = frame.function_name.toUTF8(allocator);
                 if (((file.len == 0) and (func.len == 0))) {
                     continue;
                 }
                 const has_name = (std.fmt.count("{f}", .{ frame.nameFormatter(false) }) > 0);
                 if (has_name) {
-                    _ = (blk_catch_85: { break :blk_catch_85 ((writer.print("%0A      at {f} ({f})", .{ frame.nameFormatter(false), frame.sourceURLFormatter(file, origin, false, false) })) catch |__ce_85| { _ = &__ce_85;  }); });
+                    if (writer.print("%0A      at {f} ({f})", .{ frame.nameFormatter(false), frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_92| { _ = &__ce_92;  }
                 } else {
-                    _ = (blk_catch_86: { break :blk_catch_86 ((writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) catch |__ce_86| { _ = &__ce_86;  }); });
+                    if (writer.print("%0A      at {f}", .{ frame.sourceURLFormatter(file, origin, false, false) })) |_| {} else |__ce_93| { _ = &__ce_93;  }
                 }
             }
         }
-        _ = (blk_catch_87: { break :blk_catch_87 ((writer.print("\n", .{})) catch |__ce_87| { _ = &__ce_87;  }); });
+        if (writer.print("\n", .{})) |_| {} else |__ce_94| { _ = &__ce_94;  }
 }
 
 pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ordinal, column: Ordinal, source_handling: SourceMap.SourceContentHandling) ?SourceMap.Mapping.Lookup {
@@ -3946,7 +3974,7 @@ pub fn resolveSourceMapping(client: *VirtualMachine, path: []const u8, line: Ord
             }
             const map = map_opt.?;
             _ = map.ref();
-            _ = (blk_catch_88: { break :blk_catch_88 ((client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) catch |__ce_88| { _ = &__ce_88; break :blk_catch_88 bun.outOfMemory(); }); });
+            if (client.source_mappings.putValue(path, SavedSourceMap.Value.init(map))) |_| {} else |__ce_95| { _ = &__ce_95; _ = bun.outOfMemory(); }
             const mapping_opt = map.findMapping(line, column);
             if ((mapping_opt == null)) {
                 return null;
@@ -4002,10 +4030,10 @@ else => instance: {
         _ = &instance;
         instance.data = .init(opts.mode, .{ .virtual_machine = instance }, .uninitialized);
         client.ipc = .{ .initialized = instance };
-        _ = (blk_catch_89: { break :blk_catch_89 ((instance.data.windowsConfigureClient(opts.fd)) catch |__ce_89| { _ = &__ce_89; _ = instance.deinit();
+        if (instance.data.windowsConfigureClient(opts.fd)) |_| {} else |__ce_96| { _ = &__ce_96; _ = instance.deinit();
         client.ipc = null;
         _ = Output.warn("Unable to start IPC pipe '{f}'", .{ opts.fd });
-        return null; }); });
+        return null; }
         break :instance instance;
 },
 });
