@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { bunEnv, bunExe } from "harness";
+import { bunEnv, bunExe, isASAN, isDebug } from "harness";
 import path from "path";
 
 it("setImmediate", async () => {
@@ -72,7 +72,7 @@ it("setImmediate should not keep the process alive forever", async () => {
   };
 
   const fail = async () => {
-    await Bun.sleep(500);
+    await Bun.sleep(isDebug || isASAN ? 5000 : 500);
     process?.kill();
     return false;
   };

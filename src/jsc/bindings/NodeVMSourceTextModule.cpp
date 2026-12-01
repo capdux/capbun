@@ -141,10 +141,14 @@ NodeVMSourceTextModule* NodeVMSourceTextModule::create(VM& vm, JSGlobalObject* g
             RETURN_IF_EXCEPTION(scope, nullptr);
         }
         if (codeBlock) {
-            CompilationResult compilationResult = JIT::compileSync(vm, codeBlock, JITCompilationEffort::JITCompilationCanFail);
-            RETURN_IF_EXCEPTION(scope, nullptr);
-            if (compilationResult != CompilationResult::CompilationFailed) {
-                executable->installCode(codeBlock);
+            if (JSC::Options::useJIT()) {
+                CompilationResult compilationResult = JIT::compileSync(vm, codeBlock, JITCompilationEffort::JITCompilationCanFail);
+                RETURN_IF_EXCEPTION(scope, nullptr);
+                if (compilationResult != CompilationResult::CompilationFailed) {
+                    executable->installCode(codeBlock);
+                    return ptr;
+                }
+            } else {
                 return ptr;
             }
         }

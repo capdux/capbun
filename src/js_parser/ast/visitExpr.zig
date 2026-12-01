@@ -120,7 +120,7 @@ pub fn visitExpr(p: *P, expr: Expr) Expr {
 
 pub fn visitExprInOut(p: *P, expr: Expr, expr_in: ExprIn) Expr {
             if (((expr_in.assign_target != .none) and (!p.isValidAssignmentTarget(expr)))) {
-                _ = ((p.log.addError(p.source, expr.loc, "Invalid assignment target")) catch unreachable);
+                _ = (p.log.addError(p.source, expr.loc, "Invalid assignment target")) catch unreachable;
             }
             switch (std.meta.activeTag(expr.data)) {
 inline else => |tag| {
@@ -197,7 +197,7 @@ pub fn e_identifier(p: *P, expr: Expr, expr_in: ExprIn) Expr {
             const is_delete_target = ((std.meta.activeTag(p.delete_target) == .e_identifier) and e_.ref.eql(p.delete_target.e_identifier.ref));
             const name = p.loadNameFromRef(e_.ref);
             if ((p.isStrictMode() and js_lexer.StrictModeReservedWords.has(name))) {
-                _ = ((p.markStrictModeFeature(.reserved_word, js_lexer.rangeOfIdentifier(p.source, expr.loc), name)) catch unreachable);
+                _ = (p.markStrictModeFeature(.reserved_word, js_lexer.rangeOfIdentifier(p.source, expr.loc), name)) catch unreachable;
             }
             const result = ((p.findSymbol(expr.loc, name)) catch unreachable);
             e_.must_keep_due_to_with_stmt = result.is_inside_with_scope;
@@ -210,9 +210,9 @@ pub fn e_identifier(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                     notes[cp_cast_int(usize, 0)] = logger.Data{ .text = ((std.fmt.allocPrint(p.allocator, "The symbol \"{s}\" was declared a constant here:", .{ name })) catch unreachable), .location = logger.Location.initOrNull(p.source, js_lexer.rangeOfIdentifier(p.source, result.declare_loc.?)) };
                     const is_error = (p.const_values.contains(result.ref) or p.options.bundle);
                     if (is_error) {
-                        _ = ((p.log.addRangeErrorFmtWithNotes(p.source, r, p.allocator, notes, "Cannot assign to \"{s}\" because it is a constant", .{ name })) catch unreachable);
+                        _ = (p.log.addRangeErrorFmtWithNotes(p.source, r, p.allocator, notes, "Cannot assign to \"{s}\" because it is a constant", .{ name })) catch unreachable;
                     } else {
-                        _ = ((p.log.addRangeErrorFmtWithNotes(p.source, r, p.allocator, notes, "This assignment will throw because \"{s}\" is a constant", .{ name })) catch unreachable);
+                        _ = (p.log.addRangeErrorFmtWithNotes(p.source, r, p.allocator, notes, "This assignment will throw because \"{s}\" is a constant", .{ name })) catch unreachable;
                     }
                 } else {
                     if (p.exports_ref.eql(e_.ref)) {
@@ -344,10 +344,10 @@ const tag: Expr = tagger: {
                         props = (&props_list);
                     }
                     if (is_static_jsx) {
-                        _ = (blk_catch_11: { break :blk_catch_11 ((props.append(allocator, G.Property{ .key = children_key, .value = p.newExpr(E.Array{ .items = e_.children, .is_single_line = (e_.children.len < 2) }, e_.close_tag_loc) })) catch |e| { _ = &e; break :blk_catch_11 bun.handleOom(e); }); });
+                        if (props.append(allocator, G.Property{ .key = children_key, .value = p.newExpr(E.Array{ .items = e_.children, .is_single_line = (e_.children.len < 2) }, e_.close_tag_loc) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     } else {
                         if ((e_.children.len == 1)) {
-                            _ = (blk_catch_12: { break :blk_catch_12 ((props.append(allocator, G.Property{ .key = children_key, .value = e_.children.ptr[0] })) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
+                            if (props.append(allocator, G.Property{ .key = children_key, .value = e_.children.ptr[0] })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                     }
                     const args = ((p.allocator.alloc(Expr, (if (p.options.jsx.development) (if (comptime @typeInfo(@TypeOf(6)) == .@"enum") cp_cast_int(usize, @intFromEnum(6)) else cp_cast_int(usize, 6)) else ((if (comptime @typeInfo(@TypeOf(2)) == .@"enum") cp_cast_int(usize, @intFromEnum(2)) else cp_cast_int(usize, 2)) + (if (comptime @typeInfo(@TypeOf(@intFromBool((maybe_key_value != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((maybe_key_value != null)))) else cp_cast_int(usize, @intFromBool((maybe_key_value != null)))))))) catch unreachable);
@@ -407,14 +407,14 @@ else => null,
                                 return p.newExpr(E.Undefined, tag.loc);
                             }
                             if (p.options.features.no_macros) {
-                                _ = ((p.log.addError(p.source, tag.loc, "Macros are disabled")) catch unreachable);
+                                _ = (p.log.addError(p.source, tag.loc, "Macros are disabled")) catch unreachable;
                                 return p.newExpr(E.Undefined, tag.loc);
                             }
                             if (p.source.path.isNodeModule()) {
-                                _ = ((p.log.addError(p.source, expr.loc, "For security reasons, macros cannot be run from node_modules.")) catch unreachable);
+                                _ = (p.log.addError(p.source, expr.loc, "For security reasons, macros cannot be run from node_modules.")) catch unreachable;
                                 return p.newExpr(E.Undefined, expr.loc);
                             }
-                            _ = ((p.log.addError(p.source, expr.loc, "template literal macro invocations are not supported")) catch unreachable);
+                            _ = (p.log.addError(p.source, expr.loc, "template literal macro invocations are not supported")) catch unreachable;
                             return p.newExpr(E.Undefined, expr.loc);
                         }
                     }
@@ -490,19 +490,19 @@ var priv_id = _private;
             _ = &r;
             if ((!Symbol.isKindPrivate(kind))) {
                 r = logger.Range{ .loc = e_.index.loc, .len = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) };
-                _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Private name \"{s}\" must be declared in an enclosing class", .{ name })) catch unreachable);
+                _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Private name \"{s}\" must be declared in an enclosing class", .{ name })) catch unreachable;
             } else {
                 if (((expr_in.assign_target != .none) and ((kind == .private_method) or (kind == .private_static_method)))) {
                     r = logger.Range{ .loc = e_.index.loc, .len = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) };
-                    _ = ((p.log.addRangeWarningFmt(p.source, r, p.allocator, "Writing to read-only method \"{s}\" will throw", .{ name })) catch unreachable);
+                    _ = (p.log.addRangeWarningFmt(p.source, r, p.allocator, "Writing to read-only method \"{s}\" will throw", .{ name })) catch unreachable;
                 } else {
                     if (((expr_in.assign_target != .none) and ((kind == .private_get) or (kind == .private_static_get)))) {
                         r = logger.Range{ .loc = e_.index.loc, .len = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) };
-                        _ = ((p.log.addRangeWarningFmt(p.source, r, p.allocator, "Writing to getter-only property \"{s}\" will throw", .{ name })) catch unreachable);
+                        _ = (p.log.addRangeWarningFmt(p.source, r, p.allocator, "Writing to getter-only property \"{s}\" will throw", .{ name })) catch unreachable;
                     } else {
                         if (((expr_in.assign_target != .replace) and ((kind == .private_set) or (kind == .private_static_set)))) {
                             r = logger.Range{ .loc = e_.index.loc, .len = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(name.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(name.len)) else cp_cast_int(i32, name.len)))) };
-                            _ = ((p.log.addRangeWarningFmt(p.source, r, p.allocator, "Reading from setter-only property \"{s}\" will throw", .{ name })) catch unreachable);
+                            _ = (p.log.addRangeWarningFmt(p.source, r, p.allocator, "Reading from setter-only property \"{s}\" will throw", .{ name })) catch unreachable;
                         }
                     }
                 }
@@ -579,7 +579,7 @@ const index = p.visitExpr(e_.index);
             }
             if ((((p.options.bundle and ((expr_in.assign_target != .none) or is_delete_target)) and (std.meta.activeTag(e_.target.data) == .e_identifier)) and (p.symbols.items[@as(usize, @intCast(e_.target.data.e_identifier.ref.innerIndex()))].kind == .@"import"))) {
                 const r = js_lexer.rangeOfIdentifier(p.source, e_.target.loc);
-                _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot assign to property on import \"{s}\"", .{ p.symbols.items[@as(usize, @intCast(e_.target.data.e_identifier.ref.innerIndex()))].original_name })) catch unreachable);
+                _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot assign to property on import \"{s}\"", .{ p.symbols.items[@as(usize, @intCast(e_.target.data.e_identifier.ref.innerIndex()))].original_name })) catch unreachable;
             }
             return p.newExpr(e_, expr.loc);
     }
@@ -611,6 +611,9 @@ const old_delete_target = p.delete_target;
             p.delete_target = old_delete_target;
             }
             (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .has_chain_parent = true });
+            if (((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value).data == .e_undefined)) {
+                return p.newExpr(E.Boolean{ .value = true }, expr.loc);
+            }
 },
 else => {
 (if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value) = p.visitExprInOut((if (@typeInfo(@TypeOf(e_)) == .@"enum") @intFromEnum(e_) else e_.value), ExprIn{ .assign_target = e_.op.unaryAssignTarget() });
@@ -881,7 +884,7 @@ pub fn e_object(p: *P, expr: Expr, expr_in: ExprIn) Expr {
                     if (((((((!(property.*).flags.contains(.is_computed)) and (!(property.*).flags.contains(.was_shorthand))) and (!(property.*).flags.contains(.is_method))) and (expr_in.assign_target == .none)) and key.data.isStringValue()) and key.data.e_string.eqlComptime("__proto__"))) {
                         if (has_proto) {
                             const r = js_lexer.rangeOfIdentifier(p.source, key.loc);
-                            _ = ((p.log.addRangeError(p.source, r, "Cannot specify the \"__proto__\" property more than once per object")) catch unreachable);
+                            _ = (p.log.addRangeError(p.source, r, "Cannot specify the \"__proto__\" property more than once per object")) catch unreachable;
                         }
                         has_proto = true;
                     }
@@ -903,7 +906,7 @@ else => {
                 }
                 if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
                     if (((((((expr_in.assign_target == .none) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data == .e_class)) and (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data.e_class.should_lower_standard_decorators) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data.e_class.class_name == null)) and ((property.*).key != null)) and ((property.*).key.?.data == .e_string))) {
-                        p.decorator_class_name = (blk_catch_25: { break :blk_catch_25 (((property.*).key.?.data.e_string.string(p.allocator)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 null; }); });
+                        p.decorator_class_name = (((property.*).key.?.data.e_string.string(p.allocator)) catch null);
                     }
                     (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) = p.visitExprInOut((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?, ExprIn{ .assign_target = expr_in.assign_target });
                     p.decorator_class_name = null;
@@ -923,7 +926,7 @@ else => {
                     if ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value)) |val| {
                         _ = &val;
                         if ((std.meta.activeTag(val.data) == .e_identifier)) {
-                            (property.*).initializer = p.maybeKeepExprSymbolName((((property.*).initializer) orelse (unreachable)), p.symbols.items[@as(usize, @intCast(val.data.e_identifier.ref.innerIndex()))].original_name, was_anonymous_named_expr);
+                            (property.*).initializer = p.maybeKeepExprSymbolName((((property.*).initializer) orelse unreachable), p.symbols.items[@as(usize, @intCast(val.data.e_identifier.ref.innerIndex()))].original_name, was_anonymous_named_expr);
                         }
                     }
                 }
@@ -1066,7 +1069,7 @@ else => {
                 }
                 if (p.options.warn_about_unbundled_modules) {
                     const r = js_lexer.rangeOfIdentifier(p.source, e_.target.loc);
-                    _ = ((p.log.addRangeDebug(p.source, r, "This call to \"require\" will not be bundled because it has multiple arguments")) catch unreachable);
+                    _ = (p.log.addRangeDebug(p.source, r, "This call to \"require\" will not be bundled because it has multiple arguments")) catch unreachable;
                 }
                 if ((e_.args.len >= 1)) {
                     _ = bun.handleOom(p.checkDynamicSpecifier(e_.args.slice()[0], e_.target.loc, "require()"));
@@ -1128,11 +1131,11 @@ else => unreachable,
                         return p.newExpr(E.Undefined, e_.target.loc);
                     }
                     if (p.options.features.no_macros) {
-                        _ = ((p.log.addError(p.source, expr.loc, "Macros are disabled")) catch unreachable);
+                        _ = (p.log.addError(p.source, expr.loc, "Macros are disabled")) catch unreachable;
                         return p.newExpr(E.Undefined, expr.loc);
                     }
                     if (p.source.path.isNodeModule()) {
-                        _ = ((p.log.addError(p.source, expr.loc, "For security reasons, macros cannot be run from node_modules.")) catch unreachable);
+                        _ = (p.log.addError(p.source, expr.loc, "For security reasons, macros cannot be run from node_modules.")) catch unreachable;
                         return p.newExpr(E.Undefined, expr.loc);
                     }
                     const name = (((if (@typeInfo(@TypeOf(macro_ref_data)) == .@"enum" or @typeInfo(@TypeOf(macro_ref_data)) == .@"union") @tagName(macro_ref_data) else macro_ref_data.name)) orelse ((if (@typeInfo(@TypeOf(e_.target.data.e_dot)) == .@"enum" or @typeInfo(@TypeOf(e_.target.data.e_dot)) == .@"union") @tagName(e_.target.data.e_dot) else e_.target.data.e_dot.name)));
@@ -1142,10 +1145,10 @@ else => unreachable,
                     p.macro_call_count = (p.macro_call_count + 1);
                     const macro_result = (blk_catch_29: { break :blk_catch_29 ((p.options.macro_context.call(record.path.text, p.source.path.sourceDir(), p.log, p.source, record.range, copied, name)) catch |e| { _ = &e; if ((e == error.MacroFailed)) {
                         if ((p.log.msgs.items.len == start_error_count)) {
-                            _ = ((p.log.addError(p.source, expr.loc, "macro threw exception")) catch unreachable);
+                            _ = (p.log.addError(p.source, expr.loc, "macro threw exception")) catch unreachable;
                         }
                     } else {
-                        _ = ((p.log.addErrorFmt(p.source, expr.loc, p.allocator, "\"{s}\" error in macro", .{ @errorName(e) })) catch unreachable);
+                        _ = (p.log.addErrorFmt(p.source, expr.loc, p.allocator, "\"{s}\" error in macro", .{ @errorName(e) })) catch unreachable;
                     }
                     return expr; }); });
                     if ((macro_result.data != .e_call)) {
@@ -1179,7 +1182,7 @@ else => break :try_record_hook,
 }) {
                         _ = bun.assert(p.options.features.server_components.isServerSide());
                         if (((!bun.strings.startsWith(p.source.path.pretty, "node_modules")) and bun.strings.eqlComptime(original_name, "useState"))) {
-                            _ = (blk_catch_33: { break :blk_catch_33 ((p.log.addError(p.source, expr.loc, (blk_catch_32: { break :blk_catch_32 ((std.fmt.allocPrint(p.allocator, "\"useState\" is not available in a server component. If you need interactivity, consider converting part of this to a Client Component (by adding `\"use client\";` to the top of the file).", .{})) catch |e| { _ = &e; break :blk_catch_32 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_33 bun.handleOom(e); }); });
+                            if (p.log.addError(p.source, expr.loc, (blk_catch_32: { break :blk_catch_32 ((std.fmt.allocPrint(p.allocator, "\"useState\" is not available in a server component. If you need interactivity, consider converting part of this to a Client Component (by adding `\"use client\";` to the top of the file).", .{})) catch |e| { _ = &e; break :blk_catch_32 bun.handleOom(e); }); }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                     }
                 }
@@ -1238,10 +1241,10 @@ pub fn e_arrow(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             p.fn_or_arrow_data_visit = FnOrArrowDataVisit{ .is_arrow = true, .is_async = e_.is_async };
             const old_inside_async_arrow_fn = p.fn_only_data_visit.is_inside_async_arrow_fn;
             p.fn_only_data_visit.is_inside_async_arrow_fn = (e_.is_async or p.fn_only_data_visit.is_inside_async_arrow_fn);
-            _ = ((p.pushScopeForVisitPass(.function_args, expr.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.function_args, expr.loc)) catch unreachable;
             const dupe = ((p.allocator.dupe(Stmt, e_.body.stmts)) catch unreachable);
             _ = p.visitArgs(e_.args, VisitArgsOpts{ .has_rest_arg = e_.has_rest_arg, .body = dupe, .is_unique_formal_parameters = true });
-            _ = ((p.pushScopeForVisitPass(.function_body, e_.body.loc)) catch unreachable);
+            _ = (p.pushScopeForVisitPass(.function_body, e_.body.loc)) catch unreachable;
             var react_hook_data: ?ReactRefresh.HookContext = null;
             _ = &react_hook_data;
             const prev = p.react_refresh.hook_ctx_storage;
@@ -1253,7 +1256,7 @@ pub fn e_arrow(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             _ = &stmts_list;
             var temp_opts = PrependTempRefsOpts{ .kind = .fn_body };
             _ = &temp_opts;
-            _ = ((p.visitStmtsAndPrependTempRefs((&stmts_list), (&temp_opts))) catch unreachable);
+            _ = (p.visitStmtsAndPrependTempRefs((&stmts_list), (&temp_opts))) catch unreachable;
             _ = p.allocator.free(e_.body.stmts);
             e_.body.stmts = stmts_list.items;
             _ = p.popScope();
@@ -1346,21 +1349,21 @@ else => null,
                 return p.newExpr(E.Boolean{ .value = false }, loc);
             }
             if ((e_.args.len != 1)) {
-                _ = ((p.log.addError(p.source, loc, "feature() requires exactly one string argument")) catch unreachable);
+                _ = (p.log.addError(p.source, loc, "feature() requires exactly one string argument")) catch unreachable;
                 return p.newExpr(E.Boolean{ .value = false }, loc);
             }
             const arg = e_.args.slice()[0];
             if ((arg.data != .e_string)) {
-                _ = ((p.log.addError(p.source, arg.loc, "feature() argument must be a string literal")) catch unreachable);
+                _ = (p.log.addError(p.source, arg.loc, "feature() argument must be a string literal")) catch unreachable;
                 return p.newExpr(E.Boolean{ .value = false }, loc);
             }
             const flag_string = arg.data.e_string;
             if (flag_string.is_utf16) {
-                _ = ((p.log.addError(p.source, arg.loc, "feature() flag name must be an ASCII string")) catch unreachable);
+                _ = (p.log.addError(p.source, arg.loc, "feature() flag name must be an ASCII string")) catch unreachable;
                 return p.newExpr(E.Boolean{ .value = false }, loc);
             }
             if ((!p.in_branch_condition)) {
-                _ = ((p.log.addError(p.source, loc, "feature() from \"bun:bundle\" can only be used directly in an if statement or ternary condition")) catch unreachable);
+                _ = (p.log.addError(p.source, loc, "feature() from \"bun:bundle\" can only be used directly in an if statement or ternary condition")) catch unreachable;
                 return p.newExpr(E.Boolean{ .value = false }, loc);
             }
             const is_enabled = p.options.features.bundler_feature_flags.map.contains(flag_string.data);

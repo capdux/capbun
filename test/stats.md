@@ -24,6 +24,24 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batch 296A/297A 新增转绿（`1.4.6-debug`，累计 `1,501` 绿 + `216` 冻结 = `1,717 / 2,339 (73.4%)`，剩余 `622`）**：
+  - `test/js/bun/css/invalid-utf8-column.test.ts` (6 pass, 0 fail)
+  - `test/js/bun/bun-object/deep-equals.test.ts` (46 pass, 2 skip, 0 fail)
+  - `test/js/bun/md/md-spec.test.ts` (792 pass, 0 fail)
+  - `test/js/bun/http/bun-serve-html-manifest.test.ts` (6 pass, 0 fail)
+  - `test/bundler/bundler_drop.test.ts` (14 pass, 0 fail)
+
+- **2026-12-01 Batch 293A/294A 新增转绿（`1.4.6-debug`，累计 `1,496` 绿 + `216` 冻结 = `1,712 / 2,339 (73.2%)`，剩余 `627`）**：
+  - `test/js/web/timers/setImmediate.test.js` (3 pass, 0 fail)
+  - `test/js/web/fetch/fetch_headers.test.js` (10 pass, 0 fail)
+  - `test/bundler/css/css-modules.test.ts` (15 pass, 0 fail)
+  - `test/bundler/bundler_merged_enum.test.ts` (2 pass, 0 fail)
+
+- **2026-12-01 Batch 279A/281A/282A/285A 新增转绿（`1.4.6-debug`，累计 `1,492` 绿 + `216` 冻结 = `1,708 / 2,339 (73.0%)`，剩余 `631`）**：
+  - `test/js/node/util/node-inspect-tests/internal-inspect.test.js` (6 pass, 1 skip, 0 fail)
+  - `test/js/bun/http/bun-serve-routes.test.ts` (62 pass, 0 fail)
+  - `test/js/bun/http/proxy-stress-errors.test.ts` (53 pass, 0 fail)
+
 - **2026-12-01 Batch 268A/270A/271A/272R/273R 新增转绿（`1.4.6-debug`，累计 `1,489` 绿 + `216` 冻结 = `1,705 / 2,339 (72.9%)`，剩余 `634`）**：
   - `test/js/bun/jsc/common-strings.test.ts` (1 pass, 0 fail)
   - `test/js/node/http/node-http-ondata-reregister-leak.test.ts` (1 pass, 0 fail)

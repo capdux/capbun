@@ -540,7 +540,7 @@ void decorateSyntaxErrorStack(JSGlobalObject* globalObject, VM& vm, ThrowScope& 
         stack = tryMakeString("SyntaxError: "_s, parserError.message());
     }
 
-    String effectiveFilename = filename.isEmpty() ? "evalmachine.<anonymous>"_s : filename;
+    String effectiveFilename = filename.isNull() ? "evalmachine.<anonymous>"_s : filename;
     String decorated = tryMakeString(effectiveFilename, ":"_s, adjustedLine, "\n"_s, sourceLine, "\n"_s, caret, "\n\n"_s, stack);
     if (!decorated.isNull()) [[likely]] {
         errorInstance->putDirect(vm, vm.propertyNames->stack, jsString(vm, decorated), JSC::PropertyAttribute::DontEnum | 0);

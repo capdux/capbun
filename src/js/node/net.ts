@@ -2465,9 +2465,9 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
 
     listenInCluster(
       this,
-      null,
-      port,
-      4,
+      path ?? hostname ?? null,
+      path ? -1 : port,
+      path ? -1 : isIP(hostname) || 4,
       backlog,
       fd,
       exclusive,
@@ -2668,12 +2668,17 @@ function listenInCluster(
     fd: fd,
     flags,
     backlog,
+    isTLS: Boolean(tls),
     ...options,
   };
-  cluster._getServer(server, serverQuery, function listenOnPrimaryHandle(err, handle) {
+  cluster._getServer(server, serverQuery, function listenOnPrimaryHandle(err, handle, errorMessage) {
     err = checkBindError(err, port, handle);
     if (err) {
-      throw new ExceptionWithHostPort(err, "bind", address, port);
+      const ex = new ExceptionWithHostPort(err, "bind", address, port);
+      if (errorMessage) {
+        ex.message = `${ex.message}: ${errorMessage}`;
+      }
+      return process.nextTick(emitErrorNextTick, server, ex);
     }
     server[kRealListen](
       path,

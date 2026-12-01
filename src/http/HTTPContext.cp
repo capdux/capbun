@@ -130,6 +130,9 @@ pub struct _Handler<const ssl: bool> {
                     if (!client.checkServerIdentity(comptime ssl, socket, handshake_error, ssl_ptr, true)) {
                         return;
                     }
+                    if (client.flags.is_waiting_cert_verification) {
+                        return;
+                    }
                     // Peer chain + hostname verified: let the session sink
                     // flush its pending TLS 1.2 ticket (parked before this
                     // dispatch) and cache later TLS 1.3 tickets directly.

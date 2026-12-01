@@ -1,10 +1,13 @@
 #include "root.h"
 #include "headers.h"
+#include "UtilInspect.h"
 #include "JavaScriptCore/JSObject.h"
 #include "JavaScriptCore/JSFunction.h"
 #include "JavaScriptCore/JSString.h"
 #include "JavaScriptCore/JSCJSValue.h"
 #include "JavaScriptCore/JSGlobalObject.h"
+#include "JavaScriptCore/PropertyNameArray.h"
+#include "JavaScriptCore/Symbol.h"
 #include "ZigGlobalObject.h"
 #include "JavaScriptCore/ObjectConstructor.h"
 
@@ -63,6 +66,76 @@ extern "C" JSC::EncodedJSValue JSC__JSValue__callCustomInspectFunction(
     auto inspectRet = JSC::profiledCall(globalObject, ProfilingReason::API, functionToCall, callData, thisValue, arguments);
     RETURN_IF_EXCEPTION(scope, {});
     RELEASE_AND_RETURN(scope, JSValue::encode(inspectRet));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionGetOwnNonIndexProperties, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (callFrame->argumentCount() < 1) [[unlikely]] {
+        RELEASE_AND_RETURN(scope, JSValue::encode(JSC::constructEmptyArray(globalObject, nullptr, 0)));
+    }
+
+    JSValue value = callFrame->uncheckedArgument(0);
+    JSObject* object = value.toObject(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    constexpr uint32_t ONLY_ENUMERABLE = 2;
+    constexpr uint32_t SKIP_STRINGS = 8;
+    constexpr uint32_t SKIP_SYMBOLS = 16;
+
+    uint32_t filter = ONLY_ENUMERABLE;
+    if (callFrame->argumentCount() >= 2) {
+        JSValue filterValue = callFrame->uncheckedArgument(1);
+        if (!filterValue.isUndefined()) {
+            filter = filterValue.toUInt32(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+    }
+
+    const bool skipStrings = (filter & SKIP_STRINGS) != 0;
+    const bool skipSymbols = (filter & SKIP_SYMBOLS) != 0;
+    if (skipStrings && skipSymbols) {
+        RELEASE_AND_RETURN(scope, JSValue::encode(JSC::constructEmptyArray(globalObject, nullptr, 0)));
+    }
+
+    const PropertyNameMode nameMode = skipStrings
+        ? PropertyNameMode::Symbols
+        : (skipSymbols ? PropertyNameMode::Strings : PropertyNameMode::StringsAndSymbols);
+    const DontEnumPropertiesMode dontEnumMode = (filter & ONLY_ENUMERABLE) != 0
+        ? DontEnumPropertiesMode::Exclude
+        : DontEnumPropertiesMode::Include;
+
+    if (object->hasNonReifiedStaticProperties()) [[unlikely]] {
+        object->reifyAllStaticProperties(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    JSC::PropertyNameArrayBuilder propertyNames(vm, nameMode, PrivateSymbolMode::Exclude);
+    const bool isProxy = object->type() == JSC::ProxyObjectType;
+    if (isProxy) [[unlikely]] {
+        object->methodTable()->getOwnPropertyNames(object, globalObject, propertyNames, dontEnumMode);
+    } else {
+        object->getOwnNonIndexPropertyNames(globalObject, propertyNames, dontEnumMode);
+    }
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSC::JSArray* result = JSC::constructEmptyArray(globalObject, nullptr, isProxy ? 0 : propertyNames.size());
+    RETURN_IF_EXCEPTION(scope, {});
+
+    unsigned index = 0;
+    for (const auto& ident : propertyNames) {
+        if (isProxy && !ident.isSymbol() && JSC::parseIndex(ident).has_value())
+            continue;
+        JSValue key = ident.isSymbol()
+            ? JSValue(JSC::Symbol::create(vm, static_cast<SymbolImpl&>(*ident.impl())))
+            : JSValue(JSC::jsString(vm, ident.string()));
+        result->putDirectIndex(globalObject, index++, key);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(result));
 }
 
 }

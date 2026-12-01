@@ -56,7 +56,7 @@ const {
   checkShouldUseProxy,
 } = require("internal/http");
 
-const { globalAgent } = require("node:_http_agent");
+const { Agent, globalAgent } = require("node:_http_agent");
 const { IncomingMessage } = require("node:_http_incoming");
 const { OutgoingMessage } = require("node:_http_outgoing");
 
@@ -547,6 +547,10 @@ function ClientRequest(input, options, cb) {
             if (err.code === "ConnectionRefused") {
               err = new Error("ECONNREFUSED");
               err.code = "ECONNREFUSED";
+            } else if (err.code === "ConnectionClosed" && protocol === "https:") {
+              err = new ConnResetException(
+                "Client network socket disconnected before secure TLS connection was established",
+              );
             } else if (err.code === "InvalidContentLength") {
               err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
             } else if (err.code === "InvalidHTTPResponse") {
@@ -565,6 +569,7 @@ function ClientRequest(input, options, cb) {
             } catch (_err) {
               void _err;
             }
+            maybeEmitClose();
           })
           .finally(() => {
             if (!keepOpen) {
@@ -577,6 +582,52 @@ function ClientRequest(input, options, cb) {
 
       return this[kFetchRequest];
     };
+
+    const customCreateConnection =
+      typeof this[kAgent]?.createConnection === "function" &&
+      this[kAgent].createConnection !== Agent.prototype.createConnection;
+
+    if (customCreateConnection) {
+      const [url, proxy] = getURL(host);
+      try {
+        this[kAgent].createConnection(
+          {
+            host,
+            port: this[kPort],
+            path: this[kSocketPath],
+            ...options,
+          },
+          (err, _socket) => {
+            if (err) {
+              if (!!$debug) globalReportError(err);
+              try {
+                this.emit("error", err);
+              } catch (_err) {
+                void _err;
+              }
+              maybeEmitClose();
+              return;
+            }
+            go(url, proxy, false);
+          },
+        );
+      } catch (err) {
+        if (!!$debug) globalReportError(err);
+        process.nextTick(
+          (self, err) => {
+            try {
+              self.emit("error", err);
+            } catch (_err) {
+              void _err;
+            }
+            maybeEmitClose();
+          },
+          this,
+          err,
+        );
+      }
+      return true;
+    }
 
     if (isIP(host) || !options.lookup) {
       // Don't need to bother with lookup if it's already an IP address or no lookup function is provided.

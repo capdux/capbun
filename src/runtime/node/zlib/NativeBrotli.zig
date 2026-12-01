@@ -334,6 +334,7 @@ write_in_progress: bool = false,
 pending_close: bool = false,
 pending_reset: bool = false,
 closed: bool = false,
+wasm_in_buf: ?[]u8 = null,
 task: jsc.WorkPoolTask = .{ .callback = undefined },
 
 pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!*NativeBrotli {
@@ -424,6 +425,11 @@ pub fn params(self: *NativeBrotli, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bu
 }
 
 pub fn deinit(self: *NativeBrotli) void {
+        if (self.wasm_in_buf) |wasm_buf| {
+            _ = &wasm_buf;
+            _ = bun.default_allocator.free(wasm_buf);
+            self.wasm_in_buf = null;
+        }
         _ = self.this_value.deinit();
         _ = self.poll_ref.deinit();
         switch (self.stream.mode) {

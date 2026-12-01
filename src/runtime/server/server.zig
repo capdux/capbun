@@ -401,7 +401,11 @@ pub fn bundledHTMLManifestItemFromJS(argument: jsc.JSValue, index_path: []const 
             var ___guard_path_moved = false; _ = &___guard_path_moved;
             defer if (!___guard_path_moved) { ___guard_path_moved = true; const __T = @TypeOf(_guard_path); if (@typeInfo(__T) == .optional) { if (_guard_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path; _drop_val.__cp_deinit(); } };
             const cwd = (if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(path.path.slice())) bun.StandaloneModuleGraph.targetBasePublicPath(bun.Environment.os, "root/") else bun.fs.FileSystem.instance.top_level_dir);
-            const parts: [1][]const u8 = .{ path.path.slice() };
+            const path_slice = path.path.slice();
+            if (((path_slice.len >= bun.MAX_PATH_BYTES) or ((!std.fs.path.isAbsolute(path_slice)) and ((((cwd.len + 1) + path_slice.len) >= bun.MAX_PATH_BYTES) or (((bun.fs.FileSystem.instance.top_level_dir.len + 1) + path_slice.len) >= bun.MAX_PATH_BYTES))))) {
+                return init_ctx.global.throwInvalidArguments("Bundled file path is too long", .{});
+            }
+            const parts: [1][]const u8 = .{ path_slice };
             const abs_path = bun.fs.FileSystem.instance.abs((&parts));
             var relative_path = bun.fs.FileSystem.instance.relative(cwd, abs_path);
             _ = &relative_path;
@@ -2188,7 +2192,7 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             defer if (!___guard_args_slice_moved) { ___guard_args_slice_moved = true; const __T = @TypeOf(_guard_args_slice); if (@typeInfo(__T) == .optional) { if (_guard_args_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args_slice; _drop_val.__cp_deinit(); } };
             var new_config: ServerConfig = .{};
             _ = &new_config;
-            _ = try ServerConfig.fromJS(globalThis, (&new_config), (&args_slice), .{ .allow_bake_config = false, .is_fetch_required = true, .has_user_routes = (self.user_routes.items.len > 0), .has_existing_fetch = ((self.config.onRequest != .zero) or (self.config.onNodeHTTPRequest != .zero)) });
+            _ = try ServerConfig.fromJS(globalThis, (&new_config), (&args_slice), .{ .allow_bake_config = false, .is_fetch_required = true, .has_user_routes = (self.user_routes.items.len > 0), .has_existing_fetch = (self.config.onRequest != .zero) });
             if (globalThis.hasException()) {
                 _ = new_config.deinit();
                 return error.JSError;
@@ -3376,19 +3380,28 @@ pub fn warn(p: *void, _: *Ctx.Resp) void {
                 const raw_path = req.url();
                 const path = blk: {
                 const rest = (if (strings.hasPrefixComptime(raw_path, "http://")) raw_path["http://".len..] else (if (strings.hasPrefixComptime(raw_path, "https://")) raw_path["https://".len..] else break :blk raw_path));
-                if (strings.indexOfChar(rest, 47)) |slash_idx| {
-                    _ = &slash_idx;
-                    break :blk rest[slash_idx..];
+                const slash_idx = strings.indexOfChar(rest, 47);
+                const query_idx = strings.indexOfChar(rest, 63);
+                if (((query_idx != null) and ((slash_idx == null) or (query_idx.? < slash_idx.?)))) {
+                    break :blk rest[query_idx.?..];
+                }
+                if ((slash_idx != null)) {
+                    break :blk rest[slash_idx.?..];
                 }
                 break :blk "/";
 };
-                if (((path.len > 0) and (path[0] == 47))) {
+                if (((path.len > 0) and ((path[0] == 47) or (path[0] == 63)))) {
+                    const slash_prefix = (if ((path[0] == 63)) "/" else "");
                     if (req.header("host")) |host| {
                         _ = &host;
                         const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
-                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}", .{ fmt, path }));
+                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
                     } else {
-                        request_object.url = bun.String.cloneUTF8(path);
+                        if ((path[0] == 63)) {
+                            request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{ path }));
+                        } else {
+                            request_object.url = bun.String.cloneUTF8(path);
+                        }
                     }
                 } else {
                     request_object.url = bun.String.cloneUTF8(path);

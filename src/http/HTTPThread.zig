@@ -256,9 +256,11 @@ has_pending_queued_abort: bool = false,
 queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = .{},
 queued_writes: std.ArrayListUnmanaged(WriteMessage) = .{},
 queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = .{},
+queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = .{},
 queued_shutdowns_lock: bun.Mutex = .{},
 queued_writes_lock: bun.Mutex = .{},
 queued_response_body_drains_lock: bun.Mutex = .{},
+queued_cert_verified_lock: bun.Mutex = .{},
 queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = .{},
 has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 timer: std.time.Timer,
@@ -628,10 +630,50 @@ const is_tls = false;
         }
 }
 
+pub fn drainQueuedCertVerified(self: *HTTPThread) void {
+        while (true) {
+            _ = self.queued_cert_verified_lock.lock();
+            var queued_cert_verified = self.queued_cert_verified;
+            _ = &queued_cert_verified;
+            self.queued_cert_verified = .{};
+            _ = self.queued_cert_verified_lock.unlock();
+            var _qcv_guard = DeinitWithAllocGuard(@TypeOf(queued_cert_verified)){ .ptr = (&queued_cert_verified), .alloc = bun.default_allocator };
+            _ = &_qcv_guard;
+            var ___qcv_guard_moved = false; _ = &___qcv_guard_moved;
+            defer if (!___qcv_guard_moved) { ___qcv_guard_moved = true; const __T = @TypeOf(_qcv_guard); if (@typeInfo(__T) == .optional) { if (_qcv_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qcv_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qcv_guard; _drop_val.__cp_deinit(); } };
+            for (queued_cert_verified.items) |msg| {
+                _ = &msg;
+                if (bun.http.socket_async_http_abort_tracker.get(msg.async_http_id)) |socket_ptr| {
+                    _ = &socket_ptr;
+                    switch (socket_ptr) {
+.SocketTLS => |socket| {
+const tagged = HTTPContextTLS.getTaggedFromSocket(socket);
+                    if (tagged.get(bun.http)) |client| {
+                        _ = &client;
+                        _ = client.onCertVerified(true, socket);
+                    }
+},
+.SocketTCP => |socket| {
+const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
+                    if (tagged.get(bun.http)) |client| {
+                        _ = &client;
+                        _ = client.onCertVerified(false, socket);
+                    }
+},
+}
+                }
+            }
+            if ((queued_cert_verified.items.len == 0)) {
+                break;
+            }
+        }
+}
+
 pub fn drainEvents(self: *HTTPThread) void {
         _ = self.drainQueuedHTTPResponseBodyDrains();
         _ = self.drainQueuedWrites();
         _ = self.drainQueuedShutdowns();
+        _ = self.drainQueuedCertVerified();
         _ = bun.http.H3.PendingConnect.drainResolved();
         for (self.queued_threadlocal_proxy_derefs.items) |http| {
             _ = &http;
@@ -778,6 +820,23 @@ pub fn scheduleShutdown(self: *HTTPThread, http: *AsyncHTTP) void {
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
             _ = bun.handleOom(self.queued_shutdowns.append(bun.default_allocator, .{ .async_http_id = http.async_http_id }));
+        }
+        if (self.has_awoken.load(.monotonic)) {
+            _ = self.loop.loop.wakeup();
+        }
+}
+
+pub fn scheduleCertVerified(self: *HTTPThread, http: *AsyncHTTP) void {
+        {
+            _ = self.queued_cert_verified_lock.lock();
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
+            break :blk (&self.queued_cert_verified_lock);
+
+}) };
+            _ = &_lock_guard;
+            var ___lock_guard_moved = false; _ = &___lock_guard_moved;
+            defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
+            _ = bun.handleOom(self.queued_cert_verified.append(bun.default_allocator, .{ .async_http_id = http.async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();

@@ -221,7 +221,8 @@ pub struct Flags {
     force_http1: bool = false,
     force_http3: bool = false,
     h3_retried: bool = false,
-    _: u11 = 0,
+    is_waiting_cert_verification: bool = false,
+    _: u10 = 0,
 }
 
 pub const SOCKET_FLAGS: u32 = if (bun.Environment.isLinux)
@@ -417,7 +418,7 @@ pub fn checkServerIdentity(
             if (x509 := bun.BoringSSL.c.sk_X509_value(cert_chain, 0)) {
                 const hostname = getTlsHostname(client, allowProxyUrl);
 
-                if (client.signals.get(.cert_errors)) {
+                if (client.signals.get(.cert_errors) && !(allowProxyUrl && client.http_proxy != null && client.url.isHTTPS())) {
                     const cert_size = bun.BoringSSL.c.i2d_X509(x509, null);
                     const cert = bun.handleOom(bun.default_allocator.alloc(u8, @intCast(cert_size)));
                     let cert_ptr = cert.ptr;
@@ -434,6 +435,7 @@ pub fn checkServerIdentity(
                         },
                     };
 
+                    client.flags.is_waiting_cert_verification = true;
                     client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
                     return true;
                 } else {
@@ -1838,6 +1840,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 }
             }
 
+            if (_.flags.is_waiting_cert_verification) {
+                return;
+            }
+
             switch (_.state.request_stage) {
                 .pending, .headers, .opened => {
                     log("sendInitialRequestPayload", .{});
@@ -2043,6 +2049,21 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
         }
 
+        pub fn onCertVerified(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
+            if (!_.flags.is_waiting_cert_verification) return;
+            _.flags.is_waiting_cert_verification = false;
+            if (_.state.stage == .done || _.state.stage == .fail) return;
+            if (_.proxy_tunnel != null) {
+                _.onWritable(true, is_ssl, socket);
+            } else {
+                if (comptime is_ssl) {
+                    const ssl_ptr: *bun.BoringSSL.c.SSL = unsafe { @ptrCast(socket.getNativeHandle()) };
+                    bun.http.session_cache.arm(ssl_ptr);
+                }
+                _.firstCall(is_ssl, socket);
+            }
+        }
+
         pub fn closeAndFail(*_, err: anyerror, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket)  {
             log("closeAndFail: {s}", .{@errorName(err)});
             if (comptime Environment.isMac) {
@@ -2140,12 +2161,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 }
 
                 if (response.status_code >= 100 && response.status_code < 200) {
-                    log("information headers", .{});
-                    _.state.pending_response = null;
-                    if (to_read.len == 0) {
-                        return;
+                    if (!(_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code != 100)) {
+                        log("information headers", .{});
+                        _.state.pending_response = null;
+                        if (to_read.len == 0) {
+                            return;
+                        }
+                        continue;
                     }
-                    continue;
                 }
 
                 break;
@@ -2906,7 +2929,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 // proxy denied connection so return proxy result (407, 403 etc)
                 _.flags.proxy_tunneling = false;
                 _.flags.disable_keepalive = true;
-                is_proxy_connect_failure = true;
+                _.cloneMetadata();
+                return error.ERR_PROXY_TUNNEL;
             }
 
             // RFC 9112 §9.3: an HTTP/1.0 response is non-persistent unless it says

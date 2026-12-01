@@ -3,6 +3,7 @@ const { isArrayBuffer, isArrayBufferView, isTypedArray } = require("node:util/ty
 const net = require("node:net");
 const Duplex = require("internal/streams/duplex");
 const addServerName = $newZigFunction("Listener.zig", "jsAddServerName", 3);
+const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
 const { throwNotImplemented } = require("internal/shared");
 const { throwOnInvalidTLSArray } = require("internal/tls");
 const { validateString, validateFunction, validateArray } = require("internal/validators");
@@ -599,6 +600,116 @@ function TLSSocket(socket?, options?) {
   this[ksession] = options.session || null;
   this.clientRenegotiationLimit = options.clientRenegotiationLimit ?? CLIENT_RENEG_LIMIT;
   this.clientRenegotiationWindow = options.clientRenegotiationWindow ?? CLIENT_RENEG_WINDOW;
+
+  if (options.isServer && isNetSocketOrDuplex) {
+    this.isServer = true;
+    this.server = options.server;
+    this._requestCert = Boolean(options.requestCert);
+    if (options.rejectUnauthorized !== undefined) {
+      this._rejectUnauthorized = options.rejectUnauthorized;
+    }
+    this._SNICallback = options.SNICallback;
+
+    const alpnBuf = this.ALPNProtocols
+      ? Buffer.isBuffer(this.ALPNProtocols)
+        ? this.ALPNProtocols.buffer.slice(
+            this.ALPNProtocols.byteOffset,
+            this.ALPNProtocols.byteOffset + this.ALPNProtocols.byteLength,
+          )
+        : this.ALPNProtocols
+      : null;
+
+    const [tlsHandle, events] = upgradeDuplexToTLS(socket, {
+      isServer: true,
+      tls: {
+        key: options.key,
+        cert: options.cert,
+        ca: options.ca,
+        passphrase: options.passphrase,
+        requestCert: this._requestCert,
+        rejectUnauthorized: this._rejectUnauthorized,
+        ALPNProtocols: alpnBuf,
+        ciphers: this.ciphers,
+        secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
+      },
+      socket: {
+        open(s) {
+          const self = s.data?.self;
+          if (!self) return;
+          self.connecting = false;
+        },
+        data(s, buffer) {
+          const self = s.data?.self;
+          if (!self) return;
+          self._unrefTimer();
+          self.bytesRead += buffer.length;
+          if (!self.push(buffer)) s.pause();
+        },
+        drain(s) {
+          const self = s.data?.self;
+          if (!self) return;
+          self.emit("drain");
+        },
+        end(s) {
+          const self = s.data?.self;
+          if (!self || self._readableState?.ended) return;
+          self.push(null);
+          self.read(0);
+        },
+        close(s, err) {
+          const self = s.data?.self;
+          if (!self) return;
+          self.destroy(err);
+        },
+        handshake(s, success, verifyError) {
+          const self = s.data?.self;
+          if (!self) return;
+          if (!success && verifyError?.code === "ECONNRESET") {
+            const err = new Error("socket hang up");
+            (err as any).code = "ECONNRESET";
+            self.emit("_tlsError", err);
+            self.server?.emit("tlsClientError", err, self);
+            self._hadError = true;
+            self.destroy();
+            return;
+          }
+          self._securePending = false;
+          self.secureConnecting = false;
+          self._secureEstablished = !!success;
+          self.servername = s.getServername();
+          self.alpnProtocol = s.alpnProtocol;
+          if (self._requestCert || self._rejectUnauthorized) {
+            if (verifyError) {
+              self.authorized = false;
+              self.authorizationError = verifyError.code || verifyError.message;
+              if (self._rejectUnauthorized) {
+                self.server?.emit("tlsClientError", verifyError, self);
+                self.emit("secure", self);
+                self.destroy();
+                return;
+              }
+            } else {
+              self.authorized = true;
+            }
+          } else {
+            self.authorized = false;
+          }
+          self.emit("secure", self);
+        },
+        error(s, error) {
+          const self = s.data?.self;
+          if (!self) return;
+          self.emit("error", error);
+        },
+      },
+      data: { self: this },
+    });
+    socket.on("data", events[0]);
+    socket.on("end", events[1]);
+    socket.on("drain", events[2]);
+    socket.on("close", events[3]);
+    this._handle = tlsHandle;
+  }
 }
 $toClass(TLSSocket, "TLSSocket", NetSocket);
 
@@ -800,6 +911,31 @@ function Server(options, secureConnectionListener): void {
   this.ALPNProtocols = undefined;
 
   let contexts: Map<string, typeof InternalSecureContext> | null = null;
+
+  this.on("connection", socket => {
+    if (socket instanceof TLSSocket) return;
+    const tlsSocket = new TLSSocket(socket, {
+      isServer: true,
+      server: this,
+      key: this.key,
+      cert: this.cert,
+      ca: this.ca,
+      passphrase: this.passphrase,
+      secureOptions: this.secureOptions,
+      rejectUnauthorized: this._rejectUnauthorized,
+      requestCert: this._requestCert,
+      allowPartialTrustChain: this.allowPartialTrustChain,
+      ALPNProtocols: this.ALPNProtocols,
+      ciphers: this.ciphers,
+      secureContext: this._secureContext,
+      contexts: contexts,
+      clientRenegotiationLimit: CLIENT_RENEG_LIMIT,
+      clientRenegotiationWindow: CLIENT_RENEG_WINDOW,
+    });
+    tlsSocket.on("secure", () => {
+      this.emit("secureConnection", tlsSocket);
+    });
+  });
 
   this.addContext = function (hostname, context) {
     if (typeof hostname !== "string") {

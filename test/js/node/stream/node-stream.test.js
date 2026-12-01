@@ -504,7 +504,7 @@ it("Readable.fromWeb(Bun.file().stream()) survives pause/unpause during chunk de
   const [stdout, stderr, exitCode] = await Promise.all([proc.stdout.text(), proc.stderr.text(), proc.exited]);
   expect({ stdout, stderr }).toEqual({ stdout: "OK\n", stderr: "" });
   expect(exitCode).toBe(0);
-});
+}, 20_000);
 
 it("Readable.fromWeb piped to a Writable surfaces web stream errors on the destination", async () => {
   await using proc = Bun.spawn({

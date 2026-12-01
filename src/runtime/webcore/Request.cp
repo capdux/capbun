@@ -65,6 +65,11 @@ struct DestroyGuard<T> {
     }
 }
 
+struct StrippedAbsoluteFormURL {
+    path_and_query: []const u8,
+    needs_leading_slash: bool,
+}
+
 @packed(u8)
 pub struct Flags {
     redirect: FetchRedirect = .follow,
@@ -538,17 +543,23 @@ pub static fn getUrl(client: *Request, globalObject: *jsc.JSGlobalObject): bun.J
     return client.url.toJS(globalObject);
 }
 
-static fn stripAbsoluteFormSchemeAuthority(req_url: []const u8): []const u8 {
+static fn stripAbsoluteFormSchemeAuthority(req_url: []const u8): StrippedAbsoluteFormURL {
     const rest = if (strings.hasPrefixComptime(req_url, "http://"))
         req_url["http://".len..]
     else if (strings.hasPrefixComptime(req_url, "https://"))
         req_url["https://".len..]
     else
-        return req_url;
-    if (slash_idx := strings.indexOfChar(rest, '/')) {
-        return rest[slash_idx..];
+        return StrippedAbsoluteFormURL{ path_and_query: req_url, needs_leading_slash: false };
+
+    const slash_idx = strings.indexOfChar(rest, '/');
+    const query_idx = strings.indexOfChar(rest, '?');
+    if (query_idx != null && (slash_idx == null || query_idx.? < slash_idx.?)) {
+        return StrippedAbsoluteFormURL{ path_and_query: rest[query_idx.?..], needs_leading_slash: true };
     }
-    return "/";
+    if (slash_idx != null) {
+        return StrippedAbsoluteFormURL{ path_and_query: rest[slash_idx.?..], needs_leading_slash: false };
+    }
+    return StrippedAbsoluteFormURL{ path_and_query: "/", needs_leading_slash: false };
 }
 
 pub static fn sizeOfURL(client: *const Request): usize {
@@ -556,17 +567,19 @@ pub static fn sizeOfURL(client: *const Request): usize {
         return client.url.byteSlice().len;
 
     if (req := client.request_context.getRequest()) {
-        const req_url = stripAbsoluteFormSchemeAuthority(req.url());
-        if (req_url.len > 0 && req_url[0] == '/') {
+        const stripped = stripAbsoluteFormSchemeAuthority(req.url());
+        const req_url = stripped.path_and_query;
+        const slash_len: usize = if (stripped.needs_leading_slash) 1 else 0;
+        if (stripped.needs_leading_slash || (req_url.len > 0 && req_url[0] == '/')) {
             if (host := req.header("host")) {
                 const fmt = bun.fmt.HostFormatter{
                     is_https: client.flags.https,
                     host: host,
                 };
-                return client.getProtocol().len + req_url.len + std.fmt.count("{f}", .{fmt});
+                return client.getProtocol().len + slash_len + req_url.len + std.fmt.count("{f}", .{fmt});
             }
         }
-        return req_url.len;
+        return slash_len + req_url.len;
     }
 
     return 0;
@@ -583,16 +596,19 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
     if (!client.url.isEmpty()) return;
 
     if (req := client.request_context.getRequest()) {
-        const req_url = stripAbsoluteFormSchemeAuthority(req.url());
-        if (req_url.len > 0 && req_url[0] == '/') {
+        const stripped = stripAbsoluteFormSchemeAuthority(req.url());
+        const req_url = stripped.path_and_query;
+        const slash_prefix: []const u8 = if (stripped.needs_leading_slash) "/" else "";
+        if (stripped.needs_leading_slash || (req_url.len > 0 && req_url[0] == '/')) {
             if (host := req.header("host")) {
                 const fmt = bun.fmt.HostFormatter{
                     is_https: client.flags.https,
                     host: host,
                 };
-                const url_bytelength = std.fmt.count("{s}{f}{s}", .{
+                const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{
                     client.getProtocol(),
                     fmt,
+                    slash_prefix,
                     req_url,
                 });
 
@@ -602,9 +618,10 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
 
                 if (url_bytelength < 128) {
                     let buffer: [128]u8 = undefined;
-                    const url = std.fmt.bufPrint(&buffer, "{s}{f}{s}", .{
+                    const url = std.fmt.bufPrint(&buffer, "{s}{f}{s}{s}", .{
                         client.getProtocol(),
                         fmt,
+                        slash_prefix,
                         req_url,
                     }) catch @panic("Unexpected error while printing URL");
 
@@ -632,9 +649,10 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
                     const created = bun.String.createUninitialized(.latin1, url_bytelength);
                     client.url = created[0];
                     const bytes = created[1];
-                    * = std.fmt.bufPrint(bytes, "{s}{f}{s}", .{
+                    * = std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{
                         client.getProtocol(),
                         fmt,
+                        slash_prefix,
                         req_url,
                     }) catch e => {
                         if (e == error.NoSpaceLeft) unreachable;
@@ -642,9 +660,10 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
                     };
                 } else {
                     // slow path
-                    const temp_url = std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}", .{
+                    const temp_url = std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{
                         client.getProtocol(),
                         fmt,
+                        slash_prefix,
                         req_url,
                     })?;
                     const _temp_url_guard = FreeGuard<@TypeOf(temp_url)>{ alloc: bun.default_allocator, slice: temp_url };
@@ -662,10 +681,17 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
             }
         }
 
-        if (comptime Environment.allow_assert) {
-            bun.assert(client.sizeOfURL() == req_url.len);
+        if (stripped.needs_leading_slash) {
+            if (comptime Environment.allow_assert) {
+                bun.assert(client.sizeOfURL() == 1 + req_url.len);
+            }
+            client.url = bun.String.createFormat("/{s}", .{req_url})?;
+        } else {
+            if (comptime Environment.allow_assert) {
+                bun.assert(client.sizeOfURL() == req_url.len);
+            }
+            client.url = bun.String.cloneUTF8(req_url);
         }
-        client.url = bun.String.cloneUTF8(req_url);
     }
 }
 

@@ -162,12 +162,18 @@ class TestContext {
   }
 
   describe(arg0: unknown, arg1: unknown, arg2: unknown) {
-    const { name, fn } = createDescribe(arg0, arg1, arg2);
+    const { name, fn, options } = createDescribe(arg0, arg1, arg2);
 
     this.#checkNotInsideTest("describe");
 
     const { describe } = bunTest();
-    describe(name, fn);
+    if (options.todo) {
+      describe.todo(name, fn);
+    } else if (options.skip) {
+      describe.skip(name, fn);
+    } else {
+      describe(name, fn);
+    }
   }
 
   #checkNotInsideTest(fn: string) {
@@ -191,9 +197,15 @@ function bunTest() {
 let ctx: TestContext | undefined = undefined;
 
 function describe(arg0: unknown, arg1: unknown, arg2: unknown) {
-  const { name, fn } = createDescribe(arg0, arg1, arg2);
+  const { name, fn, options } = createDescribe(arg0, arg1, arg2);
   const { describe } = bunTest();
-  describe(name, fn);
+  if (options.todo) {
+    describe.todo(name, fn);
+  } else if (options.skip) {
+    describe.skip(name, fn);
+  } else {
+    describe(name, fn);
+  }
 }
 
 describe.skip = function (arg0: unknown, arg1: unknown, arg2: unknown) {

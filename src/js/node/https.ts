@@ -37,6 +37,9 @@ function get(input, options, cb) {
 function Agent(options) {
   if (!(this instanceof Agent)) return new Agent(options);
 
+  this.defaultPort = 443;
+  this.protocol = "https:";
+  options = { defaultPort: 443, protocol: "https:", ...options };
   http.Agent.$apply(this, [options]);
   this.defaultPort = 443;
   this.protocol = "https:";

@@ -308,6 +308,9 @@ if ((!client.checkServerIdentity(false, socket, handshake_error, ssl_ptr, false)
 },
 }
                 }
+                if (client.flags.is_waiting_cert_verification) {
+                    return;
+                }
                 switch (proxy.socket) {
 .ssl => |socket| {
 _ = client.onWritable(true, true, socket);

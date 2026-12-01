@@ -773,11 +773,11 @@ pub fn endCurrentBlock(p: *Parser): void ! std.mem.Allocator.Error {
 
 pub fn consumeRefDefsFromCurrentBlock(p: *Parser) {
     const items = p.current_block_lines.items;
-    if (items.len == 0) return;
+    if (items.len <= 1) return;
 
     // Merge lines into buffer for ref def parsing
     p.buffer.clearRetainingCapacity();
-    for (vline of items) {
+    for (vline of items[0 .. items.len - 1]) {
         if (vline.beg > vline.end || vline.end > p.size) continue;
         if (p.buffer.items.len > 0) {
             p.buffer.append(p.allocator, '\n') catch {};

@@ -160,7 +160,7 @@ export struct NewZlibReader<Writer, const buffer_size: usize> {
             avail_in: input.len as u32,
             total_in: input.len as u32,
 
-            next_out: (*zlib_reader.buf!) as [*]u8!,
+            next_out: unsafe { (*zlib_reader.buf!) as [*]u8! },
             avail_out: buffer_size,
             total_out: buffer_size,
 
@@ -445,6 +445,7 @@ export struct ZlibReaderArrayList {
 
         while (_.state == State.Uninitialized || _.state == State.Inflating) {
             if (_.zlib.avail_out == 0) {
+                _.list.items.len = _.zlib.total_out;
                 const initial = _.list.items.len;
                 _.list.ensureUnusedCapacity(_.list_allocator, 4096)?;
                 _.list.expandToCapacity();
@@ -866,6 +867,7 @@ export struct ZlibCompressorArrayList {
 
         while (_.state == State.Uninitialized || _.state == State.Inflating) {
             if (_.zlib.avail_out == 0) {
+                _.list.items.len = _.zlib.total_out;
                 const initial = _.list.items.len;
                 _.list.ensureUnusedCapacity(_.list_allocator, 4096)?;
                 _.list.expandToCapacity();

@@ -693,7 +693,7 @@ export class FetchTasklet {
             _.onBodyReceived()?;
             return;
         }
-        if (_.metadata == null && _.result.isSuccess()) return;
+        if (_.metadata == null && _.result.certificate_info == null && _.result.isSuccess()) return;
 
         if (_.is_waiting_abort) {
             return;
@@ -723,6 +723,12 @@ export class FetchTasklet {
 
                 tracker.didDispatch(globalThis);
                 _.promise.deinit();
+                return;
+            }
+            if (http_ := _.http) {
+                bun.http.http_thread.scheduleCertVerified(http_);
+            }
+            if (_.metadata == null && _.result.isSuccess()) {
                 return;
             }
         }
@@ -860,6 +866,33 @@ export class FetchTasklet {
 
         if (reason := _.result.abortReason()) {
             return .{ .AbortReason = reason };
+        }
+
+        if (_.result.fail.? == error.ERR_PROXY_TUNNEL) {
+            const globalThis = _.global_this;
+            let status_code: u16 = 0;
+            let status_text: string = "";
+            let headers_js: jsc.JSValue = .js_undefined;
+            if (metadata := _.metadata) {
+                const http_response = metadata.response;
+                status_code = @as(u16, @truncate(http_response.status_code));
+                status_text = http_response.status;
+                headers_js = FetchHeaders.createFromPicoHeaders(http_response.headers).toJS(globalThis);
+            } else {
+                headers_js = FetchHeaders.createEmpty().toJS(globalThis);
+            }
+            const msg = handleOom(BunString.createFormat("Proxy connection failed with status {d}", .{status_code}));
+            const js_err = msg.toErrorInstance(globalThis);
+            let code_str = BunString.static("ERR_PROXY_TUNNEL");
+            const code_js = code_str.toJS(globalThis) catch .js_undefined;
+            js_err.put(globalThis, "code", code_js);
+            js_err.put(globalThis, "status", jsc.JSValue.jsNumber(status_code));
+            let status_bun = BunString.createAtomIfPossible(status_text);
+            const _guard_status = DerefGuard<BunString>{ ptr: &status_bun };
+            const status_js = status_bun.toJS(globalThis) catch .js_undefined;
+            js_err.put(globalThis, "statusText", status_js);
+            js_err.put(globalThis, "headers", headers_js);
+            return .{ .JSValue = jsc.Strong.Optional.create(js_err, globalThis) };
         }
 
         switch (_.result.fail.?) {

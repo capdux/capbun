@@ -234,6 +234,7 @@ struct NamedPipeCtxErrGuard {
         const final_sni_ctx = sni_ctx.?;
 
         ls.removeServerName(server_name);
+        BoringSSL.SSL_CTX_set_alpn_select_cb(final_sni_ctx, api.socket.selectALPNCallback, null);
         const ok = ls.addServerName(server_name, final_sni_ctx, null);
         BoringSSL.SSL_CTX_free(final_sni_ctx);
         if (!ok) {

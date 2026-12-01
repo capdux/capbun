@@ -135,6 +135,8 @@ extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 
+extern "c" fn JSC__JSValue__isWasmMemory(v: jsc.JSValue) callconv(.c) bool;
+
 pub fn _AsyncJob(comptime T: type) type {
         return struct {
 
@@ -156,7 +158,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
         const arguments = callframe.arguments_old(2).ptr;
         var data: ZigString.Slice = data_blk: {
         const data: jsc.JSValue = arguments[0];
-        if ((data == .zero)) {
+        if (((data == .zero) or data.isUndefined())) {
             return globalThis.throwInvalidArgumentTypeValue("data", "string or an instance of Buffer, TypedArray, or DataView", .js_undefined);
         }
         if (data.isStringLiteral()) {
@@ -168,16 +170,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
             _ = &buf_val;
             buffer = buf_val;
         } else {
-            var ty_str = data.jsTypeString(globalThis).toSlice(globalThis, bun.default_allocator);
-            _ = &ty_str;
-            var _ty_guard = DeinitGuard(@TypeOf(ty_str)){ .ptr = (blk: {
-            break :blk (&ty_str);
-
-}) };
-            _ = &_ty_guard;
-            var ___ty_guard_moved = false; _ = &___ty_guard_moved;
-            defer if (!___ty_guard_moved) { ___ty_guard_moved = true; const __T = @TypeOf(_ty_guard); if (@typeInfo(__T) == .optional) { if (_ty_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ty_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ty_guard; _drop_val.__cp_deinit(); } };
-            return globalThis.ERR(.INVALID_ARG_TYPE, "The \"data\" property must be an instance of Buffer, TypedArray, DataView, or ArrayBuffer. Received {s}", .{ ty_str.slice() }).throw();
+            return globalThis.throwInvalidArgumentTypeValue("data", "string or an instance of Buffer, TypedArray, or DataView", data);
         }
         break :data_blk ZigString.Slice.fromUTF8NeverFree(buffer.slice());
 };
@@ -191,7 +184,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSE
         defer if (!___data_guard_moved) { ___data_guard_moved = true; const __T = @TypeOf(_data_guard); if (@typeInfo(__T) == .optional) { if (_data_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _data_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _data_guard; _drop_val.__cp_deinit(); } };
         const value: u32 = blk: {
         const value: jsc.JSValue = arguments[1];
-        if ((value == .zero)) {
+        if (((value == .zero) or value.isUndefined())) {
             break :blk 0;
         }
         if ((!value.isNumber())) {
@@ -227,8 +220,11 @@ pub fn throwUnlessIdle(stream: *T, globalThis: *jsc.JSGlobalObject) bun.JSError!
             }
     }
 
-pub fn checkNotResizable(buf: jsc.ArrayBuffer, globalThis: *jsc.JSGlobalObject, comptime is_out: bool) bun.JSError!void {
-            if ((buf.resizable and (!buf.shared))) {
+pub fn checkNotResizable(buf: jsc.ArrayBuffer, val: jsc.JSValue, globalThis: *jsc.JSGlobalObject, comptime is_out: bool) bun.JSError!void {
+            if (((buf.resizable and (!buf.shared)) or (is_out and (blk: {
+            break :blk JSC__JSValue__isWasmMemory(val);
+
+})))) {
                 const msg = (if (is_out) "The \"out\" argument must not be backed by a resizable ArrayBuffer or a WebAssembly.Memory" else "The \"in\" argument must not be backed by a resizable ArrayBuffer");
                 return globalThis.ERR(.INVALID_ARG_VALUE, msg, .{}).throw();
             }
@@ -246,13 +242,13 @@ pub fn validateFlush(flush: u32, globalThis: *jsc.JSGlobalObject) bun.JSError!vo
                         return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw();
                     }
                 } else {
-                    _ = (blk_catch_0: { break :blk_catch_0 ((std.@"meta".intToEnum(bun.zlib.FlushValue, flush)) catch |__ce_0| { _ = &__ce_0; return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw(); }); });
+                    if (std.@"meta".intToEnum(bun.zlib.FlushValue, flush)) |_| {} else |__ce_0| { _ = &__ce_0; return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid flush value", .{}).throw(); }
                 }
             }
     }
 
 pub fn updateWriteState(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JSValue) void {
-            if ((blk_catch_1: { break :blk_catch_1 ((this_value.getOwn(globalThis, "_writeState")) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |ws_val| {
+            if (((this_value.getOwn(globalThis, "_writeState")) catch null)) |ws_val| {
                 _ = &ws_val;
                 if (ws_val.asArrayBuffer(globalThis)) |ws_ab| {
                     _ = &ws_ab;
@@ -301,7 +297,7 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 const in_buf = ((arguments[1].asArrayBuffer(globalThis)) orelse {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
 });
-                _ = try checkNotResizable(in_buf, globalThis, false);
+                _ = try checkNotResizable(in_buf, arguments[1], globalThis, false);
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))))) {
@@ -311,41 +307,48 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
             const out_buf = ((arguments[4].asArrayBuffer(globalThis)) orelse {
             return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
 });
-            _ = try checkNotResizable(out_buf, globalThis, true);
+            _ = try checkNotResizable(out_buf, arguments[4], globalThis, true);
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
             if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))))) {
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
             _ = try throwUnlessIdle(stream, globalThis);
-            if ((!arguments[1].isNull())) {
-                if ((!(blk: {
-                break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
-
-}))) {
-                    return globalThis.throwOutOfMemory();
-                }
-                const pinned_in_buf = (arguments[1].asArrayBuffer(globalThis)).?;
-                in_slice = pinned_in_buf.byteSlice()[in_off..][0..in_len];
-            } else {
-                in_slice = null;
-            }
             if ((!(blk: {
             break :blk JSC__JSValue__pinArrayBuffer(arguments[4]);
 
 }))) {
-                if ((!arguments[1].isNull())) {
-                    {
-                        _ = JSC__JSValue__unpinArrayBuffer(arguments[1]);
-                    }
-                }
                 return globalThis.throwOutOfMemory();
             }
-            const pinned_out_buf = (arguments[4].asArrayBuffer(globalThis)).?;
-            out = pinned_out_buf.byteSlice()[out_off..][0..out_len];
+            if ((!arguments[1].isNull())) {
+                if ((blk: {
+                break :blk JSC__JSValue__isWasmMemory(arguments[1]);
+
+})) {
+                    const in_buf = (arguments[1].asArrayBuffer(globalThis)).?;
+                    const wasm_copy = (blk_catch_2: { break :blk_catch_2 ((bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len])) catch |__ce_2| { _ = &__ce_2; {
+                        _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                    }
+                    return globalThis.throwOutOfMemory(); }); });
+                    stream.wasm_in_buf = wasm_copy;
+                    in_slice = wasm_copy;
+                } else {
+                    if ((!(blk: {
+                    break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
+
+}))) {
+                        {
+                            _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+                        }
+                        return globalThis.throwOutOfMemory();
+                    }
+                    in_slice = (arguments[1].asArrayBuffer(globalThis)).?.byteSlice()[in_off..][0..in_len];
+                    _ = T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
+                }
+            }
+            out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
             stream.write_in_progress = true;
             _ = stream.ref();
-            _ = T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
             _ = T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
             _ = stream.stream.setBuffers(in_slice, out);
             _ = stream.stream.setFlush((if (comptime @typeInfo(@TypeOf(flush)) == .@"enum") cp_cast_int(i32, @intFromEnum(flush)) else cp_cast_int(i32, flush)));
@@ -388,6 +391,11 @@ pub fn runFromJSThread(stream: *T) void {
                         _ = JSC__JSValue__unpinArrayBuffer(pinned_in);
                     }
                 }
+            }
+            if (stream.wasm_in_buf) |wasm_buf| {
+                _ = &wasm_buf;
+                _ = bun.default_allocator.free(wasm_buf);
+                stream.wasm_in_buf = null;
             }
             if (T.js.pendingOutputGetCached(this_value)) |pinned_out| {
                 _ = &pinned_out;
@@ -448,7 +456,7 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 const in_buf = ((arguments[1].asArrayBuffer(globalThis)) orelse {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
 });
-                _ = try checkNotResizable(in_buf, globalThis, false);
+                _ = try checkNotResizable(in_buf, arguments[1], globalThis, false);
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if ((in_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(in_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_off)) else cp_cast_int(usize, in_off)) + (if (comptime @typeInfo(@TypeOf(in_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(in_len)) else cp_cast_int(usize, in_len))))) {
@@ -459,7 +467,7 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
             const out_buf = ((arguments[4].asArrayBuffer(globalThis)) orelse {
             return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
 });
-            _ = try checkNotResizable(out_buf, globalThis, true);
+            _ = try checkNotResizable(out_buf, arguments[4], globalThis, true);
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
             if ((out_buf.byte_len < ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))))) {
@@ -546,11 +554,11 @@ pub fn emitError(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JS
             stream.write_in_progress = false;
             var msg_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.msg, 0)) orelse ("")) }));
             _ = &msg_str;
-            const msg_value = (blk_catch_2: { break :blk_catch_2 ((msg_str.transferToJS(globalThis)) catch |__ce_2| { _ = &__ce_2; return; }); });
+            const msg_value = (blk_catch_3: { break :blk_catch_3 ((msg_str.transferToJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return; }); });
             const err_value: jsc.JSValue = .jsNumber(err_.e);
             var code_str = bun.handleOom(bun.String.createFormat("{s}", .{ ((std.mem.sliceTo(err_.code, 0)) orelse ("")) }));
             _ = &code_str;
-            const code_value = (blk_catch_3: { break :blk_catch_3 ((code_str.transferToJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return; }); });
+            const code_value = (blk_catch_4: { break :blk_catch_4 ((code_str.transferToJS(globalThis)) catch |__ce_4| { _ = &__ce_4; return; }); });
             if (T.js.errorCallbackGetCached(this_value)) |callback| {
                 _ = &callback;
                 const vm = globalThis.bunVM();

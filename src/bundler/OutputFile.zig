@@ -157,7 +157,7 @@ _ = buf.allocator.free(buf.bytes);
 
 pub fn asSlice(self: *const Value) []const u8 {
             return (switch (self.*) {
-.buffer => |buf| buf.bytes,
+.buffer => |*buf| buf.bytes,
 else => "",
 });
     }
@@ -298,7 +298,7 @@ pub fn writeToDisk(self: *OutputFile, root_dir: std.fs.Dir, root_dir_path: []con
 .buffer => |value| {
 var rel_path = self.dest_path;
         _ = &rel_path;
-        if (((root_dir_path.len > 0) and (self.dest_path.len > root_dir_path.len))) {
+        if ((((root_dir_path.len > 0) and (self.dest_path.len > root_dir_path.len)) and (std.fs.path.isAbsolute(self.dest_path) or bun.strings.startsWith(self.dest_path, root_dir_path)))) {
             rel_path = resolve_path.relative(root_dir_path, self.dest_path);
         }
         if (std.fs.path.dirname(rel_path)) |parent| {

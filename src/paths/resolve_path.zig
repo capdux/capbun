@@ -655,7 +655,10 @@ if ((platform == .windows)) {
 },
 }
         if ((index == 0)) {
-            return (&.{ separator });
+            if ((((input.len > 0) and (input[0].len > 0)) and @call(bun.callmod_inline, isPathSeparator, .{ input[0][0] }))) {
+                return (&.{ separator });
+            }
+            return "";
         }
         var idx = input.len;
         _ = &idx;

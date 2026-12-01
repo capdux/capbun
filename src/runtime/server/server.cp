@@ -234,7 +234,12 @@ pub union(enum) AnyRoute {
         else
             bun.fs.FileSystem.instance.top_level_dir;
 
-        const parts: [1][]const u8 = [path.path.slice()];
+        const path_slice = path.path.slice();
+        if (path_slice.len >= bun.MAX_PATH_BYTES || (!std.fs.path.isAbsolute(path_slice) && (cwd.len + 1 + path_slice.len >= bun.MAX_PATH_BYTES || bun.fs.FileSystem.instance.top_level_dir.len + 1 + path_slice.len >= bun.MAX_PATH_BYTES))) {
+            return init_ctx.global.throwInvalidArguments("Bundled file path is too long", .{});
+        }
+
+        const parts: [1][]const u8 = [path_slice];
         const abs_path = bun.fs.FileSystem.instance.abs(&parts);
         let relative_path = bun.fs.FileSystem.instance.relative(cwd, abs_path);
 
@@ -1438,7 +1443,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 .allow_bake_config = false,
                 .is_fetch_required = true,
                 .has_user_routes = _.user_routes.items.len > 0,
-                .has_existing_fetch = (_.config.onRequest != .zero || _.config.onNodeHTTPRequest != .zero),
+                .has_existing_fetch = _.config.onRequest != .zero,
             })?;
             if (globalThis.hasException()) {
                 new_config.deinit();
@@ -2726,15 +2731,23 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         raw_path["https://".len..]
                     else
                         break :blk raw_path;
-                    if (slash_idx := strings.indexOfChar(rest, '/')) {
-                        break :blk rest[slash_idx..];
+                    const slash_idx = strings.indexOfChar(rest, '/');
+                    const query_idx = strings.indexOfChar(rest, '?');
+                    if (query_idx != null && (slash_idx == null || query_idx.? < slash_idx.?)) {
+                        break :blk rest[query_idx.?..];
+                    }
+                    if (slash_idx != null) {
+                        break :blk rest[slash_idx.?..];
                     }
                     break :blk "/";
                 };
-                if (path.len > 0 && path[0] == '/') {
+                if (path.len > 0 && (path[0] == '/' || path[0] == '?')) {
+                    const slash_prefix = if (path[0] == '?') "/" else "";
                     if (host := req.header("host")) {
                         const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
-                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}", .{ fmt, path }));
+                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
+                    } else if (path[0] == '?') {
+                        request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{path}));
                     } else {
                         request_object.url = bun.String.cloneUTF8(path);
                     }

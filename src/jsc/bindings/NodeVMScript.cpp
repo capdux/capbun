@@ -103,8 +103,8 @@ constructScript(JSGlobalObject* globalObject, CallFrame* callFrame, JSValue newT
     }
 
     JSValue optionsArg = args.at(1);
-    ScriptOptions options(""_s);
-    JSValue importer;
+    ScriptOptions options;
+    JSValue importer = jsUndefined();
 
     if (optionsArg.isString()) {
         options.filename = optionsArg.toWTFString(globalObject);
@@ -168,12 +168,16 @@ constructScript(JSGlobalObject* globalObject, CallFrame* callFrame, JSValue newT
                 codeBlock = JSC::ProgramCodeBlock::create(vm, executable, unlinkedBlock, jsScope);
                 RETURN_IF_EXCEPTION(scope, {});
             }
-            JSC::CompilationResult compilationResult = JIT::compileSync(vm, codeBlock, JITCompilationEffort::JITCompilationCanFail);
-            if (compilationResult != JSC::CompilationResult::CompilationFailed) {
-                executable->installCode(codeBlock);
-                script->cachedDataRejected(TriState::False);
+            if (JSC::Options::useJIT()) {
+                JSC::CompilationResult compilationResult = JIT::compileSync(vm, codeBlock, JITCompilationEffort::JITCompilationCanFail);
+                if (compilationResult != JSC::CompilationResult::CompilationFailed) {
+                    executable->installCode(codeBlock);
+                    script->cachedDataRejected(TriState::False);
+                } else {
+                    script->cachedDataRejected(TriState::True);
+                }
             } else {
-                script->cachedDataRejected(TriState::True);
+                script->cachedDataRejected(TriState::False);
             }
         }
     } else if (produceCachedData) {
@@ -185,7 +189,13 @@ constructScript(JSGlobalObject* globalObject, CallFrame* callFrame, JSValue newT
         if (!JSC::checkSyntax(vm, script->source(), parserError)) {
             ASSERT(parserError.isValid());
             JSObject* errorObject = parserError.toErrorObject(globalObject, script->source());
-            RETURN_IF_EXCEPTION(scope, {});
+            if (scope.exception()) [[unlikely]] {
+                (void)scope.tryClearException();
+                errorObject = JSC::createSyntaxError(globalObject, parserError.message());
+                if (scope.exception()) [[unlikely]] {
+                    (void)scope.tryClearException();
+                }
+            }
             decorateSyntaxErrorStack(globalObject, vm, scope, errorObject, sourceString, filename, rawLineOffset, parserError);
             throwException(globalObject, scope, errorObject);
             return {};

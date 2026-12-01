@@ -147,6 +147,7 @@ function isReadableFinished(stream, strict?) {
 const getReadableStreamState = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamState", 1);
 const isReadableStreamDisturbed = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamIsDisturbed", 1);
 const getWritableStreamState = $newCppFunction("ReadableStream.cpp", "jsFunctionWritableStreamState", 1);
+const getInternalWritableStream = $newCppFunction("ReadableStream.cpp", "jsFunctionWritableStreamInternal", 1);
 
 function isReadable(stream) {
   if (stream && stream[kIsReadable] != null) return stream[kIsReadable];
@@ -189,6 +190,11 @@ function isFinished(stream, opts?) {
 }
 
 function isWritableErrored(stream) {
+  if (isWritableStream(stream)) {
+    const state = getWritableStreamState(stream);
+    return state === "errored" || state === "erroring";
+  }
+
   if (!isNodeStream(stream)) {
     return null;
   }
@@ -323,6 +329,7 @@ export default {
   isWritableEnded,
   isWritableFinished,
   isWritableErrored,
+  getInternalWritableStream,
   isServerRequest,
   isServerResponse,
   willEmitClose,

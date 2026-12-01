@@ -153,7 +153,8 @@ pub fn match(glob: []const u8, path: []const u8) MatchResult {
         _ = &brace_stack;
         var brace_budget: u32 = BRACE_BRANCH_BUDGET;
         _ = &brace_budget;
-        const matched = globMatchImpl((&state), glob, 0, path, (&brace_stack), (&brace_budget));
+        const glob_start = state.glob_index;
+        const matched = globMatchImpl((&state), glob, glob_start, path, (&brace_stack), (&brace_budget));
         if (negated) {
             return (if (matched) MatchResult.negate_no_match else MatchResult.negate_match);
         } else {
@@ -283,7 +284,7 @@ if ((state.path_index < path.len)) {
 },
 ',' => {
 if ((state.brace_depth > 0)) {
-                    _ = skipBranch(state, glob);
+                    _ = exitBraceBranch(state, glob, brace_stack);
                     continue;
                 } else {
                     break :to_else;
@@ -291,7 +292,7 @@ if ((state.brace_depth > 0)) {
 },
 '}' => {
 if ((state.brace_depth > 0)) {
-                    _ = skipBranch(state, glob);
+                    _ = exitBraceBranch(state, glob, brace_stack);
                     continue;
                 } else {
                     break :to_else;
@@ -440,14 +441,29 @@ pub fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_
             return false;
         }
         brace_budget.* = (brace_budget.* - 1);
-        _ = (blk_catch_1: { break :blk_catch_1 ((brace_stack.append(Brace{ .open_brace_idx = open_brace_index, .branch_idx = branch_index, .close_brace_idx = close_brace_idx })) catch |__ce_1| { _ = &__ce_1; return false; }); });
+        if (brace_stack.append(Brace{ .open_brace_idx = open_brace_index, .branch_idx = branch_index, .close_brace_idx = close_brace_idx })) |_| {} else |__ce_1| { _ = &__ce_1; return false; }
         var branch_state = state.*;
         _ = &branch_state;
         branch_state.glob_index = branch_index;
-        branch_state.brace_depth = @intCast(brace_stack.len);
+        branch_state.brace_depth = (state.brace_depth + 1);
         const matched = globMatchImpl((&branch_state), glob, branch_index, path, brace_stack, brace_budget);
         _ = brace_stack.pop();
         return matched;
+}
+
+pub inline fn exitBraceBranch(state: *State, glob: []const u8, brace_stack: *BraceStack) void {
+        var idx = brace_stack.len;
+        _ = &idx;
+        while ((idx > 0)) {
+            idx = (idx - 1);
+            const brace = brace_stack.slice()[@as(usize, @intCast(idx))];
+            if (((brace.open_brace_idx < state.glob_index) and (state.glob_index <= brace.close_brace_idx))) {
+                state.glob_index = (brace.close_brace_idx + 1);
+                state.brace_depth = (state.brace_depth - 1);
+                return;
+            }
+        }
+        _ = skipBranch(state, glob);
 }
 
 pub fn skipBranch(state: *State, glob: []const u8) void {

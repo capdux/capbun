@@ -274,7 +274,7 @@ pub struct Options {
             .saved => {},
             .buffer => |value| {
                 let rel_path = _.dest_path;
-                if (root_dir_path.len > 0 && _.dest_path.len > root_dir_path.len) {
+                if (root_dir_path.len > 0 && _.dest_path.len > root_dir_path.len && (std.fs.path.isAbsolute(_.dest_path) || bun.strings.startsWith(_.dest_path, root_dir_path))) {
                     rel_path = resolve_path.relative(root_dir_path, _.dest_path);
                 }
                 if (parent := std.fs.path.dirname(rel_path)) {

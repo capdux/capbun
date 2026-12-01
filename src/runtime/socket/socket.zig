@@ -633,6 +633,7 @@ const OpaquePtr = *anyopaque;
 const OpaquePtrPtr = **anyopaque;
 const OptSSLConfig = ?*jsc.API.ServerConfig.SSLConfig;
 pub const SocketAddress = _SocketAddress;
+var alpn_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
 pub const Handlers = _Handlers;
 pub const SocketConfig = Handlers.SocketConfig;
 pub const Listener = _Listener;
@@ -661,8 +662,20 @@ pub fn JSSocketType(comptime ssl: bool) type {
         }
 }
 
+pub fn getALPNExDataIndex() c_int {
+        const existing = alpn_ex_data_idx_val.load(.acquire);
+        if ((existing >= 0)) {
+            return existing;
+        }
+        const new_idx = BoringSSL.SSL_get_ex_new_index(0, null, null, null, null);
+        if ((alpn_ex_data_idx_val.cmpxchgStrong(-1, new_idx, .acq_rel, .acquire) == null)) {
+            return new_idx;
+        }
+        return alpn_ex_data_idx_val.load(.acquire);
+}
+
 pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: ?*anyopaque) callconv(.c) c_int {
-        const ex_data = BoringSSL.SSL_get_ex_data(ssl, 0);
+        const ex_data = BoringSSL.SSL_get_ex_data(ssl, getALPNExDataIndex());
         if ((ex_data == null)) {
             return BoringSSL.SSL_TLSEXT_ERR_NOACK;
         }
@@ -1221,7 +1234,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                         if (self.protos) |protos| {
                             _ = &protos;
                             if (self.isServer()) {
-                                _ = BoringSSL.SSL_set_ex_data(ssl_ptr, 0, self);
+                                _ = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), self);
                                 _ = BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
                             } else {
                                 _ = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));

@@ -262,6 +262,15 @@ export function writableStreamFinishErroring(stream) {
   $getByIdDirectPrivate(controller, "errorSteps").$call();
 
   const storedError = $getByIdDirectPrivate(stream, "storedError");
+  const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
+  if (isClosedPromise) {
+    isClosedPromise.reject.$call(undefined, storedError);
+    $markPromiseAsHandled(isClosedPromise.promise);
+  } else {
+    const p = Promise.$reject(storedError);
+    $markPromiseAsHandled(p);
+    stream[Symbol.for("nodejs.webstream.isClosedPromise")] = { promise: p };
+  }
   const requests = $getByIdDirectPrivate(stream, "writeRequests");
   for (var request = requests.shift(); request; request = requests.shift())
     request.reject.$call(undefined, storedError);
@@ -315,6 +324,11 @@ export function writableStreamFinishInFlightClose(stream) {
   }
 
   $putByIdDirectPrivate(stream, "state", "closed");
+
+  const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
+  if (isClosedPromise) {
+    isClosedPromise.resolve.$call();
+  }
 
   const writer = $getByIdDirectPrivate(stream, "writer");
   if (writer !== undefined) $getByIdDirectPrivate(writer, "closedPromise").resolve.$call();

@@ -385,7 +385,7 @@ pub fn cpusImplLinux(globalThis: *jsc.JSGlobalObject) !jsc.JSValue {
                 num_cpus = (num_cpus + 1);
             }
         }
-        const maybe_cpuinfo = (blk_catch_2: { break :blk_catch_2 ((std.fs.cwd().openFile("/proc/cpuinfo", .{})) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); });
+        const maybe_cpuinfo = ((std.fs.cwd().openFile("/proc/cpuinfo", .{})) catch null);
         if ((maybe_cpuinfo != null)) {
             var file = maybe_cpuinfo.?;
             _ = &file;
@@ -447,7 +447,7 @@ pub fn cpusImplLinux(globalThis: *jsc.JSGlobalObject) !jsc.JSValue {
             var path_buf: [128]u8 = undefined;
             _ = &path_buf;
             const path = try std.fmt.bufPrint((&path_buf), "/sys/devices/system/cpu/cpu{d}/cpufreq/scaling_cur_freq", .{ freq_cpu_index });
-            const maybe_freq_file = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().openFile(path, .{})) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 null; }); });
+            const maybe_freq_file = ((std.fs.cwd().openFile(path, .{})) catch null);
             if ((maybe_freq_file != null)) {
                 var file = maybe_freq_file.?;
                 _ = &file;
@@ -487,14 +487,14 @@ pub fn cpusImplFreeBSD(globalThis: *jsc.JSGlobalObject) !jsc.JSValue {
         _ = &model_len;
         var model = jsc.ZigString.static("unknown").withEncoding().toJS(globalThis);
         _ = &model;
-        if (((blk_catch_5: { break :blk_catch_5 ((std.posix.sysctlbynameZ("hw.model", (&model_buf), (&model_len), null, 0)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 null; }); }) != null)) {
+        if ((((std.posix.sysctlbynameZ("hw.model", (&model_buf), (&model_len), null, 0)) catch null) != null)) {
             model = jsc.ZigString.init(std.mem.sliceTo((&model_buf), 0)).withEncoding().toJS(globalThis);
         }
         var speed_mhz: c_uint = 0;
         _ = &speed_mhz;
         var speed_len: usize = @sizeOf(c_uint);
         _ = &speed_len;
-        _ = (blk_catch_6: { break :blk_catch_6 ((std.posix.sysctlbynameZ("hw.clockrate", (&speed_mhz), (&speed_len), null, 0)) catch |__ce_6| { _ = &__ce_6;  }); });
+        if (std.posix.sysctlbynameZ("hw.clockrate", (&speed_mhz), (&speed_len), null, 0)) |_| {} else |__ce_6| { _ = &__ce_6;  }
         const cpu_states: i32 = 5;
         const times_buf = try bun.default_allocator.alloc(c_long, ((if (comptime @typeInfo(@TypeOf(ncpu)) == .@"enum") cp_cast_int(usize, @intFromEnum(ncpu)) else cp_cast_int(usize, ncpu)) * cpu_states));
         var _guard_times_buf = FreeGuard(c_long){ .slice = times_buf };
@@ -739,9 +739,9 @@ pub fn loadavg(global: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue {
         _ = &avg;
         var size: usize = @sizeOf(@TypeOf(avg));
         _ = &size;
-        _ = (blk_catch_11: { break :blk_catch_11 ((std.posix.sysctlbynameZ("vm.loadavg", (&avg), (&size), null, 0)) catch |e| { _ = &e; break :blk_catch_11 (switch (e) {
+        if (std.posix.sysctlbynameZ("vm.loadavg", (&avg), (&size), null, 0)) |_| {} else |e| { _ = &e; _ = (switch (e) {
 else => break :loadavg .{ 0.0, 0.0, 0.0 },
-}); }); });
+}); }
         const scale: f64 = @floatFromInt(avg.fscale);
         const v0: f64 = (if ((scale == 0.0)) 0.0 else (@as(f64, @floatFromInt(avg.ldavg[0])) / scale));
         const v1: f64 = (if ((scale == 0.0)) 0.0 else (@as(f64, @floatFromInt(avg.ldavg[1])) / scale));
@@ -1164,11 +1164,11 @@ var memory_: [32]c_ulonglong = undefined;
         _ = &memory_;
         var size: usize = memory_.len;
         _ = &size;
-        _ = (blk_catch_21: { break :blk_catch_21 ((std.posix.sysctlbynameZ("hw.memsize", (&memory_), (&size), null, 0)) catch |e| { _ = &e; break :blk_catch_21 (switch (e) {
+        if (std.posix.sysctlbynameZ("hw.memsize", (&memory_), (&size), null, 0)) |_| {} else |e| { _ = &e; _ = (switch (e) {
 else => {
 return 0;
 },
-}); }); });
+}); }
         return memory_[0];
 },
 .linux => {
@@ -1184,7 +1184,7 @@ var physmem: u64 = 0;
         _ = &physmem;
         var size: usize = @sizeOf(u64);
         _ = &size;
-        _ = (blk_catch_22: { break :blk_catch_22 ((std.posix.sysctlbynameZ("hw.physmem", (&physmem), (&size), null, 0)) catch |__ce_22| { _ = &__ce_22; return 0; }); });
+        if (std.posix.sysctlbynameZ("hw.physmem", (&physmem), (&size), null, 0)) |_| {} else |__ce_22| { _ = &__ce_22; return 0; }
         return physmem;
 },
 .windows => {
@@ -1214,7 +1214,7 @@ var boot_time: std.posix.timeval = undefined;
         _ = &boot_time;
         var size: usize = @sizeOf(@TypeOf(boot_time));
         _ = &size;
-        _ = (blk_catch_23: { break :blk_catch_23 ((std.posix.sysctlbynameZ("kern.boottime", (&boot_time), (&size), null, 0)) catch |__ce_23| { _ = &__ce_23; return 0; }); });
+        if (std.posix.sysctlbynameZ("kern.boottime", (&boot_time), (&size), null, 0)) |_| {} else |__ce_23| { _ = &__ce_23; return 0; }
         return @floatFromInt((std.time.timestamp() - boot_time.sec));
 },
 .freebsd => {
@@ -1222,7 +1222,7 @@ var boot_time: std.posix.timeval = undefined;
         _ = &boot_time;
         var size: usize = @sizeOf(@TypeOf(boot_time));
         _ = &size;
-        _ = (blk_catch_24: { break :blk_catch_24 ((std.posix.sysctlbynameZ("kern.boottime", (&boot_time), (&size), null, 0)) catch |__ce_24| { _ = &__ce_24; return 0; }); });
+        if (std.posix.sysctlbynameZ("kern.boottime", (&boot_time), (&size), null, 0)) |_| {} else |__ce_24| { _ = &__ce_24; return 0; }
         return @floatFromInt((std.time.timestamp() - boot_time.sec));
 },
 .linux => {

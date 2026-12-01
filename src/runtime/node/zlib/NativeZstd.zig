@@ -297,6 +297,7 @@ pending_close: bool = false,
 pending_reset: bool = false,
 closed: bool = false,
 estimated_size: usize = 0,
+wasm_in_buf: ?[]u8 = null,
 task: jsc.WorkPoolTask = .{ .callback = undefined },
 
 pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!*NativeZstd {
@@ -401,6 +402,11 @@ pub fn params(self: *NativeZstd, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.
 }
 
 pub fn deinit(self: *NativeZstd) void {
+        if (self.wasm_in_buf) |wasm_buf| {
+            _ = &wasm_buf;
+            _ = bun.default_allocator.free(wasm_buf);
+            self.wasm_in_buf = null;
+        }
         _ = self.poll_ref.deinit();
         switch (self.stream.mode) {
 .ZSTD_COMPRESS, .ZSTD_DECOMPRESS => {

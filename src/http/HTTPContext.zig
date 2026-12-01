@@ -154,8 +154,8 @@ pub fn onOpen(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
                 const active = HTTPContext(ssl).getTagged(ptr);
                 if (active.get(bun.http)) |client| {
                     _ = &client;
-                    _ = (blk_catch_0: { break :blk_catch_0 ((client.onConnect((comptime ssl), socket)) catch |__ce_0| { _ = &__ce_0; _ = HTTPContext(ssl).terminateSocket(socket);
-                    return; }); });
+                    if (client.onConnect((comptime ssl), socket)) |_| {} else |__ce_0| { _ = &__ce_0; _ = HTTPContext(ssl).terminateSocket(socket);
+                    return; }
                     return;
                 }
                 _ = HTTPContext(ssl).terminateSocket(socket);
@@ -179,6 +179,9 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
 
 });
                             if ((!client.checkServerIdentity((comptime ssl), socket, handshake_error, ssl_ptr, true))) {
+                                return;
+                            }
+                            if (client.flags.is_waiting_cert_verification) {
                                 return;
                             }
                             _ = bun.http.session_cache.arm(ssl_ptr);
@@ -715,7 +718,7 @@ pub fn initWithClientConfig(self: *@This(), client: *bun.http) bun.http.InitErro
                     _ = @compileError("ssl only");
                 }
                 const opts = client.tls_props.?.get().asUSocketsForClientVerification();
-                _ = (blk_catch_1: { break :blk_catch_1 ((self.initWithOpts((&opts))) catch |e| { _ = &e; return e; }); });
+                if (self.initWithOpts((&opts))) |_| {} else |e| { _ = &e; return e; }
         }
 
 pub fn initWithOpts(self: *@This(), opts: *const bun.uws.SocketContext.BunSocketContextOptions) bun.http.InitError!void {
@@ -748,7 +751,7 @@ pub fn initWithThreadOpts(self: *@This(), init_opts: *const bun.http.HTTPThread.
 
 }) else null), .ca_count = @intCast(init_opts.ca.len), .ca_file_name = (if ((init_opts.abs_ca_file_name.len > 0)) init_opts.abs_ca_file_name else null), .request_cert = 1 };
                 _ = &opts;
-                _ = (blk_catch_2: { break :blk_catch_2 ((self.initWithOpts((&opts))) catch |e| { _ = &e; return e; }); });
+                if (self.initWithOpts((&opts))) |_| {} else |e| { _ = &e; return e; }
         }
 
 pub fn deinit(self: *@This()) void {

@@ -144,6 +144,11 @@ pub fn __cp_deinit(self: *@This()) void {
     };
 }
 
+pub const StrippedAbsoluteFormURL = struct {
+    path_and_query: []const u8,
+    needs_leading_slash: bool,
+};
+
 pub const Flags = packed struct(u8) {
     redirect: FetchRedirect = .follow,
     cache: FetchCacheMode = .default,
@@ -526,13 +531,17 @@ pub fn getUrl(client: *Request, globalObject: *jsc.JSGlobalObject) bun.JSError!j
         return client.url.toJS(globalObject);
 }
 
-pub fn stripAbsoluteFormSchemeAuthority(req_url: []const u8) []const u8 {
-        const rest = (if (strings.hasPrefixComptime(req_url, "http://")) req_url["http://".len..] else (if (strings.hasPrefixComptime(req_url, "https://")) req_url["https://".len..] else return req_url));
-        if (strings.indexOfChar(rest, 47)) |slash_idx| {
-            _ = &slash_idx;
-            return rest[slash_idx..];
+pub fn stripAbsoluteFormSchemeAuthority(req_url: []const u8) StrippedAbsoluteFormURL {
+        const rest = (if (strings.hasPrefixComptime(req_url, "http://")) req_url["http://".len..] else (if (strings.hasPrefixComptime(req_url, "https://")) req_url["https://".len..] else return StrippedAbsoluteFormURL{ .path_and_query = req_url, .needs_leading_slash = false }));
+        const slash_idx = strings.indexOfChar(rest, 47);
+        const query_idx = strings.indexOfChar(rest, 63);
+        if (((query_idx != null) and ((slash_idx == null) or (query_idx.? < slash_idx.?)))) {
+            return StrippedAbsoluteFormURL{ .path_and_query = rest[query_idx.?..], .needs_leading_slash = true };
         }
-        return "/";
+        if ((slash_idx != null)) {
+            return StrippedAbsoluteFormURL{ .path_and_query = rest[slash_idx.?..], .needs_leading_slash = false };
+        }
+        return StrippedAbsoluteFormURL{ .path_and_query = "/", .needs_leading_slash = false };
 }
 
 pub fn sizeOfURL(client: *const Request) usize {
@@ -541,15 +550,17 @@ pub fn sizeOfURL(client: *const Request) usize {
         }
         if (client.request_context.getRequest()) |req| {
             _ = &req;
-            const req_url = stripAbsoluteFormSchemeAuthority(req.url());
-            if (((req_url.len > 0) and (req_url[0] == 47))) {
+            const stripped = stripAbsoluteFormSchemeAuthority(req.url());
+            const req_url = stripped.path_and_query;
+            const slash_len: usize = (if (stripped.needs_leading_slash) 1 else 0);
+            if ((stripped.needs_leading_slash or ((req_url.len > 0) and (req_url[0] == 47)))) {
                 if (req.header("host")) |host| {
                     _ = &host;
                     const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
-                    return ((client.getProtocol().len + req_url.len) + std.fmt.count("{f}", .{ fmt }));
+                    return (((client.getProtocol().len + slash_len) + req_url.len) + std.fmt.count("{f}", .{ fmt }));
                 }
             }
-            return req_url.len;
+            return (slash_len + req_url.len);
         }
         return 0;
 }
@@ -567,19 +578,21 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
         }
         if (client.request_context.getRequest()) |req| {
             _ = &req;
-            const req_url = stripAbsoluteFormSchemeAuthority(req.url());
-            if (((req_url.len > 0) and (req_url[0] == 47))) {
+            const stripped = stripAbsoluteFormSchemeAuthority(req.url());
+            const req_url = stripped.path_and_query;
+            const slash_prefix: []const u8 = (if (stripped.needs_leading_slash) "/" else "");
+            if ((stripped.needs_leading_slash or ((req_url.len > 0) and (req_url[0] == 47)))) {
                 if (req.header("host")) |host| {
                     _ = &host;
                     const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
-                    const url_bytelength = std.fmt.count("{s}{f}{s}", .{ client.getProtocol(), fmt, req_url });
+                    const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
                     if (comptime Environment.allow_assert) {
                         _ = bun.assert((client.sizeOfURL() == url_bytelength));
                     }
                     if ((url_bytelength < 128)) {
                         var buffer: [128]u8 = undefined;
                         _ = &buffer;
-                        const url = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url })) catch |__ce_6| { _ = &__ce_6; @panic("Unexpected error while printing URL"); }); });
+                        const url = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) catch |__ce_6| { _ = &__ce_6; @panic("Unexpected error while printing URL"); }); });
                         if (comptime Environment.allow_assert) {
                             _ = bun.assert((client.sizeOfURL() == url.len));
                         }
@@ -601,12 +614,12 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
                         const created = bun.String.createUninitialized(.latin1, url_bytelength);
                         client.url = created[0];
                         const bytes = created[1];
-                        if (std.fmt.bufPrint(bytes, "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url })) |_| {} else |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
+                        if (std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) |_| {} else |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
                             _ = unreachable;
                         }
                         _ = unreachable; }
                     } else {
-                        const temp_url = try std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}", .{ client.getProtocol(), fmt, req_url });
+                        const temp_url = try std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
                         var _temp_url_guard = FreeGuard(@TypeOf(temp_url)){ .alloc = bun.default_allocator, .slice = temp_url };
                         _ = &_temp_url_guard;
                         var ___temp_url_guard_moved = false; _ = &___temp_url_guard_moved;
@@ -621,10 +634,17 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
                     return;
                 }
             }
-            if (comptime Environment.allow_assert) {
-                _ = bun.assert((client.sizeOfURL() == req_url.len));
+            if (stripped.needs_leading_slash) {
+                if (comptime Environment.allow_assert) {
+                    _ = bun.assert((client.sizeOfURL() == (1 + req_url.len)));
+                }
+                client.url = try bun.String.createFormat("/{s}", .{ req_url });
+            } else {
+                if (comptime Environment.allow_assert) {
+                    _ = bun.assert((client.sizeOfURL() == req_url.len));
+                }
+                client.url = bun.String.cloneUTF8(req_url);
             }
-            client.url = bun.String.cloneUTF8(req_url);
         }
 }
 

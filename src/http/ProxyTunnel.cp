@@ -211,6 +211,10 @@ export @root @value struct ProxyTunnel {
                     }
                 }
 
+                if (client.flags.is_waiting_cert_verification) {
+                    return;
+                }
+
                 switch (proxy.socket) {
                     .ssl => |socket| {
                         client.onWritable(true, true, socket);

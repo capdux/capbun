@@ -77,7 +77,8 @@ pub fn match(glob: []const u8, path: []const u8): MatchResult {
 
     let brace_stack = BraceStack.init(0) catch unreachable;
     let brace_budget: u32 = BRACE_BRANCH_BUDGET;
-    const matched = globMatchImpl(&state, glob, 0, path, &brace_stack, &brace_budget);
+    const glob_start = state.glob_index;
+    const matched = globMatchImpl(&state, glob, glob_start, path, &brace_stack, &brace_budget);
 
     if (negated) {
         return if (matched) MatchResult.negate_no_match else MatchResult.negate_match;
@@ -211,13 +212,13 @@ inline fn globMatchImpl(state: *State, glob: []const u8, glob_start: u32, path: 
                     },
                     ',' => {
                         if (state.brace_depth > 0) {
-                            skipBranch(state, glob);
+                            exitBraceBranch(state, glob, brace_stack);
                             continue;
                         } else break :to_else;
                     },
                     '}' => {
                         if (state.brace_depth > 0) {
-                            skipBranch(state, glob);
+                            exitBraceBranch(state, glob, brace_stack);
                             continue;
                         } else break :to_else;
                     },
@@ -358,13 +359,27 @@ fn matchBraceBranch(state: *State, glob: []const u8, path: []const u8, open_brac
 
     let branch_state = state.*;
     branch_state.glob_index = branch_index;
-    branch_state.brace_depth = @intCast(brace_stack.len);
+    branch_state.brace_depth = state.brace_depth + 1;
 
     const matched = globMatchImpl(&branch_state, glob, branch_index, path, brace_stack, brace_budget);
 
     * = brace_stack.pop();
 
     return matched;
+}
+
+inline fn exitBraceBranch(state: *State, glob: []const u8, brace_stack: *BraceStack) {
+    let idx = brace_stack.len;
+    while (idx > 0) {
+        idx -= 1;
+        const brace = brace_stack.slice()[idx];
+        if (brace.open_brace_idx < state.glob_index && state.glob_index <= brace.close_brace_idx) {
+            state.glob_index = brace.close_brace_idx + 1;
+            state.brace_depth -= 1;
+            return;
+        }
+    }
+    skipBranch(state, glob);
 }
 
 fn skipBranch(state: *State, glob: []const u8) {

@@ -1274,3 +1274,19 @@
     - **Node / Bun API / Shell / SQL / N-API**：`util.ts`（实现 `getCallSites`，`util.test.js` 219/219）；`assert.ts` / `assertion_error.ts` / `myers_diff.ts`（`assert.test.cjs` 15/15）；`parse_args.cp` / `Arguments.cp` / `node_process.cp`（`default-args.test.mjs` 11/11）；`process.cp`（`child-process-stdio` 9/9）与 IPC handle FD 传递（`Ipc.ts`/`ipc.cp`/`net.ts`/`dgram.ts`/`Listener.cp`/`udp_socket.cp`/`bun-usockets`）；`node_fs.cp` / `node_fs_binding.cp` / `dir_iterator.cp` / `validators.cp`（`readdir-malformed-dirent` 1/1、`fs-read-buffer-before-offset` 5/5）；`ini.cp`（`ini.test.ts` 65/65）；`MarkdownObject.cp`（`md-render-callback` 44/44）；`shell/{interpreter,Builtin,states/Cmd}.cp`；`test_command.cp` / `ChangedFilesFilter.cp` / `Timings.cp` / `jest.cp`（`rerun-each` 6/6、`test-shard` 29/29、`test-changed` 21/21、`concurrent-test-glob` 6/6）；`sql`/`sql_jsc` 4 处溢出修复（`postgres-finish-request-underflow` 1/1）；`encoding.classes.ts` + `generate-classes.ts`（`deno/encoding` 21/21）；`JSCommonJSModule.cpp` / `ZigGlobalObject.cpp` / `SerializedScriptValue.cpp` / `bindings.cpp` / `JSBunRequest.cpp` / `JSSubtleCrypto.cpp`。
   - 3 小时自动审计 cron（`0 */3 * * *`）正常在线，`agy-comm.service` `active`，`unacked` `[]`。
 
+
+- **[2026-12-01 18:33] Batches 276A–297A 里程碑验收提交（`1,501` 绿 + `216` 冻结 = `1,717 / 2,339 = 73.4%`，剩余 `622`）**：
+  - 较 `794e61bffbc` 新增 **+12 个 `0 fail` 全通过文件**并记入 `test/stats.md`：
+    - `test/js/node/util/node-inspect-tests/internal-inspect.test.js` (6 pass, 1 skip, 0 fail)：`UtilInspect.cpp` 实现原生 `jsFunctionGetOwnNonIndexProperties` 跳过数组/TypedArray 索引（`inspect.js` 接线）；
+    - `test/js/bun/http/bun-serve-routes.test.ts` (62 pass, 0 fail)：`server.cp:1441` `.has_existing_fetch` 收窄及 `Request.cp` `stripAbsoluteFormSchemeAuthority` 修复无 `/` 仅 `?` 的 absolute-form target；
+    - `test/js/bun/http/proxy-stress-errors.test.ts` (53 pass, 0 fail)：`http.cp` + `ProxyTunnel.cp` + `HTTPContext.cp` + `HTTPThread.cp` + `FetchTasklet.cp` 补全 CONNECT 非 200 `ERR_PROXY_TUNNEL`（保留 `status`/`statusText`/`headers`）及 `checkServerIdentity` 拒绝前 0 字节拦截（排除双层 TLS 外层 proxy 误拦截）；
+    - `test/js/web/timers/setImmediate.test.js` (3 pass, 0 fail)：适配 `isDebug || isASAN` 退出等待窗口；
+    - `test/js/web/fetch/fetch_headers.test.js` (10 pass, 0 fail)：`bindings.cpp` `WebCore__FetchHeaders__copyTo`/`count` 改用 WHATWG ByteString isomorphic 编码；
+    - `test/bundler/css/css-modules.test.ts` (15 pass, 0 fail)：`resolve_path.cp` `longestCommonPathGeneric` 无公共前缀相对路径返回 `""` 及 `OutputFile.cp` 仅对绝对/同根路径求 `relative`；
+    - `test/bundler/bundler_merged_enum.test.ts` (2 pass, 0 fail)：`ResourceUsage.cp` `getMaxRSS` 非 macOS 乘以 `1024` 转为 bytes；
+    - `test/js/bun/css/invalid-utf8-column.test.ts` (6 pass, 0 fail)：`ResolveMessage.cp` & `BuildMessage.cp` `getMessage` 改用 `ZigString.fromUTF8`；
+    - `test/js/bun/bun-object/deep-equals.test.ts` (46 pass, 2 skip, 0 fail)：`BunObject.cpp` + `bindings.cpp` + `headers-handwritten.h` 支持 `deepEquals` 第 4 参数 `skipPrototype`；
+    - `test/js/bun/md/md-spec.test.ts` (792 pass, 0 fail)：`src/md/blocks.cp` `consumeRefDefsFromCurrentBlock` 排除末尾 setext 下划线行；
+    - `test/js/bun/http/bun-serve-html-manifest.test.ts` (6 pass, 0 fail)：`server.cp` `bundledHTMLManifestItemFromJS` 增加 `MAX_PATH_BYTES` 校验；
+    - `test/bundler/bundler_drop.test.ts` (14 pass, 0 fail)：`visitExpr.cp` `.un_delete` 对已替换为 `e_undefined` 的节点折叠为 `true`。
+  - 同期大幅收敛但尚余少量尾项的模块（已编译验证）：`glob/matcher.cp`（修复花括号 $O(N^2)$ 与 `!` negation `glob_start`）、`NodeVM*.cpp`（修复 `JIT=0` `cachedData` 与 `filename`）、`webstreams_adapters.ts` / `end-of-stream.ts` / `WritableStreamInternals.ts` / `ReadableStream.cpp`（`node-stream.test.js` 收敛至 `102/14`）、`node:zlib`（`zlib.cp` / `BunObject.cp` / `node_zlib_binding.cp` / `Native*.cp` / `zlib.ts`，`zlib.test.js` 收敛至 `461/11`）、`node:cluster` / `node:tls` / `node:https`（`Listener.cp` / `socket.cp` / `tls.ts` / `https.ts` / `_http_client.ts` / `net.ts` / `cluster/*.ts` / `node/test.ts` / `internal/http.ts`）。

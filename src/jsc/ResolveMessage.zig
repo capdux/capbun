@@ -226,7 +226,7 @@ pub fn getPosition(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.J
     }
 
 pub fn getMessage(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
-            return ZigString.init(self.msg.data.text).toJS(globalThis);
+            return ZigString.fromUTF8(self.msg.data.text).toJS(globalThis);
     }
 
 pub fn getLevel(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {

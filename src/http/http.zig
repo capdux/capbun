@@ -274,7 +274,8 @@ pub const Flags = packed struct(u32) {
     force_http1: bool = false,
     force_http3: bool = false,
     h3_retried: bool = false,
-    _: u11 = 0,
+    is_waiting_cert_verification: bool = false,
+    _: u10 = 0,
 };
 
 pub const ThreadlocalAsyncHTTP = struct {
@@ -1288,6 +1289,9 @@ pub fn onWritable(self: *HTTPClient, comptime is_first_call: bool, comptime is_s
                 return;
             }
         }
+        if (self.flags.is_waiting_cert_verification) {
+            return;
+        }
         switch (self.state.request_stage) {
 .pending, .headers, .opened => {
 _ = log("sendInitialRequestPayload", .{});
@@ -1466,6 +1470,28 @@ else => {
 }
 }
 
+pub fn onCertVerified(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+        if ((!self.flags.is_waiting_cert_verification)) {
+            return;
+        }
+        self.flags.is_waiting_cert_verification = false;
+        if (((self.state.stage == .done) or (self.state.stage == .fail))) {
+            return;
+        }
+        if ((self.proxy_tunnel != null)) {
+            _ = self.onWritable(true, is_ssl, socket);
+        } else {
+            if (comptime is_ssl) {
+                const ssl_ptr: *bun.BoringSSL.c.SSL = (blk: {
+                break :blk @ptrCast(socket.getNativeHandle());
+
+});
+                _ = bun.http.session_cache.arm(ssl_ptr);
+            }
+            _ = self.firstCall(is_ssl, socket);
+        }
+}
+
 pub fn closeAndFail(self: *HTTPClient, err: anyerror, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
         _ = log("closeAndFail: {s}", .{ @errorName(err) });
         if (comptime Environment.isMac) {
@@ -1543,12 +1569,14 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
                 break;
             }
             if (((response.status_code >= 100) and (response.status_code < 200))) {
-                _ = log("information headers", .{});
-                self.state.pending_response = null;
-                if ((to_read.len == 0)) {
-                    return;
+                if ((!((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code != 100)))) {
+                    _ = log("information headers", .{});
+                    self.state.pending_response = null;
+                    if ((to_read.len == 0)) {
+                        return;
+                    }
+                    continue;
                 }
-                continue;
             }
             break;
         }
@@ -2213,7 +2241,8 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
             }
             self.flags.proxy_tunneling = false;
             self.flags.disable_keepalive = true;
-            is_proxy_connect_failure = true;
+            _ = self.cloneMetadata();
+            return error.ERR_PROXY_TUNNEL;
         }
         if (((response.minor_version == 0) and (!has_keep_alive_token))) {
             self.state.flags.allow_keepalive = false;
@@ -2765,7 +2794,7 @@ pub fn checkServerIdentity(client: *HTTPClient, comptime is_ssl: bool, socket: N
                 if (bun.BoringSSL.c.sk_X509_value(cert_chain, 0)) |x509| {
                     _ = &x509;
                     const hostname = getTlsHostname(client, allowProxyUrl);
-                    if (client.signals.get(.cert_errors)) {
+                    if ((client.signals.get(.cert_errors) and (!((allowProxyUrl and (client.http_proxy != null)) and client.url.isHTTPS())))) {
                         const cert_size = bun.BoringSSL.c.i2d_X509(x509, null);
                         const cert = bun.handleOom(bun.default_allocator.alloc(u8, @intCast(cert_size)));
                         var cert_ptr = cert.ptr;
@@ -2773,6 +2802,7 @@ pub fn checkServerIdentity(client: *HTTPClient, comptime is_ssl: bool, socket: N
                         const result_size = bun.BoringSSL.c.i2d_X509(x509, (&cert_ptr));
                         _ = bun.assert((result_size == cert_size));
                         client.state.certificate_info = .{ .cert = cert, .hostname = bun.handleOom(bun.default_allocator.dupe(u8, hostname)), .cert_error = .{ .error_no = certError.error_no, .code = bun.handleOom(bun.default_allocator.dupeZ(u8, certError.code)), .reason = bun.handleOom(bun.default_allocator.dupeZ(u8, certError.reason)) } };
+                        client.flags.is_waiting_cert_verification = true;
                         _ = client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
                         return true;
                     } else {

@@ -713,19 +713,19 @@ pub fn endCurrentBlock(p: *Parser) std.mem.Allocator.Error!void {
 
 pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
         const items = p.current_block_lines.items;
-        if ((items.len == 0)) {
+        if ((items.len <= 1)) {
             return;
         }
         _ = p.buffer.clearRetainingCapacity();
-        for (cp_iter_slice(items)) |vline| {
+        for (cp_iter_slice(items[0..(items.len - 1)])) |vline| {
             _ = &vline;
             if (((vline.beg > vline.end) or (vline.end > p.size))) {
                 continue;
             }
             if ((p.buffer.items.len > 0)) {
-                _ = (blk_catch_0: { break :blk_catch_0 ((p.buffer.append(p.allocator, 10)) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (p.buffer.append(p.allocator, 10)) |_| {} else |__ce_0| { _ = &__ce_0;  }
             }
-            _ = (blk_catch_1: { break :blk_catch_1 ((p.buffer.appendSlice(p.allocator, p.text[vline.beg..vline.end])) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (p.buffer.appendSlice(p.allocator, p.text[vline.beg..vline.end])) |_| {} else |__ce_1| { _ = &__ce_1;  }
         }
         const merged = p.buffer.items;
         var pos: usize = 0;
@@ -750,7 +750,7 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
             if ((!already_exists)) {
                 const dest_dupe = (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(u8, result.dest)) catch |__ce_2| { _ = &__ce_2; return; }); });
                 const title_dupe = (blk_catch_3: { break :blk_catch_3 ((p.allocator.dupe(u8, result.title)) catch |__ce_3| { _ = &__ce_3; return; }); });
-                _ = (blk_catch_4: { break :blk_catch_4 ((p.ref_defs.append(p.allocator, .{ .label = norm_label, .dest = dest_dupe, .title = title_dupe })) catch |__ce_4| { _ = &__ce_4; return; }); });
+                if (p.ref_defs.append(p.allocator, .{ .label = norm_label, .dest = dest_dupe, .title = title_dupe })) |_| {} else |__ce_4| { _ = &__ce_4; return; }
             }
             var newlines: u32 = 0;
             _ = &newlines;

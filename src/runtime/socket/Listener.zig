@@ -354,6 +354,7 @@ pub fn addServerName(self: *Listener, global: *jsc.JSGlobalObject, hostname: JSV
         }
         const final_sni_ctx = sni_ctx.?;
         _ = ls.removeServerName(server_name);
+        _ = BoringSSL.SSL_CTX_set_alpn_select_cb(final_sni_ctx, api.socket.selectALPNCallback, null);
         const ok = ls.addServerName(server_name, final_sni_ctx, null);
         _ = BoringSSL.SSL_CTX_free(final_sni_ctx);
         if ((!ok)) {

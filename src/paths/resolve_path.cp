@@ -287,7 +287,10 @@ pub fn longestCommonPathGeneric(input: []const []const u8, comptime platform: Pl
     }
 
     if (index == 0) {
-        return &[separator];
+        if (input.len > 0 && input[0].len > 0 && @call(bun.callmod_inline, isPathSeparator, .{input[0][0]})) {
+            return &[separator];
+        }
+        return "";
     }
 
     let idx = input.len; // Use this value as an invalid value.

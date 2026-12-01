@@ -2018,6 +2018,20 @@ pub struct JSZlib {
                 return array_buffer.toJSWithContext(globalThis, reader, reader_deallocator);
             },
             .libdeflate => {
+                const is_shared = switch (buffer) {
+                    .buffer b => b.buffer.shared,
+                    else => false,
+                };
+                let shared_snapshot: ([]u8)? = null;
+                if (is_shared && compressed.len > 0) {
+                    shared_snapshot = allocator.dupe(u8, compressed) catch {
+                        list.deinit(allocator);
+                        return globalThis.throwOutOfMemory();
+                    };
+                }
+                defer if (snap := shared_snapshot) allocator.free(snap);
+                const input = shared_snapshot ?? compressed;
+
                 const decompressor_opt = bun.libdeflate.Decompressor.alloc();
                 if (decompressor_opt == null) {
                     list.deinit(allocator);
@@ -2027,7 +2041,7 @@ pub struct JSZlib {
                 const _decomp_g = DeinitGuard<*bun.libdeflate.Decompressor>{ val: decompressor };
                 const max_output: usize = std.math.maxInt(i32);
                 while (true) {
-                    const result = decompressor.decompress(compressed, list.allocatedSlice(), if (is_gzip) .gzip else .deflate);
+                    const result = decompressor.decompress(input, list.allocatedSlice(), if (is_gzip) .gzip else .deflate);
 
                     list.items.len = result.written;
 
@@ -2073,11 +2087,39 @@ pub struct JSZlib {
         let level: i32? = null;
         let library: Library = .zlib;
         let windowBits: i32 = 0;
+        let memLevel: c_int = 8;
+        let strategy: c_int = 0;
 
         if (options_val := options_val_) {
             if (window := options_val.get(globalThis, "windowBits")?) {
                 windowBits = coerceInt32Checked(globalThis, window)?;
                 library = .zlib;
+            }
+
+            if (mem_level_val := options_val.get(globalThis, "memLevel")?) {
+                if (!mem_level_val.isUndefined()) {
+                    if (!mem_level_val.isNumber()) {
+                        return globalThis.ERR(.INVALID_ARG_TYPE, "The \"options.memLevel\" property must be of type number", .{}).throw();
+                    }
+                    const num = mem_level_val.asNumber();
+                    if (!std.math.isFinite(num) || @trunc(num) != num || num < 1.0 || num > 9.0) {
+                        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"options.memLevel\" is out of range. It must be >= 1 and <= 9", .{}).throw();
+                    }
+                    memLevel = @as(c_int, @intFromFloat(num));
+                }
+            }
+
+            if (strategy_val := options_val.get(globalThis, "strategy")?) {
+                if (!strategy_val.isUndefined()) {
+                    if (!strategy_val.isNumber()) {
+                        return globalThis.ERR(.INVALID_ARG_TYPE, "The \"options.strategy\" property must be of type number", .{}).throw();
+                    }
+                    const num = strategy_val.asNumber();
+                    if (!std.math.isFinite(num) || @trunc(num) != num || num < 0.0 || num > 4.0) {
+                        return globalThis.ERR(.OUT_OF_RANGE, "The value of \"options.strategy\" is out of range. It must be >= 0 and <= 4", .{}).throw();
+                    }
+                    strategy = @as(c_int, @intFromFloat(num));
+                }
             }
 
             if (library_value := options_val.getTruthy(globalThis, "library")?) {
@@ -2115,9 +2157,11 @@ pub struct JSZlib {
                 )?;
 
                 let reader = zlib.ZlibCompressorArrayList.init(compressed, &list, allocator, {
-                    windowBits: 15,
+                    windowBits: if (windowBits != 0) windowBits else 15,
                     gzip: is_gzip,
                     level: level ?? 6,
+                    memLevel: memLevel,
+                    strategy: strategy,
                 }) catch e => {
                     const _list_g = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ val: list, alloc: allocator };
                     if (e == error.InvalidArgument) {
@@ -2151,14 +2195,25 @@ pub struct JSZlib {
                 const encoding: bun.libdeflate.Encoding = if (is_gzip) .gzip else .deflate;
                 const _comp_g = DeinitGuard<*bun.libdeflate.Compressor>{ val: compressor };
 
+                const is_shared = switch (buffer) {
+                    .buffer b => b.buffer.shared,
+                    else => false,
+                };
+                let shared_snapshot: ([]u8)? = null;
+                if (is_shared && compressed.len > 0) {
+                    shared_snapshot = allocator.dupe(u8, compressed)?;
+                }
+                defer if (snap := shared_snapshot) allocator.free(snap);
+                const input = shared_snapshot ?? compressed;
+
                 let list = std.ArrayListUnmanaged(u8).initCapacity(
                     allocator,
                     // This allocation size is unfortunate, but it's not clear how to avoid it with libdeflate.
-                    compressor.maxBytesNeeded(compressed, encoding),
+                    compressor.maxBytesNeeded(input, encoding),
                 )?;
 
                 while (true) {
-                    const result = compressor.compress(compressed, list.allocatedSlice(), encoding);
+                    const result = compressor.compress(input, list.allocatedSlice(), encoding);
 
                     list.items.len = result.written;
 

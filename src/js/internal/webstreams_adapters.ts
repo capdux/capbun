@@ -221,18 +221,23 @@ function newWritableStreamFromStreamWritable(streamWritable) {
         closed.reject(error);
         closed = undefined;
       }
-      controller.error(error);
-      controller = undefined;
+      if (controller !== undefined) {
+        controller.error(error);
+        controller = undefined;
+      }
       return;
     }
 
     if (closed !== undefined) {
       closed.resolve();
       closed = undefined;
+      controller = undefined;
       return;
     }
-    controller.error($makeAbortError());
-    controller = undefined;
+    if (controller !== undefined) {
+      controller.error($makeAbortError());
+      controller = undefined;
+    }
   });
 
   streamWritable.on("drain", onDrain);
@@ -244,6 +249,9 @@ function newWritableStreamFromStreamWritable(streamWritable) {
       },
 
       write(chunk) {
+        if (!streamWritable.writableObjectMode && (chunk instanceof ArrayBuffer || chunk instanceof SharedArrayBuffer)) {
+          chunk = new Uint8Array(chunk);
+        }
         const drainBefore = drainCount;
         if ((streamWritable.writableNeedDrain || !streamWritable.write(chunk)) && drainCount === drainBefore) {
           backpressurePromise = PromiseWithResolvers();
@@ -509,6 +517,9 @@ function newReadableStreamFromStreamReadable(streamReadable, options = kEmptyObj
       return;
     }
     controller.close();
+    if (isByteStream) {
+      controller.byobRequest?.respond(0);
+    }
   });
 
   streamReadable.on("data", onData);

@@ -28,6 +28,9 @@ const { checkRangesOrGetDefault, validateFunction, validateFiniteNumber } = requ
 
 const kFlushFlag = Symbol("kFlushFlag");
 const kError = Symbol("kError");
+const kFlushBound = Symbol("kFlushBound");
+const kWriteInProgress = Symbol("kWriteInProgress");
+const kPendingParams = Symbol("kPendingParams");
 
 const { zlib: constants } = process.binding("constants");
 // prettier-ignore
@@ -94,14 +97,25 @@ function zlibBufferOnError(err) {
   this.cb(err);
 }
 
-function zlibBufferOnEnd() {
-  let buf;
-  if (this.nread === 0) {
-    buf = Buffer.alloc(0);
-  } else {
-    const bufs = this.buffers;
-    buf = bufs.length === 1 ? bufs[0] : Buffer.concat(bufs, this.nread);
+function trimOneShotBuffer(bufs, nread) {
+  if (nread === 0) return Buffer.alloc(0);
+  if (bufs.length === 1) {
+    const b = bufs[0];
+    if (b.buffer.byteLength > b.byteLength) {
+      const out = Buffer.allocUnsafeSlow(b.byteLength);
+      out.set(b);
+      return out;
+    }
+    return b;
   }
+  return Buffer.concat(bufs, nread);
+}
+
+function zlibBufferOnEnd() {
+  const bufs = this.buffers;
+  const buf = trimOneShotBuffer(bufs, this.nread);
+  this.buffers = null;
+  this._outBuffer = null;
   this.close();
   if (this._info) this.cb(null, { buffer: buf, engine: this });
   else this.cb(null, buf);
@@ -118,6 +132,7 @@ function zlibBufferSync(engine, buffer) {
     }
   }
   buffer = processChunkSync(engine, buffer, engine._finishFlushFlag);
+  engine._outBuffer = null;
   if (engine._info) return { buffer, engine };
   return buffer;
 }
@@ -199,6 +214,9 @@ function ZlibBase(opts, mode, handle, { flush, finishFlush, fullFlush }) {
   this._defaultFlushFlag = flush;
   this._finishFlushFlag = finishFlush;
   this._defaultFullFlushFlag = fullFlush;
+  this[kFlushBound] = FLUSH_BOUND[flushBoundIdx];
+  this[kWriteInProgress] = false;
+  this[kPendingParams] = null;
   this._info = opts && opts.info;
   this._maxOutputLength = maxOutputLength;
 }
@@ -274,11 +292,20 @@ ZlibBase.prototype.flush = function (kind, callback) {
   }
   if (this.writableFinished) {
     if (callback) process.nextTick(callback);
-  } else if (this.writableEnded) {
-    if (callback) this.once("end", callback);
-  } else {
-    this.write(kFlushBuffers[kind], "", callback);
+    return;
   }
+  if (this.writableEnded) {
+    if (callback) this.once("end", callback);
+    return;
+  }
+  if (typeof kind === "string" && kind.length > 0) {
+    const num = +kind;
+    if (!Number.isNaN(num)) kind = num;
+  } else if (typeof kind === "bigint") {
+    kind = Number(kind);
+  }
+  kind = checkRangesOrGetDefault(kind, "kind", this[kFlushBound][0], this[kFlushBound][1], this._defaultFullFlushFlag);
+  this.write(kFlushBuffers[kind], "", callback);
 };
 
 ZlibBase.prototype.close = function (callback) {
@@ -379,7 +406,7 @@ function processChunkSync(self, chunk, flushFlag) {
       buffer = Buffer.allocUnsafe(chunkSize);
     }
 
-    if (availOutAfter === 0) {
+    if (availOutAfter === 0 || (self._mode === ZSTD_DECOMPRESS && availInAfter > 0 && inDelta > 0)) {
       // Not actually done. Need to reprocess.
       // Also, update the availInBefore to the availInAfter value,
       // so that if we have to hit it a third (fourth, etc.) time,
@@ -394,15 +421,14 @@ function processChunkSync(self, chunk, flushFlag) {
   self.bytesWritten = inputRead;
   _close(self);
 
-  if (nread === 0) return Buffer.alloc(0);
-
-  return buffers.length === 1 ? buffers[0] : Buffer.concat(buffers, nread);
+  return trimOneShotBuffer(buffers, nread);
 }
 
 function processChunk(self, chunk, flushFlag, cb) {
   const handle = self._handle;
   if (!handle) return process.nextTick(cb);
 
+  self[kWriteInProgress] = true;
   handle.buffer = chunk;
   handle.cb = cb;
   handle.availOutBefore = self._chunkSize - self._outOffset;
@@ -428,6 +454,14 @@ function processCallback() {
   const handle = this;
   const self = this[owner_symbol];
   const state = self._writeState;
+  self[kWriteInProgress] = false;
+  if (self[kPendingParams]) {
+    const pending = self[kPendingParams];
+    self[kPendingParams] = null;
+    for (let i = 0; i < pending.length; i++) {
+      pending[i]();
+    }
+  }
 
   if (self._webStreamCallback) {
     self._webStreamCallback(null, state[0], state[1]);
@@ -468,15 +502,17 @@ function processCallback() {
     self._outBuffer = Buffer.allocUnsafe(self._chunkSize);
   }
 
-  if (availOutAfter === 0) {
+  if (availOutAfter === 0 || (self._mode === ZSTD_DECOMPRESS && availInAfter > 0 && inDelta > 0)) {
     // Not actually done. Need to reprocess.
     // Also, update the availInBefore to the availInAfter value,
     // so that if we have to hit it a third (fourth, etc.) time,
     // it'll have the correct byte counts.
     handle.inOff += inDelta;
     handle.availInBefore = availInAfter;
+    handle.availOutBefore = self._chunkSize - self._outOffset;
 
     if (!streamBufferIsFull) {
+      self[kWriteInProgress] = true;
       this.write(
         handle.flushFlag, // flush
         this.buffer, // in
@@ -484,12 +520,13 @@ function processCallback() {
         handle.availInBefore, // in_len
         self._outBuffer, // out
         self._outOffset, // out_off
-        self._chunkSize, // out_len
+        handle.availOutBefore, // out_len
       );
     } else {
       const oldRead = self._read;
       self._read = n => {
         self._read = oldRead;
+        self[kWriteInProgress] = true;
         this.write(
           handle.flushFlag, // flush
           this.buffer, // in
@@ -497,7 +534,7 @@ function processCallback() {
           handle.availInBefore, // in_len
           self._outBuffer, // out
           self._outOffset, // out_off
-          self._chunkSize, // out_len
+          handle.availOutBefore, // out_len
         );
         self._read(n);
       };
@@ -594,6 +631,11 @@ $toClass(Zlib, "Zlib", ZlibBase);
 // This callback is used by `.params()` to wait until a full flush happened before adjusting the parameters.
 // In particular, the call to the native `params()` function should not happen while a write is currently in progress on the threadpool.
 function paramsAfterFlushCallback(level, strategy, callback) {
+  if (this[kWriteInProgress]) {
+    if (!this[kPendingParams]) this[kPendingParams] = [];
+    ArrayPrototypePush.$call(this[kPendingParams], paramsAfterFlushCallback.bind(this, level, strategy, callback));
+    return;
+  }
   $assert(this._handle, "zlib binding closed");
   this._handle.params(level, strategy);
   if (!this.destroyed) {

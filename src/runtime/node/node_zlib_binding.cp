@@ -1,5 +1,6 @@
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
+extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
 
 struct DeinitGuard<T> {
     ptr: (*T!)? = null,
@@ -45,7 +46,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JS
     let data: ZigString.Slice = data_blk: {
         const data: jsc.JSValue = arguments[0];
 
-        if (data == .zero) {
+        if (data == .zero || data.isUndefined()) {
             return globalThis.throwInvalidArgumentTypeValue("data", "string or an instance of Buffer, TypedArray, or DataView", .js_undefined);
         }
         if (data.isStringLiteral()) {
@@ -55,9 +56,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JS
         if (buf_val := Buffer.fromJS(globalThis, data)) {
             buffer = buf_val;
         } else {
-            let ty_str = data.jsTypeString(globalThis).toSlice(globalThis, bun.default_allocator);
-            const _ty_guard = DeinitGuard<@TypeOf(ty_str)>{ ptr: unsafe { &ty_str } };
-            return globalThis.ERR(.INVALID_ARG_TYPE, "The \"data\" property must be an instance of Buffer, TypedArray, DataView, or ArrayBuffer. Received {s}", .{ ty_str.slice() }).throw();
+            return globalThis.throwInvalidArgumentTypeValue("data", "string or an instance of Buffer, TypedArray, or DataView", data);
         }
         break :data_blk ZigString.Slice.fromUTF8NeverFree(buffer.slice());
     };
@@ -65,7 +64,7 @@ pub fn crc32(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JS
 
     const value: u32 = blk: {
         const value: jsc.JSValue = arguments[1];
-        if (value == .zero) break :blk 0;
+        if (value == .zero || value.isUndefined()) break :blk 0;
         if (!value.isNumber()) return globalThis.throwInvalidArgumentTypeValue("value", "number", value);
         const valuef = value.asNumber();
         const min = 0;
@@ -88,8 +87,8 @@ pub fn CompressionStream(comptime T: type): type {
             if (stream.closed) return globalThis.ERR(.INVALID_STATE, "zlib binding closed", {}).throw();
         }
 
-        static fn checkNotResizable(buf: jsc.ArrayBuffer, globalThis: *jsc.JSGlobalObject, comptime is_out: bool): bun.JSError!void {
-            if (buf.resizable && !buf.shared) {
+        static fn checkNotResizable(buf: jsc.ArrayBuffer, val: jsc.JSValue, globalThis: *jsc.JSGlobalObject, comptime is_out: bool): bun.JSError!void {
+            if ((buf.resizable && !buf.shared) || (is_out && unsafe { JSC__JSValue__isWasmMemory(val) })) {
                 const msg = if (is_out) "The \"out\" argument must not be backed by a resizable ArrayBuffer or a WebAssembly.Memory" else "The \"in\" argument must not be backed by a resizable ArrayBuffer";
                 return globalThis.ERR(.INVALID_ARG_VALUE, msg, .{}).throw();
             }
@@ -142,7 +141,7 @@ pub fn CompressionStream(comptime T: type): type {
                 const in_buf = arguments[1].asArrayBuffer(globalThis) ?? {
                     return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
                 };
-                checkNotResizable(in_buf, globalThis, false)?;
+                checkNotResizable(in_buf, arguments[1], globalThis, false)?;
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if (in_buf.byte_len < @as(usize, in_off) + @as(usize, in_len)) {
@@ -153,7 +152,7 @@ pub fn CompressionStream(comptime T: type): type {
             const out_buf = arguments[4].asArrayBuffer(globalThis) ?? {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
             };
-            checkNotResizable(out_buf, globalThis, true)?;
+            checkNotResizable(out_buf, arguments[4], globalThis, true)?;
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
             if (out_buf.byte_len < @as(usize, out_off) + @as(usize, out_len)) {
@@ -162,31 +161,30 @@ pub fn CompressionStream(comptime T: type): type {
 
             throwUnlessIdle(stream, globalThis)?;
 
-            // Pin both buffers before mutating any state: materializing a
-            // FastTypedArray's backing store can fail on OOM, and failing here
-            // leaves nothing to unwind.
+            // Pin out first, then pin or copy in (WasmMemory input is copied to avoid UAF on grow).
+            if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) }) return globalThis.throwOutOfMemory();
             if (!arguments[1].isNull()) {
-                if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) }) {
-                    return globalThis.throwOutOfMemory();
+                if (unsafe { JSC__JSValue__isWasmMemory(arguments[1]) }) {
+                    const in_buf = arguments[1].asArrayBuffer(globalThis).?;
+                    const wasm_copy = bun.default_allocator.dupe(u8, in_buf.byteSlice()[in_off..][0..in_len]) catch {
+                        unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+                        return globalThis.throwOutOfMemory();
+                    };
+                    stream.wasm_in_buf = wasm_copy;
+                    in_slice = wasm_copy;
+                } else {
+                    if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) }) {
+                        unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+                        return globalThis.throwOutOfMemory();
+                    }
+                    in_slice = arguments[1].asArrayBuffer(globalThis).?.byteSlice()[in_off..][0..in_len];
+                    T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
                 }
-                const pinned_in_buf = arguments[1].asArrayBuffer(globalThis).?;
-                in_slice = pinned_in_buf.byteSlice()[in_off..][0..in_len];
-            } else {
-                in_slice = null;
             }
-            if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) }) {
-                if (!arguments[1].isNull()) {
-                    unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
-                }
-                return globalThis.throwOutOfMemory();
-            }
-            const pinned_out_buf = arguments[4].asArrayBuffer(globalThis).?;
-            out = pinned_out_buf.byteSlice()[out_off..][0..out_len];
+            out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
 
             stream.write_in_progress = true;
             stream.ref();
-
-            T.js.pendingInputSetCached(this_value, globalThis, arguments[1]);
             T.js.pendingOutputSetCached(this_value, globalThis, arguments[4]);
 
             stream.stream.setBuffers(in_slice, out);
@@ -226,6 +224,10 @@ pub fn CompressionStream(comptime T: type): type {
                 if (pinned_in.isCell()) {
                     unsafe { JSC__JSValue__unpinArrayBuffer(pinned_in); }
                 }
+            }
+            if (wasm_buf := stream.wasm_in_buf) {
+                bun.default_allocator.free(wasm_buf);
+                stream.wasm_in_buf = null;
             }
             if (pinned_out := T.js.pendingOutputGetCached(this_value)) {
                 if (pinned_out.isCell()) {
@@ -275,7 +277,7 @@ pub fn CompressionStream(comptime T: type): type {
                 const in_buf = arguments[1].asArrayBuffer(globalThis) ?? {
                     return globalThis.ERR(.INVALID_ARG_TYPE, "The \"in\" argument must be a TypedArray or DataView", .{}).throw();
                 };
-                checkNotResizable(in_buf, globalThis, false)?;
+                checkNotResizable(in_buf, arguments[1], globalThis, false)?;
                 in_off = arguments[2].toU32();
                 in_len = arguments[3].toU32();
                 if (in_buf.byte_len < @as(usize, in_off) + @as(usize, in_len)) {
@@ -287,7 +289,7 @@ pub fn CompressionStream(comptime T: type): type {
             const out_buf = arguments[4].asArrayBuffer(globalThis) ?? {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"out\" argument must be a TypedArray or DataView", .{}).throw();
             };
-            checkNotResizable(out_buf, globalThis, true)?;
+            checkNotResizable(out_buf, arguments[4], globalThis, true)?;
             out_off = arguments[5].toU32();
             out_len = arguments[6].toU32();
             if (out_buf.byte_len < @as(usize, out_off) + @as(usize, out_len)) {

@@ -172,10 +172,12 @@ export @root @value struct HTTPThread {
     queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = {},
     queued_writes: std.ArrayListUnmanaged(WriteMessage) = {},
     queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = {},
+    queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = {},
 
     queued_shutdowns_lock: bun.Mutex = {},
     queued_writes_lock: bun.Mutex = {},
     queued_response_body_drains_lock: bun.Mutex = {},
+    queued_cert_verified_lock: bun.Mutex = {},
 
     queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = {},
 
@@ -532,10 +534,43 @@ export @root @value struct HTTPThread {
         }
     }
 
+    fn drainQueuedCertVerified(*_) {
+        while (true) {
+            _.queued_cert_verified_lock.lock();
+            let queued_cert_verified = _.queued_cert_verified;
+            _.queued_cert_verified = {};
+            _.queued_cert_verified_lock.unlock();
+            const _qcv_guard = DeinitWithAllocGuard<@TypeOf(queued_cert_verified)>{ ptr: &queued_cert_verified, alloc: bun.default_allocator };
+
+            for (msg of queued_cert_verified.items) {
+                if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(msg.async_http_id)) {
+                    switch (socket_ptr) {
+                        .SocketTLS(socket) => {
+                            const tagged = HTTPContextTLS.getTaggedFromSocket(socket);
+                            if (client := tagged.get(bun.http)) {
+                                client.onCertVerified(true, socket);
+                            }
+                        },
+                        .SocketTCP(socket) => {
+                            const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
+                            if (client := tagged.get(bun.http)) {
+                                client.onCertVerified(false, socket);
+                            }
+                        },
+                    }
+                }
+            }
+            if (queued_cert_verified.items.len == 0) {
+                break;
+            }
+        }
+    }
+
     fn drainEvents(*_) {
         _.drainQueuedHTTPResponseBodyDrains();
         _.drainQueuedWrites();
         _.drainQueuedShutdowns();
+        _.drainQueuedCertVerified();
         bun.http.H3.PendingConnect.drainResolved();
 
         for (http of _.queued_threadlocal_proxy_derefs.items) {
@@ -663,6 +698,19 @@ export @root @value struct HTTPThread {
             _.queued_shutdowns_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_shutdowns_lock } };
             bun.handleOom(_.queued_shutdowns.append(bun.default_allocator, {
+                async_http_id: http.async_http_id,
+            }));
+        }
+        if (_.has_awoken.load(.monotonic)) {
+            _.loop.loop.wakeup();
+        }
+    }
+
+    fn scheduleCertVerified(*_, http: *AsyncHTTP) {
+        {
+            _.queued_cert_verified_lock.lock();
+            const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_cert_verified_lock } };
+            bun.handleOom(_.queued_cert_verified.append(bun.default_allocator, {
                 async_http_id: http.async_http_id,
             }));
         }

@@ -17,6 +17,7 @@ const {
   isWritableStream,
   isWritableFinished,
   isWritableErrored,
+  getInternalWritableStream,
   isNodeStream,
   willEmitClose: _willEmitClose,
   kIsClosedPromise,
@@ -46,8 +47,13 @@ function eos(stream, options, callback) {
   validateFunction(callback, "callback");
   validateAbortSignal(options.signal, "options.signal");
 
-  AsyncLocalStorage ??= require("node:async_hooks").AsyncLocalStorage;
-  callback = once(AsyncLocalStorage.bind(callback));
+  const asyncContext = $getInternalField($asyncContext, 0);
+  if (asyncContext && asyncContext.size > 0) {
+    AsyncLocalStorage ??= require("node:async_hooks").AsyncLocalStorage;
+    callback = once(AsyncLocalStorage.bind(callback));
+  } else {
+    callback = once(callback);
+  }
 
   if (isReadableStream(stream) || isWritableStream(stream)) {
     return eosWeb(stream, options, callback);
@@ -268,7 +274,9 @@ function eosWeb(stream, options, callback) {
       process.nextTick(() => callback.$apply(stream, args));
     }
   };
-  let closedPromise = stream[kIsClosedPromise]?.promise;
+  let closedPromise =
+    stream[kIsClosedPromise]?.promise ??
+    (isWritableStream(stream) ? getInternalWritableStream(stream)?.[kIsClosedPromise]?.promise : undefined);
   if (!closedPromise && isReadableStream(stream)) {
     if (!isReadable(stream) && !isReadableErrored(stream)) {
       resolverFn();
@@ -276,6 +284,15 @@ function eosWeb(stream, options, callback) {
     }
     const capability = Promise.withResolvers();
     stream[kIsClosedPromise] = capability;
+    closedPromise = capability.promise;
+  } else if (!closedPromise && isWritableStream(stream)) {
+    if (!isWritable(stream) && !isWritableErrored(stream)) {
+      resolverFn();
+      return nop;
+    }
+    const capability = Promise.withResolvers();
+    const target = getInternalWritableStream(stream) || stream;
+    target[kIsClosedPromise] = capability;
     closedPromise = capability.promise;
   }
   if (closedPromise) {

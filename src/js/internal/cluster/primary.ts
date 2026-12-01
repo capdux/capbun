@@ -251,9 +251,18 @@ function queryServer(worker, message) {
       throwNotImplemented("node:cluster SCHED_NONE");
     } else {
       handle = new RoundRobinHandle(key, address, message);
+      handle.isTLS = Boolean(message.isTLS);
     }
 
     handles.set(key, handle);
+  } else if (Boolean(handle.isTLS) !== Boolean(message.isTLS)) {
+    send(worker, {
+      errno: -4071, // UV_EINVAL
+      errorMessage: "TLS and non-TLS cluster workers cannot share the same handle",
+      key,
+      ack: message.seq,
+    });
+    return;
   }
 
   if (!handle.data) handle.data = message.data;

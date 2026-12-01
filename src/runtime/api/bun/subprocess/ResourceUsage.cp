@@ -32,6 +32,9 @@ const JSValue = jsc.JSValue;
     }
 
     pub fn getMaxRSS(*_, _globalObject: *JSGlobalObject): JSValue {
+        if (comptime !bun.Environment.isMac) {
+            return jsc.JSValue.jsNumber(@as(i64, _.rusage.maxrss) * 1024);
+        }
         return jsc.JSValue.jsNumber(_.rusage.maxrss);
     }
 

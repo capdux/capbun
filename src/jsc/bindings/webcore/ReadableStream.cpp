@@ -307,6 +307,15 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionWritableStreamState, (JSGlobalObject * lexica
     return JSValue::encode(state.isEmpty() ? jsUndefined() : state);
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionWritableStreamInternal, (JSGlobalObject*, CallFrame* callFrame))
+{
+    auto* writableStream = dynamicDowncast<JSWritableStream>(callFrame->argument(0));
+    if (!writableStream)
+        return JSValue::encode(jsUndefined());
+    JSValue internalVal = writableStream->wrapped().internalWritableStream();
+    return JSValue::encode(internalVal.isObject() ? internalVal : jsUndefined());
+}
+
 } // namespace WebCore
 
 using namespace JSC;

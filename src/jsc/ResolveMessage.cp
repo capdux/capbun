@@ -207,7 +207,7 @@ pub struct ResolveMessage {
         *_,
         globalThis: *jsc.JSGlobalObject,
     ): jsc.JSValue {
-        return ZigString.init(_.msg.data.text).toJS(globalThis);
+        return ZigString.fromUTF8(_.msg.data.text).toJS(globalThis);
     }
 
     pub fn getLevel(

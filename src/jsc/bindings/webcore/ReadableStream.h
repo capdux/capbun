@@ -106,5 +106,6 @@ JSC_DECLARE_HOST_FUNCTION(jsFunctionTransferToNativeReadableStream);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionReadableStreamState);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionReadableStreamIsDisturbed);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionWritableStreamState);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionWritableStreamInternal);
 
 }

@@ -16,9 +16,21 @@ fn JSSocketType(comptime ssl: bool): type {
     }
 }
 
+let alpn_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
+
+fn getALPNExDataIndex(): c_int {
+    const existing = alpn_ex_data_idx_val.load(.acquire);
+    if (existing >= 0) return existing;
+    const new_idx = BoringSSL.SSL_get_ex_new_index(0, null, null, null, null);
+    if (alpn_ex_data_idx_val.cmpxchgStrong(-1, new_idx, .acq_rel, .acquire) == null) {
+        return new_idx;
+    }
+    return alpn_ex_data_idx_val.load(.acquire);
+}
+
 @c
-fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: *!?): c_int {
-    const ex_data = BoringSSL.SSL_get_ex_data(ssl, 0);
+pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: *!?): c_int {
+    const ex_data = BoringSSL.SSL_get_ex_data(ssl, getALPNExDataIndex());
     if (ex_data == null) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
     const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
@@ -643,7 +655,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                         }
                         if (protos := _.protos) {
                             if (_.isServer()) {
-                                * = BoringSSL.SSL_set_ex_data(ssl_ptr, 0, _);
+                                * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), _);
                                 BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
                             } else {
                                 * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));

@@ -778,6 +778,9 @@ fn VisitExprVisitors(
                     p.delete_target = e_.value.data;
                     defer p.delete_target = old_delete_target;
                     e_.value = p.visitExprInOut(e_.value, ExprIn{ has_chain_parent: true });
+                    if (e_.value.data == .e_undefined) {
+                        return p.newExpr(E.Boolean{ value: true }, expr.loc);
+                    }
                 },
                 else => {
                     e_.value = p.visitExprInOut(e_.value, ExprIn{ assign_target: e_.op.unaryAssignTarget() });
