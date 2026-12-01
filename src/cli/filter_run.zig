@@ -142,7 +142,7 @@ pub fn start(self: *ProcessHandle) !void {
             argv[cp_cast_int(usize, 1)] = (if (Environment.isPosix) "-c" else "exec");
             argv[cp_cast_int(usize, 2)] = self.config.combined;
             argv[cp_cast_int(usize, 3)] = null;
-            self.start_time = (blk_catch_0: { break :blk_catch_0 ((std.time.Instant.now()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+            self.start_time = ((std.time.Instant.now()) catch null);
             var spawned: bun.spawn.process.SpawnProcessResult = brk: {
             var arena_allocator = std.heap.ArenaAllocator.init(bun.default_allocator);
             _ = &arena_allocator;
@@ -200,7 +200,7 @@ if ((!proc.hasExited())) {
 
 pub fn onReadChunk(self: *ProcessHandle, chunk: []const u8, hasMore: bun.io.ReadState) bool {
             _ = &hasMore;
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.state.readChunk(self, chunk)) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (self.state.readChunk(self, chunk)) |_| {} else |__ce_1| { _ = &__ce_1;  }
             return true;
     }
 
@@ -216,8 +216,8 @@ pub fn onReaderError(self: *ProcessHandle, err: bun.sys.Error) void {
 pub fn onProcessExit(self: *ProcessHandle, proc: *bun.spawn.Process, status: bun.spawn.Status, _: *const bun.spawn.Rusage) void {
             _ = &proc;
             self.process.?.status = status;
-            self.end_time = (blk_catch_2: { break :blk_catch_2 ((std.time.Instant.now()) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); });
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.state.processExit(self)) catch |__ce_3| { _ = &__ce_3;  }); });
+            self.end_time = ((std.time.Instant.now()) catch null);
+            if (self.state.processExit(self)) |_| {} else |__ce_3| { _ = &__ce_3;  }
     }
 
 pub fn eventLoop(self: *ProcessHandle) *bun.jsc.MiniEventLoop {
@@ -251,7 +251,7 @@ pub fn isDone(self: *State) bool {
 pub fn readChunk(self: *State, handle: *ProcessHandle, chunk: []const u8) !void {
             if (self.pretty_output) {
                 _ = bun.handleOom(handle.buffer.appendSlice(chunk));
-                _ = (blk_catch_4: { break :blk_catch_4 ((self.redraw(false)) catch |__ce_4| { _ = &__ce_4;  }); });
+                if (self.redraw(false)) |_| {} else |__ce_4| { _ = &__ce_4;  }
             } else {
                 var content = chunk;
                 _ = &content;
@@ -287,14 +287,14 @@ pub fn processExit(self: *State, handle: *ProcessHandle) !void {
                     _ = &dependent;
                     dependent.remaining_dependencies = (dependent.remaining_dependencies - 1);
                     if ((dependent.remaining_dependencies == 0)) {
-                        _ = (blk_catch_5: { break :blk_catch_5 ((dependent.start()) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
-                        break :blk_catch_5 Global.exit(1); }); });
+                        if (dependent.start()) |_| {} else |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                        _ = Global.exit(1); }
                     }
                 }
             }
             if (self.pretty_output) {
                 if ((!self.aborted)) {
-                    _ = (blk_catch_6: { break :blk_catch_6 ((self.redraw(false)) catch |__ce_6| { _ = &__ce_6;  }); });
+                    if (self.redraw(false)) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 }
             } else {
                 _ = self.draw_buf.clearRetainingCapacity();
@@ -442,7 +442,7 @@ _ = try self.draw_buf.appendSlice(fmt("<red>Error<r>\n"));
     }
 
 pub fn flushDrawBuf(self: *State) void {
-            _ = (blk_catch_7: { break :blk_catch_7 ((std.fs.File.stdout().writeAll(self.draw_buf.items)) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (std.fs.File.stdout().writeAll(self.draw_buf.items)) |_| {} else |__ce_7| { _ = &__ce_7;  }
     }
 
 pub fn abort(self: *State) void {
@@ -458,7 +458,7 @@ pub fn abort(self: *State) void {
 
 pub fn finalize(self: *State) u8 {
             if (self.aborted) {
-                _ = (blk_catch_8: { break :blk_catch_8 ((self.redraw(true)) catch |__ce_8| { _ = &__ce_8;  }); });
+                if (self.redraw(true)) |_| {} else |__ce_8| { _ = &__ce_8;  }
             }
             for (cp_iter_slice(self.handles)) |handle| {
                 _ = &handle;
@@ -632,6 +632,8 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
         defer if (!__package_json_iter_guard_moved) { __package_json_iter_guard_moved = true; const __T = @TypeOf(package_json_iter_guard); if (@typeInfo(__T) == .optional) { if (package_json_iter_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { package_json_iter_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = package_json_iter_guard; _drop_val.__cp_deinit(); } };
         var scripts = std.array_list.Managed(ScriptConfig).init(ctx.allocator);
         _ = &scripts;
+        var matched_workspace_count: usize = 0;
+        _ = &matched_workspace_count;
         while (try package_json_iter.next()) |package_json_path| {
             const dirpath = ((std.fs.path.dirname(package_json_path)) orelse (Global.crash()));
             const path = bun.strings.withoutTrailingSlash(dirpath);
@@ -645,13 +647,14 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
                 continue;
             }
             const pkgjson = pkgjson_opt.?;
+            if ((!filter_instance.matches(path, (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name)))) {
+                continue;
+            }
+            matched_workspace_count = (matched_workspace_count + 1);
             if ((pkgjson.scripts == null)) {
                 continue;
             }
             const pkgscripts = pkgjson.scripts.?;
-            if ((!filter_instance.matches(path, (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name)))) {
-                continue;
-            }
             const PATH = try RunCommand.configurePathForRunWithPackageJsonDir(ctx, dirpath, (&this_transpiler), null, dirpath, ctx.debug.run_in_bun);
             const script_names: [3][]const u8 = .{ pre_script_name, script_name, post_script_name };
             var script_idx: usize = 0;
@@ -697,7 +700,11 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
                 _ = Global.exit(0);
             }
             if (ctx.workspaces) {
-                _ = Output.errGeneric("No workspace packages have script \"{s}\"", .{ script_name });
+                if ((matched_workspace_count == 0)) {
+                    _ = Output.errGeneric("No workspace packages found", .{});
+                } else {
+                    _ = Output.errGeneric("Script \"{s}\" not found in {d} workspace packages", .{ script_name, matched_workspace_count });
+                }
             } else {
                 _ = Output.errGeneric("No packages matched the filter", .{});
             }
@@ -781,8 +788,8 @@ pub fn runScriptsWithFilter(ctx: Command.Context) !noreturn {
         for (cp_mut_slice(&state.handles)) |*handle| {
             _ = &handle;
             if (((handle.*).remaining_dependencies == 0)) {
-                _ = (blk_catch_10: { break :blk_catch_10 (((handle.*).start()) catch |__ce_10| { _ = &__ce_10; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
-                break :blk_catch_10 @as(void, Global.exit(1)); }); });
+                if ((handle.*).start()) |_| {} else |__ce_10| { _ = &__ce_10; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                _ = Global.exit(1); }
             }
         }
         _ = AbortHandler.install();

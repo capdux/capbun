@@ -1,3 +1,5 @@
+@tls let tsconfig_override_buf: [4096]u8 = undefined;
+
 pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: []const T,
@@ -810,7 +812,12 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
     if (ts := args.option("--tsconfig-override")) {
         let ts_arr: [1]string = [ts];
-        opts.tsconfig_override = resolve_path.joinAbsString(cwd, &ts_arr, .auto);
+        if (joined := resolve_path.joinAbsStringBufChecked(cwd, &tsconfig_override_buf, &ts_arr, .auto)) {
+            opts.tsconfig_override = joined;
+        } else {
+            const buf = allocator.alloc(u8, cwd.len + ts.len + 4) catch bun.outOfMemory();
+            opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, &ts_arr, .auto);
+        }
     } else {
         opts.tsconfig_override = null;
     }

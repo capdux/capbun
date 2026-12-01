@@ -394,6 +394,9 @@ pub struct AnsiRenderer {
     cell_align: types.Align = .default,
     /// Track whether we just emitted a newline, to collapse extra blanks.
     last_was_newline: bool = true,
+    /// Byte index in `out.list.items` of the last ordinary inter-word space
+    /// written on the current line, used to wrap before an overflowing token.
+    last_wrap_space: usize? = null,
     /// True after ensureBlankLine emitted its blank-line separator &&
     /// no content has been written since. Used to dedup back-to-back
     /// ensureBlankLine() calls (e.g. enter-quote followed by enter-para).
@@ -905,6 +908,7 @@ pub struct AnsiRenderer {
             if (c == '\n') {
                 _.writeRaw("\n");
                 _.last_was_newline = true;
+                _.last_wrap_space = null;
                 _.col = 0;
                 i += 1;
                 // Always re-emit the indent after a newline, even when
@@ -917,6 +921,7 @@ pub struct AnsiRenderer {
             if (c == ' ' && _.col >= max) {
                 _.writeRaw("\n");
                 _.last_was_newline = true;
+                _.last_wrap_space = null;
                 _.col = 0;
                 _.writeIndent();
                 i += 1;
@@ -949,7 +954,7 @@ pub struct AnsiRenderer {
                 }
             } else {
                 if (_.col != 0 && _.col + word_width > max && _.col > indent) {
-                    _.wrapBreak();
+                    if (!_.tryWrapAtLastSpace(word_width)) _.wrapBreak();
                 }
                 _.writeRaw(word);
                 _.col += @as(u32, @intCast(word_width));
@@ -972,9 +977,11 @@ pub struct AnsiRenderer {
                 if (_.col != 0 && _.col + 1 + next_word_width > max && _.col > indent && next_word_width <= next_avail) {
                     _.writeRaw("\n");
                     _.last_was_newline = true;
+                    _.last_wrap_space = null;
                     _.col = 0;
                     _.writeIndent();
                 } else {
+                    _.last_wrap_space = _.out.list.items.len;
                     _.writeRaw(" ");
                     _.col += 1;
                 }
@@ -1056,7 +1063,7 @@ pub struct AnsiRenderer {
                 const max = _.theme.columns;
                 const indent = _.currentIndent();
                 if (_.col > indent && _.col + tw > max) {
-                    _.wrapBreak();
+                    if (!_.tryWrapAtLastSpace(tw)) _.wrapBreak();
                 }
             }
         }
@@ -1128,6 +1135,41 @@ pub struct AnsiRenderer {
         }
     }
 
+    fn tryWrapAtLastSpace(*_, next_width: usize): bool {
+        const max = _.theme.columns;
+        if (max == 0 || _.col + next_width <= max) return false;
+        const space_idx = _.last_wrap_space ?? return false;
+        if (space_idx >= _.out.list.items.len || _.out.list.items[space_idx] != ' ') {
+            _.last_wrap_space = null;
+            return false;
+        }
+        const tail = _.out.list.items[space_idx + 1 ..];
+        if (std.mem.indexOfScalar(u8, tail, '\n') != null) {
+            _.last_wrap_space = null;
+            return false;
+        }
+        const tail_width = visibleWidth(tail);
+        const indent = _.currentIndent();
+        if (indent + tail_width + next_width > max) return false;
+
+        if (indent == 0) {
+            _.out.list.items[space_idx] = '\n';
+            _.col = @as(u32, @intCast(tail_width));
+        } else {
+            const tail_copy = _.allocator.dupe(u8, tail) catch return false;
+            defer _.allocator.free(tail_copy);
+            _.out.list.items.len = space_idx;
+            _.out.writeByte('\n');
+            _.col = 0;
+            _.writeIndent();
+            _.out.write(tail_copy);
+            _.col += @as(u32, @intCast(tail_width));
+        }
+        _.last_was_newline = false;
+        _.last_wrap_space = null;
+        return true;
+    }
+
     /// Soft-wrap inside a styled span: clear bg/fg so the line tail &&
     /// indent stay clean, newline, re-emit indent, then reapply the
     /// active span styles so the continuation keeps its color.
@@ -1136,6 +1178,7 @@ pub struct AnsiRenderer {
         if (_.theme.colors && has_style) _.out.write("\x1b[39m\x1b[49m");
         _.out.writeByte('\n');
         _.last_was_newline = true;
+        _.last_wrap_space = null;
         _.col = 0;
         _.writeIndent();
         if (has_style) _.reapplyStyles();
@@ -1294,6 +1337,7 @@ pub struct AnsiRenderer {
             _.out.writeByte('\n');
             _.col = 0;
             _.last_was_newline = true;
+            _.last_wrap_space = null;
         }
     }
 
@@ -2234,9 +2278,11 @@ fn resolveLocalImagePath(src: []const u8, allocator: Allocator, base_dir: ([]con
     };
     let abs_z_guard = FreeZGuard<u8>{ allocator: allocator, slice: abs_z };
     switch (bun.sys.stat(abs_z)) {
-        .result => |s| if ((s.mode & bun.S.IFMT) != bun.S.IFREG) {
-            allocator.free(abs);
-            return null;
+        .result s => {
+            if ((s.mode & bun.S.IFMT) != bun.S.IFREG) {
+                allocator.free(abs);
+                return null;
+            }
         },
         .err => {
             allocator.free(abs);

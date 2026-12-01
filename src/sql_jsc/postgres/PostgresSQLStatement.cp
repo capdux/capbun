@@ -80,6 +80,13 @@ pub const Error = StatementError;
 
         let seen_numbers = std.array_list.Managed(u32).init(bun.default_allocator);
         let _seen_numbers_guard = DeinitGuard<std.array_list.Managed(u32)>{ ptr: unsafe { &seen_numbers } };
+        let owned_slices: std.ArrayList([]const u8) = .empty;
+        defer {
+            for (s of owned_slices.items) {
+                bun.default_allocator.free(s);
+            }
+            owned_slices.deinit(bun.default_allocator);
+        }
         let seen_fields = bun.StringHashMap(void).init(bun.default_allocator);
         let _seen_fields_guard = DeinitGuard<bun.StringHashMap(void)>{ ptr: unsafe { &seen_fields } };
         bun.handleOom(seen_fields.ensureUnusedCapacity(@intCast(_.fields.len)));
@@ -91,7 +98,17 @@ pub const Error = StatementError;
             let field = unsafe { &_.fields[remaining] };
             switch (field.name_or_index) {
                 .name name => {
-                    const seen = seen_fields.getOrPut(name.slice()) catch unreachable;
+                    let key = name.slice();
+                    if (!std.unicode.utf8ValidateSlice(key)) {
+                        let str = String.createAtomIfPossible(key);
+                        defer str.deref();
+                        const utf8 = str.toUTF8(bun.default_allocator);
+                        defer utf8.deinit();
+                        const duped = bun.handleOom(bun.default_allocator.dupe(u8, utf8.slice()));
+                        bun.handleOom(owned_slices.append(bun.default_allocator, duped));
+                        key = duped;
+                    }
+                    const seen = seen_fields.getOrPut(key) catch unreachable;
                     if (seen.found_existing) {
                         field.name_or_index = .duplicate;
                         flags.has_duplicate_columns = true;

@@ -116,6 +116,12 @@ pub struct WorkerLoop {
         }
         worker_cmds = &mut _.cmds;
 
+        if (comptime (Environment.isDebug || Environment.enable_asan)) {
+            if (val := bun.getenvZ("BUN_TEST_WORKER_EXIT_BEFORE_READY")) {
+                if (bun.strings.eqlComptime(val, "abort")) std.process.abort() else if (val.len > 0) bun.Global.exit(1);
+            }
+        }
+
         worker_frame.begin(.ready);
         _.cmds.send(worker_frame.finish());
 
@@ -146,18 +152,11 @@ pub struct WorkerLoop {
             const after = _.reporter.summary().*;
             worker_frame.begin(.file_done);
             inline for (v of [
-                idx,
-                after.pass - before.pass,
-                after.fail - before.fail,
-                after.skip - before.skip,
-                after.todo - before.todo,
-                after.expectations - before.expectations,
-                after.skipped_because_label - before.skipped_because_label,
-                after.files - before.files,
-                _.reporter.jest.unhandled_errors_between_tests - before_unhandled,
-            ]) {
-                worker_frame.u32_(v);
-            }
+                idx, after.pass - before.pass, after.fail - before.fail,
+                after.skip - before.skip, after.todo - before.todo,
+                after.expectations - before.expectations, after.skipped_because_label - before.skipped_because_label,
+                after.files - before.files, _.reporter.jest.unhandled_errors_between_tests - before_unhandled,
+            ]) worker_frame.u32_(v);
             _.cmds.send(worker_frame.finish());
         }
     }

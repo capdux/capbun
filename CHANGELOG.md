@@ -2666,3 +2666,8 @@
 - **CP 源码与生成 Zig**：`src/md/{parser,blocks}.{cp,zig}`、`src/interchange/json.{cp,zig}`、`src/sourcemap/{InternalSourceMap,Mapping}.{cp,zig}`、`src/sourcemap_jsc/JSSourceMap.{cp,zig}`、`src/runtime/image/Image.{cp,zig}`、`src/runtime/api/filesystem_router.{cp,zig}`、`src/runtime/webcore/{Body,Request,Response,ResumableSink,streams,fetch/FetchTasklet}.{cp,zig}`、`src/runtime/server/RequestContext.{cp,zig}`、`src/runtime/node/node_crypto_binding.{cp,zig}`、`src/jsc/web_worker.{cp,zig}`。
 - **C/C++**：`vendor/libjpeg-turbo/src/turbojpeg.c`、`src/jsc/bindings/bun_icu_default_locale.cpp`。
 - **台账**：`test/stats.md` 更新至 `1,913 / 2,339 (81.8%)`（`1,638` 绿 + `275` 冻结）。
+
+## [2026-12-02 10:00] Batches 449R–459A 里程碑（`1,656` 绿 + `282` 冻结 = `1,938 / 2,339 = 82.9%`，`+15` 绿 / `+7` 冻结）
+- **CP 源码与生成 Zig**：`src/bun.js.{cp,zig}`、`src/cli/{Arguments,filter_run,multi_run,run_command}.{cp,zig}`、`src/cli/test/parallel/{Coordinator,Worker,runner}.{cp,zig}`、`src/md/ansi_renderer.{cp,zig}`、`src/sql_jsc/postgres/{DataCell,PostgresSQLConnection,PostgresSQLQuery,PostgresSQLStatement}.{cp,zig}`、`src/test_runner/jest.{cp,zig}`。
+- **C++ / TS**：`src/jsc/bindings/SQLClient.cpp`、`packages/bun-lambda/runtime.ts`。
+- **台账**：`test/stats.md` 更新至 `1,938 / 2,339 (82.9%)`（`1,656` 绿 + `282` 冻结）。

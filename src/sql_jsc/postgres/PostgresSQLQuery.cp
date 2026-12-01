@@ -52,7 +52,7 @@ pub struct DowngradeGuard<T> {
     simple: bool = false,
     pipelined: bool = false,
     result_mode: PostgresSQLQueryResultMode = .objects,
-    _padding: u1 = 0,
+    awaiting_ready_for_query: bool = false,
 }
 
 pub enum QueryStatus: u8 {

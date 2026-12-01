@@ -102,7 +102,7 @@ pub fn __cp_deinit(self: *TmpDirGuard) void {
         self.__cp_dropped = true;
             if (self.dir) |d| {
                 _ = &d;
-                _ = (blk_catch_0: { break :blk_catch_0 ((bun.FD.cwd().deleteTree(d)) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (bun.FD.cwd().deleteTree(d)) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 self.dir = null;
             }
     }
@@ -173,6 +173,18 @@ pub fn begin(self: *WorkerLoop) void {
                 _ = bun.Global.exit(1);
             }
             worker_cmds = (&self.cmds);
+            if (comptime (Environment.isDebug or Environment.enable_asan)) {
+                if (bun.getenvZ("BUN_TEST_WORKER_EXIT_BEFORE_READY")) |val| {
+                    _ = &val;
+                    if (bun.strings.eqlComptime(val, "abort")) {
+                        _ = std.process.abort();
+                    } else {
+                        if ((val.len > 0)) {
+                            _ = bun.Global.exit(1);
+                        }
+                    }
+                }
+            }
             _ = worker_frame.begin(.ready);
             _ = self.cmds.send(worker_frame.finish());
             while (true) {
@@ -191,7 +203,7 @@ pub fn begin(self: *WorkerLoop) void {
                 _ = self.cmds.send(worker_frame.finish());
                 const before = (self.reporter.summary()).*;
                 const before_unhandled = self.reporter.jest.unhandled_errors_between_tests;
-                _ = (blk_catch_1: { break :blk_catch_1 ((TestCommand.run(self.reporter, self.vm, self.cmds.pending_path.items, .{ .first = true, .last = true })) catch |e| { _ = &e; break :blk_catch_1 test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e); }); });
+                if (TestCommand.run(self.reporter, self.vm, self.cmds.pending_path.items, .{ .first = true, .last = true })) |_| {} else |e| { _ = &e; _ = test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e); }
                 _ = self.vm.swapGlobalForTestIsolation();
                 _ = self.reporter.jest.bun_test_root.resetHookScopeForTestIsolation();
                 self.reporter.jest.default_timeout_override = std.math.maxInt(u32);
@@ -249,8 +261,8 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
         }
         if ((ctx.test_options.reporters.junit or coverage_opts.enabled)) {
             const dir = try std.fmt.allocPrintSentinel(arena_alloc, "{s}/bun-test-worker-{d}", .{ bun.fs.FileSystem.RealFS.getDefaultTempDir(), (if (bun.Environment.isWindows) std.os.windows.GetCurrentProcessId() else std.c.getpid()) }, 0);
-            _ = (blk_catch_2: { break :blk_catch_2 ((bun.FD.cwd().makePath(u8, dir)) catch |e| { _ = &e; _ = Output.err(e, "failed to create worker temp dir {s}", .{ dir });
-            break :blk_catch_2 bun.Global.exit(1); }); });
+            if (bun.FD.cwd().makePath(u8, dir)) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to create worker temp dir {s}", .{ dir });
+            _ = bun.Global.exit(1); }
             tmpdir_guard.dir = dir;
             _ = bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_WORKER_TMP", dir));
             if (reporter.reporters.junit) |jr| {
@@ -540,8 +552,8 @@ pub fn runAsWorker(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx:
 pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx: Command.Context, worker_tmp: ?[]const u8, cmds: *WorkerCommands) void {
         if (jsc.Jest.Jest.runner) |runner| {
             _ = &runner;
-            _ = (blk_catch_5: { break :blk_catch_5 ((runner.snapshots.writeInlineSnapshots()) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 false; }); });
-            _ = (blk_catch_6: { break :blk_catch_6 ((runner.snapshots.writeSnapshotFile()) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (runner.snapshots.writeInlineSnapshots()) |_| {} else |__ce_5| { _ = &__ce_5; _ = false; }
+            if (runner.snapshots.writeSnapshotFile()) |_| {} else |__ce_6| { _ = &__ce_6;  }
         }
         _ = worker_frame.begin(.repeat_bufs);
         _ = worker_frame.str(reporter.failures_to_repeat_buf.items);
@@ -555,12 +567,12 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
                 _ = &junit;
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}.xml", .{ dir, id }, 0));
                 if ((junit.current_file.len > 0)) {
-                    _ = (blk_catch_7: { break :blk_catch_7 ((junit.endTestSuite()) catch |__ce_7| { _ = &__ce_7;  }); });
+                    if (junit.endTestSuite()) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 }
                 var junit_ok = true;
                 _ = &junit_ok;
-                _ = (blk_catch_8: { break :blk_catch_8 ((junit.writeToFile(path)) catch |e| { _ = &e; junit_ok = false;
-                break :blk_catch_8 Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }); });
+                if (junit.writeToFile(path)) |_| {} else |e| { _ = &e; junit_ok = false;
+                _ = Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }
                 if (junit_ok) {
                     _ = worker_frame.begin(.junit_file);
                     _ = worker_frame.str(path);
@@ -571,8 +583,8 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
                 var lcov_ok = true;
                 _ = &lcov_ok;
-                _ = (blk_catch_9: { break :blk_catch_9 ((reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) catch |e| { _ = &e; lcov_ok = false;
-                break :blk_catch_9 Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }); });
+                if (reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) |_| {} else |e| { _ = &e; lcov_ok = false;
+                _ = Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }
                 if (lcov_ok) {
                     _ = worker_frame.begin(.coverage_file);
                     _ = worker_frame.str(path);

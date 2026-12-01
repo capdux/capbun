@@ -156,7 +156,7 @@ pub const QueryFlags = packed struct(u8) {
     simple: bool = false,
     pipelined: bool = false,
     result_mode: PostgresSQLQueryResultMode = .objects,
-    _padding: u1 = 0,
+    awaiting_ready_for_query: bool = false,
 };
 
 pub const PostgresSQLQuery = @This();
@@ -464,23 +464,23 @@ pub fn doRun(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callfra
             self.statement = stmt;
             const can_execute = (!connection.hasQueryRunning());
             if (can_execute) {
-                _ = (blk_catch_4: { break :blk_catch_4 ((PostgresRequest.executeQuery(query_str.slice(), PostgresSQLConnection.Writer, writer)) catch |e| { _ = &e; self.statement = null;
+                if (PostgresRequest.executeQuery(query_str.slice(), PostgresSQLConnection.Writer, writer)) |_| {} else |e| { _ = &e; self.statement = null;
                 _ = bun.default_allocator.destroy(stmt);
                 _ = self.deref();
                 if ((!globalObject.hasException())) {
                     return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to execute query", e));
                 }
-                return error.JSError; }); });
+                return error.JSError; }
                 connection.flags.is_ready_for_query = false;
                 connection.nonpipelinable_requests = (connection.nonpipelinable_requests + 1);
                 self.status = .running;
             } else {
                 self.status = .pending;
             }
-            _ = (blk_catch_5: { break :blk_catch_5 ((connection.requests.writeItem(self)) catch |__ce_5| { _ = &__ce_5; self.statement = null;
+            if (connection.requests.writeItem(self)) |_| {} else |__ce_5| { _ = &__ce_5; self.statement = null;
             _ = bun.default_allocator.destroy(stmt);
             _ = self.deref();
-            return globalObject.throwOutOfMemory(); }); });
+            return globalObject.throwOutOfMemory(); }
             _ = connection.poll_ref.ref(globalObject.bunVM());
             _ = self.thisValue.upgrade(globalObject);
             _ = js.targetSetCached(this_value, globalObject, query);
@@ -537,14 +537,14 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                     self.flags.binary = (self.statement.?.fields.len > 0);
                     _ = debug("bindAndExecute", .{});
                     const saved_write_len = connection.write_buffer.byte_list.len;
-                    _ = (blk_catch_8: { break :blk_catch_8 ((PostgresRequest.bindAndExecute(globalObject, self.statement.?, binding_value, columns_value, PostgresSQLConnection.Writer, writer)) catch |e| { _ = &e; connection.write_buffer.byte_list.len = saved_write_len;
+                    if (PostgresRequest.bindAndExecute(globalObject, self.statement.?, binding_value, columns_value, PostgresSQLConnection.Writer, writer)) |_| {} else |e| { _ = &e; connection.write_buffer.byte_list.len = saved_write_len;
                     self.statement = null;
                     _ = stmt.deref();
                     _ = self.deref();
                     if ((!globalObject.hasException())) {
                         return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to bind and execute query", e));
                     }
-                    return error.JSError; }); });
+                    return error.JSError; }
                     connection.flags.is_ready_for_query = false;
                     self.status = .binding;
                     self.flags.pipelined = true;
@@ -563,7 +563,7 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
         if (can_execute) {
             if ((!has_params)) {
                 _ = debug("prepareAndQueryWithSignature", .{});
-                _ = (blk_catch_9: { break :blk_catch_9 ((PostgresRequest.prepareAndQueryWithSignature(globalObject, query_str.slice(), binding_value, PostgresSQLConnection.Writer, writer, (&signature))) catch |e| { _ = &e; if ((connection_entry_value != null)) {
+                if (PostgresRequest.prepareAndQueryWithSignature(globalObject, query_str.slice(), binding_value, PostgresSQLConnection.Writer, writer, (&signature))) |_| {} else |e| { _ = &e; if ((connection_entry_value != null)) {
                     _ = connection.statements.remove(signature_hash);
                 }
                 _ = signature.deinit();
@@ -576,7 +576,7 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                 if ((!globalObject.hasException())) {
                     return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to prepare and query", e));
                 }
-                return error.JSError; }); });
+                return error.JSError; }
                 connection.flags.is_ready_for_query = false;
                 self.status = .binding;
                 did_write = true;
@@ -584,7 +584,7 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
             } else {
                 if ((!connection.flags.use_unnamed_prepared_statements)) {
                     _ = debug("writeQuery", .{});
-                    _ = (blk_catch_10: { break :blk_catch_10 ((PostgresRequest.writeQuery(query_str.slice(), signature.prepared_statement_name, signature.fields, PostgresSQLConnection.Writer, writer)) catch |e| { _ = &e; if ((connection_entry_value != null)) {
+                    if (PostgresRequest.writeQuery(query_str.slice(), signature.prepared_statement_name, signature.fields, PostgresSQLConnection.Writer, writer)) |_| {} else |e| { _ = &e; if ((connection_entry_value != null)) {
                         _ = connection.statements.remove(signature_hash);
                     }
                     _ = signature.deinit();
@@ -597,9 +597,9 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                     if ((!globalObject.hasException())) {
                         return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to write query", e));
                     }
-                    return error.JSError; }); });
+                    return error.JSError; }
                     const sync_pkt = protocol.Sync;
-                    _ = (blk_catch_11: { break :blk_catch_11 ((writer.write((&sync_pkt))) catch |e| { _ = &e; if ((connection_entry_value != null)) {
+                    if (writer.write((&sync_pkt))) |_| {} else |e| { _ = &e; if ((connection_entry_value != null)) {
                         _ = connection.statements.remove(signature_hash);
                     }
                     _ = signature.deinit();
@@ -612,7 +612,7 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                     if ((!globalObject.hasException())) {
                         return globalObject.throwValue(postgresErrorToJS(globalObject, "failed to flush", e));
                     }
-                    return error.JSError; }); });
+                    return error.JSError; }
                     connection.flags.is_ready_for_query = false;
                     did_write = true;
                     connection.flags.waiting_to_prepare = true;
@@ -642,13 +642,13 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
             }
         }
 };
-        _ = (blk_catch_13: { break :blk_catch_13 ((connection.requests.writeItem(self)) catch |__ce_13| { _ = &__ce_13; if (self.statement) |stmt| {
+        if (connection.requests.writeItem(self)) |_| {} else |__ce_13| { _ = &__ce_13; if (self.statement) |stmt| {
             _ = &stmt;
             self.statement = null;
             _ = stmt.deref();
         }
         _ = self.deref();
-        return globalObject.throwOutOfMemory(); }); });
+        return globalObject.throwOutOfMemory(); }
         _ = connection.poll_ref.ref(globalObject.bunVM());
         _ = self.thisValue.upgrade(globalObject);
         _ = js.targetSetCached(this_value, globalObject, query);

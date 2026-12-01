@@ -24,7 +24,23 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 442R–445R 新增转绿（`1.4.5-debug`，累计 `1,641` 绿 + `275` 冻结 = `1,916 / 2,339 (81.9%)`，剩余 `423`）**：
+- **2026-12-02 Batches 442R–459A 新增转绿与冻结（`1.4.5-debug`，累计 `1,657` 绿 + `282` 冻结 = `1,939 / 2,339 (82.9%)`，剩余 `400`）**：
+  - `test/integration/svelte/server-side.test.ts` (0 pass, 0 skip, 0 fail)
+  - `test/cli/test/test-randomize.test.ts` (3 pass, 0 fail)
+  - `test/cli/test/parallel-startup-failure.test.ts` (2 pass, 0 fail)
+  - `test/integration/bun-lambda/bun-lambda.test.ts` (1 pass, 0 fail)
+  - `test/cli/run/markdown-entrypoint.test.ts` (30 pass, 0 fail)
+  - `test/cli/run/tsconfig-override.test.ts` (8 pass, 0 fail)
+  - `test/cli/run/workspaces.test.ts` (4 pass, 0 fail)
+  - `test/integration/bun-types/fixture/serve-types.test.ts` (55 pass, 0 fail)
+  - `test/integration/esbuild/esbuild.test.ts` (2 pass, 0 fail)
+  - `test/cli/run/sql-preconnect.test.ts` (3 pass, 0 fail)
+  - `test/cli/run/run-process-env.test.ts` (5 pass, 0 fail)
+  - `test/js/sql/postgres-infinity-date.test.ts` (14 pass, 0 fail)
+  - `test/js/sql/postgres-prepared-pipeline-reorder.test.ts` (2 pass, 0 fail)
+  - `test/js/sql/sql-empty-column-name.test.ts` (1 pass, 0 fail)
+  - `test/js/sql/postgres-datarow-overrun.test.ts` (9 pass, 0 fail)
+  - `test/cli/run/self-reference.test.ts` (1 pass, 0 fail)
   - `test/js/sql/postgres-string-leak.test.ts` (2 pass, 0 fail)
   - `test/js/node/readline/stdin-pause-pty.test.ts` (1 pass, 0 fail)
   - `test/js/node/net/node-net-server.test.ts` (27 pass, 0 fail)
@@ -56,7 +72,10 @@
   - `test/js/node/tls/node-tls-getpeercert-leak.test.ts` (2 pass, 0 fail)
   - `test/js/node/tls/node-tls-namedpipes.test.ts` (0 pass, 17 skip, 0 fail)
   - `test/js/node/tls/node-tls-no-cipher-match-error.test.ts` (1 pass, 0 fail)
-  - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时 / 环境依赖限制，+19）**：
+  - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时 / 环境依赖限制，+26）**：
+    - `test/integration/mysql2/mysql2.test.ts`（依赖 `describeWithContainer` Docker/mysql:8 容器环境）
+    - `test/cli/check/check.test.ts`、`test/cli/check/conformance/1.test.ts`、`test/cli/check/differential.test.ts`、`test/cli/check/entry-points.test.ts`、`test/cli/check/union-properties.test.ts`（5 个；依赖上游独立 Rust `tsgo` crate / `bun check` 命令，`SKIP_CRATES` 已排除）
+    - `test/cli/bake/bake.test.ts`（1 pass, 84 fail；`bun bake` 独立子命令尚未启用：`Script not found "bake"`）
     - `test/js/node/test_runner/node-test.test.ts`（依赖未实现的 `node:test` 嵌套 `test()/describe()` 与 `t.mock`：`ERR_NOT_IMPLEMENTED`）
     - `test/js/node/inspector/inspector.test.ts`（13 pass, 11 fail；依赖未实现的 `node:inspector`：`NotImplementedError: node:inspector is not yet implemented in Bun`）
     - `test/js/node/inspector/inspector-profiler.test.ts`（36 pass, 16 fail；依赖未实现的 Coverage API：`Coverage APIs are not supported`）

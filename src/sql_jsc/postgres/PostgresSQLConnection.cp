@@ -1316,7 +1316,8 @@ pub struct DataCellsGuard<P, C> {
             !_.flags.use_unnamed_prepared_statements &&
             !_.flags.waiting_to_prepare &&
             !_.flags.has_backpressure &&
-            _.write_buffer.len() < MAX_PIPELINE_SIZE;
+            _.write_buffer.len() < MAX_PIPELINE_SIZE &&
+            _.requests.readableLength() == _.pipelined_requests;
     }
 
     pub fn writer(*_): protocol.NewWriter(Writer) {
@@ -1651,6 +1652,9 @@ pub struct DataCellsGuard<P, C> {
                     continue;
                 },
                 .fail => {
+                    if (req.flags.awaiting_ready_for_query) {
+                        return;
+                    }
                     if (offset > 0) {
                         offset += 1;
                         continue;
@@ -1678,6 +1682,13 @@ pub struct DataCellsGuard<P, C> {
                 const request_opt = _.current();
                 if (request_opt == null) return error.ExpectedRequest;
                 const request = request_opt.?;
+
+                if (request.status == .fail) {
+                    const remaining_bytes: usize = (reader.length()?) -| 4;
+                    reader.ensureCapacity(remaining_bytes)?;
+                    reader.skip(remaining_bytes)?;
+                    return;
+                }
 
                 const statement_opt = request.statement;
                 if (statement_opt == null) return error.ExpectedStatement;
@@ -1787,6 +1798,7 @@ pub struct DataCellsGuard<P, C> {
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
 
                 if (request := _.current()) {
+                    request.flags.awaiting_ready_for_query = false;
                     if (request.status == .partial_response) {
                         _.finishRequest(request);
                         request.onResult("", _.globalObject, _.js_value, true);
@@ -1805,6 +1817,9 @@ pub struct DataCellsGuard<P, C> {
                 cmd.decodeInternal(Context, reader)?;
                 const _cmd_deinit_guard = DeinitGuard<@TypeOf(cmd)>{ val: cmd };
                 debug("-> {s}", .{cmd.command_tag.slice()});
+                if (request.status == .fail) {
+                    return;
+                }
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
 
                 request.onResult(cmd.command_tag.slice(), _.globalObject, _.js_value, false);
@@ -2109,6 +2124,8 @@ pub struct DataCellsGuard<P, C> {
                     }
                 }
 
+                request.flags.awaiting_ready_for_query = true;
+                _.flags.is_ready_for_query = false;
                 _.finishRequest(request);
                 _.updateRef();
                 request.onError({ protocol: err_resp }, _.globalObject);

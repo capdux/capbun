@@ -1431,3 +1431,12 @@
   1. 开启只读审计子智能体 **SessionAudit**（`a78ce1aa`）全面检索 `transcript.jsonl`、`TASK_QUEUE.jsonl` 与 `git log`；
   2. 核实并按日期时间顺序补全全部遗漏记录：在 `SESSION_H.md` 补全 `2026-11-20 21:48` `task-bun-20261120-sentinel-ptr-const` 提单记录；在 `SESSION.md` 补全 `2026-11-21 ~ 11-22` 3 条跨 AGY 提单记录、`2026-11-26 08:37` `upstream`（`git@github.com:oven-sh/bun.git`）与 `scripts/upstream_sync.py` 交互事件，以及 `2026-11-27 ~ 2026-12-02` 全部 28 条真实用户指令 <-> 主智能体关键回应成对记录（`[09]`、`[16]`~`[42]`）。
   3. 同步推进 `Batch 442R`/`443A` 再收绿 `stdin-pause-pty.test.ts`（1/1）、`node-net-server.test.ts`（27/27）与 `postgres-string-leak.test.ts`（2/2），账本达 **`1,641` 绿 + `275` 冻结 = `1,916 / 2,339 (81.9%)`**。
+
+### 2026-12-02 09:51~10:00 AEDT | `upstream` 拉取与 `/data/dev/bun-ref` 隔离工作树创建 <-> 主智能体回应
+- **用户指令（09:51）**：`立即按上述方案拉取 upstream 并创建 /data/dev/bun-ref（完整拉取以便 scripts/upstream_sync.py plan 查历史 commit。）`
+- **主智能体回应（09:51~10:00）**：启动 `git fetch upstream --tags && git worktree add --detach ../bun-ref upstream/main`（`task-6407`）在不覆盖本地 `/data/dev/bun/src/` 的前提下建立只读上游参考工作树；同步推进 Batches 449R–459A 收尾验证并完成里程碑提交。
+- **[2026-12-02 10:00] Batches 449R–459A 里程碑验收提交（`1,656` 绿 + `282` 冻结 = `1,938 / 2,339 = 82.9%`，剩余 `401`）**：
+  - 较 `4f35bdb8a33` 新增 **+15 个 `0 fail` 全通过文件**与 **+7 个显式冻结**并记入 `test/stats.md`：
+    - **SQL / Postgres（+4 绿）**：`postgres-datarow-overrun`（9/9，`PostgresSQLStatement.cp` 规范化无效 UTF-8 列名）、`postgres-prepared-pipeline-reorder`（2/2，`PostgresSQL{Query,Connection}.cp` 增设 `awaiting_ready_for_query` 与 `.fail` 帧排空）、`sql-empty-column-name`（1/1，`SQLClient.cpp:352-355` 移除越界断言）、`postgres-infinity-date`（14/14，`DataCell.cp` 修正 `date_array` 边界 lookahead 与 `infinity` 浮点分支）；
+    - **CLI Run / Test / Integration（+11 绿）**：`self-reference`（1/1）、`sql-preconnect`（3/3，`bun.js.cp` `promise.setHandled()`）、`run-process-env`（5/5，`run_command.cp` 环境变量覆盖修正）、`markdown-entrypoint`（30/30，`ansi_renderer.cp` + `run_command.cp` `O_EXCL` 单次尝试）、`tsconfig-override`（8/8，`Arguments.cp` 路径缓冲区动态回退）、`workspaces`（4/4，`{filter_run,multi_run}.cp` 错误提示与匹配计数）、`serve-types`（55/55）、`esbuild`（2/2）、`test-randomize`（3/3，`jest.cp` `TestRunnerFile.Map` 改用 `StringArrayHashMapUnmanaged(u32)`）、`parallel-startup-failure`（2/2，`cli/test/parallel/{runner,Worker,Coordinator}.cp` 补齐 `BUN_TEST_WORKER_EXIT_BEFORE_READY`、`ready_received` 与 `killLiveWorkers()`）、`bun-lambda`（1/1，`packages/bun-lambda/runtime.ts` `buildHttpUrl` 防止请求 authority 覆盖并拆分 query）；
+    - **显式冻结（+7）**：`mysql2`（依赖 Docker/mysql:8）、`cli/check/{check,conformance/1,differential,entry-points,union-properties}`（5 个，依赖排除的 `tsgo` crate）、`cli/bake/bake`（`bun bake` 子命令未启用）。

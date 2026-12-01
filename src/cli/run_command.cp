@@ -1071,7 +1071,7 @@ pub struct RunCommand {
             this_transpiler.runEnvLoader(true) catch {};
         }
 
-        this_transpiler.env.map.putDefault("npm_config_local_prefix", this_transpiler.fs.top_level_dir) catch unreachable;
+        this_transpiler.env.map.put("npm_config_local_prefix", this_transpiler.fs.top_level_dir) catch unreachable;
 
         // Propagate --no-orphans / [run] noOrphans to the script's env so any
         // Bun process the script spawns enables its own watchdog. The env
@@ -1101,17 +1101,13 @@ pub struct RunCommand {
 
         if (package_json := root_dir_info.enclosing_package_json) {
             if (package_json.name.len > 0) {
-                if (this_transpiler.env.map.get(NpmArgs.package_name) == null) {
-                    this_transpiler.env.map.put(NpmArgs.package_name, package_json.name) catch unreachable;
-                }
+                this_transpiler.env.map.put(NpmArgs.package_name, package_json.name) catch unreachable;
             }
 
-            this_transpiler.env.map.putDefault("npm_package_json", package_json.source.path.text) catch unreachable;
+            this_transpiler.env.map.put("npm_package_json", package_json.source.path.text) catch unreachable;
 
             if (package_json.version.len > 0) {
-                if (this_transpiler.env.map.get(NpmArgs.package_version) == null) {
-                    this_transpiler.env.map.put(NpmArgs.package_version, package_json.version) catch unreachable;
-                }
+                this_transpiler.env.map.put(NpmArgs.package_version, package_json.version) catch unreachable;
             }
 
             if (config := package_json.config) {
@@ -1627,15 +1623,19 @@ pub struct RunCommand {
             const ext: []const u8 = if (bun.strings.endsWith(d.url, ".png")) ".png" else if (bun.strings.endsWith(d.url, ".jpg") || bun.strings.endsWith(d.url, ".jpeg")) ".jpg" else if (bun.strings.endsWith(d.url, ".gif")) ".gif" else if (bun.strings.endsWith(d.url, ".webp")) ".webp" else ".bin";
             let name_buf: [64]u8 = undefined;
             const name = std.fmt.bufPrint(&name_buf, "bun-md-{x}{s}", .{ bun.fastRandom(), ext }) catch continue;
-            const path = std.fmt.allocPrint(allocator, "{s}/{s}", .{ tmpdir, name }) catch continue;
-
-            const fd = switch (bun.sys.openA(path, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o600)) {
-                .result => |f| f,
+            const candidate = std.fmt.allocPrint(allocator, "{s}/{s}", .{ tmpdir, name }) catch continue;
+            let path: []const u8 = undefined;
+            let fd: @TypeOf(bun.invalid_fd) = undefined;
+            switch (bun.sys.openA(candidate, bun.O.WRONLY | bun.O.CREAT | bun.O.EXCL, 0o600)) {
+                .result f => {
+                    path = candidate;
+                    fd = f;
+                },
                 .err => {
-                    allocator.free(path);
+                    allocator.free(candidate);
                     continue;
                 },
-            };
+            }
             const f_handle = bun.sys.File{ handle: fd };
             const ok = f_handle.writeAll(bytes) == .result;
             fd.close();

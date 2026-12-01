@@ -29,25 +29,17 @@ pub struct CoordinatorAbortHandler {
 
     static fn install() {
         if (Environment.isPosix) {
-            const act = bun.sys.Sigaction{
-                handler: .{ .sigaction = posixHandler },
-                mask: bun.sys.sigemptyset(),
-                flags: std.posix.SA.SIGINFO,
-            };
+            const act = bun.sys.Sigaction{ handler: .{ .sigaction = posixHandler }, mask: bun.sys.sigemptyset(), flags: std.posix.SA.SIGINFO };
             bun.sys.sigaction(std.posix.SIG.INT, &act, &abort_prev_int);
             bun.sys.sigaction(std.posix.SIG.TERM, &act, &abort_prev_term);
-        } else {
-            * = bun.c.SetConsoleCtrlHandler(windowsCtrlHandler, std.os.windows.TRUE);
-        }
+        } else * = bun.c.SetConsoleCtrlHandler(windowsCtrlHandler, std.os.windows.TRUE);
     }
 
     static fn uninstall() {
         if (Environment.isPosix) {
             bun.sys.sigaction(std.posix.SIG.INT, &abort_prev_int, null);
             bun.sys.sigaction(std.posix.SIG.TERM, &abort_prev_term, null);
-        } else {
-            * = bun.c.SetConsoleCtrlHandler(windowsCtrlHandler, std.os.windows.FALSE);
-        }
+        } else * = bun.c.SetConsoleCtrlHandler(windowsCtrlHandler, std.os.windows.FALSE);
     }
 }
 
@@ -279,7 +271,11 @@ pub struct Coordinator {
 
     fn onFrame(*_, w: *Worker, kind: Frame.Kind, rd: *Frame.Reader) {
         switch (kind) {
-            .ready => _.assignWorkOrRetry(w),
+            .ready => {
+                w.ready_received = true;
+                w.startup_failures = 0;
+                _.assignWorkOrRetry(w);
+            },
             .file_start => { * = rd.u32_(); },
             .test_done => {
                 const idx = rd.u32_();
@@ -403,13 +399,27 @@ pub struct Coordinator {
             }
             Output.flush();
             w.inflight = null;
-            if (panicked) {
-                _.abortOnWorkerPanic(idx, status);
+            if (panicked) _.abortOnWorkerPanic(idx, status);
+        } else if (!w.ready_received) {
+            _.breakDots();
+            let buf: [32]u8 = undefined;
+            if (isPanicStatus(status)) {
+                Output.prettyError("\n<red>error<r>: a test worker process crashed with <b>{s}<r> during startup.\nThis indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n", .{describeStatus(&buf, status)});
+                Output.flush();
+                _.killLiveWorkers();
+                if (!_.bailed) {
+                    _.bailed = true;
+                    _.abortQueuedFiles("aborted: worker panicked during startup");
+                }
+            } else {
+                w.startup_failures += 1;
+                Output.prettyError("\n<red>error<r>: a test worker process exited during startup ({s}).\n", .{describeStatus(&buf, status)});
+                Output.flush();
             }
         }
 
         let respawned = false;
-        if (!_.bailed && _.hasUndispatchedFiles()) {
+        if (!_.bailed && _.hasUndispatchedFiles() && w.startup_failures < 2) {
             w.ipc.deinit();
             w.out.deinit();
             w.err.deinit();
@@ -518,6 +528,16 @@ pub struct Coordinator {
     /// files as aborted so the run ends immediately with a non-zero exit
     /// && the panic's stderr (already flushed via flushCaptured) is the
     /// last meaningful output, not buried under hundreds of later passes.
+    fn killLiveWorkers(*_) {
+        const spawned_workers = _.workers[0.._.spawned_count];
+        for (*other of spawned_workers) {
+            if (!other.alive) continue;
+            if (p := other.process) {
+                if (Environment.isPosix) { * = std.c.kill(-p.pid, std.posix.SIG.TERM); } else * = p.kill(9);
+            }
+        }
+    }
+
     fn abortOnWorkerPanic(*_, file_idx: u32, status: bun.spawn.Status) {
         _.breakDots();
         let buf: [32]u8 = undefined;
@@ -534,18 +554,7 @@ pub struct Coordinator {
         // crash when the exit arrives. Runs even if --bail already set
         // `bailed`, since bailOut() only shutdown()s idle workers && would
         // leave inflight ones running past the banner.
-        const spawned_workers = _.workers[0.._.spawned_count];
-        for (*other of spawned_workers) {
-            if (!other.alive) continue;
-            if (p := other.process) {
-                if (Environment.isPosix) {
-                    const pid = p.pid;
-                    * = std.c.kill(-pid, std.posix.SIG.TERM);
-                } else {
-                    * = p.kill(9);
-                }
-            }
-        }
+        _.killLiveWorkers();
         if (_.bailed) return;
         _.bailed = true;
         _.abortQueuedFiles("aborted: worker panicked");

@@ -167,6 +167,17 @@ pub fn checkForDuplicateFields(self: *PostgresSQLStatement) void {
         _ = &_seen_numbers_guard;
         var ___seen_numbers_guard_moved = false; _ = &___seen_numbers_guard_moved;
         defer if (!___seen_numbers_guard_moved) { ___seen_numbers_guard_moved = true; const __T = @TypeOf(_seen_numbers_guard); if (@typeInfo(__T) == .optional) { if (_seen_numbers_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _seen_numbers_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _seen_numbers_guard; _drop_val.__cp_deinit(); } };
+        var owned_slices: std.ArrayList([]const u8) = .empty;
+        _ = &owned_slices;
+        defer {
+        {
+            for (owned_slices.items) |s| {
+                _ = &s;
+                _ = bun.default_allocator.free(s);
+            }
+            _ = owned_slices.deinit(bun.default_allocator);
+        }
+        }
         var seen_fields = bun.StringHashMap(void).init(bun.default_allocator);
         _ = &seen_fields;
         var _seen_fields_guard = DeinitGuard(bun.StringHashMap(void)){ .ptr = (blk: {
@@ -190,7 +201,23 @@ pub fn checkForDuplicateFields(self: *PostgresSQLStatement) void {
             _ = &field;
             switch (field.name_or_index) {
 .name => |name| {
-const seen = ((seen_fields.getOrPut(name.slice())) catch unreachable);
+var key = name.slice();
+            _ = &key;
+            if ((!std.unicode.utf8ValidateSlice(key))) {
+                var str = String.createAtomIfPossible(key);
+                _ = &str;
+                defer {
+                _ = str.deref();
+                }
+                const utf8 = str.toUTF8(bun.default_allocator);
+                defer {
+                _ = utf8.deinit();
+                }
+                const duped = bun.handleOom(bun.default_allocator.dupe(u8, utf8.slice()));
+                _ = bun.handleOom(owned_slices.append(bun.default_allocator, duped));
+                key = duped;
+            }
+            const seen = ((seen_fields.getOrPut(key)) catch unreachable);
             if (seen.found_existing) {
                 field.name_or_index = .duplicate;
                 flags.has_duplicate_columns = true;
@@ -220,8 +247,8 @@ pub fn deinit(self: *PostgresSQLStatement) void {
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_0 = self.fields.len;
-            while (i < __end_0) : (i += 1) {
+            const __end_1 = self.fields.len;
+            while (i < __end_1) : (i += 1) {
                 _ = self.fields[@as(usize, @intCast(i))].deinit();
             }
         }
@@ -251,8 +278,8 @@ pub fn structure(self: *PostgresSQLStatement, owner: JSValue, globalObject: *jsc
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_1 = self.fields.len;
-            while (idx < __end_1) : (idx += 1) {
+            const __end_2 = self.fields.len;
+            while (idx < __end_2) : (idx += 1) {
                 if ((self.fields[@as(usize, @intCast(idx))].name_or_index == .duplicate)) {
                     nonDuplicatedCount = (nonDuplicatedCount - 1);
                 }
@@ -264,8 +291,8 @@ pub fn structure(self: *PostgresSQLStatement, owner: JSValue, globalObject: *jsc
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_2 = self.fields.len;
-            while (idx < __end_2) : (idx += 1) {
+            const __end_3 = self.fields.len;
+            while (idx < __end_3) : (idx += 1) {
                 const field = (blk: {
                 break :blk (&self.fields[@as(usize, @intCast(idx))]);
 

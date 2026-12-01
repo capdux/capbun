@@ -312,6 +312,20 @@ function isHttpEventV1(event: any): event is HttpEventV1 {
   return !event.Records && event.version !== "2.0" && event.version !== "0" && typeof event.requestContext === "object";
 }
 
+function buildHttpUrl(domainName: string, headers: Headers, rawPath: string): URL {
+  const hostname = domainName;
+  const proto = headers.get("X-Forwarded-Proto") ?? "http";
+  const url = new URL(`${proto}://${hostname}`);
+  const queryIndex = rawPath.indexOf("?");
+  if (queryIndex === -1) {
+    url.pathname = rawPath;
+  } else {
+    url.pathname = rawPath.slice(0, queryIndex);
+    url.search = rawPath.slice(queryIndex);
+  }
+  return url;
+}
+
 function formatHttpEventV1(event: HttpEventV1): Request {
   const request = event.requestContext;
   const headers = new Headers();
@@ -320,9 +334,7 @@ function formatHttpEventV1(event: HttpEventV1): Request {
       headers.append(name, value);
     }
   }
-  const hostname = headers.get("Host") ?? request.domainName;
-  const proto = headers.get("X-Forwarded-Proto") ?? "http";
-  const url = new URL(request.path, `${proto}://${hostname}/`);
+  const url = buildHttpUrl(request.domainName, headers, request.path);
   for (const [name, values] of Object.entries(event.multiValueQueryStringParameters ?? {})) {
     for (const value of values ?? []) {
       url.searchParams.append(name, value);
@@ -367,9 +379,7 @@ function formatHttpEventV2(event: HttpEventV2): Request {
   for (const cookie of event.cookies ?? []) {
     headers.append("Set-Cookie", cookie);
   }
-  const hostname = headers.get("Host") ?? request.domainName;
-  const proto = headers.get("X-Forwarded-Proto") ?? "http";
-  const url = new URL(request.http.path, `${proto}://${hostname}/`);
+  const url = buildHttpUrl(request.domainName, headers, request.http.path);
   for (const [name, values] of Object.entries(event.queryStringParameters ?? {})) {
     url.searchParams.append(name, values);
   }

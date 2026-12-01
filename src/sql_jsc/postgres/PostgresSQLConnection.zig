@@ -1422,7 +1422,7 @@ pub fn canPipeline(self: *PostgresSQLConnection) bool {
             @branchHint(.unlikely);
             return false;
         }
-        return (((((self.nonpipelinable_requests == 0) and (!self.flags.use_unnamed_prepared_statements)) and (!self.flags.waiting_to_prepare)) and (!self.flags.has_backpressure)) and (self.write_buffer.len() < MAX_PIPELINE_SIZE));
+        return ((((((self.nonpipelinable_requests == 0) and (!self.flags.use_unnamed_prepared_statements)) and (!self.flags.waiting_to_prepare)) and (!self.flags.has_backpressure)) and (self.write_buffer.len() < MAX_PIPELINE_SIZE)) and (self.requests.readableLength() == self.pipelined_requests));
 }
 
 pub fn writer(self: *PostgresSQLConnection) protocol.NewWriter(Writer) {
@@ -1757,7 +1757,10 @@ if ((offset > 0)) {
             continue;
 },
 .fail => {
-if ((offset > 0)) {
+if (req.flags.awaiting_ready_for_query) {
+                return;
+            }
+            if ((offset > 0)) {
                 offset = (offset + 1);
                 continue;
             }
@@ -1785,6 +1788,12 @@ const request_opt = self.current();
             return error.ExpectedRequest;
         }
         const request = request_opt.?;
+        if ((request.status == .fail)) {
+            const remaining_bytes: usize = (try reader.length() -| 4);
+            _ = try reader.ensureCapacity(remaining_bytes);
+            _ = try reader.skip(remaining_bytes);
+            return;
+        }
         const statement_opt = request.statement;
         if ((statement_opt == null)) {
             return error.ExpectedStatement;
@@ -1896,6 +1905,7 @@ var ready_for_query: protocol.ReadyForQuery = undefined;
         defer if (!___update_ref_guard_moved) { ___update_ref_guard_moved = true; const __T = @TypeOf(_update_ref_guard); if (@typeInfo(__T) == .optional) { if (_update_ref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _update_ref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _update_ref_guard; _drop_val.__cp_deinit(); } };
         if (self.current()) |request| {
             _ = &request;
+            request.flags.awaiting_ready_for_query = false;
             if ((request.status == .partial_response)) {
                 _ = self.finishRequest(request);
                 _ = request.onResult("", self.globalObject, self.js_value, true);
@@ -1919,6 +1929,9 @@ const request_opt = self.current();
         var ___cmd_deinit_guard_moved = false; _ = &___cmd_deinit_guard_moved;
         defer if (!___cmd_deinit_guard_moved) { ___cmd_deinit_guard_moved = true; const __T = @TypeOf(_cmd_deinit_guard); if (@typeInfo(__T) == .optional) { if (_cmd_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cmd_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cmd_deinit_guard; _drop_val.__cp_deinit(); } };
         _ = debug("-> {s}", .{ cmd.command_tag.slice() });
+        if ((request.status == .fail)) {
+            return;
+        }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
         var ___update_ref_guard_moved = false; _ = &___update_ref_guard_moved;
@@ -2237,6 +2250,8 @@ var err_resp = protocol.ErrorResponse{  };
                 }
             }
         }
+        request.flags.awaiting_ready_for_query = true;
+        self.flags.is_ready_for_query = false;
         _ = self.finishRequest(request);
         _ = self.updateRef();
         _ = request.onError(.{ .protocol = err_resp }, self.globalObject);

@@ -130,7 +130,7 @@ b.options.macro_remap = macros;
 },
 }
             _ = applyStandaloneRuntimeFlags(b, graph_ptr);
-            _ = (blk_catch_0: { break :blk_catch_0 ((b.configureDefines()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 failWithBuildError(vm); }); });
+            if (b.configureDefines()) |_| {} else |__ce_0| { _ = &__ce_0; _ = failWithBuildError(vm); }
             _ = AsyncHTTP.loadEnv(vm.allocator, vm.log, b.env);
             _ = vm.loadExtraEnvAndSourceCodePrinter();
             vm.is_main_thread = true;
@@ -279,7 +279,7 @@ b.options.macro_remap = macros;
 
 },
 }
-            _ = (blk_catch_1: { break :blk_catch_1 ((b.configureDefines()) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 failWithBuildError(vm); }); });
+            if (b.configureDefines()) |_| {} else |__ce_1| { _ = &__ce_1; _ = failWithBuildError(vm); }
             _ = AsyncHTTP.loadEnv(vm.allocator, vm.log, b.env);
             _ = vm.loadExtraEnvAndSourceCodePrinter();
             vm.is_main_thread = true;
@@ -342,10 +342,10 @@ pub fn start(self: *Run) void {
                             _ = &redis;
                             if (redis.@"as"(bun.valkey.JSValkeyClient)) |client| {
                                 _ = &client;
-                                _ = (blk_catch_4: { break :blk_catch_4 ((client.doConnect(vm.global, redis)) catch |e| { _ = &e; break :blk_catch_4 blk: {
+                                if (client.doConnect(vm.global, redis)) |_| {} else |e| { _ = &e; _ = blk: {
                                 _ = vm.global.reportActiveExceptionAsUnhandled(e);
                                 break :blk jsc.JSValue.zero;
-}; }); });
+}; }
                             }
                         }
                     }
@@ -372,10 +372,14 @@ pub fn start(self: *Run) void {
 }; }); });
                             if (connect_fn_opt) |connect_fn| {
                                 _ = &connect_fn;
-                                _ = (blk_catch_8: { break :blk_catch_8 ((connect_fn.call(global, sql_object, &.{})) catch |e| { _ = &e; break :blk_catch_8 blk: {
+                                const connect_result = (blk_catch_8: { break :blk_catch_8 ((connect_fn.call(global, sql_object, &.{})) catch |e| { _ = &e; break :blk_catch_8 blk: {
                                 _ = global.reportActiveExceptionAsUnhandled(e);
                                 break :blk jsc.JSValue.zero;
 }; }); });
+                                if (connect_result.asPromise()) |promise| {
+                                    _ = &promise;
+                                    _ = promise.setHandled();
+                                }
                             }
                         }
                     }
@@ -472,7 +476,7 @@ else => {
                             _ = &promise;
                             switch (promise.status()) {
 .pending => {
-_ = (blk_catch_10: { break :blk_catch_10 ((result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult)) catch |__ce_10| { _ = &__ce_10;  }); });
+if (result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                             _ = vm.tick();
                             _ = vm.eventLoop().autoTickActive();
                             while (vm.isEventLoopAlive()) {
@@ -596,7 +600,7 @@ pub noinline fn dumpBuildError(vm: *jsc.VirtualMachine) void {
         _ = &_flush_guard;
         var ___flush_guard_moved = false; _ = &___flush_guard_moved;
         defer if (!___flush_guard_moved) { ___flush_guard_moved = true; const __T = @TypeOf(_flush_guard); if (@typeInfo(__T) == .optional) { if (_flush_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _flush_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _flush_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_11: { break :blk_catch_11 ((vm.log.print(writer)) catch |__ce_11| { _ = &__ce_11;  }); });
+        if (vm.log.print(writer)) |_| {} else |__ce_11| { _ = &__ce_11;  }
 }
 
 pub noinline fn failWithBuildError(vm: *jsc.VirtualMachine) noreturn {

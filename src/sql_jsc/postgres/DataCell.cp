@@ -223,17 +223,16 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                     .timestamp_array,
                     .date_array => {
                         const date_str = slice[1..current_idx];
-                        let date_val: f64 = undefined;
                         if (bun.strings.eqlCaseInsensitiveASCII(date_str, "infinity", false)) {
-                            date_val = std.math.inf(f64);
+                            array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
                         } else if (bun.strings.eqlCaseInsensitiveASCII(date_str, "-infinity", false)) {
-                            date_val = 0.0 - std.math.inf(f64);
+                            array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                         } else {
                             let str = bun.String.init(date_str);
                             let _str_guard = DerefGuard<bun.String>{ val: str };
-                            date_val = str.parseDate(globalObject)?;
+                            const date_val = str.parseDate(globalObject)?;
+                            array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                         }
-                        array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                         pos += current_idx + 1;
                         continue;
                     },
@@ -307,9 +306,6 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             index += 1;
                         }
                         if (current_idx == 0) return error.UnsupportedArrayFormat;
-                if (current_idx + 1 >= slice.len || (slice[current_idx + 1] != separator && slice[current_idx + 1] != closing_brace)) {
-                    return error.UnsupportedArrayFormat;
-                }
                         const element = slice[0..current_idx];
                         if (bun.strings.eqlComptime(element, "NULL")) {
                             array.append(bun.default_allocator, SQLDataCell{ tag: .@"null", value: { @"null": 0 } })?;
@@ -317,17 +313,16 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             continue;
                         }
                         if (arrayType == .date_array) {
-                            let date_val: f64 = undefined;
                             if (bun.strings.eqlCaseInsensitiveASCII(element, "infinity", false)) {
-                                date_val = std.math.inf(f64);
+                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: std.math.inf(f64) } })?;
                             } else if (bun.strings.eqlCaseInsensitiveASCII(element, "-infinity", false)) {
-                                date_val = 0.0 - std.math.inf(f64);
+                                array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                             } else {
                                 let str = bun.String.init(element);
                                 let _str_guard = DerefGuard<bun.String>{ val: str };
-                                date_val = str.parseDate(globalObject)?;
+                                const date_val = str.parseDate(globalObject)?;
+                                array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                             }
-                            array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                         } else {
                             if (bun.strings.eqlComptime(element, "\\b")) {
                                 array.append(bun.default_allocator, SQLDataCell{ tag: .@"string", value: { @"string": bun.String.cloneUTF8("\x08").value.WTFStringImpl }, free_value: 1 })?;

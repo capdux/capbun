@@ -120,6 +120,8 @@ pub struct WorkerPipe {
     /// under the right file header so concurrent files don't interleave.
     captured: std.ArrayListUnmanaged(u8) = .empty,
     alive: bool = false,
+    ready_received: bool = false,
+    startup_failures: u8 = 0,
     /// Set when the process-exit notification arrives. Reaping waits for both
     /// this && `ipc.done` so trailing IPC frames are decoded first.
     exit_status: bun.spawn.Status? = null,
@@ -127,6 +129,7 @@ pub struct WorkerPipe {
 
     pub fn start(*_)! {
         bun.assert(!_.alive);
+        _.ready_received = false;
         const coord = _.coord;
 
         _.out.reader.setParent(&mut _.out);
@@ -199,14 +202,8 @@ pub struct WorkerPipe {
             const _extra_pipes_guard = DeinitGuard<@TypeOf(spawned.extra_pipes)>{ ptr: unsafe { &spawned.extra_pipes } };
             _.process = spawned.toProcess(coord.vm.eventLoop(), false);
 
-            if (spawned.stdout == .buffer) {
-                let st = _.out.reader.startWithPipe(spawned.stdout.buffer);
-                st.unwrap()?;
-            }
-            if (spawned.stderr == .buffer) {
-                let st = _.err.reader.startWithPipe(spawned.stderr.buffer);
-                st.unwrap()?;
-            }
+            if (spawned.stdout == .buffer) { let st = _.out.reader.startWithPipe(spawned.stdout.buffer); st.unwrap()?; }
+            if (spawned.stderr == .buffer) { let st = _.err.reader.startWithPipe(spawned.stderr.buffer); st.unwrap()?; }
             if (!_.ipc.adoptPipe(coord.vm, ipc_pipe)) return error.ChannelAdoptFailed;
             _ipc_pipe_guard.armed = false;
         }

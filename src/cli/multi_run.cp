@@ -695,7 +695,11 @@ pub fn run(ctx: Command.Context): !noreturn {
                 Global.exit(0);
             }
             if (packages.items.len == 0) {
-                Output.prettyErrorln("<r><red>error<r>: No packages matched the filter", .{});
+                if (ctx.workspaces) {
+                    Output.prettyErrorln("<r><red>error<r>: No workspace packages found", .{});
+                } else {
+                    Output.prettyErrorln("<r><red>error<r>: No packages matched the filter", .{});
+                }
             }
             Global.exit(1);
         }

@@ -461,13 +461,11 @@ const bytea_bytes = slice[1..current_idx];
 },
 .timestamptz_array, .timestamp_array, .date_array => {
 const date_str = slice[1..current_idx];
-            var date_val: f64 = undefined;
-            _ = &date_val;
             if (bun.strings.eqlCaseInsensitiveASCII(date_str, "infinity", false)) {
-                date_val = std.math.inf(f64);
+                _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .float8, .value = .{ .float8 = std.math.inf(f64) } });
             } else {
                 if (bun.strings.eqlCaseInsensitiveASCII(date_str, "-infinity", false)) {
-                    date_val = (0.0 - std.math.inf(f64));
+                    _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .float8, .value = .{ .float8 = (0.0 - std.math.inf(f64)) } });
                 } else {
                     var str = bun.String.init(date_str);
                     _ = &str;
@@ -475,10 +473,10 @@ const date_str = slice[1..current_idx];
                     _ = &_str_guard;
                     var ___str_guard_moved = false; _ = &___str_guard_moved;
                     defer if (!___str_guard_moved) { ___str_guard_moved = true; const __T = @TypeOf(_str_guard); if (@typeInfo(__T) == .optional) { if (_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _str_guard; _drop_val.__cp_deinit(); } };
-                    date_val = try str.parseDate(globalObject);
+                    const date_val = try str.parseDate(globalObject);
+                    _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .date, .value = .{ .date = date_val } });
                 }
             }
-            _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .date, .value = .{ .date = date_val } });
             pos = (pos + (current_idx + 1));
             continue;
 },
@@ -534,9 +532,6 @@ var current_idx: usize = 0;
             if ((current_idx == 0)) {
                 return error.UnsupportedArrayFormat;
             }
-            if ((((current_idx + 1) >= slice.len) or ((slice[@as(usize, @intCast((current_idx + 1)))] != separator) and (slice[@as(usize, @intCast((current_idx + 1)))] != closing_brace)))) {
-                return error.UnsupportedArrayFormat;
-            }
             const element = slice[0..current_idx];
             if (bun.strings.eqlComptime(element, "NULL")) {
                 _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .@"null", .value = .{ .@"null" = 0 } });
@@ -544,13 +539,11 @@ var current_idx: usize = 0;
                 continue;
             }
             if ((arrayType == .date_array)) {
-                var date_val: f64 = undefined;
-                _ = &date_val;
                 if (bun.strings.eqlCaseInsensitiveASCII(element, "infinity", false)) {
-                    date_val = std.math.inf(f64);
+                    _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .float8, .value = .{ .float8 = std.math.inf(f64) } });
                 } else {
                     if (bun.strings.eqlCaseInsensitiveASCII(element, "-infinity", false)) {
-                        date_val = (0.0 - std.math.inf(f64));
+                        _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .float8, .value = .{ .float8 = (0.0 - std.math.inf(f64)) } });
                     } else {
                         var str = bun.String.init(element);
                         _ = &str;
@@ -558,10 +551,10 @@ var current_idx: usize = 0;
                         _ = &_str_guard;
                         var ___str_guard_moved = false; _ = &___str_guard_moved;
                         defer if (!___str_guard_moved) { ___str_guard_moved = true; const __T = @TypeOf(_str_guard); if (@typeInfo(__T) == .optional) { if (_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _str_guard; _drop_val.__cp_deinit(); } };
-                        date_val = try str.parseDate(globalObject);
+                        const date_val = try str.parseDate(globalObject);
+                        _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .date, .value = .{ .date = date_val } });
                     }
                 }
-                _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .date, .value = .{ .date = date_val } });
             } else {
                 if (bun.strings.eqlComptime(element, "\\b")) {
                     _ = try array.append(bun.default_allocator, SQLDataCell{ .tag = .@"string", .value = .{ .@"string" = (if (@typeInfo(@TypeOf(bun.String.cloneUTF8("\x08"))) == .@"enum") @intFromEnum(bun.String.cloneUTF8("\x08")) else bun.String.cloneUTF8("\x08").value).WTFStringImpl }, .free_value = 1 });

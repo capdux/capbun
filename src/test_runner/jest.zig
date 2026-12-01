@@ -206,7 +206,7 @@ pub const TestRunnerFile = struct {
     log: logger.Log = logger.Log.initComptime(default_allocator),
     pub const List = std.MultiArrayList(TestRunnerFile);
     pub const ID = u32;
-    pub const Map = std.ArrayHashMapUnmanaged(u32, u32, ArrayIdentityContext, false);
+    pub const Map = std.StringArrayHashMapUnmanaged(u32);
 };
 
 pub const FileIdResult = struct {
@@ -277,7 +277,7 @@ pub fn shouldFileRunConcurrently(self: TestRunner, file_id: File.ID) bool {
     }
 
 pub fn getOrPutFile(self: *TestRunner, file_path: []const u8) FileIdResult {
-            const entry = ((self.index.getOrPut(self.allocator, @as(u32, @truncate(bun.hash(file_path))))) catch unreachable);
+            const entry = ((self.index.getOrPut(self.allocator, file_path)) catch unreachable);
             if (entry.found_existing) {
                 return .{ .file_id = entry.value_ptr.* };
             }

@@ -391,10 +391,13 @@ pub struct Run {
                             break :blk null;
                         };
                         if (connect_fn := connect_fn_opt) {
-                            * = connect_fn.call(global, sql_object, []) catch e => blk: {
+                            const connect_result = connect_fn.call(global, sql_object, []) catch e => blk: {
                                 global.reportActiveExceptionAsUnhandled(e);
                                 break :blk jsc.JSValue.zero;
                             };
+                            if (promise := connect_result.asPromise()) {
+                                promise.setHandled();
+                            }
                         }
                     }
                 }

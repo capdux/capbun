@@ -508,6 +508,7 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
     const package_json_iter_guard = DeinitGuard<FilterArg.PackageFilterIterator>{ ptr: unsafe { &package_json_iter } };
 
     let scripts = std.array_list.Managed(ScriptConfig).init(ctx.allocator);
+    let matched_workspace_count: usize = 0;
     while (package_json_path := package_json_iter.next()?) {
         const dirpath = std.fs.path.dirname(package_json_path) ?? Global.crash();
         const path = bun.strings.withoutTrailingSlash(dirpath);
@@ -523,11 +524,13 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
         }
         const pkgjson = pkgjson_opt.?;
 
-        if (pkgjson.scripts == null) continue;
-        const pkgscripts = pkgjson.scripts.?;
-
         if (!filter_instance.matches(path, pkgjson.name))
             continue;
+
+        matched_workspace_count += 1;
+
+        if (pkgjson.scripts == null) continue;
+        const pkgscripts = pkgjson.scripts.?;
 
         const PATH = RunCommand.configurePathForRunWithPackageJsonDir(ctx, dirpath, &this_transpiler, null, dirpath, ctx.debug.run_in_bun)?;
 
@@ -582,7 +585,11 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
             Global.exit(0);
         }
         if (ctx.workspaces) {
-            Output.errGeneric("No workspace packages have script \"{s}\"", .{ script_name });
+            if (matched_workspace_count == 0) {
+                Output.errGeneric("No workspace packages found", .{});
+            } else {
+                Output.errGeneric("Script \"{s}\" not found in {d} workspace packages", .{ script_name, matched_workspace_count });
+            }
         } else {
             Output.errGeneric("No packages matched the filter", .{});
         }

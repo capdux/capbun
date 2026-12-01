@@ -352,7 +352,6 @@ static JSC::JSValue toJS(JSC::Structure* structure, DataCell* cells, uint32_t co
                 if (cell.isIndexedColumn()) {
                     JSValue value = toJS(vm, globalObject, cell);
                     RETURN_IF_EXCEPTION(scope, {});
-                    ASSERT(cell.index < count);
                     ASSERT(!cell.isNamedColumn());
                     ASSERT(!cell.isDuplicateColumn());
                     object->putDirectIndex(globalObject, cell.index, value);

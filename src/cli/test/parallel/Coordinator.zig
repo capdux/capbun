@@ -224,7 +224,7 @@ pub fn abortAll(self: *Coordinator) noreturn {
             }
             if (self.worker_tmpdir) |d| {
                 _ = &d;
-                _ = (blk_catch_0: { break :blk_catch_0 ((bun.FD.cwd().deleteTree(d)) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (bun.FD.cwd().deleteTree(d)) |_| {} else |__ce_0| { _ = &__ce_0;  }
             }
             _ = bun.Global.exit(130);
     }
@@ -236,11 +236,11 @@ pub fn spawnWorker(self: *Coordinator) bool {
             w.ipc = .{};
             w.out = .{ .role = .stdout, .worker = w };
             w.err = .{ .role = .stderr, .worker = w };
-            _ = (blk_catch_1: { break :blk_catch_1 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to spawn test worker", .{});
+            if (w.start()) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to spawn test worker", .{});
             if ((self.live_workers == 0)) {
                 _ = bun.Global.exit(1);
             }
-            return false; }); });
+            return false; }
             self.spawned_count = (self.spawned_count + 1);
             return true;
     }
@@ -332,12 +332,12 @@ pub fn ensureHeader(self: *Coordinator, file_idx: u32) void {
                 return;
             }
             self.last_header_idx = file_idx;
-            _ = (blk_catch_2: { break :blk_catch_2 ((Output.errorWriter().print("\n{s}:\n", .{ self.relPath(file_idx) })) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (Output.errorWriter().print("\n{s}:\n", .{ self.relPath(file_idx) })) |_| {} else |__ce_2| { _ = &__ce_2;  }
     }
 
 pub fn breakDots(self: *Coordinator) void {
             if (self.last_printed_dot) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((Output.errorWriter().writeByte(10)) catch |__ce_3| { _ = &__ce_3;  }); });
+                if (Output.errorWriter().writeByte(10)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 self.last_printed_dot = false;
             }
     }
@@ -358,9 +358,9 @@ pub fn flushCaptured(self: *Coordinator, w: *Worker) void {
                 _ = &idx;
                 _ = self.ensureHeader(idx);
             }
-            _ = (blk_catch_4: { break :blk_catch_4 ((Output.errorWriter().writeAll(w.captured.items)) catch |__ce_4| { _ = &__ce_4;  }); });
+            if (Output.errorWriter().writeAll(w.captured.items)) |_| {} else |__ce_4| { _ = &__ce_4;  }
             if ((!bun.strings.endsWithChar(w.captured.items, 10))) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((Output.errorWriter().writeByte(10)) catch |__ce_5| { _ = &__ce_5;  }); });
+                if (Output.errorWriter().writeByte(10)) |_| {} else |__ce_5| { _ = &__ce_5;  }
             }
             _ = w.captured.clearRetainingCapacity();
     }
@@ -368,7 +368,9 @@ pub fn flushCaptured(self: *Coordinator, w: *Worker) void {
 pub fn onFrame(self: *Coordinator, w: *Worker, kind: Frame.Kind, rd: *Frame.Reader) void {
             switch (kind) {
 .ready => {
-_ = self.assignWorkOrRetry(w);
+w.ready_received = true;
+            w.startup_failures = 0;
+            _ = self.assignWorkOrRetry(w);
 },
 .file_start => {
 _ = rd.u32_();
@@ -388,7 +390,7 @@ const idx = rd.u32_();
                 _ = self.breakDots();
                 _ = self.ensureHeader(idx);
             }
-            _ = (blk_catch_6: { break :blk_catch_6 ((Output.errorWriter().writeAll(formatted)) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (Output.errorWriter().writeAll(formatted)) |_| {} else |__ce_6| { _ = &__ce_6;  }
             self.last_printed_dot = is_dot;
             _ = Output.flush();
 },
@@ -490,10 +492,29 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                 if (panicked) {
                     _ = self.abortOnWorkerPanic(idx, status);
                 }
+            } else {
+                if ((!w.ready_received)) {
+                    _ = self.breakDots();
+                    var buf: [32]u8 = undefined;
+                    _ = &buf;
+                    if (Coordinator.isPanicStatus(status)) {
+                        _ = Output.prettyError("\n<red>error<r>: a test worker process crashed with <b>{s}<r> during startup.\nThis indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n", .{ Coordinator.describeStatus((&buf), status) });
+                        _ = Output.flush();
+                        _ = self.killLiveWorkers();
+                        if ((!self.bailed)) {
+                            self.bailed = true;
+                            _ = self.abortQueuedFiles("aborted: worker panicked during startup");
+                        }
+                    } else {
+                        w.startup_failures = (w.startup_failures + 1);
+                        _ = Output.prettyError("\n<red>error<r>: a test worker process exited during startup ({s}).\n", .{ Coordinator.describeStatus((&buf), status) });
+                        _ = Output.flush();
+                    }
+                }
             }
             var respawned = false;
             _ = &respawned;
-            if (((!self.bailed) and self.hasUndispatchedFiles())) {
+            if ((((!self.bailed) and self.hasUndispatchedFiles()) and (w.startup_failures < 2))) {
                 _ = w.ipc.deinit();
                 _ = w.out.deinit();
                 _ = w.err.deinit();
@@ -503,9 +524,8 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                 w.process = null;
                 var start_ok = true;
                 _ = &start_ok;
-                _ = (blk_catch_8: { break :blk_catch_8 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to respawn test worker", .{});
-                start_ok = false;
-                break :blk_catch_8 {}; }); });
+                if (w.start()) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to respawn test worker", .{});
+                start_ok = false; }
                 if (start_ok) {
                     respawned = true;
                 }
@@ -572,12 +592,7 @@ pub fn describeStatus(buf: []u8, status: bun.spawn.Status) []const u8 {
 });
     }
 
-pub fn abortOnWorkerPanic(self: *Coordinator, file_idx: u32, status: bun.spawn.Status) void {
-            _ = self.breakDots();
-            var buf: [32]u8 = undefined;
-            _ = &buf;
-            _ = Output.prettyError(("\n<red>error<r>: a test worker process crashed with <b>{s}<r> while running <b>{s}<r>.\n" ++ "This indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n"), .{ Coordinator.describeStatus((&buf), status), self.relPath(file_idx) });
-            _ = Output.flush();
+pub fn killLiveWorkers(self: *Coordinator) void {
             const spawned_workers = self.workers[0..self.spawned_count];
             for (cp_mut_slice(&spawned_workers)) |*other| {
                 _ = &other;
@@ -587,13 +602,21 @@ pub fn abortOnWorkerPanic(self: *Coordinator, file_idx: u32, status: bun.spawn.S
                 if ((other.*).process) |p| {
                     _ = &p;
                     if (Environment.isPosix) {
-                        const pid = p.pid;
-                        _ = std.c.kill((-pid), std.posix.SIG.TERM);
+                        _ = std.c.kill((-p.pid), std.posix.SIG.TERM);
                     } else {
                         _ = p.kill(9);
                     }
                 }
             }
+    }
+
+pub fn abortOnWorkerPanic(self: *Coordinator, file_idx: u32, status: bun.spawn.Status) void {
+            _ = self.breakDots();
+            var buf: [32]u8 = undefined;
+            _ = &buf;
+            _ = Output.prettyError(("\n<red>error<r>: a test worker process crashed with <b>{s}<r> while running <b>{s}<r>.\n" ++ "This indicates a bug in Bun || in a native addon, not in the test itself. Aborting.\n"), .{ Coordinator.describeStatus((&buf), status), self.relPath(file_idx) });
+            _ = Output.flush();
+            _ = self.killLiveWorkers();
             if (self.bailed) {
                 return;
             }

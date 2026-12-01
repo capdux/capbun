@@ -116,6 +116,7 @@ pub fn __cp_deinit(self: *AstStoreResetGuard) void {
 };
 
 const string = []const u8;
+threadlocal var tsconfig_override_buf: [4096]u8 = undefined;
 pub const ParamType = clap.Param(clap.Help);
 const empty_params: [0]ParamType = @as([0]ParamType, undefined);
 pub const base_params_ = ((((if (Environment.show_crash_trace) debug_params else empty_params) ++ .{ ((clap.parseParam("--env-file <STR>...               Load environment variables from the specified file(s)")) catch unreachable), ((clap.parseParam("--no-env-file                     Disable automatic loading of .env files")) catch unreachable), ((clap.parseParam("--cwd <STR>                       Absolute path to resolve files & entry points from. This just changes the process' cwd.")) catch unreachable), ((clap.parseParam("-c, --config <PATH>?              Specify path to Bun config file. Default <d>$cwd<r>/bunfig.toml")) catch unreachable), ((clap.parseParam("-h, --help                        Display this menu and exit")) catch unreachable) }) ++ (if (builtin.have_error_return_tracing) .{ ((clap.parseParam("--verbose-error-trace             Dump error return traces")) catch unreachable) } else empty_params)) ++ .{ ((clap.parseParam("<POS>...")) catch unreachable) });
@@ -650,7 +651,13 @@ else => 0,
             _ = &ts;
             var ts_arr: [1][]const u8 = .{ ts };
             _ = &ts_arr;
-            opts.tsconfig_override = resolve_path.joinAbsString(cwd, (&ts_arr), .auto);
+            if (resolve_path.joinAbsStringBufChecked(cwd, (&tsconfig_override_buf), (&ts_arr), .auto)) |joined| {
+                _ = &joined;
+                opts.tsconfig_override = joined;
+            } else {
+                const buf = (blk_catch_203: { break :blk_catch_203 ((allocator.alloc(u8, ((cwd.len + ts.len) + 4))) catch |__ce_203| { _ = &__ce_203; break :blk_catch_203 bun.outOfMemory(); }); });
+                opts.tsconfig_override = resolve_path.joinAbsStringBuf(cwd, buf, (&ts_arr), .auto);
+            }
         } else {
             opts.tsconfig_override = null;
         }
@@ -746,15 +753,15 @@ else => 0,
                     ctx.runtime_options.eval.script = port_str;
                     ctx.runtime_options.eval.eval_and_print = true;
                 } else {
-                    opts.port = (blk_catch_204: { break :blk_catch_204 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_204| { _ = &__ce_204; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
+                    opts.port = (blk_catch_205: { break :blk_catch_205 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_205| { _ = &__ce_205; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
                     _ = Output.note("To evaluate TypeScript here, use 'bun --print'", .{});
-                    break :blk_catch_204 Global.exit(1); }); });
+                    break :blk_catch_205 Global.exit(1); }); });
                 }
             }
             if (args.option("--max-http-header-size")) |size_str| {
                 _ = &size_str;
-                const size = (blk_catch_205: { break :blk_catch_205 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_205| { _ = &__ce_205; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
-                break :blk_catch_205 Global.exit(1); }); });
+                const size = (blk_catch_206: { break :blk_catch_206 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_206| { _ = &__ce_206; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
+                break :blk_catch_206 Global.exit(1); }); });
                 if ((size == 0)) {
                     bun.http.max_http_header_size = ((1024 * 1024) * 1024);
                 } else {
@@ -821,8 +828,8 @@ else => 0,
             ctx.runtime_options.expose_gc = args.flag("--expose-gc");
             if (args.option("--console-depth")) |depth_str| {
                 _ = &depth_str;
-                const depth = (blk_catch_206: { break :blk_catch_206 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_206| { _ = &__ce_206; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
-                break :blk_catch_206 Global.exit(1); }); });
+                const depth = (blk_catch_207: { break :blk_catch_207 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_207| { _ = &__ce_207; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
+                break :blk_catch_207 Global.exit(1); }); });
                 ctx.runtime_options.console_depth = (if ((depth == 0)) std.math.maxInt(u16) else depth);
             }
             if (args.option("--dns-result-order")) |order| {
@@ -877,7 +884,7 @@ else => 0,
                 ctx.runtime_options.cpu_prof.json_format = cpu_prof_flag;
                 if (args.option("--cpu-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.cpu_prof.interval = (blk_catch_207: { break :blk_catch_207 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_207| { _ = &__ce_207; break :blk_catch_207 1000; }); });
+                    ctx.runtime_options.cpu_prof.interval = (blk_catch_208: { break :blk_catch_208 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_208| { _ = &__ce_208; break :blk_catch_208 1000; }); });
                 }
             } else {
                 if (args.option("--cpu-prof-name")) |_| {
@@ -906,7 +913,7 @@ else => 0,
                 }
                 if (args.option("--heap-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.heap_prof.interval = (blk_catch_208: { break :blk_catch_208 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_208| { _ = &__ce_208; break :blk_catch_208 524288; }); });
+                    ctx.runtime_options.heap_prof.interval = (blk_catch_209: { break :blk_catch_209 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_209| { _ = &__ce_209; break :blk_catch_209 524288; }); });
                 }
             } else {
                 if ((heap_prof_v8 or heap_prof_md)) {
@@ -922,7 +929,7 @@ else => 0,
                     }
                     if (args.option("--heap-prof-interval")) |interval_str| {
                         _ = &interval_str;
-                        ctx.runtime_options.heap_prof.interval = (blk_catch_209: { break :blk_catch_209 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_209| { _ = &__ce_209; break :blk_catch_209 524288; }); });
+                        ctx.runtime_options.heap_prof.interval = (blk_catch_210: { break :blk_catch_210 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_210| { _ = &__ce_210; break :blk_catch_210 524288; }); });
                     }
                 } else {
                     const exe = (if ((bun.argv.len > 0)) bun.argv[0] else "bun");
@@ -1514,8 +1521,8 @@ else => {
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_210: { break :blk_catch_210 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_210| { _ = &__ce_210; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
-                    break :blk_catch_210 Global.exit(1); }); });
+                    ctx.bundler_options.elide_lines = (blk_catch_211: { break :blk_catch_211 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_211| { _ = &__ce_211; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    break :blk_catch_211 Global.exit(1); }); });
                 }
             }
             if (opts.define) |define| {

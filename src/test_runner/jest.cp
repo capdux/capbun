@@ -147,7 +147,7 @@ pub struct TestRunnerFile {
 
     pub const List = std.MultiArrayList(TestRunnerFile);
     pub const ID = u32;
-    pub const Map = std.ArrayHashMapUnmanaged(u32, u32, ArrayIdentityContext, false);
+    pub const Map = std.StringArrayHashMapUnmanaged(u32);
 }
 
 pub struct FileIdResult {
@@ -214,7 +214,7 @@ pub struct TestRunner {
     }
 
     fn getOrPutFile(*_, file_path: string): FileIdResult {
-        const entry = _.index.getOrPut(_.allocator, @as(u32, @truncate(bun.hash(file_path)))) catch unreachable;
+        const entry = _.index.getOrPut(_.allocator, file_path) catch unreachable;
         if (entry.found_existing) {
             return { file_id: entry.value_ptr.* };
         }
