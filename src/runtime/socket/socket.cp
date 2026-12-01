@@ -589,6 +589,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.flags.is_paused = false;
             _.flags.rejected = false;
             _.flags.hostname_mismatch = false;
+            _.flags.peer_ended = false;
         }
 
         pub fn markInactive(*_) {
@@ -732,6 +733,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         pub fn onEnd(*_, _: Socket) {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return;
+            _.flags.peer_ended = true;
             const h = _.getHandlers();
             log("onEnd {s}", .{if (h.mode == .server) "S" else "C"});
             _.ref();
@@ -751,6 +753,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
+            if (!_.socket.isDetached() && _.socket.isShutdown() && !_.flags.empty_packet_pending && _.buffered_data_for_node_net.len == 0) {
+                _.markInactive();
+            }
         }
 
         /// TLS role: `upgradeTLS({ isServer: true })` sockets act as the server
@@ -1539,7 +1544,14 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.socket.flush();
 
             if (_.canEndAfterFlush()) {
-                _.markInactive();
+                if (_.flags.allow_half_open && !_.flags.peer_ended) {
+                    _.flags.end_after_flush = false;
+                    if (!_.socket.isClosed() && !_.socket.isShutdown()) {
+                        _.socket.shutdown();
+                    }
+                } else {
+                    _.markInactive();
+                }
             }
         }
 
@@ -2020,7 +2032,7 @@ union(enum) WriteResult {
     reject_unauthorized: bool = false,
     defers_server_identity: bool = false,
     tls_server_role: bool = false,
-    _: u1 = 0,
+    peer_ended: bool = false,
 }
 
 pub enum SocketMode {

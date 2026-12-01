@@ -47,6 +47,10 @@ fn isStrictIPAddress(host: []const u8): bool {
     return false;
 }
 
+fn getHandshakeTimeout(): u32 {
+    return @intCast(@min(bun.env_var.BUN_CONFIG_WS_HANDSHAKE_TIMEOUT.get(), std.math.maxInt(u32)));
+}
+
 fn encodeIsomorphicHeaderBytes(s: bun.String, allocator: std.mem.Allocator): std.mem.Allocator.Error!ZigSlice {
     if (!s.isUTF16()) {
         const bytes = s.latin1();
@@ -722,7 +726,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                         }
                     }
 
-                    client.tcp.timeout(120);
+                    client.tcp.timeout(getHandshakeTimeout());
                     client.state = .reading;
                     client.ref();
                     return client;
@@ -756,7 +760,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                     }
                 }
 
-                out.tcp.timeout(120);
+                out.tcp.timeout(getHandshakeTimeout());
                 out.state = .reading;
                 out.ref();
                 return out;
@@ -912,6 +916,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
         pub fn handleOpen(*_, socket: Socket) {
             log("onOpen", .{});
             _.tcp = socket;
+            socket.timeout(getHandshakeTimeout());
 
             bun.assert(_.input_body_buf.len > 0);
             bun.assert(_.to_send.len == 0);

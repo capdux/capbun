@@ -115,6 +115,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
      * no chunked encoding, no terminating chunk. writeStatus() sets it for 1xx
      * and 204 (RFC 9110 8.6); node:http additionally sets it for 304. */
     bool noBodyStatus = false;
+    bool wroteConnectionHeader = false;
 
 #ifdef UWS_WITH_PROXY
     ProxyParser proxyParser;

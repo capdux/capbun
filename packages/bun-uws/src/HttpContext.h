@@ -292,26 +292,29 @@ private:
 
             /* Reset httpResponse */
             HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
-            httpResponseData->offset = 0;
+            const bool isPipelinedOnNodeSocket = (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0 && httpResponseData->socketData != nullptr;
+            if (!isPipelinedOnNodeSocket) {
+                httpResponseData->offset = 0;
 
-            /* Are we not ready for another request yet? Terminate the connection.
-             * Important for denying async pipelining until, if ever, we want to support it.
-             * Otherwise requests can get mixed up on the same connection. We still support sync pipelining. */
-            if (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) {
-                us_socket_close((us_socket_t *) s, 0, nullptr);
-                return nullptr;
+                /* Are we not ready for another request yet? Terminate the connection.
+                 * Important for denying async pipelining until, if ever, we want to support it.
+                 * Otherwise requests can get mixed up on the same connection. We still support sync pipelining. */
+                if (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) {
+                    us_socket_close((us_socket_t *) s, 0, nullptr);
+                    return nullptr;
+                }
+
+                /* Mark pending request and emit it */
+                httpResponseData->state = HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
+
+
+                /* Mark this response as connectionClose if ancient or connection: close */
+                if (httpRequest->isAncient() || httpRequest->getHeader("connection").length() == 5) {
+                    httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
+                }
+
+                httpResponseData->fromAncientRequest = httpRequest->isAncient();
             }
-
-            /* Mark pending request and emit it */
-            httpResponseData->state = HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
-
-
-            /* Mark this response as connectionClose if ancient or connection: close */
-            if (httpRequest->isAncient() || httpRequest->getHeader("connection").length() == 5) {
-                httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
-            }
-
-            httpResponseData->fromAncientRequest = httpRequest->isAncient();
 
             /* Select the router based on SNI (only possible for SSL) */
             auto *selectedRouter = &httpContextData->router;

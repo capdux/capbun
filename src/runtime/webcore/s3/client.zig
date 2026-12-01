@@ -182,10 +182,11 @@ pub const S3UploadStreamWrapper = struct {
     callback_context: *anyopaque,
     path: []const u8,
     global: *JSGlobalObject,
+    total_written: u64 = 0,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.callback = null; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.callback = null; self_ptr.total_written = 0; return self_ptr; }
 
-pub fn init(self: *S3UploadStreamWrapper, ref_count: RefCount, sink: ?*ResumableSink, task: *MultiPartUpload, endPromise: JSPromise.Strong, callback: ?S3UploadVoidCallbackFn, callback_context: *anyopaque, path: []const u8, global: *JSGlobalObject) void {
+pub fn init(self: *S3UploadStreamWrapper, ref_count: RefCount, sink: ?*ResumableSink, task: *MultiPartUpload, endPromise: JSPromise.Strong, callback: ?S3UploadVoidCallbackFn, callback_context: *anyopaque, path: []const u8, global: *JSGlobalObject, total_written: u64) void {
         var __ref_count_moved = false; _ = &__ref_count_moved;
         defer if (!__ref_count_moved) { __ref_count_moved = true; const __T = @TypeOf(ref_count); if (@typeInfo(__T) == .optional) { if (ref_count) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ref_count.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ref_count; _drop_val.__cp_deinit(); } };
         var __endPromise_moved = false; _ = &__endPromise_moved;
@@ -198,6 +199,7 @@ pub fn init(self: *S3UploadStreamWrapper, ref_count: RefCount, sink: ?*Resumable
             self.callback_context = callback_context;
             self.path = path;
             self.global = global;
+            self.total_written = total_written;
     }
 
 pub fn detachSink(self: *S3UploadStreamWrapper) void {
@@ -228,6 +230,7 @@ pub fn onWritable(task: *MultiPartUpload, self_any: *anyopaque, flushed: u64) vo
 
 pub fn writeRequestData(self: *S3UploadStreamWrapper, data: []const u8) WebCore.ResumableSinkBackpressure {
             _ = log("writeRequestData {}", .{ data.len });
+            self.total_written = (self.total_written + data.len);
             return handleOom(self.task.writeBytes(data, false));
     }
 
@@ -241,11 +244,11 @@ pub fn writeEndRequest(self: *S3UploadStreamWrapper, err_val: ?JSValue) void {
             if (err_val) |js_err| {
                 _ = &js_err;
                 if ((self.endPromise.hasValue() and (!js_err.isEmptyOrUndefinedOrNull()))) {
-                    _ = (blk_catch_0: { break :blk_catch_0 ((self.endPromise.reject(self.global, js_err)) catch |__ce_0| { _ = &__ce_0;  }); });
+                    if (self.endPromise.reject(self.global, js_err)) |_| {} else |__ce_0| { _ = &__ce_0;  }
                     self.endPromise = .empty;
                 }
                 if ((!self.task.ended)) {
-                    _ = (blk_catch_1: { break :blk_catch_1 ((self.task.fail(.{ .code = "UnknownError", .message = "ReadableStream ended with an error" })) catch |__ce_1| { _ = &__ce_1;  }); });
+                    if (self.task.fail(.{ .code = "UnknownError", .message = "ReadableStream ended with an error" })) |_| {} else |__ce_1| { _ = &__ce_1;  }
                 }
             } else {
                 _ = handleOom(self.task.writeBytes("", true));
@@ -266,7 +269,7 @@ pub fn resolve(result: S3UploadResult, self_any: *anyopaque) JSTerminatedError!v
             switch (result) {
 .success => {
 if (wrapper.endPromise.hasValue()) {
-                _ = try wrapper.endPromise.resolve(wrapper.global, .jsNumber(0));
+                _ = try wrapper.endPromise.resolve(wrapper.global, .jsNumber(wrapper.total_written));
                 wrapper.endPromise = .empty;
             }
 },
@@ -387,7 +390,7 @@ pub fn opaqueCallback(chunk: MutableString, has_more: bool, s3_err: ?S3Error, op
 
 });
             _ = &wrapper;
-            _ = (blk_catch_2: { break :blk_catch_2 ((S3DownloadStreamWrapper.callback(chunk, has_more, s3_err, wrapper)) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (S3DownloadStreamWrapper.callback(chunk, has_more, s3_err, wrapper)) |_| {} else |__ce_2| { _ = &__ce_2;  }
     }
     pub const new = bun.TrivialNew(@This());
 };

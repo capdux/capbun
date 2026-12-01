@@ -1062,7 +1062,7 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bu
     const arguments = callframe.arguments_old(3);
     const value = doResolve(globalObject, arguments.slice()) catch e => {
         const err_val = globalObject.takeError(e);
-        return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, err_val);
+        return jsc.JSPromise.rejectedPromise(globalObject, err_val).asValue(globalObject);
     };
     return jsc.JSPromise.resolvedPromiseValue(globalObject, value);
 }
@@ -1076,7 +1076,7 @@ pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bu
 
     const value = doResolveWithArgs(global, specifier_str, source_str, is_esm, true, false) catch {
         const e = global.tryTakeException().?;
-        return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(global, e);
+        return jsc.JSPromise.rejectedPromise(global, e).asValue(global);
     };
 
     return jsc.JSPromise.resolvedPromiseValue(global, value);

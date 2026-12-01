@@ -1656,7 +1656,11 @@ static fn Mixin(comptime Type: type): type {
                     }
                 }
             }
-            return body.toReadableStream(globalThis);
+            const stream_val = body.toReadableStream(globalThis)?;
+            if (@hasDecl(Type, "checkBodyStreamRef")) {
+                this_obj.checkBodyStreamRef(globalThis);
+            }
+            return stream_val;
         }
 
         static fn getBodyUsed(this_obj: *Type, globalObject: *jsc.JSGlobalObject): JSValue {

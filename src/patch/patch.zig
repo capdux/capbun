@@ -887,6 +887,7 @@ pub const HunkHeader = struct {
 
 pub const Hunk = struct {
     header: Header,
+    header_offset: usize = 0,
     parts: List(PatchMutationPart) = .{},
 
 pub fn deinit(self: *Hunk, allocator: Allocator) void {
@@ -1059,7 +1060,7 @@ pub fn reset(self: *PatchLinesParser, allocator: Allocator) void {
             self.* = .{ .result = self.result };
     }
 
-pub fn parse(self: *PatchLinesParser, file_: []const u8, opts: ParseOpts) ParseErr!void {
+pub fn parse(self: *PatchLinesParser, file_: []const u8, opts: ParseOpts, error_offset: *usize) ParseErr!void {
             if ((file_.len == 0)) {
                 return;
             }
@@ -1181,7 +1182,12 @@ else => null,
                 switch (hunk_line_type) {
 .header => {
 _ = self.commitHunk();
-                self.current_hunk = try PatchLinesParser.parseHunkHeaderLine(line);
+                var hunk = try PatchLinesParser.parseHunkHeaderLine(line);
+                _ = &hunk;
+                {
+                    hunk.header_offset = (@intFromPtr(line.ptr) - @intFromPtr(file_.ptr));
+                }
+                self.current_hunk = hunk;
 },
 .pragma => {
 if ((!bun.strings.hasPrefix(line, "\\ No newline at end of file"))) {
@@ -1197,13 +1203,13 @@ if ((self.current_hunk == null)) {
                     return error.hunk_lines_encountered_before_hunk_header;
                 }
                 if (((self.current_hunk_mutation_part != null) and (@intFromEnum(self.current_hunk_mutation_part.?.type) != @intFromEnum(hunk_line_type)))) {
-                    _ = ((self.current_hunk.?.parts.append(bun.default_allocator, self.current_hunk_mutation_part.?)) catch unreachable);
+                    _ = (self.current_hunk.?.parts.append(bun.default_allocator, self.current_hunk_mutation_part.?)) catch unreachable;
                     self.current_hunk_mutation_part = null;
                 }
                 if ((self.current_hunk_mutation_part == null)) {
                     self.current_hunk_mutation_part = .{ .type = @enumFromInt(@intFromEnum(hunk_line_type)) };
                 }
-                _ = ((self.current_hunk_mutation_part.?.lines.append(bun.default_allocator, line[@min(1, line.len)..])) catch unreachable);
+                _ = (self.current_hunk_mutation_part.?.lines.append(bun.default_allocator, line[@min(1, line.len)..])) catch unreachable;
 },
 }
 },
@@ -1215,6 +1221,9 @@ if ((self.current_hunk == null)) {
                 for (file_deet.hunks.items) |hunk| {
                     _ = &hunk;
                     if ((!hunk.verifyIntegrity())) {
+                        {
+                            error_offset.* = hunk.header_offset;
+                        }
                         return error.hunk_header_integrity_check_failed;
                     }
                 }
@@ -1226,10 +1235,10 @@ pub fn commitHunk(self: *PatchLinesParser) void {
                 _ = &hunk;
                 if (self.current_hunk_mutation_part) |mutation_part| {
                     _ = &mutation_part;
-                    _ = (((hunk.*).parts.append(bun.default_allocator, mutation_part)) catch unreachable);
+                    _ = ((hunk.*).parts.append(bun.default_allocator, mutation_part)) catch unreachable;
                     self.current_hunk_mutation_part = null;
                 }
-                _ = ((self.current_file_patch.hunks.append(bun.default_allocator, (hunk.*))) catch unreachable);
+                _ = (self.current_file_patch.hunks.append(bun.default_allocator, (hunk.*))) catch unreachable;
                 self.current_hunk = null;
             }
     }
@@ -1237,7 +1246,7 @@ pub fn commitHunk(self: *PatchLinesParser) void {
 pub fn commitFilePatch(self: *PatchLinesParser) void {
             _ = self.commitHunk();
             _ = self.current_file_patch.nullifyEmptyStrings();
-            _ = ((self.result.append(bun.default_allocator, self.current_file_patch)) catch unreachable);
+            _ = (self.result.append(bun.default_allocator, self.current_file_patch)) catch unreachable;
             self.current_file_patch = .{};
     }
 
@@ -1498,6 +1507,15 @@ pub fn isSafePatchPath(path: []const u8) bool {
 }
 
 pub fn parsePatchFile(file: []const u8) ParseErr!PatchFile {
+        var dummy_offset: usize = 0;
+        _ = &dummy_offset;
+        return parsePatchFileWithErrorOffset(file, (blk: {
+        break :blk (&dummy_offset);
+
+}));
+}
+
+pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize) ParseErr!PatchFile {
         var lines_parser = PatchLinesParser{  };
         _ = &lines_parser;
         var lines_parser_guard = LinesParserGuard{ .ptr = (blk: {
@@ -1507,12 +1525,12 @@ pub fn parsePatchFile(file: []const u8) ParseErr!PatchFile {
         _ = &lines_parser_guard;
         var __lines_parser_guard_moved = false; _ = &__lines_parser_guard_moved;
         defer if (!__lines_parser_guard_moved) { __lines_parser_guard_moved = true; const __T = @TypeOf(lines_parser_guard); if (@typeInfo(__T) == .optional) { if (lines_parser_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lines_parser_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lines_parser_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_8: { break :blk_catch_8 ((lines_parser.parse(file, .{})) catch |e| { _ = &e; if ((e == ParseErr.hunk_header_integrity_check_failed)) {
+        if (lines_parser.parse(file, .{}, error_offset)) |_| {} else |e| { _ = &e; if ((e == ParseErr.hunk_header_integrity_check_failed)) {
             _ = lines_parser.reset(bun.default_allocator);
-            _ = try lines_parser.parse(file, .{ .support_legacy_diffs = true });
+            _ = try lines_parser.parse(file, .{ .support_legacy_diffs = true }, error_offset);
         } else {
             return e;
-        } }); });
+        } }
         const files = lines_parser.result.items;
         return try patchFileSecondPass(files);
 }
@@ -1530,7 +1548,7 @@ pub fn patchFileSecondPass(files: []FileDeets) ParseErr!PatchFile {
 if ((((file.*).rename_from == null) or ((file.*).rename_to == null))) {
                 return error.rename_from_and_to_not_give;
             }
-            _ = ((result.parts.append(bun.default_allocator, .{ .file_rename = bun.new(FileRename, FileRename{ .from_path = (file.*).rename_from.?, .to_path = (file.*).rename_to.? }) })) catch unreachable);
+            _ = (result.parts.append(bun.default_allocator, .{ .file_rename = bun.new(FileRename, FileRename{ .from_path = (file.*).rename_from.?, .to_path = (file.*).rename_to.? }) })) catch unreachable;
             destination_file_path = (file.*).rename_to;
 },
 .file_deletion => {
@@ -1543,11 +1561,11 @@ const path_opt = (((file.*).diff_line_from_path) orelse ((file.*).from_path));
             if ((deleted_mode == null)) {
                 return error.bad_file_mode;
             }
-            _ = ((result.parts.append(bun.default_allocator, .{ .file_deletion = bun.new(FileDeletion, FileDeletion{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
+            _ = (result.parts.append(bun.default_allocator, .{ .file_deletion = bun.new(FileDeletion, FileDeletion{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
             const value = (file.*).hunks.items[0];
             (file.*).hunks.items[cp_cast_int(usize, 0)] = .{ .header = Hunk.Header.empty };
             break :brk bun.new(Hunk, value);
-} else null), .path = path, .mode = deleted_mode.?, .hash = (file.*).before_hash }) })) catch unreachable);
+} else null), .path = path, .mode = deleted_mode.?, .hash = (file.*).before_hash }) })) catch unreachable;
 },
 .file_creation => {
 const path_opt = (((file.*).diff_line_to_path) orelse ((file.*).to_path));
@@ -1559,11 +1577,11 @@ const path_opt = (((file.*).diff_line_to_path) orelse ((file.*).to_path));
             if ((new_mode == null)) {
                 return error.bad_file_mode;
             }
-            _ = ((result.parts.append(bun.default_allocator, .{ .file_creation = bun.new(FileCreation, FileCreation{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
+            _ = (result.parts.append(bun.default_allocator, .{ .file_creation = bun.new(FileCreation, FileCreation{ .hunk = (if (((file.*).hunks.items.len > 0)) brk: {
             const value = (file.*).hunks.items[0];
             (file.*).hunks.items[cp_cast_int(usize, 0)] = .{ .header = Hunk.Header.empty };
             break :brk bun.new(Hunk, value);
-} else null), .path = path, .mode = new_mode.?, .hash = (file.*).after_hash }) })) catch unreachable);
+} else null), .path = path, .mode = new_mode.?, .hash = (file.*).after_hash }) })) catch unreachable;
 },
 .file_patch, .file_mode_change => {
 destination_file_path = (((file.*).to_path) orelse ((file.*).diff_line_to_path));
@@ -1578,10 +1596,10 @@ destination_file_path = (((file.*).to_path) orelse ((file.*).diff_line_to_path))
                 if ((new_mode == null)) {
                     return error.bad_file_mode;
                 }
-                _ = ((result.parts.append(bun.default_allocator, .{ .file_mode_change = bun.new(FileModeChange, FileModeChange{ .path = destination_file_path.?, .old_mode = old_mode.?, .new_mode = new_mode.? }) })) catch unreachable);
+                _ = (result.parts.append(bun.default_allocator, .{ .file_mode_change = bun.new(FileModeChange, FileModeChange{ .path = destination_file_path.?, .old_mode = old_mode.?, .new_mode = new_mode.? }) })) catch unreachable;
             }
             if (((destination_file_path != null) and ((file.*).hunks.items.len > 0))) {
-                _ = ((result.parts.append(bun.default_allocator, .{ .file_patch = bun.new(FilePatch, FilePatch{ .path = destination_file_path.?, .hunks = (file.*).takeHunks(), .before_hash = (file.*).before_hash, .after_hash = (file.*).after_hash }) })) catch unreachable);
+                _ = (result.parts.append(bun.default_allocator, .{ .file_patch = bun.new(FilePatch, FilePatch{ .path = destination_file_path.?, .hunks = (file.*).takeHunks(), .before_hash = (file.*).before_hash, .after_hash = (file.*).after_hash }) })) catch unreachable;
             }
         }
         return result;

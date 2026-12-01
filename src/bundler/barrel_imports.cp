@@ -217,7 +217,7 @@ fn applyBarrelOptimizationImpl(client: *BundleV2, parse_result: *ParseTask.Resul
         ]);
 
         // Merge with existing entry (keep already-requested names) or create new
-        const gop = client.requested_exports.getOrPut(client.allocator(), source_index)?;
+        const gop = client.requested_exports.getOrPut(bun.default_allocator, source_index)?;
         if (!gop.found_existing) {
             gop.value_ptr.* = .{ partial: .{} };
         }
@@ -485,15 +485,15 @@ pub fn scheduleBarrelDeferredImports(client: *BundleV2, result: *ParseTask.Resul
 }
 
 fn seedRequestedExport(client: *BundleV2, target: u32, is_star: bool, alias_opt: ([]const u8)?, dev_path_opt: ([]const u8)?): !bool {
-    const gop = client.requested_exports.getOrPut(client.allocator(), target)?;
-    if (is_star) { gop.value_ptr.* = .all; return false; }
+    const gop = client.requested_exports.getOrPut(bun.default_allocator, target)?;
+    if (is_star) { if (gop.found_existing && gop.value_ptr.* == .partial) gop.value_ptr.partial.deinit(bun.default_allocator); gop.value_ptr.* = .all; return false; }
     if (alias := alias_opt) {
         if (gop.found_existing) {
             if (gop.value_ptr.* == .all) return true;
-            const ag = gop.value_ptr.partial.getOrPut(client.allocator(), alias)?; if (ag.found_existing) return true;
+            const ag = gop.value_ptr.partial.getOrPut(bun.default_allocator, alias)?; if (ag.found_existing) return true;
         } else {
             gop.value_ptr.* = .{ partial: .{} };
-            gop.value_ptr.partial.put(client.allocator(), alias, undefined)?;
+            gop.value_ptr.partial.put(bun.default_allocator, alias, undefined)?;
         }
         if (dev_path := dev_path_opt) if (dev := client.transpiler.options.dev_server) persistBarrelExport(dev, dev_path, alias);
     } else if (!gop.found_existing) {

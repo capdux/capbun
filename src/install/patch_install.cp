@@ -160,8 +160,8 @@ pub struct PatchTask {
         * = manager; // autofix
         if (_.callback.apply.logger.errors > 0) {
             const _guard = DeinitGuard<logger.Log>{ ptr: &_.callback.apply.logger };
-            Output.errGeneric("failed to apply patchfile ({s})", [_.callback.apply.patchfilepath]);
             _.callback.apply.logger.print(Output.errorWriter()) catch {};
+            Output.errGeneric("failed to apply patchfile ({s})", [_.callback.apply.patchfilepath]);
         }
     }
 
@@ -294,12 +294,22 @@ pub struct PatchTask {
             },
         };
         const _patchfile_txt_guard = FreeGuard<u8>{ alloc: _.manager.allocator, slice: patchfile_txt };
-        let patchfile = bun.patch.parsePatchFile(patchfile_txt) catch e => {
+        let error_offset: usize = 0;
+        let patchfile = bun.patch.parsePatchFileWithErrorOffset(patchfile_txt, unsafe { &error_offset }) catch e => {
+            const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
+            const loc: bun.logger.Loc = if (e == error.hunk_header_integrity_check_failed)
+                bun.logger.Loc{ start: @as(i32, @intCast(error_offset)) }
+            else
+                bun.logger.Loc.Empty;
+            log.clone_line_text = true;
             log.addErrorFmtOpts(
                 _.manager.allocator,
                 "failed to parse patchfile: {s}",
                 [@errorName(e)],
-                {},
+                .{
+                    loc: loc,
+                    source: unsafe { &source },
+                },
             )?;
             return;
         };

@@ -371,6 +371,10 @@ pub fn isStrictIPAddress(host: []const u8) bool {
         return false;
 }
 
+pub fn getHandshakeTimeout() u32 {
+        return @intCast(@min(bun.env_var.BUN_CONFIG_WS_HANDSHAKE_TIMEOUT.get(), std.math.maxInt(u32)));
+}
+
 pub fn encodeIsomorphicHeaderBytes(s: bun.String, allocator: std.mem.Allocator) std.mem.Allocator.Error!ZigSlice {
         if ((!s.isUTF16())) {
             const bytes = s.latin1();
@@ -814,7 +818,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                             client.hostname = (blk_catch_8: { break :blk_catch_8 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 ""; }); });
                         }
                     }
-                    _ = client.tcp.timeout(120);
+                    _ = client.tcp.timeout(getHandshakeTimeout());
                     client.state = .reading;
                     _ = client.ref();
                     return client;
@@ -839,7 +843,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                         out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
                     }
                 }
-                _ = out.tcp.timeout(120);
+                _ = out.tcp.timeout(getHandshakeTimeout());
                 out.state = .reading;
                 _ = out.ref();
                 return out;
@@ -1009,6 +1013,7 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
 pub fn handleOpen(self: *@This(), socket: Socket) void {
             _ = log("onOpen", .{});
             self.tcp = socket;
+            _ = socket.timeout(getHandshakeTimeout());
             _ = bun.assert((self.input_body_buf.len > 0));
             _ = bun.assert((self.to_send.len == 0));
             if (comptime ssl) {

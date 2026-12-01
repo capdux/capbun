@@ -213,7 +213,7 @@ pub fn transpileSourceCode(
     const disable_transpilying = comptime flags.disableTranspiling();
 
     if (comptime disable_transpilying) {
-        if (!(loader.isJavaScriptLike() || loader == .toml || loader == .yaml || loader == .json5 || loader == .text || loader == .json || loader == .jsonc)) {
+        if (!(loader.isJavaScriptLike() || loader == .toml || loader == .yaml || loader == .json5 || loader == .text || loader == .json || loader == .jsonc || loader == .xml)) {
             // Don't print "export default <file path>"
             return ResolvedSource{
                 allocator: null,
@@ -225,7 +225,7 @@ pub fn transpileSourceCode(
     }
 
     switch (loader) {
-        .js, .jsx, .ts, .tsx, .json, .jsonc, .toml, .yaml, .json5, .text, .md => {
+        .js, .jsx, .ts, .tsx, .json, .jsonc, .toml, .yaml, .json5, .text, .md, .xml => {
             // Ensure that if there was an ASTMemoryAllocator in use, it's not used anymore.
             let ast_scope = js_ast.ASTMemoryAllocator.Scope{};
             ast_scope.enter();
@@ -481,7 +481,7 @@ pub fn transpileSourceCode(
                 };
             }
 
-            if (loader == .json || loader == .jsonc || loader == .toml || loader == .yaml || loader == .json5) {
+            if (loader == .json || loader == .jsonc || loader == .toml || loader == .yaml || loader == .json5 || loader == .xml) {
                 if (parse_result.empty) {
                     return ResolvedSource{
                         allocator: null,

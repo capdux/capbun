@@ -2642,6 +2642,7 @@ pub struct _PathTemplatePlaceholder {
 pub struct PathTemplate {
     data: string = "",
     placeholder: Placeholder = {},
+    is_compile: bool = false,
 
     fn needs(comptime field: std.@"meta".FieldEnum(Placeholder)): bool {
         return strings.containsComptime(_.data, "[" ++ @tagName(field) ++ "]");
@@ -2705,6 +2706,8 @@ pub struct PathTemplate {
                 .dir => {
                     if (_.placeholder.dir.len == 0) {
                         writer.writeAll(".")?;
+                    } else if (_.is_compile) {
+                        writeReplacingSlashesOnWindows(writer, _.placeholder.dir)?;
                     } else {
                         let d: []const u8 = _.placeholder.dir;
                         while (d.len >= 3 && d[0] == '.' && d[1] == '.' && (d[2] == '/' || d[2] == '\\')) {

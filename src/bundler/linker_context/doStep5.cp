@@ -228,6 +228,7 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) {
 
             // Also map from imports to parts that use them
             if (existing := named_imports.getPtr(sym_ref)) {
+                existing.local_parts_with_uses.transferOwnership(&worker.heap);
                 bun.handleOom(existing.local_parts_with_uses.append(allocator, @intCast(part_index)));
             }
         }

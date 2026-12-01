@@ -461,6 +461,18 @@ fn finalize(*_) {
     bun.destroy(_);
 }
 
+fn cancelUpgrade(*_) {
+    _.#flags.closed = true;
+    if (sig := _.#signal) {
+        _.#signal = null;
+        sig.pendingActivityUnref();
+        sig.unref();
+    }
+    if (_.#this_value.isNotEmpty()) {
+        _.#this_value.downgrade();
+    }
+}
+
 fn publish(
     *_,
     globalThis: *jsc.JSGlobalObject,

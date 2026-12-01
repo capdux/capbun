@@ -705,7 +705,7 @@ function kConnectTcp(self, addressType, req, address, port) {
     hostname: address,
     port,
     ipv6Only: addressType === 6,
-    allowHalfOpen: self.allowHalfOpen,
+    allowHalfOpen: true,
     tls: req.tls,
     data: { self, req },
     socket: self[khandlers],
@@ -717,7 +717,7 @@ function kConnectPipe(self, req, address) {
   return kConnectDispatch(self, req, {
     hostname: address,
     unix: address,
-    allowHalfOpen: self.allowHalfOpen,
+    allowHalfOpen: true,
     tls: req.tls,
     data: { self, req },
     socket: self[khandlers],
@@ -831,7 +831,7 @@ function Socket(options?) {
       data: { self: this, req: undefined },
       fd,
       socket: SocketHandlers2,
-      allowHalfOpen: this.allowHalfOpen,
+      allowHalfOpen: true,
     }).catch(error => {
       if (!this.destroyed) {
         this.emit("error", error);
@@ -1004,7 +1004,7 @@ Socket.prototype.connect = function connect(...args) {
         data: { self: this, req: undefined },
         fd: fd,
         socket: SocketHandlers2,
-        allowHalfOpen: this.allowHalfOpen,
+        allowHalfOpen: true,
       }).catch(error => {
         if (!this.destroyed) {
           this.emit("error", error);
@@ -2535,7 +2535,7 @@ Server.prototype[kRealListen] = function (
     this._handle = Bun.listen({
       unix: path,
       tls,
-      allowHalfOpen: allowHalfOpen || this[bunSocketServerOptions]?.allowHalfOpen || false,
+      allowHalfOpen: true,
       reusePort: reusePort || this[bunSocketServerOptions]?.reusePort || false,
       ipv6Only: ipv6Only || this[bunSocketServerOptions]?.ipv6Only || false,
       exclusive: exclusive || this[bunSocketServerOptions]?.exclusive || false,
@@ -2554,7 +2554,7 @@ Server.prototype[kRealListen] = function (
       fd,
       hostname,
       tls,
-      allowHalfOpen: allowHalfOpen || this[bunSocketServerOptions]?.allowHalfOpen || false,
+      allowHalfOpen: true,
       reusePort: reusePort || this[bunSocketServerOptions]?.reusePort || false,
       ipv6Only: ipv6Only || this[bunSocketServerOptions]?.ipv6Only || false,
       exclusive: exclusive || this[bunSocketServerOptions]?.exclusive || false,
@@ -2566,7 +2566,7 @@ Server.prototype[kRealListen] = function (
       port,
       hostname,
       tls,
-      allowHalfOpen: allowHalfOpen || this[bunSocketServerOptions]?.allowHalfOpen || false,
+      allowHalfOpen: true,
       reusePort: reusePort || this[bunSocketServerOptions]?.reusePort || false,
       ipv6Only: ipv6Only || this[bunSocketServerOptions]?.ipv6Only || false,
       exclusive: exclusive || this[bunSocketServerOptions]?.exclusive || false,

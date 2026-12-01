@@ -12,6 +12,7 @@ const EventEmitter = require("node:events");
 const http = require("node:http");
 const onceObject = { once: true };
 const kBunInternals = Symbol.for("::bunternal::");
+const { kHandle, serverSymbol } = require("internal/http");
 const readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
 
 const encoder = new TextEncoder();
@@ -1350,8 +1351,8 @@ class WebSocketServer extends EventEmitter {
    */
   completeUpgrade(extensions, key, protocols, request, socket, head, cb) {
     const response = socket._httpMessage;
-    const server = socket.server[kBunInternals];
-    const req = socket[kBunInternals];
+    const server = socket.server[serverSymbol] || socket.server[kBunInternals];
+    const req = request[kHandle] || socket[kHandle]?.response || socket[kHandle] || socket[kBunInternals];
 
     if (this._state > RUNNING) return abortHandshake(response, 503);
 
@@ -1406,7 +1407,7 @@ class WebSocketServer extends EventEmitter {
    */
   handleUpgrade(req, socket, head, cb) {
     // socket is actually fake so we use internal http_res
-    const response = socket._httpMessage || socket[kBunInternals];
+    const response = socket._httpMessage || socket[kHandle] || socket[kBunInternals];
 
     // socket.on("error", socketOnError);
 

@@ -555,7 +555,15 @@ pub const HostFormatter = struct {
     is_https: bool = false,
 
 pub fn format(self: HostFormatter, writer: *std.Io.Writer) !void {
-            if ((strings.indexOfChar(self.host, 58) != null)) {
+            var has_port = false;
+            _ = &has_port;
+            if (strings.indexOfChar(self.host, 93)) |close_bracket| {
+                _ = &close_bracket;
+                has_port = (strings.indexOfChar(self.host[(close_bracket + 1)..], 58) != null);
+            } else {
+                has_port = (strings.indexOfChar(self.host, 58) != null);
+            }
+            if (has_port) {
                 _ = try writer.writeAll(self.host);
                 return;
             }
@@ -1705,15 +1713,15 @@ pub fn formatDurationOneDecimal(data: FormatDurationData, writer: *std.Io.Writer
         var buf_writer = fbs.writer();
         _ = &buf_writer;
         if (data.negative) {
-            _ = ((buf_writer.writeByte(45)) catch unreachable);
+            _ = (buf_writer.writeByte(45)) catch unreachable;
         }
         var ns_remaining = data.ns;
         _ = &ns_remaining;
         inline for (duration_major_units) |unit| {
             if ((ns_remaining >= unit.ns)) {
                 const units = (ns_remaining / unit.ns);
-                _ = ((buf_writer.print("{d}", .{ units })) catch unreachable);
-                _ = ((buf_writer.writeByte(unit.sep)) catch unreachable);
+                _ = (buf_writer.print("{d}", .{ units })) catch unreachable;
+                _ = (buf_writer.writeByte(unit.sep)) catch unreachable;
                 ns_remaining = (ns_remaining - (units * unit.ns));
                 if ((ns_remaining == 0)) {
                     return writer.writeAll(fbs.getWritten());
@@ -1723,20 +1731,20 @@ pub fn formatDurationOneDecimal(data: FormatDurationData, writer: *std.Io.Writer
         inline for (duration_minor_units) |unit| {
             const kunits = ((ns_remaining * 1000) / unit.ns);
             if ((kunits >= 1000)) {
-                _ = ((buf_writer.print("{d}", .{ (kunits / 1000) })) catch unreachable);
+                _ = (buf_writer.print("{d}", .{ (kunits / 1000) })) catch unreachable;
                 const frac = @divFloor((kunits % 1000), 100);
                 if ((frac > 0)) {
                     var decimal_buf: [2]u8 = .{ 46, 0 };
                     _ = &decimal_buf;
                     _ = std.fmt.printInt(decimal_buf[1..], frac, 10, .lower, .{ .fill = 48, .width = 1 });
-                    _ = ((buf_writer.writeAll((&decimal_buf))) catch unreachable);
+                    _ = (buf_writer.writeAll((&decimal_buf))) catch unreachable;
                 }
-                _ = ((buf_writer.writeAll(unit.sep)) catch unreachable);
+                _ = (buf_writer.writeAll(unit.sep)) catch unreachable;
                 return writer.writeAll(fbs.getWritten());
             }
         }
-        _ = ((buf_writer.print("{d}", .{ ns_remaining })) catch unreachable);
-        _ = ((buf_writer.writeAll("ns")) catch unreachable);
+        _ = (buf_writer.print("{d}", .{ ns_remaining })) catch unreachable;
+        _ = (buf_writer.writeAll("ns")) catch unreachable;
         return writer.writeAll(fbs.getWritten());
 }
 

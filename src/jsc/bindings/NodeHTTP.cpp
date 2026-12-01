@@ -710,6 +710,42 @@ extern "C" bool NodeHTTPServer__writeHead_https(
     return NodeHTTPServer__writeHead<true>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response);
 }
 
+template<bool isSSL>
+static void NodeHTTPResponse__resetForPipelineImpl(
+    uWS::HttpResponse<isSSL>* response,
+    bool isConnectionClose,
+    bool fromAncientRequest)
+{
+    auto* httpResponseData = response->getHttpResponseData();
+    httpResponseData->offset = 0;
+    httpResponseData->state = uWS::HttpResponseData<isSSL>::HTTP_RESPONSE_PENDING;
+    if (isConnectionClose) {
+        httpResponseData->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
+    }
+    httpResponseData->fromAncientRequest = fromAncientRequest;
+    httpResponseData->noBodyStatus = false;
+    httpResponseData->wroteConnectionHeader = false;
+}
+
+extern "C" void NodeHTTPResponse__resetForPipeline(
+    int isSSL,
+    void* response_ptr,
+    bool isConnectionClose,
+    bool fromAncientRequest)
+{
+    if (isSSL) {
+        NodeHTTPResponse__resetForPipelineImpl<true>(
+            static_cast<uWS::HttpResponse<true>*>(response_ptr),
+            isConnectionClose,
+            fromAncientRequest);
+    } else {
+        NodeHTTPResponse__resetForPipelineImpl<false>(
+            static_cast<uWS::HttpResponse<false>*>(response_ptr),
+            isConnectionClose,
+            fromAncientRequest);
+    }
+}
+
 extern "C" EncodedJSValue NodeHTTPServer__onRequest_http(
     size_t any_server,
     Zig::GlobalObject* globalObject,

@@ -471,6 +471,7 @@ pub noinline fn computeChunks(
         }
 
         const pathname = Fs.PathName.init(output_paths[chunk.entry_point.entry_point_id].slice());
+        chunk.template.is_compile = ctx.options.compile;
         chunk.template.placeholder.name = pathname.base;
         chunk.template.placeholder.ext = chunk.content.ext();
 

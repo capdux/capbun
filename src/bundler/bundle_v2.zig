@@ -1633,6 +1633,7 @@ pub fn processFilesToCopy(self: *BundleV2, reachable_files: []const Index) !void
                         var pathname = (if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name);
                         _ = &pathname;
                         pathname = Fs.PathName.init(bun.path.relativePlatform(self.transpiler.options.root_dir, source.path.text, .loose, false));
+                        template.is_compile = self.transpiler.options.compile;
                         (if (@typeInfo(@TypeOf(template.placeholder)) == .@"enum" or @typeInfo(@TypeOf(template.placeholder)) == .@"union") @tagName(template.placeholder) else template.placeholder.name) = pathname.base;
                         template.placeholder.dir = pathname.dir;
                         template.placeholder.ext = pathname.ext;
@@ -2003,6 +2004,14 @@ pub fn deinitWithoutFreeingArena(self: *BundleV2) void {
                     }
                 }
             }
+            var req_exp_iter = self.requested_exports.iterator();
+            _ = &req_exp_iter;
+            while (req_exp_iter.next()) |entry| {
+                if ((entry.value_ptr.* == .partial)) {
+                    _ = entry.value_ptr.partial.deinit(bun.default_allocator);
+                }
+            }
+            _ = self.requested_exports.deinit(bun.default_allocator);
     }
 
 pub fn runFromJSInNewThread(self: *BundleV2, entry_points: []const []const u8) !BuildResult {

@@ -119,7 +119,7 @@ pub fn next(self: *AddPartIterator, sym_ref: Ref) void {
                     _ = &original_parts;
                     var list = std.array_list.Managed(u32).init(self.graph.allocator);
                     _ = &list;
-                    _ = ((list.ensureTotalCapacityPrecise((original_parts.len + 1))) catch unreachable);
+                    _ = (list.ensureTotalCapacityPrecise((original_parts.len + 1))) catch unreachable;
                     _ = list.appendSliceAssumeCapacity(original_parts.slice());
                     _ = list.appendAssumeCapacity(self.part_id);
                     entry.value_ptr.* = .fromOwnedSlice(list.items);
@@ -216,8 +216,8 @@ pub fn generateNewSymbol(self: *LinkerGraph, source_index: u32, kind: Symbol.Kin
         var sym_ref = Ref.init(@as(Ref.Int, @truncate(source_symbols.len)), @as(u32, @truncate(source_index)), false);
         _ = &sym_ref;
         sym_ref.tag = .symbol;
-        _ = (blk_catch_3: { break :blk_catch_3 ((source_symbols.append(self.allocator, .{ .kind = kind, .original_name = original_name })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
-        _ = (blk_catch_4: { break :blk_catch_4 ((self.ast.items(.module_scope)[@as(usize, @intCast(source_index))].generated.append(self.allocator, sym_ref)) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+        if (source_symbols.append(self.allocator, .{ .kind = kind, .original_name = original_name })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if (self.ast.items(.module_scope)[@as(usize, @intCast(source_index))].generated.append(self.allocator, sym_ref)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         return sym_ref;
 }
 
@@ -461,7 +461,7 @@ _ = bun.todoPanic(@src(), "um", &.{});
             _ = &dest;
             var resolved: ResolvedExports = .{};
             _ = &resolved;
-            _ = ((resolved.ensureTotalCapacity(self.allocator, src.count())) catch unreachable);
+            _ = (resolved.ensureTotalCapacity(self.allocator, src.count())) catch unreachable;
             const keys = src.keys();
             const values = src.values();
             var kv_i: usize = 0;
@@ -496,6 +496,13 @@ pub fn takeAstOwnership(self: *LinkerGraph) void {
         for (cp_mut_slice(&ast.items(.symbols))) |*syms| {
             _ = &syms;
             _ = (syms.*).transferOwnership(heap);
+        }
+        for (cp_mut_slice(&ast.items(.named_imports))) |*ni| {
+            _ = &ni;
+            for ((ni.*).values()) |*entry| {
+                _ = &entry;
+                _ = (entry.*).local_parts_with_uses.transferOwnership(heap);
+            }
         }
 }
 

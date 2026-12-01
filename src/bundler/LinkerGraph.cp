@@ -550,6 +550,11 @@ pub struct AsyncDependencyState {
         for (*syms of ast.items(.symbols)) {
             syms.transferOwnership(heap);
         }
+        for (*ni of ast.items(.named_imports)) {
+            for (*entry of ni.values()) {
+                entry.local_parts_with_uses.transferOwnership(heap);
+            }
+        }
     }
 
     pub fn propagateAsyncDependencies(*_)! {

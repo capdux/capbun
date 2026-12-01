@@ -327,7 +327,7 @@ pub const Flags = packed struct(u16) {
     reject_unauthorized: bool = false,
     defers_server_identity: bool = false,
     tls_server_role: bool = false,
-    _: u1 = 0,
+    peer_ended: bool = false,
 };
 
 pub const DuplexUpgradeContext = struct {
@@ -1156,6 +1156,7 @@ else => {
             self.flags.is_paused = false;
             self.flags.rejected = false;
             self.flags.hostname_mismatch = false;
+            self.flags.peer_ended = false;
     }
 
 pub fn markInactive(self: *@This()) void {
@@ -1325,6 +1326,7 @@ pub fn onEnd(self: *@This(), _: Socket) void {
             if (self.socket.isDetached()) {
                 return;
             }
+            self.flags.peer_ended = true;
             const h = self.getHandlers();
             _ = log("onEnd {s}", .{ (if ((h.mode == .server)) "S" else "C") });
             _ = self.ref();
@@ -1345,6 +1347,9 @@ pub fn onEnd(self: *@This(), _: Socket) void {
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
             if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (((((!self.socket.isDetached()) and self.socket.isShutdown()) and (!self.flags.empty_packet_pending)) and (self.buffered_data_for_node_net.len == 0))) {
+                _ = self.markInactive();
+            }
     }
 
 pub fn actsAsTLSServer(self: @This()) bool {
@@ -2096,7 +2101,14 @@ pub fn internalFlush(self: *@This()) void {
             _ = self.tryWriteEmptyPacket();
             _ = self.socket.flush();
             if (self.canEndAfterFlush()) {
-                _ = self.markInactive();
+                if ((self.flags.allow_half_open and (!self.flags.peer_ended))) {
+                    self.flags.end_after_flush = false;
+                    if (((!self.socket.isClosed()) and (!self.socket.isShutdown()))) {
+                        _ = self.socket.shutdown();
+                    }
+                } else {
+                    _ = self.markInactive();
+                }
             }
     }
 

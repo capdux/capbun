@@ -208,6 +208,7 @@ pub const BUN_CONFIG_DISABLE_COPY_FILE_RANGE = New(kind.boolean, "BUN_CONFIG_DIS
 pub const BUN_CONFIG_DISABLE_ioctl_ficlonerange = New(kind.boolean, "BUN_CONFIG_DISABLE_ioctl_ficlonerange", BoolCtorOptions{ .default = false });
 pub const BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS = New(kind.unsigned, "BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS", UnsignedCtorOptions{ .default = 30 });
 pub const BUN_CONFIG_HTTP_IDLE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_HTTP_IDLE_TIMEOUT", UnsignedCtorOptions{ .default = 300 });
+pub const BUN_CONFIG_WS_HANDSHAKE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_WS_HANDSHAKE_TIMEOUT", UnsignedCtorOptions{ .default = 120 });
 pub const BUN_CRASH_REPORT_URL = New(kind.string, "BUN_CRASH_REPORT_URL", StringCtorOptions{  });
 pub const BUN_DEBUG = New(kind.string, "BUN_DEBUG", StringCtorOptions{  });
 pub const BUN_DEBUG_ALL = New(kind.boolean, "BUN_DEBUG_ALL", BoolCtorOptions{  });

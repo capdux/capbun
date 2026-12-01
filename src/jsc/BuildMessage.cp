@@ -133,7 +133,7 @@ pub struct BuildMessage {
         object.put(
             globalThis,
             ZigString.static("file"),
-            ZigString.init(loc.file).toJS(globalThis),
+            ZigString.fromUTF8(loc.file).toJS(globalThis),
         );
         object.put(
             globalThis,

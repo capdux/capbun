@@ -477,6 +477,8 @@ public:
 
         if (key.length() == 4 && (key[0] | 0x20) == 'd' && (key[1] | 0x20) == 'a' && (key[2] | 0x20) == 't' && (key[3] | 0x20) == 'e') {
             getHttpResponseData()->state |= HttpResponseData<SSL>::HTTP_WROTE_DATE_HEADER;
+        } else if (key.length() == 10 && !strncasecmp(key.data(), "connection", 10)) {
+            getHttpResponseData()->wroteConnectionHeader = true;
         }
 
         Super::write(key.data(), (int) key.length());
@@ -565,6 +567,9 @@ public:
 
          } else if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
             writeMark();
+            if ((httpResponseData->fromAncientRequest || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)) && !httpResponseData->wroteConnectionHeader) {
+                writeHeader("Connection", "close");
+            }
             Super::write("\r\n", 2);
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
         }
@@ -638,6 +643,9 @@ public:
             Super::write("\r\n", 2);
         } else if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
             writeMark();
+            if ((httpResponseData->fromAncientRequest || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)) && !httpResponseData->wroteConnectionHeader) {
+                writeHeader("Connection", "close");
+            }
             Super::write("\r\n", 2);
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
         }

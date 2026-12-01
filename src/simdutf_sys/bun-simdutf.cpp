@@ -1,4 +1,13 @@
 #include "wtf/SIMDUTF.h"
+#if defined(_WIN32)
+#include <io.h>
+#ifndef STDERR_FILENO
+#define STDERR_FILENO 2
+#endif
+#else
+#include <unistd.h>
+#endif
+#include <stdlib.h>
 
 typedef struct SIMDUTFResult {
     int error;
@@ -391,5 +400,14 @@ size_t simdutf__utf16_length_from_latin1(const char* input, size_t length)
 {
     UNUSED_PARAM(input);
     return simdutf::utf16_length_from_latin1(length);
+}
+
+void bun_check_simdutf_support()
+{
+    if (simdutf::get_active_implementation()->name() == "unsupported") {
+        static constexpr const char msg[] = "error: CPU lacks required SIMD support (which Bun requires). Check SIMDUTF_FORCE_IMPLEMENTATION.\n";
+        (void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+        abort();
+    }
 }
 }

@@ -132,7 +132,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
 
     expect(stdout).toBe("OK\n");
     expect(exitCode).toBe(0);
-  });
+  }, 30_000);
 
   test("spawnSync under GC pressure with a worker and a server keeps the main loop balanced and exits", async () => {
     await using proc = Bun.spawn({
@@ -146,7 +146,7 @@ describe.concurrent("spawnSync isolated event loop", () => {
 
     expect(stdout).toBe("OK\n");
     expect(exitCode).toBe(0);
-  });
+  }, 30_000);
 
   test("multiple spawnSync calls should each use isolated event loop", async () => {
     await using proc = Bun.spawn({

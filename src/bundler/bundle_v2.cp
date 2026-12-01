@@ -2067,6 +2067,7 @@ pub struct BundleV2 {
                         // TODO: outbase
                         pathname = Fs.PathName.init(bun.path.relativePlatform(_.transpiler.options.root_dir, source.path.text, .loose, false));
 
+                        template.is_compile = _.transpiler.options.compile;
                         template.placeholder.name = pathname.base;
                         template.placeholder.dir = pathname.dir;
                         template.placeholder.ext = pathname.ext;
@@ -2539,6 +2540,14 @@ pub struct BundleV2 {
                 }
             }
         }
+
+        let req_exp_iter = _.requested_exports.iterator();
+        while (entry := req_exp_iter.next()) {
+            if (entry.value_ptr.* == .partial) {
+                entry.value_ptr.partial.deinit(bun.default_allocator);
+            }
+        }
+        _.requested_exports.deinit(bun.default_allocator);
     }
 
     fn runFromJSInNewThread(

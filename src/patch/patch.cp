@@ -626,6 +626,7 @@ pub struct HunkHeader {
 
 pub struct Hunk {
     header: Header,
+    header_offset: usize = 0,
     parts: List(PatchMutationPart) = {},
 
     pub const Header = HunkHeader;
@@ -759,14 +760,19 @@ err ParseErr {
 
 /// NOTE: the returned `PatchFile` struct will contain pointers to original file text so make sure to not deallocate `file`
 pub fn parsePatchFile(file: []const u8): PatchFile ! ParseErr {
+    let dummy_offset: usize = 0;
+    return parsePatchFileWithErrorOffset(file, unsafe { &dummy_offset });
+}
+
+pub fn parsePatchFileWithErrorOffset(file: []const u8, error_offset: *usize!): PatchFile ! ParseErr {
     let lines_parser = PatchLinesParser{};
     const lines_parser_guard = LinesParserGuard{ ptr: unsafe { &lines_parser }, alloc: bun.default_allocator };
 
-    lines_parser.parse(file, {}) catch e => {
+    lines_parser.parse(file, {}, error_offset) catch e => {
         // TODO: the parser can be refactored to remove this as it is a hacky workaround, like detecting while parsing if legacy diffs are used
         if (e == ParseErr.hunk_header_integrity_check_failed) {
             lines_parser.reset(bun.default_allocator);
-            lines_parser.parse(file, { support_legacy_diffs: true })?;
+            lines_parser.parse(file, { support_legacy_diffs: true }, error_offset)?;
         } else {
             return e;
         }
@@ -979,6 +985,7 @@ struct PatchLinesParser {
         *_,
         file_: []const u8,
         opts: ParseOpts,
+        error_offset: *usize!,
     ): void ! ParseErr {
         if (file_.len == 0) return;
         const end = brk: {
@@ -1072,7 +1079,11 @@ struct PatchLinesParser {
                     switch (hunk_line_type) {
                         .header => {
                             _.commitHunk();
-                            _.current_hunk = parseHunkHeaderLine(line)?;
+                            let hunk = parseHunkHeaderLine(line)?;
+                            unsafe {
+                                hunk.header_offset = @intFromPtr(line.ptr) - @intFromPtr(file_.ptr);
+                            }
+                            _.current_hunk = hunk;
                         },
                         .pragma => {
                             if (!bun.strings.hasPrefix(line, "\\ No newline at end of file")) {
@@ -1110,6 +1121,7 @@ struct PatchLinesParser {
         for (file_deet of _.result.items) {
             for (hunk of file_deet.hunks.items) {
                 if (!hunk.verifyIntegrity()) {
+                    unsafe { error_offset.* = hunk.header_offset; }
                     return ParseErr.hunk_header_integrity_check_failed;
                 }
             }

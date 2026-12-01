@@ -1788,7 +1788,7 @@ pub fn resolveSync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
 pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(3);
         const value = (blk_catch_35: { break :blk_catch_35 ((doResolve(globalObject, arguments.slice())) catch |e| { _ = &e; const err_val = globalObject.takeError(e);
-        return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, err_val); }); });
+        return jsc.JSPromise.rejectedPromise(globalObject, err_val).asValue(globalObject); }); });
         return jsc.JSPromise.resolvedPromiseValue(globalObject, value);
 }
 
@@ -1804,7 +1804,7 @@ pub export fn Bun__resolve(global: *JSGlobalObject, specifier: JSValue, source: 
         var ___source_g_moved = false; _ = &___source_g_moved;
         defer if (!___source_g_moved) { ___source_g_moved = true; const __T = @TypeOf(_source_g); if (@typeInfo(__T) == .optional) { if (_source_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _source_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _source_g; _drop_val.__cp_deinit(); } };
         const value = (blk_catch_38: { break :blk_catch_38 ((doResolveWithArgs(global, specifier_str, source_str, is_esm, true, false)) catch |__ce_38| { _ = &__ce_38; const e = (global.tryTakeException()).?;
-        return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(global, e); }); });
+        return jsc.JSPromise.rejectedPromise(global, e).asValue(global); }); });
         return jsc.JSPromise.resolvedPromiseValue(global, value);
 }
 

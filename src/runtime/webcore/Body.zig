@@ -1335,7 +1335,7 @@ pub fn createJSSink(sink: *@This(), stream: jsc.WebCore.ReadableStream) !void {
                     switch (promise.status()) {
 .pending => {
 const cell = bun.api.NativePromiseContext.create(globalThis, sink);
-                    _ = (blk_catch_2: { break :blk_catch_2 ((assignment_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) catch |__ce_2| { _ = &__ce_2;  }); });
+                    if (assignment_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_2| { _ = &__ce_2;  }
 },
 .fulfilled => {
 _ = sink.handleResolveStream(false, null);
@@ -1559,7 +1559,11 @@ pub fn getBody(this_obj: *Type, globalThis: *jsc.JSGlobalObject) bun.JSError!JSV
                     }
                 }
             }
-            return body.toReadableStream(globalThis);
+            const stream_val = try body.toReadableStream(globalThis);
+            if (@hasDecl(Type, "checkBodyStreamRef")) {
+                _ = this_obj.checkBodyStreamRef(globalThis);
+            }
+            return stream_val;
     }
 
 pub fn getBodyUsed(this_obj: *Type, globalObject: *jsc.JSGlobalObject) JSValue {

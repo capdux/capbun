@@ -485,6 +485,19 @@ pub fn finalize(self: *ServerWebSocket) void {
         _ = bun.destroy(self);
 }
 
+pub fn cancelUpgrade(self: *ServerWebSocket) void {
+        self.#flags.closed = true;
+        if (self.#signal) |sig| {
+            _ = &sig;
+            self.#signal = null;
+            _ = sig.pendingActivityUnref();
+            _ = sig.unref();
+        }
+        if (self.#this_value.isNotEmpty()) {
+            _ = self.#this_value.downgrade();
+        }
+}
+
 pub fn publish(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         const args = callframe.arguments_old(4);
         if ((args.len < 1)) {

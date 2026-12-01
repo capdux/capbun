@@ -221,7 +221,7 @@ pub struct ResolveMessage {
         *_,
         globalThis: *jsc.JSGlobalObject,
     ): jsc.JSValue {
-        return ZigString.init(_.msg.metadata.resolve.specifier.slice(_.msg.data.text)).toJS(globalThis);
+        return ZigString.fromUTF8(_.msg.metadata.resolve.specifier.slice(_.msg.data.text)).toJS(globalThis);
     }
 
     pub fn getImportKind(
@@ -236,7 +236,7 @@ pub struct ResolveMessage {
         globalThis: *jsc.JSGlobalObject,
     ): jsc.JSValue {
         if (referrer := _.referrer) {
-            return ZigString.init(referrer.text).toJS(globalThis);
+            return ZigString.fromUTF8(referrer.text).toJS(globalThis);
         } else {
             return jsc.JSValue.jsNull();
         }

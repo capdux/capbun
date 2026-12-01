@@ -186,18 +186,18 @@ pub fn outExtensions(target: Target, allocator: std.mem.Allocator) bun.StringHas
             _ = &exts;
             const out_extensions_list: [8][]const u8 = .{ ".js", ".cjs", ".mts", ".cts", ".ts", ".tsx", ".jsx", ".json" };
             if ((target == .node)) {
-                _ = ((exts.ensureTotalCapacity((out_extensions_list.len * 2))) catch unreachable);
+                _ = (exts.ensureTotalCapacity((out_extensions_list.len * 2))) catch unreachable;
                 for (cp_iter_slice(out_extensions_list[0..])) |ext| {
                     _ = &ext;
-                    _ = ((exts.put(ext, ".mjs")) catch unreachable);
+                    _ = (exts.put(ext, ".mjs")) catch unreachable;
                 }
             } else {
-                _ = ((exts.ensureTotalCapacity((out_extensions_list.len + 1))) catch unreachable);
-                _ = ((exts.put(".mjs", ".js")) catch unreachable);
+                _ = (exts.ensureTotalCapacity((out_extensions_list.len + 1))) catch unreachable;
+                _ = (exts.put(".mjs", ".js")) catch unreachable;
             }
             for (cp_iter_slice(out_extensions_list[0..])) |ext| {
                 _ = &ext;
-                _ = ((exts.put(ext, ".js")) catch unreachable);
+                _ = (exts.put(ext, ".js")) catch unreachable;
             }
             return exts;
     }
@@ -748,10 +748,10 @@ pub fn init(allocator: std.mem.Allocator, fs: *Fs.FileSystem.Implementation, cwd
             _ = &result;
             switch (target) {
 .node => {
-_ = ((result.node_modules.hash_map.ensureTotalCapacity(NodeBuiltinPatterns.len)) catch unreachable);
+_ = (result.node_modules.hash_map.ensureTotalCapacity(NodeBuiltinPatterns.len)) catch unreachable;
             for (cp_iter_slice(NodeBuiltinPatterns)) |pattern| {
                 _ = &pattern;
-                _ = ((result.node_modules.insert(pattern)) catch unreachable);
+                _ = (result.node_modules.insert(pattern)) catch unreachable;
             }
 },
 .bun => {
@@ -773,17 +773,17 @@ else => {
                 if (strings.indexOfChar(path, 42)) |i| {
                     _ = &i;
                     if ((strings.indexOfChar(path[(i + 1)..path.len], 42) != null)) {
-                        _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "External path \"{s}\" cannot have more than one \"*\" wildcard", .{ .external = external })) catch unreachable);
+                        _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "External path \"{s}\" cannot have more than one \"*\" wildcard", .{ .external = external })) catch unreachable;
                         return result;
                     }
-                    _ = ((patterns.append(WildcardPattern{ .prefix = external[0..i], .suffix = external[(i + 1)..external.len] })) catch unreachable);
+                    _ = (patterns.append(WildcardPattern{ .prefix = external[0..i], .suffix = external[(i + 1)..external.len] })) catch unreachable;
                 } else {
                     if (resolver.isPackagePath(external)) {
-                        _ = ((result.node_modules.insert(external)) catch unreachable);
+                        _ = (result.node_modules.insert(external)) catch unreachable;
                     } else {
                         const normalized = validatePath(log, fs, cwd, external, allocator, "external path");
                         if ((normalized.len > 0)) {
-                            _ = ((result.abs_paths.insert(normalized)) catch unreachable);
+                            _ = (result.abs_paths.insert(normalized)) catch unreachable;
                         }
                     }
                 }
@@ -1017,10 +1017,10 @@ pub fn isReactLike(pragma: *const JSXPragma) bool {
 pub fn setImportSource(pragma: *JSXPragma, allocator: std.mem.Allocator) void {
             const dev_args: [2][]const u8 = .{ pragma.package_name, "/jsx-dev-runtime" };
             const dev_defs = .{ JSXDefaults.ImportSourceDev };
-            _ = ((strings.concatIfNeeded(allocator, (&pragma.import_source.development), (&dev_args), (&dev_defs))) catch unreachable);
+            _ = (strings.concatIfNeeded(allocator, (&pragma.import_source.development), (&dev_args), (&dev_defs))) catch unreachable;
             const prod_args: [2][]const u8 = .{ pragma.package_name, "/jsx-runtime" };
             const prod_defs = .{ JSXDefaults.ImportSource };
-            _ = ((strings.concatIfNeeded(allocator, (&pragma.import_source.production), (&prod_args), (&prod_defs))) catch unreachable);
+            _ = (strings.concatIfNeeded(allocator, (&pragma.import_source.production), (&prod_args), (&prod_defs))) catch unreachable;
     }
 
 pub fn setProduction(pragma: *JSXPragma, is_production: bool) void {
@@ -1454,10 +1454,10 @@ pub fn init(outbase: []const u8, output_files: []OutputFile, log: *logger.Log, a
                 _ = &msg;
                 switch (msg.kind) {
 .err => {
-_ = ((errors.append(msg)) catch unreachable);
+_ = (errors.append(msg)) catch unreachable;
 },
 .warn => {
-_ = ((warnings.append(msg)) catch unreachable);
+_ = (warnings.append(msg)) catch unreachable;
 },
 else => {
 
@@ -1599,7 +1599,7 @@ pub fn normalizedPath(self: *const EntryPoint, allocator: std.mem.Allocator, top
 pub fn fromLoaded(self: *EntryPoint, framework_entry_point: api.FrameworkEntryPoint, allocator: std.mem.Allocator, kind: Kind) !void {
             self.path = framework_entry_point.path;
             self.kind = kind;
-            _ = (blk_catch_16: { break :blk_catch_16 ((self.env.setFromLoaded(framework_entry_point.env, allocator)) catch |__ce_16| { _ = &__ce_16;  }); });
+            if (self.env.setFromLoaded(framework_entry_point.env, allocator)) |_| {} else |__ce_16| { _ = &__ce_16;  }
     }
 
 pub fn fromAPI(self: *EntryPoint, framework_entry_point: api.FrameworkEntryPointMessage, allocator: std.mem.Allocator, kind: Kind) !void {
@@ -1712,6 +1712,7 @@ pub const _PathTemplatePlaceholder = struct {
 pub const PathTemplate = struct {
     data: []const u8 = "",
     placeholder: Placeholder = .{},
+    is_compile: bool = false,
 
 pub fn needs(self: PathTemplate, comptime field: std.@"meta".FieldEnum(Placeholder)) bool {
             return strings.containsComptime(self.data, (("[" ++ @tagName(field)) ++ "]"));
@@ -1779,13 +1780,17 @@ else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(isize, @int
 if ((self.placeholder.dir.len == 0)) {
                     _ = try writer.writeAll(".");
                 } else {
-                    var d: []const u8 = self.placeholder.dir;
-                    _ = &d;
-                    while (((((d.len >= 3) and (d[0] == 46)) and (d[1] == 46)) and ((d[2] == 47) or (d[2] == 92)))) {
-                        _ = try PathTemplate.writeReplacingSlashesOnWindows(writer, "_.._/");
-                        d = d[3..];
+                    if (self.is_compile) {
+                        _ = try PathTemplate.writeReplacingSlashesOnWindows(writer, self.placeholder.dir);
+                    } else {
+                        var d: []const u8 = self.placeholder.dir;
+                        _ = &d;
+                        while (((((d.len >= 3) and (d[0] == 46)) and (d[1] == 46)) and ((d[2] == 47) or (d[2] == 92)))) {
+                            _ = try PathTemplate.writeReplacingSlashesOnWindows(writer, "_.._/");
+                            d = d[3..];
+                        }
+                        _ = try PathTemplate.writeReplacingSlashesOnWindows(writer, (if (strings.eqlComptime(d, "..")) "_.._" else d));
                     }
-                    _ = try PathTemplate.writeReplacingSlashesOnWindows(writer, (if (strings.eqlComptime(d, "..")) "_.._" else d));
                 }
 },
 .name => {
@@ -1870,7 +1875,7 @@ pub fn validatePath(log: *logger.Log, _: *Fs.FileSystem.Implementation, cwd: []c
             return "";
         }
         const paths: [2][]const u8 = .{ cwd, rel_path };
-        const out = (blk_catch_17: { break :blk_catch_17 ((std.fs.path.resolve(allocator, (&paths))) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "<r><red>{s}<r> resolving external: <b>\"{s}\"<r>", .{ @errorName(e), rel_path })) catch unreachable);
+        const out = (blk_catch_17: { break :blk_catch_17 ((std.fs.path.resolve(allocator, (&paths))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "<r><red>{s}<r> resolving external: <b>\"{s}\"<r>", .{ @errorName(e), rel_path })) catch unreachable;
         return ""; }); });
         return out;
 }
@@ -1982,7 +1987,7 @@ pub fn getLoaderAndVirtualSource(specifier_str: []const u8, jsc_vm: *jsc.Virtual
         var package_json: ?*const PackageJSON = null;
         _ = &package_json;
         if ((is_js_like and std.fs.path.isAbsolute(dir))) {
-            if ((blk_catch_19: { break :blk_catch_19 ((jsc_vm.transpiler.resolver.readDirInfo(dir)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 null; }); })) |dir_info| {
+            if (((jsc_vm.transpiler.resolver.readDirInfo(dir)) catch null)) |dir_info| {
                 _ = &dir_info;
                 package_json = ((dir_info.package_json) orelse (dir_info.enclosing_package_json));
             }
@@ -2125,8 +2130,8 @@ pub fn loadersFromTransformOptions(allocator: std.mem.Allocator, _loaders: ?api.
 
 pub fn openOutputDir(output_dir: []const u8) !std.fs.Dir {
         return (blk_catch_20: { break :blk_catch_20 ((std.fs.cwd().openDir(output_dir, .{})) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 brk: {
-        _ = (blk_catch_21: { break :blk_catch_21 ((std.fs.cwd().makeDir(output_dir)) catch |e| { _ = &e; _ = Output.printErrorln("error: Unable to mkdir \"{s}\": \"{s}\"", .{ output_dir, @errorName(e) });
-        break :blk_catch_21 Global.crash(); }); });
+        if (std.fs.cwd().makeDir(output_dir)) |_| {} else |e| { _ = &e; _ = Output.printErrorln("error: Unable to mkdir \"{s}\": \"{s}\"", .{ output_dir, @errorName(e) });
+        _ = Global.crash(); }
         const handle = (blk_catch_22: { break :blk_catch_22 ((std.fs.cwd().openDir(output_dir, .{})) catch |err2| { _ = &err2; _ = Output.printErrorln("error: Unable to open \"{s}\": \"{s}\"", .{ output_dir, @errorName(err2) });
         break :blk_catch_22 Global.crash(); }); });
         break :brk handle;

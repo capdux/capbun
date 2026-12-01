@@ -127,6 +127,10 @@ export default [
         fn: "cork",
         length: 1,
       },
+      activatePipeline: {
+        fn: "activatePipeline",
+        length: 0,
+      },
       ref: {
         fn: "jsRef",
       },

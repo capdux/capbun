@@ -195,11 +195,12 @@ export function serialize(message, handle, options) {
 export function parseHandle(target, serialized, fd) {
   const emit = $newZigFunction("ipc.zig", "emitHandleIPCMessage", 3);
   const net = require("node:net");
+  const message = "message" in serialized ? serialized.message : serialized.msg;
   switch (serialized.type) {
     case "net.Server": {
       const server = new net.Server();
       server.listen({ fd }, () => {
-        emit(target, serialized.message, server);
+        emit(target, message, server);
       });
       return;
     }
@@ -209,14 +210,14 @@ export function parseHandle(target, serialized, fd) {
         readable: true,
         writable: true,
       });
-      emit(target, serialized.message, socket);
+      emit(target, message, socket);
       return;
     }
     case "dgram.Socket": {
       const dgram = require("node:dgram");
       const socket = new dgram.Socket(serialized.dgramType);
       socket.bind({ fd }, () => {
-        emit(target, serialized.message, socket);
+        emit(target, message, socket);
       });
       return;
     }

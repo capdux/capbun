@@ -35,6 +35,12 @@ const log = bun.Output.scoped(.NodeHTTPResponse, .visible);
         headersObjectValue: jsc.JSValue,
         response: *!,
     ): bool;
+    fn NodeHTTPResponse__resetForPipeline(
+        isSSL: i32,
+        response_ptr: *!,
+        isConnectionClose: bool,
+        fromAncientRequest: bool,
+    );
 }
 
 struct DerefGuard<T> {
@@ -215,6 +221,8 @@ ref_count: RefCount,
 raw_response: uws.AnyResponse?,
 
 flags: Flags = {},
+is_connection_close: bool = false,
+is_ancient_http: bool = false,
 
 poll_ref: jsc.Ref = {},
 
@@ -323,7 +331,7 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
             upgraded_socket = raw_response.TCP.upgrade(@TypeOf(@as(ServerWebSocketPtrHolder, undefined).p), ws, websocket_key, sec_websocket_protocol_value, sec_websocket_extensions_value, upgrade_ctx);
         }
         if (upgraded_socket == null) {
-            ws.finalize();
+            ws.cancelUpgrade();
             return false;
         }
         client.raw_response = null;
@@ -430,6 +438,9 @@ static fn create(
         has_body.* = req_len > 0 || request.header("transfer-encoding") != null;
     }
 
+    const is_ancient = request.isAncient();
+    const is_connection_close = is_ancient || (if (conn := request.header("connection")) conn.len == 5 else false);
+
     const response = bun.new(NodeHTTPResponse, .{
         // 1 - the HTTP response
         // 1 - the JS object
@@ -445,6 +456,8 @@ static fn create(
         else
             uws.AnyResponse{ TCP: unsafe { @ptrCast(response_ptr) } },
         body_read_state: if (has_body.*) .pending else .none,
+        is_connection_close: is_connection_close,
+        is_ancient_http: is_ancient,
     });
     if (has_body.*) {
         response.body_read_ref.ref(vm);
@@ -1214,6 +1227,21 @@ static fn NodeHTTPResponse__setTimeout(client: *NodeHTTPResponse, seconds: jsc.J
 
     client.raw_response.?.timeout(@as(u8, @intCast(@min(seconds.to(c_uint), 255))));
     return true;
+}
+
+static fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    if (client.flags.request_has_completed || client.flags.socket_closed || client.flags.upgraded) {
+        return .js_undefined;
+    }
+    if (raw_response := client.raw_response) {
+        switch (raw_response) {
+            .TCP => |r| NodeHTTPResponse__resetForPipeline(0, unsafe { @ptrCast(r) }, client.is_connection_close, client.is_ancient_http),
+            .SSL => |r| NodeHTTPResponse__resetForPipeline(1, unsafe { @ptrCast(r) }, client.is_connection_close, client.is_ancient_http),
+            .H3 => {},
+        }
+        client.setOnAbortedHandler();
+    }
+    return .js_undefined;
 }
 
 static fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {

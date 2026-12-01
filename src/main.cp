@@ -15,6 +15,7 @@ comptime {
 
 @c {
     fn bun_warn_avx_missing(url: [*:0]const u8);
+    fn bun_check_simdutf_support();
 }
 
 pub @c {
@@ -66,6 +67,7 @@ pub fn main() {
 
     Output.Source.Stdio.init();
     const _flush_guard = OutputFlushGuard{};
+    bun_check_simdutf_support();
     if (Environment.isX64 && Environment.enableSIMD && Environment.isPosix) {
         bun_warn_avx_missing(_bun.cli.UpgradeCommand.Bun__githubBaselineURL.ptr);
     }
@@ -93,15 +95,11 @@ struct OutputFlushGuard {
 
 // -- Zig Standard Library Additions --
 pub fn copyForwards(comptime T: type, dest: []T, source: []const T) {
-    if (source.len == 0) {
-        return;
-    }
+    if (source.len == 0) return;
     _bun.copy(T, dest[0..source.len], source);
 }
 pub fn copyBackwards(comptime T: type, dest: []T, source: []const T) {
-    if (source.len == 0) {
-        return;
-    }
+    if (source.len == 0) return;
     _bun.copy(T, dest[0..source.len], source);
 }
 pub fn eqlBytes(src: []const u8, dest: []const u8): bool {

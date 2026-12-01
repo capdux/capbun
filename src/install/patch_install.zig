@@ -251,8 +251,8 @@ pub fn runFromMainThreadApply(self: *PatchTask, manager: *PackageManager) void {
                 _ = &_guard;
                 var ___guard_moved = false; _ = &___guard_moved;
                 defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+                if (self.callback.apply.logger.print(Output.errorWriter())) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 _ = Output.errGeneric("failed to apply patchfile ({s})", .{ self.callback.apply.patchfilepath });
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.callback.apply.logger.print(Output.errorWriter())) catch |__ce_0| { _ = &__ce_0;  }); });
             }
     }
 
@@ -266,7 +266,7 @@ pub fn runFromMainThreadCalcHash(self: *PatchTask, manager: *PackageManager, log
             } else {
                 if ((log_level != .silent)) {
                     if (calc_hash.logger.hasErrors()) {
-                        _ = (blk_catch_1: { break :blk_catch_1 ((calc_hash.logger.print(Output.errorWriter())) catch |__ce_1| { _ = &__ce_1;  }); });
+                        if (calc_hash.logger.print(Output.errorWriter())) |_| {} else |__ce_1| { _ = &__ce_1;  }
                     } else {
                         _ = Output.errGeneric("Failed to calculate hash for patch <b>{s}<r>", .{ self.callback.calc_hash.patchfile_path });
                     }
@@ -308,7 +308,7 @@ _ = debug("pkg: {s} extract", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @ty
                 const network_task = ((try manager.generateNetworkTaskForTarball(task_id, url, manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].behavior.isRequired(), dep_id, pkg, self.callback.calc_hash.name_and_version_hash, (switch (pkg.resolution.tag) {
 .npm => .allow_authorization,
 else => .no_authorization,
-}))) orelse (unreachable));
+}))) orelse unreachable);
                 if ((manager.getPreinstallState(pkg.@"meta".id) == .extract)) {
                     _ = manager.setPreinstallState(pkg.@"meta".id, manager.lockfile, .extracting);
                     _ = manager.enqueueNetworkTask(network_task);
@@ -354,7 +354,18 @@ pub fn apply(self: *PatchTask) bun.OOM!void {
             _ = &_patchfile_txt_guard;
             var ___patchfile_txt_guard_moved = false; _ = &___patchfile_txt_guard_moved;
             defer if (!___patchfile_txt_guard_moved) { ___patchfile_txt_guard_moved = true; const __T = @TypeOf(_patchfile_txt_guard); if (@typeInfo(__T) == .optional) { if (_patchfile_txt_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _patchfile_txt_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _patchfile_txt_guard; _drop_val.__cp_deinit(); } };
-            var patchfile = (blk_catch_2: { break :blk_catch_2 ((bun.patch.parsePatchFile(patchfile_txt)) catch |e| { _ = &e; _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ @errorName(e) }, .{});
+            var error_offset: usize = 0;
+            _ = &error_offset;
+            var patchfile = (blk_catch_2: { break :blk_catch_2 ((bun.patch.parsePatchFileWithErrorOffset(patchfile_txt, (blk: {
+            break :blk (&error_offset);
+
+}))) catch |e| { _ = &e; const source = bun.logger.Source.initPathString(patchfile_path, patchfile_txt);
+            const loc: bun.logger.Loc = (if ((e == error.hunk_header_integrity_check_failed)) bun.logger.Loc{ .start = @as(i32, @intCast(error_offset)) } else bun.logger.Loc.Empty);
+            log.clone_line_text = true;
+            _ = try log.addErrorFmtOpts(self.manager.allocator, "failed to parse patchfile: {s}", .{ @errorName(e) }, .{ .loc = loc, .source = (blk: {
+            break :blk (&source);
+
+}) });
             return; }); });
             _ = &patchfile;
             var _patchfile_guard = DeinitWithAllocGuard(@TypeOf(patchfile)){ .ptr = (&patchfile), .alloc = bun.default_allocator };
@@ -451,7 +462,7 @@ pub fn calcHash(self: *PatchTask) ?u64 {
 });
             const size: u64 = @intCast(stat.size);
             if ((size == 0)) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "patchfile <b>{s}<r> is empty, please restore or delete it.", .{ absolute_patchfile_path })) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+                if (log.addErrorFmt(null, Loc.Empty, self.manager.allocator, "patchfile <b>{s}<r> is empty, please restore or delete it.", .{ absolute_patchfile_path })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return null;
             }
             const fd = (switch (bun.sys.open(absolute_patchfile_path, bun.O.RDONLY, 0)) {

@@ -369,12 +369,12 @@ pub export fn Bun__getDefaultLoader(global: *JSGlobalObject, str: *const bun.Str
 pub fn transpileSourceCode(jsc_vm: *VirtualMachine, specifier: []const u8, referrer: []const u8, input_specifier: String, path: Fs.Path, loader: options.Loader, module_type: options.ModuleType, log: *logger.Log, virtual_source: ?*const logger.Source, promise_ptr: ?*?*jsc.JSInternalPromise, source_code_printer: *js_printer.BufferPrinter, globalObject: ?*JSGlobalObject, comptime flags: FetchFlags) !ResolvedSource {
         const disable_transpilying = (comptime flags.disableTranspiling());
         if (comptime disable_transpilying) {
-            if ((!((((((loader.isJavaScriptLike() or (loader == .toml)) or (loader == .yaml)) or (loader == .json5)) or (loader == .text)) or (loader == .json)) or (loader == .jsonc)))) {
+            if ((!(((((((loader.isJavaScriptLike() or (loader == .toml)) or (loader == .yaml)) or (loader == .json5)) or (loader == .text)) or (loader == .json)) or (loader == .jsonc)) or (loader == .xml)))) {
                 return ResolvedSource{ .allocator = null, .source_code = bun.String.empty, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text) };
             }
         }
         switch (loader) {
-.js, .jsx, .ts, .tsx, .json, .jsonc, .toml, .yaml, .json5, .text, .md => {
+.js, .jsx, .ts, .tsx, .json, .jsonc, .toml, .yaml, .json5, .text, .md, .xml => {
 var ast_scope = js_ast.ASTMemoryAllocator.Scope{  };
         _ = &ast_scope;
         _ = ast_scope.enter();
@@ -536,7 +536,7 @@ if ((ownership == .watcher)) {
 else => @compileError("unreachable"),
 }), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text) };
         }
-        if ((((((loader == .json) or (loader == .jsonc)) or (loader == .toml)) or (loader == .yaml)) or (loader == .json5))) {
+        if (((((((loader == .json) or (loader == .jsonc)) or (loader == .toml)) or (loader == .yaml)) or (loader == .json5)) or (loader == .xml))) {
             if (parse_result.empty) {
                 return ResolvedSource{ .allocator = null, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .jsvalue_for_export = JSValue.createEmptyObject(jsc_vm.global, 0), .tag = .exports_object };
             }

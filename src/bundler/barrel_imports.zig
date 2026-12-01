@@ -288,7 +288,7 @@ var partial_iter = partial.iterator();
         if (has_deferrals) {
             const pkg_or_path = (if ((result.package_name.len > 0)) result.package_name else result.source.path.text);
             _ = log("barrel detected: {s} (source={d}, {d} deferred, {d} needed)", .{ pkg_or_path, source_index, (named_exports.count() -| needed_records.count()), needed_records.count() });
-            const gop = try client.requested_exports.getOrPut(client.allocator(), source_index);
+            const gop = try client.requested_exports.getOrPut(bun.default_allocator, source_index);
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = .{ .partial = .{} };
             }
@@ -534,8 +534,11 @@ var partial_iter = partial.iterator();
 }
 
 pub fn seedRequestedExport(client: *BundleV2, target: u32, is_star: bool, alias_opt: ?[]const u8, dev_path_opt: ?[]const u8) !bool {
-        const gop = try client.requested_exports.getOrPut(client.allocator(), target);
+        const gop = try client.requested_exports.getOrPut(bun.default_allocator, target);
         if (is_star) {
+            if ((gop.found_existing and (gop.value_ptr.* == .partial))) {
+                _ = gop.value_ptr.partial.deinit(bun.default_allocator);
+            }
             gop.value_ptr.* = .all;
             return false;
         }
@@ -545,13 +548,13 @@ pub fn seedRequestedExport(client: *BundleV2, target: u32, is_star: bool, alias_
                 if ((gop.value_ptr.* == .all)) {
                     return true;
                 }
-                const ag = try gop.value_ptr.partial.getOrPut(client.allocator(), alias);
+                const ag = try gop.value_ptr.partial.getOrPut(bun.default_allocator, alias);
                 if (ag.found_existing) {
                     return true;
                 }
             } else {
                 gop.value_ptr.* = .{ .partial = .{} };
-                _ = try gop.value_ptr.partial.put(client.allocator(), alias, undefined);
+                _ = try gop.value_ptr.partial.put(bun.default_allocator, alias, undefined);
             }
             if (dev_path_opt) |dev_path| {
                 _ = &dev_path;

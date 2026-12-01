@@ -458,7 +458,7 @@ pub fn deinit(self: *FilePoll) void {
 .js => {
 const vm = jsc.VirtualMachine.get();
             const handle = jsc.AbstractVM(vm);
-            const loop = handle.platformEventLoop();
+            const loop = bun.uws.Loop.get();
             const file_polls = handle.filePolls();
             _ = self.deinitPossiblyDefer(vm, loop, file_polls, false);
 },
@@ -477,7 +477,7 @@ pub fn deinitForceUnregister(self: *FilePoll) void {
 .js => {
 var vm = jsc.VirtualMachine.get();
             _ = &vm;
-            const loop = vm.event_loop_handle.?;
+            const loop = bun.uws.Loop.get();
             _ = self.deinitPossiblyDefer(vm, loop, vm.rareData().filePolls(vm), true);
 },
 .mini => {
@@ -500,7 +500,7 @@ pub fn deinitPossiblyDefer(self: *FilePoll, vm: anytype, loop: *Loop, polls: *Fi
 
 pub fn deinitWithVM(self: *FilePoll, vm_: anytype) void {
             const vm = jsc.AbstractVM(vm_);
-            const loop = vm.platformEventLoop();
+            const loop = (if ((self.allocator_type == .js)) bun.uws.Loop.get() else vm.platformEventLoop());
             _ = self.deinitPossiblyDefer(vm_, loop, vm.filePolls(), false);
     }
 

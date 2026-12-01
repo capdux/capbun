@@ -2709,7 +2709,7 @@ else => {
             _ = client.eventLoop().performGC();
             _ = client.waitForPromise(.{ .internal = promise });
         }
-        _ = client.eventLoop().autoTick();
+        _ = client.eventLoop().tick();
         return (client.pendingInternalPromise()).?;
 }
 

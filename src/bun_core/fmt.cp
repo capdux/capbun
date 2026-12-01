@@ -593,7 +593,13 @@ pub struct HostFormatter {
     is_https: bool = false;
 
     pub fn format(writer: *std.Io.Writer): ! {
-        if (strings.indexOfChar(_.host, ':') != null) {
+        let has_port = false;
+        if (close_bracket := strings.indexOfChar(_.host, ']')) {
+            has_port = strings.indexOfChar(_.host[close_bracket + 1 ..], ':') != null;
+        } else {
+            has_port = strings.indexOfChar(_.host, ':') != null;
+        }
+        if (has_port) {
             writer.writeAll(_.host)?;
             return;
         }

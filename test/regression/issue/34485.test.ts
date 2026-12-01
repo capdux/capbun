@@ -38,7 +38,9 @@ test.concurrent("keep-alive requests survive middleware that wraps res.on/write/
         };
       }
 
+      const sockets = new Set();
       const server = http.createServer((req, res) => {
+        sockets.add(req.socket);
         middleware(req, res);
         res.writeHead(200, { "content-type": "text/plain" });
         res.end(BODY);
@@ -47,13 +49,11 @@ test.concurrent("keep-alive requests survive middleware that wraps res.on/write/
       server.listen(0, "127.0.0.1", async () => {
         const port = server.address().port;
         const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
-        const sockets = new Set();
 
         function get() {
           return new Promise((resolve, reject) => {
             http
               .get({ host: "127.0.0.1", port, agent, headers: { "accept-encoding": "gzip" } }, res => {
-                sockets.add(res.socket);
                 const chunks = [];
                 res.on("data", c => chunks.push(c));
                 res.on("end", () => resolve([res.statusCode, Buffer.concat(chunks)]));

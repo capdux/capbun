@@ -2811,7 +2811,7 @@ pub fn loadEntryPointForTestRunner(client: *VirtualMachine, entry_path: string):
         client.waitForPromise({ internal: promise });
     }
 
-    client.eventLoop().autoTick();
+    client.eventLoop().tick();
 
     return client.pendingInternalPromise().?;
 }

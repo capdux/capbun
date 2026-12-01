@@ -404,7 +404,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
         _ = &js_chunk_indices_with_css;
         for (cp_iter_slice(sorted_keys.slice())) |key| {
             _ = &key;
-            const chunk = ((js_chunks.get(key)) orelse (unreachable));
+            const chunk = ((js_chunks.get(key)) orelse unreachable);
             if ((chunk.content.javascript.css_chunks.len > 0)) {
                 _ = js_chunk_indices_with_css.appendAssumeCapacity(sorted_chunks.len);
             }
@@ -431,7 +431,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                 while (k_idx < __end_8) : (k_idx += 1) {
                     const key = sorted_css_keys[@as(usize, @intCast(k_idx))];
                     const sorted_index: usize = (base_sorted_len + @as(usize, @intCast(k_idx)));
-                    const index = ((css_chunks.getIndex(key)) orelse (unreachable));
+                    const index = ((css_chunks.getIndex(key)) orelse unreachable);
                     _ = sorted_chunks.appendAssumeCapacity(css_chunk_values[@as(usize, @intCast(index))]);
                     remapped_css_indexes[cp_cast_int(usize, index)] = @intCast(sorted_index);
                 }
@@ -521,6 +521,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                     }
                 }
                 const pathname = Fs.PathName.init(output_paths[@as(usize, @intCast(chunk.entry_point.entry_point_id))].slice());
+                chunk.template.is_compile = ctx.options.compile;
                 (if (@typeInfo(@TypeOf(chunk.template.placeholder)) == .@"enum" or @typeInfo(@TypeOf(chunk.template.placeholder)) == .@"union") @tagName(chunk.template.placeholder) else chunk.template.placeholder.name) = pathname.base;
                 chunk.template.placeholder.ext = chunk.content.ext();
                 if (chunk.template.needs(.target)) {
@@ -539,7 +540,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                     _ = &real_path_buf;
                     var dir: []const u8 = "";
                     _ = &dir;
-                    var open_res = (blk_catch_2: { break :blk_catch_2 ((bun.sys.openatA(.cwd(), dir_path, (bun.O.PATH | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); });
+                    var open_res = ((bun.sys.openatA(.cwd(), dir_path, (bun.O.PATH | bun.O.DIRECTORY), 0).unwrap()) catch null);
                     _ = &open_res;
                     if ((open_res == null)) {
                         dir = bun.path.normalizeBuf(dir_path, (&real_path_buf), .auto);

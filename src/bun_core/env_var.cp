@@ -33,6 +33,9 @@ pub const BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS = New(kind.unsigned, "BUN_CONFIG_D
 /// if it fires the request fails with `error.Timeout`. Covers the TLS
 /// handshake through the response body. 0 disables. See `src/http/http.zig`.
 pub const BUN_CONFIG_HTTP_IDLE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_HTTP_IDLE_TIMEOUT", UnsignedCtorOptions{ default: 300 });
+/// Handshake timeout for WebSocket client upgrade requests, in seconds.
+/// 0 disables.
+pub const BUN_CONFIG_WS_HANDSHAKE_TIMEOUT = New(kind.unsigned, "BUN_CONFIG_WS_HANDSHAKE_TIMEOUT", UnsignedCtorOptions{ default: 120 });
 pub const BUN_CRASH_REPORT_URL = New(kind.string, "BUN_CRASH_REPORT_URL", StringCtorOptions{});
 pub const BUN_DEBUG = New(kind.string, "BUN_DEBUG", StringCtorOptions{});
 pub const BUN_DEBUG_ALL = New(kind.boolean, "BUN_DEBUG_ALL", BoolCtorOptions{});

@@ -24,6 +24,68 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-01 Batches 337A–354A 新增转绿与冻结（`1.4.5-debug`，累计 `1,583` 绿 + `237` 冻结 = `1,820 / 2,339 (77.8%)`，剩余 `519`）**：
+  - `test/regression/issue/39838.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/patch-bounds-check.test.ts` (3 pass, 0 fail)
+  - `test/regression/issue/28042.test.ts` (2 pass, 0 fail, `--timeout 40000`)
+  - `test/regression/issue/31575.test.ts` (1 pass, 0 fail, `--timeout 40000`)
+  - `test/regression/issue/18239/18239.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/40111.test.ts` (1 pass, 0 fail, `--timeout 40000`)
+  - `test/regression/issue/11297/11297.test.ts` (1 pass, 0 fail, `--timeout 40000`)
+  - `test/regression/issue/09748.test.ts` (1 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/36450.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/invalid-escape-sequences.test.ts` (37 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/26298.test.ts` (3 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/29267/29267.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/40350.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/25628.test.ts` (1 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/32728.test.ts` (3 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/8254.test.ts` (1 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/30717.test.ts` (1 pass, 0 fail, `--timeout 45000`)
+  - `test/regression/issue/32492.test.ts` (1 pass, 0 fail, `--timeout 45000`)
+  - `test/js/bun/websocket/websocket-server-upgrade-reentrant.test.ts` (5 pass, 0 fail)
+  - `test/js/web/workers/worker-entry-point.test.ts` (2 pass, 0 fail，需默认 `ASAN_OPTIONS` 符号化匹配 `leaksan.supp`)
+  - `test/regression/issue/28170.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/34485.test.ts` (2 pass, 0 fail)
+  - `test/js/bun/resolve/esModule-annotation.test.js` (12 pass, 0 fail)
+  - `test/js/bun/resolve/dynamic-import-evaluation-error-gc.test.ts` (1 pass, 0 fail)
+  - `test/js/bun/resolve/require-esm-gc-roots.test.ts` (1 pass, 0 fail, `--timeout 40000`)
+  - `test/js/bun/resolve/resolve-ts.test.ts` (27 pass, 0 fail, `--timeout 40000`)
+  - `test/js/bun/resolve/xml/xml.test.js` (10 pass, 0 fail)
+  - **显式冻结（上游未合入特性/WebKit/Debug+ASAN 启动超时，+11）**：
+    - `test/regression/issue/30887.test.ts`（依赖上游 PR #30888：`RuntimeTranspilerCache` `MINIMUM_CACHE_SIZE` 与 `expected_version > 20`）
+    - `test/regression/issue/44982.test.ts`（依赖 1.4.4+ WebKit/JSC `SIGPWR`/`SA_ONSTACK` GC 挂起修复，当前 `WEBKIT_VERSION` 过旧）
+    - `test/regression/issue/cyclic-imports-async-bundler.test.js`（依赖 v1.4.1 `src/runtime.js` `__esm` 错误缓存与 bundler 异步循环导入改动）
+    - `test/regression/issue/02499/02499.test.ts`（40 轮串行启动 951MB Debug+ASAN 耗时 ~56s，超过测试硬编码 `AbortSignal.timeout(10_000)`）
+    - `test/regression/issue/32178.test.ts`（预编译 WebKit/JSC 在 ESM TLA + `AsyncLocalStorage.enterWith()` 时触发 `reportZappedCellAndCrash`）
+    - `test/regression/issue/09041.test.ts`（Debug+ASAN 下 5 并发进程耗时超过测试硬编码 30s 阈值）
+    - `test/regression/issue/28756.test.ts`（测试注释明确标注 ASAN 下耗时 ~120s，80k 次 `AbortSignal.timeout` 超出单次扫描限期）
+    - `test/regression/issue/29585.test.ts`（Zig 基线尚未合入 `#29585` `dlopen` 内容哈希去重路径）
+    - `test/js/bun/jsc/webkit-upgrade-df289ce551.test.ts`（预编译 WebKit 尚未包含 `oven-sh/WebKit#539` `FTLOSRExitCompiler` 修复）
+    - `test/js/bun/resolve/builtin-esm-lazy-exports.test.ts`（依赖上游 v1.4.4 `BUN_FOREACH_LAZY_ESM_NATIVE_MODULE` 惰性合成模块机制）
+    - `test/js/bun/resolve/import-defer.test.ts`（依赖上游 `import defer` 完整语法解析、AST、bundler 与 WebKit 运行时支持）
+
+- **2026-12-01 Batch 334A/335A 新增转绿（`1.4.5-debug`，累计 `1,556` 绿 + `226` 冻结 = `1,782 / 2,339 (76.2%)`，剩余 `557`）**：
+  - `test/js/bun/resolve/resolve-autoinstall-invalid-name.test.ts` (4 pass, 0 fail)
+  - `test/js/bun/spawn/spawn.ipc.bun-node.test.ts` (3 pass, 0 fail)
+  - `test/regression/issue/12782.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/30613.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/34415.test.ts` (4 pass, 0 fail)
+  - `test/regression/issue/42989.test.ts` (1 pass, 0 fail)
+
+- **2026-12-01 Batch 331R 重扫新增转绿与冻结（`1.4.5-debug`，累计 `1,550` 绿 + `226` 冻结 = `1,776 / 2,339 (75.9%)`，剩余 `563`）**：
+  - `test/regression/issue/16312.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/22199.test.ts` (4 pass, 0 fail)
+  - `test/regression/issue/24131.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/25432.test.ts` (2 pass, 0 fail)
+  - `test/regression/issue/26387.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/33227.test.ts` (1 pass, 0 fail)
+  - `test/regression/issue/23077/23077.test.ts` (1 pass, 0 fail)
+  - **显式冻结（缺失导出/模板/node:inspector，+3）**：
+    - `test/regression/issue/05545.test.ts`（缺失 `packages/bun-release/src/platform.ts` `getSupportedPlatforms`）
+    - `test/regression/issue/24364.test.ts`（缺失 `src/runtime/cli/init/react-tailwind/build.ts`）
+    - `test/regression/issue/test_env_loader_threading.test.ts`（`NotImplementedError: node:inspector`）
+
 - **2026-12-01 Batch 328A/329A 新增转绿（`1.4.5-debug`，累计 `1,543` 绿 + `223` 冻结 = `1,766 / 2,339 (75.5%)`，剩余 `573`）**：
   - `test/js/bun/test/stack.test.ts` (7 pass, 0 fail)
   - `test/js/bun/test/describe.test.ts` (14 pass, 0 fail)

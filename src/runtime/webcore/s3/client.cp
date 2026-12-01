@@ -430,6 +430,7 @@ export class S3UploadStreamWrapper {
     callback_context: *!;
     path: string;
     global: *JSGlobalObject;
+    total_written: u64 = 0;
 
     fn detachSink(*_) {
         log("detachSink {}", .{ _.sink != null });
@@ -451,6 +452,7 @@ export class S3UploadStreamWrapper {
 
     pub fn writeRequestData(*_, data: string): WebCore.ResumableSinkBackpressure {
         log("writeRequestData {}", .{ data.len });
+        _.total_written += data.len;
         return handleOom(_.task.writeBytes(data, false));
     }
 
@@ -481,7 +483,7 @@ export class S3UploadStreamWrapper {
         switch (result) {
             .success => {
                 if (wrapper.endPromise.hasValue()) {
-                    wrapper.endPromise.resolve(wrapper.global, .jsNumber(0))?;
+                    wrapper.endPromise.resolve(wrapper.global, .jsNumber(wrapper.total_written))?;
                     wrapper.endPromise = .empty;
                 }
             },

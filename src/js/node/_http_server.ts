@@ -1723,7 +1723,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       return;
     }
     if (http_res.socket) {
-      http_res.on("finish", http_res.detachSocket.bind(http_res, socket));
+      ServerResponse.prototype.on.bind(http_res)("finish", http_res.detachSocket.bind(http_res, socket));
     }
   }
 
@@ -1762,6 +1762,7 @@ function drainNodeHTTPPipeline(socket) {
       continue;
     }
 
+    handle.activatePipeline();
     socket[kEnableStreaming](false);
     socket[kRequest] = http_req;
     if (socket[kParser]) {
@@ -1776,7 +1777,7 @@ function drainNodeHTTPPipeline(socket) {
       }
     }
     if (http_res.socket) {
-      http_res.on("finish", http_res.detachSocket.bind(http_res, socket));
+      ServerResponse.prototype.on.bind(http_res)("finish", http_res.detachSocket.bind(http_res, socket));
     }
 
     const pending = http_res[kPipelinePending];
@@ -1789,13 +1790,13 @@ function drainNodeHTTPPipeline(socket) {
         }
         switch (op.type) {
           case "writeContinue":
-            http_res.writeContinue(op.callback);
+            ServerResponse.prototype.writeContinue.bind(http_res)(op.callback);
             break;
           case "write":
-            http_res.write(op.chunk, op.encoding, op.callback);
+            ServerResponse.prototype.write.bind(http_res)(op.chunk, op.encoding, op.callback);
             break;
           case "end":
-            http_res.end(op.chunk, op.encoding, op.callback);
+            ServerResponse.prototype.end.bind(http_res)(op.chunk, op.encoding, op.callback);
             break;
         }
       }

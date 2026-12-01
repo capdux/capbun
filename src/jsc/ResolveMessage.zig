@@ -234,7 +234,7 @@ pub fn getLevel(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSVa
     }
 
 pub fn getSpecifier(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
-            return ZigString.init(self.msg.metadata.resolve.specifier.slice(self.msg.data.text)).toJS(globalThis);
+            return ZigString.fromUTF8(self.msg.metadata.resolve.specifier.slice(self.msg.data.text)).toJS(globalThis);
     }
 
 pub fn getImportKind(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
@@ -244,7 +244,7 @@ pub fn getImportKind(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc
 pub fn getReferrer(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
             if (self.referrer) |referrer| {
                 _ = &referrer;
-                return ZigString.init(referrer.text).toJS(globalThis);
+                return ZigString.fromUTF8(referrer.text).toJS(globalThis);
             } else {
                 return jsc.JSValue.jsNull();
             }

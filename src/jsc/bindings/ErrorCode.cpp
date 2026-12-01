@@ -481,6 +481,11 @@ void determineSpecificType(JSC::VM& vm, JSC::JSGlobalObject* globalObject, WTF::
             builder.append("an instance of "_s);
             auto view = str->view(globalObject);
             RETURN_IF_EXCEPTION(scope, );
+            if (view->length() > WTF::String::MaxLength - builder.length()) [[unlikely]] {
+                auto throwScope = DECLARE_THROW_SCOPE(vm);
+                JSC::throwOutOfMemoryError(globalObject, throwScope);
+                return;
+            }
             builder.append(view);
             return;
         }

@@ -288,11 +288,12 @@ pub fn doStep5(c: *LinkerContext, source_index_: Index, _: usize) void {
                             _ = &local;
                             if (((!local.found_existing) or (local.value_ptr.* != part_index))) {
                                 local.value_ptr.* = @as(u32, @intCast(part_index));
-                                _ = ((part.dependencies.append(allocator, .{ .source_index = Index.source(source_index), .part_index = other_part_index })) catch unreachable);
+                                _ = (part.dependencies.append(allocator, .{ .source_index = Index.source(source_index), .part_index = other_part_index })) catch unreachable;
                             }
                         }
                         if (named_imports.getPtr(sym_ref)) |existing| {
                             _ = &existing;
+                            _ = existing.local_parts_with_uses.transferOwnership((&worker.heap));
                             _ = bun.handleOom(existing.local_parts_with_uses.append(allocator, @intCast(part_index)));
                         }
                     }
@@ -355,7 +356,7 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
             _ = properties.appendAssumeCapacity(.{ .key = js_ast.Expr.allocate(allocator, js_ast.E.String, .{ .data = alias }, loc), .value = js_ast.Expr.allocate(allocator, js_ast.E.Arrow, .{ .prefer_expr = true, .body = fn_body }, loc) });
             _ = ns_export_symbol_uses.putAssumeCapacity(exp.data.import_ref, .{ .count_estimate = 1 });
             const parts = c.topLevelSymbolsToParts(exp.data.source_index.get(), exp.data.import_ref);
-            _ = ((ns_export_dependencies.ensureUnusedCapacity(parts.len)) catch unreachable);
+            _ = (ns_export_dependencies.ensureUnusedCapacity(parts.len)) catch unreachable;
             var unused_deps = ns_export_dependencies.unusedCapacitySlice()[0..parts.len];
             _ = &unused_deps;
             {
@@ -385,7 +386,7 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
             decls[cp_cast_int(usize, 0)] = .{ .binding = js_ast.Binding.alloc(allocator, js_ast.B.Identifier{ .ref = exports_ref }, loc), .value = js_ast.Expr.allocate(allocator, js_ast.E.Object, .{}, loc) };
             remaining_stmts[cp_cast_int(usize, 0)] = js_ast.Stmt.allocate(allocator, js_ast.S.Local, .{ .decls = G.Decl.List.fromOwnedSlice(decls) }, loc);
             remaining_stmts = remaining_stmts[1..];
-            _ = ((declared_symbols.append(allocator, .{ .ref = exports_ref, .is_top_level = true })) catch unreachable);
+            _ = (declared_symbols.append(allocator, .{ .ref = exports_ref, .is_top_level = true })) catch unreachable;
         }
         var export_ref = Ref.None;
         _ = &export_ref;
@@ -398,7 +399,7 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
             remaining_stmts[cp_cast_int(usize, 0)] = js_ast.Stmt.allocate(allocator, js_ast.S.SExpr, .{ .value = js_ast.Expr.allocate(allocator, js_ast.E.Call, .{ .target = js_ast.Expr.initIdentifier(export_ref, loc), .args = js_ast.ExprNodeList.fromOwnedSlice(args) }, loc) }, loc);
             remaining_stmts = remaining_stmts[1..];
             const parts = c.topLevelSymbolsToPartsForRuntime(export_ref);
-            _ = ((ns_export_dependencies.ensureUnusedCapacity(parts.len)) catch unreachable);
+            _ = (ns_export_dependencies.ensureUnusedCapacity(parts.len)) catch unreachable;
             for (cp_iter_slice(parts)) |part_index| {
                 _ = &part_index;
                 _ = ns_export_dependencies.appendAssumeCapacity(.{ .source_index = Index.runtime, .part_index = part_index });

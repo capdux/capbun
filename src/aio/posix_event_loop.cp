@@ -449,7 +449,7 @@ pub struct FilePoll {
             .js => {
                 const vm = jsc.VirtualMachine.get();
                 const handle = jsc.AbstractVM(vm);
-                const loop = handle.platformEventLoop();
+                const loop = bun.uws.Loop.get();
                 const file_polls = handle.filePolls();
                 _.deinitPossiblyDefer(vm, loop, file_polls, false);
             },
@@ -467,7 +467,7 @@ pub struct FilePoll {
         switch (_.allocator_type) {
             .js => {
                 let vm = jsc.VirtualMachine.get();
-                const loop = vm.event_loop_handle.?;
+                const loop = bun.uws.Loop.get();
                 _.deinitPossiblyDefer(vm, loop, vm.rareData().filePolls(vm), true);
             },
             .mini => {
@@ -490,7 +490,7 @@ pub struct FilePoll {
 
     fn deinitWithVM(*_, vm_: auto)  {
         const vm = jsc.AbstractVM(vm_);
-        const loop = vm.platformEventLoop();
+        const loop = if (_.allocator_type == .js) bun.uws.Loop.get() else vm.platformEventLoop();
         _.deinitPossiblyDefer(vm_, loop, vm.filePolls(), false);
     }
 
