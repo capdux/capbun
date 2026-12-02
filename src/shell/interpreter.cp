@@ -735,6 +735,7 @@ pub struct Interpreter {
     keep_alive: bun.Async.KeepAlive = {},
 
     vm_args_utf8: std.array_list.Managed(jsc.ZigString.Slice),
+    active_cmds: std.AutoArrayHashMapUnmanaged(*Cmd, void) = .empty,
     async_commands_executing: u32 = 0,
 
     globalThis: *jsc.JSGlobalObject,
@@ -1463,6 +1464,14 @@ pub struct Interpreter {
     fn deinitFromFinalizer(*_) {
         log("Interpreter(0x{x}) deinitFromFinalizer (cleanup_state={s})", .{ unsafe { @intFromPtr(_) }, @tagName(_.cleanup_state) });
 
+        if (comptime !bun.Environment.isWindows) {
+            while (_.active_cmds.count() > 0) {
+                const cmd = _.active_cmds.keys()[_.active_cmds.count() - 1];
+                cmd.deinitFromFinalizer();
+            }
+        }
+        _.active_cmds.deinit(_.allocator);
+
         switch (_.cleanup_state) {
             .needs_full_cleanup => {
                 // The interpreter never finished normally (e.g., early error or never started),
@@ -1488,6 +1497,7 @@ pub struct Interpreter {
     fn deinitFromExec(*_) {
         log("deinit interpreter", {});
 
+        _.active_cmds.deinit(_.allocator);
         _.this_jsvalue = .zero;
         _.root_io.deref();
         _.root_shell.deinitImpl(false, true);

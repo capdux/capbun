@@ -756,6 +756,7 @@ pub const Interpreter = struct {
     started: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     keep_alive: bun.Async.KeepAlive = .{},
     vm_args_utf8: std.array_list.Managed(jsc.ZigString.Slice),
+    active_cmds: std.AutoArrayHashMapUnmanaged(*Cmd, void) = .empty,
     async_commands_executing: u32 = 0,
     globalThis: *jsc.JSGlobalObject,
     flags: InterpreterFlags = .{},
@@ -1351,6 +1352,13 @@ pub fn deinitFromFinalizer(self: *Interpreter) void {
             break :blk @intFromPtr(self);
 
 }), @tagName(self.cleanup_state) });
+            if (comptime (!bun.Environment.isWindows)) {
+                while ((self.active_cmds.count() > 0)) {
+                    const cmd = self.active_cmds.keys()[@as(usize, @intCast((self.active_cmds.count() - 1)))];
+                    _ = cmd.deinitFromFinalizer();
+                }
+            }
+            _ = self.active_cmds.deinit(self.allocator);
             switch (self.cleanup_state) {
 .needs_full_cleanup => {
 _ = self.root_io.deref();
@@ -1372,6 +1380,7 @@ _ = self.root_io.deref();
 
 pub fn deinitFromExec(self: *Interpreter) void {
             _ = log("deinit interpreter", .{});
+            _ = self.active_cmds.deinit(self.allocator);
             self.this_jsvalue = .zero;
             _ = self.root_io.deref();
             _ = self.root_shell.deinitImpl(false, true);

@@ -116,13 +116,13 @@ pub fn relationGraph(manager: *PackageManager, targets: []const *const Workspace
         defer {
         _ = scratch.deinit();
         }
-        _ = (blk_catch_0: { break :blk_catch_0 ((scratch.parseRoot(manager)) catch |e| { _ = &e; break :blk_catch_0 @as(void, crash((&scratch.log), pattern, e)); }); });
+        if (scratch.parseRoot(manager)) |_| {} else |e| { _ = &e; _ = crash((&scratch.log), pattern, e); }
         var parsed = std.array_list.Managed(Lockfile.Package).init(allocator);
         _ = &parsed;
         defer {
         _ = parsed.deinit();
         }
-        _ = (blk_catch_1: { break :blk_catch_1 ((parsed.ensureTotalCapacity(targets.len)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
+        if (parsed.ensureTotalCapacity(targets.len)) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
         for (cp_iter_slice(targets)) |target| {
             _ = &target;
             if ((target.name_hash == null)) {
@@ -150,10 +150,10 @@ pub fn relationGraph(manager: *PackageManager, targets: []const *const Workspace
             const target = targets[@as(usize, @intCast(idx))];
             if (target.name_hash) |hash| {
                 _ = &hash;
-                _ = (blk_catch_3: { break :blk_catch_3 ((index_by_hash.put(hash, @intCast(idx))) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+                if (index_by_hash.put(hash, @intCast(idx))) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
                 if (scratch.lockfile.workspace_paths.get(hash)) |ws_path| {
                     _ = &ws_path;
-                    _ = (blk_catch_4: { break :blk_catch_4 ((index_by_path.put(ws_path.slice(sbuf), @intCast(idx))) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
+                    if (index_by_path.put(ws_path.slice(sbuf), @intCast(idx))) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
                 }
             }
         }
@@ -192,7 +192,7 @@ pub fn relationGraph(manager: *PackageManager, targets: []const *const Workspace
                 } else {
                     if ((((version.tag == .npm) and link_workspace_packages) and (!(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.is_alias))) {
                         const range = (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version;
-                        var matches = range.isStar();
+                        var matches = std.mem.eql(u8, dep.version.literal.slice(sbuf), "*");
                         _ = &matches;
                         if ((!matches)) {
                             if (scratch.lockfile.workspace_versions.get(dep.name_hash)) |ver| {
@@ -208,7 +208,7 @@ pub fn relationGraph(manager: *PackageManager, targets: []const *const Workspace
                 if (to) |to_idx| {
                     _ = &to_idx;
                     if ((to_idx != @as(u32, @intCast(from_idx)))) {
-                        _ = (blk_catch_5: { break :blk_catch_5 ((edges.append(workspace_selection.Edge{ .from = @intCast(from_idx), .to = to_idx })) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 bun.outOfMemory(); }); });
+                        if (edges.append(workspace_selection.Edge{ .from = @intCast(from_idx), .to = to_idx })) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
                     }
                 }
             }
@@ -217,8 +217,8 @@ pub fn relationGraph(manager: *PackageManager, targets: []const *const Workspace
 }
 
 pub fn crash(log: *logger.Log, pattern: []const u8, e: anyerror) noreturn {
-        if (log.hasAnyErrors()) {
-            _ = (blk_catch_7: { break :blk_catch_7 ((log.print(Output.errorWriter())) catch |__ce_7| { _ = &__ce_7;  }); });
+        if ((log.errors > 0)) {
+            if (log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
         } else {
             _ = Output.errGeneric("failed to read the workspace dependencies for --filter \"{s}\": {s}", .{ pattern, @errorName(e) });
         }

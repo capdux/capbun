@@ -756,6 +756,13 @@ pub fn toResult(self: *HTTPClient) HTTPClientResult {
             self.state.dns_hostname = null;
             dns_hostname = h;
         }
+        if ((self.state.flags.is_redirect_pending and (self.state.fail != null))) {
+            if (self.state.cloned_metadata) |*cloned_meta| {
+                _ = &cloned_meta;
+                _ = (cloned_meta.*).deinit(self.allocator);
+                self.state.cloned_metadata = null;
+            }
+        }
         var certificate_info: ?CertificateInfo = null;
         _ = &certificate_info;
         if (self.state.certificate_info) |info| {
@@ -2502,6 +2509,10 @@ else => {
             return ShouldContinue.continue_streaming;
         }
         if ((self.method.hasBody() and ((((content_length == null) or (content_length.? > 0)) or (self.state.transfer_encoding == .chunked)) or is_server_sent_events))) {
+            if (self.state.flags.is_redirect_pending) {
+                self.state.flags.allow_keepalive = false;
+                return ShouldContinue.finished;
+            }
             return ShouldContinue.continue_streaming;
         } else {
             return ShouldContinue.finished;

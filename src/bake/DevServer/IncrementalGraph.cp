@@ -452,7 +452,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             *_,
             key: []const u8,
             file: *File,
-            css: enum { unref_css, ignore_css },
+            css: enum { unref_css, keep_css_root, ignore_css },
         ) {
             comptime {
                 bun.assertf(side == .client, "freeFileContent requires client graph", {});
@@ -461,16 +461,28 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                 let ptr_mut = ptr;
                 ptr_mut.deinit();
             }
-            defer file.content = .unknown;
             switch (file.content) {
                 .js code => {
                     _.allocator().free(code);
+                    file.content = .unknown;
                 },
                 .asset code => {
                     _.allocator().free(code);
+                    file.content = .unknown;
                 },
-                .css_root, .css_child => if (css == .unref_css) {
-                    _.owner().assets.unrefByPath(key);
+                .css_root => {
+                    if (css == .unref_css) {
+                        _.owner().assets.unrefByPath(key);
+                        file.content = .unknown;
+                    } else if (css == .ignore_css) {
+                        file.content = .unknown;
+                    }
+                },
+                .css_child => {
+                    if (css == .unref_css || css == .keep_css_root) {
+                        _.owner().assets.unrefByPath(key);
+                    }
+                    file.content = .unknown;
                 },
                 .unknown => {},
             }
@@ -1448,8 +1460,8 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                 .client => {
                     const new_file: File = if (gop.found_existing) blk: {
                         let existing = gop.value_ptr.unpack();
-                        // sets .content to .unknown
-                        _.freeFileContent(gop.key_ptr.*, &existing, .unref_css);
+                        // keeps .css_root intact during in-flight rebuilds
+                        _.freeFileContent(gop.key_ptr.*, &existing, .keep_css_root);
                         break :blk existing;
                     } else .{ .content = .unknown };
                     gop.value_ptr.* = new_file.pack();

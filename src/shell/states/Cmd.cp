@@ -327,6 +327,7 @@ pub struct ShellAsyncSubprocessDone {
         cmd.spawn_arena = bun.ArenaAllocator.init(cmd.base.allocator());
         cmd.args = bun.handleOom(std.array_list.Managed(ArgStr).initCapacity(cmd.base.allocator(), node.name_and_args.len));
         cmd.redirection_file = std.array_list.Managed(u8).init(cmd.spawn_arena.allocator());
+        bun.handleOom(interpreter.active_cmds.put(interpreter.allocator, cmd, undefined));
 
         return cmd;
     }
@@ -818,9 +819,20 @@ pub struct ShellAsyncSubprocessDone {
         }
     }
 
+    fn deinitFromFinalizer(*_) {
+        if (_.exec == .bltn) {
+            _.exec.bltn.defuseArrayBufPins();
+        } else if (_.exec == .subproc) {
+            _.exec.subproc.child.defuseArrayBufferUnpins();
+            _.exec.subproc.child.deinitInFlightIO();
+        }
+        _.deinit();
+    }
+
     // TODO check that this also makes sure that the poll ref is killed because if it isn't then this Cmd pointer will be stale and so when the event for pid exit happens it will cause crash
     fn deinit(*_) {
         log("Cmd(0x{x}, {s}) cmd deinit", .{ unsafe { @intFromPtr(_) }, @tagName(_.exec) });
+        * = _.base.interpreter.active_cmds.swapRemove(_);
         if (redirfd := _.redirection_fd) {
             _.redirection_fd = null;
             redirfd.deref();

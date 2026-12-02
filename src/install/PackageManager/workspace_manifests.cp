@@ -159,7 +159,7 @@ pub fn relationGraph(
                 }
             } else if (version.tag == .npm && link_workspace_packages && !version.value.npm.is_alias) {
                 const range = version.value.npm.version;
-                let matches = range.isStar();
+                let matches = std.mem.eql(u8, dep.version.literal.slice(sbuf), "*");
                 if (!matches) {
                     if (ver := scratch.lockfile.workspace_versions.get(dep.name_hash)) {
                         matches = range.satisfies(ver, sbuf, sbuf);
@@ -185,7 +185,7 @@ pub fn relationGraph(
 }
 
 fn crash(log: *logger.Log, pattern: []const u8, e: anyerror): noreturn {
-    if (log.hasAnyErrors()) {
+    if (log.errors > 0) {
         log.print(Output.errorWriter()) catch {};
     } else {
         Output.errGeneric(

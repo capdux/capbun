@@ -1952,8 +1952,6 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             } else if (!_.flags.terminated) {
                 if (*ws := _.config.websocket) {
                     ws.handler.app = null;
-                    ws.unprotect();
-                    _.config.websocket = null;
                 }
                 _.flags.terminated = true;
                 _.app.?.close();

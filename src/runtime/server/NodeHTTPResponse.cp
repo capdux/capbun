@@ -673,16 +673,17 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
         return;
     }
 
+    const js_this: JSValue = if (js_value == .zero) _.getThisValue() else js_value;
+
     if (event == .abort) {
         _.flags.socket_closed = true;
-        _.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, js_value);
+        _.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, js_this);
     }
 
     _.ref();
     const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: _ };
     const _guard_done = MarkDoneOnAbortGuard{ resp: unsafe { _ }, is_abort: event == .abort };
 
-    const js_this: JSValue = if (js_value == .zero) _.getThisValue() else js_value;
     if (on_aborted := js.onAbortedGetCached(js_this)) {
         if (on_aborted.isCell()) {
             const globalThis = jsc.VirtualMachine.get().global;

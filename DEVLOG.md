@@ -2076,3 +2076,8 @@
 1. **Install/Workspace 写回与过滤**：补全 `lockfile.bindUpdateRequests` / `workspacesOfUpdateRequest`、`PackageManagerOptions.Update.prop()`、`CatalogMap.getBySlice`、`PackageJSONEditor.editCatalogsAfterUpdate`，修复 `add_catalog.cp` 中 `*UpdateRequestSlice` 与 `findAdd` 索引返回、`package_json_write_back.cp` 中 `StringArrayHashMapUnmanaged` 与 `Dependency.count/clone` 泛型参数，打通 `multi-run.test.ts`（132/132）与 `bun-run.test.ts`（319/319）。
 2. **Sourcemap & Expect 边界**：`InternalSourceMap.cp` UTF-8 截断与跨平台斜杠归一化打通 `internal-sourcemap-roundtrip.test.ts`（23/23）；`helpers.h` 超大失败消息阈值保护打通 `huge-failure-message.test.ts`（1/1）。
 3. **Fetch/Streams/TLS/Spawn**：`Bun.spawn` `uid`/`gid` 支持、`ReadableStream` sync-pull 快速路径、`client-fetch` 连接池与 `fd` 泄漏修复，累计新增 +20 个全绿套件。
+
+## 2026-12-02 Batches 568R–572A 收敛总结（90.8% → 90.9%）
+1. **CLI Version & Workspace Filter**：`pm_version_command.cp` 在 `writeFile` 后同步更新 `npm_package_version`；`updatePackageJSONAndInstall.cp` 补齐 `--filter`/`--recursive` 调度至 `add_remove_with_filter.updateFilteredWorkspacesAndInstall`，打通 `bun-pm-version.test.ts`（114/114）与 `bun-security-scanner-workspaces.test.ts`（11/11）。
+2. **Shell Worker 终止防泄漏**：`interpreter.cp` / `Cmd.cp` / `subproc.cp` / `Builtin.cp` 增加 `active_cmds` 跟踪、`deinitInFlightIO()` 与 `defuseArrayBufferPins()`，打通 `shell-worker-terminate-leak.test.ts`。
+3. **Fetch/Gzip & PinnedWrite & Bake**：`FetchTasklet.cp` / `http.cp` / `Decompressor.cp` 修复 15/16 项 gzip/deflate/redirect 失败；`bun-uws` 同步 `HTTP_NODE_RECEIVED_FIN` 与 `_http_server.ts` `#onClose()` 修复 `node-http-pinned-write` client disconnect；`bundle_v2.cp` 修复 JSX dev mode 与 `watcher.addFile` fd 泄漏，`server.cp` 修复 `stopListening(true)` 段错误，`DevServer.cp` 补齐 `script_requests` 延迟队列。

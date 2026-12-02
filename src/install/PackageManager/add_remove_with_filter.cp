@@ -73,7 +73,7 @@ pub struct WorkspaceMembers {
     fn deinit(*_, allocator: Allocator) {
         allocator.free(_.root_path);
         allocator.free(_.root_name);
-        _.members.deinit(allocator);
+        _.members.deinit();
     }
 }
 
@@ -115,7 +115,7 @@ pub fn loadWorkspaceMembers(manager: *PackageManager): WorkspaceMembers {
         },
     }
 
-    let members = WorkspaceMap{};
+    let members = WorkspaceMap.init(allocator);
     let arr_opt: (*js_ast.E.Array)? = null;
     let loc_opt: logger.Loc = logger.Loc.Empty;
 
@@ -143,7 +143,7 @@ pub fn loadWorkspaceMembers(manager: *PackageManager): WorkspaceMembers {
             loc_opt,
             null,
         ) catch (e) {
-            if (manager.log.hasAnyErrors()) {
+            if (manager.log.errors > 0) {
                 manager.log.print(Output.errorWriter()) catch {};
             } else {
                 Output.errGeneric("failed to load workspaces from package.json \"{s}\": {s}", .{ root_path, @errorName(e) });
@@ -270,7 +270,7 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8): !std.a
         }
         workspace_selection.errorUnmatched(patterns);
     }
-    workspace_selection.warnUnmatched(patterns, selection.unmatched_patterns.items);
+    workspace_selection.warnUnmatched(allocator, patterns, selection.unmatched_patterns.items);
 
     return targets;
 }
@@ -647,9 +647,7 @@ pub fn updateFilteredWorkspacesAndInstall(
             while (entry := iter.next()) {
                 const put_res = manager.updating_packages.getOrPut(allocator, entry.key_ptr.*)?;
                 if (!put_res.found_existing) {
-                    put_res.value_ptr.* = PackageUpdateInfo{
-                        original_version_literal: entry.value_ptr.original_version_literal,
-                    };
+                    put_res.value_ptr.* = entry.value_ptr.*;
                 }
             }
 
@@ -679,7 +677,7 @@ pub fn updateFilteredWorkspacesAndInstall(
     if (subcommand == .remove && changed.items.len == 0) {
         if (manager.options.log_level != .silent) {
             Output.pretty("\n<r>not a dependency of selected workspaces ", .{});
-            Output.printStartEndStdout(ctx.start_time, bun.nanoTimestamp());
+            Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
             Output.pretty("\n", .{});
             Output.flush();
         }

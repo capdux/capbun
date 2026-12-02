@@ -128,7 +128,10 @@ export enum Decompressor {
 
     pub fn readAll(*_, is_done: bool): !void {
         switch (_.*) {
-            .zlib(zlib) => zlib.readAll(is_done)?,
+            .zlib(zlib) => {
+                if (zlib.state == .End || zlib.state == .Error) return;
+                zlib.readAll(is_done)?;
+            },
             .brotli(brotli) => brotli.readAll(is_done)?,
             .zstd(reader) => reader.readAll(is_done)?,
             .none => {},

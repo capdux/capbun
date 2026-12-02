@@ -202,6 +202,17 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
         Global.crash();
     }
 
+    if (((subcommand == .add || subcommand == .remove) && manager.options.filter_patterns.len > 0) ||
+        (subcommand == .update && updates.len > 0 && (manager.options.do.recursive || manager.options.filter_patterns.len > 0)))
+    {
+        return PackageManager.add_remove_with_filter.updateFilteredWorkspacesAndInstall(
+            manager,
+            ctx,
+            original_cwd,
+            updates,
+        );
+    }
+
     let current_package_json = switch (manager.workspace_package_json_cache.getWithPath(
         manager.allocator,
         manager.log,

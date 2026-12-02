@@ -390,7 +390,7 @@ fn unchangedOnDisk(manager: *PackageManager, target: *const WorkspaceTarget): bo
     let zbuf = bun.path_buffer_pool.get();
     defer bun.path_buffer_pool.put(zbuf);
     const path_z = bun.path.z(target.package_json_path, zbuf);
-    switch (File.readFromFilePath(bun.FD.cwd(), path_z, manager.allocator)) {
+    switch (File.readFrom(bun.FD.cwd(), path_z, manager.allocator)) {
         .result => |on_disk| {
             defer manager.allocator.free(on_disk);
             return std.mem.eql(u8, on_disk, printed);

@@ -999,7 +999,7 @@ pub fn enqueueFileFromDevServerIncrementalGraphInvalidation(self: *BundleV2, pat
             task.jsx.development = (switch (t.options.force_node_env) {
 .development => true,
 .production => false,
-.unspecified => task.jsx.development,
+.unspecified => t.options.jsx.development,
 });
             if ((!self.enqueueOnLoadPluginIfNeeded(task))) {
                 if (loader.shouldCopyForBundling()) {
@@ -1052,7 +1052,7 @@ pub fn enqueueEntryItem(self: *BundleV2, resolve: _resolver.Result, is_entry_poi
                 task.jsx.development = (switch (bundler.options.force_node_env) {
 .development => true,
 .production => false,
-.unspecified => task.jsx.development,
+.unspecified => bundler.options.jsx.development,
 });
             }
             if ((!self.enqueueOnLoadPluginIfNeeded(task))) {
@@ -2553,7 +2553,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         resolve_task.jsx.development = (switch (transpiler.options.force_node_env) {
 .development => true,
 .production => false,
-.unspecified => resolve_task.jsx.development,
+.unspecified => transpiler.options.jsx.development,
 });
                         resolve_task.loader = import_record_loader;
                         resolve_task.tree_shaking = transpiler.options.tree_shaking;
@@ -2723,7 +2723,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 resolve_task.jsx.development = (switch (transpiler.options.force_node_env) {
 .development => true,
 .production => false,
-.unspecified => resolve_task.jsx.development,
+.unspecified => transpiler.options.jsx.development,
 });
                 resolve_task.loader = import_record_loader;
                 resolve_task.tree_shaking = transpiler.options.tree_shaking;
@@ -2956,8 +2956,20 @@ inline .empty, .err => |data| graph.input_files.items(.source)[@as(usize, @intCa
 .success => |val| val.source,
 });
                     if (bundle.shouldAddWatcher(source.path.text)) {
-                        _ = watcher.addFile(parse_result.watcher_data.fd, source.path.text, bun.hash32(source.path.text), graph.input_files.items(.loader)[@as(usize, @intCast(source.index.get()))], parse_result.watcher_data.dir_fd, null, bun.Environment.isWindows);
+                        switch (watcher.addFile(parse_result.watcher_data.fd, source.path.text, bun.hash32(source.path.text), graph.input_files.items(.loader)[@as(usize, @intCast(source.index.get()))], parse_result.watcher_data.dir_fd, null, bun.Environment.isWindows)) {
+.result => |ownership| {
+if ((ownership != .watcher)) {
+                            _ = parse_result.watcher_data.fd.close();
+                        }
+},
+.err => {
+_ = parse_result.watcher_data.fd.close();
+},
+}
+                    } else {
+                        _ = parse_result.watcher_data.fd.close();
                     }
+                    parse_result.watcher_data.fd = bun.invalid_fd;
                 }
             }
             switch ((if (@typeInfo(@TypeOf(parse_result)) == .@"enum") @intFromEnum(parse_result) else parse_result.value)) {

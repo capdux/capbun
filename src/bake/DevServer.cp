@@ -65,12 +65,27 @@ pub enum PluginState {
 }
 
 
+pub struct DeferredScriptRequest {
+    pub const List = bun.deprecated.SinglyLinkedList(DeferredScriptRequest);
+    pub const Node = List.Node;
+
+    route_bundle_index: RouteBundle.Index,
+    generation: u32,
+    response: AnyResponse?,
+    method: bun.http.Method,
+
+    fn onAbort(*_, _: AnyResponse) {
+        _.response = null;
+    }
+}
+
 pub struct CurrentBundle {
     bv2: *BundleV2,
     start_data: bun.bundle_v2.DevServerInput,
     timer: std.time.Timer,
     had_reload_event: bool,
     requests: DeferredRequest.List,
+    script_requests: DeferredScriptRequest.List,
     resolution_failure_entries: AutoArrayHashMapUnmanaged(SerializedFailure.Owner.Packed, bun.logger.Log),
     promise: DeferredPromise,
 }
@@ -389,7 +404,12 @@ pub struct FinalizeBundleGuard {
         unsafe {
             let heap = _.bv2.graph.heap;
             _.bv2.deinitWithoutFreeingArena();
-            if (*cb := _.dev.current_bundle) cb.promise.deinitIdempotently();
+            let script_requests: DeferredScriptRequest.List = {};
+            if (*cb := _.dev.current_bundle) {
+                cb.promise.deinitIdempotently();
+                script_requests = cb.script_requests;
+                cb.script_requests = {};
+            }
             _.dev.current_bundle = null;
             _.dev.log.clearAndFree();
             heap.deinit();
@@ -397,6 +417,18 @@ pub struct FinalizeBundleGuard {
             _.dev.assets.reindexIfNeeded(_.dev.allocator()) catch {
                 // not fatal: the assets may be reindexed some time later.
             };
+
+            while (node := script_requests.popFirst()) {
+                if (resp := node.data.response) {
+                    _.dev.serveClientScript(
+                        node.data.route_bundle_index,
+                        node.data.generation,
+                        resp,
+                        node.data.method,
+                    );
+                }
+                _.dev.allocator().destroy(node);
+            }
 
             // Signal for testing framework where it is in synchronization
             if (_.dev.testing_batch_events == .enable_after_bundle) {
@@ -1344,6 +1376,16 @@ fn onJsRequest(dev: *DevServer, req: *Request, resp: AnyResponse) {
     const route_bundle_index: RouteBundle.Index = .init(@intCast(id & 0xFFFFFFFF));
     const generation: u32 = @intCast(id >> 32);
 
+    dev.serveClientScript(route_bundle_index, generation, resp, bun.http.Method.which(req.method()) ?? .POST);
+}
+
+fn serveClientScript(
+    dev: *DevServer,
+    route_bundle_index: RouteBundle.Index,
+    generation: u32,
+    resp: AnyResponse,
+    method: bun.http.Method,
+) {
     if (route_bundle_index.get() >= dev.route_bundles.items.len)
         return notFound(resp);
 
@@ -1354,7 +1396,22 @@ fn onJsRequest(dev: *DevServer, req: *Request, resp: AnyResponse) {
         return resp.corked(onOutdatedjscorked, .{resp});
     }
 
-    dev.onJsRequestWithBundle(route_bundle_index, resp, bun.http.Method.which(req.method()) ?? .POST);
+    if (route_bundle.client_bundle == null) {
+        if (*current_bundle := dev.current_bundle) {
+            const node = bun.handleOom(dev.allocator().create(DeferredScriptRequest.Node));
+            node.data = {
+                route_bundle_index: route_bundle_index,
+                generation: generation,
+                response: resp,
+                method: method,
+            };
+            resp.onAborted(*DeferredScriptRequest, DeferredScriptRequest.onAbort, &node.data);
+            current_bundle.script_requests.prepend(node);
+            return;
+        }
+    }
+
+    dev.onJsRequestWithBundle(route_bundle_index, resp, method);
 }
 
 fn onAssetRequest(dev: *DevServer, req: *Request, resp: AnyResponse) {
@@ -2477,6 +2534,7 @@ pub fn startAsyncBundle(
         start_data: start_data,
         had_reload_event: had_reload_event,
         requests: dev.next_bundle.requests,
+        script_requests: {},
         promise: dev.next_bundle.promise,
         resolution_failure_entries: {},
     };
@@ -3551,12 +3609,24 @@ pub fn finalizeBundle(
     dev.graph_safety_lock.unlock();
     const relock_guard = GraphSafetyRelockGuard{ lock: unsafe { &dev.graph_safety_lock } };
 
-    // Set all the deferred routes to the .loaded state up front
+    // Set all the deferred routes up front, checking if any bundling failures reach them
     {
         let node: (*DeferredRequest.Node)? = current_bundle.requests.first;
         while (n := node) {
+            let reaches_failure = false;
+            if (dev.bundling_failures.count() > 0) {
+                let trace_sfa_state = std.heap.stackFallback(65536, dev.allocator());
+                const trace_sfa = trace_sfa_state.get();
+                let trace_gts_guard = GraphTraceStateGuard{ state: dev.initGraphTraceState(trace_sfa, 0)?, alloc: trace_sfa };
+                let trace_gts = *trace_gts_guard.state;
+                const trace_failures_clear_guard = FailuresAddedClearGuard{ list: unsafe { &dev.incremental_result.failures_added } };
+                dev.graph_safety_lock.lock();
+                const trace_lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
+                dev.traceAllRouteImports(dev.routeBundlePtr(n.data.route_bundle_index), trace_gts, .find_errors)?;
+                reaches_failure = dev.incremental_result.failures_added.items.len > 0;
+            }
             let rb = dev.routeBundlePtr(n.data.route_bundle_index);
-            rb.server_state = .loaded;
+            rb.server_state = if (reaches_failure) .possible_bundling_failures else .loaded;
             node = n.next;
         }
     }
@@ -3572,6 +3642,36 @@ pub fn finalizeBundle(
     while (node := current_bundle.requests.popFirst()) {
         const req_guard = DeferredRequestGuard{ req: unsafe { &node.data } };
         const req = req_guard.req;
+
+        if (dev.routeBundlePtr(req.route_bundle_index).server_state == .possible_bundling_failures) {
+            let trace_sfa_state = std.heap.stackFallback(65536, dev.allocator());
+            const trace_sfa = trace_sfa_state.get();
+            let trace_gts_guard = GraphTraceStateGuard{ state: dev.initGraphTraceState(trace_sfa, 0)?, alloc: trace_sfa };
+            let trace_gts = *trace_gts_guard.state;
+            const trace_failures_clear_guard = FailuresAddedClearGuard{ list: unsafe { &dev.incremental_result.failures_added } };
+            dev.graph_safety_lock.lock();
+            const trace_lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
+            dev.traceAllRouteImports(dev.routeBundlePtr(req.route_bundle_index), trace_gts, .find_errors)?;
+            if (dev.incremental_result.failures_added.items.len > 0) {
+                const resp_opt: DevResponse? = switch (req.handler) {
+                    .aborted => null,
+                    .server_handler => |*saved| brk: {
+                        const r = saved.response;
+                        saved.deinit();
+                        req.handler = .aborted;
+                        break :brk DevResponse{ .http = r };
+                    },
+                    .bundled_html_page => |ram| brk: {
+                        req.handler = .aborted;
+                        break :brk DevResponse{ .http = ram.response };
+                    },
+                };
+                if (resp := resp_opt) {
+                    dev.sendSerializedFailures(resp, dev.incremental_result.failures_added.items, .bundler, null)?;
+                }
+                continue;
+            }
+        }
 
         let rb = dev.routeBundlePtr(req.route_bundle_index);
         rb.server_state = .loaded;

@@ -96,7 +96,7 @@ pub const WorkspaceMembers = struct {
 pub fn deinit(self: *WorkspaceMembers, allocator: Allocator) void {
             _ = allocator.free(self.root_path);
             _ = allocator.free(self.root_name);
-            _ = self.members.deinit(allocator);
+            _ = self.members.deinit();
     }
 };
 
@@ -256,7 +256,7 @@ _ = Output.errGeneric("failed to read package.json \"{s}\": {s}", .{ root_path, 
         _ = Global.crash();
 },
 }
-        var members = WorkspaceMap{  };
+        var members = WorkspaceMap.init(allocator);
         _ = &members;
         var arr_opt: ?*js_ast.E.Array = null;
         _ = &arr_opt;
@@ -281,7 +281,7 @@ _ = Output.errGeneric("failed to read package.json \"{s}\": {s}", .{ root_path, 
         }
         if (arr_opt) |arr| {
             _ = &arr;
-            if (members.processNamesArray(allocator, (&manager.workspace_package_json_cache), manager.log, arr, (&root_source), loc_opt, null)) |_| {} else |e| { _ = &e; if (manager.log.hasAnyErrors()) {
+            if (members.processNamesArray(allocator, (&manager.workspace_package_json_cache), manager.log, arr, (&root_source), loc_opt, null)) |_| {} else |e| { _ = &e; if ((manager.log.errors > 0)) {
                 if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
             } else {
                 _ = Output.errGeneric("failed to load workspaces from package.json \"{s}\": {s}", .{ root_path, @errorName(e) });
@@ -382,7 +382,7 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8) !std.ar
             }
             _ = workspace_selection.errorUnmatched(patterns);
         }
-        _ = workspace_selection.warnUnmatched(patterns, selection.unmatched_patterns.items);
+        _ = workspace_selection.warnUnmatched(allocator, patterns, selection.unmatched_patterns.items);
         return targets;
 }
 
@@ -670,7 +670,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                 while (iter.next()) |entry| {
                     const put_res = try manager.updating_packages.getOrPut(allocator, entry.key_ptr.*);
                     if ((!put_res.found_existing)) {
-                        put_res.value_ptr.* = PackageUpdateInfo{ .original_version_literal = entry.value_ptr.original_version_literal };
+                        put_res.value_ptr.* = entry.value_ptr.*;
                     }
                 }
                 var rec = std.array_list.Managed(PackageNameHash).init(allocator);
@@ -696,7 +696,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
         if (((subcommand == .remove) and (changed.items.len == 0))) {
             if ((manager.options.log_level != .silent)) {
                 _ = Output.pretty("\n<r>not a dependency of selected workspaces ", .{});
-                _ = Output.printStartEndStdout(ctx.start_time, bun.nanoTimestamp());
+                _ = Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
                 _ = Output.pretty("\n", .{});
                 _ = Output.flush();
             }

@@ -379,6 +379,7 @@ pub fn init(interpreter: *Interpreter, shell_state: *ShellExecEnv, node: *const 
         cmd.spawn_arena = bun.ArenaAllocator.init(cmd.base.allocator());
         cmd.args = bun.handleOom(std.array_list.Managed(ArgStr).initCapacity(cmd.base.allocator(), node.name_and_args.len));
         cmd.redirection_file = std.array_list.Managed(u8).init(cmd.spawn_arena.allocator());
+        _ = bun.handleOom(interpreter.active_cmds.put(interpreter.allocator, cmd, undefined));
         return cmd;
 }
 
@@ -853,11 +854,24 @@ pub fn onExit(self: *Cmd, exit_code: ExitCode) void {
         }
 }
 
+pub fn deinitFromFinalizer(self: *Cmd) void {
+        if ((self.exec == .bltn)) {
+            _ = self.exec.bltn.defuseArrayBufPins();
+        } else {
+            if ((self.exec == .subproc)) {
+                _ = self.exec.subproc.child.defuseArrayBufferUnpins();
+                _ = self.exec.subproc.child.deinitInFlightIO();
+            }
+        }
+        _ = self.deinit();
+}
+
 pub fn deinit(self: *Cmd) void {
         _ = log("Cmd(0x{x}, {s}) cmd deinit", .{ (blk: {
         break :blk @intFromPtr(self);
 
 }), @tagName(self.exec) });
+        _ = self.base.interpreter.active_cmds.swapRemove(self);
         if (self.redirection_fd) |redirfd| {
             _ = &redirfd;
             self.redirection_fd = null;

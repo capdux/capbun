@@ -88,6 +88,24 @@ pub const RootSelection = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const LinkTargets = struct {
+    importers: []const ?PackageNameHash,
+
+pub fn fromImporters(allocator: Allocator, hashes: []const ?PackageNameHash) !LinkTargets {
+            const duped = try allocator.dupe(?PackageNameHash, hashes);
+            return LinkTargets{ .importers = duped };
+    }
+
+pub fn deinit(self: *LinkTargets, allocator: Allocator) void {
+            _ = allocator.free(self.importers);
+    }
+};
+
+pub const Edge = struct {
+    from: u32,
+    to: u32,
+};
+
 const Allocator = std.mem.Allocator;
 const DynamicBitSet = bun.bit_set.DynamicBitSet;
 const Global = bun.Global;
@@ -101,18 +119,6 @@ pub const Candidate = struct {
     name: []const u8,
     abs_posix_dir: []const u8,
     is_root: bool,
-};
-pub const LinkTargets = struct {
-    importers: []const ?PackageNameHash,
-
-pub fn fromImporters(allocator: Allocator, hashes: []const ?PackageNameHash) LinkTargets!void {
-            const duped = try allocator.dupe(?PackageNameHash, hashes);
-            return LinkTargets{ .importers = duped };
-    }
-
-pub fn deinit(self: *@This(), allocator: Allocator) void {
-            _ = allocator.free(self.importers);
-    }
 };
 pub const Selection = struct {
     selected: DynamicBitSet,
@@ -136,6 +142,38 @@ pub const WorkspaceGraph = struct {
     allocator: Allocator,
     dependencies: []std.array_list.Managed(u32),
     dependents: []std.array_list.Managed(u32),
+
+pub fn fromEdges(allocator: Allocator, n: usize, edges: []const Edge) !WorkspaceGraph {
+            var deps_adj = try allocator.alloc(std.array_list.Managed(u32), n);
+            _ = &deps_adj;
+            errdefer {
+            _ = allocator.free(deps_adj);
+            }
+            var dependents_adj = try allocator.alloc(std.array_list.Managed(u32), n);
+            _ = &dependents_adj;
+            errdefer {
+            _ = allocator.free(dependents_adj);
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < n)) : (i = (i + 1)) {
+                deps_adj[cp_cast_int(usize, i)] = std.array_list.Managed(u32).init(allocator);
+                dependents_adj[cp_cast_int(usize, i)] = std.array_list.Managed(u32).init(allocator);
+            }
+            var graph = WorkspaceGraph{ .allocator = allocator, .dependencies = deps_adj, .dependents = dependents_adj };
+            _ = &graph;
+            errdefer {
+            _ = graph.deinit();
+            }
+            for (cp_iter_slice(edges)) |edge| {
+                _ = &edge;
+                if (((edge.from < n) and (edge.to < n))) {
+                    _ = try graph.dependencies[@as(usize, @intCast(edge.from))].append(edge.to);
+                    _ = try graph.dependents[@as(usize, @intCast(edge.to))].append(edge.from);
+                }
+            }
+            return graph;
+    }
 
 pub fn deinit(self: *@This()) void {
             for (cp_mut_slice(&self.dependencies)) |*list| {
@@ -673,4 +711,10 @@ pub fn warnUnmatched(allocator: Allocator, patterns: []const []const u8, unmatch
         _ = allocator.free(msg);
         }
         _ = Output.warn("{s}", .{ msg });
+}
+
+pub fn errorUnmatched(patterns: []const []const u8) noreturn {
+        const msg = (blk_catch_2: { break :blk_catch_2 ((unmatchedMessage(bun.default_allocator, patterns)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 @as([]u8, bun.outOfMemory()); }); });
+        _ = Output.errGeneric("{s}", .{ msg });
+        _ = Global.crash();
 }

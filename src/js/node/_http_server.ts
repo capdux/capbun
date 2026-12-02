@@ -900,6 +900,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     const message = this._httpMessage;
     const req = message?.req;
 
+    if (message && !message._closed) {
+      this.prependOnceListener("close", emitCloseNT.bind(undefined, message));
+    }
+
     const reqIncomplete = req && !req.complete && !req[eofInProgress];
     const resIncomplete = !req?.upgrade && !message?.writableFinished;
     if (req && !req.destroyed && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {

@@ -192,6 +192,7 @@ pub struct PmVersionCommand {
                 Output.errGeneric("Failed to write package.json: {s}", .{ @errorName(e) });
                 Global.exit(1);
             };
+            bun.handleOom(pm.env.map.put("npm_package_version", new_version_str));
         }
 
         runLifecycle(ctx, pm, scripts_obj, "version", package_json_dir)?;

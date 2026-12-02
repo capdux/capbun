@@ -1130,6 +1130,9 @@ export class FetchTasklet {
         if (err := _.getAbortError()) {
             return .{ .Error = err };
         }
+        if (_.result.fail != null) {
+            return .{ .Error = _.onReject() };
+        }
         if (_.is_waiting_body) {
             const response = Body.Value{
                 .Locked = .{

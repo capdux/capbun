@@ -24,7 +24,10 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 548R–567A 新增转绿（`1.4.5-release`，累计 `1,775` 绿 + `349` 冻结 = `2,124 / 2,339 (90.8%)`，剩余 `215`）**：
+- **2026-12-02 Batches 548R–572A 新增转绿（`1.4.5-release`，累计 `1,778` 绿 + `349` 冻结 = `2,127 / 2,339 (90.9%)`，剩余 `212`）**：
+  - `test/cli/install/bun-pm-version.test.ts` (114 pass, 0 fail, `release` 0.65s)
+  - `test/cli/install/bun-security-scanner-workspaces.test.ts` (11 pass, 0 fail, `release` 0.43s)
+  - `test/js/bun/shell/shell-worker-terminate-leak.test.ts` (1 pass, 7 skip, 0 fail, `release` 0.21s)
   - `test/cli/run/multi-run.test.ts` (132 pass, 0 fail, `release` 0.88s)
   - `test/cli/install/bun-run.test.ts` (319 pass, 5 skip, 0 fail, `release` 0.69s)
   - `test/js/bun/sourcemap/internal-sourcemap-roundtrip.test.ts` (23 pass, 0 fail, `release` + `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1` 0.54s)

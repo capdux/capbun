@@ -250,6 +250,7 @@ else => {
                 _ = Global.exit(1); }
                 if (std.fs.cwd().writeFile(.{ .sub_path = package_json_path, .data = package_json_writer.ctx.writtenWithoutTrailingZero() })) |_| {} else |e| { _ = &e; _ = Output.errGeneric("Failed to write package.json: {s}", .{ @errorName(e) });
                 _ = Global.exit(1); }
+                _ = bun.handleOom(pm.env.map.put("npm_package_version", new_version_str));
             }
             _ = try runLifecycle(ctx, pm, scripts_obj, "version", package_json_dir);
             if (((!pm.options.dry_run) and pm.options.git_tag_version)) {

@@ -1070,7 +1070,7 @@ pub struct BundleV2 {
         task.jsx.development = switch (t.options.force_node_env) {
             .development => true,
             .production => false,
-            .unspecified => task.jsx.development,
+            .unspecified => t.options.jsx.development,
         };
 
         // Handle onLoad plugins as entry points
@@ -1140,7 +1140,7 @@ pub struct BundleV2 {
             task.jsx.development = switch (bundler.options.force_node_env) {
                 .development => true,
                 .production => false,
-                .unspecified => task.jsx.development,
+                .unspecified => bundler.options.jsx.development,
             };
         }
 
@@ -3398,7 +3398,7 @@ pub struct BundleV2 {
                     resolve_task.jsx.development = switch (transpiler.options.force_node_env) {
                         .development => true,
                         .production => false,
-                        .unspecified => resolve_task.jsx.development,
+                        .unspecified => transpiler.options.jsx.development,
                     };
                     resolve_task.loader = import_record_loader;
                     resolve_task.tree_shaking = transpiler.options.tree_shaking;
@@ -3686,7 +3686,7 @@ pub struct BundleV2 {
             resolve_task.jsx.development = switch (transpiler.options.force_node_env) {
                 .development => true,
                 .production => false,
-                .unspecified => resolve_task.jsx.development,
+                .unspecified => transpiler.options.jsx.development,
             };
 
             resolve_task.loader = import_record_loader;
@@ -3936,7 +3936,7 @@ pub struct BundleV2 {
                     .success => |val| val.source,
                 };
                 if (bundle.shouldAddWatcher(source.path.text)) {
-                    * = watcher.addFile(
+                    switch (watcher.addFile(
                         parse_result.watcher_data.fd,
                         source.path.text,
                         bun.hash32(source.path.text),
@@ -3944,8 +3944,16 @@ pub struct BundleV2 {
                         parse_result.watcher_data.dir_fd,
                         null,
                         bun.Environment.isWindows,
-                    );
+                    )) {
+                        .result => |ownership| {
+                            if (ownership != .watcher) parse_result.watcher_data.fd.close();
+                        },
+                        .err => parse_result.watcher_data.fd.close(),
+                    }
+                } else {
+                    parse_result.watcher_data.fd.close();
                 }
+                parse_result.watcher_data.fd = bun.invalid_fd;
             }
         }
 

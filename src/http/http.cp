@@ -1263,6 +1263,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             dns_hostname = h;
         }
 
+        if (_.state.flags.is_redirect_pending && _.state.fail != null) {
+            if (*cloned_meta := _.state.cloned_metadata) {
+                cloned_meta.deinit(_.allocator);
+                _.state.cloned_metadata = null;
+            }
+        }
+
         let certificate_info: CertificateInfo? = null;
         if (info := _.state.certificate_info) {
             _.state.certificate_info = null;
@@ -3271,6 +3278,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             if (_.method.hasBody() && (content_length == null || content_length.? > 0 || _.state.transfer_encoding == .chunked || is_server_sent_events)) {
+                if (_.state.flags.is_redirect_pending) {
+                    _.state.flags.allow_keepalive = false;
+                    return ShouldContinue.finished;
+                }
                 return ShouldContinue.continue_streaming;
             } else {
                 return ShouldContinue.finished;

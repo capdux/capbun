@@ -212,7 +212,10 @@ _ = @panic("Invalid encoding. This code should not be reachable");
 pub fn readAll(self: *Decompressor, is_done: bool) !void {
             switch (self.*) {
 .zlib => |zlib| {
-_ = try zlib.readAll(is_done);
+if (((zlib.state == .End) or (zlib.state == .Error))) {
+                return;
+            }
+            _ = try zlib.readAll(is_done);
 },
 .brotli => |brotli| {
 _ = try brotli.readAll(is_done);

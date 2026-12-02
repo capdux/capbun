@@ -2715,8 +2715,6 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                     if (self.config.websocket) |*ws| {
                         _ = &ws;
                         (ws.*).handler.app = null;
-                        _ = (ws.*).unprotect();
-                        self.config.websocket = null;
                     }
                     self.flags.terminated = true;
                     _ = self.app.?.close();

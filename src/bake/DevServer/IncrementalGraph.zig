@@ -464,7 +464,7 @@ pub fn IncrementalGraph(comptime side: bake.Side) type {
         } = (if ((side == .server)) .empty else ({
 })),
 
-pub fn freeFileContent(self: *@This(), key: []const u8, file: *File, css: enum { unref_css, ignore_css }) void {
+pub fn freeFileContent(self: *@This(), key: []const u8, file: *File, css: enum { unref_css, keep_css_root, ignore_css }) void {
             comptime {
             _ = bun.assertf((side == .client), "freeFileContent requires client graph", .{});
 
@@ -475,21 +475,30 @@ pub fn freeFileContent(self: *@This(), key: []const u8, file: *File, css: enum {
                 _ = &ptr_mut;
                 _ = ptr_mut.deinit();
             }
-            defer {
-            file.content = .unknown;
-            }
             switch (file.content) {
 .js => |code| {
 _ = self.allocator().free(code);
+            file.content = .unknown;
 },
 .asset => |code| {
 _ = self.allocator().free(code);
+            file.content = .unknown;
 },
-.css_root, .css_child => {
-_ = (if ((css == .unref_css)) blk: {
-            break :blk self.owner().assets.unrefByPath(key);
-
-} else null);
+.css_root => {
+if ((css == .unref_css)) {
+                _ = self.owner().assets.unrefByPath(key);
+                file.content = .unknown;
+            } else {
+                if ((css == .ignore_css)) {
+                    file.content = .unknown;
+                }
+            }
+},
+.css_child => {
+if (((css == .unref_css) or (css == .keep_css_root))) {
+                _ = self.owner().assets.unrefByPath(key);
+            }
+            file.content = .unknown;
 },
 .unknown => {
 
@@ -1154,7 +1163,7 @@ pub fn insertStaleExtra(self: *@This(), abs_path: []const u8, is_ssr_graph: bool
 const new_file: File = (if (gop.found_existing) blk: {
             var existing = gop.value_ptr.unpack();
             _ = &existing;
-            _ = self.freeFileContent(gop.key_ptr.*, (&existing), .unref_css);
+            _ = self.freeFileContent(gop.key_ptr.*, (&existing), .keep_css_root);
             break :blk existing;
 } else .{ .content = .unknown });
             gop.value_ptr.* = new_file.pack();
@@ -1276,7 +1285,7 @@ if ((!gop.found_existing)) {
 .server => .{ .server = file_index },
 .client => .{ .client = file_index },
 });
-            _ = (blk_catch_0: { break :blk_catch_0 ((log.print(Output.errorWriter())) catch |__ce_0| { _ = &__ce_0;  }); });
+            if (log.print(Output.errorWriter())) |_| {} else |__ce_0| { _ = &__ce_0;  }
             const failure = failure: {
             var relative_path_guard = PathBufferGuard{ .buf = bun.path_buffer_pool.get() };
             _ = &relative_path_guard;
@@ -1312,10 +1321,10 @@ pub fn onFileDeleted(self: *@This(), abs_path: []const u8, bv2: *bun.BundleV2) v
                 it = dep.next_dependency.unwrap();
                 _ = assert((dep.imported == index));
                 const dep_file = self.getFileByIndex(dep.dependency);
-                _ = (blk_catch_1: { break :blk_catch_1 ((bv2.enqueueFileFromDevServerIncrementalGraphInvalidation(keys[@as(usize, @intCast(dep.dependency.get()))], (switch (side) {
+                if (bv2.enqueueFileFromDevServerIncrementalGraphInvalidation(keys[@as(usize, @intCast(dep.dependency.get()))], (switch (side) {
 .client => .browser,
 .server => .bun,
-}), (if (((side == .client) and (dep_file.html_route_bundle_index != null))) .html else null))) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+}), (if (((side == .client) and (dep_file.html_route_bundle_index != null))) .html else null))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
             const dirname = ((std.fs.path.dirname(abs_path)) orelse (abs_path));
             _ = bv2.transpiler.resolver.bustDirCache(dirname);
@@ -1537,11 +1546,11 @@ _ = try w.writeAll("})");
 .initial_response => "latest_chunk.js",
 .hmr_chunk => "latest_hmr.js",
 });
-                    _ = (blk_catch_3: { break :blk_catch_3 ((DevServer.dumpBundle(dump_dir, (switch (side) {
+                    if (DevServer.dumpBundle(dump_dir, (switch (side) {
 .client => .client,
 .server => .server,
-}), rel_path_escaped, list.items[start..], false)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
-                    break :blk_catch_3 Output.warn("Could not dump bundle: {}", .{ e }); }); });
+}), rel_path_escaped, list.items[start..], false)) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                    _ = Output.warn("Could not dump bundle: {}", .{ e }); }
                 }
             }
     }
@@ -1656,7 +1665,7 @@ pub fn freeEdge(self: *@This(), edge_index: EdgeIndex) void {
             if ((edge_index.get() == (self.edges.items.len - 1))) {
                 self.edges.items.len = (self.edges.items.len - 1);
             } else {
-                _ = (blk_catch_4: { break :blk_catch_4 ((self.edges_free_list.append(self.allocator(), edge_index)) catch |__ce_4| { _ = &__ce_4;  }); });
+                if (self.edges_free_list.append(self.allocator(), edge_index)) |_| {} else |__ce_4| { _ = &__ce_4;  }
             }
     }
 

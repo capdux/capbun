@@ -79,7 +79,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         return ret;
     }
     /* Bits of status */
-    enum  : uint8_t {
+    enum  : uint32_t {
         HTTP_STATUS_CALLED = 1, // used
         HTTP_WRITE_CALLED = 2, // used
         HTTP_END_CALLED = 4, // used
@@ -88,7 +88,12 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         HTTP_WROTE_CONTENT_LENGTH_HEADER = 32, // used
         HTTP_WROTE_DATE_HEADER = 64, // used
         HTTP_WROTE_TRANSFER_ENCODING_HEADER = 128, // used
+        HTTP_NODE_RECEIVED_FIN = 1 << 15,
     };
+
+    bool shouldCloseConnection() const {
+        return (state & (HTTP_CONNECTION_CLOSE | HTTP_NODE_RECEIVED_FIN)) != 0;
+    }
 
     /* Shared context pointer */
     void* userData = nullptr;
@@ -107,7 +112,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
     unsigned int received_bytes_per_timeout = 0;
 
     /* Current state (content-length sent, status sent, write called, etc */
-    uint8_t state = 0;
+    uint32_t state = 0;
     uint8_t idleTimeout = 10; // default HTTP_TIMEOUT 10 seconds
     bool fromAncientRequest = false;
     bool isConnectRequest = false;

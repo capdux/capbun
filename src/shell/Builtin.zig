@@ -735,6 +735,18 @@ pub fn start(self: *Builtin) Yield {
         return self.callImpl(Yield, "start", .{});
 }
 
+pub fn defuseArrayBufPins(self: *Builtin) void {
+        if ((self.stdin == .arraybuf)) {
+            self.stdin.arraybuf.buf.held = .empty;
+        }
+        if ((self.stdout == .arraybuf)) {
+            self.stdout.arraybuf.buf.held = .empty;
+        }
+        if ((self.stderr == .arraybuf)) {
+            self.stderr.arraybuf.buf.held = .empty;
+        }
+}
+
 pub fn deinit(self: *Builtin) void {
         _ = self.callImpl(void, "deinit", .{});
         _ = self.stdout.deref();

@@ -26,10 +26,10 @@ pub enum RootSelection {
     explicit_only,
 }
 
-pub const LinkTargets = struct {
+pub struct LinkTargets {
     importers: []const (PackageNameHash?),
 
-    pub static fn fromImporters(allocator: Allocator, hashes: []const (PackageNameHash?))!LinkTargets {
+    pub static fn fromImporters(allocator: Allocator, hashes: []const (PackageNameHash?)): !LinkTargets {
         const duped = allocator.dupe(PackageNameHash?, hashes)?;
         return LinkTargets{ importers: duped };
     }
@@ -37,7 +37,7 @@ pub const LinkTargets = struct {
     pub fn deinit(*_, allocator: Allocator) {
         allocator.free(_.importers);
     }
-};
+}
 
 pub const Selection = struct {
     selected: DynamicBitSet,
@@ -59,10 +59,40 @@ pub const LockfileSelection = struct {
     }
 };
 
+pub struct Edge {
+    from: u32,
+    to: u32,
+}
+
 pub const WorkspaceGraph = struct {
     allocator: Allocator,
     dependencies: []std.array_list.Managed(u32),
     dependents: []std.array_list.Managed(u32),
+
+    pub static fn fromEdges(allocator: Allocator, n: usize, edges: []const Edge): WorkspaceGraph! {
+        let deps_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
+        errdefer allocator.free(deps_adj);
+        let dependents_adj = allocator.alloc(std.array_list.Managed(u32), n)?;
+        errdefer allocator.free(dependents_adj);
+        let i: usize = 0;
+        while (i < n) : (i += 1) {
+            deps_adj[i] = std.array_list.Managed(u32).init(allocator);
+            dependents_adj[i] = std.array_list.Managed(u32).init(allocator);
+        }
+        let graph = WorkspaceGraph{
+            allocator: allocator,
+            dependencies: deps_adj,
+            dependents: dependents_adj,
+        };
+        errdefer graph.deinit();
+        for (edge of edges) {
+            if (edge.from < n && edge.to < n) {
+                graph.dependencies[edge.from].append(edge.to)?;
+                graph.dependents[edge.to].append(edge.from)?;
+            }
+        }
+        return graph;
+    }
 
     pub fn deinit(*_) {
         for (*list of _.dependencies) {
@@ -540,4 +570,10 @@ pub fn warnUnmatched(allocator: Allocator, patterns: []const []const u8, unmatch
     const msg = unmatchedMessage(allocator, unmatched) catch return;
     defer allocator.free(msg);
     Output.warn("{s}", .{msg});
+}
+
+pub fn errorUnmatched(patterns: []const []const u8): noreturn {
+    const msg = unmatchedMessage(bun.default_allocator, patterns) catch bun.outOfMemory();
+    Output.errGeneric("{s}", .{msg});
+    Global.crash();
 }

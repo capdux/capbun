@@ -722,6 +722,18 @@ fn start(*_): Yield {
     return _.callImpl(Yield, "start", {});
 }
 
+fn defuseArrayBufPins(*_) {
+    if (_.stdin == .arraybuf) {
+        _.stdin.arraybuf.buf.held = .empty;
+    }
+    if (_.stdout == .arraybuf) {
+        _.stdout.arraybuf.buf.held = .empty;
+    }
+    if (_.stderr == .arraybuf) {
+        _.stderr.arraybuf.buf.held = .empty;
+    }
+}
+
 fn deinit(*_) {
     _.callImpl(void, "deinit", {});
 

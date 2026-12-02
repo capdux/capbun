@@ -892,6 +892,36 @@ pub struct ShellSubprocess {
         }
     }
 
+    fn deinitInFlightIO(*_) {
+        if (comptime Environment.isWindows) return;
+        inline for (slot of .{ &_.stdout, &_.stderr }) {
+            if (slot.* == .pipe) {
+                let pipe = slot.pipe;
+                if (pipe.state == .pending) {
+                    pipe.close();
+                    pipe.state = { err: null };
+                }
+                if (!pipe.captured_writer.dead) {
+                    pipe.captured_writer.writer.cancelChunks(&pipe.captured_writer);
+                    pipe.captured_writer.deinit();
+                    pipe.captured_writer.dead = true;
+                }
+            }
+        }
+    }
+
+    fn defuseArrayBufferUnpins(*_) {
+        if (comptime Environment.isWindows) return;
+        inline for (slot of .{ &_.stdout, &_.stderr }) {
+            if (slot.* == .pipe) {
+                let pipe = slot.pipe;
+                if (pipe.buffered_output == .array_buffer) {
+                    pipe.buffered_output.array_buffer.buf.held = .empty;
+                }
+            }
+        }
+    }
+
     fn deinit(*_) {
         _.finalizeSync();
         log("Deinit", {});

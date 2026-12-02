@@ -1294,6 +1294,9 @@ pub fn toBodyValue(self: *FetchTasklet) Body.Value {
                 _ = &err;
                 return .{ .Error = err };
             }
+            if ((self.result.fail != null)) {
+                return .{ .Error = self.onReject() };
+            }
             if (self.is_waiting_body) {
                 const response = Body.Value{ .Locked = .{ .size_hint = self.getSizeHint(), .task = self, .global = self.global_this, .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback, .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable, .onStreamCancelled = FetchTasklet.onStreamCancelledCallback } };
                 return response;
