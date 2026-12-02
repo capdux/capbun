@@ -111,7 +111,7 @@ pub const SessionEventTag = enum {
 };
 
 pub const StoredAddr = extern struct {
-    bytes: [SOCKADDR_IN6_LEN]u8 = undefined,
+    bytes: [SOCKADDR_IN6_LEN]u8 align(4) = undefined,
     len: u8 = 0,
 
 pub fn zero() StoredAddr {
@@ -578,7 +578,7 @@ pub fn isServer(self: QuicSession) bool {
     }
 
 pub fn pushEvent(self: *QuicSession, ev: SessionEvent) void {
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.inner.events.append(bun.default_allocator, ev)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); });
+            if (self.inner.events.append(bun.default_allocator, ev)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
     }
 
 pub fn pushKeylogEvent(self: *QuicSession, bytes: []u8) void {
@@ -652,7 +652,7 @@ pub fn deferStreamAbort(self: *QuicSession, ls: *ffi.lsquic_stream, has_reset: b
                     return;
                 }
             }
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.inner.deferred_aborts.append(bun.default_allocator, DeferredAbort{ .ls = ls, .has_reset = has_reset, .reset_code = reset_code, .has_stop = has_stop, .stop_code = stop_code, .marker = marker })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
+            if (self.inner.deferred_aborts.append(bun.default_allocator, DeferredAbort{ .ls = ls, .has_reset = has_reset, .reset_code = reset_code, .has_stop = has_stop, .stop_code = stop_code, .marker = marker })) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
     }
 
 pub fn hasDeferredAbort(self: QuicSession, ls: *ffi.lsquic_stream) bool {
@@ -753,7 +753,7 @@ pub fn onRemoteStream(self: *QuicSession, s: *ffi.lsquic_stream) ?*anyopaque {
             }
             const qs = (blk_catch_2: { break :blk_catch_2 ((stream.QuicStream.create(self.global, self.vtable, self, self.handle(), s)) catch |__ce_2| { _ = &__ce_2; _ = ffi.lsquic_stream_shutdown_internal(s);
             return null; }); });
-            _ = (blk_catch_3: { break :blk_catch_3 ((self.inner.streams.append(bun.default_allocator, qs)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+            if (self.inner.streams.append(bun.default_allocator, qs)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
             _ = self.bumpStreamStat(ffi.lsquic_stream_id(s), false);
             _ = self.pushStreamReady(qs, true);
             return (blk: {
@@ -834,7 +834,7 @@ pub fn processEvents(self: *QuicSession, global: *JSGlobalObject) void {
 else => false,
 });
                 if (((dispatched_js or defer_closes) and is_close_or_goaway)) {
-                    _ = (blk_catch_5: { break :blk_catch_5 ((self.inner.events.insert(bun.default_allocator, 0, ev)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 bun.outOfMemory(); }); });
+                    if (self.inner.events.insert(bun.default_allocator, 0, ev)) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
                     _ = self.scheduleProcess();
                     break;
                 }
@@ -984,7 +984,7 @@ if ((!self.hasListener(LISTENER_FLAG_SESSION_TICKET))) {
                 return;
             }
             if (self.ticket_delivered) {
-                _ = (blk_catch_8: { break :blk_catch_8 ((self.inner.pending_tickets.append(bun.default_allocator, TicketItem{ .at = (quic.nowNs() + TICKET_DELIVERY_DELAY_NS), .blob = blob })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
+                if (self.inner.pending_tickets.append(bun.default_allocator, TicketItem{ .at = (quic.nowNs() + TICKET_DELIVERY_DELAY_NS), .blob = blob })) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.outOfMemory(); }
                 _ = self.scheduleProcess();
                 return;
             }
@@ -1075,8 +1075,8 @@ defer {
                 }
                 const s = (blk_catch_12: { break :blk_catch_12 ((bun.String.cloneLatin1(part).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
-                _ = (blk_catch_13: { break :blk_catch_13 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
-                return; }); });
+                if (arr.putIndex(global, idx, s)) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                return; }
                 idx = (idx + 1);
             }
             if (quic.callbacksGet(global, "onStreamHeaders")) |cb| {
@@ -1137,7 +1137,7 @@ defer {
 },
 .datagram_status => |ds| {
 if (ds.sent) {
-                _ = (blk_catch_16: { break :blk_catch_16 ((self.inner.inflight_datagrams.append(bun.default_allocator, ds.id)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
+                if (self.inner.inflight_datagrams.append(bun.default_allocator, ds.id)) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
                 _ = self.addStat(IDX_STATS_SESSION_DATAGRAMS_SENT, 1);
                 return;
             }
@@ -1214,15 +1214,15 @@ defer {
             _ = &idx;
             for (cp_iter_slice(server_versions)) |v| {
                 _ = &v;
-                _ = (blk_catch_21: { break :blk_catch_21 ((req_arr.putIndex(global, idx, JSValue.jsNumber(v))) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
-                return; }); });
+                if (req_arr.putIndex(global, idx, JSValue.jsNumber(v))) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                return; }
                 idx = (idx + 1);
             }
             var sup_arr = (blk_catch_22: { break :blk_catch_22 ((JSValue.createEmptyArray(global, 2)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &sup_arr;
-            _ = (blk_catch_23: { break :blk_catch_23 ((sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) catch |__ce_23| { _ = &__ce_23;  }); });
-            _ = (blk_catch_24: { break :blk_catch_24 ((sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) catch |__ce_24| { _ = &__ce_24;  }); });
+            if (sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) |_| {} else |__ce_23| { _ = &__ce_23;  }
+            if (sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) |_| {} else |__ce_24| { _ = &__ce_24;  }
             if (quic.callbacksGet(global, "onSessionVersionNegotiation")) |cb| {
                 _ = &cb;
                 const args: [3]JSValue = .{ JSValue.jsNumber(self.verneg_requested), req_arr, sup_arr };
@@ -1254,8 +1254,8 @@ defer {
                 }
                 const s = (blk_catch_26: { break :blk_catch_26 ((bun.String.cloneUTF8(payload[off..(off + n)]).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
-                _ = (blk_catch_27: { break :blk_catch_27 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
-                return; }); });
+                if (arr.putIndex(global, idx, s)) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                return; }
                 idx = (idx + 1);
                 off = (off + n);
             }
@@ -1844,7 +1844,7 @@ pub fn destroy(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame) J
             if (((!self.close_reported) and (self.conn != null))) {
                 const options = frame.argument(0);
                 if (options.isObject()) {
-                    _ = (blk_catch_56: { break :blk_catch_56 ((self.closeWithOptions(global, options)) catch |e| { _ = &e; break :blk_catch_56 @as(void, global.reportUncaughtExceptionFromError(e)); }); });
+                    if (self.closeWithOptions(global, options)) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e); }
                     if (self.endpoint_ptr) |ep| {
                         _ = &ep;
                         _ = ep.driveEnginesOnce();
@@ -1878,16 +1878,16 @@ pub fn openStream(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame
             const uni = (direction.isNumber() and (direction.asNumber() == 1.0));
             const qs = try stream.QuicStream.create(global, self.vtable, self, frame.this(), null);
             if (uni) {
-                _ = (blk_catch_57: { break :blk_catch_57 ((self.inner.pending_local_uni.append(bun.default_allocator, qs)) catch |__ce_57| { _ = &__ce_57; break :blk_catch_57 bun.outOfMemory(); }); });
+                if (self.inner.pending_local_uni.append(bun.default_allocator, qs)) |_| {} else |__ce_57| { _ = &__ce_57; _ = bun.outOfMemory(); }
             } else {
-                _ = (blk_catch_58: { break :blk_catch_58 ((self.inner.pending_local_bidi.append(bun.default_allocator, qs)) catch |__ce_58| { _ = &__ce_58; break :blk_catch_58 bun.outOfMemory(); }); });
+                if (self.inner.pending_local_bidi.append(bun.default_allocator, qs)) |_| {} else |__ce_58| { _ = &__ce_58; _ = bun.outOfMemory(); }
             }
-            _ = (blk_catch_59: { break :blk_catch_59 ((self.inner.streams.append(bun.default_allocator, qs)) catch |__ce_59| { _ = &__ce_59; break :blk_catch_59 bun.outOfMemory(); }); });
+            if (self.inner.streams.append(bun.default_allocator, qs)) |_| {} else |__ce_59| { _ = &__ce_59; _ = bun.outOfMemory(); }
             _ = self.bumpStreamStat((if (uni) STREAM_ID_UNI_BIT else 0), true);
             if (body.asArrayBuffer(global)) |ab| {
                 _ = &ab;
                 qs.inner.outbound_started = true;
-                _ = (blk_catch_60: { break :blk_catch_60 ((qs.inner.outbound_data.appendSlice(bun.default_allocator, ab.byteSlice())) catch |__ce_60| { _ = &__ce_60; break :blk_catch_60 bun.outOfMemory(); }); });
+                if (qs.inner.outbound_data.appendSlice(bun.default_allocator, ab.byteSlice())) |_| {} else |__ce_60| { _ = &__ce_60; _ = bun.outOfMemory(); }
                 qs.inner.outbound_fin_pending = true;
                 if (qs.state) |st| {
                     _ = &st;
@@ -1943,7 +1943,7 @@ pub fn sendDatagram(self: *QuicSession, global: *JSGlobalObject, frame: *CallFra
                 }
             }
             const copy = (blk_catch_61: { break :blk_catch_61 ((bun.default_allocator.dupe(u8, bytes)) catch |__ce_61| { _ = &__ce_61; break :blk_catch_61 bun.outOfMemory(); }); });
-            _ = (blk_catch_62: { break :blk_catch_62 ((self.inner.datagram_queue.append(bun.default_allocator, DatagramItem{ .id = id, .payload = copy })) catch |__ce_62| { _ = &__ce_62; break :blk_catch_62 bun.outOfMemory(); }); });
+            if (self.inner.datagram_queue.append(bun.default_allocator, DatagramItem{ .id = id, .payload = copy })) |_| {} else |__ce_62| { _ = &__ce_62; _ = bun.outOfMemory(); }
             if (self.state) |st| {
                 _ = &st;
                 st.last_datagram_id = id;
@@ -2193,10 +2193,14 @@ pub fn freeEventBytes(ev: SessionEvent) void {
         const alloc = bun.default_allocator;
         switch (ev) {
 .peer_close => |p| {
-_ = (if ((p.reason.len > 0)) alloc.free(p.reason) else null);
+if ((p.reason.len > 0)) {
+            _ = alloc.free(p.reason);
+        }
 },
 .stream_headers => |h| {
-_ = (if ((h.raw_bytes.len > 0)) alloc.free(h.raw_bytes) else null);
+if ((h.raw_bytes.len > 0)) {
+            _ = alloc.free(h.raw_bytes);
+        }
 },
 .new_token => |b| {
 _ = alloc.free(b);
@@ -2405,7 +2409,7 @@ pub fn onDatagramStatus(ctx: ?*anyopaque, count: c_uint, acked: c_int) callconv(
 
 pub fn onEarlyDataFailed(ctx: ?*anyopaque) callconv(.c) void {
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
-        _ = (blk_catch_68: { break :blk_catch_68 ((sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed)) catch |__ce_68| { _ = &__ce_68; break :blk_catch_68 bun.outOfMemory(); }); });
+        if (sess.inner.events.insert(bun.default_allocator, 0, SessionEvent.early_data_failed)) |_| {} else |__ce_68| { _ = &__ce_68; _ = bun.outOfMemory(); }
         _ = sess.scheduleProcess();
 }
 
@@ -2415,10 +2419,10 @@ pub fn onOrigin(ctx: ?*anyopaque, chunk: ?[*]const u8, len: usize, fin: c_int) c
             const room = (MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len);
             const n = @min(len, room);
             if ((n > 0)) {
-                _ = (blk_catch_69: { break :blk_catch_69 ((sess.inner.origin_buf.appendSlice(bun.default_allocator, (blk: {
+                if (sess.inner.origin_buf.appendSlice(bun.default_allocator, (blk: {
                 break :blk chunk.?[0..n];
 
-}))) catch |__ce_69| { _ = &__ce_69; break :blk_catch_69 bun.outOfMemory(); }); });
+}))) |_| {} else |__ce_69| { _ = &__ce_69; _ = bun.outOfMemory(); }
             }
         }
         if ((fin != 0)) {

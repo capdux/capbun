@@ -345,7 +345,7 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
         var diag = clap.Diagnostic{  };
         _ = &diag;
         var args = (blk_catch_0: { break :blk_catch_0 ((clap.parse(clap.Help, params, .{ .diagnostic = (&diag), .allocator = allocator })) catch |e| { _ = &e; _ = printHelp(subcommand);
-        _ = (blk_catch_1: { break :blk_catch_1 ((diag.report(Output.errorWriter(), e)) catch |__ce_1| { _ = &__ce_1;  }); });
+        if (diag.report(Output.errorWriter(), e)) |_| {} else |__ce_1| { _ = &__ce_1;  }
         break :blk_catch_0 Global.exit(1); }); });
         _ = &args;
         if (args.flag("--help")) {
@@ -521,6 +521,10 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
             }
             cli.audit_ignore_list = args.options("--ignore");
             cli.latest = args.flag("--latest");
+            if ((cli.latest and (!((cli.positionals.len > 1) and strings.eqlComptime(cli.positionals[1], "fix"))))) {
+                _ = Output.errGeneric("--latest only applies to bun audit fix", .{});
+                _ = Global.crash();
+            }
         }
         if (comptime ((subcommand == .add) or (subcommand == .install))) {
             if (args.flag("--catalog")) {
@@ -584,7 +588,7 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
         }
         if (args.option("--concurrent-scripts")) |concurrency| {
             _ = &concurrency;
-            cli.concurrent_scripts = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseInt(usize, concurrency, 10)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 null; }); });
+            cli.concurrent_scripts = ((std.fmt.parseInt(usize, concurrency, 10)) catch null);
         }
         if (args.option("--cwd")) |cwd_| {
             _ = &cwd_;
@@ -604,8 +608,8 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
                 buf[cp_cast_int(usize, cwd_.len)] = 0;
                 final_path = buf[0..cwd_.len :0];
             }
-            _ = (blk_catch_5: { break :blk_catch_5 ((bun.sys.chdir("", final_path).unwrap()) catch |e| { _ = &e; _ = Output.errGeneric("failed to change directory to \"{s}\": {s}\n", .{ final_path, @errorName(e) });
-            break :blk_catch_5 Global.crash(); }); });
+            if (bun.sys.chdir("", final_path).unwrap()) |_| {} else |e| { _ = &e; _ = Output.errGeneric("failed to change directory to \"{s}\": {s}\n", .{ final_path, @errorName(e) });
+            _ = Global.crash(); }
         }
         if (comptime (subcommand == .update)) {
             cli.latest = args.flag("--latest");

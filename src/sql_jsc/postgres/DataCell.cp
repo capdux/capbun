@@ -228,9 +228,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                         } else if (bun.strings.eqlCaseInsensitiveASCII(date_str, "-infinity", false)) {
                             array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                         } else {
-                            let str = bun.String.init(date_str);
-                            let _str_guard = DerefGuard<bun.String>{ val: str };
-                            const date_val = str.parseDate(globalObject)?;
+                            const date_val = pg_types.date.timestamptzTextToMsUTC(globalObject, date_str) ?? std.math.nan(f64);
                             array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                         }
                         pos += current_idx + 1;
@@ -318,9 +316,7 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                             } else if (bun.strings.eqlCaseInsensitiveASCII(element, "-infinity", false)) {
                                 array.append(bun.default_allocator, SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } })?;
                             } else {
-                                let str = bun.String.init(element);
-                                let _str_guard = DerefGuard<bun.String>{ val: str };
-                                const date_val = str.parseDate(globalObject)?;
+                                const date_val = pg_types.date.timestamptzTextToMsUTC(globalObject, element) ?? std.math.nan(f64);
                                 array.append(bun.default_allocator, SQLDataCell{ tag: .date, value: { date: date_val } })?;
                             }
                         } else {
@@ -404,32 +400,22 @@ fn parseArray(bytes: []const u8, bigint: bool, arrayType: PgTag, globalObject: *
                                 }
                                 return error.UnsupportedArrayFormat;
                             },
-                            'f' => {
+                            'f', 't' => {
                                 if (arrayType == .json_array || arrayType == .jsonb_array) {
-                                    if (slice.len < 5) return error.UnsupportedArrayFormat;
-                                    if (bun.strings.eqlComptime(slice[0..5], "false")) {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": 0 } })?;
-                                        pos += 5;
-                                        continue;
+                                    let current_idx: usize = 0;
+                                    while (current_idx < slice.len && slice[current_idx] != separator && slice[current_idx] != closing_brace) {
+                                        current_idx += 1;
                                     }
-                                    return error.UnsupportedArrayFormat;
-                                } else {
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": 0 } })?;
-                                    pos += 1;
+                                    if (current_idx == 0 || current_idx >= slice.len) {
+                                        return error.UnsupportedArrayFormat;
+                                    }
+                                    const element = slice[0..current_idx];
+                                    array.append(bun.default_allocator, SQLDataCell{ tag: .json, value: { json: String.cloneUTF8(element).value.WTFStringImpl }, free_value: 1 })?;
+                                    pos += current_idx;
                                     continue;
-                                }
-                            },
-                            't' => {
-                                if (arrayType == .json_array || arrayType == .jsonb_array) {
-                                    if (slice.len < 4) return error.UnsupportedArrayFormat;
-                                    if (bun.strings.eqlComptime(slice[0..4], "true")) {
-                                        array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": 1 } })?;
-                                        pos += 4;
-                                        continue;
-                                    }
-                                    return error.UnsupportedArrayFormat;
                                 } else {
-                                    array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": 1 } })?;
+                                    const bool_val: u8 = if (slice[0] == 't') 1 else 0;
+                                    array.append(bun.default_allocator, SQLDataCell{ tag: .@"bool", value: { @"bool": bool_val } })?;
                                     pos += 1;
                                     continue;
                                 }
@@ -828,9 +814,8 @@ pub fn fromBytes(binary: bool, bigint: bool, oid: PgTag, bytes: []const u8, glob
                 if (bun.strings.eqlCaseInsensitiveASCII(bytes, "-infinity", false)) {
                     return SQLDataCell{ tag: .float8, value: { float8: 0.0 - std.math.inf(f64) } };
                 }
-                let str = bun.String.init(bytes);
-                let _str_guard = DerefGuard<bun.String>{ val: str };
-                return SQLDataCell{ tag: .date, value: { date: str.parseDate(globalObject)? } };
+                const date_val = pg_types.date.timestamptzTextToMsUTC(globalObject, bytes) ?? std.math.nan(f64);
+                return SQLDataCell{ tag: .date, value: { date: date_val } };
             }
         },
         .time, .timetz => |tag| {

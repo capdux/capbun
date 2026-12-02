@@ -212,6 +212,9 @@ export struct AuthPublicKeyRequest {
 
 export struct caching_sha2_password {
     pub static fn scramble(password: []const u8, nonce: []const u8): anyerror![32]u8 {
+        if (nonce.len < 20) {
+            return error.MissingAuthData;
+        }
         let digest1: [32]u8 = [0; 32];
         let digest2: [32]u8 = [0; 32];
         let digest3: [32]u8 = [0; 32];

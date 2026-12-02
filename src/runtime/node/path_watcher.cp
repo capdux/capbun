@@ -213,6 +213,12 @@ pub struct PathWatcher {
         }
     }
 
+    fn emitUnsuppressed(*_, event_type: EventType, rel_path: []const u8, is_file: bool) {
+        for (ctx of _.handlers.keys()) {
+            onPathUpdateFn(ctx, event_type.toEvent(rel_path), is_file);
+        }
+    }
+
     fn emitError(*_, e: bun.sys.Error) {
         for (ctx of _.handlers.keys()) {
             onPathUpdateFn(ctx, .{ .@"error" = e }, false);
@@ -443,50 +449,82 @@ fn joinZBufSpill(buf: []u8, spill: *std.ArrayListUnmanaged(u8), parts: []const [
     return bun.path.joinZBuf(spill.allocatedSlice(), parts, .posix);
 }
 
-fn walkSubtree(
-    abs_dir: [:0]const u8,
-    rel_dir: []const u8,
-    comptime dirs_only: bool,
-    ctx: auto,
-    comptime cb: fn (ctx: @TypeOf(ctx), abs: [:0]const u8, rel: []const u8, is_file: bool) void,
-) {
+struct _WalkLevel { start: usize, next: usize, abs_len: usize, rel_len: usize }
+
+fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime dirs_only: bool, pending: *std.ArrayListUnmanaged(u8), levels: *std.ArrayListUnmanaged(_WalkLevel)) {
     let dfd: bun.FD = undefined;
     switch (bun.sys.open(abs_dir, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.CLOEXEC, 0)) {
         .err => { return; },
-        .result f => {
-            dfd = f;
-        },
+        .result f => { dfd = f; },
     }
     const _dfd_guard = CloseGuard<bun.FD>{ fd: dfd };
     let it = bun.DirIterator.iterate(dfd, bun.DirIterator.PathType.u8);
-    const abs_buf = bun.path_buffer_pool.get();
-    const _abs_buf_guard = PathBufferGuard<@TypeOf(abs_buf)>{ buf: abs_buf };
-    let abs_spill: std.ArrayListUnmanaged(u8) = {};
-    defer abs_spill.deinit(bun.default_allocator);
-    const rel_buf = bun.path_buffer_pool.get();
-    const _rel_buf_guard = PathBufferGuard<@TypeOf(rel_buf)>{ buf: rel_buf };
-    let rel_spill: std.ArrayListUnmanaged(u8) = {};
-    defer rel_spill.deinit(bun.default_allocator);
+    const alloc = bun.default_allocator;
+    const start = pending.items.len;
     while (true) {
         switch (it.next()) {
-            .err => { return; },
+            .err => { break; },
             .result opt => {
                 if (entry := opt) {
                     const child_is_file = entry.kind != .directory;
                     if (dirs_only && child_is_file) continue;
                     const name = entry.name.slice();
-                    const child_abs = joinZBufSpill(abs_buf, &abs_spill, &[ abs_dir, name ]);
-                    const child_rel: []const u8 = if (rel_dir.len == 0)
-                        name
-                    else
-                        joinZBufSpill(rel_buf, &rel_spill, &[ rel_dir, name ]);
-                    cb(ctx, child_abs, child_rel, child_is_file);
-                    if (!child_is_file) walkSubtree(child_abs, child_rel, dirs_only, ctx, cb);
-                } else {
-                    return;
-                }
+                    if (name.len == 0) continue;
+                    bun.handleOom(pending.append(alloc, if (child_is_file) @as(u8, 1) else @as(u8, 0)));
+                    bun.handleOom(pending.appendSlice(alloc, name));
+                    bun.handleOom(pending.append(alloc, 0));
+                } else { break; }
             },
         }
+    }
+    if (pending.items.len > start) {
+        bun.handleOom(levels.append(alloc, _WalkLevel{ start: start, next: start, abs_len: abs_len, rel_len: rel_len }));
+    }
+}
+
+fn walkSubtree(abs_dir: [:0]const u8, rel_dir: []const u8, comptime dirs_only: bool, ctx: auto, comptime cb: fn (ctx: @TypeOf(ctx), abs: [:0]const u8, rel: []const u8, is_file: bool) void) {
+    const alloc = bun.default_allocator;
+    let abs: std.ArrayListUnmanaged(u8) = {};
+    defer abs.deinit(alloc);
+    let rel: std.ArrayListUnmanaged(u8) = {};
+    defer rel.deinit(alloc);
+    let pending: std.ArrayListUnmanaged(u8) = {};
+    defer pending.deinit(alloc);
+    let levels: std.ArrayListUnmanaged(_WalkLevel) = {};
+    defer levels.deinit(alloc);
+
+    bun.handleOom(abs.appendSlice(alloc, abs_dir));
+    bun.handleOom(rel.appendSlice(alloc, rel_dir));
+    walkReadDir(abs_dir, abs.items.len, rel.items.len, dirs_only, &pending, &levels);
+
+    while (levels.items.len > 0) {
+        const li = levels.items.len - 1;
+        const lvl = levels.items[li];
+        if (lvl.next == pending.items.len) {
+            pending.shrinkRetainingCapacity(lvl.start);
+            * = levels.pop();
+            continue;
+        }
+        const rec = pending.items[lvl.next..];
+        const is_file = rec[0] != 0;
+        const name_buf = rec[1..];
+        const name_len = std.mem.indexOfScalar(u8, name_buf, 0) orelse name_buf.len;
+        const name = name_buf[0..name_len];
+        levels.items[li].next += 1 + name_len + 1;
+
+        abs.shrinkRetainingCapacity(lvl.abs_len);
+        if (abs.items.len > 0 && abs.items[abs.items.len - 1] != '/') bun.handleOom(abs.append(alloc, '/'));
+        bun.handleOom(abs.appendSlice(alloc, name));
+        const new_abs_len = abs.items.len;
+        bun.handleOom(abs.append(alloc, 0));
+        const child_abs: [:0]const u8 = abs.items[0 .. new_abs_len :0];
+
+        rel.shrinkRetainingCapacity(lvl.rel_len);
+        if (rel.items.len > 0) bun.handleOom(rel.append(alloc, '/'));
+        bun.handleOom(rel.appendSlice(alloc, name));
+
+        cb(ctx, child_abs, rel.items, is_file);
+        if (!is_file) walkReadDir(child_abs, new_abs_len, rel.items.len, dirs_only, &pending, &levels);
     }
 }
 
@@ -534,11 +572,19 @@ pub struct _LinuxWatch {
 }
 
 struct _LinuxWalkCtx {
-    m: *PathWatcherManager,
-    w: *PathWatcher,
-
+    m: *PathWatcherManager, w: *PathWatcher, first_err: *((bun.sys.Error)?)!,
     static fn f(ctx: _LinuxWalkCtx, abs: [:0]const u8, rel: []const u8, _: bool) {
-        * = Linux.addOne(ctx.m, ctx.w, abs, rel);
+        if (e := Linux.addOne(ctx.m, ctx.w, abs, rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e; } }
+    }
+}
+
+struct _LinuxCreateCtx {
+    m: *PathWatcherManager, w: *PathWatcher, first_err: *((bun.sys.Error)?)!,
+    static fn f(ctx: _LinuxCreateCtx, abs: [:0]const u8, entry_rel: []const u8, entry_is_file: bool) {
+        if (!entry_is_file) {
+            if (e := Linux.addOne(ctx.m, ctx.w, abs, entry_rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e; } }
+        }
+        ctx.w.emit(.rename, entry_rel, entry_is_file);
     }
 }
 
@@ -585,7 +631,10 @@ struct Linux {
             .result => {},
         }
         if (watcher.recursive && !watcher.is_file) {
-            walkAndAdd(manager, watcher, watcher.path, "");
+            if (e := walkAndAdd(manager, watcher, watcher.path, "")) {
+                watcher.emitError(e);
+                watcher.flush();
+            }
         }
         return .success;
     }
@@ -602,7 +651,10 @@ struct Linux {
         const rc = bun.sys.syscall.inotify_add_watch(plat.fd.cast(), abs_path, mask);
         if (e := bun.sys.Maybe(void).errnoSysP(rc, .watch, abs_path)) {
             // ENOTDIR/ENOENT during a recursive walk just means we raced; skip.
-            if (subpath.len > 0) return .success;
+            if (subpath.len > 0) {
+                const err_no = e.err.getErrno();
+                if (err_no == .NOENT || err_no == .NOTDIR) return .success;
+            }
             return e;
         }
         const wd: i32 = @intCast(rc);
@@ -636,8 +688,11 @@ struct Linux {
 
     /// Best-effort recursive directory walk. inotify watches are per-directory (events
     /// for files arrive on their parent's wd), so only descend into subdirectories.
-    static fn walkAndAdd(manager: *PathWatcherManager, watcher: *PathWatcher, abs_dir: [:0]const u8, rel_dir: []const u8) {
-        walkSubtree(abs_dir, rel_dir, true, _LinuxWalkCtx{ m: manager, w: watcher }, _LinuxWalkCtx.f);
+    static fn walkAndAdd(manager: *PathWatcherManager, watcher: *PathWatcher, abs_dir: [:0]const u8, rel_dir: []const u8): (bun.sys.Error)? {
+        let first_err: (bun.sys.Error)? = null;
+        const walk_ctx = _LinuxWalkCtx{ m: manager, w: watcher, first_err: unsafe { &first_err } };
+        walkSubtree(abs_dir, rel_dir, true, walk_ctx, _LinuxWalkCtx.f);
+        return first_err;
     }
 
     /// Caller holds `manager.mutex`. Drops this watcher's ownership of each of its
@@ -724,9 +779,14 @@ struct Linux {
                 if ((ev.mask & IN.IGNORED) != 0) {
                     if (owners := plat.wd_map.getPtr(wd)) {
                         for (o of owners.items) {
+                            const w = o.watcher;
+                            if (o.subpath.len == 0 && (w.is_file || !w.recursive)) {
+                                w.emitUnsuppressed(.rename, bun.path.basename(w.path), w.is_file);
+                                * = bun.handleOom(touched.getOrPut(bun.default_allocator, w));
+                            }
                             bun.default_allocator.free(o.subpath);
-                            if (idx := std.mem.indexOfScalar(i32, o.watcher.platform.wds.items, wd)) {
-                                * = o.watcher.platform.wds.swapRemove(idx);
+                            if (idx := std.mem.indexOfScalar(i32, w.platform.wds.items, wd)) {
+                                * = w.platform.wds.swapRemove(idx);
                             }
                         }
                         owners.deinit(bun.default_allocator);
@@ -767,7 +827,7 @@ struct Linux {
                     // not required.
 
                     // Build the path relative to this owner's root.
-                    const rel: []const u8 = if (watcher.is_file)
+                    const rel: []const u8 = if (watcher.is_file || (owner.subpath.len == 0 && name.len == 0 && !watcher.recursive))
                         bun.path.basename(watcher.path)
                     else if (owner.subpath.len == 0)
                         name
@@ -790,8 +850,10 @@ struct Linux {
                         defer abs_spill.deinit(bun.default_allocator);
                         const child_abs = joinZBufSpill(abs_buf, &abs_spill, &[ watcher.path, owner.subpath, name ]);
                         // These may rehash `wd_map`; `owners` is re-fetched next iteration.
-                        * = addOne(manager, watcher, child_abs, rel);
-                        walkAndAdd(manager, watcher, child_abs, rel);
+                        let add_err = addOne(manager, watcher, child_abs, rel).asErr();
+                        const create_ctx = _LinuxCreateCtx{ m: manager, w: watcher, first_err: unsafe { &add_err } };
+                        walkSubtree(child_abs, rel, false, create_ctx, _LinuxCreateCtx.f);
+                        if (e := add_err) watcher.emitError(e);
                     }
                 }
             }

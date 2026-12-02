@@ -416,6 +416,7 @@ declare function $flushAlgorithm(): TODO;
 declare function $format(): TODO;
 declare function $fulfillModuleSync(key: string): void;
 declare function $esmNamespaceForCjs(key: string): any | undefined;
+declare function $esmRegistryHasEvaluated(key: string): boolean;
 declare function $esmRegistryDelete(key: string): boolean;
 declare function $esmRegistryEvaluatedKeys(): string[];
 declare function $esmLoadSync(key: string): any;

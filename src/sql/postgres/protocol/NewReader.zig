@@ -114,7 +114,7 @@ pub fn skip(self: @This(), count: usize) AnyPostgresError!void {
 pub fn peek(self: *const @This()) []const u8 {
             var w = self.wrapped;
             _ = &w;
-            return (if (comptime (@typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *Context)) peekFn((&w)) else peekFn(w));
+            return (if (comptime ((@typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *Context) or (@typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *const Context))) peekFn((&w)) else peekFn(w));
     }
 
 pub inline fn readZ(self: @This()) AnyPostgresError!Data {
@@ -151,8 +151,8 @@ pub fn int(self: @This(), comptime Int: type) !Int {
     }
 
 pub fn peekInt(self: @This(), comptime Int: type) ?Int {
-            const remain = self.peek();
-            if (((remain).?.len < @sizeOf(Int))) {
+            const remain: []const u8 = self.peek();
+            if ((remain.len < @sizeOf(Int))) {
                 return null;
             }
             return @byteSwap(@as(Int, @bitCast((blk: {

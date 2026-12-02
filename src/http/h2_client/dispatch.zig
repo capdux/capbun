@@ -626,7 +626,8 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) void {
         _ = bun.handleOom(stream.decoded_headers.ensureTotalCapacityPrecise(bun.default_allocator, bounds.items.len));
         for (bounds.items) |b| {
             _ = &b;
-            _ = stream.decoded_headers.appendAssumeCapacity(.{ .name = bytes[b[0]..b[1]], .value = bytes[b[1]..b[2]] });
+            const trimmed_val = bun.strings.trim(bytes[b[1]..b[2]], " \t");
+            _ = stream.decoded_headers.appendAssumeCapacity(.{ .name = bytes[b[0]..b[1]], .value = trimmed_val });
         }
 }
 

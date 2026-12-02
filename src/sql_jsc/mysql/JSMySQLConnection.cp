@@ -365,7 +365,7 @@ struct TlsSetupGuard {
                 // The dispatch trampoline already closed the connecting socket; it is
                 // freed at end-of-tick, so detach before any user-visible callback.
                 conn.#connection.setSocket(uws.AnySocket{ SocketTCP: { socket: .detached } });
-                conn.fail("Connection closed", err.ConnectionClosed);
+                conn.fail("Failed to connect", err.ConnectionRefused);
             }
 
             pub static fn onTimeout(conn: *JSMySQLConnection, s: SocketType) {
@@ -436,6 +436,9 @@ struct TlsSetupGuard {
         const hostname_str = arguments[0].toBunString(globalObject)?;
         const _guard_hostname_str = ValDerefGuard<bun.String>{ val: hostname_str };
         * = &_guard_hostname_str;
+        if (hostname_str.indexOfAsciiChar(0) != null) {
+            return globalObject.throwInvalidArguments("hostname must not contain null bytes", {});
+        }
         const port = arguments[1].coerce(i32, globalObject)?;
 
         const username_str = arguments[2].toBunString(globalObject)?;

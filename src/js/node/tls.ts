@@ -4,7 +4,8 @@ const net = require("node:net");
 const Duplex = require("internal/streams/duplex");
 const addServerName = $newZigFunction("Listener.zig", "jsAddServerName", 3);
 const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
-const { throwNotImplemented } = require("internal/shared");
+const { throwNotImplemented, ConnResetException } = require("internal/shared");
+const ObjectPrototypeHasOwnProperty = Object.prototype.hasOwnProperty;
 const { throwOnInvalidTLSArray } = require("internal/tls");
 const { validateString, validateFunction, validateArray } = require("internal/validators");
 
@@ -12,6 +13,7 @@ const { Server: NetServer, Socket: NetSocket } = net;
 
 const getBundledRootCertificates = $newCppFunction("NodeTLS.cpp", "getBundledRootCertificates", 1);
 const getExtraCACertificates = $newCppFunction("NodeTLS.cpp", "getExtraCACertificates", 1);
+const maybeWarnAboutExtraCACerts = $newCppFunction("NodeTLS.cpp", "loadExtraCACertificates", 0);
 const getSystemCACertificates = $newCppFunction("NodeTLS.cpp", "getSystemCACertificates", 1);
 const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeIP", 1);
 
@@ -411,6 +413,8 @@ const NativeSecureContext = $zig("SecureContext.zig", "js.getConstructor");
 // crossing into native so `{ key: false }` etc. doesn't throw
 // ERR_INVALID_ARG_TYPE from the bindgen layer.
 function newNativeSecureContext(options, interned = false) {
+  maybeWarnAboutExtraCACerts();
+  options = options ?? {};
   const defaultCurve = tlsExports.DEFAULT_ECDH_CURVE;
   const needsDefaultCurve = (!options || options.ecdhCurve === undefined) && defaultCurve !== "auto";
   const defaultCA = defaultCACertificatesOverride;
@@ -543,6 +547,10 @@ const ksession = Symbol("ksession");
 const krenegotiationDisabled = Symbol("renegotiationDisabled");
 
 const buntls = Symbol.for("::buntls::");
+const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
+const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
+const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
+const kerrorEmitted = Symbol("kerrorEmitted");
 
 function TLSSocket(socket?, options?) {
   this[ksecureContext] = undefined;
@@ -554,7 +562,7 @@ function TLSSocket(socket?, options?) {
   this._rejectUnauthorized = rejectUnauthorizedDefault;
   this._securePending = true;
   this._newSessionPending = undefined;
-  this._controlReleased = undefined;
+  this._controlReleased = false;
   this.secureConnecting = false;
   this._SNICallback = undefined;
   this.servername = undefined;
@@ -567,9 +575,24 @@ function TLSSocket(socket?, options?) {
 
   const isNetSocketOrDuplex = socket instanceof Duplex;
 
-  options = isNetSocketOrDuplex ? { ...options, allowHalfOpen: Boolean(socket.allowHalfOpen) } : options || socket || {};
+  if (isNetSocketOrDuplex) {
+    options = { ...options, allowHalfOpen: socket.allowHalfOpen, onread: null };
+  } else {
+    options = options || socket || {};
+    const wrapped = options.socket;
+    if (wrapped instanceof Duplex) {
+      options = { ...options, allowHalfOpen: wrapped.allowHalfOpen, onread: null };
+    }
+  }
 
-  NetSocket.$call(this, options);
+  NetSocket.$call(
+    this,
+    options.readable === undefined && options.writable === undefined
+      ? options
+      : { ...options, readable: undefined, writable: undefined },
+  );
+
+  this.on("error", this._tlsError);
 
   this.ciphers = options.ciphers;
   if (this.ciphers) {
@@ -601,117 +624,157 @@ function TLSSocket(socket?, options?) {
   this.clientRenegotiationLimit = options.clientRenegotiationLimit ?? CLIENT_RENEG_LIMIT;
   this.clientRenegotiationWindow = options.clientRenegotiationWindow ?? CLIENT_RENEG_WINDOW;
 
-  if (options.isServer && isNetSocketOrDuplex) {
-    this.isServer = true;
-    this.server = options.server;
-    this._requestCert = Boolean(options.requestCert);
-    if (options.rejectUnauthorized !== undefined) {
-      this._rejectUnauthorized = options.rejectUnauthorized;
-    }
-    this._SNICallback = options.SNICallback;
+  if (isNetSocketOrDuplex) {
+    if (options.isServer) {
+      this.isServer = true;
+      this.server = options.server;
+      this._requestCert = Boolean(options.requestCert);
+      if (options.rejectUnauthorized !== undefined) {
+        this._rejectUnauthorized = options.rejectUnauthorized;
+      }
+      this._SNICallback = options.SNICallback;
 
-    const alpnBuf = this.ALPNProtocols
-      ? Buffer.isBuffer(this.ALPNProtocols)
-        ? this.ALPNProtocols.buffer.slice(
-            this.ALPNProtocols.byteOffset,
-            this.ALPNProtocols.byteOffset + this.ALPNProtocols.byteLength,
-          )
-        : this.ALPNProtocols
-      : null;
+      const alpnBuf = this.ALPNProtocols
+        ? Buffer.isBuffer(this.ALPNProtocols)
+          ? this.ALPNProtocols.buffer.slice(
+              this.ALPNProtocols.byteOffset,
+              this.ALPNProtocols.byteOffset + this.ALPNProtocols.byteLength,
+            )
+          : this.ALPNProtocols
+        : null;
 
-    const [tlsHandle, events] = upgradeDuplexToTLS(socket, {
-      isServer: true,
-      tls: {
-        key: options.key,
-        cert: options.cert,
-        ca: options.ca,
-        passphrase: options.passphrase,
-        requestCert: this._requestCert,
-        rejectUnauthorized: this._rejectUnauthorized,
-        ALPNProtocols: alpnBuf,
-        ciphers: this.ciphers,
-        secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
-      },
-      socket: {
-        open(s) {
-          const self = s.data?.self;
-          if (!self) return;
-          self.connecting = false;
+      this[kUpgradeServerTLS](
+        socket,
+        {
+          key: options.key,
+          cert: options.cert,
+          ca: options.ca,
+          passphrase: options.passphrase,
+          requestCert: this._requestCert,
+          rejectUnauthorized: this._rejectUnauthorized,
+          ALPNProtocols: alpnBuf,
+          ciphers: this.ciphers,
+          secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
         },
-        data(s, buffer) {
-          const self = s.data?.self;
-          if (!self) return;
-          self._unrefTimer();
-          self.bytesRead += buffer.length;
-          if (!self.push(buffer)) s.pause();
-        },
-        drain(s) {
-          const self = s.data?.self;
-          if (!self) return;
-          self.emit("drain");
-        },
-        end(s) {
-          const self = s.data?.self;
-          if (!self || self._readableState?.ended) return;
-          self.push(null);
-          self.read(0);
-        },
-        close(s, err) {
-          const self = s.data?.self;
-          if (!self) return;
-          self.destroy(err);
-        },
-        handshake(s, success, verifyError) {
-          const self = s.data?.self;
-          if (!self) return;
-          if (!success && verifyError?.code === "ECONNRESET") {
-            const err = new Error("socket hang up");
-            (err as any).code = "ECONNRESET";
-            self.emit("_tlsError", err);
-            self.server?.emit("tlsClientError", err, self);
-            self._hadError = true;
-            self.destroy();
-            return;
-          }
-          self._securePending = false;
-          self.secureConnecting = false;
-          self._secureEstablished = !!success;
-          self.servername = s.getServername();
-          self.alpnProtocol = s.alpnProtocol;
-          if (self._requestCert || self._rejectUnauthorized) {
-            if (verifyError) {
-              self.authorized = false;
-              self.authorizationError = verifyError.code || verifyError.message;
-              if (self._rejectUnauthorized) {
-                self.server?.emit("tlsClientError", verifyError, self);
-                self.emit("secure", self);
-                self.destroy();
+        {
+          open(s) {
+            const self = s.data?.self;
+            if (!self) return;
+            self.connecting = false;
+          },
+          data(s, buffer) {
+            const self = s.data?.self;
+            if (!self) return;
+            self._unrefTimer();
+            self.bytesRead += buffer.length;
+            if (!self.push(buffer)) s.pause();
+          },
+          drain(s) {
+            const self = s.data?.self;
+            if (!self) return;
+            self.emit("drain");
+          },
+          end(s) {
+            const self = s.data?.self;
+            if (!self || self._readableState?.ended) return;
+            self.push(null);
+            self.read(0);
+          },
+          close(s, err) {
+            const self = s.data?.self;
+            if (!self) return;
+            if (
+              !err &&
+              !self.destroyed &&
+              !self._hadError &&
+              !self._readableState?.ended &&
+              self._readableState?.flowing !== null
+            ) {
+              self.push(null);
+              self.read(0);
+              if (!self.allowHalfOpen) {
+                self.once("end", () => {
+                  if (!self.destroyed) {
+                    if (self.writableFinished) self.destroy();
+                    else self.once("finish", () => !self.destroyed && self.destroy());
+                  }
+                });
                 return;
               }
-            } else {
-              self.authorized = true;
+              self.once("end", () => !self.destroyed && self.destroy());
+              return;
             }
-          } else {
-            self.authorized = false;
-          }
-          self.emit("secure", self);
+            self.destroy(err);
+          },
+          handshake(s, success, verifyError) {
+            const self = s.data?.self;
+            if (!self) return;
+            if (!success && verifyError?.code === "ECONNRESET") {
+              const err = new Error("socket hang up");
+              (err as any).code = "ECONNRESET";
+              self._emitTLSError(err);
+              self._hadError = true;
+              self.destroy();
+              return;
+            }
+            self._securePending = false;
+            self.secureConnecting = false;
+            self._secureEstablished = !!success;
+            self.servername = s.getServername();
+            self.alpnProtocol = s.alpnProtocol;
+            if (self._requestCert || self._rejectUnauthorized) {
+              if (verifyError) {
+                self.authorized = false;
+                self.authorizationError = verifyError.code || verifyError.message;
+                if (self._rejectUnauthorized) {
+                  self._emitTLSError(verifyError);
+                  self.emit("secure", self);
+                  self.destroy();
+                  return;
+                }
+              } else {
+                self.authorized = true;
+              }
+            } else {
+              self.authorized = false;
+            }
+            self.emit("secure", self);
+          },
+          error(s, error) {
+            const self = s.data?.self;
+            if (!self) return;
+            self.emit("error", error);
+          },
         },
-        error(s, error) {
-          const self = s.data?.self;
-          if (!self) return;
-          self.emit("error", error);
-        },
-      },
-      data: { self: this },
-    });
-    socket.on("data", events[0]);
-    socket.on("end", events[1]);
-    socket.on("drain", events[2]);
-    socket.on("close", events[3]);
-    this._handle = tlsHandle;
+      );
+    } else {
+      this._rejectUnauthorized = ObjectPrototypeHasOwnProperty.$call(options, "rejectUnauthorized")
+        ? options.rejectUnauthorized !== false
+        : rejectUnauthorizedDefault;
+      this[kStandaloneWrap] = true;
+      this[kUpgradeClientTLS](socket, options.servername);
+    }
   }
 }
 $toClass(TLSSocket, "TLSSocket", NetSocket);
+
+TLSSocket.prototype._tlsError = function _tlsError(err) {
+  this.emit("_tlsError", err);
+  if (this._controlReleased) return err;
+  return null;
+};
+
+TLSSocket.prototype._emitTLSError = function _emitTLSError(err) {
+  const e = this._tlsError(err);
+  if (e) this.emit("error", e);
+};
+
+TLSSocket.prototype._releaseControl = function _releaseControl() {
+  if (this._controlReleased) return false;
+  this._controlReleased = true;
+  this.removeListener("error", this._tlsError);
+  return true;
+};
 
 TLSSocket.prototype._start = function _start() {
   // some frameworks uses this _start internal implementation is suposed to start TLS handshake/connect
@@ -885,6 +948,21 @@ TLSSocket.prototype[buntls] = function (port, host) {
 let CLIENT_RENEG_LIMIT = 3,
   CLIENT_RENEG_WINDOW = 600;
 
+function onSocketTLSError(err) {
+  if (!this._controlReleased && !this[kerrorEmitted]) {
+    this[kerrorEmitted] = true;
+    this.server?.emit("tlsClientError", err, this);
+  }
+}
+
+function onSocketTLSClose(hadError) {
+  if (hadError) return;
+  if (!this._controlReleased && !this[kerrorEmitted]) {
+    this[kerrorEmitted] = true;
+    this.server?.emit("tlsClientError", new ConnResetException("socket hang up"), this);
+  }
+}
+
 function Server(options, secureConnectionListener): void {
   if (!(this instanceof Server)) {
     return new Server(options, secureConnectionListener);
@@ -932,8 +1010,14 @@ function Server(options, secureConnectionListener): void {
       clientRenegotiationLimit: CLIENT_RENEG_LIMIT,
       clientRenegotiationWindow: CLIENT_RENEG_WINDOW,
     });
+    tlsSocket[kerrorEmitted] = false;
+    tlsSocket.on("_tlsError", onSocketTLSError);
+    tlsSocket.on("error", onSocketTLSError);
+    tlsSocket.on("close", onSocketTLSClose);
     tlsSocket.on("secure", () => {
-      this.emit("secureConnection", tlsSocket);
+      if (!tlsSocket.destroyed && tlsSocket._releaseControl()) {
+        this.emit("secureConnection", tlsSocket);
+      }
     });
   });
 
@@ -1139,7 +1223,9 @@ function connect(...args) {
     convertALPNProtocols(ALPNProtocols, options);
   }
 
-  return new TLSSocket(options).connect(normal);
+  const tlssock = new TLSSocket(options);
+  tlssock._releaseControl();
+  return tlssock.connect(normal);
 }
 
 function getCiphers() {

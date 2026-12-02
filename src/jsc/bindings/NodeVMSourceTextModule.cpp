@@ -221,6 +221,7 @@ JSValue NodeVMSourceTextModule::createModuleRecord(JSGlobalObject* globalObject)
 
     WTF::Vector<ImportAttributesListNode*, 8> attributesNodes;
     attributesNodes.resize(requests.size());
+    attributesNodes.fill(nullptr);
 
     for (StatementNode* statement = node->statements()->firstStatement(); statement; statement = statement->next()) {
         if (statement->isModuleDeclarationNode()) {

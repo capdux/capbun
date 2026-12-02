@@ -1075,6 +1075,10 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
 
         cli.audit_ignore_list = args.options("--ignore");
         cli.latest = args.flag("--latest");
+        if (cli.latest && !(cli.positionals.len > 1 && strings.eqlComptime(cli.positionals[1], "fix"))) {
+            Output.errGeneric("--latest only applies to bun audit fix", .{});
+            Global.crash();
+        }
     }
 
     if (comptime subcommand == .add || subcommand == .install) {

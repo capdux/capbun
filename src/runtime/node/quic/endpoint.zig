@@ -1439,7 +1439,7 @@ pub fn allocExposedArrayBuffer(global: *JSGlobalObject, holder: JSValue, name: [
         _ = bun.default_allocator.free(zeroes);
         }
         _ = @memset(zeroes, 0);
-        const buf = try jsc.ArrayBuffer.createBuffer(global, zeroes);
+        const buf = try jsc.ArrayBuffer.create(global, zeroes, .ArrayBuffer);
         const ab = ((buf.asArrayBuffer(global)) orelse { return global.throw("Failed to allocate QUIC state buffer", .{}); });
         _ = holder.put(global, name, buf);
         return ((ab.ptr) orelse { return error.OutOfMemory; });

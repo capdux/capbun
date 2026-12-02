@@ -2248,31 +2248,39 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     const globalThis = server.globalThis;
                     const js_res = err_val.toJSWeak(globalThis);
                     const js_err = js_res[0];
-                    if (!_.flags.has_written_status) {
-                        _.runErrorHandler(js_err);
-                        return;
-                    }
                     if (!js_err.isEmptyOrUndefinedOrNull()) {
                         if (comptime debug_mode) {
                             let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
                             const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                             server.vm.runErrorHandler(js_err, &exception_list);
-                            if (dev_server := server.dev_server) {
-                                * = dev_server;
-                                const bb = bun.handleOom((DevErrorPage{
-                                    message: "Stream error during server-side rendering",
-                                    cwd: server.vm.transpiler.fs.top_level_dir,
-                                    exceptions: exception_list.items,
-                                    log: null,
-                                }).render(_.allocator));
-                                defer _.allocator.free(bb);
-                                * = resp.write(bb);
-                                _.endStream(_.shouldCloseConnection());
-                                return;
+                            if (_.flags.has_written_status) {
+                                if (dev_server := server.dev_server) {
+                                    * = dev_server;
+                                    const bb = bun.handleOom((DevErrorPage{
+                                        message: "Stream error during server-side rendering",
+                                        cwd: server.vm.transpiler.fs.top_level_dir,
+                                        exceptions: exception_list.items,
+                                        log: null,
+                                    }).render(_.allocator));
+                                    defer _.allocator.free(bb);
+                                    * = resp.write(bb);
+                                    if (js_res[1] == .Strong) {
+                                        js_err.unprotect();
+                                    }
+                                    _.endStream(_.shouldCloseConnection());
+                                    return;
+                                }
                             }
                         } else {
-                            server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            if (server.vm.worker != null) {
+                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                            } else {
+                                server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            }
                         }
+                    }
+                    if (js_res[1] == .Strong) {
+                        js_err.unprotect();
                     }
                 }
                 _.forceClose();

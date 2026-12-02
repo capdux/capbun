@@ -82,6 +82,19 @@ pub const SSLModeMod = @import("../../sql/postgres/SSLMode.zig");
 pub const StatusMod = @import("../../sql/postgres/Status.zig");
 pub const TLSStatusMod = @import("../../sql/postgres/TLSStatus.zig");
 pub const AnyPostgresErrorMod = @import("../../sql/postgres/AnyPostgresError.zig");
+pub const DataRowDecodeContext = struct {
+    putter: *DataCell.Putter,
+    cell_failed: bool = false,
+
+pub fn put(self: *DataRowDecodeContext, index: u32, bytes: ?*Data) AnyPostgresError!bool {
+            return (blk_catch_0: { break :blk_catch_0 (((blk: {
+            break :blk self.putter.put(index, bytes);
+
+})) catch |e| { _ = &e; self.cell_failed = true;
+            return e; }); });
+    }
+};
+
 pub const Writer = struct {
     connection: *PostgresSQLConnection,
 
@@ -183,7 +196,7 @@ pub fn onConnectError(conn: *PostgresSQLConnection, socket: SocketType, _: i32) 
                 _ = conn.close();
                 return;
             }
-            _ = conn.onClose();
+            _ = conn.onConnectError();
     }
 
 pub fn onTimeout(conn: *PostgresSQLConnection, socket: SocketType) void {
@@ -262,7 +275,7 @@ pub fn onConnectError(conn: *PostgresSQLConnection, socket: SocketType, _: i32) 
                 _ = conn.close();
                 return;
             }
-            _ = conn.onClose();
+            _ = conn.onConnectError();
     }
 
 pub fn onTimeout(conn: *PostgresSQLConnection, socket: SocketType) void {
@@ -879,7 +892,7 @@ pub fn failFmt(self: *PostgresSQLConnection, code: []const u8, comptime fmt: [:0
         _ = &_message_free_guard;
         var ___message_free_guard_moved = false; _ = &___message_free_guard_moved;
         defer if (!___message_free_guard_moved) { ___message_free_guard_moved = true; const __T = @TypeOf(_message_free_guard); if (@typeInfo(__T) == .optional) { if (_message_free_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _message_free_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _message_free_guard; _drop_val.__cp_deinit(); } };
-        const pg_err = (blk_catch_1: { break :blk_catch_1 ((createPostgresError(self.globalObject, message, .{ .code = code })) catch |e| { _ = &e; break :blk_catch_1 self.globalObject.takeError(e); }); });
+        const pg_err = (blk_catch_2: { break :blk_catch_2 ((createPostgresError(self.globalObject, message, .{ .code = code })) catch |e| { _ = &e; break :blk_catch_2 self.globalObject.takeError(e); }); });
         _ = self.failWithJSValue(pg_err);
 }
 
@@ -889,7 +902,7 @@ pub fn fail(self: *PostgresSQLConnection, message: []const u8, pg_err: AnyPostgr
         _ = self.failWithJSValue(postgresErrorToJS(globalObject, message, pg_err));
 }
 
-pub fn onClose(self: *PostgresSQLConnection) void {
+pub fn handleSocketFailure(self: *PostgresSQLConnection, message: []const u8, pg_err: AnyPostgresError) void {
         _ = self.unregisterAutoFlusher();
         if (self.vm.isShuttingDown()) {
             var _pending_guard = PendingActivityGuard{ .conn = self };
@@ -910,8 +923,20 @@ pub fn onClose(self: *PostgresSQLConnection) void {
             var ___loop_guard_moved = false; _ = &___loop_guard_moved;
             defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
             _ = self.poll_ref.unref(self.vm);
-            _ = self.fail("Connection closed", error.ConnectionClosed);
+            _ = self.fail(message, pg_err);
         }
+}
+
+pub fn onClose(self: *PostgresSQLConnection) void {
+        if ((self.status == .connecting)) {
+            _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        } else {
+            _ = self.handleSocketFailure("Connection closed", error.ConnectionClosed);
+        }
+}
+
+pub fn onConnectError(self: *PostgresSQLConnection) void {
+        _ = self.handleSocketFailure("Failed to connect", error.ConnectionRefused);
 }
 
 pub fn sendStartupMessage(self: *PostgresSQLConnection) void {
@@ -959,7 +984,7 @@ pub fn onHandshake(self: *PostgresSQLConnection, success: i32, ssl_error: uws.us
                 switch (self.ssl_mode) {
 .verify_ca, .verify_full => {
 if ((ssl_error.error_no != 0)) {
-                    _ = self.failWithJSValue((blk_catch_3: { break :blk_catch_3 ((ssl_error.toJS(self.globalObject)) catch |__ce_3| { _ = &__ce_3; return; }); }));
+                    _ = self.failWithJSValue((blk_catch_4: { break :blk_catch_4 ((ssl_error.toJS(self.globalObject)) catch |__ce_4| { _ = &__ce_4; return; }); }));
                     return;
                 }
                 const ssl_ptr: *BoringSSL.c.SSL = (blk: {
@@ -973,7 +998,7 @@ if ((ssl_error.error_no != 0)) {
 
 });
                     if ((!BoringSSL.checkServerIdentity(ssl_ptr, hostname))) {
-                        _ = self.failWithJSValue((blk_catch_4: { break :blk_catch_4 ((ssl_error.toJS(self.globalObject)) catch |__ce_4| { _ = &__ce_4; return; }); }));
+                        _ = self.failWithJSValue((blk_catch_5: { break :blk_catch_5 ((ssl_error.toJS(self.globalObject)) catch |__ce_5| { _ = &__ce_5; return; }); }));
                     }
                 }
 },
@@ -983,7 +1008,7 @@ if ((ssl_error.error_no != 0)) {
 }
             }
         } else {
-            _ = self.failWithJSValue((blk_catch_5: { break :blk_catch_5 ((ssl_error.toJS(self.globalObject)) catch |__ce_5| { _ = &__ce_5; return; }); }));
+            _ = self.failWithJSValue((blk_catch_6: { break :blk_catch_6 ((ssl_error.toJS(self.globalObject)) catch |__ce_6| { _ = &__ce_6; return; }); }));
         }
 }
 
@@ -1052,14 +1077,14 @@ pub fn onData(self: *PostgresSQLConnection, data: []const u8) void {
                 self.read_buffer.head = 0;
                 self.last_message_start = 0;
                 self.read_buffer.byte_list.len = 0;
-                if (self.read_buffer.write(bun.default_allocator, data[offset..])) |_| {} else |__ce_7| { _ = &__ce_7; @panic("failed to write to read buffer"); }
+                if (self.read_buffer.write(bun.default_allocator, data[offset..])) |_| {} else |__ce_8| { _ = &__ce_8; @panic("failed to write to read buffer"); }
             } else {
                 _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = self.fail("Failed to read data", e);
             } }
             return;
         }
-        if (self.read_buffer.write(bun.default_allocator, data)) |_| {} else |__ce_8| { _ = &__ce_8; @panic("failed to write to read buffer"); }
+        if (self.read_buffer.write(bun.default_allocator, data)) |_| {} else |__ce_9| { _ = &__ce_9; @panic("failed to write to read buffer"); }
         if (PostgresRequest.onData(self, Reader, self.bufferedReader())) |_| {} else |e| { _ = &e; if ((e != error.ShortRead)) {
             _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = self.fail("Failed to read data", e);
@@ -1088,6 +1113,9 @@ pub fn call(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
         _ = &_hostname_str_deref_guard;
         var ___hostname_str_deref_guard_moved = false; _ = &___hostname_str_deref_guard_moved;
         defer if (!___hostname_str_deref_guard_moved) { ___hostname_str_deref_guard_moved = true; const __T = @TypeOf(_hostname_str_deref_guard); if (@typeInfo(__T) == .optional) { if (_hostname_str_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_str_deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_str_deref_guard; _drop_val.__cp_deinit(); } };
+        if ((hostname_str.indexOfAsciiChar(0) != null)) {
+            return globalObject.throwInvalidArguments("hostname must not contain null bytes", .{});
+        }
         const port = try arguments[1].coerce(i32, globalObject);
         const username_str = try arguments[2].toBunString(globalObject);
         var _username_str_deref_guard = DerefGuard(@TypeOf(username_str)){ .val = username_str };
@@ -1122,7 +1150,7 @@ else => .disable,
                 tls_config = .{};
             } else {
                 if (tls_object.isObject()) {
-                    const maybe_tls = (blk_catch_10: { break :blk_catch_10 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_10| { _ = &__ce_10; return JSValue.zero; }); });
+                    const maybe_tls = (blk_catch_11: { break :blk_catch_11 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_11| { _ = &__ce_11; return JSValue.zero; }); });
                     if (maybe_tls) |cfg| {
                         _ = &cfg;
                         tls_config = cfg;
@@ -1182,7 +1210,7 @@ else => .disable,
         var b = bun.StringBuilder{  };
         _ = &b;
         b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
-        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_11| { _ = &__ce_11;  }
+        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_12| { _ = &__ce_12;  }
         {
             var u = username_str.toUTF8WithoutRef(bun.default_allocator);
             _ = &u;
@@ -1259,7 +1287,7 @@ else => .disable,
             defer if (!___hostname_deinit_guard_moved) { ___hostname_deinit_guard_moved = true; const __T = @TypeOf(_hostname_deinit_guard); if (@typeInfo(__T) == .optional) { if (_hostname_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_deinit_guard; _drop_val.__cp_deinit(); } };
             const group = vm.rareData().postgresGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .postgres, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false));
-            ptr.socket = .{ .SocketTCP = (blk_catch_12: { break :blk_catch_12 ((result) catch |e| { _ = &e; _ = ptr.deinit();
+            ptr.socket = .{ .SocketTCP = (blk_catch_13: { break :blk_catch_13 ((result) catch |e| { _ = &e; _ = ptr.deinit();
             return globalObject.throwError(e, "failed to connect to postgresql"); }); }) };
         }
         _ = ptr.updateHasPendingActivity();
@@ -1664,30 +1692,45 @@ if ((!self.canPrepareQuery())) {
                         const thisValue = thisValue_opt.?;
                         const binding_value = ((PostgresSQLQuery.js.bindingGetCached(thisValue)) orelse (.zero));
                         const columns_value = ((PostgresSQLQuery.js.columnsGetCached(thisValue)) orelse (.zero));
-                        _ = debug("parseAndBindAndExecute (unnamed, first execution)", .{});
-                        const saved_write_len = self.write_buffer.byte_list.len;
-                        if (PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, true, Writer, self.writer())) |_| {} else |e| { _ = &e; self.write_buffer.byte_list.len = saved_write_len;
-                        if (self.globalObject.tryTakeException()) |err_| {
+                        const needs_param_types = (if ((statement.parameters.len == 0)) (blk_catch_18: { break :blk_catch_18 ((PostgresRequest.needsParameterTypes(self.globalObject, binding_value)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                             _ = &err_;
                             _ = req.onJSError(err_, self.globalObject);
                         } else {
                             statement.status = .failed;
-                            statement.error_response = .{ .postgres_error = e };
-                            _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
+                            const pg_err: AnyPostgresError = (if ((e == error.OutOfMemory)) error.OutOfMemory else error.JSError);
+                            statement.error_response = .{ .postgres_error = pg_err };
+                            _ = req.onWriteFail(pg_err, self.globalObject, self.getQueriesArray());
                         }
                         _ = bun.assert((offset == 0));
                         _ = req.deref();
                         _ = self.requests.discard(1);
-                        _ = debug("parseAndBindAndExecute failed: {s}", .{ @errorName(e) });
-                        continue; }
-                        self.flags.is_ready_for_query = false;
-                        self.flags.waiting_to_prepare = true;
-                        req.status = .binding;
-                        statement.status = .parsing;
-                        req.flags.pipelined = true;
-                        self.pipelined_requests = (self.pipelined_requests + 1);
-                        _ = self.flushDataAndResetTimeout();
-                        return;
+                        continue; }); }) else false);
+                        if ((!needs_param_types)) {
+                            _ = debug("parseAndBindAndExecute (unnamed, first execution)", .{});
+                            const saved_write_len = self.write_buffer.byte_list.len;
+                            if (PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, true, Writer, self.writer())) |_| {} else |e| { _ = &e; self.write_buffer.byte_list.len = saved_write_len;
+                            if (self.globalObject.tryTakeException()) |err_| {
+                                _ = &err_;
+                                _ = req.onJSError(err_, self.globalObject);
+                            } else {
+                                statement.status = .failed;
+                                statement.error_response = .{ .postgres_error = e };
+                                _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
+                            }
+                            _ = bun.assert((offset == 0));
+                            _ = req.deref();
+                            _ = self.requests.discard(1);
+                            _ = debug("parseAndBindAndExecute failed: {s}", .{ @errorName(e) });
+                            continue; }
+                            self.flags.is_ready_for_query = false;
+                            self.flags.waiting_to_prepare = true;
+                            req.status = .binding;
+                            statement.status = .parsing;
+                            req.flags.pipelined = true;
+                            self.pipelined_requests = (self.pipelined_requests + 1);
+                            _ = self.flushDataAndResetTimeout();
+                            return;
+                        }
                     }
                     const connection_writer = self.writer();
                     _ = debug("writing query", .{});
@@ -1779,6 +1822,15 @@ pub fn getQueriesArray(self: PostgresSQLConnection) JSValue {
         return ((js.queriesGetCached(self.js_value)) orelse (.js_undefined));
 }
 
+pub fn rejectInFlightDecodeError(self: *PostgresSQLConnection, request: *PostgresSQLQuery, pg_err: AnyPostgresError) void {
+        request.flags.awaiting_ready_for_query = true;
+        self.flags.is_ready_for_query = false;
+        _ = self.finishRequest(request);
+        _ = self.updateRef();
+        const js_err = postgresErrorToJSWithHint(self.globalObject, "Failed to read data", "The query may have run on the server. The client could not decode a value in its result. Cast that column to text, or use .raw().", pg_err);
+        _ = request.onJSError(js_err, self.globalObject);
+}
+
 pub fn on(self: *PostgresSQLConnection, comptime MessageType: anytype, comptime Context: type, reader: protocol.NewReader(Context)) AnyPostgresError!void {
         _ = debug("on({s})", .{ @tagName(MessageType) });
         switch ((comptime MessageType)) {
@@ -1854,10 +1906,24 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
             }
         }
         putter.list = cells;
+        const msg_len_opt = reader.peekInt(u32);
         if ((request.flags.result_mode == .raw)) {
             _ = try protocol.DataRow.decode((&putter), Context, reader, DataCell.Putter.putRaw);
         } else {
-            _ = try protocol.DataRow.decode((&putter), Context, reader, DataCell.Putter.put);
+            var decode_ctx = DataRowDecodeContext{ .putter = _putter_ptr };
+            _ = &decode_ctx;
+            if (protocol.DataRow.decode((&decode_ctx), Context, reader, DataRowDecodeContext.put)) |_| {} else |e| { _ = &e; if ((!decode_ctx.cell_failed)) {
+                return e;
+            }
+            if (msg_len_opt) |msg_len| {
+                _ = &msg_len;
+                const msg_end = ((self.last_message_start + 1) + @as(u32, @intCast(msg_len)));
+                if ((self.read_buffer.head < msg_end)) {
+                    self.read_buffer.head = msg_end;
+                }
+            }
+            _ = self.rejectInFlightDecodeError(request, e);
+            return; }
         }
         const thisValue_opt = request.thisValue.tryGet();
         if ((thisValue_opt == null)) {
@@ -1867,7 +1933,8 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         const thisValue = thisValue_opt.?;
         const pending_value = ((PostgresSQLQuery.js.pendingValueGetCached(thisValue)) orelse (.zero));
         _ = pending_value.ensureStillAlive();
-        const result = try putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure);
+        const result = (blk_catch_23: { break :blk_catch_23 ((putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure)) catch |e| { _ = &e; _ = self.rejectInFlightDecodeError(request, e);
+        return; }); });
         if ((pending_value == .zero)) {
             _ = PostgresSQLQuery.js.pendingValueSetCached(thisValue, self.globalObject, result);
         }
@@ -2070,7 +2137,7 @@ var sasl_cont = auth.SASLContinue;
         }
         _ = debug("SASLContinue", .{});
         const iteration_count = try cont.iterationCount();
-        const server_salt_decoded_base64 = (blk_catch_21: { break :blk_catch_21 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
+        const server_salt_decoded_base64 = (blk_catch_25: { break :blk_catch_25 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
             return error.SASL_SIGNATURE_INVALID_BASE64;
         } else {
             return error.OutOfMemory;
@@ -2239,14 +2306,16 @@ var err_resp = protocol.ErrorResponse{  };
         _ = &_err_resp_guard;
         var ___err_resp_guard_moved = false; _ = &___err_resp_guard_moved;
         defer if (!___err_resp_guard_moved) { ___err_resp_guard_moved = true; const __T = @TypeOf(_err_resp_guard); if (@typeInfo(__T) == .optional) { if (_err_resp_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _err_resp_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _err_resp_guard; _drop_val.__cp_deinit(); } };
-        if (request.statement) |stmt| {
-            _ = &stmt;
-            if ((stmt.status == PostgresSQLStatement.Status.parsing)) {
-                stmt.status = PostgresSQLStatement.Status.failed;
-                stmt.error_response = .{ .protocol = err_resp };
-                _err_resp_guard.active = false;
-                if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else stmt.signature.name)))) {
-                    _ = stmt.deref();
+        if ((!request.flags.simple)) {
+            if (request.statement) |stmt| {
+                _ = &stmt;
+                if ((stmt.status == PostgresSQLStatement.Status.parsing)) {
+                    stmt.status = PostgresSQLStatement.Status.failed;
+                    stmt.error_response = .{ .protocol = err_resp };
+                    _err_resp_guard.active = false;
+                    if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else stmt.signature.name)))) {
+                        _ = stmt.deref();
+                    }
                 }
             }
         }
@@ -2267,6 +2336,9 @@ _ = try reader.eatMessage(protocol.CloseComplete);
         }
         var request = request_opt.?;
         _ = &request;
+        if ((request.status == .fail)) {
+            return;
+        }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
         var ___update_ref_guard_moved = false; _ = &___update_ref_guard_moved;
@@ -2291,6 +2363,9 @@ _ = try reader.eatMessage(protocol.EmptyQueryResponse);
         }
         var request = request_opt.?;
         _ = &request;
+        if ((request.status == .fail)) {
+            return;
+        }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
         var ___update_ref_guard_moved = false; _ = &___update_ref_guard_moved;
@@ -2364,6 +2439,7 @@ const TLSStatus = TLSStatusMod.TLSStatus;
 const AnyPostgresError = AnyPostgresErrorMod.AnyPostgresError;
 const createPostgresError = AnyPostgresErrorMod.createPostgresError;
 const postgresErrorToJS = AnyPostgresErrorMod.postgresErrorToJS;
+const postgresErrorToJSWithHint = AnyPostgresErrorMod.postgresErrorToJSWithHint;
 const BoringSSL = bun.BoringSSL;
 const assert = bun.assert;
 const jsc = bun.jsc;

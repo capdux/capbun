@@ -65,7 +65,7 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const DateTimeText = struct {
-    year: u16 = 0,
+    year: i32 = 0,
     month: u8 = 0,
     day: u8 = 0,
     hour: u8 = 0,
@@ -73,9 +73,17 @@ pub const DateTimeText = struct {
     second: u8 = 0,
     microsecond: u32 = 0,
 };
-const TimePart = enum {
-    optional,
-    required,
+pub const ParsedTimestamptz = struct {
+    dt: DateTimeText,
+    offset_seconds: i32,
+};
+const ParseResult = struct {
+    dt: DateTimeText,
+    consumed: usize,
+};
+const PostgresParseResult = struct {
+    dt: DateTimeText,
+    rest: []const u8,
 };
 const Separator = enum {
     space,
@@ -83,11 +91,76 @@ const Separator = enum {
 };
 
 pub fn parseMySQL(text: []const u8) ?DateTimeText {
-        return parse(text, .optional, .space_or_t);
+        const res = ((parse(text, .space_or_t)) orelse { return null; });
+        if ((res.consumed == text.len)) {
+            return res.dt;
+        }
+        return null;
 }
 
 pub fn parsePostgresTimestamp(text: []const u8) ?DateTimeText {
-        return parse(text, .required, .space);
+        const res = ((parsePostgres(text)) orelse { return null; });
+        if ((res.rest.len == 0)) {
+            return res.dt;
+        }
+        return null;
+}
+
+pub fn parsePostgresTimestamptz(text: []const u8) ?ParsedTimestamptz {
+        const res = ((parsePostgres(text)) orelse { return null; });
+        const rest = res.rest;
+        if ((rest.len == 0)) {
+            return ParsedTimestamptz{ .dt = res.dt, .offset_seconds = 0 };
+        }
+        const sign_byte = rest[0];
+        const sign: i32 = (if ((sign_byte == 43)) 1 else (if ((sign_byte == 45)) -1 else return null));
+        const offset = rest[1..];
+        if ((offset.len < 2)) {
+            return null;
+        }
+        const hours = ((parseUint(offset[0..2])) orelse { return null; });
+        var minutes: u32 = 0;
+        _ = &minutes;
+        var seconds: u32 = 0;
+        _ = &seconds;
+        if ((offset.len == 2)) {
+        } else {
+            if (((offset.len == 5) and (offset[2] == 58))) {
+                minutes = ((parseUint(offset[3..5])) orelse { return null; });
+            } else {
+                if ((((offset.len == 8) and (offset[2] == 58)) and (offset[5] == 58))) {
+                    minutes = ((parseUint(offset[3..5])) orelse { return null; });
+                    seconds = ((parseUint(offset[6..8])) orelse { return null; });
+                } else {
+                    return null;
+                }
+            }
+        }
+        if (((minutes > 59) or (seconds > 59))) {
+            return null;
+        }
+        const total = (blk_catch_0: { break :blk_catch_0 ((std.math.mul(u32, hours, 3600)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+        const total_m = (blk_catch_1: { break :blk_catch_1 ((std.math.add(u32, total, ((minutes * 60) + seconds))) catch |__ce_1| { _ = &__ce_1; return null; }); });
+        const offset_seconds = ((std.math.cast(i32, total_m)) orelse { return null; });
+        return ParsedTimestamptz{ .dt = res.dt, .offset_seconds = (sign * offset_seconds) };
+}
+
+pub fn parsePostgres(text: []const u8) ?PostgresParseResult {
+        var trimmed = text;
+        _ = &trimmed;
+        var bc = false;
+        _ = &bc;
+        if (std.mem.endsWith(u8, text, " BC")) {
+            trimmed = text[0..(text.len - 3)];
+            bc = true;
+        }
+        const res = ((parse(trimmed, .space)) orelse { return null; });
+        var dt = res.dt;
+        _ = &dt;
+        if (bc) {
+            dt.year = (1 - dt.year);
+        }
+        return PostgresParseResult{ .dt = dt, .rest = trimmed[res.consumed..] };
 }
 
 pub fn parseUint(bytes: []const u8) ?u32 {
@@ -101,54 +174,61 @@ pub fn parseUint(bytes: []const u8) ?u32 {
             if (((c < 48) or (c > 57))) {
                 return null;
             }
-            n = (blk_catch_0: { break :blk_catch_0 ((std.math.mul(u32, n, 10)) catch |__ce_0| { _ = &__ce_0; return null; }); });
-            n = (blk_catch_1: { break :blk_catch_1 ((std.math.add(u32, n, (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((c - 48))) else cp_cast_int(u32, (c - 48))))) catch |__ce_1| { _ = &__ce_1; return null; }); });
+            n = (blk_catch_2: { break :blk_catch_2 ((std.math.mul(u32, n, 10)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+            n = (blk_catch_3: { break :blk_catch_3 ((std.math.add(u32, n, (if (comptime @typeInfo(@TypeOf((c - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((c - 48))) else cp_cast_int(u32, (c - 48))))) catch |__ce_3| { _ = &__ce_3; return null; }); });
         }
         return n;
 }
 
-pub fn parse(text: []const u8, time_part: TimePart, separator: Separator) ?DateTimeText {
-        if ((((text.len < 10) or (text[4] != 45)) or (text[7] != 45))) {
+pub fn parse(text: []const u8, separator: Separator) ?ParseResult {
+        var year_len: usize = 0;
+        _ = &year_len;
+        while ((((year_len < text.len) and (text[@as(usize, @intCast(year_len))] >= 48)) and (text[@as(usize, @intCast(year_len))] <= 57))) : (year_len = (year_len + 1)) {
+        }
+        if (((year_len < 4) or (year_len > 7))) {
             return null;
         }
-        const year_u = ((parseUint(text[0..4])) orelse { return null; });
-        const month_u = ((parseUint(text[5..7])) orelse { return null; });
-        const day_u = ((parseUint(text[8..10])) orelse { return null; });
-        var result = DateTimeText{ .year = ((std.math.cast(u16, year_u)) orelse { return null; }), .month = ((std.math.cast(u8, month_u)) orelse { return null; }), .day = ((std.math.cast(u8, day_u)) orelse { return null; }) };
+        const year_slice = text[0..year_len];
+        const rest = text[year_len..];
+        if ((((rest.len < 6) or (rest[0] != 45)) or (rest[3] != 45))) {
+            return null;
+        }
+        const year_u = ((parseUint(year_slice)) orelse { return null; });
+        const month_u = ((parseUint(rest[1..3])) orelse { return null; });
+        const day_u = ((parseUint(rest[4..6])) orelse { return null; });
+        var result = DateTimeText{ .year = ((std.math.cast(i32, year_u)) orelse { return null; }), .month = ((std.math.cast(u8, month_u)) orelse { return null; }), .day = ((std.math.cast(u8, day_u)) orelse { return null; }) };
         _ = &result;
-        if ((text.len == 10)) {
-            return (switch (time_part) {
-.optional => result,
-.required => null,
-});
+        if ((rest.len == 6)) {
+            return ParseResult{ .dt = result, .consumed = (year_len + 6) };
         }
         const separator_ok = (switch (separator) {
-.space => (text[10] == 32),
-.space_or_t => ((text[10] == 32) or (text[10] == 84)),
+.space => (rest[6] == 32),
+.space_or_t => ((rest[6] == 32) or (rest[6] == 84)),
 });
-        if (((((text.len < 19) or (!separator_ok)) or (text[13] != 58)) or (text[16] != 58))) {
+        if (((((rest.len < 15) or (!separator_ok)) or (rest[9] != 58)) or (rest[12] != 58))) {
             return null;
         }
-        result.hour = ((std.math.cast(u8, ((parseUint(text[11..13])) orelse { return null; }))) orelse { return null; });
-        result.minute = ((std.math.cast(u8, ((parseUint(text[14..16])) orelse { return null; }))) orelse { return null; });
-        result.second = ((std.math.cast(u8, ((parseUint(text[17..19])) orelse { return null; }))) orelse { return null; });
-        if ((text.len == 19)) {
-            return result;
+        result.hour = ((std.math.cast(u8, ((parseUint(rest[7..9])) orelse { return null; }))) orelse { return null; });
+        result.minute = ((std.math.cast(u8, ((parseUint(rest[10..12])) orelse { return null; }))) orelse { return null; });
+        result.second = ((std.math.cast(u8, ((parseUint(rest[13..15])) orelse { return null; }))) orelse { return null; });
+        if (((rest.len == 15) or (rest[15] != 46))) {
+            return ParseResult{ .dt = result, .consumed = (year_len + 15) };
         }
-        if ((text[19] != 46)) {
+        var frac_len: usize = 0;
+        _ = &frac_len;
+        const frac_tail = rest[16..];
+        while ((((frac_len < frac_tail.len) and (frac_tail[@as(usize, @intCast(frac_len))] >= 48)) and (frac_tail[@as(usize, @intCast(frac_len))] <= 57))) : (frac_len = (frac_len + 1)) {
+        }
+        if (((frac_len == 0) or (frac_len > 6))) {
             return null;
         }
-        const frac = text[20..];
-        if (((frac.len == 0) or (frac.len > 6))) {
-            return null;
-        }
-        var micro = ((parseUint(frac)) orelse { return null; });
+        var micro = ((parseUint(frac_tail[0..frac_len])) orelse { return null; });
         _ = &micro;
-        var pad: usize = ((if (comptime @typeInfo(@TypeOf(6)) == .@"enum") cp_cast_int(usize, @intFromEnum(6)) else cp_cast_int(usize, 6)) - frac.len);
+        var pad: usize = ((if (comptime @typeInfo(@TypeOf(6)) == .@"enum") cp_cast_int(usize, @intFromEnum(6)) else cp_cast_int(usize, 6)) - frac_len);
         _ = &pad;
         while ((pad > 0)) : (pad = (pad - 1)) {
             micro = (micro * 10);
         }
         result.microsecond = micro;
-        return result;
+        return ParseResult{ .dt = result, .consumed = ((year_len + 16) + frac_len) };
 }

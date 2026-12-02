@@ -141,7 +141,8 @@ export @root @value struct InternalState {
     }
 
     fn decompressBytes(*_, buffer: string, body_out: *bun.MutableString, is_final_chunk: bool): !void {
-        defer _.compressed_body.reset();
+        let should_reset_compressed = true;
+        defer if (should_reset_compressed) _.compressed_body.reset();
 
         if (buffer.len == 0 && _.decompressor == .none && _.isDone()) {
             return;
@@ -150,7 +151,7 @@ export @root @value struct InternalState {
         let still_needs_to_decompress = true;
 
         if (bun.FeatureFlags.isLibdeflateEnabled()) {
-            const use_libdeflate = is_final_chunk && !_.flags.is_libdeflate_fast_path_disabled && _.encoding.canUseLibDeflate() && _.isDone() && !(_.encoding == .deflate && @import("./Decompressor.zig").hasZlibHeader(buffer));
+            const use_libdeflate = is_final_chunk && !_.flags.is_libdeflate_fast_path_disabled && _.decompressor == .none && _.encoding.canUseLibDeflate() && _.isDone() && !(_.encoding == .deflate && @import("./Decompressor.zig").hasZlibHeader(buffer));
             if (use_libdeflate) {
                 _.flags.is_libdeflate_fast_path_disabled = true;
 
@@ -196,7 +197,14 @@ export @root @value struct InternalState {
                 body_out.growBy(grow_len)?;
             }
 
-            _.decompressor.updateBuffers(_.encoding, buffer, body_out)?;
+            const initialized = _.decompressor.updateBuffers(_.encoding, buffer, body_out, _.isDone())?;
+            if (!initialized) {
+                if (buffer.len > 0 && _.compressed_body.list.items.ptr != buffer.ptr) {
+                    _.compressed_body.append(buffer)?;
+                }
+                should_reset_compressed = false;
+                return;
+            }
 
             _.decompressor.readAll(_.isDone()) catch (e) {
                 if (_.isDone() || error.ShortRead != e) {

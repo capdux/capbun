@@ -456,29 +456,36 @@ pub fn printImpl(
         if (dependency_id == invalid_package_id) continue;
         if (bun.Environment.allow_assert) had_printed_new_install = true;
 
-        const name = dependencies_buffer[dependency_id].name;
+        const dependency = dependencies_buffer[dependency_id];
+        const name = dependency.name;
         const package_id = resolutions_buffer[dependency_id];
         const bin = bins[package_id];
 
         const package_name = sliceFn(&name, string_buf);
+        printed_installed_update_request = true;
+
+        {
+            const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r>", enable_ansi_colors);
+            writer.print(fmt, .{package_name})?;
+        }
+        if (dependency.version.tag == .npm && dependency.version.value.npm.is_alias) {
+            const npm_name = sliceFn(&dependency.version.value.npm.name, string_buf);
+            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors);
+            writer.print(fmt, .{npm_name})?;
+        }
 
         switch (bin.tag) {
             .none, .dir => {
-                printed_installed_update_request = true;
-
-                const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r><d>@{f}<r>\n", enable_ansi_colors);
+                const fmt = comptime Output.prettyFmt("<d>@{f}<r>\n", enable_ansi_colors);
 
                 writer.print(
                     fmt,
                     .{
-                        package_name,
                         resolved[package_id].fmt(string_buf, .posix),
                     },
                 )?;
             },
             .map, .file, .named_file => {
-                printed_installed_update_request = true;
-
                 let iterator = Bin.NamesIterator{
                     bin: bin,
                     package_name: name,
@@ -487,12 +494,11 @@ pub fn printImpl(
                 };
 
                 {
-                    const fmt = comptime Output.prettyFmt("<r><green>installed<r> {s}<r><d>@{f}<r> with binaries:\n", enable_ansi_colors);
+                    const fmt = comptime Output.prettyFmt("<d>@{f}<r> with binaries:\n", enable_ansi_colors);
 
                     writer.print(
                         fmt,
                         .{
-                            package_name,
                             resolved[package_id].fmt(string_buf, .posix),
                         },
                     )?;

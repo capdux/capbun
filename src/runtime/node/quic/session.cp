@@ -67,7 +67,7 @@ pub const SOCKADDR_IN_LEN: usize = 16;
 pub const SOCKADDR_IN6_LEN: usize = 28;
 
 pub @c struct StoredAddr {
-    bytes: [SOCKADDR_IN6_LEN]u8 = undefined,
+    bytes: [SOCKADDR_IN6_LEN]u8 align(4) = undefined,
     len: u8 = 0,
 
     pub static fn zero(): StoredAddr {
@@ -368,8 +368,8 @@ pub struct SessionInner {
 fn freeEventBytes(ev: SessionEvent) {
     const alloc = bun.default_allocator;
     switch (ev) {
-        .peer_close p => if (p.reason.len > 0) alloc.free(p.reason),
-        .stream_headers h => if (h.raw_bytes.len > 0) alloc.free(h.raw_bytes),
+        .peer_close p => { if (p.reason.len > 0) alloc.free(p.reason); },
+        .stream_headers h => { if (h.raw_bytes.len > 0) alloc.free(h.raw_bytes); },
         .new_token b => alloc.free(b),
         .keylog b => alloc.free(b),
         .session_resume b => alloc.free(b),

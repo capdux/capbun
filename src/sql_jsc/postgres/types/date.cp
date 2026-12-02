@@ -2,6 +2,7 @@ import std from "std";
 import bun from "bun";
 import DataMod from "../../../sql/shared/Data.zig";
 import int_types from "../../../sql/postgres/types/int_types.zig";
+import datetime_text from "../../shared/datetime_text.zig";
 
 const Data = DataMod.Data;
 const short = int_types.short;
@@ -21,6 +22,21 @@ pub fn fromBinary(bytes: []const u8): f64 {
     if (microseconds == std.math.maxInt(i64)) return std.math.inf(f64);
     if (microseconds == std.math.minInt(i64)) return 0.0 - std.math.inf(f64);
     return @floatFromInt(@divFloor(microseconds, std.time.us_per_ms) + POSTGRES_EPOCH_DATE);
+}
+
+pub fn timestamptzTextToMsUTC(globalObject: *jsc.JSGlobalObject, bytes: []const u8): f64? {
+    const parsed = datetime_text.parsePostgresTimestamptz(bytes) ?? return null;
+    const dt = parsed.dt;
+    const wall_clock_as_utc = globalObject.gregorianDateTimeToMSUTC(
+        dt.year,
+        @as(i32, dt.month),
+        @as(i32, dt.day),
+        @as(i32, dt.hour),
+        @as(i32, dt.minute),
+        @as(i32, dt.second),
+        @as(i32, @intCast(dt.microsecond / 1000)),
+    ) catch return null;
+    return wall_clock_as_utc - @as(f64, @floatFromInt(parsed.offset_seconds)) * 1000.0;
 }
 
 pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!i64 {

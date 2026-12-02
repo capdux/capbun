@@ -61,6 +61,11 @@ fn cp_eq(a: anytype, b: anytype) bool {
     return a == b;
 }
 fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
+fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
+fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
+fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
+fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -230,6 +235,13 @@ pub fn emit(self: *PathWatcher, event_type: EventType, rel_path: []const u8, is_
             }
     }
 
+pub fn emitUnsuppressed(self: *PathWatcher, event_type: EventType, rel_path: []const u8, is_file: bool) void {
+            for (cp_iter_slice(self.handlers.keys())) |ctx| {
+                _ = &ctx;
+                _ = onPathUpdateFn(ctx, event_type.toEvent(rel_path), is_file);
+            }
+    }
+
 pub fn emitError(self: *PathWatcher, e: bun.sys.Error) void {
             for (cp_iter_slice(self.handlers.keys())) |ctx| {
                 _ = &ctx;
@@ -291,6 +303,13 @@ pub fn destroy(self: *PathWatcher) void {
     pub const UpdateEndCallback = *const fn (?*anyopaque) void;
 };
 
+pub const _WalkLevel = struct {
+    start: usize,
+    next: usize,
+    abs_len: usize,
+    rel_len: usize,
+};
+
 pub const _WindowsWatch = struct {
 
 pub fn deinit(self: *_WindowsWatch) void {
@@ -329,9 +348,37 @@ pub fn deinit(self: *_LinuxWatch) void {
 pub const _LinuxWalkCtx = struct {
     m: *PathWatcherManager,
     w: *PathWatcher,
+    first_err: *?bun.sys.Error,
 
 pub fn f(ctx: _LinuxWalkCtx, abs: [:0]const u8, rel: []const u8, _: bool) void {
-            _ = Linux.addOne(ctx.m, ctx.w, abs, rel);
+            if (Linux.addOne(ctx.m, ctx.w, abs, rel).asErr()) |e| {
+                _ = &e;
+                {
+                    if ((ctx.first_err.* == null)) {
+                        ctx.first_err.* = e;
+                    }
+                }
+            }
+    }
+};
+
+pub const _LinuxCreateCtx = struct {
+    m: *PathWatcherManager,
+    w: *PathWatcher,
+    first_err: *?bun.sys.Error,
+
+pub fn f(ctx: _LinuxCreateCtx, abs: [:0]const u8, entry_rel: []const u8, entry_is_file: bool) void {
+            if ((!entry_is_file)) {
+                if (Linux.addOne(ctx.m, ctx.w, abs, entry_rel).asErr()) |e| {
+                    _ = &e;
+                    {
+                        if ((ctx.first_err.* == null)) {
+                            ctx.first_err.* = e;
+                        }
+                    }
+                }
+            }
+            _ = ctx.w.emit(.rename, entry_rel, entry_is_file);
     }
 };
 
@@ -364,7 +411,11 @@ return .{ .err = e };
 },
 }
             if ((watcher.recursive and (!watcher.is_file))) {
-                _ = walkAndAdd(manager, watcher, watcher.path, "");
+                if (walkAndAdd(manager, watcher, watcher.path, "")) |e| {
+                    _ = &e;
+                    _ = watcher.emitError(e);
+                    _ = watcher.flush();
+                }
             }
             return .success;
     }
@@ -376,7 +427,10 @@ pub fn addOne(manager: *PathWatcherManager, watcher: *PathWatcher, abs_path: [:0
             if (bun.sys.Maybe(void).errnoSysP(rc, .watch, abs_path)) |e| {
                 _ = &e;
                 if ((subpath.len > 0)) {
-                    return .success;
+                    const err_no = e.err.getErrno();
+                    if (((err_no == .NOENT) or (err_no == .NOTDIR))) {
+                        return .success;
+                    }
                 }
                 return e;
             }
@@ -402,8 +456,15 @@ pub fn addOne(manager: *PathWatcherManager, watcher: *PathWatcher, abs_path: [:0
             return .success;
     }
 
-pub fn walkAndAdd(manager: *PathWatcherManager, watcher: *PathWatcher, abs_dir: [:0]const u8, rel_dir: []const u8) void {
-            _ = walkSubtree(abs_dir, rel_dir, true, _LinuxWalkCtx{ .m = manager, .w = watcher }, _LinuxWalkCtx.f);
+pub fn walkAndAdd(manager: *PathWatcherManager, watcher: *PathWatcher, abs_dir: [:0]const u8, rel_dir: []const u8) ?bun.sys.Error {
+            var first_err: ?bun.sys.Error = null;
+            _ = &first_err;
+            const walk_ctx = _LinuxWalkCtx{ .m = manager, .w = watcher, .first_err = (blk: {
+            break :blk (&first_err);
+
+}) };
+            _ = walkSubtree(abs_dir, rel_dir, true, walk_ctx, _LinuxWalkCtx.f);
+            return first_err;
     }
 
 pub fn removeWatch(manager: *PathWatcherManager, watcher: *PathWatcher) void {
@@ -504,10 +565,15 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                             _ = &owners;
                             for (owners.items) |o| {
                                 _ = &o;
+                                const w = o.watcher;
+                                if (((o.subpath.len == 0) and (w.is_file or (!w.recursive)))) {
+                                    _ = w.emitUnsuppressed(.rename, bun.path.basename(w.path), w.is_file);
+                                    _ = bun.handleOom(touched.getOrPut(bun.default_allocator, w));
+                                }
                                 _ = bun.default_allocator.free(o.subpath);
-                                if (std.mem.indexOfScalar(i32, o.watcher.platform.wds.items, wd)) |idx| {
+                                if (std.mem.indexOfScalar(i32, w.platform.wds.items, wd)) |idx| {
                                     _ = &idx;
-                                    _ = o.watcher.platform.wds.swapRemove(idx);
+                                    _ = w.platform.wds.swapRemove(idx);
                                 }
                             }
                             _ = owners.deinit(bun.default_allocator);
@@ -540,7 +606,7 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                         }
                         const owner = owners.items[@as(usize, @intCast(oi))];
                         const watcher = owner.watcher;
-                        const rel: []const u8 = (if (watcher.is_file) bun.path.basename(watcher.path) else (if ((owner.subpath.len == 0)) name else (if ((name.len == 0)) owner.subpath else joinZBufSpill((&path_buf), (&rel_spill), (&.{ owner.subpath, name })))));
+                        const rel: []const u8 = (if ((watcher.is_file or (((owner.subpath.len == 0) and (name.len == 0)) and (!watcher.recursive)))) bun.path.basename(watcher.path) else (if ((owner.subpath.len == 0)) name else (if ((name.len == 0)) owner.subpath else joinZBufSpill((&path_buf), (&rel_spill), (&.{ owner.subpath, name })))));
                         _ = watcher.emit(event_type, rel, ((!is_dir_child) and (!(((ev.mask & (IN.DELETE_SELF | IN.MOVE_SELF)) != 0) and (!watcher.is_file)))));
                         _ = bun.handleOom(touched.getOrPut(bun.default_allocator, watcher));
                         if ((((watcher.recursive and is_dir_child) and ((ev.mask & (IN.CREATE | IN.MOVED_TO)) != 0)) and (name.len > 0))) {
@@ -555,8 +621,17 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                             _ = abs_spill.deinit(bun.default_allocator);
                             }
                             const child_abs = joinZBufSpill(abs_buf, (&abs_spill), (&.{ watcher.path, owner.subpath, name }));
-                            _ = addOne(manager, watcher, child_abs, rel);
-                            _ = walkAndAdd(manager, watcher, child_abs, rel);
+                            var add_err = addOne(manager, watcher, child_abs, rel).asErr();
+                            _ = &add_err;
+                            const create_ctx = _LinuxCreateCtx{ .m = manager, .w = watcher, .first_err = (blk: {
+                            break :blk (&add_err);
+
+}) };
+                            _ = walkSubtree(child_abs, rel, false, create_ctx, _LinuxCreateCtx.f);
+                            if (add_err) |e| {
+                                _ = &e;
+                                _ = watcher.emitError(e);
+                            }
                         }
                     }
                 }
@@ -969,7 +1044,7 @@ pub fn joinZBufSpill(buf: []u8, spill: *std.ArrayListUnmanaged(u8), parts: []con
         return bun.path.joinZBuf(spill.allocatedSlice(), parts, .posix);
 }
 
-pub fn walkSubtree(abs_dir: [:0]const u8, rel_dir: []const u8, comptime dirs_only: bool, ctx: anytype, comptime cb: *const fn (@TypeOf(ctx), [:0]const u8, []const u8, bool) void) void {
+pub fn walkReadDir(abs_dir: [:0]const u8, abs_len: usize, rel_len: usize, comptime dirs_only: bool, pending: *std.ArrayListUnmanaged(u8), levels: *std.ArrayListUnmanaged(_WalkLevel)) void {
         var dfd: bun.FD = undefined;
         _ = &dfd;
         switch (bun.sys.open(abs_dir, ((bun.O.RDONLY | bun.O.DIRECTORY) | bun.O.CLOEXEC), 0)) {
@@ -986,30 +1061,12 @@ dfd = f;
         defer if (!___dfd_guard_moved) { ___dfd_guard_moved = true; const __T = @TypeOf(_dfd_guard); if (@typeInfo(__T) == .optional) { if (_dfd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _dfd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _dfd_guard; _drop_val.__cp_deinit(); } };
         var it = bun.DirIterator.iterate(dfd, bun.DirIterator.PathType.u8);
         _ = &it;
-        const abs_buf = bun.path_buffer_pool.get();
-        var _abs_buf_guard = PathBufferGuard(@TypeOf(abs_buf)){ .buf = abs_buf };
-        _ = &_abs_buf_guard;
-        var ___abs_buf_guard_moved = false; _ = &___abs_buf_guard_moved;
-        defer if (!___abs_buf_guard_moved) { ___abs_buf_guard_moved = true; const __T = @TypeOf(_abs_buf_guard); if (@typeInfo(__T) == .optional) { if (_abs_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _abs_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _abs_buf_guard; _drop_val.__cp_deinit(); } };
-        var abs_spill: std.ArrayListUnmanaged(u8) = .{};
-        _ = &abs_spill;
-        defer {
-        _ = abs_spill.deinit(bun.default_allocator);
-        }
-        const rel_buf = bun.path_buffer_pool.get();
-        var _rel_buf_guard = PathBufferGuard(@TypeOf(rel_buf)){ .buf = rel_buf };
-        _ = &_rel_buf_guard;
-        var ___rel_buf_guard_moved = false; _ = &___rel_buf_guard_moved;
-        defer if (!___rel_buf_guard_moved) { ___rel_buf_guard_moved = true; const __T = @TypeOf(_rel_buf_guard); if (@typeInfo(__T) == .optional) { if (_rel_buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _rel_buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _rel_buf_guard; _drop_val.__cp_deinit(); } };
-        var rel_spill: std.ArrayListUnmanaged(u8) = .{};
-        _ = &rel_spill;
-        defer {
-        _ = rel_spill.deinit(bun.default_allocator);
-        }
+        const alloc = bun.default_allocator;
+        const start = pending.items.len;
         while (true) {
             switch (it.next()) {
 .err => {
-return;
+break;
 },
 .result => |opt| {
 if (opt) |entry| {
@@ -1019,16 +1076,78 @@ if (opt) |entry| {
                     continue;
                 }
                 const name = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).slice();
-                const child_abs = joinZBufSpill(abs_buf, (&abs_spill), (&.{ abs_dir, name }));
-                const child_rel: []const u8 = (if ((rel_dir.len == 0)) name else joinZBufSpill(rel_buf, (&rel_spill), (&.{ rel_dir, name })));
-                _ = cb(ctx, child_abs, child_rel, child_is_file);
-                if ((!child_is_file)) {
-                    _ = walkSubtree(child_abs, child_rel, dirs_only, ctx, cb);
+                if ((name.len == 0)) {
+                    continue;
                 }
+                _ = bun.handleOom(pending.append(alloc, (if (child_is_file) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else cp_cast_int(u8, 1)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else cp_cast_int(u8, 0)))));
+                _ = bun.handleOom(pending.appendSlice(alloc, name));
+                _ = bun.handleOom(pending.append(alloc, 0));
             } else {
-                return;
+                break;
             }
 },
 }
+        }
+        if ((pending.items.len > start)) {
+            _ = bun.handleOom(levels.append(alloc, _WalkLevel{ .start = start, .next = start, .abs_len = abs_len, .rel_len = rel_len }));
+        }
+}
+
+pub fn walkSubtree(abs_dir: [:0]const u8, rel_dir: []const u8, comptime dirs_only: bool, ctx: anytype, comptime cb: *const fn (@TypeOf(ctx), [:0]const u8, []const u8, bool) void) void {
+        const alloc = bun.default_allocator;
+        var abs: std.ArrayListUnmanaged(u8) = .{};
+        _ = &abs;
+        defer {
+        _ = abs.deinit(alloc);
+        }
+        var rel: std.ArrayListUnmanaged(u8) = .{};
+        _ = &rel;
+        defer {
+        _ = rel.deinit(alloc);
+        }
+        var pending: std.ArrayListUnmanaged(u8) = .{};
+        _ = &pending;
+        defer {
+        _ = pending.deinit(alloc);
+        }
+        var levels: std.ArrayListUnmanaged(_WalkLevel) = .{};
+        _ = &levels;
+        defer {
+        _ = levels.deinit(alloc);
+        }
+        _ = bun.handleOom(abs.appendSlice(alloc, abs_dir));
+        _ = bun.handleOom(rel.appendSlice(alloc, rel_dir));
+        _ = walkReadDir(abs_dir, abs.items.len, rel.items.len, dirs_only, (&pending), (&levels));
+        while ((levels.items.len > 0)) {
+            const li = (levels.items.len - 1);
+            const lvl = levels.items[@as(usize, @intCast(li))];
+            if ((lvl.next == pending.items.len)) {
+                _ = pending.shrinkRetainingCapacity(lvl.start);
+                _ = levels.pop();
+                continue;
+            }
+            const rec = pending.items[lvl.next..];
+            const is_file = (rec[0] != 0);
+            const name_buf = rec[1..];
+            const name_len = ((std.mem.indexOfScalar(u8, name_buf, 0)) orelse (name_buf.len));
+            const name = name_buf[0..name_len];
+            levels.items[@as(usize, @intCast(li))].next = (levels.items[@as(usize, @intCast(li))].next + ((1 + name_len) + 1));
+            _ = abs.shrinkRetainingCapacity(lvl.abs_len);
+            if (((abs.items.len > 0) and (abs.items[@as(usize, @intCast((abs.items.len - 1)))] != 47))) {
+                _ = bun.handleOom(abs.append(alloc, 47));
+            }
+            _ = bun.handleOom(abs.appendSlice(alloc, name));
+            const new_abs_len = abs.items.len;
+            _ = bun.handleOom(abs.append(alloc, 0));
+            const child_abs: [:0]const u8 = abs.items[0..new_abs_len :0];
+            _ = rel.shrinkRetainingCapacity(lvl.rel_len);
+            if ((rel.items.len > 0)) {
+                _ = bun.handleOom(rel.append(alloc, 47));
+            }
+            _ = bun.handleOom(rel.appendSlice(alloc, name));
+            _ = cb(ctx, child_abs, rel.items, is_file);
+            if ((!is_file)) {
+                _ = walkReadDir(child_abs, new_abs_len, rel.items.len, dirs_only, (&pending), (&levels));
+            }
         }
 }

@@ -247,6 +247,7 @@ statements: PreparedStatementsMap = PreparedStatementsMap{  },
 @"#server_version": ByteList = ByteList{  },
 @"#connection_id": u32 = 0,
 @"#capabilities": Capabilities = Capabilities{  },
+@"#mariadb_capabilities": MariaDBCapabilities = MariaDBCapabilities{  },
 @"#character_set": CharacterSet = CharacterSet.default,
 @"#status_flags": StatusFlags = StatusFlags{  },
 @"#auth_plugin": ?AuthMethod = null,
@@ -498,7 +499,7 @@ pub fn readAndProcessData(self: *MySQLConnection, data: []const u8) anyerror!voi
             var offset: usize = 0;
             _ = &offset;
             const reader = StackReader.init(data, (&consumed), (&offset));
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.processPackets(StackReader, reader)) catch |e| { _ = &e; _ = debug("processPackets without buffer: {s}", .{ @errorName(e) });
+            if (self.processPackets(StackReader, reader)) |_| {} else |e| { _ = &e; _ = debug("processPackets without buffer: {s}", .{ @errorName(e) });
             if ((e == error.ShortRead)) {
                 if (comptime bun.Environment.allow_assert) {
                     _ = debug("Received short read: last_message_start: {d}, head: {d}, len: {d}", .{ offset, consumed, data.len });
@@ -506,18 +507,18 @@ pub fn readAndProcessData(self: *MySQLConnection, data: []const u8) anyerror!voi
                 self.@"#read_buffer".head = 0;
                 self.@"#last_message_start" = 0;
                 self.@"#read_buffer".byte_list.len = 0;
-                _ = (blk_catch_1: { break :blk_catch_1 ((self.@"#read_buffer".write(bun.default_allocator, data[offset..])) catch |__ce_1| { _ = &__ce_1; @panic("failed to write to read buffer"); }); });
+                if (self.@"#read_buffer".write(bun.default_allocator, data[offset..])) |_| {} else |__ce_1| { _ = &__ce_1; @panic("failed to write to read buffer"); }
             } else {
                 if (comptime bun.Environment.allow_assert) {
                     _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 }
                 return e;
-            } }); });
+            } }
             return;
         }
         self.@"#read_buffer".head = self.@"#last_message_start";
-        _ = (blk_catch_2: { break :blk_catch_2 ((self.@"#read_buffer".write(bun.default_allocator, data)) catch |__ce_2| { _ = &__ce_2; @panic("failed to write to read buffer"); }); });
-        _ = (blk_catch_3: { break :blk_catch_3 ((self.processPackets(Reader, self.bufferedReader())) catch |e| { _ = &e; _ = debug("processPackets with buffer: {s}", .{ @errorName(e) });
+        if (self.@"#read_buffer".write(bun.default_allocator, data)) |_| {} else |__ce_2| { _ = &__ce_2; @panic("failed to write to read buffer"); }
+        if (self.processPackets(Reader, self.bufferedReader())) |_| {} else |e| { _ = &e; _ = debug("processPackets with buffer: {s}", .{ @errorName(e) });
         if ((e != error.ShortRead)) {
             if (comptime bun.Environment.allow_assert) {
                 if (@errorReturnTrace()) |trace| {
@@ -530,7 +531,7 @@ pub fn readAndProcessData(self: *MySQLConnection, data: []const u8) anyerror!voi
         if (comptime bun.Environment.allow_assert) {
             _ = debug("Received short read: last_message_start: {d}, head: {d}, len: {d}", .{ self.@"#last_message_start", self.@"#read_buffer".head, self.@"#read_buffer".byte_list.len });
         }
-        return; }); });
+        return; }
         self.@"#last_message_start" = 0;
         self.@"#read_buffer".head = 0;
 }
@@ -546,7 +547,7 @@ pub fn processPackets(self: *MySQLConnection, comptime Context: type, reader: Ne
             const header_length = header.length;
             const packet_length: usize = (header_length + PacketHeader.size);
             _ = debug("sequence_id: {d} header: {d}", .{ self.@"#sequence_id", header_length });
-            _ = (blk_catch_4: { break :blk_catch_4 ((reader.ensureCapacity(packet_length)) catch |__ce_4| { _ = &__ce_4; return AnyMySQLError.Error.ShortRead; }); });
+            if (reader.ensureCapacity(packet_length)) |_| {} else |__ce_4| { _ = &__ce_4; return AnyMySQLError.Error.ShortRead; }
             defer {
             _ = reader.setOffsetFromStart(packet_length);
             }
@@ -588,6 +589,7 @@ pub fn handleHandshake(self: *MySQLConnection, comptime Context: type, reader: N
         self.@"#server_version" = try handshake.server_version.toOwned();
         self.@"#connection_id" = handshake.connection_id;
         self.@"#capabilities" = Capabilities.getDefaultCapabilities((self.@"#ssl_mode" != .disable), (self.@"#database".len > 0)).intersect(handshake.capability_flags);
+        self.@"#mariadb_capabilities" = MariaDBCapabilities.getDefaultCapabilities().intersect(handshake.mariadb_capability_flags);
         self.@"#character_set" = CharacterSet.default;
         self.@"#status_flags" = handshake.status_flags;
         _ = debug("Handshake\n   Server Version: {s}\n   Connection ID:  {d}\n   Character Set:  {d} ({s})\n   Server Capabilities:   [ {f} ] 0x{x:0>8}\n   Negotiated Capabilities: [ {f} ] 0x{x:0>8}\n   Status Flags:   [ {f} ]\n", .{ self.@"#server_version".slice(), self.@"#connection_id", self.@"#character_set", self.@"#character_set".label(), handshake.capability_flags, handshake.capability_flags.toInt(), self.@"#capabilities", self.@"#capabilities".toInt(), self.@"#status_flags" });
@@ -605,7 +607,7 @@ pub fn handleHandshake(self: *MySQLConnection, comptime Context: type, reader: N
         }
         _ = self.setStatus(.authenticating);
         if (self.@"#capabilities".CLIENT_SSL) {
-            var response = SSLRequest{ .capability_flags = self.@"#capabilities", .max_packet_size = 0, .character_set = CharacterSet.default, .has_connection_attributes = true };
+            var response = SSLRequest{ .capability_flags = self.@"#capabilities", .mariadb_capability_flags = self.@"#mariadb_capabilities", .max_packet_size = 0, .character_set = CharacterSet.default, .has_connection_attributes = true };
             _ = &response;
             var _guard_response = DeinitGuard(SSLRequest){ .ptr = (&response) };
             _ = &_guard_response;
@@ -665,6 +667,9 @@ else => {
 }
 
 pub fn handleAuth(self: *MySQLConnection, comptime Context: type, reader: NewReader(Context), header_length: u24) anyerror!void {
+        if ((header_length == 0)) {
+            return error.MalformedPacket;
+        }
         const first_byte = try reader.int(u8);
         _ = reader.skip(-1);
         _ = debug("Auth packet: 0x{x:0>2}", .{ first_byte });
@@ -780,6 +785,9 @@ var auth_switch = AuthSwitchRequest{ .packet_size = header_length };
             }
             self.@"#auth_switch_count" = (self.@"#auth_switch_count" + 1);
             const auth_data = auth_switch.plugin_data.slice();
+            if ((auth_data.len < 20)) {
+                return error.MissingAuthData;
+            }
             self.@"#auth_plugin" = auth_method;
             _ = self.@"#auth_data".clearRetainingCapacity();
             _ = try self.@"#auth_data".appendSlice(auth_data);
@@ -831,7 +839,7 @@ _ = try self.handleResultSet(Context, reader, header_length);
 .failed => {
 defer {
             {
-                _ = (blk_catch_5: { break :blk_catch_5 ((self.flushQueue()) catch |__ce_5| { _ = &__ce_5;  }); });
+                if (self.flushQueue()) |_| {} else |__ce_5| { _ = &__ce_5;  }
             }
             }
             self.@"#flags".is_ready_for_query = true;
@@ -866,7 +874,7 @@ pub fn sendHandshakeResponse(self: *MySQLConnection) !void {
 .sha256_password => "sha256_password",
 });
         }
-        var response = HandshakeResponse41{ .capability_flags = self.@"#capabilities", .max_packet_size = 0, .character_set = CharacterSet.default, .username = Data{ .temporary = self.@"#user" }, .database = Data{ .temporary = self.@"#database" }, .auth_plugin_name = Data{ .temporary = plugin_name }, .auth_response = Data.empty, .sequence_id = self.@"#sequence_id" };
+        var response = HandshakeResponse41{ .capability_flags = self.@"#capabilities", .mariadb_capability_flags = self.@"#mariadb_capabilities", .max_packet_size = 0, .character_set = CharacterSet.default, .username = Data{ .temporary = self.@"#user" }, .database = Data{ .temporary = self.@"#database" }, .auth_plugin_name = Data{ .temporary = plugin_name }, .auth_response = Data.empty, .sequence_id = self.@"#sequence_id" };
         _ = &response;
         var _guard_response = DeinitGuard(HandshakeResponse41){ .ptr = (&response) };
         _ = &_guard_response;
@@ -967,6 +975,7 @@ pub fn handlePreparedStatement(self: *MySQLConnection, comptime Context: type, r
                 _ = self.checkIfPreparedStatementIsDone(statement);
                 return;
             }
+            const extended_type_info = self.@"#mariadb_capabilities".MARIADB_CLIENT_EXTENDED_TYPE_INFO;
             if ((statement.params_received < statement.params.len)) {
                 var column = ColumnDefinition41{  };
                 _ = &column;
@@ -974,12 +983,12 @@ pub fn handlePreparedStatement(self: *MySQLConnection, comptime Context: type, r
                 _ = &_guard_column;
                 var ___guard_column_moved = false; _ = &___guard_column_moved;
                 defer if (!___guard_column_moved) { ___guard_column_moved = true; const __T = @TypeOf(_guard_column); if (@typeInfo(__T) == .optional) { if (_guard_column) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_column.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_column; _drop_val.__cp_deinit(); } };
-                _ = try column.decode(reader);
+                _ = try column.decodeWithExtended(reader, extended_type_info);
                 statement.params[cp_cast_int(usize, statement.params_received)] = MySQLStatement.Param{ .type = column.column_type, .flags = column.flags };
                 statement.params_received = (statement.params_received + 1);
             } else {
                 if ((statement.columns_received < statement.columns.len)) {
-                    _ = try statement.columns[@as(usize, @intCast(statement.columns_received))].decode(reader);
+                    _ = try statement.columns[@as(usize, @intCast(statement.columns_received))].decodeWithExtended(reader, extended_type_info);
                     statement.columns_received = (statement.columns_received + 1);
                 }
             }
@@ -1046,7 +1055,7 @@ pub fn handleResultSetOK(self: *MySQLConnection, request: *JSMySQLQuery, stateme
         _ = debug("handleResultSetOK: {d} {}", .{ status_flags.toInt(), is_last_result });
         defer {
         {
-            _ = (blk_catch_6: { break :blk_catch_6 ((self.flushQueue()) catch |__ce_6| { _ = &__ce_6;  }); });
+            if (self.flushQueue()) |_| {} else |__ce_6| { _ = &__ce_6;  }
         }
         }
         self.@"#flags".is_ready_for_query = is_last_result;
@@ -1092,7 +1101,7 @@ var err_pkt = ErrorPacket{  };
         defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
         defer {
         {
-            _ = (blk_catch_7: { break :blk_catch_7 ((self.flushQueue()) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (self.flushQueue()) |_| {} else |__ce_7| { _ = &__ce_7;  }
         }
         }
         if (request.getStatement()) |statement| {
@@ -1164,7 +1173,7 @@ const statement_opt = request.getStatement();
             return;
         } else {
             if ((statement.columns_received < statement.columns.len)) {
-                _ = try statement.columns[@as(usize, @intCast(statement.columns_received))].decode(reader);
+                _ = try statement.columns[@as(usize, @intCast(statement.columns_received))].decodeWithExtended(reader, self.@"#mariadb_capabilities".MARIADB_CLIENT_EXTENDED_TYPE_INFO);
                 statement.columns_received = (statement.columns_received + 1);
             } else {
                 if (((pkt_type == .EOF) and (header_length < 16777215))) {
@@ -1197,6 +1206,7 @@ const statement_opt = request.getStatement();
 },
 }
 }
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 pub const ErrorPacket = ErrorPacketMod;
 const AuthMethod = AuthMethodMod.AuthMethod;
 const CharacterSet = CharacterSetMod.CharacterSet;

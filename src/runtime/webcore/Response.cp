@@ -207,6 +207,51 @@ pub struct Init {
     }
 }
 
+pub struct BodyAbortListener {
+    response: *Response!,
+    global: *JSGlobalObject,
+    signal: (*jsc.WebCore.AbortSignal)? = null,
+
+    fn deinit(*_) {
+        if (sig := _.signal) {
+            _.signal = null;
+            sig.detach(unsafe { @as(*!?, @ptrCast(_)) });
+        }
+        bun.destroy(_);
+    }
+
+    static fn onAbort(listener: *BodyAbortListener, reason: JSValue) {
+        reason.ensureStillAlive();
+        const response = listener.response;
+        response.ref();
+        defer response.unref();
+        const global = listener.global;
+        const body_val = response.getBodyValue();
+        if (body_val.* != .Used && body_val.* != .Error && body_val.* != .Null && body_val.* != .Empty) {
+            if (body_val.* == .Locked) {
+                if (readable := response.getBodyReadableStream(global)) {
+                    readable.value.ensureStillAlive();
+                    if (readable.ptr == .Bytes) {
+                        reason.protect();
+                        readable.ptr.Bytes.onData(
+                            { err: { JSValue: reason } },
+                            bun.default_allocator,
+                        ) catch e => {
+                            * = global.takeException(e);
+                        };
+                    } else {
+                        readable.abort(global);
+                    }
+                }
+            }
+            const err_val = Body.Value.ValueError{ JSValue: jsc.Strong.Optional.create(reason, global) };
+            response.getBodyValue().toErrorInstance(err_val, global) catch e => {
+                * = global.takeException(e);
+            };
+        }
+    }
+}
+
 @root struct Response {
     #body: Body,
     #init: Init,
@@ -216,6 +261,7 @@ pub struct Init {
     weak_ptr_data: WeakRef.Data = .empty,
     #js_ref: jsc.JSRef = .empty(),
     #reported_estimated_size: usize = 0,
+    #abort_listener: (*BodyAbortListener)? = null,
 
     const ResponseMixin = BodyMixin(Response);
     pub const js = jsc.Codegen.JSResponse;
@@ -361,6 +407,19 @@ pub struct Init {
             return _.#body.value.Locked.readable.get(globalObject);
         }
         return null;
+    }
+
+    fn attachAbortSignal(*_, globalObject: *jsc.JSGlobalObject, signal: *jsc.WebCore.AbortSignal) {
+        if (old := _.#abort_listener) {
+            _.#abort_listener = null;
+            old.deinit();
+        }
+        let listener = bun.new(BodyAbortListener, BodyAbortListener{
+            response: _,
+            global: globalObject,
+        });
+        listener.signal = signal.listen(BodyAbortListener, listener, BodyAbortListener.onAbort);
+        _.#abort_listener = listener;
     }
 
     fn detachReadableStream(*_, globalObject: *jsc.JSGlobalObject) {
@@ -577,6 +636,10 @@ pub struct Init {
     }
 
     fn destroy(*_) {
+        if (listener := _.#abort_listener) {
+            _.#abort_listener = null;
+            listener.deinit();
+        }
         _.#init.deinit(bun.default_allocator);
         _.#body.deinit(bun.default_allocator);
         _.#url.deref();

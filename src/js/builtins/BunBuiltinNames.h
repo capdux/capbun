@@ -109,6 +109,7 @@ using namespace JSC;
     macro(format) \
     macro(fulfillModuleSync) \
     macro(esmNamespaceForCjs) \
+    macro(esmRegistryHasEvaluated) \
     macro(esmRegistryDelete) \
     macro(esmRegistryEvaluatedKeys) \
     macro(esmLoadSync) \

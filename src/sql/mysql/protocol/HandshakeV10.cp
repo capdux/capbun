@@ -6,6 +6,7 @@ import StatusFlagsMod from "../StatusFlags.zig";
 import NewReaderMod from "./NewReader.zig";
 
 const CharacterSet = CharacterSetMod.CharacterSet;
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 const Data = DataMod.Data;
 const StatusFlags = StatusFlagsMod.StatusFlags;
 const NewReader = NewReaderMod.NewReader;
@@ -27,6 +28,7 @@ struct DataGuard {
     auth_plugin_data_part_1: [8]u8 = undefined,
     auth_plugin_data_part_2: []const u8 = empty_u8[0..0],
     capability_flags: Capabilities = Capabilities{},
+    mariadb_capability_flags: MariaDBCapabilities = MariaDBCapabilities{},
     character_set: CharacterSet = CharacterSet.default,
     status_flags: StatusFlags = StatusFlags{},
     auth_plugin_name: Data = .empty,
@@ -65,7 +67,11 @@ struct DataGuard {
             auth_plugin_data_len = 21;
         }
 
-        reader.skip(10);
+        reader.skip(6);
+        const mariadb_flags = reader.int(u32)?;
+        if (!_.capability_flags.CLIENT_LONG_PASSWORD) {
+            _.mariadb_capability_flags = MariaDBCapabilities.fromInt(mariadb_flags);
+        }
 
         const remaining_auth_len = @max(13, auth_plugin_data_len - 8);
         let auth_data_2_guard = DataGuard{ data: reader.read(remaining_auth_len)? };

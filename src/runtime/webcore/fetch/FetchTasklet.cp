@@ -573,18 +573,17 @@ export class FetchTasklet {
                     )?;
                 }
             }
+            if (response := _.getCurrentResponse()) {
+                _guard_err.active = false;
+                let body = response.getBodyValue();
+                body.toErrorInstance(err, globalThis)?;
+            }
             if (sink := _.sink) {
                 if (js_err == .zero) {
                     js_err = err.toJS(globalThis);
                     js_err.ensureStillAlive();
                 }
                 sink.cancel(js_err);
-                return;
-            }
-            if (response := _.getCurrentResponse()) {
-                _guard_err.active = false;
-                let body = response.getBodyValue();
-                body.toErrorInstance(err, globalThis)?;
             }
             return;
         }
@@ -757,9 +756,19 @@ export class FetchTasklet {
         const tracker = _.tracker;
         tracker.willDispatch(globalThis);
         const _guard_dispatch = PromiseDispatchGuard{ task: _, tracker: tracker, globalThis: globalThis };
-        const success = _.result.isSuccess();
+        const success = _.result.isSuccess() || _.metadata != null;
         const result = if (success)
-            jsc.Strong.Optional.create(_.onResolve(), globalThis)
+            brk: {
+                if (!_.result.isSuccess()) {
+                    if (sink := _.sink) {
+                        let value = _.onReject();
+                        const _guard_value = DeinitGuard<Body.Value.ValueError>{ ptr: &value };
+                        const err = value.toJS(globalThis);
+                        sink.cancel(err);
+                    }
+                }
+                break :brk jsc.Strong.Optional.create(_.onResolve(), globalThis);
+            }
         else
             brk: {
                 let value = _.onReject();
@@ -1201,6 +1210,13 @@ export class FetchTasklet {
         response_js.ensureStillAlive();
         _.response = jsc.Weak(FetchTasklet).create(response_js, _.global_this, .FetchResponse, _);
         _.native_response = response.ref();
+        if (signal := _.signal) {
+            if (!signal.aborted()) {
+                if (comptime @hasDecl(Response, "attachAbortSignal")) {
+                    response.attachAbortSignal(@as(*jsc.JSGlobalObject, _.global_this), signal);
+                }
+            }
+        }
         return response_js;
     }
 
@@ -1407,6 +1423,7 @@ export class FetchTasklet {
 
     pub fn writeRequestData(*_, data: []const u8): ResumableSinkBackpressure {
         log("writeRequestData {}", .{data.len});
+        if (data.len == 0) return .want_more;
         if (signal := _.signal) {
             if (signal.aborted()) {
                 return .done;

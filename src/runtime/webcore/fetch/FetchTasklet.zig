@@ -840,6 +840,13 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                         _ = try readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator);
                     }
                 }
+                if (self.getCurrentResponse()) |response| {
+                    _ = &response;
+                    _guard_err.active = false;
+                    var body = response.getBodyValue();
+                    _ = &body;
+                    _ = try body.toErrorInstance(err, globalThis);
+                }
                 if (self.sink) |sink| {
                     _ = &sink;
                     if ((js_err == .zero)) {
@@ -847,14 +854,6 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                         _ = js_err.ensureStillAlive();
                     }
                     _ = sink.cancel(js_err);
-                    return;
-                }
-                if (self.getCurrentResponse()) |response| {
-                    _ = &response;
-                    _guard_err.active = false;
-                    var body = response.getBodyValue();
-                    _ = &body;
-                    _ = try body.toErrorInstance(err, globalThis);
                 }
                 return;
             }
@@ -1003,8 +1002,23 @@ pub fn onProgressUpdate(self: *FetchTasklet) !void {
             _ = &_guard_dispatch;
             var ___guard_dispatch_moved = false; _ = &___guard_dispatch_moved;
             defer if (!___guard_dispatch_moved) { ___guard_dispatch_moved = true; const __T = @TypeOf(_guard_dispatch); if (@typeInfo(__T) == .optional) { if (_guard_dispatch) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dispatch.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dispatch; _drop_val.__cp_deinit(); } };
-            const success = self.result.isSuccess();
-            const result = (if (success) jsc.Strong.Optional.create(self.onResolve(), globalThis) else brk: {
+            const success = (self.result.isSuccess() or (self.metadata != null));
+            const result = (if (success) brk: {
+            if ((!self.result.isSuccess())) {
+                if (self.sink) |sink| {
+                    _ = &sink;
+                    var value = self.onReject();
+                    _ = &value;
+                    var _guard_value = DeinitGuard(Body.Value.ValueError){ .ptr = (&value) };
+                    _ = &_guard_value;
+                    var ___guard_value_moved = false; _ = &___guard_value_moved;
+                    defer if (!___guard_value_moved) { ___guard_value_moved = true; const __T = @TypeOf(_guard_value); if (@typeInfo(__T) == .optional) { if (_guard_value) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_value.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_value; _drop_val.__cp_deinit(); } };
+                    const err = value.toJS(globalThis);
+                    _ = sink.cancel(err);
+                }
+            }
+            break :brk jsc.Strong.Optional.create(self.onResolve(), globalThis);
+} else brk: {
             var value = self.onReject();
             _ = &value;
             const err = value.toJS(globalThis);
@@ -1333,6 +1347,14 @@ pub fn onResolve(self: *FetchTasklet) JSValue {
             _ = response_js.ensureStillAlive();
             self.response = jsc.Weak(FetchTasklet).create(response_js, self.global_this, .FetchResponse, self);
             self.native_response = response.ref();
+            if (self.signal) |signal| {
+                _ = &signal;
+                if ((!signal.aborted())) {
+                    if (comptime @hasDecl(Response, "attachAbortSignal")) {
+                        _ = response.attachAbortSignal(@as(*jsc.JSGlobalObject, @ptrCast(@alignCast(self.global_this))), signal);
+                    }
+                }
+            }
             return response_js;
     }
 
@@ -1491,6 +1513,9 @@ pub fn skipChunkedFraming(self: *const FetchTasklet) bool {
 
 pub fn writeRequestData(self: *FetchTasklet, data: []const u8) ResumableSinkBackpressure {
             _ = log("writeRequestData {}", .{ data.len });
+            if ((data.len == 0)) {
+                return .want_more;
+            }
             if (self.signal) |signal| {
                 _ = &signal;
                 if (signal.aborted()) {

@@ -3,7 +3,7 @@ const types = require("node:util/types");
 const EventEmitter = require("node:events");
 const fs = $zig("node_fs_binding.zig", "createBinding") as $ZigGeneratedClasses.NodeJSFS;
 const { glob } = require("internal/fs/glob");
-const { validateInteger } = require("internal/validators");
+const { validateInteger, validateAbortSignal } = require("internal/validators");
 
 const constants = $processBindingConstants.fs;
 
@@ -62,9 +62,37 @@ function watch(
     options = { encoding: options };
   }
   const queue = $createFIFO();
+  const signal = options?.signal;
+  validateAbortSignal(signal, "options.signal");
+  function makeAbortError() {
+    return $makeAbortError(undefined, { cause: signal!.reason });
+  }
+
+  // node never creates the native handle when the signal is already
+  // aborted (its async generator throws on first next() before opening
+  // it); creating one here would leak it, since the "abort" event never
+  // fires for a pre-aborted signal.
+  if (signal?.aborted) {
+    return {
+      [Symbol.asyncIterator]() {
+        let closed = false;
+        return {
+          async next() {
+            if (closed) return { value: undefined, done: true };
+            closed = true;
+            throw makeAbortError();
+          },
+          return() {
+            closed = true;
+            return { value: undefined, done: true };
+          },
+        };
+      },
+    };
+  }
 
   const watcher = fs.watch(filename, options || {}, (eventType: string, filename: string | Buffer | undefined) => {
-    queue.push({ eventType, filename });
+    queue.push({ __proto__: null, eventType, filename });
     if (nextEventResolve) {
       const resolve = nextEventResolve;
       nextEventResolve = null;
@@ -72,20 +100,40 @@ function watch(
     }
   });
 
+  function onAbort() {
+    watcher.close();
+    if (nextEventResolve) {
+      const resolve = nextEventResolve;
+      nextEventResolve = null;
+      resolve();
+    }
+  }
+  signal?.addEventListener("abort", onAbort, { once: true });
+  function removeAbortListener() {
+    signal?.removeEventListener("abort", onAbort);
+  }
+
   return {
     [Symbol.asyncIterator]() {
       let closed = false;
       return {
         async next() {
           while (!closed) {
+            if (signal?.aborted) {
+              closed = true;
+              throw makeAbortError();
+            }
             let event: Event;
             while ((event = queue.shift() as Event)) {
               if (event.eventType === "close") {
                 closed = true;
+                removeAbortListener();
                 return { value: undefined, done: true };
               }
               if (event.eventType === "error") {
                 closed = true;
+                watcher.close();
+                removeAbortListener();
                 throw event.filename;
               }
               return { value: event, done: false };
@@ -101,6 +149,7 @@ function watch(
           if (!closed) {
             watcher.close();
             closed = true;
+            removeAbortListener();
             if (nextEventResolve) {
               const resolve = nextEventResolve;
               nextEventResolve = null;

@@ -736,6 +736,7 @@ pub struct AsyncModule {
 
         let printer = VirtualMachine.source_code_printer.?.*;
         printer.ctx.reset();
+        printer.written = -1;
 
         {
             let mapper = jsc_vm.sourceMapHandler(&printer);

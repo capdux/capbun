@@ -645,6 +645,7 @@ else => @compileError("unreachable"),
         var printer = source_code_printer.*;
         _ = &printer;
         _ = printer.ctx.reset();
+        printer.written = -1;
         defer {
         source_code_printer.* = printer;
         }

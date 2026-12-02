@@ -193,7 +193,7 @@ pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
                         _ = stream.session.fail(stream, error.HTTP3ProtocolError);
                         return;
                     }
-                    _ = stream.decoded_headers.appendAssumeCapacity(.{ .name = name, .value = value });
+                    _ = stream.decoded_headers.appendAssumeCapacity(.{ .name = name, .value = bun.strings.trim(value, " \t") });
                 }
                 i = (i + 1);
             }

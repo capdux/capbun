@@ -98,6 +98,8 @@ void BroadcastChannel::close()
     if (prev & Closed)
         return;
     BunBroadcastChannelRegistry::singleton().unsubscribe(m_name, *this);
+    if (auto* context = scriptExecutionContext())
+        jsUnref(context->jsGlobalObject());
 }
 
 void BroadcastChannel::contextDestroyed()

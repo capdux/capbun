@@ -58,7 +58,7 @@ pub fn NewReaderWrap(
 
         pub fn peek(): []const u8 {
             let w = _.wrapped;
-            return if (comptime @typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *Context) peekFn(&w) else peekFn(w);
+            return if (comptime @typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *Context || @typeInfo(@TypeOf(peekFn)).@"fn".params[0].type.? == *const Context) peekFn(&w) else peekFn(w);
         }
 
         pub inline fn readZ(): AnyPostgresError!Data {
@@ -85,7 +85,7 @@ pub fn NewReaderWrap(
         }
 
         pub fn peekInt(comptime Int: type): Int? {
-            const remain = _.peek();
+            const remain: []const u8 = _.peek();
             if (remain.len < @sizeOf(Int)) {
                 return null;
             }

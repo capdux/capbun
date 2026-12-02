@@ -388,9 +388,9 @@ pub fn drainInternal(self: *JSMySQLConnection) void {
         defer if (!___guard_loop_moved) { ___guard_loop_moved = true; const __T = @TypeOf(_guard_loop); if (@typeInfo(__T) == .optional) { if (_guard_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_loop; _drop_val.__cp_deinit(); } };
         _ = (&_guard_loop);
         _ = self.ensureJSValueIsAlive();
-        _ = (blk_catch_0: { break :blk_catch_0 ((self.#connection.flushQueue()) catch |e| { _ = &e; _ = bun.assert_eql(e, error.AuthenticationFailed);
+        if (self.#connection.flushQueue()) |_| {} else |e| { _ = &e; _ = bun.assert_eql(e, error.AuthenticationFailed);
         _ = self.fail("Authentication failed", e);
-        return; }); });
+        return; }
 }
 
 pub fn deinit(self: *JSMySQLConnection) void {
@@ -466,7 +466,7 @@ pub fn onConnectError(conn: *JSMySQLConnection, s: SocketType, code: i32) void {
             _ = &s;
             _ = &code;
             _ = conn.#connection.setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
-            _ = conn.fail("Connection closed", error.ConnectionClosed);
+            _ = conn.fail("Failed to connect", error.ConnectionRefused);
     }
 
 pub fn onTimeout(conn: *JSMySQLConnection, s: SocketType) void {
@@ -503,7 +503,7 @@ pub fn onData(conn: *JSMySQLConnection, s: SocketType, data: []const u8) void {
             defer if (!___guard_loop_moved) { ___guard_loop_moved = true; const __T = @TypeOf(_guard_loop); if (@typeInfo(__T) == .optional) { if (_guard_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_loop; _drop_val.__cp_deinit(); } };
             _ = (&_guard_loop);
             _ = conn.ensureJSValueIsAlive();
-            _ = (blk_catch_2: { break :blk_catch_2 ((conn.#connection.readAndProcessData(data)) catch |e| { _ = &e; break :blk_catch_2 conn.onError(null, @errorCast(e)); }); });
+            if (conn.#connection.readAndProcessData(data)) |_| {} else |e| { _ = &e; _ = conn.onError(null, @errorCast(e)); }
     }
 
 pub fn onWritable(conn: *JSMySQLConnection, s: SocketType) void {
@@ -546,6 +546,9 @@ pub fn createInstance(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFra
         var ___guard_hostname_str_moved = false; _ = &___guard_hostname_str_moved;
         defer if (!___guard_hostname_str_moved) { ___guard_hostname_str_moved = true; const __T = @TypeOf(_guard_hostname_str); if (@typeInfo(__T) == .optional) { if (_guard_hostname_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_hostname_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_hostname_str; _drop_val.__cp_deinit(); } };
         _ = (&_guard_hostname_str);
+        if ((hostname_str.indexOfAsciiChar(0) != null)) {
+            return globalObject.throwInvalidArguments("hostname must not contain null bytes", .{});
+        }
         const port = try arguments[1].coerce(i32, globalObject);
         const username_str = try arguments[2].toBunString(globalObject);
         var _guard_username_str = ValDerefGuard(bun.String){ .val = username_str };
@@ -632,7 +635,7 @@ else => .disable,
         var b = bun.StringBuilder{  };
         _ = &b;
         b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
-        _ = (blk_catch_2: { break :blk_catch_2 ((b.allocate(bun.default_allocator)) catch |__ce_2| { _ = &__ce_2;  }); });
+        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_2| { _ = &__ce_2;  }
         var u = username_str.toUTF8WithoutRef(bun.default_allocator);
         _ = &u;
         var _guard_u = DeinitGuard(@TypeOf(u)){ .ptr = (blk: {
@@ -1017,12 +1020,12 @@ const owner = ((self.#js_value.tryGet()) orelse (JSValue.zero));
         var ___guard_row_moved = false; _ = &___guard_row_moved;
         defer if (!___guard_row_moved) { ___guard_row_moved = true; const __T = @TypeOf(_guard_row); if (@typeInfo(__T) == .optional) { if (_guard_row) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_row.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_row; _drop_val.__cp_deinit(); } };
         _ = (&_guard_row);
-        _ = (blk_catch_4: { break :blk_catch_4 ((row.decode(allocator, reader)) catch |e| { _ = &e; if ((e == error.ShortRead)) {
+        if (row.decode(allocator, reader)) |_| {} else |e| { _ = &e; if ((e == error.ShortRead)) {
             return error.ShortRead;
         }
         _ = self.#connection.queue.markCurrentRequestAsFinished(request);
         _ = request.reject(self.getQueriesArray(), @errorCast(e));
-        return; }); });
+        return; }
         const pending_value = ((request.getPendingValue()) orelse (.js_undefined));
         const row_value = (blk_catch_5: { break :blk_catch_5 ((row.toJS(self.#globalObject, pending_value, structure, statement.fields_flags, result_mode, cached_structure)) catch |e| { _ = &e; return @errorCast(e); }); });
         if (self.#globalObject.tryTakeException()) |e| {

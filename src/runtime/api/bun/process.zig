@@ -2591,7 +2591,8 @@ if (((i == 1) and (dup2.to == .stderr))) {
                 }
 },
 .inherit => {
-_ = try actions.inherit(fileno);
+_ = bun.sys.updateNonblocking(fileno, false);
+                _ = try actions.inherit(fileno);
 },
 .ipc, .ignore => {
 _ = try actions.openZ(fileno, "/dev/null", (flag | bun.O.CREAT), 436);
@@ -2676,7 +2677,8 @@ _ = try actions.dup2(fd, fileno);
 _ = @panic("TODO dup2 extra fd");
 },
 .inherit => {
-_ = try actions.inherit(fileno);
+_ = bun.sys.updateNonblocking(fileno, false);
+                _ = try actions.inherit(fileno);
                 _ = try extra_fds.append(.unavailable);
 },
 .ignore => {

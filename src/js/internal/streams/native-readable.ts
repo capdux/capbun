@@ -244,7 +244,7 @@ function destroy(this: NativeReadable, error: any, cb: () => void) {
     ptr.cancel(error);
   }
   if (cb) {
-    process.nextTick(cb);
+    process.nextTick(cb, error);
   }
 }
 

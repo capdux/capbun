@@ -93,6 +93,7 @@ connection_id: u32 = 0,
 auth_plugin_data_part_1: [8]u8 = undefined,
 auth_plugin_data_part_2: []const u8 = empty_u8[0..0],
 capability_flags: Capabilities = Capabilities{  },
+mariadb_capability_flags: MariaDBCapabilities = MariaDBCapabilities{  },
 character_set: CharacterSet = CharacterSet.default,
 status_flags: StatusFlags = StatusFlags{  },
 auth_plugin_name: Data = .empty,
@@ -131,7 +132,11 @@ pub fn decodeInternal(self: *HandshakeV10, comptime Context: type, reader: NewRe
         if ((auth_plugin_data_len < 21)) {
             auth_plugin_data_len = 21;
         }
-        _ = reader.skip(10);
+        _ = reader.skip(6);
+        const mariadb_flags = try reader.int(u32);
+        if ((!self.capability_flags.CLIENT_LONG_PASSWORD)) {
+            self.mariadb_capability_flags = MariaDBCapabilities.fromInt(mariadb_flags);
+        }
         const remaining_auth_len = @max(13, (auth_plugin_data_len - 8));
         var auth_data_2_guard = DataGuard{ .data = try reader.read(remaining_auth_len) };
         _ = &auth_data_2_guard;
@@ -144,6 +149,7 @@ pub fn decodeInternal(self: *HandshakeV10, comptime Context: type, reader: NewRe
 }
 pub const decode = decoderWrap(HandshakeV10, decodeInternal).decode;
 const CharacterSet = CharacterSetMod.CharacterSet;
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 const Data = DataMod.Data;
 const StatusFlags = StatusFlagsMod.StatusFlags;
 const NewReader = NewReaderMod.NewReader;

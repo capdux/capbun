@@ -691,6 +691,7 @@ export function isReadableStreamDefaultController(controller) {
 }
 
 export function readDirectStream(stream, sink, underlyingSource) {
+  var closePromise;
   $putByIdDirectPrivate(stream, "underlyingSource", null); // doing this causes isReadableStreamDefaultController to return false
   $putByIdDirectPrivate(stream, "start", undefined);
   function close(stream, reason) {
@@ -732,6 +733,15 @@ export function readDirectStream(stream, sink, underlyingSource) {
       }
       stream = undefined;
     }
+    if (closePromise) {
+      if (reason) {
+        $rejectPromise(closePromise, reason);
+        $markPromiseAsHandled(closePromise);
+      } else {
+        $resolvePromise(closePromise, undefined);
+      }
+      closePromise = undefined;
+    }
   }
 
   if (!underlyingSource.pull) {
@@ -761,6 +771,10 @@ export function readDirectStream(stream, sink, underlyingSource) {
       close(stream, e);
       throw e;
     });
+  }
+  if (stream && $getByIdDirectPrivate(stream, "state") === $streamReadable) {
+    closePromise = $newPromise();
+    return closePromise;
   }
 }
 

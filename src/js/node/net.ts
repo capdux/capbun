@@ -92,13 +92,13 @@ const kended = Symbol("ended");
 const kwriteCallback = Symbol("writeCallback");
 const kSocketClass = Symbol("kSocketClass");
 const kConnectReq = Symbol("kConnectReq");
+const kOnUpgradedClose = Symbol("kOnUpgradedClose");
+const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
+const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
+const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
 
 function endNT(socket, callback, err) {
-  if (typeof socket.$end === "function") {
-    socket.$end();
-  } else if (typeof socket.end === "function") {
-    socket.end();
-  }
+  socket?.shutdown?.();
   callback(err);
 }
 function emitCloseNT(self, hasError) {
@@ -982,8 +982,100 @@ Socket.prototype[kAttach] = function (port, socket) {
   SocketHandlers.drain(socket);
 };
 
+function onUpgradedClose(self, connection) {
+  if (self[kupgraded] !== connection) return;
+  if ((self[kended] || self._readableState?.ended) && !self.readableEnded) {
+    self.once("end", self[kOnUpgradedClose]);
+  } else {
+    self.destroy();
+  }
+}
+
+function destroyWhenUpgradedCloses(self, connection) {
+  connection.once("close", (self[kOnUpgradedClose] = onUpgradedClose.bind(null, self, connection)));
+}
+
+function onUpgradedError(self, err) {
+  if (self.destroyed || self._hadError) return;
+  self._hadError = true;
+  if (self._controlReleased) {
+    self._emitTLSError(err);
+  } else if (self.server) {
+    self._emitTLSError(err);
+    self.destroy();
+  } else {
+    self.destroy(err);
+  }
+}
+
+function linkUpgraded(self, connection) {
+  const isSocket = connection instanceof Socket;
+  self[kupgraded] = connection;
+  self._parent = isSocket ? connection : null;
+  destroyWhenUpgradedCloses(self, connection);
+  connection.on("error", onUpgradedError.bind(null, self));
+  self.connecting = isSocket && (connection.connecting || !connection._handle);
+}
+
+function onUpgradedConnect(self, connection) {
+  if (self.destroyed || self[kupgraded] !== connection) return;
+  self.connecting = false;
+  self.emit("connect");
+}
+
+function onUpgradedEnd(connection, eof) {
+  if (!connection.destroyed) eof();
+}
+
+function attachTLSEngine(self, connection, options) {
+  const [handle, events] = upgradeDuplexToTLS(connection, options);
+  connection.on("data", events[0]);
+  connection.on("end", onUpgradedEnd.bind(null, connection, events[1]));
+  connection.on("drain", events[2]);
+  connection.on("close", events[3]);
+  // Ensure engine's close handler runs before onUpgradedClose so peer EOF/raw.end()
+  // can push(null) and drain 'end' before destroyWhenUpgradedCloses tears down self.
+  if (self[kOnUpgradedClose]) {
+    connection.removeListener("close", self[kOnUpgradedClose]);
+    connection.once("close", self[kOnUpgradedClose]);
+  }
+  connection.resume();
+  self._handle = handle;
+}
+
+function attachClientTLS(self, connection, tls, upgradeDuplex) {
+  const handle = connection._handle;
+  if (self.destroyed || (!upgradeDuplex && !handle)) return;
+  if (!upgradeDuplex && handle) {
+    upgradeDuplex = isNamedPipeSocket(handle);
+  }
+  const options = { data: { self, req: { oncomplete: afterConnect } }, tls, socket: self[khandlers], isServer: false };
+  try {
+    if (upgradeDuplex) {
+      attachTLSEngine(self, connection, options);
+    } else {
+      const result = upgradeTLSDeferred(handle, options);
+      if (result) {
+        const [raw, tlsHandle] = result;
+        connection._handle = raw;
+        self.once("end", self[kCloseRawConnection]);
+        raw.connecting = false;
+        self._handle = tlsHandle;
+      } else {
+        self._handle = null;
+        throw new Error("Invalid socket");
+      }
+    }
+  } catch (error) {
+    process.nextTick(emitErrorAndCloseNextTick, self, error);
+  }
+}
+
 Socket.prototype[kCloseRawConnection] = function () {
   const connection = this[kupgraded];
+  if (this[kOnUpgradedClose]) {
+    connection.removeListener("close", this[kOnUpgradedClose]);
+  }
   connection.connecting = false;
   connection._handle = null;
   connection.unref();
@@ -1090,98 +1182,21 @@ Socket.prototype.connect = function connect(...args) {
       this._secureEstablished = false;
       this._securePending = true;
       this[kConnectOptions] = options;
-      this.prependListener("end", onConnectEnd);
+      this.removeListener("end", onConnectEnd);
+      if (!this[kStandaloneWrap]) this.prependListener("end", onConnectEnd);
     }
     // start using existing connection
     if (connection) {
       if (connectListener != null) this.once("secureConnect", connectListener);
-      try {
-        // reset the underlying writable object when establishing a new connection
-        // this is a function on `Duplex`, originally defined on `Writable`
-        // https://github.com/nodejs/node/blob/c5cfdd48497fe9bd8dbd55fd1fca84b321f48ec1/lib/net.js#L311
-        // https://github.com/nodejs/node/blob/c5cfdd48497fe9bd8dbd55fd1fca84b321f48ec1/lib/net.js#L1126
-        this._undestroy();
-        const socket = connection._handle;
-        if (!upgradeDuplex && socket) {
-          // if is named pipe socket we can upgrade it using the same wrapper than we use for duplex
-          upgradeDuplex = isNamedPipeSocket(socket);
-        }
-        if (upgradeDuplex) {
-          this[kupgraded] = connection;
-          const [result, events] = upgradeDuplexToTLS(connection, {
-            data: { self: this, req: { oncomplete: afterConnect } },
-            tls,
-            socket: this[khandlers],
-          });
-          connection.on("data", events[0]);
-          connection.on("end", events[1]);
-          connection.on("drain", events[2]);
-          connection.on("close", events[3]);
-          this._handle = result;
-        } else {
-          if (socket) {
-            this[kupgraded] = connection;
-            const result = upgradeTLSDeferred(socket, {
-              data: { self: this, req: { oncomplete: afterConnect } },
-              tls,
-              socket: this[khandlers],
-            });
-            if (result) {
-              const [raw, tls] = result;
-              // replace socket
-              connection._handle = raw;
-              this.once("end", this[kCloseRawConnection]);
-              raw.connecting = false;
-              this._handle = tls;
-            } else {
-              this._handle = null;
-              throw new Error("Invalid socket");
-            }
-          } else {
-            // wait to be connected
-            connection.once("connect", () => {
-              const socket = connection._handle;
-              if (!upgradeDuplex && socket) {
-                // if is named pipe socket we can upgrade it using the same wrapper than we use for duplex
-                upgradeDuplex = isNamedPipeSocket(socket);
-              }
-              if (upgradeDuplex) {
-                this[kupgraded] = connection;
-                const [result, events] = upgradeDuplexToTLS(connection, {
-                  data: { self: this, req: { oncomplete: afterConnect } },
-                  tls,
-                  socket: this[khandlers],
-                });
-                connection.on("data", events[0]);
-                connection.on("end", events[1]);
-                connection.on("drain", events[2]);
-                connection.on("close", events[3]);
-                this._handle = result;
-              } else {
-                this[kupgraded] = connection;
-                const result = upgradeTLSDeferred(connection._handle, {
-                  data: { self: this, req: { oncomplete: afterConnect } },
-                  tls,
-                  socket: this[khandlers],
-                });
-                if (result) {
-                  const [raw, tls] = result;
-                  // replace socket
-                  connection._handle = raw;
-                  this.once("end", this[kCloseRawConnection]);
-                  raw.connecting = false;
-                  this._handle = tls;
-                } else {
-                  this._handle = null;
-                  throw new Error("Invalid socket");
-                }
-              }
-            });
-          }
-        }
-      } catch (error) {
-        process.nextTick(emitErrorAndCloseNextTick, this, error);
-      }
+      // reset the underlying writable object when establishing a new connection
+      // this is a function on `Duplex`, originally defined on `Writable`
+      // https://github.com/nodejs/node/blob/c5cfdd48497fe9bd8dbd55fd1fca84b321f48ec1/lib/net.js#L311
+      // https://github.com/nodejs/node/blob/c5cfdd48497fe9bd8dbd55fd1fca84b321f48ec1/lib/net.js#L1126
+      this._undestroy();
+      linkUpgraded(this, connection);
+      if (upgradeDuplex || !this.connecting) attachClientTLS(this, connection, tls, upgradeDuplex);
+      else connection.once("connect", attachClientTLS.bind(null, this, connection, tls, false));
+      if (this.connecting) connection.once("connect", onUpgradedConnect.bind(null, this, connection));
       return this;
     }
   }
@@ -1363,6 +1378,29 @@ Socket.prototype.pause = function pause() {
     this._handle?.pause();
   }
   return Duplex.prototype.pause.$call(this);
+};
+
+Socket.prototype[kUpgradeServerTLS] = function (connection, tls, socketHandlers) {
+  linkUpgraded(this, connection);
+  const options = {
+    isServer: true,
+    tls,
+    socket: socketHandlers,
+    data: { self: this },
+  };
+  try {
+    attachTLSEngine(this, connection, options);
+  } catch (error) {
+    process.nextTick(emitErrorAndCloseNextTick, this, error);
+  }
+};
+
+Socket.prototype[kUpgradeClientTLS] = function (connection, servername) {
+  Socket.prototype.connect.$call(this, {
+    socket: connection,
+    servername,
+    rejectUnauthorized: this._rejectUnauthorized,
+  });
 };
 
 Socket.prototype.read = function read(size) {

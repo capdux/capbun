@@ -1,5 +1,74 @@
 import std from "std";
 
+pub struct MariaDBCapabilities {
+    MARIADB_CLIENT_PROGRESS: bool = false,
+    MARIADB_CLIENT_COM_MULTI: bool = false,
+    MARIADB_CLIENT_STMT_BULK_OPERATIONS: bool = false,
+    MARIADB_CLIENT_EXTENDED_TYPE_INFO: bool = false,
+    MARIADB_CLIENT_CACHE_METADATA: bool = false,
+    MARIADB_CLIENT_BULK_UNIT_RESULTS: bool = false,
+
+    const _MARIADB_CLIENT_PROGRESS = 1;
+    const _MARIADB_CLIENT_COM_MULTI = 2;
+    const _MARIADB_CLIENT_STMT_BULK_OPERATIONS = 4;
+    const _MARIADB_CLIENT_EXTENDED_TYPE_INFO = 8;
+    const _MARIADB_CLIENT_CACHE_METADATA = 16;
+    const _MARIADB_CLIENT_BULK_UNIT_RESULTS = 32;
+
+    pub fn toInt(): u32 {
+        let value: u32 = 0;
+
+        const fields: [6][]const u8 = [
+            "MARIADB_CLIENT_PROGRESS",
+            "MARIADB_CLIENT_COM_MULTI",
+            "MARIADB_CLIENT_STMT_BULK_OPERATIONS",
+            "MARIADB_CLIENT_EXTENDED_TYPE_INFO",
+            "MARIADB_CLIENT_CACHE_METADATA",
+            "MARIADB_CLIENT_BULK_UNIT_RESULTS",
+        ];
+        @for (field of fields) {
+            if (@field(_, field)) {
+                value |= @field(MariaDBCapabilities, "_" ++ field);
+            }
+        }
+
+        return value;
+    }
+
+    pub static fn fromInt(flags: u32): MariaDBCapabilities {
+        let res: MariaDBCapabilities = MariaDBCapabilities{};
+        @for (field of comptime std.meta.fieldNames(MariaDBCapabilities)) {
+            @field(res, field) = (@field(MariaDBCapabilities, "_" ++ field) & flags) != 0;
+        }
+        return res;
+    }
+
+    pub fn intersect(other: MariaDBCapabilities): MariaDBCapabilities {
+        return fromInt(_.toInt() & other.toInt());
+    }
+
+    pub static fn getDefaultCapabilities(): MariaDBCapabilities {
+        return MariaDBCapabilities{
+            MARIADB_CLIENT_EXTENDED_TYPE_INFO: true,
+        };
+    }
+
+    pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
+        let first = true;
+        @for (field of comptime std.meta.fieldNames(MariaDBCapabilities)) {
+            if (@TypeOf(@field(_, field)) == bool) {
+                if (@field(_, field)) {
+                    if (!first) {
+                        writer.writeAll(", ")?;
+                    }
+                    first = false;
+                    writer.writeAll(field)?;
+                }
+            }
+        }
+    }
+}
+
 @root struct Capabilities {
     CLIENT_LONG_PASSWORD: bool = false,
     CLIENT_FOUND_ROWS: bool = false,

@@ -39,6 +39,9 @@ pub fn ConnectionCtorArgs(comptime SSLMode: type): type {
         ): bun.JSError!Self? {
             let hostname_str = (arguments[0].toBunString(globalObject))?;
             errdefer hostname_str.deref();
+            if (hostname_str.indexOfAsciiChar(0) != null) {
+                return globalObject.throwInvalidArguments("hostname must not contain null bytes", {});
+            }
             const port = (arguments[1].coerce(i32, globalObject))?;
             let username_str = (arguments[2].toBunString(globalObject))?;
             errdefer username_str.deref();

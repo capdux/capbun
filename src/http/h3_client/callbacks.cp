@@ -131,7 +131,7 @@ export fn register(qctx: *quic.Context) {
                     stream.session.fail(stream, error.HTTP3ProtocolError);
                     return;
                 }
-                stream.decoded_headers.appendAssumeCapacity({ name: name, value: value });
+                stream.decoded_headers.appendAssumeCapacity({ name: name, value: bun.strings.trim(value, " \t") });
             }
             i += 1;
         }

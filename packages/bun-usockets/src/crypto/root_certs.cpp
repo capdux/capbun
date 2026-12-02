@@ -2,6 +2,8 @@
 #include "./root_certs_header.h"
 #include "./internal/internal.h"
 #include <mutex>
+#include <vector>
+#include <stdint.h>
 #include <string.h>
 #include <errno.h>
 #include "./default_ciphers.h"
@@ -11,11 +13,17 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
 #else
 // Linux/Unix includes
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 static const int root_certs_size = sizeof(root_certs) / sizeof(root_certs[0]);
 
@@ -218,15 +226,159 @@ STACK_OF(X509) *us_get_root_system_cert_instances() {
   return system_certs;
 }
 
+// Reads $SSL_CERT_FILE (skipping if set to empty string), falling back to
+// X509_get_default_cert_file() when unset. Non-regular files (pipes/FIFOs) are
+// read once under a process-wide mutex and cached for both the default store
+// and the system store.
+extern "C" void read_openssl_default_cert_file(
+    void (*on_file)(void *ctx, const unsigned char *data, size_t len, bool has_stat, uint64_t dev, uint64_t ino),
+    void *ctx) {
+  if (!on_file) {
+    return;
+  }
+
+  const char *env_file = getenv(X509_get_default_cert_file_env());
+  const char *path = nullptr;
+  if (env_file != nullptr) {
+    if (env_file[0] == '\0') {
+      return;
+    }
+    path = env_file;
+  } else {
+    path = X509_get_default_cert_file();
+  }
+
+  if (!path || path[0] == '\0') {
+    return;
+  }
+
+  static std::mutex streamed_mutex;
+  static bool has_streamed = false;
+  static std::vector<unsigned char> *streamed_bytes = nullptr;
+
+  std::unique_lock<std::mutex> lock(streamed_mutex);
+  if (has_streamed) {
+    const unsigned char *data = streamed_bytes->data();
+    size_t len = streamed_bytes->size();
+    lock.unlock();
+    on_file(ctx, data, len, false, 0, 0);
+    return;
+  }
+
+#ifdef _WIN32
+  int fd = _open(path, _O_RDONLY | _O_BINARY);
+  if (fd < 0) {
+    return;
+  }
+  struct _stat64 st;
+  bool is_reg = (_fstat64(fd, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG);
+  std::vector<unsigned char> buf;
+  unsigned char tmp[8192];
+  for (;;) {
+    int n = _read(fd, tmp, sizeof(tmp));
+    if (n > 0) {
+      buf.insert(buf.end(), tmp, tmp + n);
+    } else if (n == 0) {
+      break;
+    } else {
+      _close(fd);
+      return;
+    }
+  }
+  _close(fd);
+#else
+  int fd;
+  do {
+    fd = open(path, O_RDONLY | O_CLOEXEC);
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) {
+    return;
+  }
+
+  struct stat st;
+  bool is_reg = (fstat(fd, &st) == 0 && S_ISREG(st.st_mode));
+  std::vector<unsigned char> buf;
+  unsigned char tmp[8192];
+  for (;;) {
+    ssize_t n = read(fd, tmp, sizeof(tmp));
+    if (n > 0) {
+      buf.insert(buf.end(), tmp, tmp + n);
+    } else if (n == 0) {
+      break;
+    } else if (errno == EINTR) {
+      continue;
+    } else {
+      close(fd);
+      return;
+    }
+  }
+  close(fd);
+#endif
+
+  if (is_reg) {
+    uint64_t dev = static_cast<uint64_t>(st.st_dev);
+    uint64_t ino = static_cast<uint64_t>(st.st_ino);
+    lock.unlock();
+    on_file(ctx, buf.data(), buf.size(), true, dev, ino);
+    return;
+  }
+
+  streamed_bytes = new std::vector<unsigned char>(std::move(buf));
+  has_streamed = true;
+  const unsigned char *data = streamed_bytes->data();
+  size_t len = streamed_bytes->size();
+  lock.unlock();
+  on_file(ctx, data, len, false, 0, 0);
+}
+
+static void add_pem_bytes_to_store(void *ctx, const unsigned char *data, size_t len, bool /*has_stat*/, uint64_t /*dev*/, uint64_t /*ino*/) {
+  X509_STORE *store = static_cast<X509_STORE *>(ctx);
+  if (!store || !data || len == 0 || len > INT_MAX) {
+    return;
+  }
+
+  BIO *bio = BIO_new_mem_buf(data, static_cast<int>(len));
+  if (!bio) {
+    return;
+  }
+
+  STACK_OF(X509_INFO) *inf = PEM_X509_INFO_read_bio(bio, nullptr, us_no_password_callback, nullptr);
+  BIO_free(bio);
+  if (inf) {
+    for (size_t i = 0; i < sk_X509_INFO_num(inf); i++) {
+      X509_INFO *itmp = sk_X509_INFO_value(inf, i);
+      if (itmp->x509) {
+        X509_STORE_add_cert(store, itmp->x509);
+      }
+      if (itmp->crl) {
+        X509_STORE_add_crl(store, itmp->crl);
+      }
+    }
+    sk_X509_INFO_pop_free(inf, X509_INFO_free);
+  }
+  ERR_clear_error();
+}
+
 extern "C" X509_STORE *us_get_default_ca_store() {
   X509_STORE *store = X509_STORE_new();
   if (store == NULL) {
     return NULL;
   }
 
-  if (!X509_STORE_set_default_paths(store)) {
-    X509_STORE_free(store);
-    return NULL;
+  read_openssl_default_cert_file(add_pem_bytes_to_store, store);
+
+  const char *cert_dir = getenv(X509_get_default_cert_dir_env());
+  if (!cert_dir) {
+    cert_dir = X509_get_default_cert_dir();
+  }
+  if (cert_dir && cert_dir[0]) {
+    X509_LOOKUP *lookup = X509_STORE_add_lookup(store, X509_LOOKUP_hash_dir());
+    if (lookup == NULL) {
+      X509_STORE_free(store);
+      return NULL;
+    }
+    X509_LOOKUP_add_dir(lookup, cert_dir, X509_FILETYPE_PEM);
+    ERR_clear_error();
   }
 
   us_default_ca_certificates *default_ca_certificates = us_get_default_ca_certificates();

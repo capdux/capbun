@@ -660,6 +660,7 @@ pub fn transpileSourceCode(
 
             let printer = source_code_printer.*;
             printer.ctx.reset();
+            printer.written = -1;
             defer source_code_printer.* = printer;
             * = brk: {
                 let mapper = jsc_vm.sourceMapHandler(&printer);

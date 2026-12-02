@@ -6,6 +6,7 @@ import Auth from "../../sql/mysql/protocol/Auth.zig";
 import AuthSwitchRequest from "../../sql/mysql/protocol/AuthSwitchRequest.zig";
 import AuthSwitchResponse from "../../sql/mysql/protocol/AuthSwitchResponse.zig";
 import Capabilities from "../../sql/mysql/Capabilities.zig";
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 import ColumnDefinition41 from "../../sql/mysql/protocol/ColumnDefinition41.zig";
 import EOFPacket from "../../sql/mysql/protocol/EOFPacket.zig";
 import HandshakeResponse41 from "../../sql/mysql/protocol/HandshakeResponse41.zig";
@@ -203,6 +204,7 @@ export struct Reader {
     @"#server_version": ByteList = ByteList{},
     @"#connection_id": u32 = 0,
     @"#capabilities": Capabilities = Capabilities{},
+    @"#mariadb_capabilities": MariaDBCapabilities = MariaDBCapabilities{},
     @"#character_set": CharacterSet = CharacterSet.default,
     @"#status_flags": StatusFlags = StatusFlags{},
 
@@ -569,6 +571,8 @@ export struct Reader {
         _.@"#connection_id" = handshake.connection_id;
         _.@"#capabilities" = Capabilities.getDefaultCapabilities(_.@"#ssl_mode" != .disable, _.@"#database".len > 0)
             .intersect(handshake.capability_flags);
+        _.@"#mariadb_capabilities" = MariaDBCapabilities.getDefaultCapabilities()
+            .intersect(handshake.mariadb_capability_flags);
 
         _.@"#character_set" = CharacterSet.default;
         _.@"#status_flags" = handshake.status_flags;
@@ -607,6 +611,7 @@ export struct Reader {
         if (_.@"#capabilities".CLIENT_SSL) {
             let response = SSLRequest{
                 capability_flags: _.@"#capabilities",
+                mariadb_capability_flags: _.@"#mariadb_capabilities",
                 max_packet_size: 0,
                 character_set: CharacterSet.default,
                 has_connection_attributes: true,
@@ -660,6 +665,7 @@ export struct Reader {
     }
 
     pub fn handleAuth(*_, comptime Context: type, reader: NewReader(Context), header_length: u24): anyerror!void {
+        if (header_length == 0) return error.MalformedPacket;
         const first_byte = reader.int(u8)?;
         reader.skip(-1);
 
@@ -767,6 +773,9 @@ export struct Reader {
                     }
                     _.@"#auth_switch_count" += 1;
                     const auth_data = auth_switch.plugin_data.slice();
+                    if (auth_data.len < 20) {
+                        return error.MissingAuthData;
+                    }
                     _.@"#auth_plugin" = auth_method;
                     _.@"#auth_data".clearRetainingCapacity();
                     _.@"#auth_data".appendSlice(auth_data)?;
@@ -842,6 +851,7 @@ export struct Reader {
 
         let response = HandshakeResponse41{
             capability_flags: _.@"#capabilities",
+            mariadb_capability_flags: _.@"#mariadb_capabilities",
             max_packet_size: 0,
             character_set: CharacterSet.default,
             username: Data{ temporary: _.@"#user" },
@@ -945,17 +955,18 @@ export struct Reader {
                 _.checkIfPreparedStatementIsDone(statement);
                 return;
             }
+            const extended_type_info = _.@"#mariadb_capabilities".MARIADB_CLIENT_EXTENDED_TYPE_INFO;
             if (statement.params_received < statement.params.len) {
                 let column = ColumnDefinition41{};
                 const _guard_column = DeinitGuard<ColumnDefinition41>{ ptr: &column };
-                column.decode(reader)?;
+                column.decodeWithExtended(reader, extended_type_info)?;
                 statement.params[statement.params_received] = MySQLStatement.Param{
                     type: column.column_type,
                     flags: column.flags,
                 };
                 statement.params_received += 1;
             } else if (statement.columns_received < statement.columns.len) {
-                statement.columns[statement.columns_received].decode(reader)?;
+                statement.columns[statement.columns_received].decodeWithExtended(reader, extended_type_info)?;
                 statement.columns_received += 1;
             }
             if (_.@"#capabilities".CLIENT_DEPRECATE_EOF) {
@@ -1128,7 +1139,7 @@ export struct Reader {
                     statement.execution_flags.header_received = true;
                     return;
                 } else if (statement.columns_received < statement.columns.len) {
-                    statement.columns[statement.columns_received].decode(reader)?;
+                    statement.columns[statement.columns_received].decodeWithExtended(reader, _.@"#mariadb_capabilities".MARIADB_CLIENT_EXTENDED_TYPE_INFO)?;
                     statement.columns_received += 1;
                 } else {
                     if (pkt_type == .EOF && header_length < 0xFFFFFF) {

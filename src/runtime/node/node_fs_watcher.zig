@@ -642,9 +642,9 @@ pub fn emitAbort(self: *FSWatcher, e: jsc.JSValue) void {
                 if (js.listenerGetCached(js_this)) |listener| {
                     _ = &listener;
                     _ = listener.ensureStillAlive();
-                    var args: [2]jsc.JSValue = .{ Bun__domEventNameToJS(self.globalThis, .@"error"), (if (e.isEmptyOrUndefinedOrNull()) jsc.CommonAbortReason.UserAbort.toJS(self.globalThis) else e) };
+                    var args: [3]jsc.JSValue = .{ Bun__domEventNameToJS(self.globalThis, .@"error"), (if (e.isEmptyOrUndefinedOrNull()) jsc.CommonAbortReason.UserAbort.toJS(self.globalThis) else e), jsc.JSValue.jsBoolean(true) };
                     _ = &args;
-                    _ = (blk_catch_2: { break :blk_catch_2 ((listener.callWithGlobalThis(self.globalThis, (&args))) catch |err_val| { _ = &err_val; break :blk_catch_2 self.globalThis.reportActiveExceptionAsUnhandled(err_val); }); });
+                    if (listener.callWithGlobalThis(self.globalThis, (&args))) |_| {} else |err_val| { _ = &err_val; _ = self.globalThis.reportActiveExceptionAsUnhandled(err_val); }
                 }
             }
     }
@@ -667,7 +667,7 @@ pub fn emitError(self: *FSWatcher, e: bun.sys.Error) void {
                     const err_js = (blk_catch_3: { break :blk_catch_3 ((e.toJS(globalObject)) catch |__ce_3| { _ = &__ce_3; return; }); });
                     var args: [2]jsc.JSValue = .{ Bun__domEventNameToJS(globalObject, .@"error"), err_js };
                     _ = &args;
-                    _ = (blk_catch_4: { break :blk_catch_4 ((listener.callWithGlobalThis(globalObject, (&args))) catch |err_val| { _ = &err_val; break :blk_catch_4 self.globalThis.reportActiveExceptionAsUnhandled(err_val); }); });
+                    if (listener.callWithGlobalThis(globalObject, (&args))) |_| {} else |err_val| { _ = &err_val; _ = self.globalThis.reportActiveExceptionAsUnhandled(err_val); }
                 }
             }
     }
@@ -727,7 +727,7 @@ pub fn emit(self: *FSWatcher, file_name: []const u8, comptime event_type: _Event
 pub fn emitJS(listener: jsc.JSValue, globalObject: *jsc.JSGlobalObject, filename: jsc.JSValue, comptime event_type: _EventType) void {
             var args: [2]jsc.JSValue = .{ Bun__domEventNameToJS(globalObject, event_type), filename };
             _ = &args;
-            _ = (blk_catch_7: { break :blk_catch_7 ((listener.callWithGlobalThis(globalObject, (&args))) catch |e| { _ = &e; break :blk_catch_7 globalObject.reportActiveExceptionAsUnhandled(e); }); });
+            if (listener.callWithGlobalThis(globalObject, (&args))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
     }
 
 pub fn doRef(self: *FSWatcher, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {

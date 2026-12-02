@@ -2323,10 +2323,6 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                     const globalThis = server.globalThis;
                     const js_res = err_val.toJSWeak(globalThis);
                     const js_err = js_res[0];
-                    if ((!self.flags.has_written_status)) {
-                        _ = self.runErrorHandler(js_err);
-                        return;
-                    }
                     if ((!js_err.isEmptyOrUndefinedOrNull())) {
                         if (comptime debug_mode) {
                             var exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(self.allocator);
@@ -2336,20 +2332,32 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                             var ___guard_ex_moved = false; _ = &___guard_ex_moved;
                             defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
                             _ = server.vm.runErrorHandler(js_err, (&exception_list));
-                            if (server.dev_server) |dev_server| {
-                                _ = &dev_server;
-                                _ = &dev_server;
-                                const bb = bun.handleOom((DevErrorPage{ .message = "Stream error during server-side rendering", .cwd = server.vm.transpiler.fs.top_level_dir, .exceptions = exception_list.items, .log = null }).render(self.allocator));
-                                defer {
-                                _ = self.allocator.free(bb);
+                            if (self.flags.has_written_status) {
+                                if (server.dev_server) |dev_server| {
+                                    _ = &dev_server;
+                                    _ = &dev_server;
+                                    const bb = bun.handleOom((DevErrorPage{ .message = "Stream error during server-side rendering", .cwd = server.vm.transpiler.fs.top_level_dir, .exceptions = exception_list.items, .log = null }).render(self.allocator));
+                                    defer {
+                                    _ = self.allocator.free(bb);
+                                    }
+                                    _ = resp.write(bb);
+                                    if ((js_res[1] == .Strong)) {
+                                        _ = js_err.unprotect();
+                                    }
+                                    _ = self.endStream(self.shouldCloseConnection());
+                                    return;
                                 }
-                                _ = resp.write(bb);
-                                _ = self.endStream(self.shouldCloseConnection());
-                                return;
                             }
                         } else {
-                            _ = server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            if ((server.vm.worker != null)) {
+                                _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                            } else {
+                                _ = server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            }
                         }
+                    }
+                    if ((js_res[1] == .Strong)) {
+                        _ = js_err.unprotect();
                     }
                 }
                 _ = self.forceClose();

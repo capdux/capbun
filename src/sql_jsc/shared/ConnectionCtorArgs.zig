@@ -87,6 +87,9 @@ pub fn parse(globalObject: *JSGlobalObject, vm: *VirtualMachine, arguments: []co
             errdefer {
             _ = hostname_str.deref();
             }
+            if ((hostname_str.indexOfAsciiChar(0) != null)) {
+                return globalObject.throwInvalidArguments("hostname must not contain null bytes", .{});
+            }
             const port = try arguments[1].coerce(i32, globalObject);
             var username_str = try arguments[2].toBunString(globalObject);
             _ = &username_str;

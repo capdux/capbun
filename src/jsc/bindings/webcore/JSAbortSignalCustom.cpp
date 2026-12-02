@@ -39,34 +39,33 @@ bool JSAbortSignalOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> ha
         return true;
     }
 
-    if (abortSignal.aborted())
-        return false;
-
-    if (abortSignal.isFollowingSignal()) {
-        if (reason) [[unlikely]]
-            *reason = "Is Following Signal"_s;
-        return true;
-    }
-
-    if (abortSignal.hasAbortEventListener()) {
-        if (abortSignal.hasActiveTimeoutTimer()) {
+    if (!abortSignal.aborted()) {
+        if (abortSignal.isFollowingSignal()) {
             if (reason) [[unlikely]]
-                *reason = "Has Timeout And Abort Event Listener"_s;
+                *reason = "Is Following Signal"_s;
             return true;
         }
-        if (abortSignal.isDependent()) {
-            if (!abortSignal.sourceSignals().isEmptyIgnoringNullReferences()) {
+
+        if (abortSignal.hasAbortEventListener()) {
+            if (abortSignal.hasActiveTimeoutTimer()) {
                 if (reason) [[unlikely]]
-                    *reason = "Has Source Signals And Abort Event Listener"_s;
+                    *reason = "Has Timeout And Abort Event Listener"_s;
                 return true;
             }
-        }
+            if (abortSignal.isDependent()) {
+                if (!abortSignal.sourceSignals().isEmptyIgnoringNullReferences()) {
+                    if (reason) [[unlikely]]
+                        *reason = "Has Source Signals And Abort Event Listener"_s;
+                    return true;
+                }
+            }
 
-        // https://github.com/oven-sh/bun/issues/4517
-        if (abortSignal.hasPendingActivity()) {
-            if (reason) [[unlikely]]
-                *reason = "Has Pending Activity"_s;
-            return true;
+            // https://github.com/oven-sh/bun/issues/4517
+            if (abortSignal.hasPendingActivity()) {
+                if (reason) [[unlikely]]
+                    *reason = "Has Pending Activity"_s;
+                return true;
+            }
         }
     }
 

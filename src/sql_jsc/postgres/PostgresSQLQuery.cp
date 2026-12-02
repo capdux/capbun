@@ -7,7 +7,7 @@ import protocol from "../../sql/postgres/PostgresProtocol.zig";
 import std from "std";
 import { CommandTag } from "../../sql/postgres/CommandTag.zig";
 import SQLQueryResultModeMod from "../../sql/shared/SQLQueryResultMode.zig";
-import { AnyPostgresError, postgresErrorToJS } from "../../sql/postgres/AnyPostgresError.zig";
+import { AnyPostgresError, createPostgresError, postgresErrorToJS } from "../../sql/postgres/AnyPostgresError.zig";
 
 const PostgresSQLQueryResultMode = SQLQueryResultModeMod.SQLQueryResultMode;
 
@@ -73,6 +73,7 @@ pub enum QueryStatus: u8 {
     pub const Status = QueryStatus;
 
     statement: (*PostgresSQLStatement)? = null,
+    connection: (*PostgresSQLConnection)? = null,
     query: bun.String = bun.String.empty,
     cursor_name: bun.String = bun.String.empty,
     thisValue: JSRef = JSRef.empty(),
@@ -99,6 +100,10 @@ pub enum QueryStatus: u8 {
     pub fn deinit(*_) {
         if (statement := _.statement) {
             statement.deref();
+        }
+        if (conn := _.connection) {
+            _.connection = null;
+            conn.deref();
         }
         _.query.deref();
         _.cursor_name.deref();
@@ -335,11 +340,7 @@ pub enum QueryStatus: u8 {
 
     pub fn doRun(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         let arguments = callframe.arguments();
-        const connection_opt = arguments[0].as(PostgresSQLConnection);
-        if (connection_opt == null) {
-            return globalObject.throw("connection must be a PostgresSQLConnection", .{});
-        }
-        let connection = connection_opt.?;
+        const connection: *PostgresSQLConnection = arguments[0].as(PostgresSQLConnection) ?? return globalObject.throw("connection must be a PostgresSQLConnection", .{});
 
         let query = arguments[1];
 
@@ -394,6 +395,8 @@ pub enum QueryStatus: u8 {
 
                 return globalObject.throwOutOfMemory();
             };
+            connection.ref();
+            _.connection = arguments[0].as(PostgresSQLConnection);
             connection.poll_ref.ref(globalObject.bunVM());
 
             _.thisValue.upgrade(globalObject);
@@ -580,6 +583,8 @@ pub enum QueryStatus: u8 {
             _.deref();
             return globalObject.throwOutOfMemory();
         };
+        connection.ref();
+        _.connection = arguments[0].as(PostgresSQLConnection);
         connection.poll_ref.ref(globalObject.bunVM());
         _.thisValue.upgrade(globalObject);
 
@@ -595,7 +600,30 @@ pub enum QueryStatus: u8 {
 
     pub fn doCancel(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         * = callframe;
-        * = globalObject;
+        if (_.status == .success || _.status == .fail) {
+            return JSValue.js_undefined;
+        }
+        const conn_opt = _.connection;
+        if (conn_opt == null) {
+            return JSValue.js_undefined;
+        }
+        let conn = conn_opt.?;
+
+        const prev_status = _.status;
+        if (prev_status != .pending) {
+            conn.finishRequest(_);
+            _.flags.awaiting_ready_for_query = true;
+        }
+
+        const js_err = createPostgresError(globalObject, "Query cancelled", .{
+            code: "ERR_POSTGRES_QUERY_CANCELLED",
+        }) catch e => globalObject.takeError(e);
+        _.onJSError(js_err, globalObject);
+
+        if (prev_status == .pending) {
+            conn.advanceAndFlush();
+        }
+        conn.updateRef();
         return JSValue.js_undefined;
     }
 

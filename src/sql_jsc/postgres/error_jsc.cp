@@ -27,8 +27,13 @@ pub fn createPostgresError(
 }
 
 pub fn postgresErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?, pg_err: AnyPostgresError): JSValue {
+    return postgresErrorToJSWithHint(globalObject, message, null, pg_err);
+}
+
+pub fn postgresErrorToJSWithHint(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?, hint: ([]const u8)?, pg_err: AnyPostgresError): JSValue {
     let code: []const u8 = "ERR_POSTGRES_UNEXPECTED_MESSAGE";
     if (pg_err == error.ConnectionClosed) code = "ERR_POSTGRES_CONNECTION_CLOSED"
+    else if (pg_err == error.ConnectionRefused) code = "ERR_POSTGRES_CONNECTION_REFUSED"
     else if (pg_err == error.ExpectedRequest) code = "ERR_POSTGRES_EXPECTED_REQUEST"
     else if (pg_err == error.ExpectedStatement) code = "ERR_POSTGRES_EXPECTED_STATEMENT"
     else if (pg_err == error.InvalidBackendKeyData) code = "ERR_POSTGRES_INVALID_BACKEND_KEY_DATA"
@@ -72,5 +77,5 @@ pub fn postgresErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8
     let buffer_message: [256]u8 = std.mem.zeroes([256]u8);
     const msg = message ?? (std.fmt.bufPrint(buffer_message[0..], "Failed to bind query: {s}", .{@errorName(pg_err)}) catch "Failed to bind query");
 
-    return createPostgresError(globalObject, msg, PostgresErrorOptions{ code: code }) catch e => globalObject.takeError(e);
+    return createPostgresError(globalObject, msg, PostgresErrorOptions{ code: code, hint: hint }) catch e => globalObject.takeError(e);
 }

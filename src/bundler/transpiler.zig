@@ -475,6 +475,8 @@ pub fn configureDefines(self: *Transpiler) !void {
                 if (is_production) {
                     _ = self.options.setProduction(true);
                     _ = self.resolver.opts.setProduction(true);
+                    self.options.force_node_env = .production;
+                    self.resolver.opts.force_node_env = .production;
                 }
             }
     }

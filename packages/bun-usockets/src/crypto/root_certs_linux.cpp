@@ -1,94 +1,238 @@
 #ifndef _WIN32
 #ifndef __APPLE__
 
+#include <algorithm>
+#include <array>
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <limits.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string>
+#include <unordered_set>
+#include <vector>
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/sha.h>
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
-#include <openssl/pem.h>
 
-// Helper function to load certificates from a directory
-static void load_certs_from_directory(const char* dir_path, STACK_OF(X509)* cert_stack, bool accept_hashed) {
-  DIR* dir = opendir(dir_path);
+extern "C" void read_openssl_default_cert_file(
+    void (*on_file)(void *ctx, const unsigned char *data, size_t len, bool has_stat, uint64_t dev, uint64_t ino),
+    void *ctx);
+
+namespace {
+
+struct DevIno {
+  uint64_t dev;
+  uint64_t ino;
+
+  bool operator==(const DevIno &other) const {
+    return dev == other.dev && ino == other.ino;
+  }
+};
+
+struct DevInoHash {
+  size_t operator()(const DevIno &v) const {
+    uint64_t h = v.dev * 0x9e3779b97f4a7c15ULL ^ v.ino;
+    return static_cast<size_t>(h ^ (h >> 32));
+  }
+};
+
+struct Sha256Hash {
+  size_t operator()(const std::array<uint8_t, 32> &digest) const {
+    size_t h = 0;
+    memcpy(&h, digest.data(), sizeof(h));
+    return h;
+  }
+};
+
+int no_password_callback(char * /*buf*/, int /*size*/, int /*rwflag*/, void * /*u*/) {
+  return 0;
+}
+
+struct SystemCertLoader {
+  STACK_OF(X509) *cert_stack;
+  std::unordered_set<DevIno, DevInoHash> seen_inodes;
+  std::unordered_set<std::array<uint8_t, 32>, Sha256Hash> seen_ders;
+  std::vector<unsigned char> buf;
+
+  bool first_visit(uint64_t dev, uint64_t ino) {
+    return seen_inodes.insert({dev, ino}).second;
+  }
+
+  bool has_visited(uint64_t dev, uint64_t ino) const {
+    return seen_inodes.find({dev, ino}) != seen_inodes.end();
+  }
+
+  void load_pem(const unsigned char *data, size_t len) {
+    if (!data || len == 0 || len > INT_MAX) {
+      return;
+    }
+
+    BIO *bio = BIO_new_mem_buf(data, static_cast<int>(len));
+    if (!bio) {
+      return;
+    }
+
+    unsigned char *der = nullptr;
+    long der_len = 0;
+    while (PEM_bytes_read_bio(&der, &der_len, nullptr, "CERTIFICATE", bio, no_password_callback, nullptr) == 1) {
+      if (der_len < 0) {
+        OPENSSL_free(der);
+        break;
+      }
+
+      std::array<uint8_t, 32> digest;
+      SHA256(der, static_cast<size_t>(der_len), digest.data());
+      if (seen_ders.find(digest) != seen_ders.end()) {
+        OPENSSL_free(der);
+        continue;
+      }
+
+      const unsigned char *p = der;
+      X509 *cert = d2i_X509(nullptr, &p, der_len);
+      OPENSSL_free(der);
+      if (!cert) {
+        break;
+      }
+
+      if (!sk_X509_push(cert_stack, cert)) {
+        X509_free(cert);
+        break;
+      }
+      seen_ders.insert(digest);
+    }
+
+    ERR_clear_error();
+    BIO_free(bio);
+  }
+
+  void load_fd(int fd) {
+    struct stat st;
+    if (fstat(fd, &st) == 0 &&
+        !first_visit(static_cast<uint64_t>(st.st_dev), static_cast<uint64_t>(st.st_ino))) {
+      return;
+    }
+
+    buf.clear();
+    unsigned char tmp[8192];
+    for (;;) {
+      ssize_t n = read(fd, tmp, sizeof(tmp));
+      if (n > 0) {
+        buf.insert(buf.end(), tmp, tmp + n);
+      } else if (n == 0) {
+        break;
+      } else if (errno == EINTR) {
+        continue;
+      } else {
+        return;
+      }
+    }
+
+    load_pem(buf.data(), buf.size());
+  }
+};
+
+void on_default_cert_file(void *ctx, const unsigned char *data, size_t len, bool has_stat, uint64_t dev, uint64_t ino) {
+  SystemCertLoader *loader = static_cast<SystemCertLoader *>(ctx);
+  if (has_stat) {
+    loader->first_visit(dev, ino);
+  }
+  loader->load_pem(data, len);
+}
+
+} // namespace
+
+// Helper function to load certificates from a bundle file
+static void load_certs_from_bundle(const char *bundle_path, SystemCertLoader &loader) {
+  int fd;
+  do {
+    fd = open(bundle_path, O_RDONLY | O_CLOEXEC);
+  } while (fd < 0 && errno == EINTR);
+  if (fd < 0) {
+    return;
+  }
+
+  loader.load_fd(fd);
+  close(fd);
+}
+
+// Helper function to load every regular file (after following links) directly in dir_path, in name order.
+static void load_certs_from_directory(const char *dir_path, SystemCertLoader &loader) {
+  DIR *dir = opendir(dir_path);
   if (!dir) {
     return;
   }
 
-  struct dirent* entry;
-  while ((entry = readdir(dir)) != NULL) {
-    // Skip . and ..
+  int dfd = dirfd(dir);
+  struct stat dir_st;
+  if (dfd >= 0 && fstat(dfd, &dir_st) == 0 &&
+      !loader.first_visit(static_cast<uint64_t>(dir_st.st_dev), static_cast<uint64_t>(dir_st.st_ino))) {
+    closedir(dir);
+    return;
+  }
+
+  std::vector<std::string> names;
+  struct dirent *entry;
+  while ((entry = readdir(dir)) != nullptr) {
     if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
       continue;
     }
+    names.emplace_back(entry->d_name);
+  }
 
-    // Accept .crt/.pem/.cer everywhere. Optionally also accept OpenSSL
-    // c_rehash-style names (^[0-9a-f]{8}\.[0-9]+$). accept_hashed is on for
-    // Android system stores (which use ONLY that format) and for SSL_CERT_DIR
-    // env-override directories (so a c_rehash-only dir works); it's off for
-    // the built-in /etc/ssl/certs fallback because Debian has both *.pem and
-    // <hash>.0 symlinks to the SAME files there and we'd double-load.
-    const char* ext = strrchr(entry->d_name, '.');
-    if (!ext) continue;
-    bool ok = strcmp(ext, ".crt") == 0 || strcmp(ext, ".pem") == 0 || strcmp(ext, ".cer") == 0;
-    if (!ok && accept_hashed) {
-      size_t prefix = (size_t)(ext - entry->d_name);
-      if (prefix == 8) {
-        ok = true;
-        for (size_t i = 0; i < 8; i++) {
-          char c = entry->d_name[i];
-          if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { ok = false; break; }
-        }
-        for (const char* p = ext + 1; ok && *p; p++) if (*p < '0' || *p > '9') ok = false;
-        if (ext[1] == '\0') ok = false;
+  std::sort(names.begin(), names.end(), [](const std::string &a, const std::string &b) {
+    return std::lexicographical_compare(
+        reinterpret_cast<const unsigned char *>(a.data()),
+        reinterpret_cast<const unsigned char *>(a.data() + a.size()),
+        reinterpret_cast<const unsigned char *>(b.data()),
+        reinterpret_cast<const unsigned char *>(b.data() + b.size()));
+  });
+
+  for (const std::string &name : names) {
+    struct stat st;
+    if (dfd >= 0) {
+      if (fstatat(dfd, name.c_str(), &st, 0) != 0) {
+        continue;
+      }
+    } else {
+      std::string full_path = std::string(dir_path) + "/" + name;
+      if (stat(full_path.c_str(), &st) != 0) {
+        continue;
       }
     }
-    if (!ok) continue;
-    
-    // Build full path
-    char filepath[PATH_MAX];
-    snprintf(filepath, sizeof(filepath), "%s/%s", dir_path, entry->d_name);
-    
-    // Try to load certificate
-    FILE* file = fopen(filepath, "r");
-    if (file) {
-      X509* cert = PEM_read_X509(file, NULL, NULL, NULL);
-      fclose(file);
-      
-      if (cert) {
-        if (!sk_X509_push(cert_stack, cert)) {
-          X509_free(cert);
-        }
-      }
+
+    if (!S_ISREG(st.st_mode)) {
+      continue;
+    }
+    if (loader.has_visited(static_cast<uint64_t>(st.st_dev), static_cast<uint64_t>(st.st_ino))) {
+      continue;
+    }
+
+    int fd;
+    if (dfd >= 0) {
+      do {
+        fd = openat(dfd, name.c_str(), O_RDONLY | O_CLOEXEC);
+      } while (fd < 0 && errno == EINTR);
+    } else {
+      std::string full_path = std::string(dir_path) + "/" + name;
+      do {
+        fd = open(full_path.c_str(), O_RDONLY | O_CLOEXEC);
+      } while (fd < 0 && errno == EINTR);
+    }
+    if (fd >= 0) {
+      loader.load_fd(fd);
+      close(fd);
     }
   }
-  
+
   closedir(dir);
-}
-
-// Helper function to load certificates from a bundle file
-// Returns how many certificates the bundle contributed.
-static size_t load_certs_from_bundle(const char* bundle_path, STACK_OF(X509)* cert_stack) {
-  FILE* file = fopen(bundle_path, "r");
-  if (!file) {
-    return 0;
-  }
-  
-  size_t loaded = 0;
-  X509* cert;
-  while ((cert = PEM_read_X509(file, NULL, NULL, NULL)) != NULL) {
-    if (!sk_X509_push(cert_stack, cert)) {
-      X509_free(cert);
-      break;
-    }
-    loaded++;
-  }
-  ERR_clear_error();
-  
-  fclose(file);
-  return loaded;
 }
 
 // Main function to load system certificates on Linux and other Unix-like systems
@@ -98,97 +242,83 @@ extern "C" void us_load_system_certificates_linux(STACK_OF(X509) **system_certs)
     return;
   }
 
-  // First check environment variables (same as Node.js and OpenSSL)
-  const char* ssl_cert_file = getenv("SSL_CERT_FILE");
-  const char* ssl_cert_dir = getenv("SSL_CERT_DIR");
-  
-  // If SSL_CERT_FILE is set, load from it
-  if (ssl_cert_file && strlen(ssl_cert_file) > 0) {
-    load_certs_from_bundle(ssl_cert_file, *system_certs);
-  }
-  
-  // If SSL_CERT_DIR is set, load from each directory (colon-separated)
-  if (ssl_cert_dir && strlen(ssl_cert_dir) > 0) {
-    char* dir_copy = strdup(ssl_cert_dir);
-    if (dir_copy) {
-      char* token = strtok(dir_copy, ":");
-      while (token != NULL) {
-        // Skip empty tokens
-        if (strlen(token) > 0) {
-          load_certs_from_directory(token, *system_certs, /*accept_hashed=*/true);
-        }
-        token = strtok(NULL, ":");
-      }
-      free(dir_copy);
-    }
-  }
-  
-  // If environment variables were set, use only those (even if they yield zero certs)
-  if (ssl_cert_file || ssl_cert_dir) {
-    return;
-  }
+  SystemCertLoader loader;
+  loader.cert_stack = *system_certs;
 
-  // Otherwise, load certificates from standard Linux/Unix paths
-  // These are the common locations for system certificates
+  // The default store reads this file too, so read_openssl_default_cert_file reads it for both.
+  const char *default_file = X509_get_default_cert_file();
+  read_openssl_default_cert_file(on_default_cert_file, &loader);
+
 #ifdef __ANDROID__
-  // Android: no bundle files. System CAs are individual hashed PEM files.
-  static const char* bundle_paths[] = { NULL };
-  static const char* dir_paths[] = {
+  static const char *WELL_KNOWN_BUNDLES[] = { nullptr };
+  static const char *WELL_KNOWN_DIRS[] = {
     "/apex/com.android.conscrypt/cacerts",  // API 30+ (mainline updatable)
     "/system/etc/security/cacerts",         // base system store
     "/data/misc/user/0/cacerts-added",      // user-installed
-    NULL
+    nullptr
   };
 #else
-  // Common certificate bundle locations (single file with multiple certs)
-  // These paths are based on common Linux distributions and OpenSSL defaults
-  static const char* bundle_paths[] = {
-    "/etc/ssl/certs/ca-certificates.crt",  // Debian/Ubuntu/Gentoo
-    "/etc/pki/tls/certs/ca-bundle.crt",    // Fedora/RHEL 6
-    "/etc/ssl/ca-bundle.pem",               // OpenSUSE
-    "/etc/pki/tls/cert.pem",                // Fedora/RHEL 7+
-    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",  // CentOS/RHEL 7+
-    "/etc/ssl/cert.pem",                    // Alpine Linux, macOS OpenSSL
-    "/usr/local/etc/openssl/cert.pem",      // Homebrew OpenSSL on macOS
-    "/usr/local/share/ca-certificates/ca-certificates.crt", // Custom CA installs
-    NULL
+  static const char *WELL_KNOWN_BUNDLES[] = {
+    "/etc/ssl/certs/ca-certificates.crt",                  // Debian/Ubuntu/Gentoo/Arch/NixOS
+    "/etc/pki/tls/certs/ca-bundle.crt",                    // Fedora/RHEL 6
+    "/etc/ssl/ca-bundle.pem",                              // openSUSE
+    "/etc/pki/tls/cert.pem",                               // Fedora/RHEL 7+
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",   // CentOS/RHEL 7+, Amazon Linux
+    "/etc/ssl/cert.pem",                                   // Alpine, FreeBSD
+    "/usr/local/etc/openssl/cert.pem",
+    "/usr/local/share/ca-certificates/ca-certificates.crt",
+    nullptr
   };
 
-  // Common certificate directory locations (multiple files)
-  // Note: OpenSSL expects hashed symlinks in directories (c_rehash format)
-  static const char* dir_paths[] = {
-    "/etc/ssl/certs",           // Common location (Debian/Ubuntu with hashed links)
-    "/etc/pki/tls/certs",       // RHEL/Fedora
-    "/usr/share/ca-certificates", // Debian/Ubuntu (original certs, not hashed)
-    "/usr/local/share/certs",   // FreeBSD
-    "/etc/openssl/certs",       // NetBSD
-    "/var/ssl/certs",           // AIX
-    "/usr/local/etc/openssl/certs", // Homebrew OpenSSL on macOS
-    "/System/Library/OpenSSL/certs", // macOS system OpenSSL (older versions)
-    NULL
+  static const char *WELL_KNOWN_DIRS[] = {
+    "/etc/ssl/certs",
+    "/etc/pki/tls/certs",
+    "/usr/share/ca-certificates",
+    "/usr/local/share/certs",
+    "/etc/openssl/certs",
+    "/var/ssl/certs",
+    "/usr/local/etc/openssl/certs",
+    "/System/Library/OpenSSL/certs",
+    nullptr
   };
 #endif
-  
-  // The distro's bundle is one file that several of these paths usually alias (Fedora/Amazon Linux symlink four of them
-  // to the same tls-ca-bundle.pem, whose contents the hashed directory repeats again), so take the first bundle that
-  // yields certificates — as OpenSSL's default verify paths and Node's --use-system-ca do — and only walk the
-  // directories when no bundle did. The directories are distinct stores (Android: apex, system, user-added), not
-  // aliases, so all of them are read.
-  size_t loaded = 0;
-  for (const char** path = bundle_paths; *path != NULL && !loaded; path++) {
-    loaded = load_certs_from_bundle(*path, *system_certs);
+
+  const char *ssl_cert_file = getenv(X509_get_default_cert_file_env());
+  if (ssl_cert_file == nullptr) {
+    for (const char **path = WELL_KNOWN_BUNDLES; *path != nullptr; path++) {
+      // default_file is in this list, and a FIFO there cannot be opened a second time.
+      if (!default_file || strcmp(*path, default_file) != 0) {
+        load_certs_from_bundle(*path, loader);
+      }
+    }
   }
-  if (loaded) {
-    return;
-  }
-  
-#ifdef __ANDROID__
-  const bool accept_hashed = true;
-#else
-  const bool accept_hashed = false;
+
+  const char *ssl_cert_dir = getenv(X509_get_default_cert_dir_env());
+  if (ssl_cert_dir != nullptr) {
+    // OpenSSL accepts several directories separated by ':' here.
+    const char *p = ssl_cert_dir;
+    while (*p != '\0') {
+      const char *colon = strchr(p, ':');
+      size_t len = colon ? static_cast<size_t>(colon - p) : strlen(p);
+      if (len > 0) {
+        std::string dir(p, len);
+        load_certs_from_directory(dir.c_str(), loader);
+      }
+      if (!colon) {
+        break;
+      }
+      p = colon + 1;
+    }
+  } else {
+#ifndef __ANDROID__
+    const char *default_dir = X509_get_default_cert_dir();
+    if (default_dir && default_dir[0] != '\0') {
+      load_certs_from_directory(default_dir, loader);
+    }
 #endif
-  for (const char** path = dir_paths; *path != NULL; path++) {
-    load_certs_from_directory(*path, *system_certs, accept_hashed);
+    for (const char **path = WELL_KNOWN_DIRS; *path != nullptr; path++) {
+      load_certs_from_directory(*path, loader);
+    }
   }
 }
 

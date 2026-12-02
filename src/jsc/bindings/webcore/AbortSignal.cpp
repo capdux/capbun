@@ -56,10 +56,12 @@ Ref<AbortSignal> AbortSignal::create(ScriptExecutionContext* context)
 // https://dom.spec.whatwg.org/#dom-abortsignal-abort
 Ref<AbortSignal> AbortSignal::abort(JSDOMGlobalObject& globalObject, ScriptExecutionContext& context, JSC::JSValue reason)
 {
+    UNUSED_PARAM(globalObject);
     ASSERT(reason);
+    auto signal = adoptRef(*new AbortSignal(&context, Aborted::Yes, reason));
     if (reason.isUndefined())
-        reason = toJS(&globalObject, &globalObject, DOMException::create(ExceptionCode::AbortError));
-    return adoptRef(*new AbortSignal(&context, Aborted::Yes, reason));
+        signal->m_commonReason = CommonAbortReason::UserAbort;
+    return signal;
 }
 
 // https://dom.spec.whatwg.org/#dom-abortsignal-timeout
@@ -78,7 +80,7 @@ Ref<AbortSignal> AbortSignal::any(ScriptExecutionContext& context, const Vector<
 
     auto abortedSignalIndex = signals.findIf([](auto& signal) { return signal->aborted(); });
     if (abortedSignalIndex != notFound) {
-        resultSignal->signalAbort(signals[abortedSignalIndex]->reason().getValue());
+        resultSignal->signalAbort(signals[abortedSignalIndex]->jsReason(*context.jsGlobalObject()));
         return resultSignal;
     }
 
@@ -178,7 +180,8 @@ void AbortSignal::markAborted(JSC::JSValue reason)
 
 void AbortSignal::runAbortSteps()
 {
-    auto reason = m_reason.getValue();
+    auto* context = scriptExecutionContext();
+    auto reason = context && context->jsGlobalObject() ? jsReason(*context->jsGlobalObject()) : m_reason.getValue();
     ASSERT(reason);
 
     auto callbacks = std::exchange(m_native_callbacks, {});
@@ -359,7 +362,9 @@ void AbortSignal::throwIfAborted(JSC::JSGlobalObject& lexicalGlobalObject)
 
     Ref vm = lexicalGlobalObject.vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
-    throwException(&lexicalGlobalObject, scope, m_reason.getValue());
+    JSValue reason = jsReason(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, );
+    throwException(&lexicalGlobalObject, scope, reason);
 }
 
 WebCoreOpaqueRoot root(AbortSignal* signal)

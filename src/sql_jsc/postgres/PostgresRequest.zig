@@ -110,6 +110,32 @@ const debug = bun.Output.scoped(.Postgres, .visible);
 const max_parameters = std.math.maxInt(u16);
 pub const Queue = bun.LinearFifo(PostgresSQLQueryPtr, .Dynamic);
 
+pub fn isList(js_type: jsc.JSValue.JSType) bool {
+        return (js_type.isArray() or (js_type == .Int32Array));
+}
+
+pub fn isBytes(js_type: jsc.JSValue.JSType) bool {
+        return (js_type.isArrayBufferLike() and (js_type != .Int32Array));
+}
+
+pub fn needsParameterTypes(globalObject: *jsc.JSGlobalObject, values: JSValue) bun.JSError!bool {
+        if (values.isEmptyOrUndefinedOrNull()) {
+            return false;
+        }
+        var iter = try jsc.JSArrayIterator.init(values, globalObject);
+        _ = &iter;
+        while (try iter.next()) |value| {
+            const js_type = value.jsType();
+            if (((((!js_type.isObject()) or js_type.isStringLike()) or (js_type == .JSDate)) or isBytes(js_type))) {
+                continue;
+            }
+            if ((isList(js_type) or try value.implementsToString(globalObject))) {
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.JSGlobalObject, values_array: JSValue, columns_value: JSValue, parameter_fields: []const int4, result_fields: []const protocol.FieldDescription, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
         _ = try writer.write("B");
         const length = try writer.length();
@@ -294,9 +320,7 @@ pub fn prepareAndQueryWithSignature(globalObject: *jsc.JSGlobalObject, query: []
         var exec = protocol.Execute{ .p = .{ .prepared_statement = signature.prepared_statement_name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);
-        const flush = protocol.Flush;
         const sync = protocol.Sync;
-        _ = try writer.write((&flush));
         _ = try writer.write((&sync));
 }
 
@@ -305,9 +329,7 @@ pub fn bindAndExecute(globalObject: *jsc.JSGlobalObject, statement: *PostgresSQL
         var exec = protocol.Execute{ .p = .{ .prepared_statement = statement.signature.prepared_statement_name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);
-        const flush = protocol.Flush;
         const sync = protocol.Sync;
-        _ = try writer.write((&flush));
         _ = try writer.write((&sync));
 }
 
@@ -331,17 +353,13 @@ pub fn parseAndBindAndExecute(globalObject: *jsc.JSGlobalObject, query: []const 
         var exec = protocol.Execute{ .p = .{ .prepared_statement = name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);
-        const flush = protocol.Flush;
         const sync = protocol.Sync;
-        _ = try writer.write((&flush));
         _ = try writer.write((&sync));
 }
 
 pub fn executeQuery(query: []const u8, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
         _ = try protocol.writeQuery(query, Context, writer);
-        const flush = protocol.Flush;
         const sync = protocol.Sync;
-        _ = try writer.write((&flush));
         _ = try writer.write((&sync));
 }
 
@@ -409,10 +427,15 @@ _ = try connection.on(.CopyInResponse, Context, reader);
 if ((connection.tls_status == .message_sent)) {
                 connection.tls_status = .ssl_not_available;
                 _ = debug("Server does not support SSL", .{});
-                if ((connection.ssl_mode == .require)) {
-                    _ = connection.fail("Server does not support SSL", error.TLSNotAvailable);
-                    return;
-                }
+                switch (connection.ssl_mode) {
+.require, .verify_ca, .verify_full => {
+_ = connection.fail("Server does not support SSL", error.TLSNotAvailable);
+                return;
+},
+else => {
+
+},
+}
                 continue;
             }
             _ = try connection.on(.NoticeResponse, Context, reader);

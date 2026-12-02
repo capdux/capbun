@@ -195,7 +195,7 @@ _ = try fields_guard.val.append(0);
         if (iter.anyFailed()) {
             return error.InvalidQueryBinding;
         }
-        const prepared_statement_name = (if (unnamed) "" else try std.fmt.allocPrint(bun.default_allocator, "P{s}${d}", .{ name_guard.val.items[0..@min(40, name_guard.val.items.len)], prepared_statement_id }));
+        const prepared_statement_name = (if (unnamed) "" else try std.fmt.allocPrint(bun.default_allocator, "P{d}", .{ prepared_statement_id }));
         var _stmt_name_guard = ErrFreeGuard{ .slice = prepared_statement_name };
         _ = &_stmt_name_guard;
         var ___stmt_name_guard_moved = false; _ = &___stmt_name_guard_moved;

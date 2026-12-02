@@ -153,6 +153,73 @@ function getLazy<T>(initializer: () => T) {
   };
 }
 
+// ─── Node-style performance-entry observation ────────────────────────────────
+const observerCounts = new Map<string, number>();
+const kObservers = new Set<{ bufferEntry(entry: PerformanceNodeEntry): void }>();
+
+/** Entry types routed through this JS-side registry instead of the native observer. */
+const kNodeEntryTypes = new Set(["net", "dns", "http", "http2", "function", "quic"]);
+
+function hasObserver(type: string) {
+  return (observerCounts.get(type) ?? 0) > 0;
+}
+
+function enqueueNodeEntry(entry: PerformanceNodeEntry) {
+  for (const observer of kObservers) {
+    observer.bufferEntry(entry);
+  }
+}
+
+class PerformanceNodeEntry {
+  name: string;
+  entryType: string;
+  startTime: number;
+  duration: number;
+  detail: unknown;
+
+  constructor(name: string, entryType: string, startTime: number, duration: number, detail: unknown) {
+    this.name = name;
+    this.entryType = entryType;
+    this.startTime = startTime;
+    this.duration = duration;
+    this.detail = detail;
+  }
+
+  toJSON() {
+    return {
+      name: this.name,
+      entryType: this.entryType,
+      startTime: this.startTime,
+      duration: this.duration,
+      detail: this.detail,
+    };
+  }
+}
+
+interface PerformanceContext {
+  type: string;
+  name: string;
+  detail?: object;
+  startTime?: number;
+}
+
+function startPerf(target: object, key: symbol, context: PerformanceContext) {
+  context.startTime = performance.now();
+  target[key] = context;
+}
+
+function stopPerf(target: object, key: symbol, context?: { detail?: object }) {
+  const ctx: (PerformanceContext & { startTime: number }) | undefined = target[key];
+  if (!ctx) {
+    return;
+  }
+  target[key] = undefined;
+  const startTime = ctx.startTime;
+  const detail =
+    ctx.detail !== undefined || context?.detail !== undefined ? { ...ctx.detail, ...context?.detail } : undefined;
+  enqueueNodeEntry(new PerformanceNodeEntry(ctx.name, ctx.type, startTime, performance.now() - startTime, detail));
+}
+
 //
 
 export default {
@@ -166,6 +233,13 @@ export default {
   ErrnoException,
   once,
   getLazy,
+
+  hasObserver,
+  startPerf,
+  stopPerf,
+  enqueueNodeEntry,
+  kNodeEntryTypes,
+  PerformanceNodeEntry,
 
   kHandle: Symbol("kHandle"),
   kAutoDestroyed: Symbol("kAutoDestroyed"),

@@ -214,10 +214,21 @@ pub const AuditCommand = struct {
 
 pub fn exec(ctx: Command.Context) !noreturn {
             const cli = try PackageManager.CommandLineArguments.parse(ctx.allocator, .audit);
+            const fix = ((cli.positionals.len > 1) and std.mem.eql(u8, cli.positionals[1], "fix"));
+            if ((fix and (cli.positionals.len > 2))) {
+                _ = Output.errGeneric("bun audit fix does not take arguments, it always fixes the whole lockfile", .{});
+                _ = Output.note("run 'bun audit --help' for more information", .{});
+                _ = Global.exit(1);
+            }
+            if (((!fix) and (cli.positionals.len > 1))) {
+                _ = Output.errGeneric("unknown subcommand \"{s}\" for bun audit", .{ cli.positionals[1] });
+                _ = Output.note("did you mean 'bun audit fix'?", .{});
+                _ = Global.exit(1);
+            }
             const init_res = (blk_catch_0: { break :blk_catch_0 ((PackageManager.init(ctx, cli, .audit)) catch |e| { _ = &e; if ((e == error.MissingPackageJSON)) {
                 var cwd_buf: bun.PathBuffer = undefined;
                 _ = &cwd_buf;
-                if ((blk_catch_1: { break :blk_catch_1 ((bun.getcwd((&cwd_buf))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |cwd| {
+                if (((bun.getcwd((&cwd_buf))) catch null)) |cwd| {
                     _ = &cwd;
                     _ = Output.errGeneric("No package.json was found for directory \"{s}\"", .{ cwd });
                 } else {
@@ -228,12 +239,10 @@ pub fn exec(ctx: Command.Context) !noreturn {
             }
             return e; }); });
             const manager = init_res[0];
-            if (((ctx.positionals.len > 0) and std.mem.eql(u8, ctx.positionals[0], "fix"))) {
-                const fix_code = try auditFix(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list);
-                _ = Global.exit(fix_code);
+            if (fix) {
+                _ = Global.exit(try auditFix(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list));
             }
-            const code = try audit(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list);
-            _ = Global.exit(code);
+            _ = Global.exit(try audit(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list));
     }
 
 pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: ?AuditLevel, audit_prod_only: bool, ignore_list: []const []const u8) !u32 {
@@ -319,7 +328,7 @@ pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, au
                                         continue;
                                     }
                                 }
-                                _ = (blk_catch_4: { break :blk_catch_4 ((advisories.append(audit_fix.Advisory{ .package_name = pkg_name, .vulnerable_versions = vuln_vers, .ignore_token = ignore_tok })) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
+                                if (advisories.append(audit_fix.Advisory{ .package_name = pkg_name, .vulnerable_versions = vuln_vers, .ignore_token = ignore_tok })) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
                             }
                         }
                     }
@@ -370,8 +379,8 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
             var ___guard_resp_text_moved = false; _ = &___guard_resp_text_moved;
             defer if (!___guard_resp_text_moved) { ___guard_resp_text_moved = true; const __T = @TypeOf(_guard_resp_text); if (@typeInfo(__T) == .optional) { if (_guard_resp_text) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_resp_text.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_resp_text; _drop_val.__cp_deinit(); } };
             if (json_output) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((Output.writer().writeAll(response_text)) catch |__ce_5| { _ = &__ce_5;  }); });
-                _ = (blk_catch_6: { break :blk_catch_6 ((Output.writer().writeByte(10)) catch |__ce_6| { _ = &__ce_6;  }); });
+                if (Output.writer().writeAll(response_text)) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                if (Output.writer().writeByte(10)) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 if ((response_text.len > 0)) {
                     const source = (&logger.Source.initPathString("audit-response.json", response_text));
                     var log = logger.Log.init(ctx.allocator);
@@ -634,35 +643,35 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
         defer {
         _ = body.deinit();
         }
-        _ = (blk_catch_8: { break :blk_catch_8 ((body.appendChar(123)) catch |__ce_8| { _ = &__ce_8;  }); });
+        if (body.appendChar(123)) |_| {} else |__ce_8| { _ = &__ce_8;  }
         var pkg_i: usize = 0;
         _ = &pkg_i;
         for (packages_list.items) |package| {
             _ = &package;
             if ((pkg_i > 0)) {
-                _ = (blk_catch_9: { break :blk_catch_9 ((body.appendChar(44)) catch |__ce_9| { _ = &__ce_9;  }); });
+                if (body.appendChar(44)) |_| {} else |__ce_9| { _ = &__ce_9;  }
             }
             pkg_i = (pkg_i + 1);
-            _ = (blk_catch_10: { break :blk_catch_10 ((body.appendChar(34)) catch |__ce_10| { _ = &__ce_10;  }); });
-            _ = (blk_catch_11: { break :blk_catch_11 ((body.appendSlice((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))) catch |__ce_11| { _ = &__ce_11;  }); });
-            _ = (blk_catch_12: { break :blk_catch_12 ((body.appendChar(34)) catch |__ce_12| { _ = &__ce_12;  }); });
-            _ = (blk_catch_13: { break :blk_catch_13 ((body.appendChar(58)) catch |__ce_13| { _ = &__ce_13;  }); });
-            _ = (blk_catch_14: { break :blk_catch_14 ((body.appendChar(91)) catch |__ce_14| { _ = &__ce_14;  }); });
+            if (body.appendChar(34)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            if (body.appendSlice((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))) |_| {} else |__ce_11| { _ = &__ce_11;  }
+            if (body.appendChar(34)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (body.appendChar(58)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+            if (body.appendChar(91)) |_| {} else |__ce_14| { _ = &__ce_14;  }
             var ver_i: usize = 0;
             _ = &ver_i;
             for (package.versions.items) |version| {
                 _ = &version;
                 if ((ver_i > 0)) {
-                    _ = (blk_catch_15: { break :blk_catch_15 ((body.appendChar(44)) catch |__ce_15| { _ = &__ce_15;  }); });
+                    if (body.appendChar(44)) |_| {} else |__ce_15| { _ = &__ce_15;  }
                 }
                 ver_i = (ver_i + 1);
-                _ = (blk_catch_16: { break :blk_catch_16 ((body.appendChar(34)) catch |__ce_16| { _ = &__ce_16;  }); });
-                _ = (blk_catch_17: { break :blk_catch_17 ((body.appendSlice(version)) catch |__ce_17| { _ = &__ce_17;  }); });
-                _ = (blk_catch_18: { break :blk_catch_18 ((body.appendChar(34)) catch |__ce_18| { _ = &__ce_18;  }); });
+                if (body.appendChar(34)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (body.appendSlice(version)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                if (body.appendChar(34)) |_| {} else |__ce_18| { _ = &__ce_18;  }
             }
-            _ = (blk_catch_19: { break :blk_catch_19 ((body.appendChar(93)) catch |__ce_19| { _ = &__ce_19;  }); });
+            if (body.appendChar(93)) |_| {} else |__ce_19| { _ = &__ce_19;  }
         }
-        _ = (blk_catch_20: { break :blk_catch_20 ((body.appendChar(125)) catch |__ce_20| { _ = &__ce_20;  }); });
+        if (body.appendChar(125)) |_| {} else |__ce_20| { _ = &__ce_20;  }
         return PackagesForAuditResult{ .audit_body = try allocator.dupe(u8, body.slice()), .skipped_packages = skipped_packages };
 }
 
@@ -969,8 +978,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
         _ = &_guard_log;
         var ___guard_log_moved = false; _ = &___guard_log_moved;
         defer if (!___guard_log_moved) { ___guard_log_moved = true; const __T = @TypeOf(_guard_log); if (@typeInfo(__T) == .optional) { if (_guard_log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_log; _drop_val.__cp_deinit(); } };
-        const expr = (blk_catch_22: { break :blk_catch_22 ((bun.json.parse(source, (&log), allocator, true)) catch |__ce_22| { _ = &__ce_22; _ = (blk_catch_23: { break :blk_catch_23 ((Output.writer().writeAll(response_text)) catch |__ce_23| { _ = &__ce_23;  }); });
-        _ = (blk_catch_24: { break :blk_catch_24 ((Output.writer().writeByte(10)) catch |__ce_24| { _ = &__ce_24;  }); });
+        const expr = (blk_catch_22: { break :blk_catch_22 ((bun.json.parse(source, (&log), allocator, true)) catch |__ce_22| { _ = &__ce_22; if (Output.writer().writeAll(response_text)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+        if (Output.writer().writeByte(10)) |_| {} else |__ce_24| { _ = &__ce_24;  }
         return 1; }); });
         if (((expr.data == .e_object) and (expr.data.e_object.properties.len == 0))) {
             _ = Output.prettyln("<green>No vulnerabilities found<r>", .{});
@@ -1166,8 +1175,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
                 return 1;
             }
         } else {
-            _ = (blk_catch_25: { break :blk_catch_25 ((Output.writer().writeAll(response_text)) catch |__ce_25| { _ = &__ce_25;  }); });
-            _ = (blk_catch_26: { break :blk_catch_26 ((Output.writer().writeByte(10)) catch |__ce_26| { _ = &__ce_26;  }); });
+            if (Output.writer().writeAll(response_text)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+            if (Output.writer().writeByte(10)) |_| {} else |__ce_26| { _ = &__ce_26;  }
         }
         return 0;
 }

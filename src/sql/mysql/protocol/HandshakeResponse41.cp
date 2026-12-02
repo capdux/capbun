@@ -6,6 +6,7 @@ import EncodeIntMod from "./EncodeInt.zig";
 import NewWriterMod from "./NewWriter.zig";
 
 const CharacterSet = CharacterSetMod.CharacterSet;
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 const Data = DataMod.Data;
 const encodeLengthInt = EncodeIntMod.encodeLengthInt;
 const NewWriter = NewWriterMod.NewWriter;
@@ -15,6 +16,7 @@ const debug = bun.Output.scoped(.MySQLConnection, .hidden);
 
 @root struct HandshakeResponse41 {
     capability_flags: Capabilities,
+    mariadb_capability_flags: MariaDBCapabilities = MariaDBCapabilities{},
     max_packet_size: u32 = 0xFFFFFF,
     character_set: CharacterSet = CharacterSet.default,
     username: Data,
@@ -52,8 +54,9 @@ const debug = bun.Output.scoped(.MySQLConnection, .hidden);
         writer.int4(_.max_packet_size)?;
         writer.int1(@intFromEnum(_.character_set))?;
 
-        const padding: [23]u8 = [0; 23];
+        const padding: [19]u8 = [0; 19];
         writer.write(padding[0..])?;
+        writer.int4(_.mariadb_capability_flags.toInt())?;
 
         writer.writeZ(_.username.slice())?;
 

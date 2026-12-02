@@ -38,7 +38,7 @@ pub union(enum) StatementError {
     fn toJS(_: *const @This(), globalObject: *jsc.JSGlobalObject): JSError!JSValue {
         const self_ptr = _;
         return switch (unsafe { self_ptr.* }) {
-            .protocol e => e.toJS(globalObject),
+            .protocol *e => e.toJS(globalObject),
             .postgres_error e => postgresErrorToJS(globalObject, null, e),
         };
     }

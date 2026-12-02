@@ -777,20 +777,19 @@ pub fn Visit(
                         let init_count: usize = 0;
                         for (prop of cls.properties) {
                             if (prop.kind == .normal && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static) &&
+                                prop.value == null &&
                                 !(cls.should_lower_standard_decorators && prop.ts_decorators.len > 0))
                             {
                                 if (key_expr := prop.key) {
-                                    if (key_expr.data != .e_private_identifier) {
-                                        if (prop.flags.contains(.is_computed) &&
-                                            key_expr.data != .e_string && key_expr.data != .e_number && key_expr.data != .e_big_int)
-                                        {
-                                            has_computed_non_literal = true;
-                                            break;
-                                        }
-                                        lower_count += 1;
-                                        if (prop.initializer != null) {
-                                            init_count += 1;
-                                        }
+                                    if (prop.flags.contains(.is_computed) &&
+                                        key_expr.data != .e_string && key_expr.data != .e_number && key_expr.data != .e_big_int)
+                                    {
+                                        has_computed_non_literal = true;
+                                        break;
+                                    }
+                                    lower_count += 1;
+                                    if (prop.initializer != null) {
+                                        init_count += 1;
                                     }
                                 }
                             }
@@ -844,24 +843,28 @@ pub fn Visit(
                             let assign_stmts = std.array_list.Managed(Stmt).initCapacity(p.allocator, init_count) catch unreachable;
                             for (prop of cls.properties) {
                                 if (prop.kind == .normal && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static) &&
+                                    prop.value == null &&
                                     !(cls.should_lower_standard_decorators && prop.ts_decorators.len > 0))
                                 {
                                     if (key_expr := prop.key) {
-                                        if (key_expr.data != .e_private_identifier) {
-                                            if (init_val := prop.initializer) {
-                                                const this_expr = p.newExpr(E.This{}, key_expr.loc);
-                                                const lhs = if (prop.flags.contains(.is_computed))
-                                                    p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
-                                                else if (key_expr.data == .e_string)
-                                                    p.newExpr(E.Dot{ target: this_expr, name: key_expr.data.e_string.slice(p.allocator), name_loc: key_expr.loc }, key_expr.loc)
-                                                else if (key_expr.data == .e_number || key_expr.data == .e_big_int)
-                                                    p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
-                                                else
-                                                    p.newExpr(E.Dot{ target: this_expr, name: p.loadNameFromRef(key_expr.data.e_identifier.ref), name_loc: key_expr.loc }, key_expr.loc);
-                                                assign_stmts.append(Stmt.assign(lhs, init_val)) catch unreachable;
-                                            }
-                                            continue;
+                                        if (init_val := prop.initializer) {
+                                            const this_expr = p.newExpr(E.This{}, key_expr.loc);
+                                            const lhs = if (prop.flags.contains(.is_computed) || key_expr.data == .e_private_identifier)
+                                                p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
+                                            else if (key_expr.data == .e_string)
+                                                p.newExpr(E.Dot{ target: this_expr, name: key_expr.data.e_string.slice(p.allocator), name_loc: key_expr.loc }, key_expr.loc)
+                                            else if (key_expr.data == .e_number || key_expr.data == .e_big_int)
+                                                p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
+                                            else
+                                                p.newExpr(E.Dot{ target: this_expr, name: p.loadNameFromRef(key_expr.data.e_identifier.ref), name_loc: key_expr.loc }, key_expr.loc);
+                                            assign_stmts.append(Stmt.assign(lhs, init_val)) catch unreachable;
                                         }
+                                        if (key_expr.data == .e_private_identifier || prop.ts_decorators.len > 0) {
+                                            let kept_prop = prop;
+                                            kept_prop.initializer = null;
+                                            new_props.append(kept_prop) catch unreachable;
+                                        }
+                                        continue;
                                     }
                                 }
                                 new_props.append(prop) catch unreachable;

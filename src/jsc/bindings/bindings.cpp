@@ -2080,7 +2080,7 @@ WebCore::FetchHeaders* WebCore__FetchHeaders__createValueNotJS(JSC::JSGlobalObje
     ZigString buf = *arg3;
     for (uint32_t i = 0; i < count; i++) {
         WTF::String name = Zig::toStringCopy(buf, arg1[i]);
-        WTF::String value = Zig::toStringCopy(buf, arg2[i]);
+        WTF::String value = arg2[i].len == 0 ? WTF::emptyString() : Zig::toStringCopy(buf, arg2[i]);
         pairs.unsafeAppendWithoutCapacityCheck(KeyValuePair<String, String>(name, value));
     }
 
@@ -2102,7 +2102,7 @@ JSC::EncodedJSValue WebCore__FetchHeaders__createValue(JSC::JSGlobalObject* arg0
     ZigString buf = *arg3;
     for (uint32_t i = 0; i < count; i++) {
         WTF::String name = Zig::toStringCopy(buf, arg1[i]);
-        WTF::String value = Zig::toStringCopy(buf, arg2[i]);
+        WTF::String value = arg2[i].len == 0 ? WTF::emptyString() : Zig::toStringCopy(buf, arg2[i]);
         pairs.unsafeAppendWithoutCapacityCheck(KeyValuePair<String, String>(name, value));
     }
 
@@ -5817,7 +5817,7 @@ extern "C" JSC::EncodedJSValue WebCore__AbortSignal__abortReason(WebCore::AbortS
 
 extern "C" JSC::EncodedJSValue WebCore__AbortSignal__jsReason(WebCore::AbortSignal* signal, JSC::JSGlobalObject* globalObject)
 {
-    return JSC::JSValue::encode(signal->reason().getValue(jsNull()));
+    return JSC::JSValue::encode(signal->jsReason(*globalObject));
 }
 
 extern "C" WebCore::AbortSignalTimeout WebCore__AbortSignal__getTimeout(WebCore::AbortSignal* arg0)

@@ -125,14 +125,17 @@ pub fn deinit(self: *Decompressor) void {
             _ = self.release();
     }
 
-pub fn updateBuffers(self: *Decompressor, encoding: Encoding, buffer: []const u8, body_out_str: *bun.MutableString) !void {
+pub fn updateBuffers(self: *Decompressor, encoding: Encoding, buffer: []const u8, body_out_str: *bun.MutableString, is_done: bool) !bool {
             if ((!encoding.isCompressed())) {
-                return;
+                return true;
             }
             if ((self.* == .none)) {
                 switch (encoding) {
 .gzip, .deflate => {
-var windowBits: i32 = (0 - bun.zlib.MAX_WBITS);
+if ((((encoding == Encoding.deflate) and (buffer.len < 2)) and (!is_done))) {
+                    return false;
+                }
+                var windowBits: i32 = (0 - bun.zlib.MAX_WBITS);
                 _ = &windowBits;
                 if ((encoding == Encoding.gzip)) {
                     windowBits = (bun.zlib.MAX_WBITS | 16);
@@ -144,19 +147,19 @@ var windowBits: i32 = (0 - bun.zlib.MAX_WBITS);
                 var reader = try bun.zlib.ZlibReaderArrayList.initWithOptionsAndListAllocator(buffer, (&body_out_str.list), body_out_str.allocator, bun.http.default_allocator, .{ .windowBits = windowBits });
                 _ = &reader;
                 self.* = .{ .zlib = reader };
-                return;
+                return true;
 },
 .brotli => {
 var reader = try bun.brotli.BrotliReaderArrayList.newWithOptions(buffer, (&body_out_str.list), body_out_str.allocator, .{});
                 _ = &reader;
                 self.* = .{ .brotli = reader };
-                return;
+                return true;
 },
 .zstd => {
 var reader = try bun.zstd.ZstdReaderArrayList.initWithListAllocator(buffer, (&body_out_str.list), body_out_str.allocator, bun.http.default_allocator);
                 _ = &reader;
                 self.* = .{ .zstd = reader };
-                return;
+                return true;
 },
 else => {
 _ = @panic("Invalid encoding. This code should not be reachable");
@@ -165,8 +168,8 @@ _ = @panic("Invalid encoding. This code should not be reachable");
             }
             switch (self.*) {
 .zlib => |reader| {
-if ((reader.state == .End)) {
-                return;
+if (((reader.state == .End) or (reader.state == .Error))) {
+                return true;
             }
             _ = bun.assert((reader.zlib.avail_in == 0));
             reader.zlib.next_in = buffer.ptr;
@@ -203,6 +206,7 @@ else => {
 _ = @panic("Invalid encoding. This code should not be reachable");
 },
 }
+            return true;
     }
 
 pub fn readAll(self: *Decompressor, is_done: bool) !void {

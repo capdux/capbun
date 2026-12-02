@@ -169,7 +169,7 @@ export struct Request {
     pub fn curl(ignore_insecure: bool, body: []const u8): RequestCURLFormatter {
         const r = _;
         return RequestCURLFormatter{
-            request: r,
+            request: r.*,
             ignore_insecure: ignore_insecure,
             body: body,
         };
@@ -349,11 +349,17 @@ export struct Response {
         if (rc == -2) {
             return err.ShortRead;
         }
+        const parsed_headers = src[0..@min(num_headers, src.len)];
+        for (h of parsed_headers) {
+            if (h.name.len == 0) {
+                return err.Malformed_HTTP_Response;
+            }
+        }
         return Response{
             minor_version: usize(minor_version),
             status_code: u32(status_code),
             status: status,
-            headers: HeaderList{ list: src[0..@min(num_headers, src.len)] },
+            headers: HeaderList{ list: parsed_headers },
             bytes_read: rc,
         };
     }
@@ -390,8 +396,14 @@ export struct Headers {
 
         if (rc == -1) return err.BadHeaders;
         if (rc == -2) return err.ShortRead;
+        const parsed_headers = src[0..@min(num_headers, src.len)];
+        for (h of parsed_headers) {
+            if (h.name.len == 0) {
+                return err.Malformed_HTTP_Response;
+            }
+        }
         return Headers{
-            headers: src[0..num_headers],
+            headers: parsed_headers,
         };
     }
 }

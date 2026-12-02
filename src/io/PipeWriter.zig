@@ -303,10 +303,28 @@ offset = (offset + wrote);
 
 pub fn writeToFileType(comptime file_type: FileType) *const fn (bun.FD, []const u8) bun.sys.Maybe(usize) {
             _ = (comptime return (switch (file_type) {
-.nonblocking_pipe, .file => (&bun.sys.write),
+.nonblocking_pipe => (&writeToNonblockingPipe),
+.file => (&bun.sys.write),
 .pipe => (&writeToBlockingPipe),
 .socket => (&writeToSocket),
 }));
+    }
+
+pub fn writeToNonblockingPipe(fd: bun.FD, buf: []const u8) bun.sys.Maybe(usize) {
+            if (comptime bun.Environment.isLinux) {
+                switch (bun.sys.writeNowait(fd, buf)) {
+.err => |e| {
+return .{ .err = e };
+},
+.result => |maybe_n| {
+if (maybe_n) |n| {
+                    _ = &n;
+                    return .{ .result = n };
+                }
+},
+}
+            }
+            return bun.sys.write(fd, buf);
     }
 
 pub fn writeToSocket(fd: bun.FD, buf: []const u8) bun.sys.Maybe(usize) {
@@ -747,7 +765,7 @@ pub fn writeUTF16(self: *@This(), buf: []const u16) WriteResult {
                 return .{ .done = 0 };
             }
             const before_len = self.outgoing.size();
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.outgoing.writeUTF16(buf)) catch |__ce_0| { _ = &__ce_0; return .{ .err = bun.sys.Error.oom }; }); });
+            if (self.outgoing.writeUTF16(buf)) |_| {} else |__ce_0| { _ = &__ce_0; return .{ .err = bun.sys.Error.oom }; }
             const buf_len = (self.outgoing.size() - before_len);
             return self.maybeWriteNewlyBufferedData(buf_len);
     }
@@ -761,7 +779,7 @@ pub fn writeLatin1(self: *@This(), buf: []const u8) WriteResult {
             }
             const before_len = self.outgoing.size();
             const check_ascii = false;
-            _ = (blk_catch_1: { break :blk_catch_1 ((self.outgoing.writeLatin1(buf, check_ascii)) catch |__ce_1| { _ = &__ce_1; return .{ .err = bun.sys.Error.oom }; }); });
+            if (self.outgoing.writeLatin1(buf, check_ascii)) |_| {} else |__ce_1| { _ = &__ce_1; return .{ .err = bun.sys.Error.oom }; }
             const buf_len = (self.outgoing.size() - before_len);
             return self.maybeWriteNewlyBufferedData(buf_len);
     }
@@ -813,26 +831,26 @@ pub fn write(self: *@This(), buf: []const u8) WriteResult {
                 return .{ .done = 0 };
             }
             if (self.shouldBuffer(buf.len)) {
-                _ = (blk_catch_2: { break :blk_catch_2 ((self.outgoing.write(buf)) catch |__ce_2| { _ = &__ce_2; return .{ .err = bun.sys.Error.oom }; }); });
+                if (self.outgoing.write(buf)) |_| {} else |__ce_2| { _ = &__ce_2; return .{ .err = bun.sys.Error.oom }; }
                 _ = onWrite(self.parent, buf.len, .drained);
                 _ = registerPoll(self);
                 return .{ .wrote = buf.len };
             }
             if ((self.outgoing.size() > 0)) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((self.outgoing.write(buf)) catch |__ce_3| { _ = &__ce_3; return .{ .err = bun.sys.Error.oom }; }); });
+                if (self.outgoing.write(buf)) |_| {} else |__ce_3| { _ = &__ce_3; return .{ .err = bun.sys.Error.oom }; }
                 return self.tryWriteNewlyBufferedData(self.outgoing.slice());
             }
             const tryWriteFn = internals.tryWrite;
             const rc = tryWriteFn(self, self.force_sync, buf);
             switch (rc) {
 .pending => |amt| {
-_ = (blk_catch_4: { break :blk_catch_4 ((self.outgoing.write(buf[amt..])) catch |__ce_4| { _ = &__ce_4; return .{ .err = bun.sys.Error.oom }; }); });
+if (self.outgoing.write(buf[amt..])) |_| {} else |__ce_4| { _ = &__ce_4; return .{ .err = bun.sys.Error.oom }; }
             _ = onWrite(self.parent, amt, .pending);
             _ = registerPoll(self);
 },
 .wrote => |amt| {
 if ((amt < buf.len)) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((self.outgoing.write(buf[amt..])) catch |__ce_5| { _ = &__ce_5; return .{ .err = bun.sys.Error.oom }; }); });
+                if (self.outgoing.write(buf[amt..])) |_| {} else |__ce_5| { _ = &__ce_5; return .{ .err = bun.sys.Error.oom }; }
                 _ = onWrite(self.parent, amt, .pending);
                 _ = registerPoll(self);
             } else {
@@ -1534,7 +1552,7 @@ remain = remain[wrote..];
                 return .{ .wrote = wrote };
             }
             const had_buffered_data = self.outgoing.isNotEmpty();
-            _ = (blk_catch_1: { break :blk_catch_1 (((if (comptime ((@TypeOf(writeFn) == @TypeOf((&StreamBuffer.writeLatin1))) and (writeFn == (&StreamBuffer.writeLatin1)))) writeFn((&self.outgoing), buffer, true) else writeFn((&self.outgoing), buffer))) catch |__ce_1| { _ = &__ce_1; return .{ .err = bun.sys.Error.oom }; }); });
+            if ((if (comptime ((@TypeOf(writeFn) == @TypeOf((&StreamBuffer.writeLatin1))) and (writeFn == (&StreamBuffer.writeLatin1)))) writeFn((&self.outgoing), buffer, true) else writeFn((&self.outgoing), buffer))) |_| {} else |__ce_1| { _ = &__ce_1; return .{ .err = bun.sys.Error.oom }; }
             if (had_buffered_data) {
                 return .{ .pending = 0 };
             }

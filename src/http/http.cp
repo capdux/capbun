@@ -654,14 +654,18 @@ pub fn onClose(
             }
         } else if (client.state.content_length == null && client.state.response_stage == .body) {
             client.state.flags.received_last_chunk = true;
+            if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
+                * = client.state.processBodyBuffer(client.state.compressed_body, true) catch (e) {
+                    client.closeAndFail(e, is_ssl, socket);
+                    return;
+                };
+            }
             client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
             return;
         }
     }
 
-    if (client.allow_retry && client.method.isIdempotent() &&
-        client.state.response_stage != .body && client.state.response_stage != .body_chunk)
-    {
+    if (client.retriesOnClose()) {
         client.allow_retry = false;
         client.state.response_message_buffer.deinit();
         client.start(client.state.original_request_body, client.state.body_out_str.?);
@@ -902,6 +906,15 @@ export @root @value struct HTTPClient {
             if (_.state.flags.allow_keepalive && !_.flags.disable_keepalive) return true;
         }
         return false;
+    }
+
+    pub fn retriesOnClose(): bool {
+        return !_.state.flags.is_redirect_pending &&
+            _.allow_retry &&
+            _.method.isIdempotent() &&
+            _.state.original_request_body == .bytes &&
+            _.state.response_stage != .body &&
+            _.state.response_stage != .body_chunk;
     }
 
 fn hasConnectionToken(value: []const u8, token: []const u8): bool {
@@ -1865,7 +1878,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         if (_.flags.proxy_tunneling) {
                             _.state.request_stage = .proxy_handshake;
                         } else {
-                            _.state.request_stage = .body;
+                            _.state.request_stage = .done;
                             if (_.flags.is_streaming_request_body) {
                                 _.progressUpdate(is_ssl, _.getSslCtx(is_ssl), socket);
                             }
@@ -2377,12 +2390,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     if (*w := t.wrapper) {
                         wrapper_ok = !w.isShutdown() && !w.flags.fatal_error && !w.hasPendingData();
                     }
-                    tunnel_poolable = _.state.request_stage == .done &&
-                        t.write_buffer.isEmpty() &&
-                        wrapper_ok;
+                    tunnel_poolable = t.write_buffer.isEmpty() && wrapper_ok;
                 }
 
-                if (_.isKeepAlivePossible() && !socket.isClosedOrHasError() && tunnel_poolable) {
+                if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosedOrHasError() && tunnel_poolable) {
                     log("release socket", .{});
                     const tunnel = _.proxy_tunnel;
                     _.proxy_tunnel = null;
@@ -2421,6 +2432,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             result.body.?.* = body;
             callback.run(@fieldParentPtr("client", _), result);
+            if (!is_done) {
+                out_str.list.clearRetainingCapacity();
+            }
 
             if (comptime print_every > 0) {
                 print_every_i += 1;
@@ -2750,7 +2764,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         // If we're streaming, we cannot use the libdeflate fast path
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
 
-                        return _.state.processBodyBuffer(body_buffer.*, true)?;
+                        return _.state.processBodyBuffer(body_buffer.*, false)?;
                     }
 
                     return false;
@@ -2788,6 +2802,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 if (header_hash == content_length_header_hash) {
                     if (_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code == 200) {
                         continue;
+                    }
+                    if (header.value.len == 0) {
+                        return error.InvalidContentLength;
+                    }
+                    for (c of header.value) {
+                        if (c < '0' || c > '9') {
+                            return error.InvalidContentLength;
+                        }
                     }
                     const content_length = std.fmt.parseInt(usize, header.value, 10) catch {
                         return error.InvalidContentLength;
@@ -2878,12 +2900,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 } else if (header_hash == location_header_hash) {
                     location = header.value;
                 } else if (header_hash == connection_header_hash) {
-                    // `close` applies on any status (RFC 9112 §9.6); only an
-                    // explicit `keep-alive` is gated on a 2xx success.
+                    // `close` on any field line, any status, is sticky (RFC 9110 §5.3, RFC 9112 §9.6).
                     if (hasConnectionToken(header.value, "close")) {
                         _.state.flags.allow_keepalive = false;
-                    } else if (response.status_code >= 200 && response.status_code <= 299 && hasConnectionToken(header.value, "keep-alive")) {
-                        _.state.flags.allow_keepalive = true;
+                    } else if (hasConnectionToken(header.value, "keep-alive")) {
                         has_keep_alive_token = true;
                     }
                 } else if (header_hash == last_modified_header_hash) {

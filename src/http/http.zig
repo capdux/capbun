@@ -393,6 +393,10 @@ pub fn isKeepAlivePossible(self: HTTPClient) bool {
         return false;
 }
 
+pub fn retriesOnClose(self: HTTPClient) bool {
+        return ((((((!self.state.flags.is_redirect_pending) and self.allow_retry) and self.method.isIdempotent()) and (self.state.original_request_body == .bytes)) and (self.state.response_stage != .body)) and (self.state.response_stage != .body_chunk));
+}
+
 pub fn hasConnectionToken(self: HTTPClient, value: []const u8, token: []const u8) bool {
     _ = self;
         var it = std.mem.tokenizeScalar(u8, value, 44);
@@ -1303,7 +1307,7 @@ _ = log("sendInitialRequestPayload", .{});
             if (self.flags.proxy_tunneling) {
                 self.state.request_stage = .proxy_handshake;
             } else {
-                self.state.request_stage = .body;
+                self.state.request_stage = .done;
                 if (self.flags.is_streaming_request_body) {
                     _ = self.progressUpdate(is_ssl, self.getSslCtx(is_ssl), socket);
                 }
@@ -1753,9 +1757,9 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
                     _ = &w;
                     wrapper_ok = (((!(w.*).isShutdown()) and (!(w.*).flags.fatal_error)) and (!(w.*).hasPendingData()));
                 }
-                tunnel_poolable = (((self.state.request_stage == .done) and t.write_buffer.isEmpty()) and wrapper_ok);
+                tunnel_poolable = (t.write_buffer.isEmpty() and wrapper_ok);
             }
-            if (((self.isKeepAlivePossible() and (!socket.isClosedOrHasError())) and tunnel_poolable)) {
+            if (((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosedOrHasError())) and tunnel_poolable)) {
                 _ = log("release socket", .{});
                 const tunnel = self.proxy_tunnel;
                 self.proxy_tunnel = null;
@@ -1783,6 +1787,9 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
         }
         (result.body.?).* = body;
         _ = callback.run(@fieldParentPtr("client", self), result);
+        if ((!is_done)) {
+            _ = out_str.list.clearRetainingCapacity();
+        }
         if (comptime (print_every > 0)) {
             print_every_i = (print_every_i + 1);
             if (((print_every_i % print_every) == 0)) {
@@ -2043,7 +2050,7 @@ if (self.progress_node) |progress| {
         _ = try body_buffer.appendSliceExact(buffer);
         if (self.signals.get(.response_body_streaming)) {
             self.state.flags.is_libdeflate_fast_path_disabled = true;
-            return try self.state.processBodyBuffer(body_buffer.*, true);
+            return try self.state.processBodyBuffer(body_buffer.*, false);
         }
         return false;
 },
@@ -2080,6 +2087,15 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
             if ((header_hash == content_length_header_hash)) {
                 if (((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code == 200))) {
                     continue;
+                }
+                if (((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len == 0)) {
+                    return error.InvalidContentLength;
+                }
+                for (cp_iter_slice((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) |c| {
+                    _ = &c;
+                    if (((c < 48) or (c > 57))) {
+                        return error.InvalidContentLength;
+                    }
                 }
                 const content_length = (blk_catch_23: { break :blk_catch_23 ((std.fmt.parseInt(usize, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), 10)) catch |__ce_23| { _ = &__ce_23; return error.InvalidContentLength; }); });
                 if (self.method.hasBody()) {
@@ -2206,8 +2222,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                                     if (self.hasConnectionToken((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), "close")) {
                                         self.state.flags.allow_keepalive = false;
                                     } else {
-                                        if ((((response.status_code >= 200) and (response.status_code <= 299)) and self.hasConnectionToken((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), "keep-alive"))) {
-                                            self.state.flags.allow_keepalive = true;
+                                        if (self.hasConnectionToken((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), "keep-alive")) {
                                             has_keep_alive_token = true;
                                         }
                                     }
@@ -3005,12 +3020,16 @@ else => {
             } else {
                 if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
                     client.state.flags.received_last_chunk = true;
+                    if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
+                        if (client.state.processBodyBuffer(client.state.compressed_body, true)) |_| {} else |e| { _ = &e; _ = client.closeAndFail(e, is_ssl, socket);
+                        return; }
+                    }
                     _ = client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
                     return;
                 }
             }
         }
-        if ((((client.allow_retry and client.method.isIdempotent()) and (client.state.response_stage != .body)) and (client.state.response_stage != .body_chunk))) {
+        if (client.retriesOnClose()) {
             client.allow_retry = false;
             _ = client.state.response_message_buffer.deinit();
             _ = client.start(client.state.original_request_body, client.state.body_out_str.?);

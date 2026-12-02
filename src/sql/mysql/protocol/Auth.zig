@@ -303,6 +303,9 @@ pub fn writeInternal(self: AuthPublicKeyRequest, comptime Context: type, writer:
 pub const caching_sha2_password = struct {
 
 pub fn scramble(password: []const u8, nonce: []const u8) anyerror![32]u8 {
+            if ((nonce.len < 20)) {
+                return error.MissingAuthData;
+            }
             var digest1: [32]u8 = @as([32]u8, @splat(@as(u8, 0)));
             _ = &digest1;
             var digest2: [32]u8 = @as([32]u8, @splat(@as(u8, 0)));

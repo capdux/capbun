@@ -587,9 +587,10 @@ pub struct FSWatcher {
             js_this.ensureStillAlive();
             if (listener := js.listenerGetCached(js_this)) {
                 listener.ensureStillAlive();
-                let args: [2]jsc.JSValue = [
+                let args: [3]jsc.JSValue = [
                     Bun__domEventNameToJS(_.globalThis, .@"error"),
                     if (e.isEmptyOrUndefinedOrNull()) jsc.CommonAbortReason.UserAbort.toJS(_.globalThis) else e,
+                    jsc.JSValue.jsBoolean(true),
                 ];
                 * = listener.callWithGlobalThis(
                     _.globalThis,

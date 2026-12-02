@@ -38,14 +38,13 @@ export enum Decompressor {
         _.release();
     }
 
-    pub fn updateBuffers(*_, encoding: Encoding, buffer: string, body_out_str: *bun.MutableString): !void {
-        if (!encoding.isCompressed()) {
-            return;
-        }
+    pub fn updateBuffers(*_, encoding: Encoding, buffer: string, body_out_str: *bun.MutableString, is_done: bool): !bool {
+        if (!encoding.isCompressed()) return true;
 
         if (_.* == .none) {
             switch (encoding) {
                 .gzip, .deflate => {
+                    if (encoding == Encoding.deflate && buffer.len < 2 && !is_done) return false;
                     let windowBits: i32 = 0 - bun.zlib.MAX_WBITS;
                     if (encoding == Encoding.gzip) {
                         windowBits = bun.zlib.MAX_WBITS | 16;
@@ -62,7 +61,7 @@ export enum Decompressor {
                         },
                     )?;
                     _.* = .{ .zlib = reader };
-                    return;
+                    return true;
                 },
                 .brotli => {
                     let reader = bun.brotli.BrotliReaderArrayList.newWithOptions(
@@ -72,7 +71,7 @@ export enum Decompressor {
                         .{},
                     )?;
                     _.* = .{ .brotli = reader };
-                    return;
+                    return true;
                 },
                 .zstd => {
                     let reader = bun.zstd.ZstdReaderArrayList.initWithListAllocator(
@@ -82,7 +81,7 @@ export enum Decompressor {
                         bun.http.default_allocator,
                     )?;
                     _.* = .{ .zstd = reader };
-                    return;
+                    return true;
                 },
                 else => @panic("Invalid encoding. This code should not be reachable"),
             }
@@ -90,9 +89,7 @@ export enum Decompressor {
 
         switch (_.*) {
             .zlib(reader) => {
-                if (reader.state == .End) {
-                    return;
-                }
+                if (reader.state == .End || reader.state == .Error) return true;
                 bun.assert(reader.zlib.avail_in == 0);
                 reader.zlib.next_in = buffer.ptr;
                 reader.zlib.avail_in = @intCast(@min(buffer.len, std.math.maxInt(u32)));
@@ -126,6 +123,7 @@ export enum Decompressor {
             },
             else => @panic("Invalid encoding. This code should not be reachable"),
         }
+        return true;
     }
 
     pub fn readAll(*_, is_done: bool): !void {

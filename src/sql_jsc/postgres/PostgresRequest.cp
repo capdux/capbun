@@ -36,6 +36,35 @@ struct DeinitGuard<T> {
     }
 }
 
+fn isList(js_type: jsc.JSValue.JSType): bool {
+    return js_type.isArray() || js_type == .Int32Array;
+}
+
+fn isBytes(js_type: jsc.JSValue.JSType): bool {
+    return js_type.isArrayBufferLike() && js_type != .Int32Array;
+}
+
+pub fn needsParameterTypes(globalObject: *jsc.JSGlobalObject, values: JSValue): bun.JSError!bool {
+    if (values.isEmptyOrUndefinedOrNull()) {
+        return false;
+    }
+    let iter = jsc.JSArrayIterator.init(values, globalObject)?;
+    while (value := iter.next()?) {
+        const js_type = value.jsType();
+        if (!js_type.isObject() ||
+            js_type.isStringLike() ||
+            js_type == .JSDate ||
+            isBytes(js_type))
+        {
+            continue;
+        }
+        if (isList(js_type) || value.implementsToString(globalObject)?) {
+            return true;
+        }
+    }
+    return false;
+}
+
 pub fn writeBind(
     name: []const u8,
     cursor_name: bun.String,
@@ -235,9 +264,7 @@ pub fn prepareAndQueryWithSignature(
     };
     exec.writeInternal(Context, writer)?;
 
-    const flush = protocol.Flush;
     const sync = protocol.Sync;
-    writer.write(&flush)?;
     writer.write(&sync)?;
 }
 
@@ -255,9 +282,7 @@ pub fn bindAndExecute(
     };
     exec.writeInternal(Context, writer)?;
 
-    const flush = protocol.Flush;
     const sync = protocol.Sync;
-    writer.write(&flush)?;
     writer.write(&sync)?;
 }
 
@@ -301,9 +326,7 @@ pub fn parseAndBindAndExecute(
     };
     exec.writeInternal(Context, writer)?;
 
-    const flush = protocol.Flush;
     const sync = protocol.Sync;
-    writer.write(&flush)?;
     writer.write(&sync)?;
 }
 
@@ -313,9 +336,7 @@ pub fn executeQuery(
     writer: protocol.NewWriter(Context),
 ): void! {
     protocol.writeQuery(query, Context, writer)?;
-    const flush = protocol.Flush;
     const sync = protocol.Sync;
-    writer.write(&flush)?;
     writer.write(&sync)?;
 }
 
@@ -357,9 +378,12 @@ pub fn onData(
                 if (connection.tls_status == .message_sent) {
                     connection.tls_status = .ssl_not_available;
                     debug("Server does not support SSL", .{});
-                    if (connection.ssl_mode == .require) {
-                        connection.fail("Server does not support SSL", err.TLSNotAvailable);
-                        return;
+                    switch (connection.ssl_mode) {
+                        .require, .verify_ca, .verify_full => {
+                            connection.fail("Server does not support SSL", err.TLSNotAvailable);
+                            return;
+                        },
+                        else => {},
                     }
                     continue;
                 }

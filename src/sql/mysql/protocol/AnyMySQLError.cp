@@ -2,6 +2,7 @@ import AnyMysqlErrJsc from "../../../sql_jsc/mysql/protocol/any_mysql_error_jsc.
 
 pub err Error {
     ConnectionClosed,
+    ConnectionRefused,
     ConnectionTimedOut,
     LifetimeTimeout,
     IdleTimeout,
@@ -36,6 +37,7 @@ pub err Error {
     InvalidEOFPacket,
     InvalidErrorPacket,
     UnexpectedPacket,
+    MalformedPacket,
     ShortRead,
     UnknownError,
     InvalidState,

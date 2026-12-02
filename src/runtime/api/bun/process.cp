@@ -1773,6 +1773,8 @@ pub fn spawnProcessPosix(
                 } else actions.dup2(dup2.to.toFd(), dup2.out.toFd())?;
             },
             .inherit => {
+                // process.stdout/stderr put O_NONBLOCK on the shared description; libuv clears it for child fds 0-2 too.
+                * = bun.sys.updateNonblocking(fileno, false);
                 actions.inherit(fileno)?;
             },
             .ipc, .ignore => {
@@ -1877,6 +1879,7 @@ pub fn spawnProcessPosix(
         switch (ipc) {
             .dup2 => @panic("TODO dup2 extra fd"),
             .inherit => {
+                * = bun.sys.updateNonblocking(fileno, false);
                 actions.inherit(fileno)?;
                 extra_fds.append(.unavailable)?;
             },

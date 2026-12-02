@@ -51,6 +51,7 @@ pub struct _PooledSocket<const ssl: bool> {
     target_port: u16 = 0,
     proxy_auth_hash: u64 = 0,
     h2_session: (*bun.http.H2.ClientSession)? = null,
+    park_seq: u64 = 0,
 
     fn isTunnel(): bool {
         return _.proxy_tunnel != null;
@@ -118,14 +119,19 @@ pub struct _Handler<const ssl: bool> {
 
         const active = HTTPContext(ssl).getTagged(ptr);
         if (client := active.get(bun.http)) {
+            if (!handshake_success && client.retriesOnClose()) {
+                return;
+            }
             client.flags.did_have_handshaking_error = handshake_error.error_no != 0;
             if (handshake_success) {
+                if (client.flags.reject_unauthorized && client.flags.did_have_handshaking_error) {
+                    client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), comptime ssl, socket);
+                    return;
+                }
+                if (client.state.request_stage != .pending && client.state.request_stage != .opened) {
+                    return;
+                }
                 if (client.flags.reject_unauthorized) {
-                    if (client.flags.did_have_handshaking_error) {
-                        client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), comptime ssl, socket);
-                        return;
-                    }
-
                     const ssl_ptr: *bun.BoringSSL.c.SSL = unsafe { @ptrCast(socket.getNativeHandle()) };
                     if (!client.checkServerIdentity(comptime ssl, socket, handshake_error, ssl_ptr, true)) {
                         return;
@@ -156,7 +162,7 @@ pub struct _Handler<const ssl: bool> {
         }
 
         if (handshake_success) {
-            if (active.is(_PooledSocket(ssl))) {
+            if (active.is(_PooledSocket(ssl)) || active.is(_PooledUnixSocket(ssl))) {
                 socket.setTimeout(0);
                 socket.setTimeoutMinutes(5);
                 return;
@@ -199,6 +205,20 @@ pub struct _Handler<const ssl: bool> {
         bun.assert(pooled.owner.pending_sockets.put(pooled));
     }
 
+    static fn addUnixMemoryBackToPool(pooled: *_PooledUnixSocket<ssl>) {
+        if (*s := pooled.ssl_config) s.deinit();
+        pooled.ssl_config = null;
+        if (pooled.unix_path.len > 0) {
+            bun.default_allocator.free(pooled.unix_path);
+            pooled.unix_path = "";
+        }
+        if (pooled.target_hostname.len > 0) {
+            bun.default_allocator.free(pooled.target_hostname);
+            pooled.target_hostname = "";
+        }
+        bun.assert(pooled.owner.pending_unix_sockets.put(pooled));
+    }
+
     static fn onData(
         ptr: AnyPtr,
         socket: SocketHandler(ssl),
@@ -231,6 +251,14 @@ pub struct _Handler<const ssl: bool> {
                 return;
             }
 
+            HTTPContext(ssl).terminateSocket(socket);
+            return;
+        } else if (tagged.is(_PooledUnixSocket(ssl))) {
+            if (bun.strings.eqlComptime(buf, bun.http.end_of_chunked_http1_1_encoding_response_body)) {
+                return;
+            }
+
+            HTTPContext(ssl).terminateSocket(socket);
             return;
         }
         HTTPContext(ssl).terminateSocket(socket);
@@ -248,7 +276,7 @@ pub struct _Handler<const ssl: bool> {
             );
         } else if (session := tagged.get(bun.http.H2.ClientSession)) {
             return session.onWritable();
-        } else if (tagged.is(_PooledSocket(ssl))) {
+        } else if (tagged.is(_PooledSocket(ssl)) || tagged.is(_PooledUnixSocket(ssl))) {
             // keep-alive socket
         } else {
             HTTPContext(ssl).terminateSocket(socket);
@@ -317,6 +345,7 @@ export class HTTPContext<const ssl: bool> {
         bun.http,
         PooledSocket,
         bun.http.H2.ClientSession,
+        PooledUnixSocket,
     });
     pub const PooledSocketHiveAllocator = bun.HiveArray(PooledSocket, pool_size);
     pub const PooledUnixSocket = _PooledUnixSocket(ssl);
@@ -325,6 +354,8 @@ export class HTTPContext<const ssl: bool> {
     pub static fn markTaggedSocketAsDead(socket: HTTPSocket, tagged: ActiveSocket) {
         if (tagged.is(PooledSocket)) {
             Handler.addMemoryBackToPool(tagged.as(PooledSocket));
+        } else if (tagged.is(PooledUnixSocket)) {
+            Handler.addUnixMemoryBackToPool(tagged.as(PooledUnixSocket));
         }
 
         if (ctx := socket.ext(AnyPtrPtr)) {
@@ -885,7 +916,7 @@ export class HTTPContext<const ssl: bool> {
                 }
                 if (pending := slot) {
                     if (ctx := socket.ext(AnyPtrPtr)) {
-                        ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(dead_socket).ptr());
+                        ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                     }
                     socket.flush();
                     socket.timeout(0);
@@ -918,7 +949,22 @@ export class HTTPContext<const ssl: bool> {
             !socket.isClosedOrHasError() &&
             socket.isEstablished())
         {
-            if (pending := _.pending_sockets.get()) {
+            let slot = _.pending_sockets.get();
+            if (slot == null) {
+                let oldest: (*PooledSocket)? = null;
+                let iter = _.pending_sockets.used.iterator(.{ .kind = .set });
+                while (idx := iter.next()) {
+                    const entry = _.pending_sockets.at(@intCast(idx));
+                    if (oldest == null || entry.park_seq < oldest.?.park_seq) {
+                        oldest = entry;
+                    }
+                }
+                if (oldest != null) {
+                    @This().closeSocket(oldest.?.http_socket);
+                    slot = _.pending_sockets.get();
+                }
+            }
+            if (pending := slot) {
                 if (ctx := socket.ext(AnyPtrPtr)) {
                     ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                 }
@@ -926,6 +972,7 @@ export class HTTPContext<const ssl: bool> {
                 socket.timeout(0);
                 socket.setTimeoutMinutes(5);
 
+                _.park_seq +%= 1;
                 pending.http_socket = socket;
                 pending.did_have_handshaking_error_while_reject_unauthorized_is_false = did_have_handshaking_error_while_reject_unauthorized_is_false;
                 pending.verification = verification;
@@ -934,6 +981,7 @@ export class HTTPContext<const ssl: bool> {
                 pending.hostname_len = @as(u8, @intCast(hostname.len));
                 pending.port = port;
                 pending.owner = _;
+                pending.park_seq = _.park_seq;
                 pending.ssl_config = if (ssl_config != null) ssl_config.?.clone() else null;
                 pending.proxy_tunnel = if (tunnel != null) ProxyTunnel.RefPtr.takeRef(tunnel.?) else null;
                 pending.proxy_auth_hash = proxy_auth_hash;

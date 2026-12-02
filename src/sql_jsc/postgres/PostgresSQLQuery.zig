@@ -77,6 +77,7 @@ pub const protocol = @import("../../sql/postgres/PostgresProtocol.zig");
 const CommandTag = @import("../../sql/postgres/CommandTag.zig").CommandTag;
 pub const SQLQueryResultModeMod = @import("../../sql/shared/SQLQueryResultMode.zig");
 const AnyPostgresError = @import("../../sql/postgres/AnyPostgresError.zig").AnyPostgresError;
+const createPostgresError = @import("../../sql/postgres/AnyPostgresError.zig").createPostgresError;
 const postgresErrorToJS = @import("../../sql/postgres/AnyPostgresError.zig").postgresErrorToJS;
 pub const QueryStatus = enum(u8) {
     pending,
@@ -162,6 +163,7 @@ pub const QueryFlags = packed struct(u8) {
 pub const PostgresSQLQuery = @This();
 
 statement: ?*PostgresSQLStatement = null,
+connection: ?*PostgresSQLConnection = null,
 query: bun.String = bun.String.empty,
 cursor_name: bun.String = bun.String.empty,
 thisValue: JSRef = JSRef.empty(),
@@ -190,6 +192,11 @@ pub fn deinit(self: *PostgresSQLQuery) void {
         if (self.statement) |statement| {
             _ = &statement;
             _ = statement.deref();
+        }
+        if (self.connection) |conn| {
+            _ = &conn;
+            self.connection = null;
+            _ = conn.deref();
         }
         _ = self.query.deref();
         _ = self.cursor_name.deref();
@@ -430,12 +437,7 @@ pub fn setModeFromJS(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject,
 pub fn doRun(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         var arguments = callframe.arguments();
         _ = &arguments;
-        const connection_opt = arguments[0].as(PostgresSQLConnection);
-        if ((connection_opt == null)) {
-            return globalObject.throw("connection must be a PostgresSQLConnection", .{});
-        }
-        var connection = connection_opt.?;
-        _ = &connection;
+        const connection: *PostgresSQLConnection = ((arguments[0].as(PostgresSQLConnection)) orelse { return globalObject.throw("connection must be a PostgresSQLConnection", .{}); });
         var query = arguments[1];
         _ = &query;
         if ((!query.isObject())) {
@@ -481,6 +483,8 @@ pub fn doRun(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callfra
             _ = bun.default_allocator.destroy(stmt);
             _ = self.deref();
             return globalObject.throwOutOfMemory(); }
+            _ = connection.ref();
+            self.connection = arguments[0].as(PostgresSQLConnection);
             _ = connection.poll_ref.ref(globalObject.bunVM());
             _ = self.thisValue.upgrade(globalObject);
             _ = js.targetSetCached(this_value, globalObject, query);
@@ -649,6 +653,8 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
         }
         _ = self.deref();
         return globalObject.throwOutOfMemory(); }
+        _ = connection.ref();
+        self.connection = arguments[0].as(PostgresSQLConnection);
         _ = connection.poll_ref.ref(globalObject.bunVM());
         _ = self.thisValue.upgrade(globalObject);
         _ = js.targetSetCached(this_value, globalObject, query);
@@ -662,9 +668,27 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
 }
 
 pub fn doCancel(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-    _ = self;
         _ = &callframe;
-        _ = &globalObject;
+        if (((self.status == .success) or (self.status == .fail))) {
+            return JSValue.js_undefined;
+        }
+        const conn_opt = self.connection;
+        if ((conn_opt == null)) {
+            return JSValue.js_undefined;
+        }
+        var conn = conn_opt.?;
+        _ = &conn;
+        const prev_status = self.status;
+        if ((prev_status != .pending)) {
+            _ = conn.finishRequest(self);
+            self.flags.awaiting_ready_for_query = true;
+        }
+        const js_err = (blk_catch_14: { break :blk_catch_14 ((createPostgresError(globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED" })) catch |e| { _ = &e; break :blk_catch_14 globalObject.takeError(e); }); });
+        _ = self.onJSError(js_err, globalObject);
+        if ((prev_status == .pending)) {
+            _ = conn.advanceAndFlush();
+        }
+        _ = conn.updateRef();
         return JSValue.js_undefined;
 }
 const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});

@@ -11,6 +11,7 @@ pub fn mysqlErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?,
     const msg = message ?? @errorName(e);
     let code: []const u8 = "";
     if (e == error.ConnectionClosed) { code = "ERR_MYSQL_CONNECTION_CLOSED";
+    } else if (e == error.ConnectionRefused) { code = "ERR_MYSQL_CONNECTION_REFUSED";
     } else if (e == error.Overflow) { code = "ERR_MYSQL_OVERFLOW";
     } else if (e == error.AuthenticationFailed) { code = "ERR_MYSQL_AUTHENTICATION_FAILED";
     } else if (e == error.UnsupportedAuthPlugin) { code = "ERR_MYSQL_UNSUPPORTED_AUTH_PLUGIN";
@@ -30,6 +31,7 @@ pub fn mysqlErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?,
     } else if (e == error.InvalidEOFPacket) { code = "ERR_MYSQL_INVALID_EOF_PACKET";
     } else if (e == error.InvalidErrorPacket) { code = "ERR_MYSQL_INVALID_ERROR_PACKET";
     } else if (e == error.UnexpectedPacket) { code = "ERR_MYSQL_UNEXPECTED_PACKET";
+    } else if (e == error.MalformedPacket) { code = "ERR_MYSQL_MALFORMED_PACKET";
     } else if (e == error.ConnectionTimedOut) { code = "ERR_MYSQL_CONNECTION_TIMEOUT";
     } else if (e == error.IdleTimeout) { code = "ERR_MYSQL_IDLE_TIMEOUT";
     } else if (e == error.LifetimeTimeout) { code = "ERR_MYSQL_LIFETIME_TIMEOUT";

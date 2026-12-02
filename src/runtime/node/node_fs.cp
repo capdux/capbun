@@ -3965,7 +3965,7 @@ pub struct NodeFS {
     }
 
     fn close(_: *NodeFS, args: Arguments.Close, _: Flavor): Maybe(Return.Close) {
-        if (e := args.fd.closeAllowingBadFileDescriptor(null)) {
+        if (e := args.fd.closeAllowingStandardIo(null)) {
             return .{ err: e };
         }
         return .success;

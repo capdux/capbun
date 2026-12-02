@@ -536,10 +536,8 @@ static int us_x509_verify_chain(X509_STORE_CTX *ctx) {
   return verify_callback ? verify_callback(0, ctx) : 0;
 }
 
-static int us_x509_verify_chain_cb(X509_STORE_CTX *ctx, void *arg) {
-  (void)arg;
-  SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
-  int purpose = (ssl && SSL_is_server(ssl)) ? X509_PURPOSE_SSL_CLIENT : X509_PURPOSE_SSL_SERVER;
+/* A self-issued leaf that may not sign certificates is its own anchor when the store holds that very certificate (#44365). */
+int us_x509_verify_cert(X509_STORE_CTX *ctx, int purpose) {
   X509 *leaf = X509_STORE_CTX_get0_cert(ctx);
   if (leaf) {
     uint32_t flags = X509_get_extension_flags(leaf);
@@ -555,6 +553,13 @@ static int us_x509_verify_chain_cb(X509_STORE_CTX *ctx, void *arg) {
     }
   }
   return us_x509_verify_chain(ctx);
+}
+
+static int us_x509_verify_chain_cb(X509_STORE_CTX *ctx, void *arg) {
+  (void)arg;
+  SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+  int purpose = (ssl && SSL_is_server(ssl)) ? X509_PURPOSE_SSL_CLIENT : X509_PURPOSE_SSL_SERVER;
+  return us_x509_verify_cert(ctx, purpose);
 }
 
 void us_ssl_ctx_reject_blocked_keys(SSL_CTX *ctx) {
@@ -667,7 +672,12 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     X509_STORE *cert_store = NULL;
     for (unsigned int i = 0; i < options.ca_count; i++) {
       if (cert_store == NULL) {
-        cert_store = us_get_default_ca_store();
+        cert_store = X509_STORE_new();
+        if (cert_store == NULL) {
+          *err = CREATE_BUN_SOCKET_ERROR_INVALID_CA;
+          ssl_ctx_build_fail(ssl_context);
+          return NULL;
+        }
         SSL_CTX_set_cert_store(ssl_context, cert_store);
       }
       if (!add_ca_cert_to_ctx_store(ssl_context, options.ca[i], cert_store)) {

@@ -24,6 +24,7 @@ const TLSStatus = TLSStatusMod.TLSStatus;
 const AnyPostgresError = AnyPostgresErrorMod.AnyPostgresError;
 const createPostgresError = AnyPostgresErrorMod.createPostgresError;
 const postgresErrorToJS = AnyPostgresErrorMod.postgresErrorToJS;
+const postgresErrorToJSWithHint = AnyPostgresErrorMod.postgresErrorToJSWithHint;
 
 const BoringSSL = bun.BoringSSL;
 const assert = bun.assert;
@@ -42,6 +43,18 @@ const debug = bun.Output.scoped(.Postgres, .visible);
 const MAX_PIPELINE_SIZE = std.math.maxInt(u16);
 const AtomicU32 = std.atomic.Value(u32);
 const Base64XorBuf = [bun.base64.encodeLenFromSize(32)]u8;
+
+struct DataRowDecodeContext {
+    putter: *DataCell.Putter!,
+    cell_failed: bool = false,
+
+    fn put(*_, index: u32, bytes: (*Data)?): AnyPostgresError!bool {
+        return unsafe { _.putter.put(index, bytes) } catch e => {
+            _.cell_failed = true;
+            return e;
+        };
+    }
+}
 
 export struct Writer {
     connection: *PostgresSQLConnection,
@@ -156,7 +169,7 @@ export struct SocketHandlerTCP {
             conn.close();
             return;
         }
-        conn.onClose();
+        conn.onConnectError();
     }
 
     pub static fn onTimeout(conn: *PostgresSQLConnection, socket: SocketType)  {
@@ -241,7 +254,7 @@ export struct SocketHandlerSSL {
             conn.close();
             return;
         }
-        conn.onClose();
+        conn.onConnectError();
     }
 
     pub static fn onTimeout(conn: *PostgresSQLConnection, socket: SocketType)  {
@@ -794,7 +807,7 @@ pub struct DataCellsGuard<P, C> {
         _.failWithJSValue(postgresErrorToJS(globalObject, message, pg_err));
     }
 
-    pub fn onClose(*_)  {
+    fn handleSocketFailure(*_, message: []const u8, pg_err: AnyPostgresError)  {
         _.unregisterAutoFlusher();
 
         if (_.vm.isShuttingDown()) {
@@ -810,8 +823,20 @@ pub struct DataCellsGuard<P, C> {
             const _loop_guard = EventLoopExitGuard<@TypeOf(loop)>{ loop: loop };
             _.poll_ref.unref(_.vm);
 
-            _.fail("Connection closed", error.ConnectionClosed);
+            _.fail(message, pg_err);
         }
+    }
+
+    pub fn onClose(*_)  {
+        if (_.status == .connecting) {
+            _.handleSocketFailure("Failed to connect", error.ConnectionRefused);
+        } else {
+            _.handleSocketFailure("Connection closed", error.ConnectionClosed);
+        }
+    }
+
+    pub fn onConnectError(*_)  {
+        _.handleSocketFailure("Failed to connect", error.ConnectionRefused);
     }
 
     fn sendStartupMessage(*_)  {
@@ -1000,6 +1025,9 @@ pub struct DataCellsGuard<P, C> {
         const arguments = callframe.arguments();
         const hostname_str = arguments[0].toBunString(globalObject)?;
         const _hostname_str_deref_guard = DerefGuard<@TypeOf(hostname_str)>{ val: hostname_str };
+        if (hostname_str.indexOfAsciiChar(0) != null) {
+            return globalObject.throwInvalidArguments("hostname must not contain null bytes", {});
+        }
         const port = arguments[1].coerce(i32, globalObject)?;
 
         const username_str = arguments[2].toBunString(globalObject)?;
@@ -1553,31 +1581,51 @@ pub struct DataCellsGuard<P, C> {
                                         const thisValue = thisValue_opt.?;
                                         const binding_value = PostgresSQLQuery.js.bindingGetCached(thisValue) ?? .zero;
                                         const columns_value = PostgresSQLQuery.js.columnsGetCached(thisValue) ?? .zero;
-                                        debug("parseAndBindAndExecute (unnamed, first execution)", .{});
-                                        const saved_write_len = _.write_buffer.byte_list.len;
-                                        PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, true, Writer, _.writer()) catch e => {
-                                            _.write_buffer.byte_list.len = saved_write_len;
-                                            if (err_ := _.globalObject.tryTakeException()) {
-                                                req.onJSError(err_, _.globalObject);
-                                            } else {
-                                                statement.status = .failed;
-                                                statement.error_response = { postgres_error: e };
-                                                req.onWriteFail(e, _.globalObject, _.getQueriesArray());
+                                        const needs_param_types = if (statement.parameters.len == 0)
+                                            PostgresRequest.needsParameterTypes(_.globalObject, binding_value) catch e => {
+                                                if (err_ := _.globalObject.tryTakeException()) {
+                                                    req.onJSError(err_, _.globalObject);
+                                                } else {
+                                                    statement.status = .failed;
+                                                    const pg_err: AnyPostgresError = if (e == error.OutOfMemory) error.OutOfMemory else error.JSError;
+                                                    statement.error_response = { postgres_error: pg_err };
+                                                    req.onWriteFail(pg_err, _.globalObject, _.getQueriesArray());
+                                                }
+                                                bun.assert(offset == 0);
+                                                req.deref();
+                                                _.requests.discard(1);
+                                                continue;
                                             }
-                                            bun.assert(offset == 0);
-                                            req.deref();
-                                            _.requests.discard(1);
-                                            debug("parseAndBindAndExecute failed: {s}", .{@errorName(e)});
-                                            continue;
-                                        };
-                                        _.flags.is_ready_for_query = false;
-                                        _.flags.waiting_to_prepare = true;
-                                        req.status = .binding;
-                                        statement.status = .parsing;
-                                        req.flags.pipelined = true;
-                                        _.pipelined_requests += 1;
-                                        _.flushDataAndResetTimeout();
-                                        return;
+                                        else
+                                            false;
+
+                                        if (!needs_param_types) {
+                                            debug("parseAndBindAndExecute (unnamed, first execution)", .{});
+                                            const saved_write_len = _.write_buffer.byte_list.len;
+                                            PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, true, Writer, _.writer()) catch e => {
+                                                _.write_buffer.byte_list.len = saved_write_len;
+                                                if (err_ := _.globalObject.tryTakeException()) {
+                                                    req.onJSError(err_, _.globalObject);
+                                                } else {
+                                                    statement.status = .failed;
+                                                    statement.error_response = { postgres_error: e };
+                                                    req.onWriteFail(e, _.globalObject, _.getQueriesArray());
+                                                }
+                                                bun.assert(offset == 0);
+                                                req.deref();
+                                                _.requests.discard(1);
+                                                debug("parseAndBindAndExecute failed: {s}", .{@errorName(e)});
+                                                continue;
+                                            };
+                                            _.flags.is_ready_for_query = false;
+                                            _.flags.waiting_to_prepare = true;
+                                            req.status = .binding;
+                                            statement.status = .parsing;
+                                            req.flags.pipelined = true;
+                                            _.pipelined_requests += 1;
+                                            _.flushDataAndResetTimeout();
+                                            return;
+                                        }
                                     }
 
                                     const connection_writer = _.writer();
@@ -1674,6 +1722,20 @@ pub struct DataCellsGuard<P, C> {
         return js.queriesGetCached(_.js_value) ?? .js_undefined;
     }
 
+    fn rejectInFlightDecodeError(*_, request: *PostgresSQLQuery, pg_err: AnyPostgresError) {
+        request.flags.awaiting_ready_for_query = true;
+        _.flags.is_ready_for_query = false;
+        _.finishRequest(request);
+        _.updateRef();
+        const js_err = postgresErrorToJSWithHint(
+            _.globalObject,
+            "Failed to read data",
+            "The query may have run on the server. The client could not decode a value in its result. Cast that column to text, or use .raw().",
+            pg_err,
+        );
+        request.onJSError(js_err, _.globalObject);
+    }
+
     pub fn on(*_, comptime MessageType: anytype, comptime Context: type, reader: protocol.NewReader(Context)): AnyPostgresError!void {
         debug("on({s})", .{@tagName(MessageType)});
 
@@ -1737,6 +1799,7 @@ pub struct DataCellsGuard<P, C> {
                 }
                 putter.list = cells;
 
+                const msg_len_opt = reader.peekInt(u32);
                 if (request.flags.result_mode == .raw) {
                     protocol.DataRow.decode(
                         &putter,
@@ -1745,12 +1808,27 @@ pub struct DataCellsGuard<P, C> {
                         DataCell.Putter.putRaw,
                     )?;
                 } else {
+                    let decode_ctx = DataRowDecodeContext{
+                        putter: _putter_ptr,
+                    };
                     protocol.DataRow.decode(
-                        &putter,
+                        &decode_ctx,
                         Context,
                         reader,
-                        DataCell.Putter.put,
-                    )?;
+                        DataRowDecodeContext.put,
+                    ) catch e => {
+                        if (!decode_ctx.cell_failed) {
+                            return e;
+                        }
+                        if (msg_len := msg_len_opt) {
+                            const msg_end = _.last_message_start + 1 + @as(u32, @intCast(msg_len));
+                            if (_.read_buffer.head < msg_end) {
+                                _.read_buffer.head = msg_end;
+                            }
+                        }
+                        _.rejectInFlightDecodeError(request, e);
+                        return;
+                    };
                 }
                 const thisValue_opt = request.thisValue.tryGet();
                 if (thisValue_opt == null) {
@@ -1767,7 +1845,10 @@ pub struct DataCellsGuard<P, C> {
                     statement.fields_flags,
                     request.flags.result_mode,
                     cached_structure,
-                )?;
+                ) catch e => {
+                    _.rejectInFlightDecodeError(request, e);
+                    return;
+                };
 
                 if (pending_value == .zero) {
                     PostgresSQLQuery.js.pendingValueSetCached(thisValue, _.globalObject, result);
@@ -2113,13 +2194,15 @@ pub struct DataCellsGuard<P, C> {
                 }
                 let request = request_opt.?;
                 let _err_resp_guard = ConditionalDeinitGuard<@TypeOf(err_resp)>{ val: err_resp };
-                if (stmt := request.statement) {
-                    if (stmt.status == PostgresSQLStatement.Status.parsing) {
-                        stmt.status = PostgresSQLStatement.Status.failed;
-                        stmt.error_response = { protocol: err_resp };
-                        _err_resp_guard.active = false;
-                        if (_.statements.remove(bun.hash(stmt.signature.name))) {
-                            stmt.deref();
+                if (!request.flags.simple) {
+                    if (stmt := request.statement) {
+                        if (stmt.status == PostgresSQLStatement.Status.parsing) {
+                            stmt.status = PostgresSQLStatement.Status.failed;
+                            stmt.error_response = { protocol: err_resp };
+                            _err_resp_guard.active = false;
+                            if (_.statements.remove(bun.hash(stmt.signature.name))) {
+                                stmt.deref();
+                            }
                         }
                     }
                 }
@@ -2138,6 +2221,7 @@ pub struct DataCellsGuard<P, C> {
                 const request_opt = _.current();
                 if (request_opt == null) return error.ExpectedRequest;
                 let request = request_opt.?;
+                if (request.status == .fail) return;
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
                 request.onResult("CLOSECOMPLETE", _.globalObject, _.js_value, false);
             },
@@ -2156,6 +2240,7 @@ pub struct DataCellsGuard<P, C> {
                 const request_opt = _.current();
                 if (request_opt == null) return error.ExpectedRequest;
                 let request = request_opt.?;
+                if (request.status == .fail) return;
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
                 request.onResult("", _.globalObject, _.js_value, false);
             },

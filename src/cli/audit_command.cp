@@ -149,29 +149,31 @@ pub struct VulnCounts {
 pub struct AuditCommand {
     static fn exec(ctx: Command.Context): !noreturn {
         const cli = PackageManager.CommandLineArguments.parse(ctx.allocator, .audit)?;
+        const fix = cli.positionals.len > 1 && std.mem.eql(u8, cli.positionals[1], "fix");
+        if (fix && cli.positionals.len > 2) {
+            Output.errGeneric("bun audit fix does not take arguments, it always fixes the whole lockfile", .{});
+            Output.note("run 'bun audit --help' for more information", .{});
+            Global.exit(1);
+        }
+        if (!fix && cli.positionals.len > 1) {
+            Output.errGeneric("unknown subcommand \"{s}\" for bun audit", .{ cli.positionals[1] });
+            Output.note("did you mean 'bun audit fix'?", .{});
+            Global.exit(1);
+        }
         const init_res = PackageManager.init(ctx, cli, .audit) catch e => {
             if (e == error.MissingPackageJSON) {
                 let cwd_buf: bun.PathBuffer = undefined;
                 if (cwd := bun.getcwd(&cwd_buf) catch null) {
                     Output.errGeneric("No package.json was found for directory \"{s}\"", .{ cwd });
-                } else {
-                    Output.errGeneric("No package.json was found", .{});
-                }
+                } else Output.errGeneric("No package.json was found", .{});
                 Output.note("Run \"bun init\" to initialize a project", .{});
                 Global.exit(1);
             }
-
             return e;
         };
         const manager = init_res[0];
-
-        if (ctx.positionals.len > 0 && std.mem.eql(u8, ctx.positionals[0], "fix")) {
-            const fix_code = auditFix(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list)?;
-            Global.exit(fix_code);
-        }
-
-        const code = audit(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list)?;
-        Global.exit(code);
+        if (fix) Global.exit(auditFix(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list)?);
+        Global.exit(audit(ctx, manager, manager.options.json_output, cli.audit_level, cli.production, cli.audit_ignore_list)?);
     }
 
     static fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: AuditLevel?, audit_prod_only: bool, ignore_list: []const []const u8): !u32 {

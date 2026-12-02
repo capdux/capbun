@@ -160,7 +160,25 @@ pub struct _ToSourceOptions {
         while (remain.len > 0) {
             const rc = sys.write(_.handle, remain);
             switch (rc) {
-                .err e => return .initErr(e),
+                .err e => {
+                    if (comptime Environment.isPosix) {
+                        if (e.getErrno() == .AGAIN) {
+                            const PollFd = std.posix.pollfd;
+                            let pfd: [1]PollFd = [
+                                PollFd{
+                                    fd: _.handle.cast(),
+                                    events: std.posix.POLL.OUT,
+                                    revents: 0,
+                                },
+                            ];
+                            switch (sys.poll(&pfd, -1)) {
+                                .err pe => return .initErr(pe),
+                                .result => continue,
+                            }
+                        }
+                    }
+                    return .initErr(e);
+                },
                 .result amt => {
                     if (amt == 0) {
                         return .success;

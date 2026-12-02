@@ -71,7 +71,7 @@ class FSWatcher extends EventEmitter {
     }
   }
 
-  #onEvent(eventType, filenameOrError) {
+  #onEvent(eventType, filenameOrError, fromAbort = false) {
     if (eventType === "close") {
       // close on next microtask tick to avoid long-running function calls when
       // we're trying to detach the watcher
@@ -80,6 +80,7 @@ class FSWatcher extends EventEmitter {
       });
       return;
     } else if (eventType === "error") {
+      if (fromAbort && this.listenerCount("error") === 0) return;
       // TODO: Next.js/watchpack causes this to emits weird EACCES errors on
       // paths that shouldn't be watched. A better solution is to figure out why
       // these paths get watched in the first place. For now we will rewrite the

@@ -122,6 +122,10 @@ vm: *jsc.VirtualMachine,
 handlers: Handlers,
 transport_eof: bool = false,
 closed: bool = false,
+onDataCallback: jsc.Strong.Optional = .empty,
+onEndCallback: jsc.Strong.Optional = .empty,
+onWritableCallback: jsc.Strong.Optional = .empty,
+onCloseCallback: jsc.Strong.Optional = .empty,
 event_loop_timer: EventLoopTimer = .{ .next = .epoch, .tag = .UpgradedDuplex },
 current_timeout: u32 = 0,
 
@@ -220,6 +224,9 @@ pub fn onReceivedData(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFra
         if (jsc.host_fn.getFunctionData(function)) |ctx| {
             _ = &ctx;
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) {
+                return jsc.JSValue.js_undefined;
+            }
             if ((args.len >= 1)) {
                 const data_arg = args.ptr[0];
                 if ((req.handlers.getOrigin(req.handlers.ctx) != null)) {
@@ -248,6 +255,9 @@ pub fn onEnd(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.J
         if (jsc.host_fn.getFunctionData(function)) |ctx| {
             _ = &ctx;
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) {
+                return jsc.JSValue.js_undefined;
+            }
             req.transport_eof = true;
             if ((req.wrapper != null)) {
                 _ = req.handlers.onEnd(req.handlers.ctx);
@@ -263,6 +273,9 @@ pub fn onWritable(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         if (jsc.host_fn.getFunctionData(function)) |ctx| {
             _ = &ctx;
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) {
+                return jsc.JSValue.js_undefined;
+            }
             if (req.wrapper) |*wrapper| {
                 _ = &wrapper;
                 _ = (wrapper.*).flush();
@@ -279,6 +292,9 @@ pub fn onCloseJS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         if (jsc.host_fn.getFunctionData(function)) |ctx| {
             _ = &ctx;
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) {
+                return jsc.JSValue.js_undefined;
+            }
             if (req.wrapper) |*wrapper| {
                 _ = &wrapper;
                 _ = (wrapper.*).shutdown(true);
@@ -308,25 +324,37 @@ pub fn getJSHandlers(self: *UpgradedDuplex, globalThis: *jsc.JSGlobalObject) bun
         var array = try jsc.JSValue.createEmptyArray(globalThis, 4);
         _ = &array;
         _ = array.ensureStillAlive();
-        var dataCallback = jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onReceivedData, self);
+        var dataCallback = ((self.onDataCallback.get()) orelse (jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onReceivedData, self)));
         _ = &dataCallback;
         _ = dataCallback.ensureStillAlive();
         _ = jsc.host_fn.setFunctionData(dataCallback, self);
+        if ((self.onDataCallback.get() == null)) {
+            self.onDataCallback = jsc.Strong.Optional.create(dataCallback, globalThis);
+        }
         _ = try array.putIndex(globalThis, 0, dataCallback);
-        var endCallback = jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onEnd, self);
+        var endCallback = ((self.onEndCallback.get()) orelse (jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onEnd, self)));
         _ = &endCallback;
         _ = endCallback.ensureStillAlive();
         _ = jsc.host_fn.setFunctionData(endCallback, self);
+        if ((self.onEndCallback.get() == null)) {
+            self.onEndCallback = jsc.Strong.Optional.create(endCallback, globalThis);
+        }
         _ = try array.putIndex(globalThis, 1, endCallback);
-        var writableCallback = jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onWritable, self);
+        var writableCallback = ((self.onWritableCallback.get()) orelse (jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onWritable, self)));
         _ = &writableCallback;
         _ = writableCallback.ensureStillAlive();
         _ = jsc.host_fn.setFunctionData(writableCallback, self);
+        if ((self.onWritableCallback.get() == null)) {
+            self.onWritableCallback = jsc.Strong.Optional.create(writableCallback, globalThis);
+        }
         _ = try array.putIndex(globalThis, 2, writableCallback);
-        var closeCallback = jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onCloseJS, self);
+        var closeCallback = ((self.onCloseCallback.get()) orelse (jsc.host_fn.NewFunctionWithData(globalThis, null, 0, onCloseJS, self)));
         _ = &closeCallback;
         _ = closeCallback.ensureStillAlive();
         _ = jsc.host_fn.setFunctionData(closeCallback, self);
+        if ((self.onCloseCallback.get() == null)) {
+            self.onCloseCallback = jsc.Strong.Optional.create(closeCallback, globalThis);
+        }
         _ = try array.putIndex(globalThis, 3, closeCallback);
         return array;
 }
@@ -451,6 +479,26 @@ pub fn release(self: *UpgradedDuplex) void {
             _ = &wrapper;
             _ = (wrapper.*).deinit();
             self.wrapper = null;
+        }
+        if (self.onDataCallback.get()) |cb| {
+            _ = &cb;
+            _ = jsc.host_fn.setFunctionData(cb, null);
+            _ = self.onDataCallback.deinit();
+        }
+        if (self.onEndCallback.get()) |cb| {
+            _ = &cb;
+            _ = jsc.host_fn.setFunctionData(cb, null);
+            _ = self.onEndCallback.deinit();
+        }
+        if (self.onWritableCallback.get()) |cb| {
+            _ = &cb;
+            _ = jsc.host_fn.setFunctionData(cb, null);
+            _ = self.onWritableCallback.deinit();
+        }
+        if (self.onCloseCallback.get()) |cb| {
+            _ = &cb;
+            _ = jsc.host_fn.setFunctionData(cb, null);
+            _ = self.onCloseCallback.deinit();
         }
         var ssl_error = self.ssl_error;
         _ = &ssl_error;

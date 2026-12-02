@@ -517,7 +517,8 @@ pub fn decodeHeaderBlock(session: *ClientSession, stream: *Stream) {
     const bytes = stream.decoded_bytes.items;
     bun.handleOom(stream.decoded_headers.ensureTotalCapacityPrecise(bun.default_allocator, bounds.items.len));
     for (b of bounds.items) {
-        stream.decoded_headers.appendAssumeCapacity({ name: bytes[b[0]..b[1]], value: bytes[b[1]..b[2]] });
+        const trimmed_val = bun.strings.trim(bytes[b[1]..b[2]], " \t");
+        stream.decoded_headers.appendAssumeCapacity({ name: bytes[b[0]..b[1]], value: trimmed_val });
     }
 }
 

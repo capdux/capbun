@@ -191,8 +191,12 @@ pub fn isDone(self: InternalState) bool {
 }
 
 pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.MutableString, is_final_chunk: bool) !void {
+        var should_reset_compressed = true;
+        _ = &should_reset_compressed;
         defer {
-        _ = self.compressed_body.reset();
+        if (should_reset_compressed) {
+            _ = self.compressed_body.reset();
+        }
         }
         if ((((buffer.len == 0) and (self.decompressor == .none)) and self.isDone())) {
             return;
@@ -200,7 +204,7 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
         var still_needs_to_decompress = true;
         _ = &still_needs_to_decompress;
         if (bun.FeatureFlags.isLibdeflateEnabled()) {
-            const use_libdeflate = ((((is_final_chunk and (!self.flags.is_libdeflate_fast_path_disabled)) and self.encoding.canUseLibDeflate()) and self.isDone()) and (!((self.encoding == .deflate) and @import("./Decompressor.zig").hasZlibHeader(buffer))));
+            const use_libdeflate = (((((is_final_chunk and (!self.flags.is_libdeflate_fast_path_disabled)) and (self.decompressor == .none)) and self.encoding.canUseLibDeflate()) and self.isDone()) and (!((self.encoding == .deflate) and @import("./Decompressor.zig").hasZlibHeader(buffer))));
             if (use_libdeflate) {
                 self.flags.is_libdeflate_fast_path_disabled = true;
                 var deflater = bun.http.http_thread.deflater();
@@ -243,7 +247,14 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                 _ = &grow_len;
                 _ = try body_out.growBy(grow_len);
             }
-            _ = try self.decompressor.updateBuffers(self.encoding, buffer, body_out);
+            const initialized = try self.decompressor.updateBuffers(self.encoding, buffer, body_out, self.isDone());
+            if ((!initialized)) {
+                if (((buffer.len > 0) and (self.compressed_body.list.items.ptr != buffer.ptr))) {
+                    _ = try self.compressed_body.append(buffer);
+                }
+                should_reset_compressed = false;
+                return;
+            }
             if (self.decompressor.readAll(self.isDone())) |_| {} else |e| { _ = &e; if ((self.isDone() or (error.ShortRead != e))) {
                 _ = bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", .{ bun.asByteSlice(@errorName(e)) });
                 _ = bun.Output.flush();

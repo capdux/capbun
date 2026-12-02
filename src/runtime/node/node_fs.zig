@@ -3628,7 +3628,7 @@ return .{ .err = e };
 
 pub fn close(self: *NodeFS, args: Arguments.Close, _: Flavor) Maybe(Return.Close) {
         _ = self;
-            if (args.fd.closeAllowingBadFileDescriptor(null)) |e| {
+            if (args.fd.closeAllowingStandardIo(null)) |e| {
                 _ = &e;
                 return .{ .err = e };
             }

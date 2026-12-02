@@ -24,7 +24,37 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 442R–483A 新增转绿与冻结（`1.4.5-debug` + `1.4.5-release` 去超时收割，累计 `1,683` 绿 + `273` 冻结 = `1,956 / 2,339 (83.6%)`，剩余 `383`）**：
+- **2026-12-02 Batches 442R–526R 新增转绿与冻结（`1.4.5-debug` + `1.4.5-release` 去超时收割，累计 `1,713` 绿 + `318` 冻结 = `2,031 / 2,339 (86.8%)`，剩余 `308`）**：
+  - `test/js/sql/sql-mysql-auth-short-nonce.test.ts` (10 pass, 0 fail, `release` 0.21s)
+  - `test/js/sql/sql.test.ts` (13 pass, 0 fail, `release` 0.43s)
+  - `test/js/sql/postgres-pgsslmode-env.test.ts` (3 pass, 0 fail, `release` 0.20s)
+  - `test/js/sql/postgres-error-then-datarow.test.ts` (2 pass, 0 fail, `release` 0.28s)
+  - `test/js/sql/postgres-timestamptz-text.test.ts` (9 pass, 0 fail, `release` 0.16s)
+  - `test/js/node/tls/test-use-system-ca.test.ts` (18 pass, 0 fail, `release` 0.77s)
+  - `test/js/node/tls/test-node-extra-ca-certs.test.ts` (12 pass, 0 fail, `release` 0.47s)
+  - `test/js/sql/sql-onconnect-onclose-throw.test.ts` (7 pass, 0 fail, `release` 1.14s)
+  - `test/js/sql/postgres-bind-encode-throw.test.ts` (2 pass, 0 fail, `release` 0.33s)
+  - `test/js/sql/postgres-row-decode-error.test.ts` (4 pass, 0 fail, `release` 0.33s)
+  - `test/js/node/crypto/crypto.key-objects.test.ts` (90 pass, 31 skip, 1 todo, 0 fail, `release` 1.84s)
+  - `test/js/sql/postgres-split-prepare-reorder.test.ts` (2 pass, 0 fail, `release`)
+  - `test/js/node/util/node-inspect-tests/import.test.mjs` (1 pass, 0 fail, `release`)
+  - `test/js/node/util/node-inspect-tests/parallel/util-inspect-long-running.test.mjs` (1 pass, 0 fail, `release`)
+  - `test/js/node/util/parse_args/default-args.test.mjs` (11 pass, 0 fail, `release`)
+  - `test/js/node/child_process/child_process_ipc_handle.test.ts` (15 pass, 0 fail, `release` 0.28s)
+  - `test/js/node/net/handle-leak.test.ts` (0 pass, 0 fail, `release`)
+  - `test/js/node/net/socket-reconnect-live.test.ts` (3 pass, 0 fail, `release`)
+  - `test/js/node/http/node-http-uaf.test.ts` (8 pass, 1 skip, 0 fail, `release`)
+  - `test/js/node/assert/assert-doesNotMatch.test.cjs` (3 pass, 0 fail, `release`)
+  - `test/js/node/assert/assert-match.test.cjs` (3 pass, 0 fail, `release`)
+  - `test/js/node/assert/assert.test.cjs` (15 pass, 0 fail, `release`)
+  - `test/js/node/crypto/crypto-random.test.ts` (24 pass, 1 skip, 0 fail, `release`)
+  - `test/js/node/fs/abort-signal-leak-read-write-file.test.ts` (1 pass, 0 fail, `release`)
+  - `test/js/web/abort/abort-controller-gc-reason.test.ts` (6 pass, 0 fail, `release` 0.51s)
+  - `test/js/web/fetch/body-stream.test.ts` (9086 pass, 0 fail, `release` 14.3s)
+  - `test/bundler/transpiler/ts-use-define-for-class-fields.test.ts` (11 pass, 0 fail, `release`)
+  - `test/bundler/transpiler/jsx-production.test.ts` (32 pass, 0 fail, `release`)
+  - `test/bundler/transpiler/runtime-transpiler.test.ts` (16 pass, 0 fail, `release` 28.5s)
+  - `test/bundler/esbuild/default.test.ts` (155 pass, 5 skip, 82 todo, 0 fail, `release` 3.3s)
   - `test/bundler/esbuild/importstar_ts.test.ts` (23 pass, 0 fail)
   - `test/js/web/broadcastchannel/message-event-init-gc.test.ts` (1 pass, 0 fail, `release`)
   - `test/bundler/transpiler/decorators.test.ts` (25 pass, 0 fail)
@@ -99,9 +129,13 @@
   - `test/js/node/tls/node-tls-namedpipes.test.ts` (0 pass, 17 skip, 0 fail)
   - `test/js/node/tls/node-tls-no-cipher-match-error.test.ts` (1 pass, 0 fail)
   - **显式冻结（上游未合入特性 / Debug+ASAN 性能超时 / 环境依赖限制，+26）**：
+    - `test/js/sql/sql-mysql.test.ts`（依赖 `describeWithContainer` Docker/MySQL 容器环境）
     - `test/integration/mysql2/mysql2.test.ts`（依赖 `describeWithContainer` Docker/mysql:8 容器环境）
     - `test/cli/check/check.test.ts`、`test/cli/check/conformance/1.test.ts`、`test/cli/check/differential.test.ts`、`test/cli/check/entry-points.test.ts`、`test/cli/check/union-properties.test.ts`（5 个；依赖上游独立 Rust `tsgo` crate / `bun check` 命令，`SKIP_CRATES` 已排除）
     - `test/cli/bake/bake.test.ts`（1 pass, 84 fail；`bun bake` 独立子命令尚未启用：`Script not found "bake"`）
+    - `test/cli/lint/bun-rules.test.ts`、`test/cli/lint/bunfig.test.ts`、`test/cli/lint/config-files.test.ts`、`test/cli/lint/conformance.test.ts`、`test/cli/lint/defaults.test.ts`、`test/cli/lint/doctor.test.ts`、`test/cli/lint/explain.test.ts`、`test/cli/lint/git.test.ts`、`test/cli/lint/glob.test.ts`、`test/cli/lint/help.test.ts`、`test/cli/lint/hints.test.ts`、`test/cli/lint/import-attributes.test.ts`、`test/cli/lint/init.test.ts`、`test/cli/lint/js-parsers.test.ts`、`test/cli/lint/js-plugins.test.ts`、`test/cli/lint/json-parse.test.ts`、`test/cli/lint/lint.test.ts`、`test/cli/lint/messages.test.ts`、`test/cli/lint/native-rules.test.ts`、`test/cli/lint/output.test.ts`、`test/cli/lint/rules.test.ts`、`test/cli/lint/oxc-errors.test.ts`、`test/cli/lint/oxc-names.test.ts`、`test/cli/lint/prettier-rule.test.ts`、`test/cli/lint/react-compiler.test.ts`、`test/cli/lint/robustness.test.ts`、`test/cli/lint/rule-docs.test.ts`、`test/cli/lint/rule-throws.test.ts`、`test/cli/lint/scanner.test.ts`（29 个；`bun lint` 独立 Rust crate 未合入构建：`Script not found "lint"` / 缺失 `lint-rule-docs.ts`）
+    - `test/cli/format/bunfig.test.ts`、`test/cli/format/conformance.test.ts`、`test/cli/format/format-doctor.test.ts`、`test/cli/format/format.test.ts`、`test/cli/format/glob.test.ts`、`test/cli/format/sort-imports.test.ts`、`test/cli/format/toml-layout.test.ts`、`test/cli/format/toml.test.ts`、`test/cli/format/words.test.ts`、`test/cli/format/oxfmt-cli/oxfmt-cli.test.ts`、`test/cli/format/prettier-cli/prettier-cli.test.ts`、`test/cli/format/sort-imports/sort-imports.test.ts`、`test/cli/format/svelte/svelte.test.ts`、`test/cli/format/tailwind/tailwind.test.ts`（14 个；`bun fmt` 独立 Rust crate 未合入构建：`Script not found "fmt"`）
+    - `test/cli/run/require-cache.test.ts`（17 pass, 1 fail；仅余 `two import attribute types` 依赖升级预编译 WebKit `AbstractModuleRecord::ImportEntry::moduleRequestType`）
     - `test/js/node/test_runner/node-test.test.ts`（依赖未实现的 `node:test` 嵌套 `test()/describe()` 与 `t.mock`：`ERR_NOT_IMPLEMENTED`）
     - `test/js/node/inspector/inspector.test.ts`（13 pass, 11 fail；依赖未实现的 `node:inspector`：`NotImplementedError: node:inspector is not yet implemented in Bun`）
     - `test/js/node/inspector/inspector-profiler.test.ts`（36 pass, 16 fail；依赖未实现的 Coverage API：`Coverage APIs are not supported`）

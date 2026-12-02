@@ -48,6 +48,66 @@ fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .poi
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
+pub const MariaDBCapabilities = struct {
+    MARIADB_CLIENT_PROGRESS: bool = false,
+    MARIADB_CLIENT_COM_MULTI: bool = false,
+    MARIADB_CLIENT_STMT_BULK_OPERATIONS: bool = false,
+    MARIADB_CLIENT_EXTENDED_TYPE_INFO: bool = false,
+    MARIADB_CLIENT_CACHE_METADATA: bool = false,
+    MARIADB_CLIENT_BULK_UNIT_RESULTS: bool = false,
+
+pub fn toInt(self: MariaDBCapabilities) u32 {
+            var value: u32 = 0;
+            _ = &value;
+            const fields: [6][]const u8 = .{ "MARIADB_CLIENT_PROGRESS", "MARIADB_CLIENT_COM_MULTI", "MARIADB_CLIENT_STMT_BULK_OPERATIONS", "MARIADB_CLIENT_EXTENDED_TYPE_INFO", "MARIADB_CLIENT_CACHE_METADATA", "MARIADB_CLIENT_BULK_UNIT_RESULTS" };
+            inline for (fields) |field| {
+                if (@field(self, field)) {
+                    value = (value | @field(MariaDBCapabilities, ("_" ++ field)));
+                }
+            }
+            return value;
+    }
+
+pub fn fromInt(flags: u32) MariaDBCapabilities {
+            var res: MariaDBCapabilities = MariaDBCapabilities{  };
+            _ = &res;
+            inline for ((comptime std.meta.fieldNames(MariaDBCapabilities))) |field| {
+                @field(res, field) = ((@field(MariaDBCapabilities, ("_" ++ field)) & flags) != 0);
+            }
+            return res;
+    }
+
+pub fn intersect(self: MariaDBCapabilities, other: MariaDBCapabilities) MariaDBCapabilities {
+            return MariaDBCapabilities.fromInt((self.toInt() & other.toInt()));
+    }
+
+pub fn getDefaultCapabilities() MariaDBCapabilities {
+            return MariaDBCapabilities{ .MARIADB_CLIENT_EXTENDED_TYPE_INFO = true };
+    }
+
+pub fn format(self: MariaDBCapabilities, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            var first = true;
+            _ = &first;
+            inline for ((comptime std.meta.fieldNames(MariaDBCapabilities))) |field| {
+                if ((@TypeOf(@field(self, field)) == bool)) {
+                    if (@field(self, field)) {
+                        if ((!first)) {
+                            _ = try writer.writeAll(", ");
+                        }
+                        first = false;
+                        _ = try writer.writeAll(field);
+                    }
+                }
+            }
+    }
+    const _MARIADB_CLIENT_PROGRESS = 1;
+    const _MARIADB_CLIENT_COM_MULTI = 2;
+    const _MARIADB_CLIENT_STMT_BULK_OPERATIONS = 4;
+    const _MARIADB_CLIENT_EXTENDED_TYPE_INFO = 8;
+    const _MARIADB_CLIENT_CACHE_METADATA = 16;
+    const _MARIADB_CLIENT_BULK_UNIT_RESULTS = 32;
+};
+
 pub const Capabilities = @This();
 
 CLIENT_LONG_PASSWORD: bool = false,

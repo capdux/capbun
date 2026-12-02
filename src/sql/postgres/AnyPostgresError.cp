@@ -2,6 +2,7 @@ import error_jsc from "../../sql_jsc/postgres/error_jsc.zig";
 
 pub err AnyPostgresError {
     ConnectionClosed,
+    ConnectionRefused,
     ExpectedRequest,
     ExpectedStatement,
     InvalidBackendKeyData,
@@ -60,3 +61,4 @@ pub struct PostgresErrorOptions {
 
 pub const createPostgresError = error_jsc.createPostgresError;
 pub const postgresErrorToJS = error_jsc.postgresErrorToJS;
+pub const postgresErrorToJSWithHint = error_jsc.postgresErrorToJSWithHint;

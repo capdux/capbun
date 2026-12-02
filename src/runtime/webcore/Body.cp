@@ -582,8 +582,23 @@ pub union(enum) Value {
                 return locked.readable.get(globalThis).?.value;
             },
             .Error => {
-                // TODO: handle error properly
-                return jsc.WebCore.ReadableStream.empty(globalThis);
+                let err_val = _.Error;
+                _.* = .Used;
+                const _guard_err = DeinitGuard<BodyValueError>{ ptr: unsafe { &err_val } };
+                let reader = jsc.WebCore.ByteStream.Source.new({
+                    context: undefined,
+                    globalThis: globalThis,
+                });
+                reader.context.setup();
+                const stream_val = reader.toReadableStream(globalThis)?;
+                let stream_err = err_val.toStreamError(globalThis);
+                reader.context.onData(
+                    { err: stream_err },
+                    bun.default_allocator,
+                ) catch e => {
+                    return e;
+                };
+                return stream_val;
             },
         }
     }
@@ -1301,6 +1316,23 @@ pub struct ValueBufferer {
 
         const _guard_stream = StreamResultGuard{ stream: &stream_, allocator: allocator, active: stream_needs_deinit };
 
+        if (stream == .err) {
+            let se = stream.err;
+            const weak_pair = se.toJSWeak(sink.global);
+            const js_err = weak_pair[0];
+            const was_strong = weak_pair[1];
+            js_err.ensureStillAlive();
+            if (was_strong == .Strong) {
+                js_err.unprotect();
+            }
+            let strong_ref = jsc.Strong.Optional.create(js_err, sink.global);
+            if (rs := sink.readable_stream_ref.get(sink.global)) {
+                rs.done(sink.global);
+            }
+            sink.onFinishedBuffering(sink.ctx, "", { JSValue: strong_ref }, true);
+            return;
+        }
+
         const chunk = stream.slice();
         log("onStreamPipe chunk {}", .{chunk.len});
         * = bun.handleOom(sink.stream_buffer.write(chunk));
@@ -1653,6 +1685,10 @@ static fn Mixin(comptime Type: type): type {
                         if (readable.isDisturbed(globalObject)) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
                         return value.Locked.setPromise(globalObject, .getText, readable)?;
                     }
                 }
@@ -1737,6 +1773,10 @@ static fn Mixin(comptime Type: type): type {
                         if (readable.isDisturbed(globalObject)) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
 
                         value.toBlobIfPossible();
                         if (value.* == .Locked) {
@@ -1765,6 +1805,10 @@ static fn Mixin(comptime Type: type): type {
             return globalObject.ERR(.BODY_ALREADY_USED, "Body already used", {}).reject();
         }
 
+        static fn handleBodyStreamLocked(globalObject: *jsc.JSGlobalObject): JSValue {
+            return globalObject.ERR(.INVALID_STATE_TypeError, "Invalid state: ReadableStream is locked", {}).reject();
+        }
+
         static fn handleBodyError(value: *Body.Value, globalObject: *jsc.JSGlobalObject): JSValue {
             const err_val = value.Error.toJS(globalObject);
             value.Error.deinit();
@@ -1788,6 +1832,10 @@ static fn Mixin(comptime Type: type): type {
                     if (readable := this_obj.getBodyReadableStream(globalObject)) {
                         if (readable.isDisturbed(globalObject)) {
                             return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
                         }
                         value.toBlobIfPossible();
                         if (value.* == .Locked) {
@@ -1829,6 +1877,10 @@ static fn Mixin(comptime Type: type): type {
                         if (readable.isDisturbed(globalObject)) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
                         value.toBlobIfPossible();
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getBytes, readable)?;
@@ -1866,6 +1918,10 @@ static fn Mixin(comptime Type: type): type {
                     if (readable := this_obj.getBodyReadableStream(globalObject)) {
                         if (readable.isDisturbed(globalObject)) {
                             return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
                         }
                         value.toBlobIfPossible();
                     }
@@ -1937,10 +1993,14 @@ static fn Mixin(comptime Type: type): type {
             if (value.* == .Locked) {
                 if (@hasDecl(Type, "getBodyReadableStream")) {
                     if (readable := this_obj.getBodyReadableStream(globalObject)) {
-                        if (value.Locked.action != .none ||
-                            ((this_value != .zero && readable.isDisturbed(globalObject)) ||
-                                (this_value == .zero && readable.isDisturbed(globalObject))))
-                        {
+                        if (readable.isDisturbed(globalObject)) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
+                        if (value.Locked.action != .none) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
                         value.toBlobIfPossible();
@@ -1950,9 +2010,17 @@ static fn Mixin(comptime Type: type): type {
                     }
                 }
                 if (value.* == .Locked) {
+                    if (readable := value.Locked.readable.get(globalObject)) {
+                        if (readable.isDisturbed(globalObject)) {
+                            return handleBodyAlreadyUsed(globalObject);
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(readable, globalObject)) {
+                            return handleBodyStreamLocked(globalObject);
+                        }
+                    }
                     if (value.Locked.action != .none ||
-                        ((this_value != .zero && value.Locked.isDisturbed(Type, globalObject, this_value)) ||
-                            (this_value == .zero && value.Locked.readable.isDisturbed(globalObject))))
+                        (this_value != .zero && value.Locked.isDisturbed(Type, globalObject, this_value)))
                     {
                         return handleBodyAlreadyUsed(globalObject);
                     }

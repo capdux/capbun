@@ -178,7 +178,7 @@ pub static fn parseWithError(
             return error.UnrecognizedDependencyFormat;
         }
         let version = version_opt.?;
-        if (alias != null && version.tag == .git) {
+        if (alias != null && !strings.containsChar(alias.?, '/') && version.tag == .git) {
             if (ver := Dependency.parseWithOptionalTag(
                 allocator,
                 placeholder,
@@ -189,8 +189,10 @@ pub static fn parseWithError(
                 log,
                 pm,
             )) {
-                alias = null;
-                version = ver;
+                if (ver.tag == .git || ver.tag == .github) {
+                    alias = null;
+                    version = ver;
+                }
             }
         }
         if (switch (version.tag) {

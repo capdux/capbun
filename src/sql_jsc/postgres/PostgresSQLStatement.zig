@@ -135,7 +135,7 @@ pub fn toJS(self: *const StatementError, globalObject: *jsc.JSGlobalObject) JSEr
             break :blk self_ptr.*;
 
 })) {
-.protocol => |e| e.toJS(globalObject),
+.protocol => |*e| e.toJS(globalObject),
 .postgres_error => |e| postgresErrorToJS(globalObject, null, e),
 });
     }

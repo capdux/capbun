@@ -567,6 +567,14 @@ function parseAdapterFromProtocol(protocol: string): Bun.SQL.__internal.Adapter 
   }
 }
 
+function appendStartupParameter(query: string, name: string, key: string, raw: unknown): string {
+  const valueStr = `${raw}`;
+  if (key.includes("\0") || valueStr.includes("\0")) {
+    throw $ERR_INVALID_ARG_VALUE(name, "[REDACTED]", "must not contain null bytes");
+  }
+  return query + `${key}\0${valueStr}\0`;
+}
+
 function parseOptions(
   stringOrUrlOrOptions: Bun.SQL.Options | string | URL | undefined,
   definitelyOptionsButMaybeEmpty: Bun.SQL.Options,
@@ -585,6 +593,10 @@ function parseOptions(
   // The rest of this function is logic specific to postgres/mysql/mariadb (they have the same options object)
 
   let sslMode: SSLMode = sslModeFromConnectionDetails || SSLMode.disable;
+  if (adapter === "postgres") {
+    const envSslMode = normalizeSSLMode(env.PG_SSLMODE || env.PGSSLMODE || "");
+    if (envSslMode > sslMode) sslMode = envSslMode;
+  }
 
   let url = _url;
 
@@ -630,7 +642,7 @@ function parseOptions(
         // check adapter then implement for other databases
         // encode string with \0 as finalizer
         // must be key\0value\0
-        query += `${key}\0${queryObject[key]}\0`;
+        query = appendStartupParameter(query, `options.${key}`, key, queryObject[key]);
       }
     }
     query = query.trim();
@@ -754,7 +766,7 @@ function parseOptions(
   if (connection && $isObject(connection)) {
     for (const key in connection) {
       if (connection[key] !== undefined) {
-        query += `${key}\0${connection[key]}\0`;
+        query = appendStartupParameter(query, `options.connection.${key}`, key, connection[key]);
       }
     }
   }
@@ -947,6 +959,23 @@ export interface DatabaseAdapter<Connection, ConnectionHandle, QueryHandle> {
   invalidTransactionStateError(message: string): Error;
 }
 
+function runWithAsyncContext(
+  asyncContext: any,
+  callback: ((err: Error | null) => void) | undefined,
+  thisArg: any,
+  err: Error | null,
+) {
+  if (callback) {
+    const prev = $getInternalField($asyncContext, 0);
+    $putInternalField($asyncContext, 0, asyncContext);
+    try {
+      callback.call(thisArg, err);
+    } finally {
+      $putInternalField($asyncContext, 0, prev);
+    }
+  }
+}
+
 export default {
   parseDefinitelySqliteUrl,
   isOptionsOfAdapter,
@@ -955,6 +984,7 @@ export default {
   SQLHelper,
   buildDefinedColumnsAndQuery,
   normalizeSSLMode,
+  runWithAsyncContext,
   SQLResultArray,
   SQLArrayParameter,
   // @ts-expect-error we're exporting a const enum which works in our builtins

@@ -455,10 +455,20 @@ function WriteStream(this: FSStream, path: string | null, options?: any): void {
 
   // Enable fast path
   if (fastPath) {
-    this[kWriteStreamFastPath] = fd ? Bun.file(fd).writer() : true;
-    this._write = underscoreWriteFast;
-    this._writev = undefined;
-    this.write = writeFast as any;
+    let fastWriter;
+    if (fd != null) {
+      try {
+        fastWriter = Bun.file(fd).writer();
+      } catch {
+        fastPath = false;
+      }
+    }
+    if (fastPath) {
+      this[kWriteStreamFastPath] = fd != null ? fastWriter : true;
+      this._write = underscoreWriteFast;
+      this._writev = undefined;
+      this.write = writeFast as any;
+    }
   }
 
   Writable.$call(this, options);

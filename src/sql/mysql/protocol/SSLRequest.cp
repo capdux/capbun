@@ -4,12 +4,14 @@ import CharacterSetMod from "./CharacterSet.zig";
 import NewWriterMod from "./NewWriter.zig";
 
 const CharacterSet = CharacterSetMod.CharacterSet;
+const MariaDBCapabilities = Capabilities.MariaDBCapabilities;
 const NewWriter = NewWriterMod.NewWriter;
 const writeWrap = NewWriterMod.writeWrap;
 const debug = bun.Output.scoped(.MySQLConnection, .hidden);
 
 @root struct SSLRequest {
     capability_flags: Capabilities,
+    mariadb_capability_flags: MariaDBCapabilities = MariaDBCapabilities{},
     max_packet_size: u32 = 0xFFFFFF,
     character_set: CharacterSet = CharacterSet.default,
     has_connection_attributes: bool = false,
@@ -30,8 +32,9 @@ const debug = bun.Output.scoped(.MySQLConnection, .hidden);
         writer.int4(_.max_packet_size)?;
         writer.int1(@intFromEnum(_.character_set))?;
 
-        const padding: [23]u8 = [0; 23];
+        const padding: [19]u8 = [0; 19];
         writer.write(padding[0..])?;
+        writer.int4(_.mariadb_capability_flags.toInt())?;
 
         packet.end()?;
     }

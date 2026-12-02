@@ -108,7 +108,7 @@ pub struct ErrFreeGuard {
         if (iter.anyFailed()) {
             return err.InvalidQueryBinding;
         }
-        const prepared_statement_name = if (unnamed) "" else std.fmt.allocPrint(bun.default_allocator, "P{s}${d}", .{ name_guard.val.items[0..@min(40, name_guard.val.items.len)], prepared_statement_id })?;
+        const prepared_statement_name = if (unnamed) "" else std.fmt.allocPrint(bun.default_allocator, "P{d}", .{prepared_statement_id})?;
         const _stmt_name_guard = ErrFreeGuard{ slice: prepared_statement_name };
 
         return Signature{

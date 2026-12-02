@@ -1,7 +1,7 @@
 import type { MySQLErrorOptions } from "internal/sql/errors";
 import type { Query } from "./query";
 import type { ArrayType, DatabaseAdapter, SQLArrayParameter, SQLHelper, SQLResultArray, SSLMode } from "./shared";
-const { SQLHelper, SSLMode, SQLResultArray, buildDefinedColumnsAndQuery } = require("internal/sql/shared");
+const { SQLHelper, SSLMode, SQLResultArray, buildDefinedColumnsAndQuery, runWithAsyncContext } = require("internal/sql/shared");
 const {
   Query,
   SQLQueryFlags,
@@ -314,7 +314,7 @@ class PooledMySQLConnection {
       // user code; a throw must not abort the pool bookkeeping below
       // (the exception keeps propagating after the finally block runs)
       if (connectionInfo?.onconnect) {
-        connectionInfo.onconnect(err);
+        runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onconnect, connectionInfo, err);
       }
     } finally {
       this.storedError = err;
@@ -344,25 +344,26 @@ class PooledMySQLConnection {
     if (err) {
       err = wrapError(err);
     }
+    const established = (this.flags & PooledConnectionFlags.canBeConnected) !== 0;
     const connectionInfo = this.connectionInfo;
+    this.state = PooledConnectionState.closed;
+    this.connection = null;
+    this.storedError = err;
+
+    // remove from ready connections if its there
+    this.adapter.readyConnections.delete(this);
+    const queries = new Set(this.queries);
+    this.queries?.clear?.();
+    this.queryCount = 0;
+    this.flags &= ~PooledConnectionFlags.reserved;
+    this.flags &= ~PooledConnectionFlags.canBeConnected;
+
     try {
-      // user code; a throw must not abort the pool bookkeeping below
-      // (the exception keeps propagating after the finally block runs)
-      if (connectionInfo?.onclose && (this.flags & PooledConnectionFlags.canBeConnected)) {
-        connectionInfo.onclose(err);
+      // user code; a throw must not abort the query/pool notifications below
+      if (connectionInfo?.onclose && (established || !this.adapter.closed)) {
+        runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onclose, connectionInfo, err);
       }
     } finally {
-      this.state = PooledConnectionState.closed;
-      this.connection = null;
-      this.storedError = err;
-
-      // remove from ready connections if its there
-      this.adapter.readyConnections.delete(this);
-      const queries = new Set(this.queries);
-      this.queries?.clear?.();
-      this.queryCount = 0;
-      this.flags &= ~PooledConnectionFlags.reserved;
-
       // notify all queries that the connection is closed
       for (const onClose of queries) {
         onClose(err);
@@ -471,10 +472,13 @@ class MySQLAdapter
   public closed: boolean = false;
   public totalQueries: number = 0;
   public onAllQueriesFinished: (() => void) | null = null;
+  public readonly callbackAsyncContext: any;
 
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
     this.connectionInfo = connectionInfo;
     this.connections = new Array(connectionInfo.max);
+    this.callbackAsyncContext =
+      connectionInfo?.onconnect || connectionInfo?.onclose ? $getInternalField($asyncContext, 0) : undefined;
   }
 
   escapeIdentifier(str: string) {

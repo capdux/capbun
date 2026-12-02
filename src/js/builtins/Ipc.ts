@@ -153,15 +153,15 @@ export function serialize(message, handle, options) {
     if (!handle._handle) {
       throw $ERR_INVALID_HANDLE_TYPE();
     }
-    return [handle._handle, { cmd: "NODE_HANDLE", message, type: "net.Server" }];
+    return [handle._handle, { cmd: "NODE_HANDLE", msg: message, type: "net.Server" }];
   } else if (handle instanceof net.Socket) {
     if (handle instanceof tls.TLSSocket) {
       throw $ERR_INVALID_HANDLE_TYPE();
     }
     if (!handle._handle) return null;
-    const new_message: { cmd: "NODE_HANDLE"; message: unknown; type: "net.Socket"; key?: string } = {
+    const new_message: { cmd: "NODE_HANDLE"; msg: unknown; type: "net.Socket"; key?: string } = {
       cmd: "NODE_HANDLE",
-      message,
+      msg: message,
       type: "net.Socket",
     };
     if (handle.server) {
@@ -181,7 +181,7 @@ export function serialize(message, handle, options) {
   } else if (handle instanceof dgram.Socket) {
     const internal_handle = handle._handle?.socket;
     if (!internal_handle) return null;
-    return [internal_handle, { cmd: "NODE_HANDLE", message, type: "dgram.Socket", dgramType: handle.type }];
+    return [internal_handle, { cmd: "NODE_HANDLE", msg: message, type: "dgram.Socket", dgramType: handle.type }];
   } else {
     throw $ERR_INVALID_HANDLE_TYPE();
   }

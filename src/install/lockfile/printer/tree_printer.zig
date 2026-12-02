@@ -464,34 +464,43 @@ else => {
             if (bun.Environment.allow_assert) {
                 had_printed_new_install = true;
             }
-            const name = (if (@typeInfo(@TypeOf(dependencies_buffer[@as(usize, @intCast(dependency_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies_buffer[@as(usize, @intCast(dependency_id))])) == .@"union") @tagName(dependencies_buffer[@as(usize, @intCast(dependency_id))]) else dependencies_buffer[@as(usize, @intCast(dependency_id))].name);
+            const dependency = dependencies_buffer[@as(usize, @intCast(dependency_id))];
+            const name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name);
             const package_id = resolutions_buffer[@as(usize, @intCast(dependency_id))];
             const bin = bins[@as(usize, @intCast(package_id))];
             const package_name = sliceFn((&name), string_buf);
+            printed_installed_update_request = true;
+            {
+                const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r>", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ package_name });
+            }
+            if (((dependency.version.tag == .npm) and (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)) {
+                const npm_name = sliceFn((&(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm) else (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.name)), string_buf);
+                const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ npm_name });
+            }
             switch (bin.tag) {
 .none, .dir => {
-printed_installed_update_request = true;
-            const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r><d>@{f}<r>\n", enable_ansi_colors));
-            _ = try writer.print(fmt, .{ package_name, resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
+const fmt = (comptime Output.prettyFmt("<d>@{f}<r>\n", enable_ansi_colors));
+            _ = try writer.print(fmt, .{ resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
 },
 .map, .file, .named_file => {
-printed_installed_update_request = true;
-            var iterator = Bin.NamesIterator{ .bin = bin, .package_name = name, .string_buffer = string_buf, .extern_string_buf = printer.lockfile.buffers.extern_strings.items };
+var iterator = Bin.NamesIterator{ .bin = bin, .package_name = name, .string_buffer = string_buf, .extern_string_buf = printer.lockfile.buffers.extern_strings.items };
             _ = &iterator;
             {
-                const fmt = (comptime Output.prettyFmt("<r><green>installed<r> {s}<r><d>@{f}<r> with binaries:\n", enable_ansi_colors));
-                _ = try writer.print(fmt, .{ package_name, resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
+                const fmt = (comptime Output.prettyFmt("<d>@{f}<r> with binaries:\n", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
             }
             {
                 const fmt = (comptime Output.prettyFmt("<r> <d>- <r><b>{s}<r>\n", enable_ansi_colors));
                 if ((manager.track_installed_bin == .pending)) {
-                    if ((blk_catch_0: { break :blk_catch_0 ((iterator.next()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |bin_name| {
+                    if (((iterator.next()) catch null)) |bin_name| {
                         _ = &bin_name;
                         manager.track_installed_bin = .{ .basename = bun.handleOom(bun.default_allocator.dupe(u8, bin_name)) };
                         _ = try writer.print(fmt, .{ bin_name });
                     }
                 }
-                while ((blk_catch_1: { break :blk_catch_1 ((iterator.next()) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); })) |bin_name| {
+                while (((iterator.next()) catch null)) |bin_name| {
                     _ = try writer.print(fmt, .{ bin_name });
                 }
             }

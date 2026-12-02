@@ -80,10 +80,25 @@ pub fn PosixPipeWriter(
 
         static fn writeToFileType(comptime file_type: FileType): fn (bun.FD, []const u8) bun.sys.Maybe(usize) {
             comptime return switch (file_type) {
-                .nonblocking_pipe, .file => &bun.sys.write,
+                .nonblocking_pipe => &writeToNonblockingPipe,
+                .file => &bun.sys.write,
                 .pipe => &writeToBlockingPipe,
                 .socket => &writeToSocket,
             };
+        }
+
+        static fn writeToNonblockingPipe(fd: bun.FD, buf: []const u8): bun.sys.Maybe(usize) {
+            if (comptime bun.Environment.isLinux) {
+                switch (bun.sys.writeNowait(fd, buf)) {
+                    .err e => return { err: e },
+                    .result maybe_n => {
+                        if (n := maybe_n) {
+                            return { result: n };
+                        }
+                    },
+                }
+            }
+            return bun.sys.write(fd, buf);
         }
 
         static fn writeToSocket(fd: bun.FD, buf: []const u8): bun.sys.Maybe(usize) {

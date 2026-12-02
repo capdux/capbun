@@ -73,6 +73,10 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
     handlers: Handlers,
     transport_eof: bool = false,
     closed: bool = false,
+    onDataCallback: jsc.Strong.Optional = .empty,
+    onEndCallback: jsc.Strong.Optional = .empty,
+    onWritableCallback: jsc.Strong.Optional = .empty,
+    onCloseCallback: jsc.Strong.Optional = .empty,
     event_loop_timer: EventLoopTimer = .{
         .next = .epoch,
         .tag = .UpgradedDuplex,
@@ -182,6 +186,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         if (ctx := jsc.host_fn.getFunctionData(function)) {
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) return jsc.JSValue.js_undefined;
             if (args.len >= 1) {
                 const data_arg = args.ptr[0];
                 if (req.handlers.getOrigin(req.handlers.ctx) != null) {
@@ -212,6 +217,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         if (ctx := jsc.host_fn.getFunctionData(function)) {
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) return jsc.JSValue.js_undefined;
             req.transport_eof = true;
             if (req.wrapper != null) {
                 req.handlers.onEnd(req.handlers.ctx);
@@ -230,6 +236,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         if (ctx := jsc.host_fn.getFunctionData(function)) {
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) return jsc.JSValue.js_undefined;
             if (*wrapper := req.wrapper) {
                 * = wrapper.flush();
             }
@@ -248,6 +255,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         if (ctx := jsc.host_fn.getFunctionData(function)) {
             const req = bun.cast(*UpgradedDuplex, ctx);
+            if (req.closed) return jsc.JSValue.js_undefined;
             if (*wrapper := req.wrapper) {
                 * = wrapper.shutdown(true);
             } else {
@@ -287,7 +295,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         let array = jsc.JSValue.createEmptyArray(globalThis, 4)?;
         array.ensureStillAlive();
 
-        let dataCallback = jsc.host_fn.NewFunctionWithData(
+        let dataCallback = _.onDataCallback.get() ?? jsc.host_fn.NewFunctionWithData(
             globalThis,
             null,
             0,
@@ -296,9 +304,12 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         );
         dataCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(dataCallback, _);
+        if (_.onDataCallback.get() == null) {
+            _.onDataCallback = jsc.Strong.Optional.create(dataCallback, globalThis);
+        }
         array.putIndex(globalThis, 0, dataCallback)?;
 
-        let endCallback = jsc.host_fn.NewFunctionWithData(
+        let endCallback = _.onEndCallback.get() ?? jsc.host_fn.NewFunctionWithData(
             globalThis,
             null,
             0,
@@ -307,9 +318,12 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         );
         endCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(endCallback, _);
+        if (_.onEndCallback.get() == null) {
+            _.onEndCallback = jsc.Strong.Optional.create(endCallback, globalThis);
+        }
         array.putIndex(globalThis, 1, endCallback)?;
 
-        let writableCallback = jsc.host_fn.NewFunctionWithData(
+        let writableCallback = _.onWritableCallback.get() ?? jsc.host_fn.NewFunctionWithData(
             globalThis,
             null,
             0,
@@ -318,9 +332,12 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         );
         writableCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(writableCallback, _);
+        if (_.onWritableCallback.get() == null) {
+            _.onWritableCallback = jsc.Strong.Optional.create(writableCallback, globalThis);
+        }
         array.putIndex(globalThis, 2, writableCallback)?;
 
-        let closeCallback = jsc.host_fn.NewFunctionWithData(
+        let closeCallback = _.onCloseCallback.get() ?? jsc.host_fn.NewFunctionWithData(
             globalThis,
             null,
             0,
@@ -329,6 +346,9 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         );
         closeCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(closeCallback, _);
+        if (_.onCloseCallback.get() == null) {
+            _.onCloseCallback = jsc.Strong.Optional.create(closeCallback, globalThis);
+        }
         array.putIndex(globalThis, 3, closeCallback)?;
 
         return array;
@@ -462,6 +482,23 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (*wrapper := _.wrapper) {
             wrapper.deinit();
             _.wrapper = null;
+        }
+
+        if (cb := _.onDataCallback.get()) {
+            jsc.host_fn.setFunctionData(cb, null);
+            _.onDataCallback.deinit();
+        }
+        if (cb := _.onEndCallback.get()) {
+            jsc.host_fn.setFunctionData(cb, null);
+            _.onEndCallback.deinit();
+        }
+        if (cb := _.onWritableCallback.get()) {
+            jsc.host_fn.setFunctionData(cb, null);
+            _.onWritableCallback.deinit();
+        }
+        if (cb := _.onCloseCallback.get()) {
+            jsc.host_fn.setFunctionData(cb, null);
+            _.onCloseCallback.deinit();
         }
 
         let ssl_error = _.ssl_error;

@@ -66,6 +66,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const bun = @import("bun");
 pub const DataMod = @import("../../../sql/shared/Data.zig");
 pub const int_types = @import("../../../sql/postgres/types/int_types.zig");
+pub const datetime_text = @import("../../shared/datetime_text.zig");
 pub fn DerefGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -115,6 +116,13 @@ pub fn fromBinary(bytes: []const u8) f64 {
         return @floatFromInt((@divFloor(microseconds, std.time.us_per_ms) + POSTGRES_EPOCH_DATE));
 }
 
+pub fn timestamptzTextToMsUTC(globalObject: *jsc.JSGlobalObject, bytes: []const u8) ?f64 {
+        const parsed = ((datetime_text.parsePostgresTimestamptz(bytes)) orelse { return null; });
+        const dt = parsed.dt;
+        const wall_clock_as_utc = (blk_catch_0: { break :blk_catch_0 ((globalObject.gregorianDateTimeToMSUTC(dt.year, (if (comptime @typeInfo(@TypeOf(dt.month)) == .@"enum") cp_cast_int(i32, @intFromEnum(dt.month)) else cp_cast_int(i32, dt.month)), (if (comptime @typeInfo(@TypeOf(dt.day)) == .@"enum") cp_cast_int(i32, @intFromEnum(dt.day)) else cp_cast_int(i32, dt.day)), (if (comptime @typeInfo(@TypeOf(dt.hour)) == .@"enum") cp_cast_int(i32, @intFromEnum(dt.hour)) else cp_cast_int(i32, dt.hour)), (if (comptime @typeInfo(@TypeOf(dt.minute)) == .@"enum") cp_cast_int(i32, @intFromEnum(dt.minute)) else cp_cast_int(i32, dt.minute)), (if (comptime @typeInfo(@TypeOf(dt.second)) == .@"enum") cp_cast_int(i32, @intFromEnum(dt.second)) else cp_cast_int(i32, dt.second)), @as(i32, @intCast((dt.microsecond / 1000))))) catch |__ce_0| { _ = &__ce_0; return null; }); });
+        return (wall_clock_as_utc - (@as(f64, @floatFromInt(parsed.offset_seconds)) * 1000.0));
+}
+
 pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64 {
         var double_value: f64 = 0;
         _ = &double_value;
@@ -125,7 +133,7 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue) bun.JSError!i64
                 double_value = value.asNumber();
             } else {
                 if (value.isString()) {
-                    var str = (blk_catch_0: { break :blk_catch_0 ((value.toBunString(globalObject)) catch |__ce_0| { _ = &__ce_0; @panic("unreachable"); }); });
+                    var str = (blk_catch_1: { break :blk_catch_1 ((value.toBunString(globalObject)) catch |__ce_1| { _ = &__ce_1; @panic("unreachable"); }); });
                     _ = &str;
                     var _str_guard = (blk: {
                     break :blk DerefGuard(@TypeOf(str)){ .ptr = (&str) };

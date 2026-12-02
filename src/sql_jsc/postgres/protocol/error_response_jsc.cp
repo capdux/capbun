@@ -20,7 +20,8 @@ pub fn toJS(err_resp: *const ErrorResponse, globalObject: *jsc.JSGlobalObject): 
     let b_guard = StringBuilderGuard{};
 
     const items = err_resp.messages.items;
-    for (msg of items) {
+    for (i of 0..items.len) {
+        const msg = items[i];
         b_guard.val.cap += switch (msg) {
             inline else => |m| m.utf8ByteLength(),
         } + 1;
@@ -45,7 +46,8 @@ pub fn toJS(err_resp: *const ErrorResponse, globalObject: *jsc.JSGlobalObject): 
     let line: String = String.dead;
     let routine: String = String.dead;
 
-    for (msg of items) {
+    for (i of 0..items.len) {
+        const msg = items[i];
         switch (msg) {
             .severity str => severity = str,
             .code str => code = str,
