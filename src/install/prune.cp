@@ -1998,8 +1998,126 @@ fn housekeeping(allocator: Allocator, plan: *const Plan, layout: Layout, manager
 
 pub fn removeCollapsedCopies(manager: *PackageManager, before: *const Lockfile) {
     * = before;
-    const after = *manager.lockfile;
+    const after = manager.lockfile;
     if (after.buffers.trees.items.len == 0) return;
     // Post-dedupe hoisted cleanup is a no-op when trees didn't collapse nested folders;
     // full hoisted prune handles any remaining copies via `bun prune`.
+}
+
+/// The isolated linker only visits the names in the new lockfile, so this removes the symlink of
+/// each dependency that was dropped from a `package.json`.
+pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfile) {
+    if (manager.summary.remove == 0) return;
+    const allocator = manager.allocator;
+    const after = manager.lockfile;
+    const after_deps = after.buffers.dependencies.items;
+    const before_deps = before.buffers.dependencies.items;
+    const after_buf = after.buffers.string_bytes.items;
+    const pkg_res = after.packages.items(.resolution);
+
+    const empty_void: void = undefined;
+    let after_hashes = std.AutoHashMap(u64, void).init(allocator);
+    defer after_hashes.deinit();
+    after_hashes.ensureTotalCapacity(@intCast(after_deps.len)) catch return;
+    for (dep of after_deps) {
+        after_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+    }
+
+    let before_hashes = std.AutoHashMap(u64, void).init(allocator);
+    defer before_hashes.deinit();
+    before_hashes.ensureTotalCapacity(@intCast(before_deps.len)) catch return;
+    for (dep of before_deps) {
+        before_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+    }
+
+    let plan = Plan.init(allocator);
+    defer plan.deinit();
+
+    let pkg_id: usize = 0;
+    while (pkg_id < after.packages.len) : (pkg_id += 1) {
+        const res = pkg_res[pkg_id];
+        let folder_path: []u8 = undefined;
+        if (res.tag == .root && pkg_id == 0) {
+            folder_path = allocator.dupe(u8, ROOT_DIR) catch continue;
+        } else if (res.tag == .workspace) {
+            const p = strings.withoutTrailingSlash(res.value.workspace.slice(after_buf));
+            if (p.len == 0) continue;
+            folder_path = join(allocator, p, "node_modules") catch continue;
+        } else {
+            continue;
+        }
+        defer allocator.free(folder_path);
+
+        const dir_fd = bun.sys.openatA(FD.cwd(), folder_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch continue;
+        let direct = directAliases(allocator, manager, @intCast(pkg_id)) catch {
+            dir_fd.close();
+            continue;
+        };
+
+        const UnlinkKeep = struct {
+            direct: []const []u8,
+            manager: *const PackageManager,
+            after_hashes: *const std.AutoHashMap(u64, void),
+            before_hashes: *const std.AutoHashMap(u64, void),
+            static fn keep(ctx: @This(), entry: Entry): bool {
+                if (entry.kind != .sym_link) return true;
+                if (containsName(ctx.direct, entry.alias)) return true;
+                const hash = bun.Semver.String.Builder.stringHash(entry.alias);
+                if (publicHoistMatches(ctx.manager, entry.alias) && ctx.after_hashes.contains(hash)) return true;
+                if (!ctx.before_hashes.contains(hash)) return true;
+                return false;
+            }
+        };
+
+        const folder_idx = plan.folders.items.len;
+        scanFolder(
+            allocator,
+            dir_fd,
+            folder_path,
+            true,
+            UnlinkKeep{
+                direct: direct.items,
+                manager: manager,
+                after_hashes: &after_hashes,
+                before_hashes: &before_hashes,
+            },
+            UnlinkKeep.keep,
+            &plan,
+        ) catch {
+            for (s of direct.items) allocator.free(s);
+            direct.deinit();
+            continue;
+        };
+        plan.folders.items[folder_idx].direct = direct;
+    }
+
+    const hidden_path = "node_modules/.bun/node_modules";
+    if (hidden_fd := bun.sys.openatA(FD.cwd(), hidden_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch null) {
+        const HiddenKeep = struct {
+            after_hashes: *const std.AutoHashMap(u64, void),
+            static fn keep(ctx: @This(), entry: Entry): bool {
+                if (entry.kind != .sym_link) return true;
+                const hash = bun.Semver.String.Builder.stringHash(entry.alias);
+                return ctx.after_hashes.contains(hash);
+            }
+        };
+        scanFolder(
+            allocator,
+            hidden_fd,
+            hidden_path,
+            true,
+            HiddenKeep{ after_hashes: &after_hashes },
+            HiddenKeep.keep,
+            &plan,
+        ) catch {};
+    }
+
+    * = execute(&plan, true);
+    for (folder of plan.folders.items) {
+        if (folder.kind == .node_modules) {
+            if (d := folder.dir) {
+                pruneBins(allocator, d);
+            }
+        }
+    }
 }

@@ -929,6 +929,8 @@ pub fn installWithManager(
     const install_root_dependencies = workspace_filter_result[1];
     const _workspace_filters_guard = FreeGuard<@TypeOf(workspace_filters)>{ allocator: manager.allocator, slice: workspace_filters };
 
+    let isolated = false;
+    let removes_collapsed_copies = false;
     const install_summary: PackageInstall.Summary = install_summary: {
         if (!manager.options.do.install_packages) {
             break :install_summary {};
@@ -958,8 +960,8 @@ pub fn installWithManager(
             }
         }
 
-        switch (linker) {
-            .hoisted => break :install_summary installHoistedPackages(
+        const summary = switch (linker) {
+            .hoisted => installHoistedPackages(
                 manager,
                 ctx,
                 workspace_filters,
@@ -968,16 +970,26 @@ pub fn installWithManager(
                 null,
             )?,
 
-            .isolated => break :install_summary bun.handleOom(installIsolatedPackages(
-                manager,
-                ctx,
-                install_root_dependencies,
-                workspace_filters,
-                null,
-            )),
+            .isolated => blk: {
+                isolated = true;
+                break :blk bun.handleOom(installIsolatedPackages(
+                    manager,
+                    ctx,
+                    install_root_dependencies,
+                    workspace_filters,
+                    null,
+                ));
+            },
 
             .auto => unreachable,
-        }
+        };
+        removes_collapsed_copies = summary.fail == 0 &&
+            workspace_filters.len == 0 &&
+            (had_any_diffs ||
+                manager.subcommand == .dedupe ||
+                manager.subcommand == .audit ||
+                manager.subcommand == .update);
+        break :install_summary summary;
     };
 
     if (log_level != .silent) {
@@ -1012,6 +1024,12 @@ pub fn installWithManager(
 
     if (should_save_lockfile) {
         manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
+    }
+
+    if (removes_collapsed_copies && isolated) {
+        bun.install.prune.unlinkDroppedDependencies(manager, lockfile_before_clean);
+    } else if (removes_collapsed_copies) {
+        bun.install.prune.removeCollapsedCopies(manager, lockfile_before_clean);
     }
 
     if (manager.options.global && manager.options.do.install_packages) {

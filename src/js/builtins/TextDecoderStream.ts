@@ -62,7 +62,7 @@ export function initializeTextDecoderStream() {
     return Promise.$resolve();
   };
 
-  const transform = $createTransformStream(startAlgorithm, transformAlgorithm, flushAlgorithm);
+  const transform = $createTransformStream(startAlgorithm, transformAlgorithm, flushAlgorithm, 1, undefined, 1, undefined);
   $putByIdDirectPrivate(this, "textDecoderStreamTransform", transform);
 
   const fatal = !!options.fatal;

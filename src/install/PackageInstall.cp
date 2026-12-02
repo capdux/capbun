@@ -810,8 +810,8 @@ pub struct PackageInstall {
                 .git => _.verifyGitResolution(&resolution.value.git, root_node_modules_dir),
                 .github => _.verifyGitResolution(&resolution.value.github, root_node_modules_dir),
                 .root => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
-                .folder => if (_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id))
-                    _.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag)
+                .folder => if (_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id) || _.lockfile.isFolderTreeId(_.node_modules.tree_id))
+                    _.verifyFolder(root_node_modules_dir)
                 else
                     _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
                 else => _.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
@@ -829,6 +829,16 @@ pub struct PackageInstall {
     // it might not exist
     fn verifyTransitiveSymlinkedFolder(*_, root_node_modules_dir: std.fs.Dir): bool {
         return _.node_modules.directoryExistsAt(root_node_modules_dir, _.destination_dir_subpath);
+    }
+
+    fn verifyFolder(*_, root_node_modules_dir: std.fs.Dir): bool {
+        let destination_dir = _.node_modules.openDir(root_node_modules_dir) catch return false;
+        const _guard_dest_root = DirIfNotCwdGuard{ dir: &destination_dir };
+        let dest = bun.openDir(destination_dir, _.destination_dir_subpath) catch return false;
+        const _guard_dest = CloseGuard<@TypeOf(&dest)>{ ptr: &dest };
+        let src = bun.openDir(_.cache_dir, _.cache_dir_subpath) catch return false;
+        const _guard_src = CloseGuard<@TypeOf(&src)>{ ptr: &src };
+        return isLinkedFolder(_.allocator, src, dest);
     }
 
     fn getInstalledPackageJsonSource(
@@ -1524,6 +1534,96 @@ pub struct PackageInstall {
         // TODO: linux io_uring
         return _.installWithCopyfile(destination_dir);
     }
+}
+
+const FolderEntry = struct {
+    name: []u8,
+    kind: std.fs.File.Kind,
+    ino: u64,
+};
+
+const FolderEntrySortCtx = struct {
+    static fn lt(ctx: void, a: FolderEntry, b: FolderEntry): bool {
+        * = ctx;
+        return strings.order(a.name, b.name) == .lt;
+    }
+};
+
+fn freeFolderEntries(allocator: std.mem.Allocator, entries: []FolderEntry) {
+    for (entry of entries) allocator.free(entry.name);
+    allocator.free(entries);
+}
+
+fn listFolderEntries(allocator: std.mem.Allocator, dir: std.fs.Dir): ([]FolderEntry)? {
+    let list = std.array_list.Managed(FolderEntry).init(allocator);
+    errdefer {
+        for (entry of list.items) allocator.free(entry.name);
+        list.deinit();
+    }
+    let iter = bun.iterateDir(.fromStdDir(dir));
+    let zbuf: bun.PathBuffer = undefined;
+    while (entry_opt := iter.next().unwrap() catch return null) {
+        const name = entry_opt.name.slice();
+        if (strings.eqlComptime(name, ".") || strings.eqlComptime(name, "..") || strings.eqlComptime(name, "node_modules")) {
+            continue;
+        }
+        let ino: u64 = 0;
+        if (entry_opt.kind == .file) {
+            if (name.len >= zbuf.len) return null;
+            @memcpy(zbuf[0..name.len], name);
+            zbuf[name.len] = 0;
+            const st = Syscall.fstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap() catch return null;
+            ino = if (comptime Environment.isWindows) @as(u64, @intCast(st.st_ino)) else @as(u64, @intCast(st.ino));
+        } else if (entry_opt.kind == .directory) {
+            ino = 0;
+        } else {
+            continue;
+        }
+        const duped = allocator.dupe(u8, name) catch return null;
+        list.append(FolderEntry{ name: duped, kind: entry_opt.kind, ino: ino }) catch {
+            allocator.free(duped);
+            return null;
+        };
+    }
+    const empty_ctx: void = undefined;
+    std.mem.sort(FolderEntry, list.items, empty_ctx, FolderEntrySortCtx.lt);
+    return list.toOwnedSlice() catch null;
+}
+
+fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir): bool {
+    const src_entries = listFolderEntries(allocator, src) ?? return false;
+    defer freeFolderEntries(allocator, src_entries);
+    const dest_entries = listFolderEntries(allocator, dest) ?? return false;
+    defer freeFolderEntries(allocator, dest_entries);
+
+    if (src_entries.len != dest_entries.len) return false;
+    let i: usize = 0;
+    while (i < src_entries.len) : (i += 1) {
+        const se = src_entries[i];
+        const de = dest_entries[i];
+        if (se.kind != de.kind || se.ino != de.ino || !strings.eqlLong(se.name, de.name, true)) {
+            return false;
+        }
+        if (se.kind == .directory) {
+            let src_sub = src.openDir(se.name, std.fs.Dir.OpenOptions{}) catch return false;
+            defer src_sub.close();
+            let dest_sub = dest.openDir(de.name, std.fs.Dir.OpenOptions{}) catch return false;
+            defer dest_sub.close();
+            if (!isHardlinkedCopy(allocator, src_sub, dest_sub)) return false;
+        }
+    }
+    return true;
+}
+
+fn isLinkedFolder(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir): bool {
+    const dest_stat = Syscall.fstat(.fromStdDir(dest)).unwrap() catch return false;
+    const src_stat = Syscall.fstat(.fromStdDir(src)).unwrap() catch return false;
+    const same_dev_diff_ino = if (comptime Environment.isWindows)
+        dest_stat.st_dev == src_stat.st_dev && dest_stat.st_ino != src_stat.st_ino
+    else
+        dest_stat.dev == src_stat.dev && dest_stat.ino != src_stat.ino;
+    if (!same_dev_diff_ino) return false;
+    return isHardlinkedCopy(allocator, src, dest);
 }
 
 type string = []const u8;

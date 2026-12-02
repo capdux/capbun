@@ -306,29 +306,32 @@ pub fn Bun__randomUUIDv5_(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame
 };
         const name_value = arguments[0];
         const namespace_value = arguments[1];
-        const name = brk: {
+        var name_is_buffer = false;
+        _ = &name_is_buffer;
+        var name = jsc.ZigString.Slice.empty;
+        _ = &name;
         if (name_value.isString()) {
             const name_str = try name_value.toBunString(globalThis);
             var name_str_guard = DerefGuard(BunString){ .val = name_str };
             _ = &name_str_guard;
             var __name_str_guard_moved = false; _ = &__name_str_guard_moved;
             defer if (!__name_str_guard_moved) { __name_str_guard_moved = true; const __T = @TypeOf(name_str_guard); if (@typeInfo(__T) == .optional) { if (name_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { name_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = name_str_guard; _drop_val.__cp_deinit(); } };
-            const result = name_str.toUTF8(default_allocator);
-            break :brk result;
+            name = name_str.toUTF8(default_allocator);
         } else {
-            if (name_value.asArrayBuffer(globalThis)) |array_buffer| {
-                _ = &array_buffer;
-                break :brk jsc.ZigString.Slice.fromUTF8NeverFree(array_buffer.byteSlice());
+            if ((name_value.asArrayBuffer(globalThis) != null)) {
+                name_is_buffer = true;
             } else {
                 return globalThis.ERR(.INVALID_ARG_TYPE, "The \"name\" argument must be of type string or BufferSource", .{}).throw();
             }
         }
-};
         var name_guard = DeinitGuard(jsc.ZigString.Slice){ .val = name };
         _ = &name_guard;
         var __name_guard_moved = false; _ = &__name_guard_moved;
         defer if (!__name_guard_moved) { __name_guard_moved = true; const __T = @TypeOf(name_guard); if (@typeInfo(__T) == .optional) { if (name_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { name_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = name_guard; _drop_val.__cp_deinit(); } };
-        const namespace = brk: {
+        var namespace_is_buffer = false;
+        _ = &namespace_is_buffer;
+        var namespace: [16]u8 = undefined;
+        _ = &namespace;
         if (namespace_value.isString()) {
             const namespace_str = try namespace_value.toBunString(globalThis);
             var namespace_str_guard = DerefGuard(BunString){ .val = namespace_str };
@@ -341,27 +344,32 @@ pub fn Bun__randomUUIDv5_(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame
             var __namespace_slice_guard_moved = false; _ = &__namespace_slice_guard_moved;
             defer if (!__namespace_slice_guard_moved) { __namespace_slice_guard_moved = true; const __T = @TypeOf(namespace_slice_guard); if (@typeInfo(__T) == .optional) { if (namespace_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { namespace_slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = namespace_slice_guard; _drop_val.__cp_deinit(); } };
             if ((namespace_slice.slice().len != 36)) {
-                if (UUID5.namespaces.get(namespace_slice.slice())) |namespace| {
-                    _ = &namespace;
-                    break :brk namespace.*;
+                if (UUID5.namespaces.get(namespace_slice.slice())) |ns| {
+                    _ = &ns;
+                    namespace = ns.*;
+                } else {
+                    return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw();
                 }
-                return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw();
+            } else {
+                const parsed_uuid = (blk_catch_0: { break :blk_catch_0 ((UUID.parse(namespace_slice.slice())) catch |__ce_0| { _ = &__ce_0; return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw(); }); });
+                namespace = parsed_uuid.bytes;
             }
-            const parsed_uuid = (blk_catch_0: { break :blk_catch_0 ((UUID.parse(namespace_slice.slice())) catch |__ce_0| { _ = &__ce_0; return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw(); }); });
-            break :brk parsed_uuid.bytes;
         } else {
-            if (namespace_value.asArrayBuffer(globalThis)) |*array_buffer| {
-                _ = &array_buffer;
-                const slice = (array_buffer.*).byteSlice();
-                if ((slice.len != 16)) {
-                    return globalThis.ERR(.INVALID_ARG_VALUE, "Namespace must be exactly 16 bytes", .{}).throw();
-                }
-                break :brk (slice[0..16]).*;
+            if ((namespace_value.asArrayBuffer(globalThis) != null)) {
+                namespace_is_buffer = true;
+            } else {
+                return globalThis.ERR(.INVALID_ARG_TYPE, "The \"namespace\" argument must be a string or buffer", .{}).throw();
             }
         }
-        return globalThis.ERR(.INVALID_ARG_TYPE, "The \"namespace\" argument must be a string or buffer", .{}).throw();
-};
-        const uuid = UUID5.init((&namespace), name.slice());
+        const name_bytes: []const u8 = (if (name_is_buffer) (name_value.asArrayBuffer(globalThis)).?.byteSlice() else name.slice());
+        if (namespace_is_buffer) {
+            const slice = (namespace_value.asArrayBuffer(globalThis)).?.byteSlice();
+            if ((slice.len != 16)) {
+                return globalThis.ERR(.INVALID_ARG_VALUE, "Namespace must be exactly 16 bytes", .{}).throw();
+            }
+            namespace = (slice[0..16]).*;
+        }
+        const uuid = UUID5.init((&namespace), name_bytes);
         if ((encoding == .hex)) {
             const pair = BunString.createUninitialized(.latin1, 36);
             var str = pair[0];

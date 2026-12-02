@@ -268,7 +268,7 @@ fn forceDetach(globalObject: *JSGlobalObject) {
 /// this is meant to be called only once when we are done consuming the stream or from the ReadableStream.Strong.deinit
 fn detachIfPossible(globalObject: *JSGlobalObject) {
     jsc.markBinding(@src());
-    ReadableStream__detach(_.value, globalObject);
+    * = globalObject;
 }
 
 fn isDisturbed(globalObject: *JSGlobalObject): bool {

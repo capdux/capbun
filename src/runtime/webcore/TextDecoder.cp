@@ -251,6 +251,9 @@ pub struct Buffered {
                 let input = buffer_slice;
                 let alloc_buf: ([]u8)? = null;
                 if (_.buffered.len > 0) {
+                    if (buffer_slice.len + _.buffered.len > std.math.maxInt(i32)) {
+                        return globalThis.throwOutOfMemory();
+                    }
                     defer _.buffered.len = 0;
                     let joined = default_allocator.alloc(u8, buffer_slice.len + _.buffered.len)?;
                     @memcpy(joined[0.._.buffered.len], _.buffered.slice());

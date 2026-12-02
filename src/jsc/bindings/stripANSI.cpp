@@ -78,6 +78,9 @@ static std::optional<WTF::String> stripANSI(const std::span<const Char> input)
         start = newPos;
     }
 
+    if (!foundANSI)
+        return std::nullopt;
+
     // The buffer has the length of the input. A copy of the part that was written keeps no slack.
     const std::span<const Char> written { output.data(), cursor };
     std::span<Char> copy;

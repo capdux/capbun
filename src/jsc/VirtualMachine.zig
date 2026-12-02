@@ -2939,20 +2939,14 @@ pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*
             if (writer.print((comptime Output.prettyFmt("<r><cyan>[Error ...]<r>", allow_ansi_color)), .{})) |_| {} else |__ce_57| { _ = &__ce_57;  }
             return;
         }
-        var was_internal = false;
-        _ = &was_internal;
-        var _trace_guard = PrintInternalTraceGuard(Writer){ .was_internal = (blk: {
-        break :blk (&was_internal);
-
-}), .exception = exception, .exception_list = exception_list, .vm = self, .writer = writer, .allow_ansi_color = allow_ansi_color };
-        _ = &_trace_guard;
-        var ___trace_guard_moved = false; _ = &___trace_guard_moved;
-        defer if (!___trace_guard_moved) { ___trace_guard_moved = true; const __T = @TypeOf(_trace_guard); if (@typeInfo(__T) == .optional) { if (_trace_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _trace_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _trace_guard; _drop_val.__cp_deinit(); } };
-        was_internal = self.printErrorFromMaybePrivateData(value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
         const agg_errors = (if (value.isAggregateError(self.global)) (blk_catch_58: { break :blk_catch_58 ((value.fastGet(self.global, .errors)) catch |__ce_58| { _ = &__ce_58; _ = self.global.clearException();
         break :blk_catch_58 null; }); }) else null);
         if (agg_errors) |errors| {
             _ = &errors;
+            const members_past_cap = ((formatter.depth +| 1) > formatter.max_depth);
+            if (members_past_cap) {
+                _ = self.printErrorFromMaybePrivateData(value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
+            }
             const prev_depth = formatter.depth;
             formatter.depth = (formatter.depth +| 1);
             defer {
@@ -2978,7 +2972,20 @@ pub fn printErrorlikeObject(self: *VirtualMachine, value: JSValue, exception: ?*
             if ((!ok)) {
                 _ = self.global.clearException();
             }
+            if ((iter.printed_member or members_past_cap)) {
+                return;
+            }
         }
+        var was_internal = false;
+        _ = &was_internal;
+        var _trace_guard = PrintInternalTraceGuard(Writer){ .was_internal = (blk: {
+        break :blk (&was_internal);
+
+}), .exception = exception, .exception_list = exception_list, .vm = self, .writer = writer, .allow_ansi_color = allow_ansi_color };
+        _ = &_trace_guard;
+        var ___trace_guard_moved = false; _ = &___trace_guard_moved;
+        defer if (!___trace_guard_moved) { ___trace_guard_moved = true; const __T = @TypeOf(_trace_guard); if (@typeInfo(__T) == .optional) { if (_trace_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _trace_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _trace_guard; _drop_val.__cp_deinit(); } };
+        was_internal = self.printErrorFromMaybePrivateData(value, exception_list, formatter, Writer, writer, allow_ansi_color, allow_side_effects);
 }
 
 pub fn printErrorFromMaybePrivateData(self: *VirtualMachine, value: JSValue, exception_list: ?*ExceptionList, formatter: *ConsoleObject.Formatter, comptime Writer: type, writer: *std.Io.Writer, comptime allow_ansi_color: bool, comptime allow_side_effects: bool) bool {

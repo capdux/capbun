@@ -483,6 +483,32 @@ pub fn toBlobIfPossible(self: *Value) void {
             }
     }
 
+pub fn toBlobIfPossibleWithStream(self: *Value, readable: ?jsc.WebCore.ReadableStream, globalThis: *JSGlobalObject) void {
+            _ = self.toBlobIfPossible();
+            if ((self.* != .Locked)) {
+                return;
+            }
+            if ((self.Locked.promise != null)) {
+                return;
+            }
+            if ((self.Locked.readable.get(globalThis) != null)) {
+                return;
+            }
+            if (readable) |stream| {
+                _ = &stream;
+                var s = stream;
+                _ = &s;
+                if (s.toAnyBlob(globalThis)) |blob| {
+                    _ = &blob;
+                    self.* = (switch (blob) {
+.Blob => Value{ .Blob = blob.Blob },
+.InternalBlob => Value{ .InternalBlob = blob.InternalBlob },
+.WTFStringImpl => Value{ .WTFStringImpl = blob.WTFStringImpl },
+});
+                }
+            }
+    }
+
 pub fn size(self: *Value) Blob.SizeType {
             return (switch (self.*) {
 .Blob => @truncate(self.Blob.getSizeForBindings()),
@@ -1615,7 +1641,10 @@ pub fn getText(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *j
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        return try value.Locked.setPromise(globalObject, .getText, readable);
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
+                        if ((value.* == .Locked)) {
+                            return try value.Locked.setPromise(globalObject, .getText, readable);
+                        }
                     }
                 }
                 if ((value.* == .Locked)) {
@@ -1703,7 +1732,7 @@ pub fn getJSON(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *j
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        _ = value.toBlobIfPossible();
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
                             return try value.Locked.setPromise(globalObject, .getJSON, readable);
                         }
@@ -1760,7 +1789,7 @@ pub fn getArrayBuffer(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callfr
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        _ = value.toBlobIfPossible();
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
                             return try value.Locked.setPromise(globalObject, .getArrayBuffer, readable);
                         }
@@ -1801,7 +1830,7 @@ pub fn getBytes(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        _ = value.toBlobIfPossible();
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
                             return try value.Locked.setPromise(globalObject, .getBytes, readable);
                         }
@@ -1842,7 +1871,7 @@ pub fn getFormData(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        _ = value.toBlobIfPossible();
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                     }
                 }
                 if ((value.* == .Locked)) {
@@ -1910,7 +1939,7 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                         if ((value.Locked.action != .none)) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
-                        _ = value.toBlobIfPossible();
+                        _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
                             return try value.Locked.setPromise(globalObject, .getBlob, readable);
                         }

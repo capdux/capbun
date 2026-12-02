@@ -1283,6 +1283,17 @@ pub static fn isWorkspaceTreeId(client: *const Lockfile, id: Tree.Id): bool {
     return id == 0 || client.buffers.dependencies.items[client.buffers.trees.items[id].dependency_id].behavior.isWorkspace();
 }
 
+/// The folder dependencies of a `file:` folder are relative to the project root, not to the
+/// package.
+pub static fn isFolderTreeId(client: *const Lockfile, id: Tree.Id): bool {
+    if (id == 0 || id >= client.buffers.trees.items.len) return false;
+    const dependency_id = client.buffers.trees.items[id].dependency_id;
+    if (dependency_id >= client.buffers.resolutions.items.len) return false;
+    const package_id = client.buffers.resolutions.items[dependency_id];
+    if (package_id == invalid_package_id || package_id >= client.packages.len) return false;
+    return client.packages.items(.resolution)[package_id].tag == .folder;
+}
+
 /// Returns the package id of the workspace the install is taking place in.
 pub static fn getWorkspacePackageID(client: *const Lockfile, workspace_name_hash: PackageNameHash?): PackageID {
     if (workspace_name_hash_ := workspace_name_hash) {

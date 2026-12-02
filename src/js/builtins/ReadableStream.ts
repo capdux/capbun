@@ -197,6 +197,22 @@ export function readableStreamToArrayBuffer(stream: ReadableStream<ArrayBuffer>)
           return Bun.concatArrayBuffers(result, Infinity, false);
         }
 
+        let totalBytes = 0;
+        for (const chunk of result) {
+          if (typeof chunk === "string") {
+            totalBytes += chunk.length;
+          } else if (
+            ArrayBuffer.isView(chunk) ||
+            chunk instanceof ArrayBuffer ||
+            chunk instanceof SharedArrayBuffer
+          ) {
+            totalBytes += chunk.byteLength;
+          }
+          if (totalBytes > 0x7fffffff) {
+            throw new RangeError("Out of memory");
+          }
+        }
+
         const sink = new Bun.ArrayBufferSink();
         sink.start();
 
@@ -277,6 +293,22 @@ export function readableStreamToBytes(stream: ReadableStream<ArrayBuffer>): Prom
 
         if (!anyStrings) {
           return Bun.concatArrayBuffers(result, Infinity, true);
+        }
+
+        let totalBytes = 0;
+        for (const chunk of result) {
+          if (typeof chunk === "string") {
+            totalBytes += chunk.length;
+          } else if (
+            ArrayBuffer.isView(chunk) ||
+            chunk instanceof ArrayBuffer ||
+            chunk instanceof SharedArrayBuffer
+          ) {
+            totalBytes += chunk.byteLength;
+          }
+          if (totalBytes > 0x7fffffff) {
+            throw new RangeError("Out of memory");
+          }
         }
 
         const sink = new Bun.ArrayBufferSink();

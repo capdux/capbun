@@ -238,6 +238,7 @@ using namespace JSC;
     macro(_debugInfo) \
     macro(_debugStack) \
     macro(_debugTask) \
+    macro(onErroring) \
     BUN_ADDITIONAL_BUILTIN_NAMES(macro)
 // --- END of BUN_COMMON_PRIVATE_IDENTIFIERS_EACH_PROPERTY_NAME ---
 

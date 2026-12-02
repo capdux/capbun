@@ -422,6 +422,8 @@ export function writableStreamStartErroring(stream, reason) {
 
   $putByIdDirectPrivate(stream, "state", "erroring");
   $putByIdDirectPrivate(stream, "storedError", reason);
+  const onErroring = $getByIdDirectPrivate(stream, "onErroring");
+  if (onErroring !== undefined) onErroring(reason);
 
   const writer = $getByIdDirectPrivate(stream, "writer");
   if (writer !== undefined) $writableStreamDefaultWriterEnsureReadyPromiseRejected(writer, reason);

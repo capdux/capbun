@@ -125,7 +125,7 @@ static const Char* findEscapeCharacter(const Char* start, const Char* end)
 // not found. Used to find CSI terminators (any byte in 0x40-0x7E, the "final
 // byte" range from ECMA-48). Wrapping subtract + unsigned compare:
 //   c in [Lo, Hi]  <=>  (c - Lo) <= (Hi - Lo) unsigned
-template<uint8_t Lo, uint8_t Hi, typename Char>
+template<uint8_t Lo, uint8_t Hi, uint8_t... Also, typename Char>
 ALWAYS_INLINE static const Char* scanForByteInRange(const Char* start, const Char* end)
 {
     static_assert(Lo <= Hi);
@@ -139,12 +139,18 @@ ALWAYS_INLINE static const Char* scanForByteInRange(const Char* start, const Cha
     for (; end - it >= static_cast<ptrdiff_t>(stride); it += stride) {
         const auto chunk = SIMD::load(reinterpret_cast<const SIMDType*>(it));
         const auto shifted = SIMD::sub(chunk, vlo);
-        const auto inRange = SIMD::lessThanOrEqual(shifted, vrange);
-        if (const auto idx = SIMD::findFirstNonZeroIndex(inRange))
+        auto match = SIMD::lessThanOrEqual(shifted, vrange);
+        if constexpr (sizeof...(Also) > 0) {
+            if constexpr (sizeof(SIMDType) == 1)
+                match = SIMD::bitOr(match, SIMD::equal<static_cast<Latin1Character>(Also)...>(chunk));
+            else
+                match = SIMD::bitOr(match, SIMD::equal<static_cast<char16_t>(Also)...>(chunk));
+        }
+        if (const auto idx = SIMD::findFirstNonZeroIndex(match))
             return it + *idx;
     }
     for (; it != end; ++it) {
-        if (static_cast<SIMDType>(*it - Lo) <= static_cast<SIMDType>(Hi - Lo))
+        if (static_cast<SIMDType>(*it - Lo) <= static_cast<SIMDType>(Hi - Lo) || ((static_cast<unsigned>(*it) == Also) || ...))
             return it;
     }
     return nullptr;
@@ -227,23 +233,28 @@ static const Char* consumeANSI(const Char* start, const Char* end)
             }
             break;
 
+        case State::inOscGotEsc:
+        case State::needStGotEsc:
+            if (c == '\\') {
+                state = State::start; // ESC \ is the string terminator
+                break;
+            }
+            // Any other ESC aborted the payload and introduces a new sequence,
+            // so this byte is the one following that ESC.
+            state = State::gotEsc;
+            [[fallthrough]];
         case State::gotEsc:
             switch (c) {
+            // ESC aborts the sequence in progress and introduces a new one.
+            case 0x1b:
+                break;
+            // CAN and SUB abort the sequence to ground; the byte is consumed.
+            case 0x18:
+            case 0x1a:
+                state = State::start;
+                break;
             case '[':
                 state = State::inCsi;
-                break;
-            // Two-byte XTerm sequences
-            // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
-            case ' ':
-            case '#':
-            case '%':
-            case '(':
-            case ')':
-            case '*':
-            case '+':
-            case '.':
-            case '/':
-                state = State::ignoreNextChar;
                 break;
             case ']':
                 state = State::inOsc;
@@ -256,62 +267,71 @@ static const Char* consumeANSI(const Char* start, const Char* end)
                 state = State::needSt;
                 break;
             default:
-                // Otherwise, assume this is a one-byte sequence
-                state = State::start;
+                // ECMA-48, 5th ed. §5.3: 0x20-0x2F are intermediate bytes (the
+                // nF sequences, e.g. the charset designator ESC ( B) and
+                // 0x30-0x7E is the final byte of a two-byte escape (ESC 7,
+                // ESC c, ESC =). Anything else cannot continue a sequence, so
+                // only the ESC itself is consumed.
+                if (c >= 0x20 && c <= 0x2f) {
+                    state = State::ignoreNextChar;
+                    break;
+                }
+                if (c >= 0x30 && c <= 0x7e) {
+                    state = State::start;
+                    break;
+                }
+                // C1 ST aborts the sequence to ground; the code unit is
+                // consumed.
+                if (c == static_cast<Char>(0x9c)) {
+                    state = State::start;
+                    break;
+                }
+                return it;
             }
             break;
 
         case State::ignoreNextChar:
+            if (c == 0x1b) {
+                // ESC aborts the nF sequence and introduces a new one.
+                state = State::gotEsc;
+                break;
+            }
             state = State::start;
             break;
 
         case State::inCsi: {
-            // ECMA-48, 5th ed. §5.4 d) — final byte is in [0x40, 0x7E].
-            // Bulk SIMD scan for the terminator instead of stepping byte-by-byte;
+            // ECMA-48, 5th ed. §5.4 d) — final byte is in [0x40, 0x7E]; ESC,
+            // CAN, SUB and the C1 ST abort the sequence instead.
+            // Bulk SIMD scan for the ending byte instead of stepping byte-by-byte;
             // CSI parameters can be 1-15+ bytes (e.g. \x1b[1;31;48;2;255;0;0m).
-            const auto* term = scanForByteInRange<0x40, 0x7e>(it, end);
+            const auto* term = scanForByteInRange<0x40, 0x7e, 0x1b, 0x18, 0x1a, 0x9c>(it, end);
             if (!term)
                 return end;
-            it = term; // ++it on next loop iteration steps past terminator
+            it = term; // ++it on next loop iteration steps past this byte
+            state = *term == static_cast<Char>(0x1b) ? State::gotEsc : State::start;
+            break;
+        }
+
+        case State::inOsc:
+        case State::needSt: {
+            // OSC payload ends at BEL (0x07); OSC and the control strings end at
+            // ST — C1 0x9c or ESC \ — and CAN/SUB abort them to ground.
+            // Everything else inside is opaque payload (filenames, titles,
+            // hyperlinks), so SIMD-scan for those bytes.
+            const bool osc = state == State::inOsc;
+            const auto* term = osc
+                ? scanForAnyByte<0x07, 0x9c, 0x1b, 0x18, 0x1a>(it, end)
+                : scanForAnyByte<0x1b, 0x9c, 0x18, 0x1a>(it, end);
+            if (!term)
+                return end;
+            it = term;
+            if (*term == static_cast<Char>(0x1b)) {
+                state = osc ? State::inOscGotEsc : State::needStGotEsc;
+                break;
+            }
             state = State::start;
             break;
         }
-
-        case State::inOsc: {
-            // OSC payload ends at BEL (0x07), C1 ST (0x9c), or ESC (which then
-            // looks for backslash). Inside the payload everything else is opaque
-            // (filenames, titles, hyperlinks), so SIMD-scan for those 3 bytes.
-            const auto* term = scanForAnyByte<0x07, 0x9c, 0x1b>(it, end);
-            if (!term)
-                return end;
-            it = term;
-            state = (*term == static_cast<Char>(0x1b)) ? State::inOscGotEsc : State::start;
-            break;
-        }
-
-        case State::inOscGotEsc:
-            if (c == '\\')
-                state = State::start;
-            else
-                state = State::inOsc;
-            break;
-
-        case State::needSt: {
-            // ST-terminated payload: scan for ESC or C1 ST.
-            const auto* term = scanForAnyByte<0x1b, 0x9c>(it, end);
-            if (!term)
-                return end;
-            it = term;
-            state = (*term == static_cast<Char>(0x1b)) ? State::needStGotEsc : State::start;
-            break;
-        }
-
-        case State::needStGotEsc:
-            if (c == '\\')
-                state = State::start;
-            else
-                state = State::needSt;
-            break;
         }
     }
     return end;

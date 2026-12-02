@@ -435,6 +435,26 @@ pub union(enum) Value {
         }
     }
 
+    pub fn toBlobIfPossibleWithStream(*_, readable: jsc.WebCore.ReadableStream?, globalThis: *JSGlobalObject) {
+        _.toBlobIfPossible();
+        if (_.* != .Locked)
+            return;
+        if (_.Locked.promise != null)
+            return;
+        if (_.Locked.readable.get(globalThis) != null)
+            return;
+        if (stream := readable) {
+            let s = stream;
+            if (blob := s.toAnyBlob(globalThis)) {
+                _.* = switch (blob) {
+                    .Blob => Value{ Blob: blob.Blob },
+                    .InternalBlob => Value{ InternalBlob: blob.InternalBlob },
+                    .WTFStringImpl => Value{ WTFStringImpl: blob.WTFStringImpl },
+                };
+            }
+        }
+    }
+
     pub fn size(*_): Blob.SizeType {
         return switch (_.*) {
             .Blob => @truncate(_.Blob.getSizeForBindings()),
@@ -1693,7 +1713,10 @@ static fn Mixin(comptime Type: type): type {
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        return value.Locked.setPromise(globalObject, .getText, readable)?;
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
+                        if (value.* == .Locked) {
+                            return value.Locked.setPromise(globalObject, .getText, readable)?;
+                        }
                     }
                 }
                 if (value.* == .Locked) {
@@ -1782,7 +1805,7 @@ static fn Mixin(comptime Type: type): type {
                             return handleBodyStreamLocked(globalObject);
                         }
 
-                        value.toBlobIfPossible();
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getJSON, readable)?;
                         }
@@ -1841,7 +1864,7 @@ static fn Mixin(comptime Type: type): type {
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        value.toBlobIfPossible();
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getArrayBuffer, readable)?;
                         }
@@ -1885,7 +1908,7 @@ static fn Mixin(comptime Type: type): type {
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        value.toBlobIfPossible();
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getBytes, readable)?;
                         }
@@ -1927,7 +1950,7 @@ static fn Mixin(comptime Type: type): type {
                         if (isLockedFn(readable, globalObject)) {
                             return handleBodyStreamLocked(globalObject);
                         }
-                        value.toBlobIfPossible();
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
                     }
                 }
                 if (value.* == .Locked) {
@@ -2007,7 +2030,7 @@ static fn Mixin(comptime Type: type): type {
                         if (value.Locked.action != .none) {
                             return handleBodyAlreadyUsed(globalObject);
                         }
-                        value.toBlobIfPossible();
+                        value.toBlobIfPossibleWithStream(readable, globalObject);
                         if (value.* == .Locked) {
                             return value.Locked.setPromise(globalObject, .getBlob, readable)?;
                         }

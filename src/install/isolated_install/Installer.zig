@@ -1965,7 +1965,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                             break;
                         }
                     }
-                    if ((((!links_globally) and installed) and (pkgs.len > 0))) {
+                    if (((((!links_globally) and (self.manager.update_requests.len == 0)) and installed) and (pkgs.len > 0))) {
                         for (cp_iter_slice(pkg_resolutions_lists[0].get(pkg_resolutions_buffer))) |res_id| {
                             _ = &res_id;
                             if ((res_id == pkg_id)) {

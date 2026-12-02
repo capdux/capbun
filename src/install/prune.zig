@@ -2399,8 +2399,130 @@ pub fn check(ctx: @This(), d: FD, alias: []const u8, name: []const u8) bool {
 
 pub fn removeCollapsedCopies(manager: *PackageManager, before: *const Lockfile) void {
         _ = &before;
-        const after = (&manager.lockfile);
+        const after = manager.lockfile;
         if ((after.buffers.trees.items.len == 0)) {
             return;
+        }
+}
+
+pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfile) void {
+        if ((manager.summary.remove == 0)) {
+            return;
+        }
+        const allocator = manager.allocator;
+        const after = manager.lockfile;
+        const after_deps = after.buffers.dependencies.items;
+        const before_deps = before.buffers.dependencies.items;
+        const after_buf = after.buffers.string_bytes.items;
+        const pkg_res = after.packages.items(.resolution);
+        const empty_void: void = undefined;
+        var after_hashes = std.AutoHashMap(u64, void).init(allocator);
+        _ = &after_hashes;
+        defer {
+        _ = after_hashes.deinit();
+        }
+        if (after_hashes.ensureTotalCapacity(@intCast(after_deps.len))) |_| {} else |__ce_46| { _ = &__ce_46; return; }
+        for (cp_iter_slice(after_deps)) |dep| {
+            _ = &dep;
+            _ = after_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+        }
+        var before_hashes = std.AutoHashMap(u64, void).init(allocator);
+        _ = &before_hashes;
+        defer {
+        _ = before_hashes.deinit();
+        }
+        if (before_hashes.ensureTotalCapacity(@intCast(before_deps.len))) |_| {} else |__ce_47| { _ = &__ce_47; return; }
+        for (cp_iter_slice(before_deps)) |dep| {
+            _ = &dep;
+            _ = before_hashes.putAssumeCapacity(dep.name_hash, empty_void);
+        }
+        var plan = Plan.init(allocator);
+        _ = &plan;
+        defer {
+        _ = plan.deinit();
+        }
+        var pkg_id: usize = 0;
+        _ = &pkg_id;
+        while ((pkg_id < after.packages.len)) : (pkg_id = (pkg_id + 1)) {
+            const res = pkg_res[@as(usize, @intCast(pkg_id))];
+            var folder_path: []u8 = undefined;
+            _ = &folder_path;
+            if (((res.tag == .root) and (pkg_id == 0))) {
+                folder_path = (blk_catch_48: { break :blk_catch_48 ((allocator.dupe(u8, ROOT_DIR)) catch |__ce_48| { _ = &__ce_48; continue; }); });
+            } else {
+                if ((res.tag == .workspace)) {
+                    const p = strings.withoutTrailingSlash((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace.slice(after_buf));
+                    if ((p.len == 0)) {
+                        continue;
+                    }
+                    folder_path = (blk_catch_49: { break :blk_catch_49 ((join(allocator, p, "node_modules")) catch |__ce_49| { _ = &__ce_49; continue; }); });
+                } else {
+                    continue;
+                }
+            }
+            defer {
+            _ = allocator.free(folder_path);
+            }
+            const dir_fd = (blk_catch_50: { break :blk_catch_50 ((bun.sys.openatA(FD.cwd(), folder_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_50| { _ = &__ce_50; continue; }); });
+            var direct = (blk_catch_51: { break :blk_catch_51 ((directAliases(allocator, manager, @intCast(pkg_id))) catch |__ce_51| { _ = &__ce_51; _ = dir_fd.close();
+            continue; }); });
+            _ = &direct;
+            const UnlinkKeep = struct {
+    direct: []const []u8,
+    manager: *const PackageManager,
+    after_hashes: *const std.AutoHashMap(u64, void),
+    before_hashes: *const std.AutoHashMap(u64, void),
+
+pub fn keep(ctx: @This(), entry: Entry) bool {
+            if ((entry.kind != .sym_link)) {
+                return true;
+            }
+            if (containsName(ctx.direct, entry.alias)) {
+                return true;
+            }
+            const hash = bun.Semver.String.Builder.stringHash(entry.alias);
+            if ((publicHoistMatches(ctx.manager, entry.alias) and ctx.after_hashes.contains(hash))) {
+                return true;
+            }
+            if ((!ctx.before_hashes.contains(hash))) {
+                return true;
+            }
+            return false;
+    }
+};
+            const folder_idx = plan.folders.items.len;
+            if (scanFolder(allocator, dir_fd, folder_path, true, UnlinkKeep{ .direct = direct.items, .manager = manager, .after_hashes = (&after_hashes), .before_hashes = (&before_hashes) }, UnlinkKeep.keep, (&plan))) |_| {} else |__ce_52| { _ = &__ce_52; for (direct.items) |s| {
+                _ = &s;
+                _ = allocator.free(s);
+            }
+            _ = direct.deinit();
+            continue; }
+            plan.folders.items[@as(usize, @intCast(folder_idx))].direct = direct;
+        }
+        const hidden_path: []const u8 = "node_modules/.bun/node_modules";
+        if (((bun.sys.openatA(FD.cwd(), hidden_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |hidden_fd| {
+            _ = &hidden_fd;
+            const HiddenKeep = struct {
+    after_hashes: *const std.AutoHashMap(u64, void),
+
+pub fn keep(ctx: @This(), entry: Entry) bool {
+            if ((entry.kind != .sym_link)) {
+                return true;
+            }
+            const hash = bun.Semver.String.Builder.stringHash(entry.alias);
+            return ctx.after_hashes.contains(hash);
+    }
+};
+            if (scanFolder(allocator, hidden_fd, hidden_path, true, HiddenKeep{ .after_hashes = (&after_hashes) }, HiddenKeep.keep, (&plan))) |_| {} else |__ce_54| { _ = &__ce_54;  }
+        }
+        _ = execute((&plan), true);
+        for (plan.folders.items) |folder| {
+            _ = &folder;
+            if ((folder.kind == .node_modules)) {
+                if (folder.dir) |d| {
+                    _ = &d;
+                    _ = pruneBins(allocator, d);
+                }
+            }
         }
 }

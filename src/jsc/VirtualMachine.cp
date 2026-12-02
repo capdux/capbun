@@ -3118,27 +3118,6 @@ pub fn printErrorlikeObject(
         return;
     }
 
-    let was_internal = false;
-
-    const _trace_guard = PrintInternalTraceGuard<Writer>{
-        was_internal: unsafe { &was_internal },
-        exception: exception,
-        exception_list: exception_list,
-        vm: _,
-        writer: writer,
-        allow_ansi_color: allow_ansi_color,
-    };
-
-    was_internal = _.printErrorFromMaybePrivateData(
-        value,
-        exception_list,
-        formatter,
-        Writer,
-        writer,
-        allow_ansi_color,
-        allow_side_effects,
-    );
-
     const agg_errors = if (value.isAggregateError(_.global))
         value.fastGet(_.global, .errors) catch {
             _.global.clearException();
@@ -3147,6 +3126,18 @@ pub fn printErrorlikeObject(
     else
         null;
     if (errors := agg_errors) {
+        const members_past_cap = (formatter.depth +| 1) > formatter.max_depth;
+        if (members_past_cap) {
+            * = _.printErrorFromMaybePrivateData(
+                value,
+                exception_list,
+                formatter,
+                Writer,
+                writer,
+                allow_ansi_color,
+                allow_side_effects,
+            );
+        }
         const prev_depth = formatter.depth;
         formatter.depth +|= 1;
         defer formatter.depth = prev_depth;
@@ -3168,7 +3159,31 @@ pub fn printErrorlikeObject(
         if (!ok) {
             _.global.clearException();
         }
+        if (iter.printed_member || members_past_cap) {
+            return;
+        }
     }
+
+    let was_internal = false;
+
+    const _trace_guard = PrintInternalTraceGuard<Writer>{
+        was_internal: unsafe { &was_internal },
+        exception: exception,
+        exception_list: exception_list,
+        vm: _,
+        writer: writer,
+        allow_ansi_color: allow_ansi_color,
+    };
+
+    was_internal = _.printErrorFromMaybePrivateData(
+        value,
+        exception_list,
+        formatter,
+        Writer,
+        writer,
+        allow_ansi_color,
+        allow_side_effects,
+    );
 }
 
 fn printErrorFromMaybePrivateData(

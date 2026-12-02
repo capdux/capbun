@@ -1162,6 +1162,21 @@ pub fn isWorkspaceTreeId(client: *const Lockfile, id: Tree.Id) bool {
         return ((id == 0) or client.buffers.dependencies.items[@as(usize, @intCast(client.buffers.trees.items[@as(usize, @intCast(id))].dependency_id))].behavior.isWorkspace());
 }
 
+pub fn isFolderTreeId(client: *const Lockfile, id: Tree.Id) bool {
+        if (((id == 0) or (id >= client.buffers.trees.items.len))) {
+            return false;
+        }
+        const dependency_id = client.buffers.trees.items[@as(usize, @intCast(id))].dependency_id;
+        if ((dependency_id >= client.buffers.resolutions.items.len)) {
+            return false;
+        }
+        const package_id = client.buffers.resolutions.items[@as(usize, @intCast(dependency_id))];
+        if (((package_id == invalid_package_id) or (package_id >= client.packages.len))) {
+            return false;
+        }
+        return (client.packages.items(.resolution)[@as(usize, @intCast(package_id))].tag == .folder);
+}
+
 pub fn getWorkspacePackageID(client: *const Lockfile, workspace_name_hash: ?PackageNameHash) PackageID {
         if (workspace_name_hash) |workspace_name_hash_| {
             _ = &workspace_name_hash_;

@@ -26,12 +26,13 @@ export function initializeCompressionStream(this, format) {
     throw $ERR_INVALID_ARG_TYPE("options", "object", options);
   }
   const readableStrategy = options ?? {};
-  const highWaterMark = $extractHighWaterMark(readableStrategy, 65536);
-  const sizeAlgorithm = $extractSizeAlgorithm(readableStrategy);
+  const rawHighWaterMark = $extractHighWaterMark(readableStrategy, 65536);
+  const readableHighWaterMark = rawHighWaterMark === 0 ? 0 : 1;
+  const sizeAlgorithm = () => 1;
 
   const kDefaultHighWaterMark = 65536;
-  const collectAll = highWaterMark === Infinity;
-  const outChunkSize = collectAll ? kDefaultHighWaterMark : Math.max(64, highWaterMark);
+  const collectAll = rawHighWaterMark === Infinity;
+  const outChunkSize = collectAll ? kDefaultHighWaterMark : Math.max(64, rawHighWaterMark);
 
   const isBrotli = format === "brotli";
   const isZstd = format === "zstd";
@@ -63,6 +64,12 @@ export function initializeCompressionStream(this, format) {
     handleClosed = true;
     nodeStream._webStreamCallback = null;
     nodeStream.close();
+    if (pendingResolve) {
+      const resolve = pendingResolve;
+      pendingResolve = null;
+      pendingReject = null;
+      resolve({ availOutAfter: outChunkSize, availInAfter: 0 });
+    }
   }
 
   let pendingResolve = null;
@@ -88,11 +95,19 @@ export function initializeCompressionStream(this, format) {
   }
 
   const closedCapability = $newPromiseCapability(Promise);
+  closedCapability.promise.catch(() => {});
+  const abortCapability = $newPromiseCapability(Promise);
+  abortCapability.promise.catch(() => {});
   let transform;
+  let isFlushing = false;
 
   function isCancelledOrErrored() {
     const readable = $getByIdDirectPrivate(transform, "readable");
-    return $getByIdDirectPrivate(readable, "state") !== $streamReadable;
+    return (
+      $getByIdDirectPrivate(readable, "state") !== $streamReadable ||
+      (!isFlushing &&
+        $getByIdDirectPrivate($getByIdDirectPrivate(transform, "internalWritable"), "state") !== "writable")
+    );
   }
 
   async function runWrite(flag, input) {
@@ -123,7 +138,10 @@ export function initializeCompressionStream(this, format) {
       const inDelta = inLen - availInAfter;
       if (availOutAfter !== 0) break;
       if (!collected && $getByIdDirectPrivate(transform, "backpressure")) {
-        await $getByIdDirectPrivate(transform, "backpressureChangePromise").promise;
+        await Promise.race([
+          $getByIdDirectPrivate(transform, "backpressureChangePromise").promise,
+          abortCapability.promise,
+        ]);
         if (isCancelledOrErrored()) {
           closeHandle();
           return;
@@ -162,7 +180,12 @@ export function initializeCompressionStream(this, format) {
   };
   const flushAlgorithm = async () => {
     try {
-      await runWrite(finishFlushFlag, null);
+      isFlushing = true;
+      try {
+        await runWrite(finishFlushFlag, null);
+      } finally {
+        isFlushing = false;
+      }
       closeHandle();
       closedCapability.resolve.$call();
     } catch (e) {
@@ -178,13 +201,20 @@ export function initializeCompressionStream(this, format) {
     flushAlgorithm,
     1,
     () => 1,
-    highWaterMark,
+    readableHighWaterMark,
     sizeAlgorithm,
   );
+  $putByIdDirectPrivate($getByIdDirectPrivate(transform, "internalWritable"), "onErroring", () => {
+    if (!isFlushing) {
+      closeHandle();
+      abortCapability.resolve.$call();
+    }
+  });
   const writable = $getByIdDirectPrivate(transform, "writable");
   writable[Symbol.for("nodejs.webstream.isClosedPromise")] = closedCapability;
   writable[Symbol.for("nodejs.webstream.controllerErrorFunction")] = e => {
     closeHandle();
+    abortCapability.resolve.$call();
     $transformStreamError(transform, e);
     closedCapability.reject.$call(undefined, e);
   };

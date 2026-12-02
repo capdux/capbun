@@ -354,6 +354,9 @@ var input = buffer_slice;
         var alloc_buf: ?[]u8 = null;
         _ = &alloc_buf;
         if ((self.buffered.len > 0)) {
+            if (((buffer_slice.len + self.buffered.len) > std.math.maxInt(i32))) {
+                return globalThis.throwOutOfMemory();
+            }
             defer {
             self.buffered.len = 0;
             }

@@ -2091,3 +2091,4 @@
 1. **`sqlite-sql.test.ts` 358/358 全绿**：`scripts/build/deps/mimalloc.ts` Release 增加 `MI_STAT: 2`，修复 `heapStats().mimalloc.malloc_normal_count` 恒为 0 的最后 1 项失败。
 2. **`fetch-redirect.test.ts` 30/30 全绿**：`http.cp` 协议头比较改用 `eqlCaseInsensitiveASCII`，非 `://` 重定向补充 `hasHTTPLikeProtocol()` 校验。
 3. **`bun-remove.test.ts` 32/37 & `node-http-uaf` 全绿**：`net.ts` TLS 握手期间保护 `pause()`，`_http_server.ts` + `JSNodeHTTPServerSocket.cpp` 补齐幂等关闭与 `uncork`；`updatePackageJSONAndInstall.cp` / `PackageInstaller.cp` / `Installer.cp` / `install_with_manager.cp` 修复空路径误删 `node_modules`、全局 bin 漏链与删除摘要计数。
+- 2026-12-02 Batch 598R–600A: util/{inspect-error,randomUUIDv5,stripANSI} 转绿 (VirtualMachine.cp printErrorlikeObject, Crypto.cp Bun__randomUUIDv5_, ANSIHelpers.h/stripANSI.cpp, Compression/DecompressionStream + BunBuiltinNames.h onErroring)；3h 审计固化 GEMINI.md 第14条；清理测试孤儿 fixture 进程。

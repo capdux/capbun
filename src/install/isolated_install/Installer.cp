@@ -2033,7 +2033,7 @@ pub struct Installer {
                         break;
                     }
                 }
-                if (!links_globally && installed && pkgs.len > 0) {
+                if (!links_globally && _.manager.update_requests.len == 0 && installed && pkgs.len > 0) {
                     for (res_id of pkg_resolutions_lists[0].get(pkg_resolutions_buffer)) {
                         if (res_id == pkg_id) {
                             links_globally = true;

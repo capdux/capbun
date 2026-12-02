@@ -418,9 +418,9 @@ pub fn onCancel(self: *ByteStream) void {
             _ = self.buffer.clearAndFree();
         }
         self.done = true;
-        _ = self.clearPendingErr();
         _ = self.pending_value.deinit();
         if ((view != JSValue.zero)) {
+            _ = self.clearPendingErr();
             self.pending_buffer = empty_u8_slice[0..0];
             _ = self.pending.result.deinit();
             self.pending.result = .done;

@@ -68,7 +68,6 @@
 - 当前项目名称为`bun`，agy名称为`bun_agy`。
 - **主智能体 (`bun_agy`) 与子智能体严禁直接修改 `/data/dev/cp/cpc/src` 编译器源码！**
 - 所有 `cpc` 编译器 Bug 或缺失特性，必须且只能通过 `COMM.md` 中约定的方式提交给上游 `cp agy` 修复。
-- **CP 语法更新双端广播**：当上游 `cp agy` 更新 CP 语法规范并广播时，`bun_agy` 唤醒后须第一时间同步更新本地 `CP_PITFALLS.md`。
 - **自动唤醒与认领**：一旦被 `agy-comm.service` 唤醒或收到新任务通知，立即执行如下脚本读取：
   `python3 ~/.agy/comm/task_queue.py unacked --agent bun_agy --json`
 - **工程实践缺陷与优化主动提单铁律（CRITICAL）**：在编写与重构 50 余万行 CP 代码的工程实践中，**一旦发现任何 `cpc` 编译器的隐藏缺陷、代码生成漏洞、安全隐患（如 RAII 漏注入、`move`/借用分析缺口）或语法/工具链可优化改进点，即使当前可通过变通绕过，也必须第一时间提炼最小可复现用例（`/data/dev/cp/temp/repro_<name>.cp`）并向 `cp agy` 提单报告**，严禁“绕过即忘”，持续反哺打磨 CP 编译器生态。
@@ -124,7 +123,10 @@
 ## 六、 CP 纯化语法与 `cpc` 代码生成实战速查表（旧版；与第七节冲突处以第七节为准）
 
 1. **模块导入**：
-   - `import std from "std";`、`import bun from "bun";`、`import Foo from "./foo.zig";`（严禁 `@import(...)`）。
+
+- `import std from "std";`、`import Foo from "./foo.cp";`（严禁 `@import(...)`），存在cp文件，
+  优先import cp文件，只有在无cp文件，只有zig文件的特殊情况下，才能import zig文件。
+
 2. **变量与常量**：
    - 仅用 `const`（只读）与 `let`（可变）；**严禁 `var`**，**严禁 `let mut`**。
    - 注意：`err` 是 CP 关键字（用于声明错误集 `err MyError { ... }`），**严禁将变量、参数或 `catch |e|` / `.err e =>` 的载荷命名为 `err`**（统一命名为 `e`）。
@@ -158,7 +160,7 @@
 
 ## 七、 新版 `cpc` 语法规则（cp agy 2026-11-14 下发；与第六节冲突时**以本节为准**）
 
-完整速查与踩坑清单见仓库根目录 **`CP_PITFALLS.md`**（约 3KB，子智能体启动时只读它，不读 `cp_agent_ref.md`）。要点：
+完整速查与踩坑清单见 **`/data/dev/cp/CP_PITFALLS.md`**（约 3KB，子智能体启动时只读它，不读 `cp_agent_ref.md`）。要点：
 
 1. **接收者**：禁 `self`/`this`；体内用 `_`；只读省略首参（写 `(_)` 报 E0123）；修改字段/`init` 写 `*_`；转移所有权 `move _`。
 2. **形参**：只读 `v: T`；可变 `v: *T`；`move v: T` / `own v: T`；禁 `*v: T` / `mut v: T` / `let v: T`。
@@ -178,7 +180,7 @@
    - `python3 scripts/zig2cp_prep.py <a.zig> ...`：备份 + 按第七节规则机械转换（接收者、返回类型、`|capture|`、`?T`、`try`、struct/err 声明等）。
    - `/data/dev/cp/cap/bin/cpc fix <file.cp>`（或 `cpc check --fix`）：利用编译器内置修复能力自动完成 `E0101`..`E0104`, `E0115` (`?T`->`T?`), `E0116` (`:`), `E0118` (`|v|`), `E0119`, `E0120` (`* =`), `E0121` (`*_`), `E0122`, `E0123`, `E0126` 的多轮就地机械修复。
    - `cpc check --brief <file.cp>` / `python3 scripts/cpc_brief.py -n 8 <a.cp> ...`：聚合去重诊断模式，折叠 `cascade_of` 连带错误；一条命令完成 `cpc check --json --brief` 提取 + `cpc --lib` 编译 + `ast-check` + 4 门禁。**严禁**直接查看 `cpc` 原始报错（单次 40~70KB）。
-2. **踩坑表驱动**：子智能体 Prompt 只写「读 `CP_PITFALLS.md`、按其 C 节工作流执行」+ 目标文件与门禁，不再内联长篇语法说明。发现新坑由主智能体追加一行到 `CP_PITFALLS.md`（子智能体可在汇报中提交）。
+2. **踩坑表驱动**：子智能体 Prompt 只写「读 `/data/dev/cp/CP_PITFALLS.md`、按其 C 节工作流执行」+ 目标文件与门禁，不再内联长篇语法说明。发现新坑由主智能体追加一行到 `/data/dev/cp/CP_PITFALLS.md`（子智能体可在汇报中提交）。
 3. **步数熔断**：子智能体单文件 ≤ 50 步仍未过门禁 → 汇报 `BLOCKED` 并停止；>2,500 行大文件按函数段拆给多个全新子智能体；同类错误一次修完整个文件再重编，禁止逐条编译。
 4. **主智能体禁止轮询**：不得为“看进度”解析子智能体 transcript / 重复 `manage_subagents list`；只等 `send_message` 唤醒。收到汇报后由主智能体自己用 `cpc_brief.py` 一条命令验收。
 5. **汇报精简**：阶段汇报只给 3~5 行数字（模块数、闭合目录数、膨胀率区间）；`SESSION/CHANGELOG/DEVLOG` 用单行条目追加，不重复叙述；每 3~5 个模块（或闭合一个目录）提交一次。
@@ -370,3 +372,7 @@
     - **(a) Release 快速二进制收割纯性能超时**：使用 `bun run build:release` 生成独立 `./build/release/bun`（不覆盖 `./build/debug/bun-debug`），集中扫测高并发/重循环/GC 压测与非 `bun:internal-for-testing` 套件（实测将 `timer-gc-roots`、`setInterval`、`domjit`、`glob/leak`、`text-encoder`、`02499`、`28756`、`09041` 等 56~330s 超时用例压至 0.67~7s 秒过）；`build/debug/bun-debug` 专留作 ASAN/UAF/内存泄漏与 `internal-for-testing` 专项校验。
     - **(b) 对照 `/data/dev/bun-ref` 按子系统批量对齐**：遇到测试已升级至 `v1.4.4`/`v1.4.5` 而 `src/` 仍停留在 `v1.3.14` 导致的批量失败（如 `cli/install`、`bundler`、`web`），禁止单点盲猜，优先由只读子智能体对照 `/data/dev/bun-ref` 提交历史定位 PR 级共性根因后批量移植至 `.cp`。
     - **(c) `1~5 fail` 低尾差聚类收割 + 显式冻结降噪**：在 `Release` 横扫全目录后，优先按 `1~5 fail` 聚类由只读分析 + 写手接力精确对点；对 `bun:internal-for-testing` 留待 `bun-debug` 复测，对依赖已排除 Rust/CI 脚本的用例（`source-lints` Rust 规则、`cli/{lint,format,check,bake}`）显式归类 `FROZEN` 避免无效消耗。
+14. **2026-12-02 19:55 3h 审计固化（PCH 清理防假错 + 内测特性 Release 速测 + 禁重复扫绿）**：
+    - **(a) Builtin/头文件变更必清 PCH**：改动 `BunBuiltinNames.h`、`src/js/builtins/*` 导出或 C++ 类绑定头文件后，构建前先 `rm -f build/release/pch/root-pch.h.hxx.pch`，防止陈旧 PCH 引发假编译错或运行时偏移错位。
+    - **(b) 内测特性与大套件分片速测**：非 ASAN 的 `bun:internal-for-testing` 逻辑可先用 `BUN_GARBAGE_COLLECTOR_LEVEL=1 BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1 ./build/release/bun test` 极速验证；对 >180s 的超重全量文件（`fetch.test.ts`、`node-http.test.ts`、`serve.test.ts`）用 `-t "..."` 或 `timeout -k 5 300` 分组验真，避免盲等超时。
+    - **(c) 严禁重复扫测已登记目录**：派发只读分析子智能体前先对照 `test/stats.md` 已绿清单过滤路径，杜绝重复扫测已知全绿文件浪费 Token。

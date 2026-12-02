@@ -2226,7 +2226,7 @@ function afterConnect(status, handle, req, readable, writable) {
     // Start the first read, or get an immediate EOF.
     // this doesn't actually consume any bytes, because len=0.
     if (readable && !self.isPaused()) self.read(0);
-    else if (self.isPaused()) self._handle?.pause();
+    else if (self.isPaused() && !self._readableState.reading) self._handle?.pause();
   } else {
     let details;
     if (req.localAddress && req.localPort) {

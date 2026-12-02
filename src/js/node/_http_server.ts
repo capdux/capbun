@@ -1293,7 +1293,10 @@ function _writeHead(statusCode, reason, obj, response) {
   }
 
   updateHasBody(response, statusCode);
+  applyKeepAliveHeader(response, statusCode);
+}
 
+function applyKeepAliveHeader(response, statusCode) {
   if (
     statusCode !== 101 &&
     !response._removedConnection &&
@@ -1485,6 +1488,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   }
   if (headerState !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[headersSymbol]);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
@@ -1599,6 +1603,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
 
   if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[headersSymbol]);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
@@ -1901,6 +1906,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
 
   if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
+      applyKeepAliveHeader(this, this.statusCode);
       handle.writeHead(this.statusCode, this.statusMessage, this[headersSymbol]);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
       handle.write(data, encoding, callback, strictContentLength(this));
@@ -1966,6 +1972,7 @@ ServerResponse.prototype.flushHeaders = function () {
   const handle = this[kHandle];
   if (handle) {
     if (this[headerStateSymbol] === NodeHTTPHeaderState.assigned) {
+      applyKeepAliveHeader(this, this.statusCode);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
 
       handle.writeHead(this.statusCode, this.statusMessage, this[headersSymbol]);

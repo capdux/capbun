@@ -26,12 +26,13 @@ export function initializeDecompressionStream(this, format) {
     throw $ERR_INVALID_ARG_TYPE("options", "object", options);
   }
   const readableStrategy = options ?? {};
-  const highWaterMark = $extractHighWaterMark(readableStrategy, 65536);
-  const sizeAlgorithm = $extractSizeAlgorithm(readableStrategy);
+  const rawHighWaterMark = $extractHighWaterMark(readableStrategy, 65536);
+  const readableHighWaterMark = rawHighWaterMark === 0 ? 0 : 1;
+  const sizeAlgorithm = () => 1;
 
   const kDefaultHighWaterMark = 65536;
-  const collectAll = highWaterMark === Infinity;
-  const outChunkSize = collectAll ? kDefaultHighWaterMark : Math.max(64, highWaterMark);
+  const collectAll = rawHighWaterMark === Infinity;
+  const outChunkSize = collectAll ? kDefaultHighWaterMark : Math.max(64, rawHighWaterMark);
 
   const isBrotli = format === "brotli";
   const isZstd = format === "zstd";
@@ -46,6 +47,12 @@ export function initializeDecompressionStream(this, format) {
     handleClosed = true;
     nodeStream._webStreamCallback = null;
     nodeStream.close();
+    if (pendingResolve) {
+      const resolve = pendingResolve;
+      pendingResolve = null;
+      pendingReject = null;
+      resolve({ availOutAfter: outChunkSize, availInAfter: 0 });
+    }
   }
 
   let hasProcessedInput = false;
@@ -60,16 +67,18 @@ export function initializeDecompressionStream(this, format) {
       if (isBrotli) {
         let code = err.code;
         if (typeof code === "string" && code.startsWith("ERR_BROTLI_DECODER_")) {
-          code = "ERR_" + code.slice("ERR_BROTLI_DECODER_".length);
+          code = (code.startsWith("ERR_BROTLI_DECODER_ERROR_") ? "ERR__" : "ERR_") + code.slice("ERR_BROTLI_DECODER_".length);
           err.code = code;
         }
-        const typeErr = new TypeError(err.message, { cause: err });
+        const typeErr = new TypeError(err.message);
+        Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         if (code !== undefined) typeErr.code = code;
         err = typeErr;
       } else if (isZstd && err.code === "ZSTD_error_prefix_unknown" && hasProcessedInput) {
-        err = Object.assign(new TypeError("Trailing junk after stream end", { cause: err }), {
-          code: "ERR_TRAILING_JUNK_AFTER_STREAM_END",
-        });
+        const typeErr = new TypeError("Trailing junk after stream end");
+        Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
+        typeErr.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
+        err = typeErr;
       }
       if (reject) reject(err);
     } else if (resolve) {
@@ -86,11 +95,19 @@ export function initializeDecompressionStream(this, format) {
   }
 
   const closedCapability = $newPromiseCapability(Promise);
+  closedCapability.promise.catch(() => {});
+  const abortCapability = $newPromiseCapability(Promise);
+  abortCapability.promise.catch(() => {});
   let transform;
+  let isFlushing = false;
 
   function isCancelledOrErrored() {
     const readable = $getByIdDirectPrivate(transform, "readable");
-    return $getByIdDirectPrivate(readable, "state") !== $streamReadable;
+    return (
+      $getByIdDirectPrivate(readable, "state") !== $streamReadable ||
+      (!isFlushing &&
+        $getByIdDirectPrivate($getByIdDirectPrivate(transform, "internalWritable"), "state") !== "writable")
+    );
   }
 
   async function runWrite(flag, input) {
@@ -120,10 +137,13 @@ export function initializeDecompressionStream(this, format) {
       }
       const inDelta = inLen - availInAfter;
       if (inDelta > 0) hasProcessedInput = true;
-      const needMore = availOutAfter === 0 || (isZstd && availInAfter > 0);
+      const needMore = availOutAfter === 0 || availInAfter > 0;
       if (!needMore) break;
       if (!collected && $getByIdDirectPrivate(transform, "backpressure")) {
-        await $getByIdDirectPrivate(transform, "backpressureChangePromise").promise;
+        await Promise.race([
+          $getByIdDirectPrivate(transform, "backpressureChangePromise").promise,
+          abortCapability.promise,
+        ]);
         if (isCancelledOrErrored()) {
           closeHandle();
           return;
@@ -141,7 +161,8 @@ export function initializeDecompressionStream(this, format) {
 
   function toTypeError(e) {
     if (e instanceof TypeError) return e;
-    const err = new TypeError(e?.message ?? String(e), { cause: e });
+    const err = new TypeError(e?.message ?? String(e));
+    Object.defineProperty(err, "cause", { value: e, writable: true, configurable: true });
     if (e && typeof e === "object") {
       if ("code" in e) err.code = e.code;
       if ("errno" in e) err.errno = e.errno;
@@ -173,7 +194,12 @@ export function initializeDecompressionStream(this, format) {
   };
   const flushAlgorithm = async () => {
     try {
-      await runWrite(finishFlushFlag, null);
+      isFlushing = true;
+      try {
+        await runWrite(finishFlushFlag, null);
+      } finally {
+        isFlushing = false;
+      }
       closeHandle();
       closedCapability.resolve.$call();
     } catch (e) {
@@ -190,13 +216,20 @@ export function initializeDecompressionStream(this, format) {
     flushAlgorithm,
     1,
     () => 1,
-    highWaterMark,
+    readableHighWaterMark,
     sizeAlgorithm,
   );
+  $putByIdDirectPrivate($getByIdDirectPrivate(transform, "internalWritable"), "onErroring", () => {
+    if (!isFlushing) {
+      closeHandle();
+      abortCapability.resolve.$call();
+    }
+  });
   const writable = $getByIdDirectPrivate(transform, "writable");
   writable[Symbol.for("nodejs.webstream.isClosedPromise")] = closedCapability;
   writable[Symbol.for("nodejs.webstream.controllerErrorFunction")] = e => {
     closeHandle();
+    abortCapability.resolve.$call();
     $transformStreamError(transform, e);
     closedCapability.reject.$call(undefined, e);
   };

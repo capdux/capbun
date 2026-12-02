@@ -27,6 +27,11 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-02 Batches 598R–600A 转绿（`release` 实测）**：
+  - `test/js/bun/util/inspect-error.test.js` (45 pass, 0 fail)
+  - `test/js/bun/util/randomUUIDv5.test.ts` (42 pass, 0 fail)
+  - `test/js/bun/util/stripANSI.test.ts` (298 pass, 0 fail)
+  - 进展（未全绿）：`test/js/web/streams/compression.test.ts` 68 pass / 4 fail（`onErroring` 注册 `BunBuiltinNames.h` 后不再崩溃）
 - **2026-12-02 Batches 548R–583A 新增转绿（`1.4.5-release`，累计 `1,782` 绿 + `349` 冻结 = `2,131 / 2,339 (91.1%)`，剩余 `208`）**：
   - `test/js/sql/sqlite-url-parsing.test.ts` (346 pass, 0 fail, `release` 0.31s)
   - `test/js/sql/sql-query-building.test.ts` (28 pass, 3 skip, 0 fail, `release` 0.68s)

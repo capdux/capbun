@@ -401,10 +401,10 @@ struct FreeSliceGuard {
         const view = _.value();
         if (_.buffer.capacity > 0) _.buffer.clearAndFree();
         _.done = true;
-        _.clearPendingErr();
         _.pending_value.deinit();
 
         if (view != JSValue.zero) {
+            _.clearPendingErr();
             _.pending_buffer = empty_u8_slice[0..0];
             _.pending.result.deinit();
             _.pending.result = .done;

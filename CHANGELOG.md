@@ -2709,3 +2709,4 @@
 - **SQLite / Build**：`scripts/build/deps/mimalloc.ts`（Release 开启 `MI_STAT: 2`）
 - **Fetch / HTTP / Node**：`src/http/http.cp`、`src/js/node/{net,_http_agent,_http_server,https}.ts`、`src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`、`src/jsc/bindings/webcore/ReadableStream.cpp`、`src/runtime/webcore/{ByteStream,FileReader,ReadableStream,Response}.cp`
 - **Install**：`src/install/{prune,PackageInstaller,isolated_install/Installer}.cp`、`src/install/PackageManager/{updatePackageJSONAndInstall,install_with_manager}.cp`
+- 2026-12-02 Batch 598R–600A: util/{inspect-error,randomUUIDv5,stripANSI} 转绿 (VirtualMachine.cp printErrorlikeObject, Crypto.cp Bun__randomUUIDv5_, ANSIHelpers.h/stripANSI.cpp, Compression/DecompressionStream + BunBuiltinNames.h onErroring)；3h 审计固化 GEMINI.md 第14条；清理测试孤儿 fixture 进程。

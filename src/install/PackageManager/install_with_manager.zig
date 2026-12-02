@@ -974,6 +974,10 @@ else => {
         _ = &_workspace_filters_guard;
         var ___workspace_filters_guard_moved = false; _ = &___workspace_filters_guard_moved;
         defer if (!___workspace_filters_guard_moved) { ___workspace_filters_guard_moved = true; const __T = @TypeOf(_workspace_filters_guard); if (@typeInfo(__T) == .optional) { if (_workspace_filters_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _workspace_filters_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _workspace_filters_guard; _drop_val.__cp_deinit(); } };
+        var isolated = false;
+        _ = &isolated;
+        var removes_collapsed_copies = false;
+        _ = &removes_collapsed_copies;
         const install_summary: PackageInstall.Summary = install_summary: {
         if ((!manager.options.do.install_packages)) {
             break :install_summary .{};
@@ -1002,12 +1006,16 @@ else => {
 });
             }
         }
-        break :install_summary (switch (linker) {
-.hoisted => break :install_summary try installHoistedPackages(manager, ctx, workspace_filters, install_root_dependencies, log_level, null),
-.isolated => break :install_summary bun.handleOom(installIsolatedPackages(manager, ctx, install_root_dependencies, workspace_filters, null)),
+        const summary = (switch (linker) {
+.hoisted => try installHoistedPackages(manager, ctx, workspace_filters, install_root_dependencies, log_level, null),
+.isolated => blk: {
+        isolated = true;
+        break :blk bun.handleOom(installIsolatedPackages(manager, ctx, install_root_dependencies, workspace_filters, null));
+},
 .auto => unreachable,
 });
-
+        removes_collapsed_copies = (((summary.fail == 0) and (workspace_filters.len == 0)) and (((had_any_diffs or (manager.subcommand == .dedupe)) or (manager.subcommand == .audit)) or (manager.subcommand == .update)));
+        break :install_summary summary;
 };
         if ((log_level != .silent)) {
             _ = try manager.log.print(Output.errorWriter());
@@ -1019,6 +1027,13 @@ else => {
         const should_save_lockfile = (((load_result == .ok) and ((load_result.ok.format == .binary) and (save_format == .text))) or (manager.options.do.save_lockfile and (((((did_meta_hash_change or had_any_diffs) or (manager.update_requests.len > 0)) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
         if (should_save_lockfile) {
             _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
+        }
+        if ((removes_collapsed_copies and isolated)) {
+            _ = bun.install.prune.unlinkDroppedDependencies(manager, lockfile_before_clean);
+        } else {
+            if (removes_collapsed_copies) {
+                _ = bun.install.prune.removeCollapsedCopies(manager, lockfile_before_clean);
+            }
         }
         if ((manager.options.global and manager.options.do.install_packages)) {
             _ = bun.install.Bin.Linker.linkFreeGlobalBins(manager.lockfile, manager.options.bin_path);

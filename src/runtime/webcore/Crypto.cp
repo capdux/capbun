@@ -264,52 +264,59 @@ pub fn Bun__randomUUIDv5_(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame
     const name_value = arguments[0];
     const namespace_value = arguments[1];
 
-    const name = brk: {
-        if (name_value.isString()) {
-            const name_str = name_value.toBunString(globalThis)?;
-            const name_str_guard = DerefGuard<BunString>{ val: name_str };
-            const result = name_str.toUTF8(default_allocator);
-
-            break :brk result;
-        } else if (array_buffer := name_value.asArrayBuffer(globalThis)) {
-            break :brk jsc.ZigString.Slice.fromUTF8NeverFree(array_buffer.byteSlice());
-        } else {
-            return globalThis.ERR(.INVALID_ARG_TYPE, "The \"name\" argument must be of type string or BufferSource", .{}).throw();
-        }
-    };
+    let name_is_buffer = false;
+    let name = jsc.ZigString.Slice.empty;
+    if (name_value.isString()) {
+        const name_str = name_value.toBunString(globalThis)?;
+        const name_str_guard = DerefGuard<BunString>{ val: name_str };
+        name = name_str.toUTF8(default_allocator);
+    } else if (name_value.asArrayBuffer(globalThis) != null) {
+        name_is_buffer = true;
+    } else {
+        return globalThis.ERR(.INVALID_ARG_TYPE, "The \"name\" argument must be of type string or BufferSource", .{}).throw();
+    }
     const name_guard = DeinitGuard<jsc.ZigString.Slice>{ val: name };
 
-    const namespace = brk: {
-        if (namespace_value.isString()) {
-            const namespace_str = namespace_value.toBunString(globalThis)?;
-            const namespace_str_guard = DerefGuard<BunString>{ val: namespace_str };
-            const namespace_slice = namespace_str.toUTF8(default_allocator);
-            const namespace_slice_guard = DeinitGuard<jsc.ZigString.Slice>{ val: namespace_slice };
+    let namespace_is_buffer = false;
+    let namespace: [16]u8 = undefined;
+    if (namespace_value.isString()) {
+        const namespace_str = namespace_value.toBunString(globalThis)?;
+        const namespace_str_guard = DerefGuard<BunString>{ val: namespace_str };
+        const namespace_slice = namespace_str.toUTF8(default_allocator);
+        const namespace_slice_guard = DeinitGuard<jsc.ZigString.Slice>{ val: namespace_slice };
 
-            if (namespace_slice.slice().len != 36) {
-                if (namespace := UUID5.namespaces.get(namespace_slice.slice())) {
-                    break :brk namespace.*;
-                }
-
+        if (namespace_slice.slice().len != 36) {
+            if (ns := UUID5.namespaces.get(namespace_slice.slice())) {
+                namespace = ns.*;
+            } else {
                 return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw();
             }
-
+        } else {
             const parsed_uuid = UUID.parse(namespace_slice.slice()) catch {
                 return globalThis.ERR(.INVALID_ARG_VALUE, "Invalid UUID format for namespace", .{}).throw();
             };
-            break :brk parsed_uuid.bytes;
-        } else if (*array_buffer := namespace_value.asArrayBuffer(globalThis)) {
-            const slice = array_buffer.byteSlice();
-            if (slice.len != 16) {
-                return globalThis.ERR(.INVALID_ARG_VALUE, "Namespace must be exactly 16 bytes", .{}).throw();
-            }
-            break :brk slice[0..16].*;
+            namespace = parsed_uuid.bytes;
         }
-
+    } else if (namespace_value.asArrayBuffer(globalThis) != null) {
+        namespace_is_buffer = true;
+    } else {
         return globalThis.ERR(.INVALID_ARG_TYPE, "The \"namespace\" argument must be a string or buffer", .{}).throw();
-    };
+    }
 
-    const uuid = UUID5.init(&namespace, name.slice());
+    const name_bytes: []const u8 = if (name_is_buffer)
+        name_value.asArrayBuffer(globalThis).?.byteSlice()
+    else
+        name.slice();
+
+    if (namespace_is_buffer) {
+        const slice = namespace_value.asArrayBuffer(globalThis).?.byteSlice();
+        if (slice.len != 16) {
+            return globalThis.ERR(.INVALID_ARG_VALUE, "Namespace must be exactly 16 bytes", .{}).throw();
+        }
+        namespace = slice[0..16].*;
+    }
+
+    const uuid = UUID5.init(&namespace, name_bytes);
 
     if (encoding == .hex) {
         const pair = BunString.createUninitialized(.latin1, 36);
