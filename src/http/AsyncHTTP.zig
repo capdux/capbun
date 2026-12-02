@@ -156,7 +156,7 @@ pub const HTTPChannelContext = struct {
 
 pub fn callback(self: *HTTPChannelContext, _async: *AsyncHTTP, result: HTTPClientResult) void {
         _ = _async;
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.channel.writeItem(result)) catch |__ce_0| { _ = &__ce_0; @panic("unreachable"); }); });
+            if (self.channel.writeItem(result)) |_| {} else |__ce_0| { _ = &__ce_0; @panic("unreachable"); }
     }
 };
 
@@ -193,10 +193,10 @@ signals: HTTPClient.Signals = .{},
 pub fn loadEnv(allocator: std.mem.Allocator, logger: anytype, env: anytype) void {
         if (env.get("BUN_CONFIG_MAX_HTTP_REQUESTS")) |max_http_requests| {
             _ = &max_http_requests;
-            const max = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseInt(u16, max_http_requests, 10)) catch |__ce_1| { _ = &__ce_1; _ = (blk_catch_2: { break :blk_catch_2 ((logger.addErrorFmt(null, bun.logger.Loc.Empty, allocator, "BUN_CONFIG_MAX_HTTP_REQUESTS value \"{s}\" is not a valid integer between 1 and 65535", .{ max_http_requests })) catch |__ce_2| { _ = &__ce_2; @panic("unreachable"); }); });
+            const max = (blk_catch_1: { break :blk_catch_1 ((std.fmt.parseInt(u16, max_http_requests, 10)) catch |__ce_1| { _ = &__ce_1; if (logger.addErrorFmt(null, bun.logger.Loc.Empty, allocator, "BUN_CONFIG_MAX_HTTP_REQUESTS value \"{s}\" is not a valid integer between 1 and 65535", .{ max_http_requests })) |_| {} else |__ce_2| { _ = &__ce_2; @panic("unreachable"); }
             return; }); });
             if ((max == 0)) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((logger.addWarningFmt(null, bun.logger.Loc.Empty, allocator, "BUN_CONFIG_MAX_HTTP_REQUESTS value must be a number between 1 and 65535", .{})) catch |__ce_3| { _ = &__ce_3; @panic("unreachable"); }); });
+                if (logger.addWarningFmt(null, bun.logger.Loc.Empty, allocator, "BUN_CONFIG_MAX_HTTP_REQUESTS value must be a number between 1 and 65535", .{})) |_| {} else |__ce_3| { _ = &__ce_3; @panic("unreachable"); }
                 return;
             }
             _ = AsyncHTTP.max_simultaneous_requests.store(max, .monotonic);
@@ -233,6 +233,8 @@ pub fn preconnect(url: bun.URL, is_url_owned: bool) void {
             }
             return;
         }
+        const _init_opts: HTTPThread.InitOpts = .{};
+        _ = HTTPThread.init((&_init_opts));
         var preconnect_ptr = Preconnect.new(.{ .async_http = undefined, .response_buffer = MutableString{ .allocator = bun.http.default_allocator, .list = .{} }, .url = url, .is_url_owned = is_url_owned });
         _ = &preconnect_ptr;
         preconnect_ptr.async_http = AsyncHTTP.init(bun.default_allocator, .GET, url, Headers.Entry.List.empty, "", (&preconnect_ptr.response_buffer), "", HTTPClientResult.Callback.New(*Preconnect, Preconnect.onResult).init(preconnect_ptr), .manual, Options{  });
@@ -513,5 +515,5 @@ pub fn sendSyncCallback(channel_holder: *SingleHTTPChannel, async_http: *AsyncHT
             real_ptr.* = async_http.*;
             real_ptr.response_buffer = async_http.response_buffer;
         }
-        _ = (blk_catch_16: { break :blk_catch_16 ((channel_holder.channel.writeItem(result)) catch |__ce_16| { _ = &__ce_16; @panic("unreachable"); }); });
+        if (channel_holder.channel.writeItem(result)) |_| {} else |__ce_16| { _ = &__ce_16; @panic("unreachable"); }
 }

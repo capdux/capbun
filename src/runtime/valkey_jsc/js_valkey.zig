@@ -278,7 +278,7 @@ _ = self.ctx.client.close();
 .without_socket => {
 if (self.ctx.client.socket.isClosed()) {
                 self.ctx.client.status = .disconnected;
-                _ = (blk_catch_0: { break :blk_catch_0 ((self.ctx.client.onClose()) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (self.ctx.client.onClose()) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 _ = self.ctx.updatePollRef();
             }
 },
@@ -757,9 +757,9 @@ pub fn doConnect(self: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, this_
             defer if (!___poll_guard_moved) { ___poll_guard_moved = true; const __T = @TypeOf(_poll_guard); if (@typeInfo(__T) == .optional) { if (_poll_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _poll_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _poll_guard; _drop_val.__cp_deinit(); } };
             if (self.client.flags.needs_to_open_socket) {
                 _ = self.poll_ref.ref(self.client.vm);
-                _ = (blk_catch_6: { break :blk_catch_6 ((self.connect()) catch |e| { _ = &e; _ = debug("first dial failed before a socket was opened: {s}", .{ @errorName(e) });
+                if (self.connect()) |_| {} else |e| { _ = &e; _ = debug("first dial failed before a socket was opened: {s}", .{ @errorName(e) });
                 _ = self.closeWithoutSocketNextTick();
-                return promise; }); });
+                return promise; }
                 _ = self.resetConnectionTimeout();
                 return promise;
             }
@@ -793,7 +793,7 @@ pub fn cancelReconnect(self: *JSValkeyClient) void {
             if ((self.reconnect_timer.state == .ACTIVE)) {
                 _ = self.removeTimer((&self.reconnect_timer));
             }
-            _ = (blk_catch_7: { break :blk_catch_7 ((self.client.onClose()) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (self.client.onClose()) |_| {} else |__ce_7| { _ = &__ce_7;  }
     }
 
 pub fn getOnConnect(self: *JSValkeyClient, thisValue: JSValue, _: *jsc.JSGlobalObject) JSValue {
@@ -887,11 +887,11 @@ pub fn onConnectionTimeout(self: *JSValkeyClient) void {
             switch (self.client.status) {
 .connected => {
 const msg = ((std.fmt.bufPrintZ((&buf), "Idle timeout reached after {d}ms", .{ self.client.idle_timeout_interval_ms })) catch unreachable);
-            _ = (blk_catch_9: { break :blk_catch_9 ((self.clientFail(msg, protocol.RedisError.IdleTimeout)) catch |__ce_9| { _ = &__ce_9;  }); });
+            if (self.clientFail(msg, protocol.RedisError.IdleTimeout)) |_| {} else |__ce_9| { _ = &__ce_9;  }
 },
 .disconnected, .connecting => {
 const msg = ((std.fmt.bufPrintZ((&buf), "Connection timeout reached after {d}ms", .{ self.client.connection_timeout_ms })) catch unreachable);
-            _ = (blk_catch_11: { break :blk_catch_11 ((self.clientFail(msg, protocol.RedisError.ConnectionTimeout)) catch |__ce_11| { _ = &__ce_11;  }); });
+            if (self.clientFail(msg, protocol.RedisError.ConnectionTimeout)) |_| {} else |__ce_11| { _ = &__ce_11;  }
 },
 }
     }
@@ -930,9 +930,9 @@ pub fn reconnect(self: *JSValkeyClient) void {
             _ = self.poll_ref.disable();
             self.poll_ref = .{};
             _ = self.poll_ref.ref(vm);
-            _ = (blk_catch_12: { break :blk_catch_12 ((self.connect()) catch |e| { _ = &e; _ = debug("reconnect failed before a socket was opened: {s}", .{ @errorName(e) });
+            if (self.connect()) |_| {} else |e| { _ = &e; _ = debug("reconnect failed before a socket was opened: {s}", .{ @errorName(e) });
             _ = self.closeWithoutSocketNextTick();
-            return; }); });
+            return; }
             _ = self.resetConnectionTimeout();
     }
 
@@ -1002,7 +1002,6 @@ pub fn onValkeySubscribe(self: *JSValkeyClient, value: *protocol.RESPValue) void
     }
 
 pub fn onValkeyUnsubscribe(self: *JSValkeyClient) bun.JSError!void {
-            _ = bun.debugAssert(self.isSubscriber());
             _ = bun.debugAssert(self.this_value.isStrong());
             _ = self.client.onWritable();
             _ = self.updatePollRef();
@@ -1028,7 +1027,7 @@ pub fn onValkeyMessage(self: *JSValkeyClient, value: []protocol.RESPValue) void 
             return; }); });
             const message_value = (blk_catch_15: { break :blk_catch_15 ((value[1].toJS(globalObject)) catch |__ce_15| { _ = &__ce_15; _ = debug("Failed to convert message to JS", .{});
             return; }); });
-            _ = (blk_catch_16: { break :blk_catch_16 ((self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) catch |__ce_16| { _ = &__ce_16; return; }); });
+            if (self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) |_| {} else |__ce_16| { _ = &__ce_16; return; }
             _ = self.client.onWritable();
             _ = self.updatePollRef();
     }
@@ -1084,7 +1083,7 @@ pub fn onValkeyClose(self: *JSValkeyClient) bun.JSTerminated!void {
             }
             if (js.oncloseGetCached(this_jsvalue)) |on_close| {
                 _ = &on_close;
-                _ = (blk_catch_17: { break :blk_catch_17 ((on_close.call(globalObject, this_jsvalue, (&.{ error_value }))) catch |e| { _ = &e; break :blk_catch_17 globalObject.reportActiveExceptionAsUnhandled(e); }); });
+                if (on_close.call(globalObject, this_jsvalue, (&.{ error_value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
             }
     }
 
@@ -1111,7 +1110,7 @@ pub fn failWithJSValue(self: *JSValkeyClient, value: JSValue) void {
                 _ = &_exit_guard;
                 var ___exit_guard_moved = false; _ = &___exit_guard_moved;
                 defer if (!___exit_guard_moved) { ___exit_guard_moved = true; const __T = @TypeOf(_exit_guard); if (@typeInfo(__T) == .optional) { if (_exit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _exit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _exit_guard; _drop_val.__cp_deinit(); } };
-                _ = (blk_catch_18: { break :blk_catch_18 ((on_close.call(globalObject, this_value, (&.{ value }))) catch |e| { _ = &e; break :blk_catch_18 globalObject.reportActiveExceptionAsUnhandled(e); }); });
+                if (on_close.call(globalObject, this_value, (&.{ value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
             }
     }
 
@@ -1207,9 +1206,9 @@ pub fn ensureDialing(self: *JSValkeyClient) void {
             if ((!self.client.flags.needs_to_open_socket)) {
                 return;
             }
-            _ = (blk_catch_19: { break :blk_catch_19 ((self.connect()) catch |e| { _ = &e; _ = debug("first dial failed before a socket was opened: {s}", .{ @errorName(e) });
+            if (self.connect()) |_| {} else |e| { _ = &e; _ = debug("first dial failed before a socket was opened: {s}", .{ @errorName(e) });
             _ = self.closeWithoutSocketNextTick();
-            return; }); });
+            return; }
             _ = self.resetConnectionTimeout();
     }
 
@@ -1523,12 +1522,41 @@ pub fn to_socket(s: SocketType) Socket {
 pub fn onOpen(client: *JSValkeyClient, socket: SocketType) bun.JSTerminated!void {
             client.client.socket = to_socket(socket);
             if (comptime ssl) {
+                var raw_sni: []const u8 = "";
+                _ = &raw_sni;
                 if ((client.client.tls == .custom)) {
                     if (client.client.tls.custom.server_name) |sn| {
                         _ = &sn;
-                        const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
-                        _ = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, sn);
+                        const sn_slice = bun.sliceTo(sn, 0);
+                        if ((sn_slice.len > 0)) {
+                            raw_sni = sn_slice;
+                        }
                     }
+                }
+                if (((raw_sni.len == 0) and (client.client.tls != .none))) {
+                    raw_sni = (switch (client.client.address) {
+.host => |h| h.host,
+.unix => "",
+});
+                }
+                if ((((raw_sni.len >= 2) and (raw_sni[0] == 91)) and (raw_sni[@as(usize, @intCast((raw_sni.len - 1)))] == 93))) {
+                    raw_sni = raw_sni[1..(raw_sni.len - 1)];
+                }
+                var ip_check_host = raw_sni;
+                _ = &ip_check_host;
+                if (std.mem.indexOfScalar(u8, raw_sni, 37)) |pct| {
+                    _ = &pct;
+                    if (bun.strings.isIPV6Address(raw_sni[0..pct])) {
+                        ip_check_host = raw_sni[0..pct];
+                    }
+                }
+                if ((((raw_sni.len > 0) and (raw_sni.len < 512)) and (!bun.strings.isIPAddress(ip_check_host)))) {
+                    var sni_buf: [512]u8 = undefined;
+                    _ = &sni_buf;
+                    _ = @memcpy(sni_buf[0..raw_sni.len], raw_sni);
+                    sni_buf[cp_cast_int(usize, raw_sni.len)] = 0;
+                    const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
+                    _ = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, (&sni_buf));
                 }
             }
             _ = try client.client.onOpen(to_socket(socket));
@@ -1555,17 +1583,34 @@ pub fn onHandshake_(client: *JSValkeyClient, _: anytype, success: i32, ssl_error
                     const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(client.client.socket.getNativeHandle());
                     var hostname: []const u8 = "";
                     _ = &hostname;
-                    if (BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) |servername| {
-                        _ = &servername;
-                        hostname = servername[0..bun.len(servername)];
-                    } else {
-                        hostname = (switch (client.client.address) {
+                    if ((client.client.tls == .custom)) {
+                        if (client.client.tls.custom.server_name) |sn| {
+                            _ = &sn;
+                            const sn_slice = bun.sliceTo(sn, 0);
+                            if ((sn_slice.len > 0)) {
+                                hostname = sn_slice;
+                            }
+                        }
+                    }
+                    if ((hostname.len == 0)) {
+                        if (BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) |servername| {
+                            _ = &servername;
+                            hostname = servername[0..bun.len(servername)];
+                        } else {
+                            hostname = (switch (client.client.address) {
 .host => |h| h.host,
 .unix => "",
 });
+                        }
                     }
                     if ((((hostname.len >= 2) and (hostname[0] == 91)) and (hostname[@as(usize, @intCast((hostname.len - 1)))] == 93))) {
                         hostname = hostname[1..(hostname.len - 1)];
+                    }
+                    if (std.mem.indexOfScalar(u8, hostname, 37)) |pct| {
+                        _ = &pct;
+                        if (bun.strings.isIPV6Address(hostname[0..pct])) {
+                            hostname = hostname[0..pct];
+                        }
                     }
                     if (((hostname.len > 0) and (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)))) {
                         const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{ hostname }).toJS();
@@ -1598,7 +1643,10 @@ pub fn failHandshake(client: *JSValkeyClient, vm: *jsc.VirtualMachine, err_value
             _ = try client.client.failWithJSValue(client.globalObject, err_value);
     }
 
-pub fn onClose(client: *JSValkeyClient, _: SocketType, _: i32, _: ?*anyopaque) void {
+pub fn onClose(client: *JSValkeyClient, socket: SocketType, _: i32, _: ?*anyopaque) void {
+            if (((!client.client.socket.isClosed()) and (!std.meta.eql(client.client.socket, to_socket(socket))))) {
+                return;
+            }
             _ = debug("Socket closed.", .{});
             _ = client.ref();
             client.client.socket = .{ .SocketTCP = .detached };
@@ -1607,7 +1655,7 @@ pub fn onClose(client: *JSValkeyClient, _: SocketType, _: i32, _: ?*anyopaque) v
             _ = &_disc_guard;
             var ___disc_guard_moved = false; _ = &___disc_guard_moved;
             defer if (!___disc_guard_moved) { ___disc_guard_moved = true; const __T = @TypeOf(_disc_guard); if (@typeInfo(__T) == .optional) { if (_disc_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _disc_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _disc_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_1: { break :blk_catch_1 ((client.client.onClose()) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (client.client.onClose()) |_| {} else |__ce_1| { _ = &__ce_1;  }
     }
 
 pub fn onEnd(client: *JSValkeyClient, socket: SocketType) void {
@@ -1638,7 +1686,7 @@ pub fn onData(client: *JSValkeyClient, socket: SocketType, data: []const u8) voi
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_2: { break :blk_catch_2 ((client.client.onData(data)) catch |__ce_2| { _ = &__ce_2;  }); });
+            if (client.client.onData(data)) |_| {} else |__ce_2| { _ = &__ce_2;  }
             _ = client.updatePollRef();
     }
 

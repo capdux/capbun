@@ -624,7 +624,6 @@ pub fn writableStream(self: *S3Credentials, path: []const u8, globalThis: *JSGlo
 }
 
 pub fn uploadStream(self: *S3Credentials, path: []const u8, readable_stream: WebCore.ReadableStream, globalThis: *JSGlobalObject, options: MultiPartUploadOptions, acl: ?ACL, storage_class: ?StorageClass, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, proxy: ?[]const u8, request_payer: bool, callback: ?S3UploadVoidCallbackFn, callback_context: *anyopaque) JSError!JSValue {
-        _ = self.ref();
         var proxy_url = ((proxy) orelse (""));
         _ = &proxy_url;
         if (readable_stream.isDisturbed(globalThis)) {
@@ -649,7 +648,18 @@ if ((stream.pending.result == .err)) {
         }
 },
 .Bytes => |stream| {
-if ((stream.pending.result == .err)) {
+if (stream.pending_err) |pe| {
+            _ = &pe;
+            stream.pending_err = null;
+            const weak_pair = pe.toJSWeak(globalThis);
+            const js_err = weak_pair[0];
+            if ((weak_pair[1] == .Strong)) {
+                _ = js_err.unprotect();
+            }
+            _ = js_err.ensureStillAlive();
+            return JSPromise.rejectedPromise(globalThis, js_err).toJS();
+        }
+        if ((stream.pending.result == .err)) {
             var err_res = stream.pending.result.err;
             _ = &err_res;
             stream.pending = .{ .result = .done };
@@ -666,6 +676,7 @@ else => {
 
 },
 }
+        _ = self.ref();
         var ct_dup = (if ((content_type != null)) handleOom(default_allocator.dupe(u8, content_type.?)) else null);
         _ = &ct_dup;
         var cd_dup = (if ((content_disposition != null)) handleOom(default_allocator.dupe(u8, content_disposition.?)) else null);
@@ -680,14 +691,25 @@ else => {
         _ = task.poll_ref.ref(task.vm);
         var ctx = bun.new(S3UploadStreamWrapper, .{ .ref_count = .initExactRefs(2), .sink = null, .callback = callback, .callback_context = callback_context, .path = task.path, .task = task, .endPromise = JSPromise.Strong.init(globalThis), .global = globalThis });
         _ = &ctx;
-        ctx.sink = S3UploadStreamWrapper.ResumableSink.initExactRefs(globalThis, readable_stream, ctx, 2);
+        _ = ctx.ref();
+        var _ctx_guard = DerefGuard(S3UploadStreamWrapper){ .ptr = ctx };
+        _ = &_ctx_guard;
+        var ___ctx_guard_moved = false; _ = &___ctx_guard_moved;
+        defer if (!___ctx_guard_moved) { ___ctx_guard_moved = true; const __T = @TypeOf(_ctx_guard); if (@typeInfo(__T) == .optional) { if (_ctx_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ctx_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ctx_guard; _drop_val.__cp_deinit(); } };
+        const end_promise_val = ctx.endPromise.value();
         task.callback_context = (blk: {
         break :blk @ptrCast(ctx);
 
 });
         task.onWritable = S3UploadStreamWrapper.onWritable;
+        const sink = S3UploadStreamWrapper.ResumableSink.initExactRefs(globalThis, readable_stream, ctx, 2);
+        if ((sink.status == .done)) {
+            _ = sink.deref();
+        } else {
+            ctx.sink = sink;
+        }
         _ = task.continueStream();
-        return ctx.endPromise.value();
+        return end_promise_val;
 }
 
 pub fn downloadStream(self: *S3Credentials, path: []const u8, offset: usize, size: ?usize, proxy_url: ?[]const u8, request_payer: bool, callback: *const fn (MutableString, bool, ?S3Error, *anyopaque) void, callback_context: *anyopaque) ?*S3HttpDownloadStreamingTask {

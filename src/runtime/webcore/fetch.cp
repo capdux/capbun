@@ -1058,10 +1058,7 @@ fn fetchImpl(
 
                     const original_size = body.AnyBlob.Blob.size;
                     const stat_size = @as(Blob.SizeType, @intCast(stat.size));
-                    const blob_size = if (bun.isRegularFile(stat.mode))
-                        stat_size
-                    else
-                        @min(original_size, stat_size);
+                    const blob_size = @min(original_size, stat_size);
 
                     http_body = .{
                         .Sendfile = .{
@@ -1075,6 +1072,7 @@ fn fetchImpl(
                     if (bun.isRegularFile(stat.mode)) {
                         http_body.Sendfile.offset = @min(http_body.Sendfile.offset, stat_size);
                         http_body.Sendfile.remain = @min(@max(http_body.Sendfile.remain, http_body.Sendfile.offset), stat_size) -| http_body.Sendfile.offset;
+                        http_body.Sendfile.content_size = http_body.Sendfile.remain;
                     }
                     body.detach();
 

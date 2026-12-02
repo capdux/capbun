@@ -181,6 +181,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             this_transpiler.options.keep_names = ctx.bundler_options.keep_names;
             this_transpiler.options.emit_dce_annotations = ctx.bundler_options.emit_dce_annotations;
             this_transpiler.options.ignore_dce_annotations = ctx.bundler_options.ignore_dce_annotations;
+            this_transpiler.options.deprecated_namespace_object_setters = ctx.bundler_options.deprecated_namespace_object_setters;
             this_transpiler.options.banner = ctx.bundler_options.banner;
             this_transpiler.options.footer = ctx.bundler_options.footer;
             this_transpiler.options.drop = ctx.args.drop;
@@ -635,9 +636,9 @@ else => 0,
             }
             for (cp_mut_slice(&output_files)) |*f| {
                 _ = &f;
-                _ = (blk_catch_6: { break :blk_catch_6 (((f.*).writeToDisk(root_dir, from_path)) catch |e| { _ = &e; _ = Output.err(e, "failed to write file '{f}'", .{ bun.fmt.quote((f.*).dest_path) });
+                if ((f.*).writeToDisk(root_dir, from_path)) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to write file '{f}'", .{ bun.fmt.quote((f.*).dest_path) });
                 had_err = true;
-                continue; }); });
+                continue; }
                 _ = bun.debugAssert((!std.fs.path.isAbsolute((f.*).dest_path)));
                 const rel_path = bun.strings.trimPrefixComptime(u8, (f.*).dest_path, "./");
                 const padding_count = @max(2, (@max(rel_path.len, max_path_len) - rel_path.len));

@@ -201,10 +201,15 @@ _ = try writer.print("{s}", .{ utf8 });
     }
 };
 
+pub const _ErrorEvent = struct {
+    err: bun.sys.Error,
+    close: bool,
+};
+
 pub const _Event = union(_EventType) {
     rename: _EventPathString,
     change: _EventPathString,
-    @"error": bun.sys.Error,
+    @"error": _ErrorEvent,
     abort: void,
     close: void,
     no_filename: PosixWatcher.PathWatcher.EventType,
@@ -213,7 +218,7 @@ pub fn dupe(event: _Event) !_Event {
             return (switch (event) {
 .rename => |path| .{ .rename = try bun.default_allocator.dupe(u8, path) },
 .change => |path| .{ .change = try bun.default_allocator.dupe(u8, path) },
-.@"error" => |e| .{ .@"error" = e.clone(bun.default_allocator) },
+.@"error" => |ev| .{ .@"error" = .{ .err = ev.err.clone(bun.default_allocator), .close = ev.close } },
 .no_filename => |event_type| .{ .no_filename = event_type },
 .abort => .abort,
 .close => .close,
@@ -243,7 +248,7 @@ _ = event.change.deinit();
 }
 },
 .@"error" => {
-_ = event.@"error".deinit();
+_ = event.@"error".err.deinit();
 },
 else => {
 
@@ -291,8 +296,8 @@ _ = self.ctx.emit(file_path, .rename);
 .change => |file_path| {
 _ = self.ctx.emit(file_path, .change);
 },
-.@"error" => |e| {
-_ = self.ctx.emitError(e);
+.@"error" => |ev| {
+_ = self.ctx.emitError(ev.err, ev.close);
 },
 .no_filename => |event_type| {
 _ = self.ctx.emitNullFilename(event_type);
@@ -342,7 +347,7 @@ pub fn cleanEntries(self: *_FSWatchTaskPosix) void {
 };
 
 pub const _FSWatchTaskWindows = struct {
-    event: _Event = .{ .@"error" = .{ .errno = @intFromEnum(bun.sys.SystemErrno.EINVAL), .syscall = .watch } },
+    event: _Event = .{ .@"error" = .{ .err = .{ .errno = @intFromEnum(bun.sys.SystemErrno.EINVAL), .syscall = .watch }, .close = true } },
     ctx: *FSWatcher,
     count: u0 = 0,
 
@@ -381,8 +386,8 @@ if ((watcher.encoding == .utf8)) {
                 _ = bun.default_allocator.free(bytes);
             }
 },
-.@"error" => |e| {
-_ = watcher.emitError(e);
+.@"error" => |ev| {
+_ = watcher.emitError(ev.err, ev.close);
 },
 .no_filename => |event_type| {
 _ = watcher.emitNullFilename(event_type);
@@ -649,14 +654,10 @@ pub fn emitAbort(self: *FSWatcher, e: jsc.JSValue) void {
             }
     }
 
-pub fn emitError(self: *FSWatcher, e: bun.sys.Error) void {
+pub fn emitError(self: *FSWatcher, e: bun.sys.Error, should_close: bool) void {
             if (self.closed) {
                 return;
             }
-            var close_guard = CloseGuard(FSWatcher){ .ptr = self };
-            _ = &close_guard;
-            var __close_guard_moved = false; _ = &__close_guard_moved;
-            defer if (!__close_guard_moved) { __close_guard_moved = true; const __T = @TypeOf(close_guard); if (@typeInfo(__T) == .optional) { if (close_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { close_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = close_guard; _drop_val.__cp_deinit(); } };
             if ((self.js_this != .zero)) {
                 const js_this = self.js_this;
                 _ = js_this.ensureStillAlive();
@@ -669,6 +670,9 @@ pub fn emitError(self: *FSWatcher, e: bun.sys.Error) void {
                     _ = &args;
                     if (listener.callWithGlobalThis(globalObject, (&args))) |_| {} else |err_val| { _ = &err_val; _ = self.globalThis.reportActiveExceptionAsUnhandled(err_val); }
                 }
+            }
+            if (should_close) {
+                _ = self.close();
             }
     }
 

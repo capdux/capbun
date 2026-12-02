@@ -570,7 +570,7 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
             // parallel and can't safely mutate the "importsToBind" map of another file.
             if (flag.needs_export_symbol_from_runtime) {
                 if (!runtime_export_symbol_ref.isValid()) {
-                    runtime_export_symbol_ref = client.runtimeFunction("__export");
+                    runtime_export_symbol_ref = client.runtimeFunction(client.exportRuntimeFunction());
                 }
 
                 bun.assert(runtime_export_symbol_ref.isValid());

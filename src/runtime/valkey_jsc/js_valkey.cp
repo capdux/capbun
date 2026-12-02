@@ -1090,7 +1090,6 @@ pub struct JSValkeyClient {
     }
 
     pub fn onValkeyUnsubscribe(*_): void ! bun.JSError {
-        bun.debugAssert(_.isSubscriber());
         bun.debugAssert(_.this_value.isStrong());
 
         _.client.onWritable();
@@ -1610,11 +1609,36 @@ pub fn SocketHandler(comptime ssl: bool): type {
         pub static fn onOpen(client: *JSValkeyClient, socket: SocketType): void ! bun.JSTerminated {
             client.client.socket = to_socket(socket);
             if (comptime ssl) {
+                let raw_sni: []const u8 = "";
                 if (client.client.tls == .custom) {
                     if (sn := client.client.tls.custom.server_name) {
-                        const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
-                        * = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, sn);
+                        const sn_slice = bun.sliceTo(sn, 0);
+                        if (sn_slice.len > 0) {
+                            raw_sni = sn_slice;
+                        }
                     }
+                }
+                if (raw_sni.len == 0 && client.client.tls != .none) {
+                    raw_sni = switch (client.client.address) {
+                        .host => |h| h.host,
+                        .unix => "",
+                    };
+                }
+                if (raw_sni.len >= 2 && raw_sni[0] == '[' && raw_sni[raw_sni.len - 1] == ']') {
+                    raw_sni = raw_sni[1 .. raw_sni.len - 1];
+                }
+                let ip_check_host = raw_sni;
+                if (pct := std.mem.indexOfScalar(u8, raw_sni, '%')) {
+                    if (bun.strings.isIPV6Address(raw_sni[0..pct])) {
+                        ip_check_host = raw_sni[0..pct];
+                    }
+                }
+                if (raw_sni.len > 0 && raw_sni.len < 512 && !bun.strings.isIPAddress(ip_check_host)) {
+                    let sni_buf: [512]u8 = undefined;
+                    @memcpy(sni_buf[0..raw_sni.len], raw_sni);
+                    sni_buf[raw_sni.len] = 0;
+                    const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(socket.getNativeHandle());
+                    * = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, &sni_buf);
                 }
             }
             (client.client.onOpen(to_socket(socket)))?;
@@ -1647,13 +1671,23 @@ pub fn SocketHandler(comptime ssl: bool): type {
                     // for redis+tls+unix:// / valkey+tls+unix:// connections.
                     const ssl_ptr: *BoringSSL.c.SSL = @ptrCast(client.client.socket.getNativeHandle());
                     let hostname: []const u8 = "";
-                    if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
-                        hostname = servername[0..bun.len(servername)];
-                    } else {
-                        hostname = switch (client.client.address) {
-                            .host => |h| h.host,
-                            .unix => "",
-                        };
+                    if (client.client.tls == .custom) {
+                        if (sn := client.client.tls.custom.server_name) {
+                            const sn_slice = bun.sliceTo(sn, 0);
+                            if (sn_slice.len > 0) {
+                                hostname = sn_slice;
+                            }
+                        }
+                    }
+                    if (hostname.len == 0) {
+                        if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
+                            hostname = servername[0..bun.len(servername)];
+                        } else {
+                            hostname = switch (client.client.address) {
+                                .host => |h| h.host,
+                                .unix => "",
+                            };
+                        }
                     }
                     // URL.host() serialises IPv6 literals with surrounding brackets
                     // (e.g. "[::1]"). Strip them so checkServerIdentity can recognise
@@ -1661,6 +1695,11 @@ pub fn SocketHandler(comptime ssl: bool): type {
                     // mirrors what connectAnon already does before getaddrinfo.
                     if (hostname.len >= 2 && hostname[0] == '[' && hostname[hostname.len - 1] == ']') {
                         hostname = hostname[1 .. hostname.len - 1];
+                    }
+                    if (pct := std.mem.indexOfScalar(u8, hostname, '%')) {
+                        if (bun.strings.isIPV6Address(hostname[0..pct])) {
+                            hostname = hostname[0..pct];
+                        }
                     }
                     if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
                         const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS();
@@ -1703,8 +1742,11 @@ pub fn SocketHandler(comptime ssl: bool): type {
 
         pub const onHandshake = if (ssl) onHandshake_ else null;
 
-        pub static fn onClose(client: *JSValkeyClient, _: SocketType, _: i32, _: *!?) {
+        pub static fn onClose(client: *JSValkeyClient, socket: SocketType, _: i32, _: *!?) {
             // No need to deref since client.client.onClose() invokes onValkeyClose which does the deref.
+            if (!client.client.socket.isClosed() && !std.meta.eql(client.client.socket, to_socket(socket))) {
+                return;
+            }
 
             debug("Socket closed.", .{});
             client.ref();

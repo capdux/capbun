@@ -4520,8 +4520,12 @@ pub struct BlobExternalSharedDescriptor {
     return String.empty;
 }
 
+@export @c fn Blob__isBlob(value: JSValue): bool {
+    return value.as(Blob) != null;
+}
+
 @export @c fn Blob__getDataPtr(value: JSValue): *!? {
-    const blob_opt = Blob.fromJS(value);
+    const blob_opt = value.as(Blob);
     if (blob_opt == null) return null;
     const data = blob_opt.?.sharedView();
     if (data.len == 0) return null;
@@ -4529,14 +4533,14 @@ pub struct BlobExternalSharedDescriptor {
 }
 
 @export @c fn Blob__getSize(value: JSValue): usize {
-    const blob_opt = Blob.fromJS(value);
+    const blob_opt = value.as(Blob);
     if (blob_opt == null) return 0;
     const data = blob_opt.?.sharedView();
     return data.len;
 }
 
 @export @c fn Blob__isFileOrS3(value: JSValue): bool {
-    const blob_opt = Blob.fromJS(value);
+    const blob_opt = value.as(Blob);
     if (blob_opt == null) return false;
     return blob_opt.?.needsToReadFile() || blob_opt.?.isS3();
 }

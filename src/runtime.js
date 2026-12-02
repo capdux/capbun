@@ -131,6 +131,15 @@ export var __export = /* @__PURE__ */ (target, all) => {
     });
 };
 
+export var __exportGetters = /* @__PURE__ */ (target, all) => {
+  for (var name in all)
+    __defProp(target, name, {
+      get: all[name],
+      enumerable: true,
+      configurable: true,
+    });
+};
+
 function __exportValueSetter(name, newValue) {
   this[name] = newValue;
 }

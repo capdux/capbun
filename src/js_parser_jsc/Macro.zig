@@ -69,6 +69,38 @@ pub const bun = @import("bun");
 pub const DotEnv = @import("../dotenv/env_loader.zig");
 pub const PackageJsonPkg = @import("../resolver/package_json.zig");
 pub const ResolverPkg = @import("../resolver/resolver.zig");
+pub const VisitMap = struct {
+    exprs: VisitMapImpl = VisitMapImpl{  },
+    roots: *jsc.MarkedArgumentBuffer,
+
+pub fn init(r: *jsc.MarkedArgumentBuffer) VisitMap {
+            return VisitMap{ .exprs = VisitMapImpl{  }, .roots = r };
+    }
+
+pub fn deinit(self: *VisitMap, allocator: std.mem.Allocator) void {
+            _ = self.exprs.deinit(allocator);
+    }
+
+pub fn get(self: VisitMap, value: jsc.JSValue) ?Expr {
+            return self.exprs.get(value);
+    }
+
+pub fn getOrPut(self: *VisitMap, allocator: std.mem.Allocator, value: jsc.JSValue) !VisitMapImpl.GetOrPutResult {
+            const entry = try self.exprs.getOrPut(allocator, value);
+            if ((!entry.found_existing)) {
+                _ = self.roots.append(value);
+            }
+            return entry;
+    }
+
+pub fn put(self: *VisitMap, allocator: std.mem.Allocator, value: jsc.JSValue, expr: Expr) !void {
+            const prev = try self.exprs.fetchPut(allocator, value, expr);
+            if ((prev == null)) {
+                _ = self.roots.append(value);
+            }
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: ?*T = null,
@@ -204,10 +236,10 @@ pub fn call(self: *MacroContext, import_record_path: []const u8, source_dir: []c
                 break :brk replacement.path;
             }
             const resolve_result = (blk_catch_0: { break :blk_catch_0 ((self.resolver.resolve(source_dir, import_record_path_without_macro_prefix, .stmt)) catch |e| { _ = &e; if ((e == error.ModuleNotFound)) {
-                _ = ((log.addResolveError(source, import_range, log.msgs.allocator, "Macro \"{s}\" not found", .{ import_record_path }, .stmt, e)) catch unreachable);
+                _ = (log.addResolveError(source, import_range, log.msgs.allocator, "Macro \"{s}\" not found", .{ import_record_path }, .stmt, e)) catch unreachable;
                 return error.MacroNotFound;
             }
-            _ = ((log.addRangeErrorFmt(source, import_range, log.msgs.allocator, "{s} resolving macro \"{s}\"", .{ @errorName(e), import_record_path })) catch unreachable);
+            _ = (log.addRangeErrorFmt(source, import_range, log.msgs.allocator, "{s} resolving macro \"{s}\"", .{ @errorName(e), import_record_path })) catch unreachable;
             return e; }); });
             break :brk resolve_result.path_pair.primary.text;
 };
@@ -252,6 +284,29 @@ pub const MacroResult = struct {
     replacement: Expr,
 };
 
+pub const RunAsyncCtx = struct {
+    caller: Expr,
+    function_name: []const u8,
+    @"macro": *const Macro,
+    global: *jsc.JSGlobalObject,
+    allocator: std.mem.Allocator,
+    id: i32,
+    log: *logger.Log,
+    source: *const logger.Source,
+    result_js: jsc.JSValue,
+    ret: Runner.MacroError!Expr = error.MacroFailed,
+
+pub fn run(self: *RunAsyncCtx, roots: *jsc.MarkedArgumentBuffer) callconv(.c) void {
+            var runner = RunnerRun{ .caller = self.caller, .function_name = self.function_name, .@"macro" = self.@"macro", .allocator = self.allocator, .global = self.global, .id = self.id, .log = self.log, .source = self.source, .visited = VisitMap.init(roots), .stack_check = bun.StackCheck.init() };
+            _ = &runner;
+            var _g_visited = DeinitAllocGuard(VisitMap){ .ptr = (&runner.visited), .allocator = self.allocator };
+            _ = &_g_visited;
+            var ___g_visited_moved = false; _ = &___g_visited_moved;
+            defer if (!___g_visited_moved) { ___g_visited_moved = true; const __T = @TypeOf(_g_visited); if (@typeInfo(__T) == .optional) { if (_g_visited) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_visited.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_visited; _drop_val.__cp_deinit(); } };
+            self.ret = runner.run(self.result_js);
+    }
+};
+
 pub const RunnerRun = struct {
     caller: Expr,
     function_name: []const u8,
@@ -261,8 +316,9 @@ pub const RunnerRun = struct {
     id: i32,
     log: *logger.Log,
     source: *const logger.Source,
-    visited: VisitMap = VisitMap{  },
+    visited: VisitMap,
     is_top_level: bool = false,
+    stack_check: bun.StackCheck = undefined,
 
 pub fn runAsync(m: Macro, log: *logger.Log, allocator: std.mem.Allocator, function_name: []const u8, caller: Expr, args: []jsc.JSValue, source: *const logger.Source, id: i32) Runner.MacroError!Expr {
             if (m.vm.macros.get(id)) |macro_callback| {
@@ -271,18 +327,19 @@ pub fn runAsync(m: Macro, log: *logger.Log, allocator: std.mem.Allocator, functi
                 break :blk js.JSObjectCallAsFunctionReturnValueHoldingAPILock(m.vm.global, macro_callback, null, args.len, @as([*]js.JSObjectRef, @ptrCast(@alignCast(args.ptr))));
 
 });
-                var runner = RunnerRun{ .caller = caller, .function_name = function_name, .@"macro" = (&m), .allocator = allocator, .global = m.vm.global, .id = id, .log = log, .source = source, .visited = VisitMap{  } };
-                _ = &runner;
-                var _g_visited = DeinitAllocGuard(VisitMap){ .ptr = (&runner.visited), .allocator = allocator };
-                _ = &_g_visited;
-                var ___g_visited_moved = false; _ = &___g_visited_moved;
-                defer if (!___g_visited_moved) { ___g_visited_moved = true; const __T = @TypeOf(_g_visited); if (@typeInfo(__T) == .optional) { if (_g_visited) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_visited.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_visited; _drop_val.__cp_deinit(); } };
-                return try runner.run(result);
+                var ctx = RunAsyncCtx{ .caller = caller, .function_name = function_name, .@"macro" = (&m), .allocator = allocator, .global = m.vm.global, .id = id, .log = log, .source = source, .result_js = result };
+                _ = &ctx;
+                _ = jsc.MarkedArgumentBuffer.run(RunAsyncCtx, (&ctx), (&RunAsyncCtx.run));
+                return try ctx.ret;
             }
             return caller;
     }
 
 pub fn run(self: *RunnerRun, value: jsc.JSValue) Runner.MacroError!Expr {
+            if ((!self.stack_check.isSafeToRecurse())) {
+                if (self.log.addError(self.source, self.caller.loc, "The value returned by this macro is nested too deeply")) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                return error.MacroFailed;
+            }
             const fmt_tag = try jsc.ConsoleObject.Formatter.Tag.get(value, self.global);
             return (switch (fmt_tag.tag) {
 .Error => self.coerce(value, .Error),
@@ -299,7 +356,7 @@ pub fn run(self: *RunnerRun, value: jsc.JSValue) Runner.MacroError!Expr {
 .Promise => self.coerce(value, .Promise),
 else => brk: {
             const name = ((value.getClassInfoName()) orelse ("unknown"));
-            _ = ((self.log.addErrorFmt(self.source, self.caller.loc, self.allocator, "cannot coerce {s} ({s}) to Bun's AST. Please return a simpler type", .{ name, @tagName(value.jsType()) })) catch unreachable);
+            _ = (self.log.addErrorFmt(self.source, self.caller.loc, self.allocator, "cannot coerce {s} ({s}) to Bun's AST. Please return a simpler type", .{ name, @tagName(value.jsType()) })) catch unreachable;
             break :brk error.MacroFailed;
 },
 });
@@ -353,7 +410,7 @@ self.is_top_level = false;
             }
             if (blob_) |blob| {
                 _ = &blob;
-                return (blk_catch_6: { break :blk_catch_6 ((Expr.fromBlob(blob, self.allocator, mime_type, self.log, self.caller.loc)) catch |__ce_6| { _ = &__ce_6; return error.MacroFailed; }); });
+                return (blk_catch_7: { break :blk_catch_7 ((Expr.fromBlob(blob, self.allocator, mime_type, self.log, self.caller.loc)) catch |__ce_7| { _ = &__ce_7; return error.MacroFailed; }); });
             }
             return Expr.init(E.String, E.String.empty, self.caller.loc);
 },
@@ -424,7 +481,7 @@ self.is_top_level = false;
             defer if (!___g_properties_moved) { ___g_properties_moved = true; const __T = @TypeOf(_g_properties); if (@typeInfo(__T) == .optional) { if (_g_properties) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_properties.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_properties; _drop_val.__cp_deinit(); } };
             while (try object_iter.next()) |prop| {
                 const object_value = try self.run((if (@typeInfo(@TypeOf(object_iter)) == .@"enum") @intFromEnum(object_iter) else object_iter.value));
-                _ = (blk_catch_11: { break :blk_catch_11 ((properties.append(self.allocator, G.Property{ .key = Expr.init(E.String, E.String.init(((prop.toOwnedSlice(self.allocator)) catch unreachable)), self.caller.loc), .value = object_value })) catch |e| { _ = &e; break :blk_catch_11 bun.handleOom(e); }); });
+                if (properties.append(self.allocator, G.Property{ .key = Expr.init(E.String, E.String.init(((prop.toOwnedSlice(self.allocator)) catch unreachable)), self.caller.loc), .value = object_value })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
             expr.data.e_object.properties = properties;
             _g_properties.ptr = null;
@@ -448,7 +505,7 @@ var bun_str = try value.toBunString(self.global);
             defer if (!___g_bun_str_moved) { ___g_bun_str_moved = true; const __T = @TypeOf(_g_bun_str); if (@typeInfo(__T) == .optional) { if (_g_bun_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_bun_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_bun_str; _drop_val.__cp_deinit(); } };
             var utf16_bytes = ((self.allocator.alloc(u16, bun_str.length())) catch unreachable);
             _ = &utf16_bytes;
-            const encoded_len = ((blk_catch_13: { break :blk_catch_13 ((bun_str.encodeInto(std.mem.sliceAsBytes(utf16_bytes), .utf16le)) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 0; }); }) / 2);
+            const encoded_len = ((blk_catch_14: { break :blk_catch_14 ((bun_str.encodeInto(std.mem.sliceAsBytes(utf16_bytes), .utf16le)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 0; }); }) / 2);
             const out_slice = utf16_bytes[0..encoded_len];
             return Expr.init(E.String, E.String.init(out_slice), self.caller.loc);
 },
@@ -471,14 +528,14 @@ if (self.visited.get(value)) |cached| {
             }
             self.is_top_level = false;
             const result = try self.run(promise_result);
-            _ = ((self.visited.put(self.allocator, value, result)) catch unreachable);
+            _ = (self.visited.put(self.allocator, value, result)) catch unreachable;
             return result;
 },
 else => {
 
 },
 }
-            _ = ((self.log.addErrorFmt(self.source, self.caller.loc, self.allocator, "cannot coerce {s} to Bun's AST. Please return a simpler type", .{ @tagName(value.jsType()) })) catch unreachable);
+            _ = (self.log.addErrorFmt(self.source, self.caller.loc, self.allocator, "cannot coerce {s} to Bun's AST. Please return a simpler type", .{ @tagName(value.jsType()) })) catch unreachable;
             return error.MacroFailed;
     }
 };
@@ -541,7 +598,7 @@ const call_args: []Expr = call.args.slice();
             _ = &i;
             for (cp_iter_slice(call_args)) |in_arg| {
                 _ = &in_arg;
-                const value = (blk_catch_16: { break :blk_catch_16 ((in_arg.toJS(allocator, globalObject)) catch |e| { _ = &e; js_processed_args_len = i;
+                const value = (blk_catch_17: { break :blk_catch_17 ((in_arg.toJS(allocator, globalObject)) catch |e| { _ = &e; js_processed_args_len = i;
                 return e; }); });
                 _ = value.protect();
                 js_args[cp_cast_int(usize, i)] = value;
@@ -549,7 +606,7 @@ const call_args: []Expr = call.args.slice();
             }
 },
 .e_template => {
-_ = (blk_catch_17: { break :blk_catch_17 ((log.addError(source, caller.loc, "template literal macro invocations are not supported")) catch |__ce_17| { _ = &__ce_17;  }); });
+if (log.addError(source, caller.loc, "template literal macro invocations are not supported")) |_| {} else |__ce_18| { _ = &__ce_18;  }
             return error.MacroFailed;
 },
 else => {
@@ -564,7 +621,7 @@ _ = @panic("Unexpected caller type");
             }
             return RunnerCallData.callWrapper(.{ m, log, allocator, function_name, caller, js_args, source, id });
     }
-    pub const VisitMap = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+    pub const VisitMap = TopLevelVisitMap;
     pub const MacroError = TopLevelMacroError;
     pub const Run = RunnerRun;
 };
@@ -623,7 +680,7 @@ pub const MacroLoadWrapper = struct {
     err: ?anyerror,
 
 pub fn call(self: *MacroLoadWrapper) void {
-            const loaded_result = (blk_catch_18: { break :blk_catch_18 ((self.vm.loadMacroEntryPoint(self.input_specifier, self.function_name, self.specifier, self.hash)) catch |e| { _ = &e; self.err = e;
+            const loaded_result = (blk_catch_19: { break :blk_catch_19 ((self.vm.loadMacroEntryPoint(self.input_specifier, self.function_name, self.specifier, self.hash)) catch |e| { _ = &e; self.err = e;
             return; }); });
             switch (loaded_result.unwrap(self.vm.jsc_vm, .leave_unhandled)) {
 .rejected => |result| {
@@ -664,7 +721,8 @@ const S = js_ast.S;
 const SImport = S.Import;
 const Stmt = js_ast.Stmt;
 const ToJSError = js_ast.ToJSError;
-const VisitMap = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+const VisitMapImpl = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+const TopLevelVisitMap = VisitMap;
 const JavaScript = bun.jsc;
 const jsc = bun.jsc;
 const js = bun.jsc.C;

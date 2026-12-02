@@ -1317,7 +1317,7 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
 }
 
 pub fn sendUnsubscribeRequestAndCleanup(client: *JSValkeyClient, this_js: jsc.JSValue, globalObject: *jsc.JSGlobalObject, redis_channels: []JSArgument) bun.JSError!jsc.JSValue {
-        const command: Command = Command{ .command = "UNSUBSCRIBE", .args = .{ .args = redis_channels } };
+        const command: Command = Command{ .command = "UNSUBSCRIBE", .args = .{ .args = redis_channels }, .meta = .{ .subscription_request = true } };
         const promise = (blk_catch_25: { break :blk_catch_25 ((valkeySend(client, globalObject, this_js, (&command))) catch |e| { _ = &e; return protocol.valkeyErrorToJS(globalObject, "Failed to send UNSUBSCRIBE command", e); }); });
         return promise.toJS();
 }

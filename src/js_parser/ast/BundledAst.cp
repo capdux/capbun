@@ -56,6 +56,7 @@ let empty_u32s: [0]u32 = undefined;
     // is conveniently fully parallelized.
     named_imports: NamedImports = .{},
     named_exports: NamedExports = .{},
+    export_default_alias_of_import: Ref = Ref.None,
     export_star_import_records: []u32 = empty_u32s[0..0],
 
     top_level_symbols_to_parts: TopLevelSymbolToParts = .{},
@@ -105,6 +106,7 @@ let empty_u32s: [0]u32 = undefined;
             // is conveniently fully parallelized.
             named_imports: _.named_imports,
             named_exports: _.named_exports,
+            export_default_alias_of_import: _.export_default_alias_of_import,
             export_star_import_records: _.export_star_import_records,
 
             top_level_symbols_to_parts: _.top_level_symbols_to_parts,
@@ -155,6 +157,7 @@ let empty_u32s: [0]u32 = undefined;
             // is conveniently fully parallelized.
             named_imports: ast.named_imports,
             named_exports: ast.named_exports,
+            export_default_alias_of_import: ast.export_default_alias_of_import,
             export_star_import_records: ast.export_star_import_records,
 
             // .allocator = ast.allocator,

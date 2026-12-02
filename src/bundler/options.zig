@@ -1237,6 +1237,7 @@ pub const BundleOptions = struct {
     css_chunking: bool,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = false,
+    deprecated_namespace_object_setters: bool = true,
     bytecode: bool = false,
     code_coverage: bool = false,
     debugger: bool = false,

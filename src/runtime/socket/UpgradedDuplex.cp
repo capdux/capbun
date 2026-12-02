@@ -82,6 +82,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         .tag = .UpgradedDuplex,
     },
     current_timeout: u32 = 0,
+    pending_receive_data: std.ArrayListUnmanaged(u8) = .{},
 
     fn onOpen(_: *UpgradedDuplex) {
         log("onOpen", .{});
@@ -135,6 +136,23 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (duplex := _.handlers.getOrigin(_.handlers.ctx)) {
             if (g := _.global) {
                 const global_obj: *jsc.JSGlobalObject = g;
+                const teardown = data == null || _.isShutdown();
+                if (teardown) {
+                    const ended_opt = duplex.get(global_obj, "writableEnded") catch e => blk: {
+                        * = global_obj.takeException(e);
+                        break :blk null;
+                    };
+                    if (done := ended_opt) {
+                        if (done.toBoolean()) return;
+                    }
+                    const destroyed_opt = duplex.get(global_obj, "destroyed") catch e => blk: {
+                        * = global_obj.takeException(e);
+                        break :blk null;
+                    };
+                    if (done := destroyed_opt) {
+                        if (done.toBoolean()) return;
+                    }
+                }
                 const writeOrEnd_opt = if (msg_more) (duplex.getFunction(global_obj, "write") catch return) else (duplex.getFunction(global_obj, "end") catch return);
                 if (writeOrEnd_opt == null) return;
                 const writeOrEnd = writeOrEnd_opt.?;
@@ -149,7 +167,8 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                         _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                     };
                 } else {
-                    * = writeOrEnd.call(global_obj, duplex, &[jsc.JSValue.@"null"]) catch e => {
+                    let empty_args: [0]jsc.JSValue = undefined;
+                    * = writeOrEnd.call(global_obj, duplex, empty_args[0..0]) catch e => {
                         _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                     };
                 }
@@ -172,6 +191,19 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (*wrapper := _.wrapper) {
             _.resetTimeout();
             wrapper.receiveData(data);
+        } else if (data.len > 0 && !_.closed) {
+            bun.handleOom(_.pending_receive_data.appendSlice(bun.default_allocator, data));
+        }
+    }
+
+    fn flushPendingReceiveData(_: *UpgradedDuplex) {
+        if (_.pending_receive_data.items.len == 0) return;
+        let pending = _.pending_receive_data;
+        _.pending_receive_data = .{};
+        defer pending.deinit(bun.default_allocator);
+        if (*wrapper := _.wrapper) {
+            _.resetTimeout();
+            wrapper.receiveData(pending.items);
         }
     }
 
@@ -366,6 +398,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         })?;
 
         _.wrapper.?.start();
+        _.flushPendingReceiveData();
     }
 
     pub fn startTLSWithCTX(_: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_client: bool): void!anyerror {
@@ -382,6 +415,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         _ctx_guard.disarm();
 
         _.wrapper.?.start();
+        _.flushPendingReceiveData();
     }
 
     pub fn encodeAndWrite(_: *UpgradedDuplex, data: string): i32 {
@@ -504,6 +538,8 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         let ssl_error = _.ssl_error;
         ssl_error.release();
         _.ssl_error = .{};
+        _.pending_receive_data.deinit(bun.default_allocator);
+        _.pending_receive_data = .{};
     }
 
     pub fn deinit(_: *UpgradedDuplex) {

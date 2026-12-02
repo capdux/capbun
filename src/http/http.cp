@@ -1513,6 +1513,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 return;
             }
 
+            const is_preconnect = _.flags.is_preconnect_only;
             const maybe_socket = http_thread.connect(is_ssl, _) catch (e) {
                 bun.handleErrorReturnTrace(e, @errorReturnTrace());
 
@@ -1522,6 +1523,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (maybe_socket == null) {
                 // Coalesced onto an in-flight h2 connect; the leader will attach us
                 // (or re-dispatch) once ALPN resolves.
+                return;
+            }
+            if (is_preconnect) {
+                // onPreconnect may have already freed `_` synchronously (e.g. pooled socket).
                 return;
             }
             let socket = maybe_socket.?;

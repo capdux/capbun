@@ -201,6 +201,9 @@ export @root @value struct AsyncHTTP {
             return;
         }
 
+        const _init_opts: HTTPThread.InitOpts = {};
+        HTTPThread.init(&_init_opts);
+
         let preconnect_ptr = Preconnect.new({
             async_http: undefined,
             response_buffer: MutableString{ allocator: bun.http.default_allocator, list: {} },

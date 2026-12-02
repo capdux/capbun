@@ -26,6 +26,7 @@ class DOMWrapperWorld;
 #include <wtf/StdLibExtras.h>
 #include "JSCTaskScheduler.h"
 #include "HTTPHeaderIdentifiers.h"
+#include "NodeVMOptionNames.h"
 namespace Zig {
 class GlobalObject;
 }
@@ -99,6 +100,7 @@ public:
 
     JSHeapData& heapData() { return *m_heapData; }
     BunBuiltinNames& builtinNames() { return m_builtinNames; }
+    Bun::NodeVMOptionNames& nodeVMOptionNames() { return m_nodeVMOptionNames; }
     JSBuiltinFunctions& builtinFunctions() { return *m_builtinFunctions; }
 
     String overrideSourceURL(const StackFrame&, const String& originalSourceURL) const
@@ -173,6 +175,7 @@ private:
     Vector<JSC::IsoSubspace*> m_outputConstraintSpaces;
 
     std::optional<WebCore::HTTPHeaderIdentifiers> m_httpHeaderIdentifiers;
+    Bun::NodeVMOptionNames m_nodeVMOptionNames;
     WeakHashSet<JSVMClientDataClient> m_clients;
 };
 
@@ -183,6 +186,16 @@ static bool isType(const JSC::VM::ClientData& clientData) { return clientData.is
 SPECIALIZE_TYPE_TRAITS_END()
 
 namespace WebCore {
+
+struct SubspaceForInit {
+    unsigned cellSize;
+    uint8_t numberOfLowerTierPreciseCells;
+    enum class CellType : uint8_t { Cell, Destructible, Custom } cellType;
+    bool hasOutputConstraints;
+};
+
+std::unique_ptr<JSC::IsoSubspace> createServerIsoSubspace(JSC::VM&, JSHeapData&, const SubspaceForInit&, JSC::HeapCellType& (*getCustomHeapCellType)(JSHeapData&));
+std::unique_ptr<JSC::GCClient::IsoSubspace> createClientIsoSubspace(JSC::IsoSubspace&);
 
 template<typename T, UseCustomHeapCellType useCustomHeapCellType, typename GetClient, typename SetClient, typename GetServer, typename SetServer>
 ALWAYS_INLINE JSC::GCClient::IsoSubspace* subspaceForImpl(JSC::VM& vm, GetClient getClient, SetClient setClient, GetServer getServer, SetServer setServer, JSC::HeapCellType& (*getCustomHeapCellType)(JSHeapData&) = nullptr)
@@ -198,31 +211,25 @@ ALWAYS_INLINE JSC::GCClient::IsoSubspace* subspaceForImpl(JSC::VM& vm, GetClient
     auto& subspaces = heapData.subspaces();
     JSC::IsoSubspace* space = getServer(subspaces);
     if (!space) {
-        JSC::Heap& heap = vm.heap;
-        std::unique_ptr<JSC::IsoSubspace> uniqueSubspace;
         static_assert(useCustomHeapCellType == UseCustomHeapCellType::Yes || std::is_base_of_v<JSC::JSDestructibleObject, T> || T::needsDestruction == JSC::DoesNotNeedDestruction);
-        if constexpr (useCustomHeapCellType == UseCustomHeapCellType::Yes)
-            uniqueSubspace = makeUnique<JSC::IsoSubspace> ISO_SUBSPACE_INIT(heap, getCustomHeapCellType(heapData), T);
-        else {
-            if constexpr (std::is_base_of_v<JSC::JSDestructibleObject, T>)
-                uniqueSubspace = makeUnique<JSC::IsoSubspace> ISO_SUBSPACE_INIT(heap, heap.destructibleObjectHeapCellType, T);
-            else
-                uniqueSubspace = makeUnique<JSC::IsoSubspace> ISO_SUBSPACE_INIT(heap, heap.cellHeapCellType, T);
-        }
-        space = uniqueSubspace.get();
-        setServer(subspaces, WTF::move(uniqueSubspace));
-
         IGNORE_WARNINGS_BEGIN("unreachable-code")
         IGNORE_WARNINGS_BEGIN("tautological-compare")
-        void (*myVisitOutputConstraint)(JSC::JSCell*, JSC::SlotVisitor&) = T::visitOutputConstraints;
-        void (*jsCellVisitOutputConstraint)(JSC::JSCell*, JSC::SlotVisitor&) = JSC::JSCell::visitOutputConstraints;
-        if (myVisitOutputConstraint != jsCellVisitOutputConstraint)
-            heapData.outputConstraintSpaces().append(space);
+        static constexpr SubspaceForInit init {
+            sizeof(T),
+            T::numberOfLowerTierPreciseCells,
+            useCustomHeapCellType == UseCustomHeapCellType::Yes ? SubspaceForInit::CellType::Custom
+                : std::is_base_of_v<JSC::JSDestructibleObject, T> ? SubspaceForInit::CellType::Destructible
+                                                                  : SubspaceForInit::CellType::Cell,
+            static_cast<void (*)(JSC::JSCell*, JSC::SlotVisitor&)>(T::visitOutputConstraints) != static_cast<void (*)(JSC::JSCell*, JSC::SlotVisitor&)>(JSC::JSCell::visitOutputConstraints),
+        };
         IGNORE_WARNINGS_END
         IGNORE_WARNINGS_END
+        auto uniqueSubspace = createServerIsoSubspace(vm, heapData, init, getCustomHeapCellType);
+        space = uniqueSubspace.get();
+        setServer(subspaces, WTF::move(uniqueSubspace));
     }
 
-    auto uniqueClientSubspace = makeUnique<JSC::GCClient::IsoSubspace>(*space);
+    auto uniqueClientSubspace = createClientIsoSubspace(*space);
     auto* clientSpace = uniqueClientSubspace.get();
     setClient(clientSubspaces, WTF::move(uniqueClientSubspace));
     return clientSpace;

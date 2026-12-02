@@ -183,8 +183,14 @@ function onDataIncomingMessage(
   aborted: NodeHTTPResponseAbortEvent,
 ) {
   if (aborted === NodeHTTPResponseAbortEvent.abort) {
-    this.destroy();
+    if (!this[eofInProgress] && !this.complete) {
+      this.destroy();
+    }
     return;
+  }
+
+  if (isLast) {
+    this[eofInProgress] = true;
   }
 
   if (chunk && !this._dumped) this.push(chunk);

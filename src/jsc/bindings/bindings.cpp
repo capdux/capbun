@@ -8,6 +8,7 @@
  *      can be disabled if necessary. Consult cppbind.ts for details.
  */
 #include "root.h"
+#include <unicode/utypes.h>
 
 #include "JavaScriptCore/ErrorType.h"
 #include "JavaScriptCore/TopExceptionScope.h"
@@ -3369,8 +3370,35 @@ CPP_DECL bool JSC__JSValue__pinArrayBuffer(JSC::EncodedJSValue v)
 }
 CPP_DECL void JSC__JSValue__unpinArrayBuffer(JSC::EncodedJSValue v)
 {
-    if (auto* buf = arrayBufferImpl(JSC::JSValue::decode(v)))
+    // Reached from finalizers during GC sweep, where classInfo() (and so any
+    // dynamicDowncast) is forbidden; dispatch on JSType like JSC::Weak<T>::get().
+    auto value = JSC::JSValue::decode(v);
+    if (!value.isCell())
+        return;
+    JSC::JSCell* cell = value.asCell();
+    JSC::JSType type = cell->type();
+    JSC::ArrayBuffer* buf = nullptr;
+    if (type == JSC::ArrayBufferType)
+        buf = static_cast<JSC::JSArrayBuffer*>(cell)->impl();
+    else if (type == JSC::DataViewType)
+        buf = static_cast<JSC::JSDataView*>(cell)->possiblySharedBuffer();
+    else if (JSC::isTypedArrayType(type)) {
+        auto* view = static_cast<JSC::JSArrayBufferView*>(cell);
+        if (JSC::isWastefulTypedArray(view->mode()))
+            buf = view->butterfly()->indexingHeader()->arrayBuffer();
+    }
+    if (buf && !buf->isShared())
         buf->unpin();
+}
+CPP_DECL bool JSC__JSValue__canBeFreedWhilePinned(JSC::EncodedJSValue v)
+{
+    auto value = JSC::JSValue::decode(v);
+    JSC::ArrayBuffer* buf = nullptr;
+    if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value))
+        buf = view->hasArrayBuffer() ? view->possiblySharedBuffer() : nullptr;
+    else if (auto* jb = dynamicDowncast<JSC::JSArrayBuffer>(value))
+        buf = jb->impl();
+    return buf && !buf->isShared() && (buf->isResizableOrGrowableShared() || buf->isWasmMemory());
 }
 CPP_DECL bool JSC__JSValue__isWasmMemory(JSC::EncodedJSValue v)
 {
@@ -5938,6 +5966,108 @@ extern "C" [[ZIG_EXPORT(nothrow)]] void Bun__msToGregorianDateTime(JSC::JSGlobal
     *minute = dt.minute();
     *second = dt.second();
     *weekday = dt.weekDay();
+}
+
+namespace {
+struct UCalendar;
+typedef int32_t BunUCalendarType;
+typedef int32_t BunUCalendarDateFields;
+constexpr BunUCalendarType BUN_UCAL_GREGORIAN = 1;
+constexpr BunUCalendarDateFields BUN_UCAL_ZONE_OFFSET = 15;
+constexpr BunUCalendarDateFields BUN_UCAL_DST_OFFSET = 16;
+}
+
+U_CAPI int32_t U_EXPORT2 ucal_getCanonicalTimeZoneID(const UChar* id, int32_t len, UChar* result, int32_t resultCapacity, UBool* isSystemID, UErrorCode* status);
+U_CAPI UCalendar* U_EXPORT2 ucal_open(const UChar* zoneID, int32_t len, const char* locale, BunUCalendarType type, UErrorCode* status);
+U_CAPI void U_EXPORT2 ucal_close(UCalendar* cal);
+U_CAPI void U_EXPORT2 ucal_setMillis(UCalendar* cal, double dateTime, UErrorCode* status);
+U_CAPI int32_t U_EXPORT2 ucal_get(const UCalendar* cal, BunUCalendarDateFields field, UErrorCode* status);
+
+static double bunCronTzOffsetMs(UCalendar* cal, double ms)
+{
+    UErrorCode status = U_ZERO_ERROR;
+    ucal_setMillis(cal, ms, &status);
+    if (U_FAILURE(status))
+        return 0.0;
+    int32_t zoneOff = ucal_get(cal, BUN_UCAL_ZONE_OFFSET, &status);
+    int32_t dstOff = ucal_get(cal, BUN_UCAL_DST_OFFSET, &status);
+    if (U_FAILURE(status))
+        return 0.0;
+    return static_cast<double>(zoneOff) + static_cast<double>(dstOff);
+}
+
+extern "C" void* Bun__CronTz__open(const uint8_t* name, size_t len)
+{
+    if (!name || len == 0 || len > 128)
+        return nullptr;
+    UChar idBuf[128];
+    for (size_t i = 0; i < len; ++i) {
+        if (name[i] >= 0x80)
+            return nullptr;
+        idBuf[i] = static_cast<UChar>(name[i]);
+    }
+    UChar canonical[128];
+    UBool isSystemID = 0;
+    UErrorCode status = U_ZERO_ERROR;
+    int32_t canonLen = ucal_getCanonicalTimeZoneID(idBuf, static_cast<int32_t>(len), canonical, 128, &isSystemID, &status);
+    if (U_FAILURE(status) || !isSystemID || canonLen <= 0)
+        return nullptr;
+    status = U_ZERO_ERROR;
+    UCalendar* cal = ucal_open(canonical, canonLen, "en_US", BUN_UCAL_GREGORIAN, &status);
+    if (U_FAILURE(status) || !cal) {
+        if (cal) ucal_close(cal);
+        return nullptr;
+    }
+    return cal;
+}
+
+extern "C" void Bun__CronTz__close(void* cal)
+{
+    if (cal)
+        ucal_close(static_cast<UCalendar*>(cal));
+}
+
+extern "C" void Bun__msToGregorianDateTimeInZone(JSC::JSGlobalObject* globalObject, double ms, void* calPtr,
+    int* year, int* month, int* day, int* hour, int* minute, int* second, int* weekday)
+{
+    auto& vm = JSC::getVM(globalObject);
+    double offsetMs = bunCronTzOffsetMs(static_cast<UCalendar*>(calPtr), ms);
+    WTF::GregorianDateTime dt;
+    vm.dateCache.msToGregorianDateTime(ms + offsetMs, WTF::TimeType::UTCTime, dt);
+    *year = dt.year();
+    *month = dt.month() + 1;
+    *day = dt.monthDay();
+    *hour = dt.hour();
+    *minute = dt.minute();
+    *second = dt.second();
+    *weekday = dt.weekDay();
+}
+
+extern "C" double Bun__gregorianDateTimeToMSInZone(JSC::JSGlobalObject* globalObject,
+    int year, int month, int day, int hour, int minute, int second, int millisecond, void* calPtr)
+{
+    auto& vm = JSC::getVM(globalObject);
+    WTF::GregorianDateTime dateTime;
+    dateTime.setYear(year);
+    dateTime.setMonth(month - 1);
+    dateTime.setMonthDay(day);
+    dateTime.setHour(hour);
+    dateTime.setMinute(minute);
+    dateTime.setSecond(second);
+    double utcGuess = vm.dateCache.gregorianDateTimeToMS(dateTime, millisecond, WTF::TimeType::UTCTime);
+    if (std::isnan(utcGuess))
+        return utcGuess;
+    UCalendar* cal = static_cast<UCalendar*>(calPtr);
+    double off1 = bunCronTzOffsetMs(cal, utcGuess);
+    double candidate = utcGuess - off1;
+    double off2 = bunCronTzOffsetMs(cal, candidate);
+    if (off1 != off2) {
+        double candidate2 = utcGuess - off2;
+        double off3 = bunCronTzOffsetMs(cal, candidate2);
+        if (off3 == off2)
+            candidate = candidate2;
+    }
+    return candidate;
 }
 
 extern "C" EncodedJSValue JSC__JSValue__dateInstanceFromNumber(JSC::JSGlobalObject* globalObject, double unixTimestamp)

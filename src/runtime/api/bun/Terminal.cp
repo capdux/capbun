@@ -48,7 +48,7 @@ pub struct PipePair {
 
 let pipe_serial = std.atomic.Value(u32).init(0);
 
-@packed(u8) pub struct Flags {
+@packed(u16) pub struct Flags {
     closed: bool = false,
     finalized: bool = false,
     raw_mode: bool = false,
@@ -61,6 +61,8 @@ let pipe_serial = std.atomic.Value(u32).init(0);
     /// spawn (which on Windows would be silently killed by ClosePseudoConsole
     /// when the first subprocess exits, and on POSIX has no slave_fd left).
     inline_spawned: bool = false,
+    exit_dispatched: bool = false,
+    _pad: u7 = 0,
 }
 
 /// Options for creating a Terminal
@@ -574,6 +576,7 @@ struct PosixIoctl {
 
     /// State flags
     flags: Flags = {},
+    writer_has_buffered: bool = false,
 
     /// Per-terminal raw mode state and saved original termios
     tty_mode: i32 = 0,
@@ -786,11 +789,19 @@ struct PosixIoctl {
     static fn drainAndCloseSlaveFd(client: *Terminal) {
         if (comptime !Environment.isPosix) return;
         if (client.flags.closed) return;
+        client.ref();
+        defer client.deref();
         if (client.flags.reader_started && !client.flags.reader_done) {
             client.reader.read();
             if (client.flags.closed) return;
         }
         client.closeSlaveFd();
+        if (client.flags.reader_started && !client.flags.reader_done) {
+            client.reader.read();
+        }
+        if (!client.flags.closed) {
+            client.updateRef(false);
+        }
     }
 
     /// Close the pseudoconsole handle (called after child process exits on Windows)
@@ -905,15 +916,31 @@ struct PosixIoctl {
             return JSValue.jsNumber(0);
         }
 
-        // Write using the streaming writer
+        // The write side is gone, so queuing these bytes would only re-root the
+        // wrapper below for a drain that cannot come.
+        if (_.flags.writer_done) {
+            return JSValue.jsNumber(@as(i32, @intCast(bytes.len)));
+        }
+
+        // No drain fires from inside `write()`: the flag is restored below.
+        const had_buffered = _.writer_has_buffered;
+        _.writer_has_buffered = false;
         const write_result = _.writer.write(bytes);
+        const writer_done = _.flags.writer_done;
+        const has_pending = _.writer.hasPendingData() && !writer_done;
+        _.writer_has_buffered = has_pending;
+        if (has_pending) {
+            _.this_value.upgrade(_.globalThis);
+        }
+        if (comptime Environment.isPosix) {
+            if (had_buffered && !has_pending && !writer_done) {
+                onWriterReady(_);
+            }
+        }
+
         return switch (write_result) {
-            .done => |amt| JSValue.jsNumber(@as(i32, @intCast(amt))),
-            .wrote => |amt| JSValue.jsNumber(@as(i32, @intCast(amt))),
-            // The streaming writer buffers any tail that doesn't fit in the PTY
-            // buffer synchronously; all bytes were accepted, so report bytes.len.
-            .pending => JSValue.jsNumber(@as(i32, @intCast(bytes.len))),
-            .err => |e| globalObject.throwValue(e.toJS(globalObject)?),
+            .err e => globalObject.throwValue(e.toJS(globalObject)?),
+            else => JSValue.jsNumber(@as(i32, @intCast(bytes.len))),
         };
     }
 
@@ -1105,6 +1132,7 @@ struct PosixIoctl {
         log("onWriterClose", {});
         if (!client.flags.writer_done) {
             client.flags.writer_done = true;
+            maybeDowngradeAfterEof(client);
             // Release writer's ref
             client.deref();
         }
@@ -1114,19 +1142,19 @@ struct PosixIoctl {
         log("onWriterReady", {});
         if (client.flags.closed || client.flags.finalized) return;
         // Call drain callback
-        const this_jsvalue_opt = client.this_value.tryGet();
-        if (this_jsvalue_opt == null) return;
-        const this_jsvalue = this_jsvalue_opt.?;
-        if (callback := js.gc.get(.drain, this_jsvalue)) {
-            const globalThis = client.globalThis;
-            const args: [1]JSValue = [ this_jsvalue ];
-            globalThis.bunVM().eventLoop().runCallback(
-                callback,
-                globalThis,
-                this_jsvalue,
-                &args,
-            );
+        if (this_jsvalue := client.this_value.tryGet()) {
+            if (callback := js.gc.get(.drain, this_jsvalue)) {
+                const globalThis = client.globalThis;
+                const args: [1]JSValue = [ this_jsvalue ];
+                globalThis.bunVM().eventLoop().runCallback(
+                    callback,
+                    globalThis,
+                    this_jsvalue,
+                    &args,
+                );
+            }
         }
+        maybeDowngradeAfterEof(client);
     }
 
     static fn onWriterError(client: *Terminal, e: bun.sys.Error) {
@@ -1140,46 +1168,74 @@ struct PosixIoctl {
 
     static fn onWrite(client: *Terminal, amount: usize, status: bun.io.WriteStatus) {
         log("onWrite: {} bytes, status: {any}", .{ amount, status });
+        switch (status) {
+            .pending => {},
+            .drained => {
+                const had_buffered = client.writer_has_buffered;
+                client.writer_has_buffered = false;
+                if (comptime Environment.isPosix) {
+                    if (had_buffered) {
+                        onWriterReady(client);
+                    }
+                }
+            },
+            .end_of_file => {
+                client.writer_has_buffered = false;
+                maybeDowngradeAfterEof(client);
+            },
+        }
+    }
+
+    static fn finishIoAfterEof(client: *Terminal) {
         if (comptime Environment.isPosix) {
-            if (status == .drained) {
-                onWriterReady(client);
+            if (!client.flags.closed && client.flags.reader_started) {
+                client.reader.close();
+            }
+            if (!client.flags.writer_done) {
+                client.writer.end();
             }
         }
+    }
+
+    static fn maybeDowngradeAfterEof(client: *Terminal) {
+        if (!client.flags.exit_dispatched || client.flags.finalized) return;
+        if (!client.flags.writer_done && client.writer_has_buffered) return;
+        client.this_value.downgrade();
     }
 
     // IOReader callbacks
     static fn onReaderDone(client: *Terminal) {
         log("onReaderDone", {});
-        // EOF from master - downgrade to weak ref to allow GC
+        if (client.flags.reader_done) return;
+        client.flags.reader_done = true;
+        defer client.deref();
+
+        finishIoAfterEof(client);
         // Skip JS interactions if already finalized (happens when close() is called during finalize)
         if (!client.flags.finalized) {
             client.flags.connected = false;
-            client.this_value.downgrade();
             // exit_code 0 = clean EOF on PTY stream (not subprocess exit code)
             callExitCallback(client, 0, null);
         }
-        // Release reader's ref (only once)
-        if (!client.flags.reader_done) {
-            client.flags.reader_done = true;
-            client.deref();
-        }
+        client.flags.exit_dispatched = true;
+        maybeDowngradeAfterEof(client);
     }
 
     static fn onReaderError(client: *Terminal, e: bun.sys.Error) {
         log("onReaderError: {any}", .{ e });
-        // Error - downgrade to weak ref to allow GC
+        if (client.flags.reader_done) return;
+        client.flags.reader_done = true;
+        defer client.deref();
+
+        finishIoAfterEof(client);
         // Skip JS interactions if already finalized
         if (!client.flags.finalized) {
             client.flags.connected = false;
-            client.this_value.downgrade();
             // exit_code 1 = I/O error on PTY stream (not subprocess exit code)
             callExitCallback(client, 1, null);
         }
-        // Release reader's ref (only once)
-        if (!client.flags.reader_done) {
-            client.flags.reader_done = true;
-            client.deref();
-        }
+        client.flags.exit_dispatched = true;
+        maybeDowngradeAfterEof(client);
     }
 
     /// Invoke the exit callback with PTY lifecycle status.

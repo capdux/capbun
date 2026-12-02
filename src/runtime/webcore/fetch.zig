@@ -1310,11 +1310,12 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 }
                 const original_size = body.AnyBlob.Blob.size;
                 const stat_size = @as(Blob.SizeType, @intCast(stat.size));
-                const blob_size = (if (bun.isRegularFile(stat.mode)) stat_size else @min(original_size, stat_size));
+                const blob_size = @min(original_size, stat_size);
                 http_body = .{ .Sendfile = .{ .fd = opened_fd, .remain = (body.AnyBlob.Blob.offset + original_size), .offset = body.AnyBlob.Blob.offset, .content_size = blob_size } };
                 if (bun.isRegularFile(stat.mode)) {
                     http_body.Sendfile.offset = @min(http_body.Sendfile.offset, stat_size);
                     http_body.Sendfile.remain = (@min(@max(http_body.Sendfile.remain, http_body.Sendfile.offset), stat_size) -| http_body.Sendfile.offset);
+                    http_body.Sendfile.content_size = http_body.Sendfile.remain;
                 }
                 _ = body.detach();
                 break :prepare_body;
@@ -1352,7 +1353,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                     if ((headers == null)) {
                         headers = Headers{ .allocator = allocator };
                     }
-                    _ = (blk_catch_18: { break :blk_catch_18 ((headers.?.append("Content-Encoding", compress_opt.encoding.headerValue())) catch |e| { _ = &e; break :blk_catch_18 bun.handleOom(e); }); });
+                    if (headers.?.append("Content-Encoding", compress_opt.encoding.headerValue())) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 } else {
                     compress = null;
                 }
@@ -1457,7 +1458,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         break :brk 0;
 };
-        _ = (blk_catch_20: { break :blk_catch_20 ((FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path }), promise)) catch |e| { _ = &e; break :blk_catch_20 bun.handleOom(e); }); });
+        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if (Environment.isDebug) {
             if (body.store()) |store| {
                 _ = &store;

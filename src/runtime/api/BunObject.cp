@@ -2235,6 +2235,7 @@ pub struct JSZlib {
 
 pub struct JSZstdJob {
     buffer: jsc.Node.StringOrBuffer = jsc.Node.StringOrBuffer.empty,
+    copied_input: []u8 = [],
     is_compress: bool = true,
     level: i32 = 3,
     task: jsc.WorkPoolTask = { callback: &runTask },
@@ -2251,7 +2252,7 @@ pub struct JSZstdJob {
         const job: *JSZstdJob = @fieldParentPtr("task", task);
         const _enqueue_g = ZstdTaskEnqueueGuard{ job: job };
 
-        const input = job.buffer.slice();
+        const input = if (job.copied_input.len > 0) job.copied_input else job.buffer.slice();
         const allocator = bun.default_allocator;
 
         if (job.is_compress) {
@@ -2315,14 +2316,37 @@ pub struct JSZstdJob {
     fn deinit(*_) {
         _.poll.unref(_.vm);
         _.buffer.deinitAndUnprotect();
+        if (_.copied_input.len > 0) {
+            bun.default_allocator.free(_.copied_input);
+        }
         _.promise.deinit();
         bun.default_allocator.free(_.output);
         bun.destroy(_);
     }
 
-    static fn create(vm: *jsc.VirtualMachine, globalThis: *jsc.JSGlobalObject, buffer: jsc.Node.StringOrBuffer, is_compress: bool, level: i32): *JSZstdJob {
+    static fn create(vm: *jsc.VirtualMachine, globalThis: *jsc.JSGlobalObject, buffer: jsc.Node.StringOrBuffer, is_compress: bool, level: i32): bun.JSError!*JSZstdJob {
+        let actual_buffer = buffer;
+        let copied_input: []u8 = [];
+        switch (actual_buffer) {
+            .buffer b => {
+                if (b.buffer.resizable && !b.buffer.shared) {
+                    const src = b.slice();
+                    if (src.len > 0) {
+                        copied_input = bun.default_allocator.dupe(u8, src) catch {
+                            actual_buffer.deinitAndUnprotect();
+                            return globalThis.throwOutOfMemory();
+                        };
+                    }
+                    actual_buffer.deinitAndUnprotect();
+                    actual_buffer = jsc.Node.StringOrBuffer.empty;
+                }
+            },
+            else => {},
+        }
+
         let job = JSZstdJob.new({
-            buffer: buffer,
+            buffer: actual_buffer,
+            copied_input: copied_input,
             is_compress: is_compress,
             level: level,
             vm: vm,
@@ -2464,7 +2488,7 @@ pub struct JSZstd {
         const level = opts[2];
 
         const vm = globalThis.bunVM();
-        let job = ZstdJob.create(vm, globalThis, buffer, true, level);
+        let job = ZstdJob.create(vm, globalThis, buffer, true, level)?;
         return job.promise.value();
     }
 
@@ -2476,7 +2500,7 @@ pub struct JSZstd {
         const allow_string_object = true;
         if (buffer := jsc.Node.StringOrBuffer.fromJSMaybeAsync(globalThis, bun.default_allocator, buffer_value, true, allow_string_object)?) {
             const vm = globalThis.bunVM();
-            let job = ZstdJob.create(vm, globalThis, buffer, false, 0); // level is ignored for decompression
+            let job = ZstdJob.create(vm, globalThis, buffer, false, 0)?; // level is ignored for decompression
             return job.promise.value();
         }
 

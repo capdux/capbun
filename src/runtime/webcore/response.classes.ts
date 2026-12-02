@@ -3,6 +3,7 @@ import { define } from "../../codegen/class-definitions";
 export default [
   define({
     name: "Request",
+    toStringTag: "Request",
     construct: true,
     constructNeedsThis: true,
     finalize: true,
@@ -69,6 +70,7 @@ export default [
   }),
   define({
     name: "Response",
+    toStringTag: "Response",
     construct: true,
     constructNeedsThis: true,
     finalize: true,
@@ -132,6 +134,7 @@ export default [
   }),
   define({
     name: "Blob",
+    toStringTag: "Blob",
     final: false,
     construct: true,
     finalize: true,

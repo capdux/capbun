@@ -51,6 +51,7 @@ let empty_u32s: [0]u32 = undefined;
 
     named_imports: NamedImports = .{},
     named_exports: NamedExports = .{},
+    export_default_alias_of_import: Ref = Ref.None,
     export_star_import_records: []u32 = empty_u32s[0..0],
 
     top_level_symbols_to_parts: TopLevelSymbolToParts = .{},

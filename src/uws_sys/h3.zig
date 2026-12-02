@@ -245,6 +245,16 @@ pub fn write(self: *Response, data: []const u8) WriteResult {
             return (if (uws_h3_res_write(self, data.ptr, (&len))) WriteResult{ .want_more = len } else WriteResult{ .backpressure = len });
     }
 
+pub fn tryWriteBody(self: *Response, data: []const u8, is_first: bool) usize {
+            _ = &is_first;
+            _ = self.write(data);
+            return data.len;
+    }
+
+pub fn spillBody(self: *Response, data: []const u8) void {
+            _ = self.write(data);
+    }
+
 pub fn writeStatus(self: *Response, status: []const u8) void {
             _ = uws_h3_res_write_status(self, status.ptr, status.len);
     }

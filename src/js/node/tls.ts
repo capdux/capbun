@@ -692,16 +692,20 @@ function TLSSocket(socket?, options?) {
             ) {
               self.push(null);
               self.read(0);
-              if (!self.allowHalfOpen) {
-                self.once("end", () => {
-                  if (!self.destroyed) {
-                    if (self.writableFinished) self.destroy();
-                    else self.once("finish", () => !self.destroyed && self.destroy());
+              const onEnd = () => {
+                if (!self.destroyed) {
+                  if (!self.allowHalfOpen && !self.writableFinished) {
+                    self.once("finish", () => !self.destroyed && self.destroy());
+                  } else {
+                    self.destroy();
                   }
-                });
-                return;
+                }
+              };
+              if (self.readableEnded) {
+                onEnd();
+              } else {
+                self.once("end", onEnd);
               }
-              self.once("end", () => !self.destroyed && self.destroy());
               return;
             }
             self.destroy(err);

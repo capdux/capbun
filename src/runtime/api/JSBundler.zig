@@ -722,6 +722,7 @@ pub const BundlerConfig = struct {
     no_macros: bool = false,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: ?bool = null,
+    deprecated_namespace_object_setters: bool = true,
     names: Names = .{},
     external: bun.StringSet = bun.StringSet.init(bun.default_allocator),
     allow_unresolved: ?bun.StringSet = null,
@@ -1073,6 +1074,10 @@ return globalThis.throwValue(e);
             if (try config.getOwnObject(globalThis, "files")) |files_obj| {
                 _ = &files_obj;
                 cfg_guard.cfg.files = try BundlerFileMap.fromJS(globalThis, files_obj.toJS());
+            }
+            if (try config.getBooleanLoose(globalThis, "deprecatedNamespaceObjectSetters")) |flag| {
+                _ = &flag;
+                cfg_guard.cfg.deprecated_namespace_object_setters = flag;
             }
             if (try config.getBooleanLoose(globalThis, "emitDCEAnnotations")) |flag| {
                 _ = &flag;

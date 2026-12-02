@@ -403,11 +403,9 @@ pub fn updateHandshakeState(self: *@This()) bool {
             if ((BoringSSL.SSL_is_init_finished(ssl) != 0)) {
                 if (((BoringSSL.SSL_get_shutdown(ssl) & BoringSSL.SSL_RECEIVED_SHUTDOWN) != 0)) {
                     self.flags.received_ssl_shutdown = true;
-                    if (self.flags.sent_ssl_shutdown) {
-                        _ = self.shutdown(false);
-                        _ = self.triggerCloseCallback();
-                        return false;
-                    }
+                    _ = self.shutdown(false);
+                    _ = self.triggerCloseCallback();
+                    return false;
                 }
                 return true;
             }
@@ -421,12 +419,9 @@ pub fn updateHandshakeState(self: *@This()) bool {
                 if ((ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN)) {
                     self.flags.received_ssl_shutdown = true;
                     _ = self.handleEndOfRenegotiation();
-                    if ((self.flags.sent_ssl_shutdown or (self.flags.handshake_state != HandshakeState.HANDSHAKE_COMPLETED))) {
-                        _ = self.shutdown(false);
-                        _ = self.triggerCloseCallback();
-                        return false;
-                    }
-                    return true;
+                    _ = self.shutdown(false);
+                    _ = self.triggerCloseCallback();
+                    return false;
                 }
                 if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
                     self.flags.fatal_error = ((ssl_err == BoringSSL.SSL_ERROR_SSL) or (ssl_err == BoringSSL.SSL_ERROR_SYSCALL));
@@ -525,10 +520,6 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                                     if (((self.ssl == null) or self.flags.closed_notified)) {
                                         return false;
                                     }
-                                }
-                                if (((!self.flags.sent_ssl_shutdown) and (self.flags.handshake_state == HandshakeState.HANDSHAKE_COMPLETED))) {
-                                    _ = self.handleWriting(buffer);
-                                    return false;
                                 }
                                 _ = self.shutdown(false);
                                 _ = self.triggerCloseCallback();

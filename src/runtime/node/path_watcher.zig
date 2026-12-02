@@ -201,7 +201,7 @@ pub const _ChangeEvent = struct {
 
 pub fn shouldEmit(self: *_ChangeEvent, hash: u64, timestamp: i64, event_type: _EventType) bool {
             const time_diff = (timestamp - self.timestamp);
-            if ((((self.timestamp == 0) or (time_diff > 1)) or ((self.event_type != event_type) and (self.hash != hash)))) {
+            if (((((self.timestamp == 0) or (time_diff > 1)) or (self.event_type != event_type)) or (self.hash != hash))) {
                 self.timestamp = timestamp;
                 self.event_type = event_type;
                 self.hash = hash;
@@ -242,10 +242,10 @@ pub fn emitUnsuppressed(self: *PathWatcher, event_type: EventType, rel_path: []c
             }
     }
 
-pub fn emitError(self: *PathWatcher, e: bun.sys.Error) void {
+pub fn emitError(self: *PathWatcher, e: bun.sys.Error, close: bool) void {
             for (cp_iter_slice(self.handlers.keys())) |ctx| {
                 _ = &ctx;
-                _ = onPathUpdateFn(ctx, .{ .@"error" = e }, false);
+                _ = onPathUpdateFn(ctx, .{ .@"error" = .{ .err = e, .close = close } }, false);
             }
     }
 
@@ -355,7 +355,7 @@ pub fn f(ctx: _LinuxWalkCtx, abs: [:0]const u8, rel: []const u8, _: bool) void {
                 _ = &e;
                 {
                     if ((ctx.first_err.* == null)) {
-                        ctx.first_err.* = e;
+                        ctx.first_err.* = e.clone(bun.default_allocator);
                     }
                 }
             }
@@ -373,7 +373,7 @@ pub fn f(ctx: _LinuxCreateCtx, abs: [:0]const u8, entry_rel: []const u8, entry_i
                     _ = &e;
                     {
                         if ((ctx.first_err.* == null)) {
-                            ctx.first_err.* = e;
+                            ctx.first_err.* = e.clone(bun.default_allocator);
                         }
                     }
                 }
@@ -413,7 +413,12 @@ return .{ .err = e };
             if ((watcher.recursive and (!watcher.is_file))) {
                 if (walkAndAdd(manager, watcher, watcher.path, "")) |e| {
                     _ = &e;
-                    _ = watcher.emitError(e);
+                    var err_mut = e;
+                    _ = &err_mut;
+                    defer {
+                    _ = err_mut.deinit();
+                    }
+                    _ = watcher.emitError(err_mut, false);
                     _ = watcher.flush();
                 }
             }
@@ -521,7 +526,7 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                 _ = manager.mutex.lock();
                 for (manager.watchers.values()) |w| {
                     _ = &w;
-                    _ = w.emitError(e);
+                    _ = w.emitError(e, true);
                     _ = w.flush();
                 }
                 _ = manager.mutex.unlock();
@@ -621,7 +626,7 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                             _ = abs_spill.deinit(bun.default_allocator);
                             }
                             const child_abs = joinZBufSpill(abs_buf, (&abs_spill), (&.{ watcher.path, owner.subpath, name }));
-                            var add_err = addOne(manager, watcher, child_abs, rel).asErr();
+                            var add_err: ?bun.sys.Error = (if (addOne(manager, watcher, child_abs, rel).asErr()) |e| e.clone(bun.default_allocator) else null);
                             _ = &add_err;
                             const create_ctx = _LinuxCreateCtx{ .m = manager, .w = watcher, .first_err = (blk: {
                             break :blk (&add_err);
@@ -630,7 +635,12 @@ const e: bun.sys.Error = .{ .errno = @truncate(@intFromEnum(errno)), .syscall = 
                             _ = walkSubtree(child_abs, rel, false, create_ctx, _LinuxCreateCtx.f);
                             if (add_err) |e| {
                                 _ = &e;
-                                _ = watcher.emitError(e);
+                                var err_mut = e;
+                                _ = &err_mut;
+                                defer {
+                                _ = err_mut.deinit();
+                                }
+                                _ = watcher.emitError(err_mut, false);
                             }
                         }
                     }
@@ -712,7 +722,7 @@ _ = watcher.emit(.rename, path, is_file);
 _ = watcher.emit(.change, path, is_file);
 },
 .@"error" => |e| {
-_ = watcher.emitError(e);
+_ = watcher.emitError(e, true);
 },
 else => {
 
@@ -1016,7 +1026,7 @@ return .{ .err = e2.withoutPath() };
             _ = manager.unlinkWatcherLocked(watcher);
             _ = watcher.handlers.swapRemove(ctx);
             if ((watcher.handlers.count() > 0)) {
-                _ = watcher.emitError(e);
+                _ = watcher.emitError(e, true);
                 _ = watcher.flush();
                 _ = manager.mutex.unlock();
                 return .{ .err = e.withoutPath() };

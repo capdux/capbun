@@ -103,7 +103,7 @@ pub fn convertStmtsForChunk(c: *LinkerContext, source_index: u32, stmts: *StmtLi
         const output_format = c.options.output_format;
         var module_exports_for_export: ?Expr = null;
         _ = &module_exports_for_export;
-        if (((output_format == .cjs) and chunk.isEntryPoint())) {
+        if (((output_format == .cjs) and chunk.isEntryPointFile(source_index))) {
             module_exports_for_export = Expr.allocate(allocator, E.Dot, E.Dot{ .target = Expr.allocate(allocator, E.Identifier, E.Identifier{ .ref = c.unbound_module_ref }, Logger.Loc.Empty), .name = "exports", .name_loc = Logger.Loc.Empty }, Logger.Loc.Empty);
         }
         for (cp_iter_slice(part_stmts)) |stmt_| {

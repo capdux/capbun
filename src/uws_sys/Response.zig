@@ -359,6 +359,28 @@ pub fn write(self: AnyResponse, data: []const u8) WriteResult {
 });
     }
 
+pub fn tryWriteBody(self: AnyResponse, data: []const u8, is_first: bool) usize {
+            return (switch (self) {
+.TCP => |r| r.tryWriteBody(data, is_first),
+.SSL => |r| r.tryWriteBody(data, is_first),
+.H3 => |r| r.tryWriteBody(data, is_first),
+});
+    }
+
+pub fn spillBody(self: AnyResponse, data: []const u8) void {
+            switch (self) {
+.TCP => |r| {
+_ = r.spillBody(data);
+},
+.SSL => |r| {
+_ = r.spillBody(data);
+},
+.H3 => |r| {
+_ = r.spillBody(data);
+},
+}
+    }
+
 pub fn end(self: AnyResponse, data: []const u8, close_connection: bool) void {
             switch (self) {
 .TCP => |r| {
@@ -739,6 +761,10 @@ extern "c" fn uws_res_get_buffered_amount(ssl: i32, res: *uws_res) callconv(.c) 
 
 extern "c" fn uws_res_write(ssl: i32, res: *uws_res, data: ?[*]const u8, length: *usize) callconv(.c) bool;
 
+extern "c" fn uws_res_try_write_body(ssl: i32, res: *uws_res, data: ?[*]const u8, length: usize, is_first: bool) callconv(.c) usize;
+
+extern "c" fn uws_res_spill_body(ssl: i32, res: *uws_res, data: ?[*]const u8, length: usize) callconv(.c) void;
+
 extern "c" fn uws_res_get_write_offset(ssl: i32, res: *uws_res) callconv(.c) u64;
 
 extern "c" fn uws_res_override_write_offset(ssl: i32, res: *uws_res, off: u64) callconv(.c) void;
@@ -883,6 +909,14 @@ pub fn write(self: *@This(), data: []const u8) WriteResult {
 
 pub fn writeBuffer(self: *@This(), data: []const u8) WriteResult {
             return self.write(data);
+    }
+
+pub fn tryWriteBody(self: *@This(), data: []const u8, is_first: bool) usize {
+            return uws_res_try_write_body(ssl_flag, self.downcast(), data.ptr, data.len, is_first);
+    }
+
+pub fn spillBody(self: *@This(), data: []const u8) void {
+            _ = uws_res_spill_body(ssl_flag, self.downcast(), data.ptr, data.len);
     }
 
 pub fn getWriteOffset(self: *@This()) u64 {

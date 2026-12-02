@@ -319,7 +319,7 @@ pub const CronRegisterJob = struct {
 
 pub fn setErr(self: *CronRegisterJob, comptime fmt: []const u8, args: anytype) void {
             if ((self.err_msg == null)) {
-                self.err_msg = (blk_catch_0: { break :blk_catch_0 ((std.fmt.allocPrint(bun.default_allocator, fmt, args)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+                self.err_msg = ((std.fmt.allocPrint(bun.default_allocator, fmt, args)) catch null);
             }
     }
 
@@ -424,9 +424,9 @@ pub fn finish(self: *CronRegisterJob) void {
             defer if (!__ev_guard_moved) { __ev_guard_moved = true; const __T = @TypeOf(ev_guard); if (@typeInfo(__T) == .optional) { if (ev_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ev_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ev_guard; _drop_val.__cp_deinit(); } };
             if (self.err_msg) |msg| {
                 _ = &msg;
-                _ = (blk_catch_1: { break :blk_catch_1 ((self.promise.rejectWithAsyncStack(self.global, self.global.createErrorInstance("{s}", .{ msg }))) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (self.promise.rejectWithAsyncStack(self.global, self.global.createErrorInstance("{s}", .{ msg }))) |_| {} else |__ce_1| { _ = &__ce_1;  }
             } else {
-                _ = (blk_catch_2: { break :blk_catch_2 ((self.promise.resolve(self.global, .js_undefined)) catch |__ce_2| { _ = &__ce_2;  }); });
+                if (self.promise.resolve(self.global, .js_undefined)) |_| {} else |__ce_2| { _ = &__ce_2;  }
             }
             _ = self.deinit();
     }
@@ -479,18 +479,18 @@ pub fn processCrontabAndInstall(self: *CronRegisterJob) void {
             _ = &result_guard;
             var __result_guard_moved = false; _ = &__result_guard_moved;
             defer if (!__result_guard_moved) { __result_guard_moved = true; const __T = @TypeOf(result_guard); if (@typeInfo(__T) == .optional) { if (result_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { result_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = result_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_3: { break :blk_catch_3 ((filterCrontab(existing_content, self.title, (&result_guard.list))) catch |__ce_3| { _ = &__ce_3; _ = self.setErr("Out of memory building crontab", .{});
+            if (filterCrontab(existing_content, self.title, (&result_guard.list))) |_| {} else |__ce_3| { _ = &__ce_3; _ = self.setErr("Out of memory building crontab", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             var new_entry_guard = OwnedSliceGuard{ .slice = (blk_catch_4: { break :blk_catch_4 ((std.fmt.allocPrint(bun.default_allocator, "# bun-cron: {s}\n{s} '{s}' run --cron-title={s} --cron-period='{s}' '{s}'\n", .{ self.title, self.schedule, self.bun_exe, self.title, self.schedule, self.abs_path })) catch |__ce_4| { _ = &__ce_4; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
             return; }); }) };
             _ = &new_entry_guard;
             var __new_entry_guard_moved = false; _ = &__new_entry_guard_moved;
             defer if (!__new_entry_guard_moved) { __new_entry_guard_moved = true; const __T = @TypeOf(new_entry_guard); if (@typeInfo(__T) == .optional) { if (new_entry_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { new_entry_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = new_entry_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_5: { break :blk_catch_5 ((result_guard.list.appendSlice(new_entry_guard.slice)) catch |__ce_5| { _ = &__ce_5; _ = self.setErr("Out of memory", .{});
+            if (result_guard.list.appendSlice(new_entry_guard.slice)) |_| {} else |__ce_5| { _ = &__ce_5; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             const tmp_path = (blk_catch_6: { break :blk_catch_6 ((makeTempPath("bun-cron-")) catch |__ce_6| { _ = &__ce_6; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
             return; }); });
@@ -501,9 +501,9 @@ pub fn processCrontabAndInstall(self: *CronRegisterJob) void {
             _ = &file_guard;
             var __file_guard_moved = false; _ = &__file_guard_moved;
             defer if (!__file_guard_moved) { __file_guard_moved = true; const __T = @TypeOf(file_guard); if (@typeInfo(__T) == .optional) { if (file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_8: { break :blk_catch_8 ((file_guard.file.writeAll(result_guard.list.items).unwrap()) catch |__ce_8| { _ = &__ce_8; _ = self.setErr("Failed to write temp file", .{});
+            if (file_guard.file.writeAll(result_guard.list.items).unwrap()) |_| {} else |__ce_8| { _ = &__ce_8; _ = self.setErr("Failed to write temp file", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             self.state = .installing_crontab;
             _ = self.stdout_reader.deinit();
             self.stdout_reader = OutputReader.init(CronRegisterJob);
@@ -539,9 +539,9 @@ pub fn startMac(self: *CronRegisterJob) void {
             _ = &launch_agents_dir_guard;
             var __launch_agents_dir_guard_moved = false; _ = &__launch_agents_dir_guard_moved;
             defer if (!__launch_agents_dir_guard_moved) { __launch_agents_dir_guard_moved = true; const __T = @TypeOf(launch_agents_dir_guard); if (@typeInfo(__T) == .optional) { if (launch_agents_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { launch_agents_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = launch_agents_dir_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_11: { break :blk_catch_11 ((bun.FD.cwd().makePath(u8, launch_agents_dir_guard.slice)) catch |__ce_11| { _ = &__ce_11; _ = self.setErr("Failed to create ~/Library/LaunchAgents directory", .{});
+            if (bun.FD.cwd().makePath(u8, launch_agents_dir_guard.slice)) |_| {} else |__ce_11| { _ = &__ce_11; _ = self.setErr("Failed to create ~/Library/LaunchAgents directory", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             const plist_path = (blk_catch_12: { break :blk_catch_12 ((allocPrintZ(bun.default_allocator, "{s}/Library/LaunchAgents/bun.cron.{s}.plist", .{ home, self.title })) catch |__ce_12| { _ = &__ce_12; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
             return; }); });
@@ -582,9 +582,9 @@ pub fn startMac(self: *CronRegisterJob) void {
             _ = &file_guard;
             var __file_guard_moved = false; _ = &__file_guard_moved;
             defer if (!__file_guard_moved) { __file_guard_moved = true; const __T = @TypeOf(file_guard); if (@typeInfo(__T) == .optional) { if (file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_19: { break :blk_catch_19 ((file_guard.file.writeAll(plist_guard.slice).unwrap()) catch |__ce_19| { _ = &__ce_19; _ = self.setErr("Failed to write plist", .{});
+            if (file_guard.file.writeAll(plist_guard.slice).unwrap()) |_| {} else |__ce_19| { _ = &__ce_19; _ = self.setErr("Failed to write plist", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             _ = self.spawnBootout();
     }
 
@@ -733,9 +733,9 @@ pub fn startWindows(self: *CronRegisterJob) void {
             _ = &file_guard;
             var __file_guard_moved = false; _ = &__file_guard_moved;
             defer if (!__file_guard_moved) { __file_guard_moved = true; const __T = @TypeOf(file_guard); if (@typeInfo(__T) == .optional) { if (file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_29: { break :blk_catch_29 ((file_guard.file.writeAll(xml_guard.slice).unwrap()) catch |__ce_29| { _ = &__ce_29; _ = self.setErr("Failed to write temp XML file", .{});
+            if (file_guard.file.writeAll(xml_guard.slice).unwrap()) |_| {} else |__ce_29| { _ = &__ce_29; _ = self.setErr("Failed to write temp XML file", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             const argv: [9]?ConstCString = .{ "schtasks".ptr, "/create".ptr, "/xml".ptr, xml_path.ptr, "/tn".ptr, task_name_guard.slice.ptr, "/np".ptr, "/f".ptr, null };
             _ = self.spawnCmd((&argv), .ignore, .ignore);
     }
@@ -764,7 +764,7 @@ pub const CronRemoveJob = struct {
 
 pub fn setErr(self: *CronRemoveJob, comptime fmt: []const u8, args: anytype) void {
             if ((self.err_msg == null)) {
-                self.err_msg = (blk_catch_30: { break :blk_catch_30 ((std.fmt.allocPrint(bun.default_allocator, fmt, args)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 null; }); });
+                self.err_msg = ((std.fmt.allocPrint(bun.default_allocator, fmt, args)) catch null);
             }
     }
 
@@ -869,9 +869,9 @@ pub fn finish(self: *CronRemoveJob) void {
             defer if (!__ev_guard_moved) { __ev_guard_moved = true; const __T = @TypeOf(ev_guard); if (@typeInfo(__T) == .optional) { if (ev_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ev_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ev_guard; _drop_val.__cp_deinit(); } };
             if (self.err_msg) |msg| {
                 _ = &msg;
-                _ = (blk_catch_32: { break :blk_catch_32 ((self.promise.rejectWithAsyncStack(self.global, self.global.createErrorInstance("{s}", .{ msg }))) catch |__ce_32| { _ = &__ce_32;  }); });
+                if (self.promise.rejectWithAsyncStack(self.global, self.global.createErrorInstance("{s}", .{ msg }))) |_| {} else |__ce_32| { _ = &__ce_32;  }
             } else {
-                _ = (blk_catch_33: { break :blk_catch_33 ((self.promise.resolve(self.global, .js_undefined)) catch |__ce_33| { _ = &__ce_33;  }); });
+                if (self.promise.resolve(self.global, .js_undefined)) |_| {} else |__ce_33| { _ = &__ce_33;  }
             }
             _ = self.deinit();
     }
@@ -922,9 +922,9 @@ pub fn removeCrontabEntry(self: *CronRemoveJob) void {
             _ = &result_guard;
             var __result_guard_moved = false; _ = &__result_guard_moved;
             defer if (!__result_guard_moved) { __result_guard_moved = true; const __T = @TypeOf(result_guard); if (@typeInfo(__T) == .optional) { if (result_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { result_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = result_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_34: { break :blk_catch_34 ((filterCrontab(existing_content, self.title, (&result_guard.list))) catch |__ce_34| { _ = &__ce_34; _ = self.setErr("Out of memory", .{});
+            if (filterCrontab(existing_content, self.title, (&result_guard.list))) |_| {} else |__ce_34| { _ = &__ce_34; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             const tmp_path = (blk_catch_35: { break :blk_catch_35 ((makeTempPath("bun-cron-rm-")) catch |__ce_35| { _ = &__ce_35; _ = self.setErr("Out of memory", .{});
             _ = self.finish();
             return; }); });
@@ -935,9 +935,9 @@ pub fn removeCrontabEntry(self: *CronRemoveJob) void {
             _ = &file_guard;
             var __file_guard_moved = false; _ = &__file_guard_moved;
             defer if (!__file_guard_moved) { __file_guard_moved = true; const __T = @TypeOf(file_guard); if (@typeInfo(__T) == .optional) { if (file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = file_guard; _drop_val.__cp_deinit(); } };
-            _ = (blk_catch_37: { break :blk_catch_37 ((file_guard.file.writeAll(result_guard.list.items).unwrap()) catch |__ce_37| { _ = &__ce_37; _ = self.setErr("Failed to write temp file", .{});
+            if (file_guard.file.writeAll(result_guard.list.items).unwrap()) |_| {} else |__ce_37| { _ = &__ce_37; _ = self.setErr("Failed to write temp file", .{});
             _ = self.finish();
-            return; }); });
+            return; }
             self.state = .installing_crontab;
             _ = self.stdout_reader.deinit();
             self.stdout_reader = OutputReader.init(CronRemoveJob);
@@ -1195,9 +1195,9 @@ pub fn onTimerFire(self: *CronJob, vm: *jsc.VirtualMachine) void {
 _ = self.ref();
                 self.pending_ref = true;
                 _ = js.pendingPromiseSetCached(js_this, self.global, result);
-                _ = (blk_catch_42: { break :blk_catch_42 ((result.then(self.global, self, onPromiseResolve, onPromiseReject)) catch |__ce_42| { _ = &__ce_42; _ = js.pendingPromiseSetCached(js_this, self.global, .js_undefined);
+                if (result.then(self.global, self, onPromiseResolve, onPromiseReject)) |_| {} else |__ce_42| { _ = &__ce_42; _ = js.pendingPromiseSetCached(js_this, self.global, .js_undefined);
                 _ = self.releasePendingRef();
-                break :blk_catch_42 self.scheduleNext(vm); }); });
+                _ = self.scheduleNext(vm); }
                 return;
 },
 .fulfilled => {
@@ -1319,6 +1319,47 @@ pub fn register(globalObject: *jsc.JSGlobalObject, schedule_arg: jsc.JSValue, ca
     pub const Bun__CronJob__onPromiseReject = jsc.toJSHostFn(onPromiseReject);
 };
 
+pub const CronZone = struct {
+    cal: ?*anyopaque = null,
+    is_utc: bool = false,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *CronZone) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.cal) |c| {
+                _ = &c;
+                _ = Bun__CronTz__close(c);
+                self.cal = null;
+            }
+    }
+
+pub fn msToDateTime(self: CronZone, globalObject: *jsc.JSGlobalObject, ms: f64) jsc.JSGlobalObject.GregorianDateTime {
+            if (self.is_utc) {
+                return globalObject.msToGregorianDateTimeUTC(ms);
+            }
+            if (self.cal) |c| {
+                _ = &c;
+                var dt: jsc.JSGlobalObject.GregorianDateTime = undefined;
+                _ = &dt;
+                _ = Bun__msToGregorianDateTimeInZone(globalObject, ms, c, (&dt.year), (&dt.month), (&dt.day), (&dt.hour), (&dt.minute), (&dt.second), (&dt.weekday));
+                return dt;
+            }
+            return globalObject.msToGregorianDateTimeLocal(ms);
+    }
+
+pub fn dateTimeToMS(self: CronZone, globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32) bun.JSError!f64 {
+            if (self.is_utc) {
+                return globalObject.gregorianDateTimeToMSUTC(year, month, day, hour, minute, second, millisecond);
+            }
+            if (self.cal) |c| {
+                _ = &c;
+                return Bun__gregorianDateTimeToMSInZone(globalObject, year, month, day, hour, minute, second, millisecond, c);
+            }
+            return globalObject.gregorianDateTimeToMSLocal(year, month, day, hour, minute, second, millisecond);
+    }
+};
+
 pub const ScheduleType = union(enum) {
     by_day: void,
     by_week: u8,
@@ -1365,7 +1406,7 @@ pub fn onReaderError(job: *Self, e: bun.sys.Error) void {
             _ = bun.assert((job.remaining_fds > 0));
             job.remaining_fds = (job.remaining_fds - 1);
             if ((job.err_msg == null)) {
-                job.err_msg = (blk_catch_0: { break :blk_catch_0 ((std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ @tagName(e.getErrno()) })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+                job.err_msg = ((std.fmt.allocPrint(bun.default_allocator, "Failed to read process output: {s}", .{ @tagName(e.getErrno()) })) catch null);
             }
             _ = job.maybeFinished();
     }
@@ -1387,8 +1428,16 @@ pub fn getCronObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSVa
         return cron_fn;
 }
 
+extern "c" fn Bun__CronTz__open(name: [*]const u8, len: usize) callconv(.c) ?*anyopaque;
+
+extern "c" fn Bun__CronTz__close(cal: ?*anyopaque) callconv(.c) void;
+
+extern "c" fn Bun__msToGregorianDateTimeInZone(globalObject: *jsc.JSGlobalObject, ms: f64, cal: *anyopaque, year: *i32, month: *i32, day: *i32, hour: *i32, minute: *i32, second: *i32, weekday: *i32) callconv(.c) void;
+
+extern "c" fn Bun__gregorianDateTimeToMSInZone(globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, cal: *anyopaque) callconv(.c) f64;
+
 pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        const args = callframe.argumentsAsArray(2);
+        const args = callframe.argumentsAsArray(3);
         if ((!args[0].isString())) {
             return globalObject.throwInvalidArguments("Bun.cron.parse() expects a string cron expression as the first argument", .{});
         }
@@ -1417,7 +1466,42 @@ pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         if ((std.math.isNan(from_ms) or (@abs(from_ms) > MAX_ECMASCRIPT_TIME))) {
             return globalObject.throwInvalidArguments("Invalid date value", .{});
         }
-        const next_ms_opt = try parsed.next(globalObject, from_ms);
+        var zone = CronZone{  };
+        _ = &zone;
+        var __zone_moved = false; _ = &__zone_moved;
+        defer if (!__zone_moved) { __zone_moved = true; const __T = @TypeOf(zone); if (@typeInfo(__T) == .optional) { if (zone) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { zone.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = zone; _drop_val.__cp_deinit(); } };
+        if ((((args[2] != .zero) and (!args[2].isUndefined())) and (args[2] != .@"null"))) {
+            if ((!args[2].isObject())) {
+                return globalObject.throwInvalidArguments("Bun.cron.parse() expects options to be an object", .{});
+            }
+            if (try args[2].getOptional(globalObject, "tz", jsc.JSValue)) |tz_val| {
+                _ = &tz_val;
+                if (((!tz_val.isUndefined()) and (tz_val != .@"null"))) {
+                    if ((!tz_val.isString())) {
+                        return globalObject.throwInvalidArguments("Bun.cron: tz must be a string", .{});
+                    }
+                    var tz_str_guard = BunStringGuard{ .str = try tz_val.toBunString(globalObject) };
+                    _ = &tz_str_guard;
+                    var __tz_str_guard_moved = false; _ = &__tz_str_guard_moved;
+                    defer if (!__tz_str_guard_moved) { __tz_str_guard_moved = true; const __T = @TypeOf(tz_str_guard); if (@typeInfo(__T) == .optional) { if (tz_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { tz_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = tz_str_guard; _drop_val.__cp_deinit(); } };
+                    var tz_slice_guard = ZigSliceGuard{ .slice = tz_str_guard.str.toUTF8(bun.default_allocator) };
+                    _ = &tz_slice_guard;
+                    var __tz_slice_guard_moved = false; _ = &__tz_slice_guard_moved;
+                    defer if (!__tz_slice_guard_moved) { __tz_slice_guard_moved = true; const __T = @TypeOf(tz_slice_guard); if (@typeInfo(__T) == .optional) { if (tz_slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { tz_slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = tz_slice_guard; _drop_val.__cp_deinit(); } };
+                    const tz_name = tz_slice_guard.slice.slice();
+                    if (bun.strings.eqlComptime(tz_name, "UTC")) {
+                        zone.is_utc = true;
+                    } else {
+                        const cal = Bun__CronTz__open(tz_name.ptr, tz_name.len);
+                        if ((cal == null)) {
+                            return globalObject.throwInvalidArguments("Bun.cron: unknown time zone '{s}'", .{ tz_name });
+                        }
+                        zone.cal = cal;
+                    }
+                }
+            }
+        }
+        const next_ms_opt = try parsed.nextInZone(globalObject, from_ms, zone);
         if ((next_ms_opt == null)) {
             return jsc.JSValue.@"null";
         }
@@ -1486,9 +1570,9 @@ pub fn spawnCmdGeneric(comptime Self: type, job: *Self, argv: anytype, stdin_opt
                     job.stdout_reader.flags.memfd = false;
                     job.stdout_reader.flags.received_eof = false;
                     job.stdout_reader.flags.closed_without_reporting = false;
-                    _ = (blk_catch_49: { break :blk_catch_49 ((job.stdout_reader.start(stdout, true).unwrap()) catch |__ce_49| { _ = &__ce_49; _ = job.setErr("Failed to start reading stdout", .{});
+                    if (job.stdout_reader.start(stdout, true).unwrap()) |_| {} else |__ce_49| { _ = &__ce_49; _ = job.setErr("Failed to start reading stdout", .{});
                     _ = job.finish();
-                    return; }); });
+                    return; }
                     if (job.stdout_reader.handle.getPoll()) |p| {
                         _ = &p;
                         _ = p.flags.insert(.socket);
@@ -1503,9 +1587,9 @@ pub fn spawnCmdGeneric(comptime Self: type, job: *Self, argv: anytype, stdin_opt
             if ((spawned.stderr == .buffer)) {
                 job.stderr_reader.parent = job;
                 job.remaining_fds = (job.remaining_fds + 1);
-                _ = (blk_catch_50: { break :blk_catch_50 ((job.stderr_reader.startWithCurrentPipe().unwrap()) catch |__ce_50| { _ = &__ce_50; _ = job.setErr("Failed to start reading stderr", .{});
+                if (job.stderr_reader.startWithCurrentPipe().unwrap()) |_| {} else |__ce_50| { _ = &__ce_50; _ = job.setErr("Failed to start reading stderr", .{});
                 _ = job.finish();
-                return; }); });
+                return; }
             }
         }
         var process = spawned.toProcess(jsc.VirtualMachine.get().eventLoop(), false);

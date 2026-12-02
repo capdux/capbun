@@ -986,6 +986,8 @@ function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
   if ((self[kended] || self._readableState?.ended) && !self.readableEnded) {
     self.once("end", self[kOnUpgradedClose]);
+  } else if (!self.allowHalfOpen && self.writableEnding && !self.writableFinished && !self._hadError && !self.destroyed) {
+    self.once("finish", self[kOnUpgradedClose]);
   } else {
     self.destroy();
   }

@@ -4630,8 +4630,12 @@ pub export fn Blob__getFileNameString(blob: *Blob) callconv(.c) String {
         return String.empty;
 }
 
+pub export fn Blob__isBlob(value: JSValue) callconv(.c) bool {
+        return (value.as(Blob) != null);
+}
+
 pub export fn Blob__getDataPtr(value: JSValue) callconv(.c) ?*anyopaque {
-        const blob_opt = Blob.fromJS(value);
+        const blob_opt = value.as(Blob);
         if ((blob_opt == null)) {
             return null;
         }
@@ -4646,7 +4650,7 @@ pub export fn Blob__getDataPtr(value: JSValue) callconv(.c) ?*anyopaque {
 }
 
 pub export fn Blob__getSize(value: JSValue) callconv(.c) usize {
-        const blob_opt = Blob.fromJS(value);
+        const blob_opt = value.as(Blob);
         if ((blob_opt == null)) {
             return 0;
         }
@@ -4655,7 +4659,7 @@ pub export fn Blob__getSize(value: JSValue) callconv(.c) usize {
 }
 
 pub export fn Blob__isFileOrS3(value: JSValue) callconv(.c) bool {
-        const blob_opt = Blob.fromJS(value);
+        const blob_opt = value.as(Blob);
         if ((blob_opt == null)) {
             return false;
         }

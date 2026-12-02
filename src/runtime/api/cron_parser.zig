@@ -94,6 +94,19 @@ pub const NameKind = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const LocalZone = struct {
+
+pub fn msToDateTime(self: LocalZone, globalObject: *jsc.JSGlobalObject, ms: f64) jsc.JSGlobalObject.GregorianDateTime {
+        _ = self;
+            return globalObject.msToGregorianDateTimeLocal(ms);
+    }
+
+pub fn dateTimeToMS(self: LocalZone, globalObject: *jsc.JSGlobalObject, y: i32, m: i32, d: i32, h: i32, mi: i32, s: i32, ms: i32) bun.JSError!f64 {
+        _ = self;
+            return globalObject.gregorianDateTimeToMSLocal(y, m, d, h, mi, s, ms);
+    }
+};
+
 pub const CronExpression = struct {
     minutes: u64,
     hours: u32,
@@ -168,24 +181,28 @@ pub fn formatNumeric(self: *const CronExpression, buf: *[512]u8) []const u8 {
     }
 
 pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f64) bun.JSError!?f64 {
+            return self.nextInZone(globalObject, from_ms, LocalZone{  });
+    }
+
+pub fn nextInZone(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f64, zone: anytype) bun.JSError!?f64 {
             const MAX_ECMASCRIPT_TIME: f64 = 8640000000000000.0;
             if ((std.math.isNan(from_ms) or (@abs(from_ms) > MAX_ECMASCRIPT_TIME))) {
                 return null;
             }
-            const prev_dt = globalObject.msToGregorianDateTimeLocal(from_ms);
+            const prev_dt = zone.msToDateTime(globalObject, from_ms);
             const start_year = prev_dt.year;
             var cur_ms: f64 = ((@floor((from_ms / 60000.0)) + 1.0) * 60000.0);
             _ = &cur_ms;
             if ((cur_ms > MAX_ECMASCRIPT_TIME)) {
                 return null;
             }
-            var dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+            var dt = zone.msToDateTime(globalObject, cur_ms);
             _ = &dt;
             if ((((dt.year == prev_dt.year) and (dt.month == prev_dt.month)) and (dt.day == prev_dt.day))) {
                 const gap_start_min: i32 = (((prev_dt.hour * 60) + prev_dt.minute) + 1);
                 const gap_end_min: i32 = ((dt.hour * 60) + dt.minute);
                 if ((gap_end_min > (gap_start_min + 1))) {
-                    if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)) |gap_ms| {
+                    if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms, zone)) |gap_ms| {
                         _ = &gap_ms;
                         return gap_ms;
                     }
@@ -193,24 +210,24 @@ pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f6
             }
             while (((dt.year - start_year) <= 8)) {
                 if ((!bitSet(u16, self.months, @intCast(dt.month)))) {
-                    const next_ms = try globalObject.gregorianDateTimeToMSLocal(dt.year, (dt.month + 1), 1, 0, 0, 0, 0);
+                    const next_ms = try zone.dateTimeToMS(globalObject, dt.year, (dt.month + 1), 1, 0, 0, 0, 0);
                     if ((std.math.isNan(next_ms) or (next_ms > MAX_ECMASCRIPT_TIME))) {
                         return null;
                     }
                     cur_ms = (if ((next_ms > cur_ms)) next_ms else (cur_ms + 60000.0));
-                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                    dt = zone.msToDateTime(globalObject, cur_ms);
                     continue;
                 }
                 const day_ok = bitSet(u32, self.days, @intCast(dt.day));
                 const weekday_ok = bitSet(u8, self.weekdays, @intCast(dt.weekday));
                 const day_match = (if (((!self.days_is_wildcard) and (!self.weekdays_is_wildcard))) (day_ok or weekday_ok) else (day_ok and weekday_ok));
                 if ((!day_match)) {
-                    const next_ms = try globalObject.gregorianDateTimeToMSLocal(dt.year, dt.month, (dt.day + 1), 0, 0, 0, 0);
+                    const next_ms = try zone.dateTimeToMS(globalObject, dt.year, dt.month, (dt.day + 1), 0, 0, 0, 0);
                     if ((std.math.isNan(next_ms) or (next_ms > MAX_ECMASCRIPT_TIME))) {
                         return null;
                     }
                     cur_ms = (if ((next_ms > cur_ms)) next_ms else (cur_ms + 60000.0));
-                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                    dt = zone.msToDateTime(globalObject, cur_ms);
                     continue;
                 }
                 if ((!bitSet(u32, self.hours, @intCast(dt.hour)))) {
@@ -220,12 +237,12 @@ pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f6
                         return null;
                     }
                     cur_ms = step_ms;
-                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                    dt = zone.msToDateTime(globalObject, cur_ms);
                     if ((((dt.year == before_dt.year) and (dt.month == before_dt.month)) and (dt.day == before_dt.day))) {
                         const gap_start_min: i32 = ((before_dt.hour * 60) + 60);
                         const gap_end_min: i32 = ((dt.hour * 60) + dt.minute);
                         if ((gap_end_min > gap_start_min)) {
-                            if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms)) |gap_ms| {
+                            if (try self.firstMatchInGap(globalObject, dt.year, dt.month, dt.day, gap_start_min, gap_end_min, from_ms, zone)) |gap_ms| {
                                 _ = &gap_ms;
                                 return gap_ms;
                             }
@@ -238,7 +255,7 @@ pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f6
                     if ((cur_ms > MAX_ECMASCRIPT_TIME)) {
                         return null;
                     }
-                    dt = globalObject.msToGregorianDateTimeLocal(cur_ms);
+                    dt = zone.msToDateTime(globalObject, cur_ms);
                     continue;
                 }
                 return cur_ms;
@@ -246,14 +263,14 @@ pub fn next(self: CronExpression, globalObject: *jsc.JSGlobalObject, from_ms: f6
             return null;
     }
 
-pub fn firstMatchInGap(self: CronExpression, globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, start_min: i32, end_min: i32, from_ms: f64) bun.JSError!?f64 {
+pub fn firstMatchInGap(self: CronExpression, globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, start_min: i32, end_min: i32, from_ms: f64, zone: anytype) bun.JSError!?f64 {
             var total_min = start_min;
             _ = &total_min;
             while ((total_min < end_min)) : (total_min = (total_min + 1)) {
                 const h = @divTrunc(total_min, 60);
                 const m = @rem(total_min, 60);
                 if (((((h >= 0) and (h < 24)) and bitSet(u32, self.hours, @intCast(h))) and bitSet(u64, self.minutes, @intCast(m)))) {
-                    const shifted_ms = try globalObject.gregorianDateTimeToMSLocal(year, month, day, h, m, 0, 0);
+                    const shifted_ms = try zone.dateTimeToMS(globalObject, year, month, day, h, m, 0, 0);
                     if ((((!std.math.isNan(shifted_ms)) and (shifted_ms <= 8640000000000000.0)) and (shifted_ms > from_ms))) {
                         return shifted_ms;
                     }
@@ -264,14 +281,7 @@ pub fn firstMatchInGap(self: CronExpression, globalObject: *jsc.JSGlobalObject, 
     pub const Error = CronError;
 };
 
-pub const CronError = error{
-    InvalidField,
-    InvalidStep,
-    InvalidRange,
-    InvalidNumber,
-    TooManyFields,
-    TooFewFields,
-};
+pub const CronError = error{ InvalidField, InvalidStep, InvalidRange, InvalidNumber, TooManyFields, TooFewFields };
 const all_hours: u32 = 16777215;
 pub const all_days: u32 = 4294967294;
 pub const all_months: u16 = 8190;

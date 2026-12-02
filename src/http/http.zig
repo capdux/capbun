@@ -991,10 +991,14 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
             }
             return;
         }
+        const is_preconnect = self.flags.is_preconnect_only;
         const maybe_socket = (blk_catch_3: { break :blk_catch_3 ((http_thread.connect(is_ssl, self)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
         _ = self.fail(e);
         return; }); });
         if ((maybe_socket == null)) {
+            return;
+        }
+        if (is_preconnect) {
             return;
         }
         var socket = maybe_socket.?;

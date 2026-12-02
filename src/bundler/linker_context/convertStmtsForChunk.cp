@@ -47,7 +47,7 @@ pub fn convertStmtsForChunk(
     // importing itself should not see the "__esModule" marker but a CommonJS module
     // importing us should see the "__esModule" marker.
     let module_exports_for_export: Expr? = null;
-    if (output_format == .cjs && chunk.isEntryPoint()) {
+    if (output_format == .cjs && chunk.isEntryPointFile(source_index)) {
         module_exports_for_export = Expr.allocate(
             allocator,
             E.Dot,

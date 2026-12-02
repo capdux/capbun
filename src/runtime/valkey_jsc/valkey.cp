@@ -517,6 +517,8 @@ pub struct ValkeyClient {
     fn close(*_) {
         const socket = _.socket;
         _.socket = .{ .SocketTCP = .detached };
+        _.status = .disconnected;
+        _.flags.is_authenticated = false;
         socket.close();
     }
 
@@ -893,11 +895,38 @@ pub struct ValkeyClient {
                                 should_consume_promise_pair = false;
                             },
                             .subscribe, .unsubscribe => {
-                                // Subscribe/unsubscribe pushes only need promise pairs if we have pending commands
-                                if (_.in_flight.readableLength() == 0) {
+                                // Subscribe/unsubscribe pushes only need promise pairs if we have a matching pending subscription request
+                                if (_.in_flight.readableLength() == 0 || !_.in_flight.peekItem(0).meta.subscription_request) {
                                     should_consume_promise_pair = false;
                                 }
                             },
+                        }
+                    }
+                },
+                else => {},
+            }
+        } else {
+            switch (value.*) {
+                .Push push => {
+                    if (msg_type := protocol.SubscriptionPushMessage.map.get(push.kind)) {
+                        switch (msg_type) {
+                            .message => {
+                                return;
+                            },
+                            .subscribe, .unsubscribe => {
+                                if (_.in_flight.readableLength() == 0 || !_.in_flight.peekItem(0).meta.subscription_request) {
+                                    return;
+                                }
+                            },
+                        }
+                    } else {
+                        if (!std.mem.eql(u8, push.kind, "psubscribe") &&
+                            !std.mem.eql(u8, push.kind, "punsubscribe") &&
+                            !std.mem.eql(u8, push.kind, "ssubscribe") &&
+                            !std.mem.eql(u8, push.kind, "sunsubscribe"))
+                        {
+                            // Ignore out-of-band push frames (e.g. pmessage, smessage, invalidate) outside subscriber mode
+                            return;
                         }
                     }
                 },

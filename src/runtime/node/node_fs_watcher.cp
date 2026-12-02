@@ -103,10 +103,15 @@ pub union(enum) _StringOrBytesToDecode {
 
 pub type _EventPathString = if (Environment.isWindows) _StringOrBytesToDecode else []const u8;
 
+pub struct _ErrorEvent {
+    err: bun.sys.Error,
+    close: bool,
+}
+
 pub union(_EventType) _Event {
     rename: _EventPathString,
     change: _EventPathString,
-    @"error": bun.sys.Error,
+    @"error": _ErrorEvent,
     abort: void,
     close: void,
     no_filename: PosixWatcher.PathWatcher.EventType,
@@ -115,7 +120,7 @@ pub union(_EventType) _Event {
         return switch (event) {
             .rename path => .{ .rename = (bun.default_allocator.dupe(u8, path)?) },
             .change path => .{ .change = (bun.default_allocator.dupe(u8, path)?) },
-            .@"error" e => .{ .@"error" = e.clone(bun.default_allocator) },
+            .@"error" ev => .{ .@"error" = .{ .err = ev.err.clone(bun.default_allocator), .close = ev.close } },
             .no_filename event_type => .{ .no_filename = event_type },
             .abort => .abort,
             .close => .close,
@@ -132,7 +137,7 @@ pub union(_EventType) _Event {
                 else => bun.default_allocator.free(event.change),
                 .windows => event.change.deinit(),
             },
-            .@"error" => event.@"error".deinit(),
+            .@"error" => event.@"error".err.deinit(),
             else => {},
         }
     }
@@ -192,8 +197,8 @@ pub struct _FSWatchTaskPosix {
                 .change file_path => {
                     _.ctx.emit(file_path, .change);
                 },
-                .@"error" e => {
-                    _.ctx.emitError(e);
+                .@"error" ev => {
+                    _.ctx.emitError(ev.err, ev.close);
                 },
                 .no_filename event_type => {
                     _.ctx.emitNullFilename(event_type);
@@ -241,7 +246,7 @@ pub struct _FSWatchTaskPosix {
 }
 
 pub struct _FSWatchTaskWindows {
-    event: _Event = .{ .@"error" = .{ .errno = @intFromEnum(bun.sys.SystemErrno.EINVAL), .syscall = .watch } },
+    event: _Event = .{ .@"error" = .{ .err = .{ .errno = @intFromEnum(bun.sys.SystemErrno.EINVAL), .syscall = .watch }, .close = true } },
     ctx: *FSWatcher,
 
     /// Unused: To match the API of the posix version
@@ -289,8 +294,8 @@ pub struct _FSWatchTaskWindows {
                     bun.default_allocator.free(bytes);
                 }
             },
-            .@"error" e => {
-                watcher.emitError(e);
+            .@"error" ev => {
+                watcher.emitError(ev.err, ev.close);
             },
             .no_filename event_type => {
                 watcher.emitNullFilename(event_type);
@@ -600,9 +605,8 @@ pub struct FSWatcher {
         }
     }
 
-    fn emitError(*_, e: bun.sys.Error) {
+    fn emitError(*_, e: bun.sys.Error, should_close: bool) {
         if (_.closed) return;
-        const close_guard = CloseGuard<FSWatcher>{ ptr: _ };
 
         if (_.js_this != .zero) {
             const js_this = _.js_this;
@@ -620,6 +624,10 @@ pub struct FSWatcher {
                     &args,
                 ) catch err_val => _.globalThis.reportActiveExceptionAsUnhandled(err_val);
             }
+        }
+
+        if (should_close) {
+            _.close();
         }
     }
 

@@ -142,4 +142,30 @@ void JSVMClientData::reconcileWeakReferencesAtGCEnd(JSC::VM& vm, JSC::Collection
     Bun::JSCTaskScheduler::cancelWorkOfDeadRealms(this, vm);
 }
 
+std::unique_ptr<JSC::IsoSubspace> createServerIsoSubspace(JSC::VM& vm, JSHeapData& heapData, const SubspaceForInit& init, JSC::HeapCellType& (*getCustomHeapCellType)(JSHeapData&))
+{
+    JSC::Heap& heap = vm.heap;
+    const JSC::HeapCellType* cellType;
+    switch (init.cellType) {
+    case SubspaceForInit::CellType::Custom:
+        cellType = &getCustomHeapCellType(heapData);
+        break;
+    case SubspaceForInit::CellType::Destructible:
+        cellType = &heap.destructibleObjectHeapCellType;
+        break;
+    case SubspaceForInit::CellType::Cell:
+        cellType = &heap.cellHeapCellType;
+        break;
+    }
+    auto uniqueSubspace = makeUnique<JSC::IsoSubspace>("T"_s, heap, *cellType, init.cellSize, init.numberOfLowerTierPreciseCells);
+    if (init.hasOutputConstraints)
+        heapData.outputConstraintSpaces().append(uniqueSubspace.get());
+    return uniqueSubspace;
+}
+
+std::unique_ptr<JSC::GCClient::IsoSubspace> createClientIsoSubspace(JSC::IsoSubspace& space)
+{
+    return makeUnique<JSC::GCClient::IsoSubspace>(space);
+}
+
 } // namespace WebCore

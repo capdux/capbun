@@ -225,6 +225,14 @@ export @opaque struct Response {
         let len: usize = data.len;
         return if (uws_h3_res_write(_, data.ptr, &len)) WriteResult{ want_more: len } else WriteResult{ backpressure: len };
     }
+    fn tryWriteBody(*_, data: string, is_first: bool): usize {
+        * = is_first;
+        * = _.write(data);
+        return data.len;
+    }
+    fn spillBody(*_, data: string) {
+        * = _.write(data);
+    }
     fn writeStatus(*_, status: string) { uws_h3_res_write_status(_, status.ptr, status.len); }
     fn writeHeader(*_, key: string, value: string) { uws_h3_res_write_header(_, key.ptr, key.len, value.ptr, value.len); }
     fn writeHeaderInt(*_, key: string, value: u64) { uws_h3_res_write_header_int(_, key.ptr, key.len, value); }

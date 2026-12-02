@@ -26,6 +26,7 @@
 #include "JavaScriptCore/JSInternalFieldObjectImplInlines.h"
 #include "JSDOMException.h"
 #include "JSDOMExceptionHandling.h"
+#include <cmath>
 #include <openssl/err.h>
 #include "ErrorCode.h"
 #include "ErrorStackTrace.h"
@@ -661,6 +662,58 @@ WTF::String ERR_INVALID_ARG_TYPE(JSC::ThrowScope& scope, JSC::JSGlobalObject* gl
     return ERR_INVALID_ARG_TYPE(scope, globalObject, arg_name, expected_type, val_actual_value);
 }
 
+// Port of Node's addNumericalSeparator: groups digits in threes from the right
+// ("18446744073709551616" -> "18_446_744_073_709_551_616").
+static WTF::String addNumericalSeparator(const WTF::String& val)
+{
+    WTF::String res = emptyString();
+    unsigned start = (!val.isEmpty() && val[0] == '-') ? 1 : 0;
+    unsigned i = val.length();
+    for (; i >= start + 4; i -= 3) {
+        res = makeString("_"_s, StringView(val).substring(i - 3, 3), res);
+    }
+    return makeString(StringView(val).substring(0, i), res);
+}
+
+// ERR_OUT_OF_RANGE renders the received value with numeric separators for
+// integers and bigints whose magnitude exceeds 2**32, matching Node.
+static void appendOutOfRangeReceived(JSC::JSGlobalObject* globalObject, WTF::StringBuilder& builder, JSValue input)
+{
+    if (input.isNumber()) {
+        double d = input.asNumber();
+        if (std::isfinite(d) && std::trunc(d) == d && std::abs(d) > 4294967296.0) {
+            builder.append(addNumericalSeparator(input.toWTFString(globalObject)));
+            return;
+        }
+        if (d == 0.0 && std::signbit(d)) {
+            builder.append("-0"_s);
+            return;
+        }
+    } else if (input.isBigInt()) {
+        auto& vm = JSC::getVM(globalObject);
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        WTF::String digits = input.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, );
+        StringView magnitude = StringView(digits).substring(digits.startsWith('-') ? 1 : 0);
+        bool beyond32Bits = magnitude.length() > 10;
+        if (magnitude.length() == 10) {
+            constexpr const char limit[] = "4294967296";
+            for (unsigned i = 0; i < 10; i++) {
+                if (magnitude[i] != static_cast<char16_t>(limit[i])) {
+                    beyond32Bits = magnitude[i] > static_cast<char16_t>(limit[i]);
+                    break;
+                }
+            }
+        }
+        if (beyond32Bits)
+            digits = addNumericalSeparator(digits);
+        builder.append(digits);
+        builder.append('n');
+        return;
+    }
+    JSValueToStringSafe(globalObject, builder, input);
+}
+
 WTF::String ERR_OUT_OF_RANGE(JSC::ThrowScope& scope, JSC::JSGlobalObject* globalObject, JSValue val_arg_name, JSValue val_range, JSValue val_input)
 {
     auto* arg_name_str = val_arg_name.toString(globalObject);
@@ -679,7 +732,7 @@ WTF::String ERR_OUT_OF_RANGE(JSC::ThrowScope& scope, JSC::JSGlobalObject* global
     builder.append("\" is out of range. It must be "_s);
     builder.append(range);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, val_input);
+    appendOutOfRangeReceived(globalObject, builder, val_input);
     RETURN_IF_EXCEPTION(scope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {
@@ -805,7 +858,7 @@ JSC::EncodedJSValue OUT_OF_RANGE(JSC::ThrowScope& throwScope, JSC::JSGlobalObjec
     builder.append(" and <= "_s);
     builder.append(upper);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, actual);
+    Message::appendOutOfRangeReceived(globalObject, builder, actual);
     RELEASE_RETURN_IF_EXCEPTION(throwScope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {
@@ -833,7 +886,7 @@ JSC::EncodedJSValue OUT_OF_RANGE(JSC::ThrowScope& throwScope, JSC::JSGlobalObjec
     builder.append(" and <= "_s);
     builder.append(upper);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, actual);
+    Message::appendOutOfRangeReceived(globalObject, builder, actual);
     RELEASE_RETURN_IF_EXCEPTION(throwScope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {
@@ -860,7 +913,7 @@ JSC::EncodedJSValue OUT_OF_RANGE(JSC::ThrowScope& throwScope, JSC::JSGlobalObjec
     builder.append(bound == LOWER ? ">= "_s : "<= "_s);
     builder.append(bound_num);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, actual);
+    Message::appendOutOfRangeReceived(globalObject, builder, actual);
     RELEASE_RETURN_IF_EXCEPTION(throwScope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {
@@ -886,7 +939,7 @@ JSC::EncodedJSValue OUT_OF_RANGE(JSC::ThrowScope& throwScope, JSC::JSGlobalObjec
     builder.append("\" is out of range. It must be "_s);
     builder.append(msg);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, actual);
+    Message::appendOutOfRangeReceived(globalObject, builder, actual);
     RELEASE_RETURN_IF_EXCEPTION(throwScope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {
@@ -907,7 +960,7 @@ JSC::EncodedJSValue OUT_OF_RANGE(JSC::ThrowScope& throwScope, JSC::JSGlobalObjec
     builder.append("\" is out of range. It must be "_s);
     builder.append(msg);
     builder.append(". Received "_s);
-    JSValueToStringSafe(globalObject, builder, actual);
+    Message::appendOutOfRangeReceived(globalObject, builder, actual);
     RELEASE_RETURN_IF_EXCEPTION(throwScope, {});
 
     if (builder.hasOverflowed()) [[unlikely]] {

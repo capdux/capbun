@@ -460,10 +460,28 @@ pub struct FreeSliceGuard<T> {
                     }
                 },
                 .s_export_default => |st| {
+                    const alias_of_import = switch (st.value) {
+                        .expr expr => blk: {
+                            if (!p.options.bundle) break :blk Ref.None;
+                            const ref_ = switch (expr.data) {
+                                .e_identifier id => id.ref,
+                                .e_import_identifier id => id.ref,
+                                else => Ref.None,
+                            };
+                            if (ref_.isValid() && p.symbols.items[ref_.innerIndex()].kind == .import && p.symbols.items[ref_.innerIndex()].import_item_status != .generated) {
+                                break :blk ref_;
+                            }
+                            break :blk Ref.None;
+                        },
+                        else => Ref.None,
+                    };
                     // This is defer'd so that we still record export default for identifiers
                     defer {
                         if (def_ref := st.default_name.ref) {
                             p.recordExport(st.default_name.loc, "default", def_ref) catch {};
+                            if (alias_of_import.isValid()) {
+                                p.export_default_alias_of_import = alias_of_import;
+                            }
                         }
                     }
 

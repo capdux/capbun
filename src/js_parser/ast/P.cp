@@ -726,6 +726,7 @@ pub fn NewParser_(
         is_import_item: RefMap = {},
         named_imports: NamedImportsType,
         named_exports: js_ast.Ast.NamedExports,
+        export_default_alias_of_import: Ref = Ref.None,
         import_namespace_cc_map: Map(ImportNamespaceCallOrConstruct, bool) = {},
 
         // When we're only scanning the imports
@@ -4531,19 +4532,32 @@ pub fn NewParser_(
                     continue;
                 }
 
-                if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&(property.key ?? unreachable))) {
-                    return false;
-                }
-
-                if (property.value != null) {
-                    if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&property.value.?)) {
+                if (property.flags.contains(.is_computed)) {
+                    let key = (property.key ?? return false).unwrapInlined();
+                    const is_reference = switch (key.data) {
+                        .e_identifier,
+                        .e_import_identifier,
+                        .e_commonjs_export_identifier,
+                        .e_dot,
+                        => true,
+                        else => false,
+                    };
+                    if (!key.isPrimitiveLiteral() && !(is_reference && p.exprCanBeRemovedIfUnusedWithoutDCECheck(&key))) {
                         return false;
                     }
                 }
 
-                if (property.initializer != null) {
-                    if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&property.initializer.?)) {
-                        return false;
+                if (property.flags.contains(.is_static)) {
+                    if (property.value != null) {
+                        if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&property.value.?)) {
+                            return false;
+                        }
+                    }
+
+                    if (property.initializer != null) {
+                        if (!p.exprCanBeRemovedIfUnusedWithoutDCECheck(&property.initializer.?)) {
+                            return false;
+                        }
                     }
                 }
             }
@@ -6933,6 +6947,7 @@ pub fn NewParser_(
                 exports_kind: exports_kind,
                 named_imports: p.named_imports,
                 named_exports: p.named_exports,
+                export_default_alias_of_import: p.export_default_alias_of_import,
                 import_keyword: p.esm_import_keyword,
                 export_keyword: p.esm_export_keyword,
                 top_level_symbols_to_parts: top_level_symbols_to_parts,

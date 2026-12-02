@@ -397,7 +397,7 @@ pub fn createExportsForFile(
     // "__export(exports, { foo: () => foo })"
     let export_ref = Ref.None;
     if (properties.items.len > 0) {
-        export_ref = c.runtimeFunction("__export");
+        export_ref = c.runtimeFunction(c.exportRuntimeFunction());
         let args = allocator.alloc(js_ast.Expr, 2) catch unreachable;
         args[0] = js_ast.Expr.initIdentifier(exports_ref, loc);
         args[1] = js_ast.Expr.allocate(

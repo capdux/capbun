@@ -67,6 +67,7 @@ pub struct AstBuilder {
     import_records: std.ArrayListUnmanaged(ImportRecord),
     named_imports: js_ast.Ast.NamedImports,
     named_exports: js_ast.Ast.NamedExports,
+    export_default_alias_of_import: SymbolRef = SymbolRef.None,
     import_records_for_current_part: std.ArrayListUnmanaged(u32),
     export_star_import_records: std.ArrayListUnmanaged(u32),
     current_scope: *Scope,

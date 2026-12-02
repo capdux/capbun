@@ -2315,19 +2315,57 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
         defer if (!___restore_log_guard_moved) { ___restore_log_guard_moved = true; const __T = @TypeOf(_restore_log_guard); if (@typeInfo(__T) == .optional) { if (_restore_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _restore_log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _restore_log_guard; _drop_val.__cp_deinit(); } };
         if (jsc_vm._resolve((&result), specifier_utf8.slice(), normalizeSource(source_utf8.slice()), is_esm, is_a_file_path)) |_| {} else |err_| { _ = &err_; var e = err_;
         _ = &e;
-        const msg: logger.Msg = brk: {
+        var resolve_msg_index: ?usize = null;
+        _ = &resolve_msg_index;
+        var msg: logger.Msg = brk: {
         const msgs: []logger.Msg = log.msgs.items;
+        var idx: usize = 0;
+        _ = &idx;
         for (cp_iter_slice(msgs)) |m| {
             _ = &m;
             if ((m.metadata == .resolve)) {
                 e = m.metadata.resolve.err;
+                resolve_msg_index = idx;
                 break :brk m;
             }
+            idx = (idx + 1);
         }
         const import_kind: bun.ImportKind = (if (is_esm) .stmt else (if (is_user_require_resolve) .require_resolve else .require));
         const printed = try bun.api.ResolveMessage.fmt(jsc_vm.allocator, specifier_utf8.slice(), source_utf8.slice(), e, import_kind);
         break :brk logger.Msg{ .data = logger.rangeData(null, logger.Range.None, printed), .metadata = .{ .resolve = .{ .specifier = logger.BabyString.@"in"(printed, specifier_utf8.slice()), .import_kind = import_kind } } };
 };
+        _ = &msg;
+        var notes = std.array_list.Managed(logger.Data).init(bun.default_allocator);
+        _ = &notes;
+        defer {
+        _ = notes.deinit();
+        }
+        if ((msg.notes.len > 0)) {
+            _ = try notes.appendSlice(msg.notes);
+        }
+        var logged_idx: usize = 0;
+        _ = &logged_idx;
+        for (log.msgs.items) |logged| {
+            _ = &logged;
+            const skip_idx = ((resolve_msg_index != null) and (resolve_msg_index.? == logged_idx));
+            logged_idx = (logged_idx + 1);
+            if ((skip_idx or ((logged.kind != .err) and (logged.kind != .warn)))) {
+                continue;
+            }
+            var dup = false;
+            _ = &dup;
+            for (notes.items) |note| {
+                _ = &note;
+                if (strings.eqlLong(note.text, logged.data.text, true)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if ((!dup)) {
+                _ = try notes.append(logged.data);
+            }
+        }
+        msg.notes = notes.items;
         {
             res.* = ErrorableString.err(e, try bun.api.ResolveMessage.create(global, VirtualMachine.get().allocator, msg, source_utf8.slice()));
         }

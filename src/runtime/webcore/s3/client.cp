@@ -529,7 +529,6 @@ pub fn uploadStream(
     callback: S3UploadVoidCallbackFn?,
     callback_context: *!,
 ): JSError!JSValue {
-    _.ref();
     let proxy_url = proxy ?? "";
     if (readable_stream.isDisturbed(globalThis)) {
         return JSPromise.rejectedPromise(globalThis, bun.String.static("ReadableStream is already disturbed").toErrorInstance(globalThis)).toJS();
@@ -553,6 +552,16 @@ pub fn uploadStream(
             }
         },
         .Bytes(stream) => {
+            if (pe := stream.pending_err) {
+                stream.pending_err = null;
+                const weak_pair = pe.toJSWeak(globalThis);
+                const js_err = weak_pair[0];
+                if (weak_pair[1] == .Strong) {
+                    js_err.unprotect();
+                }
+                js_err.ensureStillAlive();
+                return JSPromise.rejectedPromise(globalThis, js_err).toJS();
+            }
             if (stream.pending.result == .err) {
                 let err_res = stream.pending.result.err;
                 stream.pending = .{ .result = .done };
@@ -568,6 +577,7 @@ pub fn uploadStream(
         else => {},
     }
 
+    _.ref();
     let ct_dup = if (content_type != null) handleOom(default_allocator.dupe(u8, content_type.?)) else null;
     let cd_dup = if (content_disposition != null) handleOom(default_allocator.dupe(u8, content_disposition.?)) else null;
     let ce_dup = if (content_encoding != null) handleOom(default_allocator.dupe(u8, content_encoding.?)) else null;
@@ -602,11 +612,19 @@ pub fn uploadStream(
         .endPromise = JSPromise.Strong.init(globalThis),
         .global = globalThis,
     });
-    ctx.sink = S3UploadStreamWrapper.ResumableSink.initExactRefs(globalThis, readable_stream, ctx, 2);
+    ctx.ref();
+    const _ctx_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: ctx };
+    const end_promise_val = ctx.endPromise.value();
     task.callback_context = unsafe { @ptrCast(ctx) };
     task.onWritable = S3UploadStreamWrapper.onWritable;
+    const sink = S3UploadStreamWrapper.ResumableSink.initExactRefs(globalThis, readable_stream, ctx, 2);
+    if (sink.status == .done) {
+        sink.deref();
+    } else {
+        ctx.sink = sink;
+    }
     task.continueStream();
-    return ctx.endPromise.value();
+    return end_promise_val;
 }
 
 pub fn downloadStream(

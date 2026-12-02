@@ -541,6 +541,7 @@ struct IndentGuard {
         no_macros: bool = false,
         ignore_dce_annotations: bool = false,
         emit_dce_annotations: bool? = null,
+        deprecated_namespace_object_setters: bool = true,
         names: Names = .{},
         external: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         allow_unresolved: bun.StringSet? = null,
@@ -877,6 +878,10 @@ struct IndentGuard {
             // Parse the files option for in-memory files
             if (files_obj := config.getOwnObject(globalThis, "files")?) {
                 cfg_guard.cfg.files = BundlerFileMap.fromJS(globalThis, files_obj.toJS())?;
+            }
+
+            if (flag := config.getBooleanLoose(globalThis, "deprecatedNamespaceObjectSetters")?) {
+                cfg_guard.cfg.deprecated_namespace_object_setters = flag;
             }
 
             if (flag := config.getBooleanLoose(globalThis, "emitDCEAnnotations")?) {

@@ -3665,19 +3665,21 @@ pub struct Resolver {
 
         const _guard_debug_indent = DebugIndentGuard<ThisResolver>{ r: r };
 
+        const _paths: [2][]const u8 = [path, field_rel_path];
+        let field_abs_path = r.fs.absBufChecked(&_paths, bufs(.field_abs_path)) ?? return null;
+
         if (r.care_about_browser_field) {
             // Potentially remap using the "browser" field
             if (browser_scope := dir_info.getEnclosingBrowserScope()) {
                 if (browser_json := browser_scope.package_json) {
                     if (remap := r.checkBrowserMap(
                         browser_scope,
-                        field_rel_path,
+                        field_abs_path,
                         .AbsolutePath,
                     )) {
                         // Is the path disabled?
                         if (remap.len == 0) {
-                            const paths: [2][]const u8 = [path, field_rel_path];
-                            const new_path = r.fs.absAlloc(r.allocator, &paths) catch unreachable;
+                            const new_path = r.allocator.dupe(u8, field_abs_path) catch unreachable;
                             let _path = Path.init(new_path);
                             _path.is_disabled = true;
                             return MatchResult{
@@ -3688,13 +3690,12 @@ pub struct Resolver {
                             };
                         }
 
-                        field_rel_path = remap;
+                        const remap_paths: [2][]const u8 = [browser_scope.abs_path, remap];
+                        field_abs_path = r.fs.absBufChecked(&remap_paths, bufs(.field_abs_path)) ?? return null;
                     }
                 }
             }
         }
-        const _paths: [2][]const u8 = [path, field_rel_path];
-        const field_abs_path = r.fs.absBufChecked(&_paths, bufs(.field_abs_path)) ?? return null;
 
         // Is this a file?
         if (result := r.loadAsFile(field_abs_path, extension_order)) {
@@ -3811,17 +3812,17 @@ pub struct Resolver {
                 const field_rel_path = comptime "index";
 
                 if (browser_json := browser_scope.package_json) {
+                    const paths: [2][]const u8 = [path, field_rel_path];
+                    const index_abs_path = r.fs.absBufChecked(&paths, bufs(.remap_path)) ?? return null;
                     if (remap := r.checkBrowserMap(
                         browser_scope,
-                        field_rel_path,
+                        index_abs_path,
                         .AbsolutePath,
                     )) {
 
                         // Is the path disabled?
                         if (remap.len == 0) {
-                            const paths: [2][]const u8 = [path, field_rel_path];
-                            const new_path = r.fs.absBufChecked(&paths, bufs(.remap_path)) ?? return null;
-                            let _path = Path.init(new_path);
+                            let _path = Path.init(index_abs_path);
                             _path.is_disabled = true;
                             return MatchResult{
                                 path_pair: PathPair{
@@ -3831,7 +3832,7 @@ pub struct Resolver {
                             };
                         }
 
-                        const new_paths: [2][]const u8 = [path, remap];
+                        const new_paths: [2][]const u8 = [browser_scope.abs_path, remap];
                         const remapped_abs = r.fs.absBufChecked(&new_paths, bufs(.remap_path)) ?? return null;
 
                         // Is this a file

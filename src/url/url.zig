@@ -426,7 +426,7 @@ else => {
             }
             if ((((base.len > path_offset) and (base[@as(usize, @intCast(path_offset))] == 47)) and (((offset > 0) or (search_offset < std.math.maxInt(u32))) or (hash_offset < std.math.maxInt(u32))))) {
                 if ((url.search.len > 0)) {
-                    url.pathname = base[path_offset..@min(@min(search_offset, base.len), hash_offset)];
+                    url.pathname = base[path_offset..@min(@min((offset + url.search.len), base.len), hash_offset)];
                 } else {
                     if ((hash_offset < std.math.maxInt(u32))) {
                         url.pathname = base[path_offset..hash_offset];

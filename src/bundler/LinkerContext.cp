@@ -68,6 +68,7 @@ pub struct _LinkerOptions {
     output_format: options.Format = .esm,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = true,
+    deprecated_namespace_object_setters: bool = true,
     tree_shaking: bool = true,
     minify_whitespace: bool = false,
     minify_syntax: bool = false,
@@ -2051,6 +2052,28 @@ pub struct LinkerContext {
         }
     }
 
+    const DefaultAliasCheckpoint = struct {
+        result: MatchImport,
+        re_exports_len: usize,
+        ambiguous_len: usize,
+    };
+
+    pub fn exportRuntimeFunction(): string {
+        return if (_.options.deprecated_namespace_object_setters) "__export" else "__exportGetters";
+    }
+
+    fn isESMNamespaceRef(source_index: u32, ref_: Ref): bool {
+        const exports_refs = _.graph.ast.items(.exports_ref);
+        if (source_index >= exports_refs.len) return false;
+        if (!ref_.eql(exports_refs[source_index])) return false;
+        const ek = _.graph.ast.items(.exports_kind)[source_index];
+        const is_esm = switch (ek) {
+            .esm, .esm_with_dynamic_fallback, .esm_with_dynamic_fallback_from_cjs => true,
+            else => false,
+        };
+        return is_esm && _.graph.@"meta".items(.flags)[source_index].wrap != .cjs;
+    }
+
     pub fn matchImportWithExport(
         *_,
         init_tracker: ImportTracker,
@@ -2064,6 +2087,7 @@ pub struct LinkerContext {
         defer ambiguous_results.clearAndFree();
 
         let result: MatchImport = MatchImport{};
+        let default_alias_checkpoint: DefaultAliasCheckpoint? = null;
         const named_imports = _.graph.ast.items(.named_imports);
 
         loop: while (true) {
@@ -2095,6 +2119,10 @@ pub struct LinkerContext {
             const advanced = _.advanceImportTracker(&tracker);
             const next_tracker = advanced.value;
             const status = advanced.status;
+            const default_alias_of = advanced.default_alias_of;
+            if (default_alias_checkpoint != null && status != .found) {
+                break :loop;
+            }
             const potentially_ambiguous_export_star_refs = advanced.import_data;
 
             switch (status) {
@@ -2305,10 +2333,34 @@ pub struct LinkerContext {
                         tracker = next_tracker;
                         continue :loop;
                     }
+
+                    if (default_alias_of.isValid()) {
+                        if (default_alias_checkpoint == null) {
+                            default_alias_checkpoint = DefaultAliasCheckpoint{
+                                result: result,
+                                re_exports_len: re_exports.items.len,
+                                ambiguous_len: ambiguous_results.items.len,
+                            };
+                        }
+                        tracker = ImportTracker{
+                            source_index: next_tracker.source_index,
+                            import_ref: default_alias_of,
+                            name_loc: next_tracker.name_loc,
+                        };
+                        continue :loop;
+                    }
                 },
             }
 
             break :loop;
+        }
+
+        if (cp_state := default_alias_checkpoint) {
+            if (!(result.kind == .normal && _.isESMNamespaceRef(result.source_index, result.ref))) {
+                result = cp_state.result;
+                re_exports.shrinkRetainingCapacity(cp_state.re_exports_len);
+                ambiguous_results.shrinkRetainingCapacity(cp_state.ambiguous_len);
+            }
         }
 
         // If there is a potential ambiguity, all results must be the same
@@ -2619,6 +2671,10 @@ pub struct LinkerContext {
 
         // Match this import up with an export from the imported file
         if (matching_export := _.graph.meta.items(.resolved_exports)[other_id].get(named_import.alias.?)) {
+            const default_alias_of = if (strings.eqlComptime(named_import.alias.?, "default") && matching_export.data.source_index.get() == other_id)
+                _.graph.ast.items(.export_default_alias_of_import)[other_id]
+            else
+                Ref.None;
             // Check to see if this is a re-export of another import
             return .{
                 .value = .{
@@ -2628,6 +2684,7 @@ pub struct LinkerContext {
                 },
                 .status = .found,
                 .import_data = matching_export.potentially_ambiguous_export_star_refs.slice(),
+                .default_alias_of = default_alias_of,
             };
         }
 

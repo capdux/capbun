@@ -1261,8 +1261,43 @@ pub fn getCronObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSV
     return cron_fn;
 }
 
+@c {
+    fn Bun__CronTz__open(name: [*]const u8!, len: usize): *!?;
+    fn Bun__CronTz__close(cal: *!?);
+    fn Bun__msToGregorianDateTimeInZone(globalObject: *jsc.JSGlobalObject, ms: f64, cal: *!, year: *i32!, month: *i32!, day: *i32!, hour: *i32!, minute: *i32!, second: *i32!, weekday: *i32!);
+    fn Bun__gregorianDateTimeToMSInZone(globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, cal: *!): f64;
+}
+
+struct CronZone {
+    cal: *!? = null;
+    is_utc: bool = false;
+
+    ~init() {
+        if (c := _.cal) {
+            Bun__CronTz__close(c);
+            _.cal = null;
+        }
+    }
+
+    fn msToDateTime(globalObject: *jsc.JSGlobalObject, ms: f64): jsc.JSGlobalObject.GregorianDateTime {
+        if (_.is_utc) return globalObject.msToGregorianDateTimeUTC(ms);
+        if (c := _.cal) {
+            let dt: jsc.JSGlobalObject.GregorianDateTime = undefined;
+            Bun__msToGregorianDateTimeInZone(globalObject, ms, c, &dt.year, &dt.month, &dt.day, &dt.hour, &dt.minute, &dt.second, &dt.weekday);
+            return dt;
+        }
+        return globalObject.msToGregorianDateTimeLocal(ms);
+    }
+
+    fn dateTimeToMS(globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32): bun.JSError!f64 {
+        if (_.is_utc) return globalObject.gregorianDateTimeToMSUTC(year, month, day, hour, minute, second, millisecond);
+        if (c := _.cal) return Bun__gregorianDateTimeToMSInZone(globalObject, year, month, day, hour, minute, second, millisecond, c);
+        return globalObject.gregorianDateTimeToMSLocal(year, month, day, hour, minute, second, millisecond);
+    }
+}
+
 pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    const args = callframe.argumentsAsArray(2);
+    const args = callframe.argumentsAsArray(3);
 
     if (!args[0].isString())
         return globalObject.throwInvalidArguments("Bun.cron.parse() expects a string cron expression as the first argument", .{});
@@ -1290,7 +1325,33 @@ pub fn cronParse(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
     if (std.math.isNan(from_ms) || @abs(from_ms) > MAX_ECMASCRIPT_TIME)
         return globalObject.throwInvalidArguments("Invalid date value", .{});
 
-    const next_ms_opt = parsed.next(globalObject, from_ms)?;
+    let zone = CronZone{};
+    if (args[2] != .zero && !args[2].isUndefined() && args[2] != .@"null") {
+        if (!args[2].isObject()) {
+            return globalObject.throwInvalidArguments("Bun.cron.parse() expects options to be an object", .{});
+        }
+        if (tz_val := args[2].getOptional(globalObject, "tz", jsc.JSValue)?) {
+            if (!tz_val.isUndefined() && tz_val != .@"null") {
+                if (!tz_val.isString()) {
+                    return globalObject.throwInvalidArguments("Bun.cron: tz must be a string", .{});
+                }
+                const tz_str_guard = BunStringGuard{ str: tz_val.toBunString(globalObject)? };
+                const tz_slice_guard = ZigSliceGuard{ slice: tz_str_guard.str.toUTF8(bun.default_allocator) };
+                const tz_name = tz_slice_guard.slice.slice();
+                if (bun.strings.eqlComptime(tz_name, "UTC")) {
+                    zone.is_utc = true;
+                } else {
+                    const cal = Bun__CronTz__open(tz_name.ptr, tz_name.len);
+                    if (cal == null) {
+                        return globalObject.throwInvalidArguments("Bun.cron: unknown time zone '{s}'", .{ tz_name });
+                    }
+                    zone.cal = cal;
+                }
+            }
+        }
+    }
+
+    const next_ms_opt = parsed.nextInZone(globalObject, from_ms, zone)?;
     if (next_ms_opt == null) return jsc.JSValue.@"null";
     const next_ms = next_ms_opt.?;
     // Return null (not Invalid Date) so callers can rely on `=== null` for "no future match".

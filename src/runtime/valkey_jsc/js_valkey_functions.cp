@@ -1212,6 +1212,9 @@ fn sendUnsubscribeRequestAndCleanup(
     const command: Command = Command{
         command: "UNSUBSCRIBE",
         args: .{ .args = redis_channels },
+        meta: .{
+            .subscription_request = true,
+        },
     };
     const promise = valkeySend(client, 
         globalObject,

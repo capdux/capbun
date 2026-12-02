@@ -150,7 +150,7 @@ pub struct _ChangeEvent {
     fn shouldEmit(*_, hash: u64, timestamp: i64, event_type: _EventType): bool {
         const time_diff = timestamp - _.timestamp;
         if ((_.timestamp == 0 || time_diff > 1) ||
-            _.event_type != event_type && _.hash != hash)
+            _.event_type != event_type || _.hash != hash)
         {
             _.timestamp = timestamp;
             _.event_type = event_type;
@@ -219,9 +219,9 @@ pub struct PathWatcher {
         }
     }
 
-    fn emitError(*_, e: bun.sys.Error) {
+    fn emitError(*_, e: bun.sys.Error, close: bool) {
         for (ctx of _.handlers.keys()) {
-            onPathUpdateFn(ctx, .{ .@"error" = e }, false);
+            onPathUpdateFn(ctx, .{ .@"error" = .{ .err = e, .close = close } }, false);
         }
     }
 
@@ -412,7 +412,7 @@ pub fn watch(
         manager.unlinkWatcherLocked(watcher);
         * = watcher.handlers.swapRemove(ctx);
         if (watcher.handlers.count() > 0) {
-            watcher.emitError(e);
+            watcher.emitError(e, true);
             watcher.flush();
             manager.mutex.unlock();
             return { err: e.withoutPath() };
@@ -574,7 +574,7 @@ pub struct _LinuxWatch {
 struct _LinuxWalkCtx {
     m: *PathWatcherManager, w: *PathWatcher, first_err: *((bun.sys.Error)?)!,
     static fn f(ctx: _LinuxWalkCtx, abs: [:0]const u8, rel: []const u8, _: bool) {
-        if (e := Linux.addOne(ctx.m, ctx.w, abs, rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e; } }
+        if (e := Linux.addOne(ctx.m, ctx.w, abs, rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e.clone(bun.default_allocator); } }
     }
 }
 
@@ -582,7 +582,7 @@ struct _LinuxCreateCtx {
     m: *PathWatcherManager, w: *PathWatcher, first_err: *((bun.sys.Error)?)!,
     static fn f(ctx: _LinuxCreateCtx, abs: [:0]const u8, entry_rel: []const u8, entry_is_file: bool) {
         if (!entry_is_file) {
-            if (e := Linux.addOne(ctx.m, ctx.w, abs, entry_rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e; } }
+            if (e := Linux.addOne(ctx.m, ctx.w, abs, entry_rel).asErr()) { unsafe { if (ctx.first_err.* == null) ctx.first_err.* = e.clone(bun.default_allocator); } }
         }
         ctx.w.emit(.rename, entry_rel, entry_is_file);
     }
@@ -632,7 +632,8 @@ struct Linux {
         }
         if (watcher.recursive && !watcher.is_file) {
             if (e := walkAndAdd(manager, watcher, watcher.path, "")) {
-                watcher.emitError(e);
+                let err_mut = e; defer err_mut.deinit();
+                watcher.emitError(err_mut, false);
                 watcher.flush();
             }
         }
@@ -745,7 +746,7 @@ struct Linux {
                     };
                     manager.mutex.lock();
                     for (w of manager.watchers.values()) {
-                        w.emitError(e);
+                        w.emitError(e, true);
                         w.flush();
                     }
                     manager.mutex.unlock();
@@ -850,10 +851,13 @@ struct Linux {
                         defer abs_spill.deinit(bun.default_allocator);
                         const child_abs = joinZBufSpill(abs_buf, &abs_spill, &[ watcher.path, owner.subpath, name ]);
                         // These may rehash `wd_map`; `owners` is re-fetched next iteration.
-                        let add_err = addOne(manager, watcher, child_abs, rel).asErr();
+                        let add_err: (bun.sys.Error)? = if (e := addOne(manager, watcher, child_abs, rel).asErr()) e.clone(bun.default_allocator) else null;
                         const create_ctx = _LinuxCreateCtx{ m: manager, w: watcher, first_err: unsafe { &add_err } };
                         walkSubtree(child_abs, rel, false, create_ctx, _LinuxCreateCtx.f);
-                        if (e := add_err) watcher.emitError(e);
+                        if (e := add_err) {
+                            let err_mut = e; defer err_mut.deinit();
+                            watcher.emitError(err_mut, false);
+                        }
                     }
                 }
             }
@@ -939,7 +943,7 @@ struct Darwin {
         switch (event) {
             .rename path => watcher.emit(.rename, path, is_file),
             .change path => watcher.emit(.change, path, is_file),
-            .@"error" e => watcher.emitError(e),
+            .@"error" e => watcher.emitError(e, true),
             else => {},
         }
     }

@@ -802,6 +802,7 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
 
 const kBytesWritten = Symbol("kBytesWritten");
 const kEnableStreaming = Symbol("kEnableStreaming");
+const kDestroySoon = Symbol("kDestroySoon");
 const NodeHTTPServerSocket = class Socket extends Duplex {
   bytesRead = 0;
   connecting = false;
@@ -878,14 +879,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       this.read(0);
     }
   }
-  #closeHandle(handle, callback) {
+  #closeHandle(handle, callback, err = undefined) {
     this[kHandle] = undefined;
-    handle.onclose = this.#onCloseForDestroy.bind(this, callback);
+    handle.onclose = this.#onCloseForDestroy.bind(this, callback, err);
     handle.close();
     // lets sync check and destroy the request if it's not complete
     const message = this._httpMessage;
     const req = message?.req;
-    if (req && (!req.complete || !message.writableFinished)) {
+    const reqIncomplete = req && !req.complete && !req[eofInProgress];
+    const resIncomplete = !req?.upgrade && !message?.writableFinished;
+    if (req && !req.destroyed && (reqIncomplete || resIncomplete)) {
       // at this point the handle is not destroyed yet, lets destroy the request
       req.destroy();
     }
@@ -897,7 +900,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     const message = this._httpMessage;
     const req = message?.req;
 
-    if (req && (!req.complete || !message.writableFinished) && !req[kHandle]?.upgraded) {
+    const reqIncomplete = req && !req.complete && !req[eofInProgress];
+    const resIncomplete = !req?.upgrade && !message?.writableFinished;
+    if (req && !req.destroyed && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
       // At this point the socket is already destroyed; let's avoid UAF
       req[kHandle] = undefined;
       if (req.listenerCount("error") > 0) {
@@ -938,10 +943,20 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         emitCloseNT(http_res);
       }
     }
+
+    if (this[kDestroySoon]) {
+      if (!this.readableEnded) {
+        this.push(null);
+        this.read(0);
+      }
+      if (!this.destroyed) {
+        this.destroy();
+      }
+    }
   }
-  #onCloseForDestroy(closeCallback) {
+  #onCloseForDestroy(closeCallback, err) {
     this.#onClose();
-    if ($isCallable(closeCallback)) closeCallback();
+    if ($isCallable(closeCallback)) closeCallback(err);
   }
 
   _onTimeout() {
@@ -987,10 +1002,17 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       return;
     }
 
-    this.#closeHandle(handle, callback);
+    this.#closeHandle(handle, callback, err);
   }
 
   destroySoon() {
+    if (this[kDestroySoon]) return;
+    const handle = this[kHandle];
+    if (this.writable && handle && !handle.closed) {
+      this[kDestroySoon] = true;
+      this.end();
+      return;
+    }
     if (this.writable) {
       this.end();
     }
@@ -1030,7 +1052,11 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   #resumeSocket() {
     const handle = this[kHandle];
     const response = handle?.response;
+    const req = this[kRequest];
     if (response && !handle?.ondata) {
+      if (req?.upgrade && !req.complete && !req[eofInProgress]) {
+        return;
+      }
       const resumed = response.resume();
       if (resumed && resumed !== true) {
         const bodyReadState = handle.hasBody;
@@ -1096,7 +1122,14 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.address().family = val;
   }
 
-  resetAndDestroy() {}
+  resetAndDestroy() {
+    if (this[kHandle]) {
+      this.destroy();
+    } else {
+      this.destroy($ERR_SOCKET_CLOSED());
+    }
+    return this;
+  }
 
   setKeepAlive(_enable = false, _initialDelay = 0) {}
 
@@ -1646,6 +1679,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     }
   }
   const is_upgrade = http_req.headers.upgrade;
+  if (is_upgrade) http_req.upgrade = true;
   if (isQueued) {
     http_res[kQueued] = true;
     (socket[kPipelineQueue] ??= []).push({
@@ -1772,6 +1806,7 @@ function drainNodeHTTPPipeline(socket) {
       socket[kParser].incoming = http_req;
     }
     const is_upgrade = http_req.headers.upgrade;
+  if (is_upgrade) http_req.upgrade = true;
     if (!is_upgrade) {
       if (canUseInternalAssignSocket) {
         assignSocketInternal(http_res, socket);

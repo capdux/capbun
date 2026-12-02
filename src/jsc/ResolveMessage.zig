@@ -77,6 +77,12 @@ pub fn __cp_deinit(self: *DerefGuard) void {
     }
 };
 
+pub const NodeErrorShape = struct {
+    kind: bun.ImportKind,
+    specifier: []const u8,
+    referrer: ?[]const u8,
+};
+
 pub const ResolveMessage = struct {
     msg: logger.Msg,
     allocator: std.mem.Allocator,
@@ -225,7 +231,69 @@ pub fn getPosition(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.J
             return bun.api.BuildMessage.generatePositionObject(self.msg, globalThis);
     }
 
+pub fn nodeErrorShape(self: *const ResolveMessage) ?NodeErrorShape {
+            if ((self.msg.metadata != .resolve)) {
+                return null;
+            }
+            const resolve = self.msg.metadata.resolve;
+            switch (resolve.import_kind) {
+.require, .require_resolve, .stmt, .dynamic => {
+
+},
+else => {
+return null;
+},
+}
+            const text = self.msg.data.text;
+            if (((!strings.hasPrefixComptime(text, "Cannot find module '")) and (!strings.hasPrefixComptime(text, "Cannot find package '")))) {
+                return null;
+            }
+            const specifier = resolve.specifier.slice(text);
+            if ((strings.hasPrefixComptime(specifier, "node:") and (resolve.import_kind != .require_resolve))) {
+                return null;
+            }
+            var referrer_opt: ?[]const u8 = null;
+            _ = &referrer_opt;
+            if (self.referrer) |r| {
+                _ = &r;
+                if (((r.text.len > 0) and (!strings.eqlComptime(r.text, "bun:main")))) {
+                    referrer_opt = r.text;
+                }
+            }
+            return NodeErrorShape{ .kind = resolve.import_kind, .specifier = specifier, .referrer = referrer_opt };
+    }
+
+pub fn nodeMessage(self: *const ResolveMessage, allocator: std.mem.Allocator) ?[]u8 {
+            const shape = ((self.nodeErrorShape()) orelse { return null; });
+            switch (shape.kind) {
+.require, .require_resolve => {
+if (shape.referrer) |referrer| {
+                _ = &referrer;
+                return ((std.fmt.allocPrint(allocator, "Cannot find module '{s}'\nRequire stack:\n- {s}", .{ shape.specifier, referrer })) catch null);
+            }
+            return ((std.fmt.allocPrint(allocator, "Cannot find module '{s}'", .{ shape.specifier })) catch null);
+},
+.stmt, .dynamic => {
+const referrer = ((shape.referrer) orelse { return null; });
+            if (isBareEsmSpecifier(shape.specifier)) {
+                return ((std.fmt.allocPrint(allocator, "Cannot find package '{s}' imported from {s}", .{ esmPackageName(shape.specifier), referrer })) catch null);
+            }
+            return ((std.fmt.allocPrint(allocator, "Cannot find module '{s}' imported from {s}", .{ shape.specifier, referrer })) catch null);
+},
+else => {
+return null;
+},
+}
+    }
+
 pub fn getMessage(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
+            if (self.nodeMessage(default_allocator)) |node_msg| {
+                _ = &node_msg;
+                defer {
+                _ = default_allocator.free(node_msg);
+                }
+                return ZigString.fromUTF8(node_msg).toJS(globalThis);
+            }
             return ZigString.fromUTF8(self.msg.data.text).toJS(globalThis);
     }
 
@@ -245,9 +313,8 @@ pub fn getReferrer(self: *ResolveMessage, globalThis: *jsc.JSGlobalObject) jsc.J
             if (self.referrer) |referrer| {
                 _ = &referrer;
                 return ZigString.fromUTF8(referrer.text).toJS(globalThis);
-            } else {
-                return jsc.JSValue.jsNull();
             }
+            return jsc.JSValue.jsNull();
     }
 
 pub fn finalize(self: *ResolveMessage) callconv(.c) void {
@@ -272,3 +339,37 @@ const strings = bun.strings;
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const ZigString = jsc.ZigString;
+
+pub fn isSep(b: u8) bool {
+        return ((b == 47) or (b == 92));
+}
+
+pub fn isBareEsmSpecifier(s: []const u8) bool {
+        if ((((s.len == 0) or ((s.len == 1) and (s[0] == 46))) or (((s.len == 2) and (s[0] == 46)) and (s[1] == 46)))) {
+            return false;
+        }
+        if ((isSep(s[0]) or (((s.len >= 2) and (s[0] == 46)) and isSep(s[1])))) {
+            return false;
+        }
+        if (((((s.len >= 3) and (s[0] == 46)) and (s[1] == 46)) and isSep(s[2]))) {
+            return false;
+        }
+        if (((((s.len >= 3) and std.ascii.isAlphabetic(s[0])) and (s[1] == 58)) and isSep(s[2]))) {
+            return false;
+        }
+        return true;
+}
+
+pub fn esmPackageName(specifier: []const u8) []const u8 {
+        var end = ((strings.indexOfChar(specifier, 47)) orelse (specifier.len));
+        _ = &end;
+        if ((((specifier.len > 0) and (specifier[0] == 64)) and (end < specifier.len))) {
+            if (strings.indexOfChar(specifier[(end + 1)..], 47)) |idx| {
+                _ = &idx;
+                end = ((end + 1) + idx);
+            } else {
+                end = specifier.len;
+            }
+        }
+        return specifier[0..end];
+}

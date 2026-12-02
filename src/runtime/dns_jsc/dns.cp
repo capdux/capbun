@@ -25,6 +25,8 @@ const JSValue = jsc.JSValue;
 const log = Output.scoped(.dns, .visible);
 const internal_log = Output.scoped(.dns, .hidden);
 
+@c fn Bun__validatePort(globalObject: *jsc.JSGlobalObject, value: jsc.JSValue, out: *u16!): bool;
+
 pub struct DeinitGuard<T> {
     val: T,
     ~init() { _.val.deinit(); }
@@ -1840,7 +1842,7 @@ pub struct internal {
         if (hostname_or_url.isString()) {
             hostname_slice = hostname_or_url.toSlice(globalThis, bun.default_allocator)?;
         } else {
-            return globalThis.throwInvalidArguments("hostname must be a string", .{});
+            return globalThis.ERR(.INVALID_ARG_TYPE, "hostname must be a string", .{}).throw();
         }
 
         const hostname_z = bun.default_allocator.dupeZ(u8, hostname_slice.slice())?;
@@ -1848,18 +1850,9 @@ pub struct internal {
 
         let port: u16 = 443;
         if (arguments.len > 1 && !arguments[1].isUndefinedOrNull()) {
-            const port_val = arguments[1];
-            if (!port_val.isNumber()) {
-                return globalThis.throwInvalidArgumentTypeValue("port", "number", port_val);
+            if (!Bun__validatePort(globalThis, arguments[1], &port)) {
+                return error.JSError;
             }
-            const f = port_val.asNumber();
-            if (!std.math.isFinite(f) || @floor(f) != f) {
-                return globalThis.ERR(.OUT_OF_RANGE, "The value of \"port\" is out of range. It must be an integer. Received {f}", .{ bun.fmt.double(f) }).throw();
-            }
-            if (f < 0 || f > 65535) {
-                return globalThis.throwRangeError(f, .{ field_name: "port", min: 0, max: 65535 });
-            }
-            port = @intFromFloat(f);
         }
 
         prefetch(jsc.VirtualMachine.get().uwsLoop(), hostname_z, port);

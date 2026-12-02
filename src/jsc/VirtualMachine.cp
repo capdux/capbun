@@ -2304,14 +2304,18 @@ pub fn resolveMaybeNeedsTrailingSlash(
     const _restore_log_guard = RestoreLogGuard{ vm: jsc_vm, old_log: old_log };
     jsc_vm._resolve(&result, specifier_utf8.slice(), normalizeSource(source_utf8.slice()), is_esm, is_a_file_path) catch err_ => {
         let e = err_;
-        const msg: logger.Msg = brk: {
+        let resolve_msg_index: usize? = null;
+        let msg: logger.Msg = brk: {
             const msgs: []logger.Msg = log.msgs.items;
 
+            let idx: usize = 0;
             for (m of msgs) {
                 if (m.metadata == .resolve) {
                     e = m.metadata.resolve.err;
+                    resolve_msg_index = idx;
                     break :brk m;
                 }
+                idx += 1;
             }
 
             const import_kind: bun.ImportKind = if (is_esm)
@@ -2342,6 +2346,31 @@ pub fn resolveMaybeNeedsTrailingSlash(
                 },
             };
         };
+
+        let notes = std.array_list.Managed(logger.Data).init(bun.default_allocator);
+        defer notes.deinit();
+        if (msg.notes.len > 0) {
+            notes.appendSlice(msg.notes)?;
+        }
+        let logged_idx: usize = 0;
+        for (logged of log.msgs.items) {
+            const skip_idx = resolve_msg_index != null && resolve_msg_index.? == logged_idx;
+            logged_idx += 1;
+            if (skip_idx || (logged.kind != .err && logged.kind != .warn)) {
+                continue;
+            }
+            let dup = false;
+            for (note of notes.items) {
+                if (strings.eqlLong(note.text, logged.data.text, true)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                notes.append(logged.data)?;
+            }
+        }
+        msg.notes = notes.items;
 
         {
             res.* = ErrorableString.err(e, (bun.api.ResolveMessage.create(global, VirtualMachine.get().allocator, msg, source_utf8.slice())?));

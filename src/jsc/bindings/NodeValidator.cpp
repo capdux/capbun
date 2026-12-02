@@ -790,3 +790,14 @@ template JSC::EncodedJSValue V::validateInteger<size_t>(JSC::ThrowScope& scope, 
 template JSC::EncodedJSValue V::validateInteger<ssize_t>(JSC::ThrowScope& scope, JSC::JSGlobalObject* globalObject, JSC::JSValue value, ASCIILiteral name, JSC::JSValue min, JSC::JSValue max, ssize_t* out);
 template JSC::EncodedJSValue V::validateInteger<uint32_t>(JSC::ThrowScope& scope, JSC::JSGlobalObject* globalObject, JSC::JSValue value, ASCIILiteral name, JSC::JSValue min, JSC::JSValue max, uint32_t* out);
 }
+
+extern "C" bool Bun__validatePort(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue encodedValue, uint16_t* out)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    uint32_t port = 0;
+    Bun::V::validateInteger(scope, globalObject, JSC::JSValue::decode(encodedValue), "port"_s, JSC::jsNumber(0), JSC::jsNumber(65535), &port);
+    RETURN_IF_EXCEPTION(scope, false);
+    *out = static_cast<uint16_t>(port);
+    return true;
+}

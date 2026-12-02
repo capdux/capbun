@@ -237,6 +237,7 @@ pub struct JSBundleCompletionTask {
         transpiler.options.code_splitting = config.code_splitting;
         const emit_dce = config.emit_dce_annotations ?? !config.minify.whitespace;
         transpiler.options.emit_dce_annotations = emit_dce;
+        transpiler.options.deprecated_namespace_object_setters = config.deprecated_namespace_object_setters;
         transpiler.options.ignore_dce_annotations = config.ignore_dce_annotations;
         transpiler.options.css_chunking = config.css_chunking;
         transpiler.options.compile_to_standalone_html = brk: {

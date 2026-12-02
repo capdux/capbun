@@ -3054,28 +3054,29 @@ pub fn loadFromMainField(r: *ThisResolver, path: []const u8, dir_info: *DirInfo,
             _ = &_guard_debug_indent;
             var ___guard_debug_indent_moved = false; _ = &___guard_debug_indent_moved;
             defer if (!___guard_debug_indent_moved) { ___guard_debug_indent_moved = true; const __T = @TypeOf(_guard_debug_indent); if (@typeInfo(__T) == .optional) { if (_guard_debug_indent) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_debug_indent.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_debug_indent; _drop_val.__cp_deinit(); } };
+            const _paths: [2][]const u8 = .{ path, field_rel_path };
+            var field_abs_path = ((r.fs.absBufChecked((&_paths), bufs(.field_abs_path))) orelse { return null; });
+            _ = &field_abs_path;
             if (r.care_about_browser_field) {
                 if (dir_info.getEnclosingBrowserScope()) |browser_scope| {
                     _ = &browser_scope;
                     if (browser_scope.package_json) |browser_json| {
                         _ = &browser_json;
-                        if (r.checkBrowserMap(browser_scope, field_rel_path, .AbsolutePath)) |remap| {
+                        if (r.checkBrowserMap(browser_scope, field_abs_path, .AbsolutePath)) |remap| {
                             _ = &remap;
                             if ((remap.len == 0)) {
-                                const paths: [2][]const u8 = .{ path, field_rel_path };
-                                const new_path = ((r.fs.absAlloc(r.allocator, (&paths))) catch unreachable);
+                                const new_path = ((r.allocator.dupe(u8, field_abs_path)) catch unreachable);
                                 var _path = Path.init(new_path);
                                 _ = &_path;
                                 _path.is_disabled = true;
                                 return MatchResult{ .path_pair = PathPair{ .primary = _path }, .package_json = browser_json };
                             }
-                            field_rel_path = remap;
+                            const remap_paths: [2][]const u8 = .{ browser_scope.abs_path, remap };
+                            field_abs_path = ((r.fs.absBufChecked((&remap_paths), bufs(.field_abs_path))) orelse { return null; });
                         }
                     }
                 }
             }
-            const _paths: [2][]const u8 = .{ path, field_rel_path };
-            const field_abs_path = ((r.fs.absBufChecked((&_paths), bufs(.field_abs_path))) orelse { return null; });
             if (r.loadAsFile(field_abs_path, extension_order)) |result| {
                 _ = &result;
                 if (dir_info.package_json) |package_json| {
@@ -3171,17 +3172,17 @@ pub fn loadAsIndexWithBrowserRemapping(r: *ThisResolver, dir_info: *DirInfo, pat
                     const field_rel_path = (comptime "index");
                     if (browser_scope.package_json) |browser_json| {
                         _ = &browser_json;
-                        if (r.checkBrowserMap(browser_scope, field_rel_path, .AbsolutePath)) |remap| {
+                        const paths: [2][]const u8 = .{ path, field_rel_path };
+                        const index_abs_path = ((r.fs.absBufChecked((&paths), bufs(.remap_path))) orelse { return null; });
+                        if (r.checkBrowserMap(browser_scope, index_abs_path, .AbsolutePath)) |remap| {
                             _ = &remap;
                             if ((remap.len == 0)) {
-                                const paths: [2][]const u8 = .{ path, field_rel_path };
-                                const new_path = ((r.fs.absBufChecked((&paths), bufs(.remap_path))) orelse { return null; });
-                                var _path = Path.init(new_path);
+                                var _path = Path.init(index_abs_path);
                                 _ = &_path;
                                 _path.is_disabled = true;
                                 return MatchResult{ .path_pair = PathPair{ .primary = _path }, .package_json = browser_json };
                             }
-                            const new_paths: [2][]const u8 = .{ path, remap };
+                            const new_paths: [2][]const u8 = .{ browser_scope.abs_path, remap };
                             const remapped_abs = ((r.fs.absBufChecked((&new_paths), bufs(.remap_path))) orelse { return null; });
                             if (r.loadAsFile(remapped_abs, extension_order)) |file_result| {
                                 _ = &file_result;

@@ -237,10 +237,10 @@ pub fn addExports(self: *ExportStarContext, resolved_exports: *ResolvedExports, 
                     const gop = bun.handleOom(resolved_exports.getOrPut(self.allocator, alias));
                     if ((!gop.found_existing)) {
                         gop.value_ptr.* = .{ .data = .{ .import_ref = name.@"ref", .source_index = Index.source(other_source_index), .name_loc = name.alias_loc } };
-                        _ = (blk_catch_1: { break :blk_catch_1 ((self.imports_to_bind[@as(usize, @intCast(source_index))].put(self.allocator, name.@"ref", .{ .data = .{ .import_ref = name.@"ref", .source_index = Index.source(other_source_index) } })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+                        if (self.imports_to_bind[@as(usize, @intCast(source_index))].put(self.allocator, name.@"ref", .{ .data = .{ .import_ref = name.@"ref", .source_index = Index.source(other_source_index) } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     } else {
                         if ((gop.value_ptr.data.source_index.get() != other_source_index)) {
-                            _ = (blk_catch_2: { break :blk_catch_2 ((gop.value_ptr.potentially_ambiguous_export_star_refs.append(self.allocator, .{ .data = .{ .source_index = Index.source(other_source_index), .import_ref = name.@"ref", .name_loc = name.alias_loc } })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                            if (gop.value_ptr.potentially_ambiguous_export_star_refs.append(self.allocator, .{ .data = .{ .source_index = Index.source(other_source_index), .import_ref = name.@"ref", .name_loc = name.alias_loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                     }
                 }
@@ -280,7 +280,7 @@ pub fn addPropertyOrWarn(self: *Visitor, local: Ref, property_name: []const u8, 
                 return;
             }
             const local_original_name = (self.all_symbols.get(local)).?.original_name;
-            _ = (blk_catch_8: { break :blk_catch_8 ((self.log.addMsg(.{ .kind = .err, .data = (blk_catch_5: { break :blk_catch_5 ((Logger.rangeData((&self.all_sources[@as(usize, @intCast(source_index))]), range, (blk_catch_3: { break :blk_catch_3 ((Logger.Log.allocPrint(self.allocator, "<r>The value of <b>{s}<r> in the class <b>{s}<r> is undefined.", .{ property_name, local_original_name })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); })).cloneLineText(self.log.clone_line_text, self.log.msgs.allocator)) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); }), .notes = (blk_catch_7: { break :blk_catch_7 ((self.allocator.dupe(Logger.Data, (&.{ bun.logger.rangeData((&self.all_sources[@as(usize, @intCast(entry.value_ptr.source_index))]), entry.value_ptr.range, bun.handleOom(Logger.Log.allocPrint(self.allocator, "The first definition of {s} is in this style rule:", .{ property_name }))), Logger.Data{ .text = (blk_catch_6: { break :blk_catch_6 ((std.fmt.allocPrint(self.allocator, (("The specification of \"composes\" does not define an order when class declarations from separate files are composed together. " ++ "The value of the {f} property for {f} may change unpredictably as the code is edited. ") ++ "Make sure that all definitions of {f} for {f} are in a single file."), .{ bun.fmt.quote(property_name), bun.fmt.quote(local_original_name), bun.fmt.quote(property_name), bun.fmt.quote(local_original_name) })) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); }) } }))) catch |e| { _ = &e; break :blk_catch_7 bun.handleOom(e); }); }) })) catch |e| { _ = &e; break :blk_catch_8 bun.handleOom(e); }); });
+            if (self.log.addMsg(.{ .kind = .err, .data = (blk_catch_5: { break :blk_catch_5 ((Logger.rangeData((&self.all_sources[@as(usize, @intCast(source_index))]), range, (blk_catch_3: { break :blk_catch_3 ((Logger.Log.allocPrint(self.allocator, "<r>The value of <b>{s}<r> in the class <b>{s}<r> is undefined.", .{ property_name, local_original_name })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); })).cloneLineText(self.log.clone_line_text, self.log.msgs.allocator)) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); }), .notes = (blk_catch_7: { break :blk_catch_7 ((self.allocator.dupe(Logger.Data, (&.{ bun.logger.rangeData((&self.all_sources[@as(usize, @intCast(entry.value_ptr.source_index))]), entry.value_ptr.range, bun.handleOom(Logger.Log.allocPrint(self.allocator, "The first definition of {s} is in this style rule:", .{ property_name }))), Logger.Data{ .text = (blk_catch_6: { break :blk_catch_6 ((std.fmt.allocPrint(self.allocator, (("The specification of \"composes\" does not define an order when class declarations from separate files are composed together. " ++ "The value of the {f} property for {f} may change unpredictably as the code is edited. ") ++ "Make sure that all definitions of {f} for {f} are in a single file."), .{ bun.fmt.quote(property_name), bun.fmt.quote(local_original_name), bun.fmt.quote(property_name), bun.fmt.quote(local_original_name) })) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); }) } }))) catch |e| { _ = &e; break :blk_catch_7 bun.handleOom(e); }); }) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             entry.value_ptr.source_index = Index.invalid.get();
     }
 
@@ -294,7 +294,7 @@ pub fn visit(self: *Visitor, idx: Index.Int, ast: *bun.css.BundlerStyleSheet, ta
                 return;
             }
             const void_val: void = undefined;
-            _ = ((self.visited.put(target_ref, void_val)) catch unreachable);
+            _ = (self.visited.put(target_ref, void_val)) catch unreachable;
             if (ast.composes.getPtr(target_ref)) |composes| {
                 _ = &composes;
                 for (cp_mut_slice(&composes.composes.sliceConst())) |*compose| {
@@ -772,7 +772,7 @@ else => {
                 }
                 if (flag.needs_export_symbol_from_runtime) {
                     if ((!runtime_export_symbol_ref.isValid())) {
-                        runtime_export_symbol_ref = client.runtimeFunction("__export");
+                        runtime_export_symbol_ref = client.runtimeFunction(client.exportRuntimeFunction());
                     }
                     _ = bun.assert(runtime_export_symbol_ref.isValid());
                     _ = try client.graph.generateSymbolImportAndUse(id, js_ast.namespace_export_part_index, runtime_export_symbol_ref, 1, Index.runtime);

@@ -295,7 +295,7 @@ if (local.is_export) {
                             _ = &decl;
                             if ((decl.binding.data == .b_identifier)) {
                                 const identifier = decl.binding.data.b_identifier;
-                                _ = (blk_catch_0: { break :blk_catch_0 ((exports.append(js_ast.ClauseItem{ .name = .{ .loc = decl.binding.loc, .ref = identifier.ref }, .alias = p.symbols.items[@as(usize, @intCast(identifier.ref.inner_index))].original_name, .alias_loc = decl.binding.loc })) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+                                if (exports.append(js_ast.ClauseItem{ .name = .{ .loc = decl.binding.loc, .ref = identifier.ref }, .alias = p.symbols.items[@as(usize, @intCast(identifier.ref.inner_index))].original_name, .alias_loc = decl.binding.loc })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                                 local.kind = .k_var;
                             }
                         }
@@ -319,8 +319,8 @@ else => {
                 }
                 const is_top_level = (scope == p.module_scope);
                 const generated_refs: [4]Ref = .{ self.stack_ref, caught_ref, err_ref, has_err_ref };
-                _ = (blk_catch_1: { break :blk_catch_1 ((scope.generated.appendSlice(p.allocator, (&generated_refs))) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
-                _ = (blk_catch_2: { break :blk_catch_2 ((p.declared_symbols.ensureUnusedCapacity(p.allocator, (if (self.has_await_using) 5 else 4))) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                if (scope.generated.appendSlice(p.allocator, (&generated_refs))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                if (p.declared_symbols.ensureUnusedCapacity(p.allocator, (if (self.has_await_using) 5 else 4))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = self.stack_ref });
                 _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = caught_ref });
                 _ = p.declared_symbols.appendAssumeCapacity(.{ .is_top_level = is_top_level, .ref = err_ref });
@@ -612,6 +612,7 @@ pub fn NewParser_(comptime parser_feature__typescript: bool, comptime parser_fea
     is_import_item: RefMap = .{},
     named_imports: NamedImportsType,
     named_exports: js_ast.Ast.NamedExports,
+    export_default_alias_of_import: Ref = Ref.None,
     import_namespace_cc_map: Map(ImportNamespaceCallOrConstruct, bool) = .{},
     needs_jsx_import: NeedsJSXType,
     scopes_in_order: ScopeOrderList = .{},
@@ -733,12 +734,12 @@ pub fn transposeImport(p: *P, arg: Expr, state: *const TransposeState) Expr {
                     p.import_records.items[@as(usize, @intCast(import_record_index))].loader = loader;
                 }
                 p.import_records.items[@as(usize, @intCast(import_record_index))].flags.handles_import_errors = ((state.is_await_target and (p.fn_or_arrow_data_visit.try_body_count != 0)) or state.is_then_catch_target);
-                _ = ((p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable);
+                _ = (p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable;
                 return p.newExpr(E.Import{ .expr = arg, .import_record_index = @as(u32, @intCast(import_record_index)), .options = state.import_options }, state.loc);
             }
             if (p.options.warn_about_unbundled_modules) {
                 const r = js_lexer.rangeOfIdentifier(p.source, state.loc);
-                _ = ((p.log.addRangeDebug(p.source, r, "This \"import\" expression cannot be bundled because the argument is not a string literal")) catch unreachable);
+                _ = (p.log.addRangeDebug(p.source, r, "This \"import\" expression cannot be bundled because the argument is not a string literal")) catch unreachable;
             }
             _ = bun.handleOom(p.checkDynamicSpecifier(arg, arg.loc, "import()"));
             return p.newExpr(E.Import{ .expr = arg, .options = state.import_options, .import_record_index = std.math.maxInt(u32) }, state.loc);
@@ -750,7 +751,7 @@ pub fn transposeRequireResolve(p: *P, arg: Expr, require_resolve_ref: Expr) Expr
             }
             if (p.options.warn_about_unbundled_modules) {
                 const r = js_lexer.rangeOfIdentifier(p.source, arg.loc);
-                _ = ((p.log.addRangeDebug(p.source, r, "This \"require.resolve\" expression cannot be bundled because the argument is not a string literal")) catch unreachable);
+                _ = (p.log.addRangeDebug(p.source, r, "This \"require.resolve\" expression cannot be bundled because the argument is not a string literal")) catch unreachable;
             }
             _ = bun.handleOom(p.checkDynamicSpecifier(arg, arg.loc, "require.resolve()"));
             const args = ((p.allocator.alloc(Expr, 1)) catch unreachable);
@@ -765,7 +766,7 @@ pub inline fn transposeRequireResolveKnownString(p: *P, arg: Expr, loc: logger.L
             }
             const import_record_index = p.addImportRecord(.require_resolve, arg.loc, ((arg.data.e_string.string(p.allocator)) catch unreachable));
             p.import_records.items[@as(usize, @intCast(import_record_index))].flags.handles_import_errors = (p.fn_or_arrow_data_visit.try_body_count != 0);
-            _ = ((p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable);
+            _ = (p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable;
             return p.newExpr(E.RequireResolveString{ .import_record_index = import_record_index }, loc);
     }
 
@@ -798,7 +799,7 @@ if (p.is_control_flow_dead) {
                 _ = &path_name;
                 const name = bun.handleOom(path_name.nonUniqueNameString(p.allocator));
                 const namespace_ref = bun.handleOom(p.newSymbol(.other, name));
-                _ = (blk_catch_7: { break :blk_catch_7 ((p.imports_to_convert_from_require.append(p.allocator, .{ .namespace = .{ .ref = namespace_ref, .loc = arg.loc }, .import_record_id = import_record_index })) catch |e| { _ = &e; break :blk_catch_7 bun.handleOom(e); }); });
+                if (p.imports_to_convert_from_require.append(p.allocator, .{ .namespace = .{ .ref = namespace_ref, .loc = arg.loc }, .import_record_id = import_record_index })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 _ = bun.handleOom(p.import_items_for_namespace.put(p.allocator, namespace_ref, ImportItemForNamespaceMap.init(p.allocator)));
                 _ = p.recordUsage(namespace_ref);
                 if ((!state.is_require_immediately_assigned_to_decl)) {
@@ -808,7 +809,7 @@ if (p.is_control_flow_dead) {
             }
             const import_record_index = p.addImportRecordByRangeAndPath(.require, p.source.rangeOfString(arg.loc), path);
             p.import_records.items[@as(usize, @intCast(import_record_index))].flags.handles_import_errors = handles_import_errors;
-            _ = ((p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable);
+            _ = (p.import_records_for_current_part.append(p.allocator, import_record_index)) catch unreachable;
             return p.newExpr(E.RequireString{ .import_record_index = import_record_index }, state.loc);
 },
 else => {
@@ -1135,7 +1136,7 @@ pub fn recordExportedBinding(p: *P, binding: Binding) void {
 
 },
 .b_identifier => |ident| {
-_ = ((p.recordExport(binding.loc, p.symbols.items[@as(usize, @intCast(ident.ref.innerIndex()))].original_name, ident.ref)) catch unreachable);
+_ = (p.recordExport(binding.loc, p.symbols.items[@as(usize, @intCast(ident.ref.innerIndex()))].original_name, ident.ref)) catch unreachable;
 },
 .b_array => |array| {
 for (array.items) |prop| {
@@ -1195,11 +1196,11 @@ pub fn recordUsage(p: *P, sym_ref: Ref) void {
 pub fn logArrowArgErrors(p: *P, errors: *DeferredArrowArgErrors) void {
             if ((errors.invalid_expr_await.len > 0)) {
                 const r = errors.invalid_expr_await;
-                _ = ((p.log.addRangeError(p.source, r, "Cannot use an \"await\" expression here")) catch unreachable);
+                _ = (p.log.addRangeError(p.source, r, "Cannot use an \"await\" expression here")) catch unreachable;
             }
             if ((errors.invalid_expr_yield.len > 0)) {
                 const r = errors.invalid_expr_yield;
-                _ = ((p.log.addRangeError(p.source, r, "Cannot use a \"yield\" expression here")) catch unreachable);
+                _ = (p.log.addRangeError(p.source, r, "Cannot use a \"yield\" expression here")) catch unreachable;
             }
     }
 
@@ -1234,7 +1235,7 @@ pub fn handleIdentifier(p: *P, loc: logger.Loc, ident: E.Identifier, original_na
             }
             if (((p.options.bundle and ((opts.assign_target != .none) or opts.is_delete_target)) and (p.symbols.items[@as(usize, @intCast(sym_ref.innerIndex()))].kind == .@"import"))) {
                 const r = js_lexer.rangeOfIdentifier(p.source, loc);
-                _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot assign to import \"{s}\"", .{ p.symbols.items[@as(usize, @intCast(sym_ref.innerIndex()))].original_name })) catch unreachable);
+                _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Cannot assign to import \"{s}\"", .{ p.symbols.items[@as(usize, @intCast(sym_ref.innerIndex()))].original_name })) catch unreachable;
             }
             if (((opts.assign_target == .none) and (!opts.is_delete_target))) {
                 const symbol = (&p.symbols.items[@as(usize, @intCast(sym_ref.inner_index))]);
@@ -1340,7 +1341,7 @@ pub fn generateImportStmtForBakeResponse(p: *P, parts: *ListManaged(js_ast.Part)
             var import_records = try allocator.alloc(u32, 1);
             _ = &import_records;
             import_records[cp_cast_int(usize, 0)] = import_record_i;
-            _ = ((parts.append(js_ast.Part{ .stmts = stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_records), .tag = .runtime })) catch unreachable);
+            _ = (parts.append(js_ast.Part{ .stmts = stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_records), .tag = .runtime })) catch unreachable;
     }
 
 pub fn generateImportStmt(p: *P, import_path: []const u8, imports: anytype, parts: *ListManaged(js_ast.Part), symbols: anytype, additional_stmt: ?Stmt, comptime prefix: []const u8, comptime is_internal: bool) !void {
@@ -1372,7 +1373,7 @@ pub fn generateImportStmt(p: *P, import_path: []const u8, imports: anytype, part
                 const alias = imports[@as(usize, @intCast(imp_i))];
                 var clause_item = (&clause_items[@as(usize, @intCast(imp_i))]);
                 _ = &clause_item;
-                const sym_ref = ((symbols.get(alias)) orelse (unreachable));
+                const sym_ref = ((symbols.get(alias)) orelse unreachable);
                 const alias_name = (if ((@TypeOf(symbols) == RuntimeImports)) RuntimeImports.all[@as(usize, @intCast(alias))] else alias);
                 clause_item.* = js_ast.ClauseItem{ .alias = alias_name, .original_name = alias_name, .alias_loc = logger.Loc{  }, .name = LocRef{ .ref = sym_ref, .loc = logger.Loc{  } } };
                 _ = declared_symbols.appendAssumeCapacity(.{ .ref = sym_ref, .is_top_level = true });
@@ -1393,7 +1394,7 @@ pub fn generateImportStmt(p: *P, import_path: []const u8, imports: anytype, part
             var import_records = try allocator.alloc(@TypeOf(import_record_i), 1);
             _ = &import_records;
             import_records[cp_cast_int(usize, 0)] = import_record_i;
-            _ = ((parts.append(js_ast.Part{ .stmts = stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_records), .tag = .runtime })) catch unreachable);
+            _ = (parts.append(js_ast.Part{ .stmts = stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_records), .tag = .runtime })) catch unreachable;
     }
 
 pub fn generateReactRefreshImport(p: *P, parts: *ListManaged(js_ast.Part), import_path: []const u8, clauses: []const ReactRefreshImportClause) !void {
@@ -2092,7 +2093,7 @@ pub fn hoistSymbols(p: *P, scope: *js_ast.Scope) void {
                             hash = Scope.getMemberHash(name);
                             if (parent_scope.getMemberWithHash(name, hash.?)) |existing_member| {
                                 _ = &existing_member;
-                                _ = ((p.log.addSymbolAlreadyDeclaredError(p.allocator, p.source, symbol.original_name, value.loc, existing_member.loc)) catch unreachable);
+                                _ = (p.log.addSymbolAlreadyDeclaredError(p.allocator, p.source, symbol.original_name, value.loc, existing_member.loc)) catch unreachable;
                                 continue;
                             }
                         }
@@ -2115,7 +2116,7 @@ pub fn hoistSymbols(p: *P, scope: *js_ast.Scope) void {
                                 const hoisted_ref = ((p.newSymbol(.hoisted, symbol.original_name)) catch unreachable);
                                 symbols = p.symbols.items;
                                 _ = bun.handleOom(scope.generated.append(p.allocator, hoisted_ref));
-                                _ = ((p.hoisted_ref_for_sloppy_mode_block_fn.put(p.allocator, value.ref, hoisted_ref)) catch unreachable);
+                                _ = (p.hoisted_ref_for_sloppy_mode_block_fn.put(p.allocator, value.ref, hoisted_ref)) catch unreachable;
                                 value.ref = hoisted_ref;
                                 symbol = (&symbols[@as(usize, @intCast(hoisted_ref.innerIndex()))]);
                                 is_sloppy_mode_block_level_fn_stmt = true;
@@ -2157,7 +2158,7 @@ pub fn hoistSymbols(p: *P, scope: *js_ast.Scope) void {
                                             var notes = ((allocator.alloc(logger.Data, 1)) catch unreachable);
                                             _ = &notes;
                                             notes[cp_cast_int(usize, 0)] = logger.rangeData(p.source, r, ((std.fmt.allocPrint(allocator, "{s} was originally declared here", .{ name })) catch unreachable));
-                                            _ = ((p.log.addRangeErrorFmtWithNotes(p.source, js_lexer.rangeOfIdentifier(p.source, member_in_scope.loc), allocator, notes, "{s} has already been declared", .{ name })) catch unreachable);
+                                            _ = (p.log.addRangeErrorFmtWithNotes(p.source, js_lexer.rangeOfIdentifier(p.source, member_in_scope.loc), allocator, notes, "{s} has already been declared", .{ name })) catch unreachable;
                                         } else {
                                             if ((_scope == scope.parent)) {
                                                 _ = p.hoisted_ref_for_sloppy_mode_block_fn.remove(original_member_ref);
@@ -2295,10 +2296,10 @@ return p.b(B.Identifier{ .ref = ex.ref }, expr.loc);
 .e_array => |ex| {
 if (ex.comma_after_spread) |spread| {
                 _ = &spread;
-                _ = ((invalid_loc.append(.{ .loc = spread, .kind = .spread })) catch unreachable);
+                _ = (invalid_loc.append(.{ .loc = spread, .kind = .spread })) catch unreachable;
             }
             if (ex.is_parenthesized) {
-                _ = ((invalid_loc.append(.{ .loc = p.source.rangeOfOperatorBefore(expr.loc, "(").loc, .kind = .parentheses })) catch unreachable);
+                _ = (invalid_loc.append(.{ .loc = p.source.rangeOfOperatorBefore(expr.loc, "(").loc, .kind = .parentheses })) catch unreachable;
             }
             var items = ((List(js_ast.ArrayBinding).initCapacity(p.allocator, ex.items.len)) catch unreachable);
             _ = &items;
@@ -2323,17 +2324,17 @@ if (ex.comma_after_spread) |spread| {
 .e_object => |ex| {
 if (ex.comma_after_spread) |sp| {
                 _ = &sp;
-                _ = ((invalid_loc.append(.{ .loc = sp, .kind = .spread })) catch unreachable);
+                _ = (invalid_loc.append(.{ .loc = sp, .kind = .spread })) catch unreachable;
             }
             if (ex.is_parenthesized) {
-                _ = ((invalid_loc.append(.{ .loc = p.source.rangeOfOperatorBefore(expr.loc, "(").loc, .kind = .parentheses })) catch unreachable);
+                _ = (invalid_loc.append(.{ .loc = p.source.rangeOfOperatorBefore(expr.loc, "(").loc, .kind = .parentheses })) catch unreachable;
             }
             var properties = ((List(B.Property).initCapacity(p.allocator, ex.properties.len)) catch unreachable);
             _ = &properties;
             for (cp_mut_slice(&ex.properties.slice())) |*item| {
                 _ = &item;
                 if ((((item.*).flags.contains(.is_method) or ((item.*).kind == .get)) or ((item.*).kind == .set))) {
-                    _ = ((invalid_loc.append(.{ .loc = (item.*).key.?.loc, .kind = (if ((item.*).flags.contains(.is_method)) InvalidLoc.Tag.method else (if (((item.*).kind == .get)) InvalidLoc.Tag.getter else InvalidLoc.Tag.setter)) })) catch unreachable);
+                    _ = (invalid_loc.append(.{ .loc = (item.*).key.?.loc, .kind = (if ((item.*).flags.contains(.is_method)) InvalidLoc.Tag.method else (if (((item.*).kind == .get)) InvalidLoc.Tag.getter else InvalidLoc.Tag.setter)) })) catch unreachable;
                     continue;
                 }
                 const value = (&(if (@typeInfo(@TypeOf((item.*))) == .@"enum") @intFromEnum((item.*)) else (item.*).value).?);
@@ -2345,7 +2346,7 @@ if (ex.comma_after_spread) |sp| {
             return p.b(B.Object{ .properties = properties.items, .is_single_line = ex.is_single_line }, expr.loc);
 },
 else => {
-_ = ((invalid_loc.append(.{ .loc = expr.loc, .kind = .unknown })) catch unreachable);
+_ = (invalid_loc.append(.{ .loc = expr.loc, .kind = .unknown })) catch unreachable;
             return null;
 },
 }
@@ -2373,7 +2374,7 @@ else => {
                 _ = &initial;
                 const equalsRange = p.source.rangeOfOperatorBefore(initial.loc, "=");
                 if (is_spread) {
-                    _ = ((p.log.addRangeError(p.source, equalsRange, "A rest argument cannot have a default initializer")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, equalsRange, "A rest argument cannot have a default initializer")) catch unreachable;
                 } else {
                 }
             }
@@ -2397,17 +2398,17 @@ pub inline fn markTypeScriptOnly(p_unused: *const P) void {
 pub fn logExprErrors(p: *P, errors: *DeferredErrors) void {
             if (errors.invalid_expr_default_value) |r| {
                 _ = &r;
-                _ = ((p.log.addRangeError(p.source, r, "Unexpected \"=\"")) catch unreachable);
+                _ = (p.log.addRangeError(p.source, r, "Unexpected \"=\"")) catch unreachable;
             }
             if (errors.invalid_expr_after_question) |r| {
                 _ = &r;
-                _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected {s}", .{ p.source.contents[r.loc.i()..r.endI()] })) catch unreachable);
+                _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected {s}", .{ p.source.contents[r.loc.i()..r.endI()] })) catch unreachable;
             }
     }
 
 pub fn popAndDiscardScope(p: *P, scope_index: usize) void {
             const to_discard = p.current_scope;
-            const parent = ((to_discard.parent) orelse (unreachable));
+            const parent = ((to_discard.parent) orelse unreachable);
             p.current_scope = parent;
             _ = p.scopes_in_order.shrinkRetainingCapacity(scope_index);
             var children = parent.children;
@@ -2475,7 +2476,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                 const name = p.loadNameFromRef(stmt.namespace_ref);
                 stmt.namespace_ref = try p.declareSymbol(.@"import", star, name);
                 if (comptime track_symbol_usage_during_parse_pass) {
-                    _ = ((p.parse_pass_symbol_uses.put(name, .{ .ref = stmt.namespace_ref, .import_record_index = stmt.import_record_index })) catch unreachable);
+                    _ = (p.parse_pass_symbol_uses.put(name, .{ .ref = stmt.namespace_ref, .import_record_index = stmt.import_record_index })) catch unreachable;
                 }
             } else {
                 var path_name = fs.PathName.init(path.text);
@@ -2524,10 +2525,10 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                     }
                 }
                 if (comptime track_symbol_usage_during_parse_pass) {
-                    _ = ((p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable);
+                    _ = (p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable;
                 }
                 if (comptime (ParsePassSymbolUsageType != void)) {
-                    _ = ((p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable);
+                    _ = (p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable;
                 }
 };
             }
@@ -2537,7 +2538,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                 _ = &item_;
                 var item = item_;
                 _ = &item;
-                const name = p.loadNameFromRef((((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name).ref) orelse (unreachable)));
+                const name = p.loadNameFromRef((((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name).ref) orelse unreachable));
                 const sym_ref = try p.declareSymbol(.@"import", (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name).loc, name);
                 (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name).ref = sym_ref;
                 _ = try p.is_import_item.put(p.allocator, sym_ref, undefined);
@@ -2565,7 +2566,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                     }
                 }
                 if (comptime track_symbol_usage_during_parse_pass) {
-                    _ = ((p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable);
+                    _ = (p.parse_pass_symbol_uses.put(name, .{ .ref = sym_ref, .import_record_index = stmt.import_record_index })) catch unreachable;
                 }
                 _ = item_refs.putAssumeCapacity(item.alias, (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name));
                 stmt.items[cp_cast_int(usize, end)] = item;
@@ -2962,10 +2963,10 @@ pub fn validateFunctionName(p: *P, func: G.Fn, kind: FunctionKind) void {
                 _ = &name;
                 const original_name = p.symbols.items[@as(usize, @intCast(name.ref.?.innerIndex()))].original_name;
                 if ((func.flags.contains(.is_async) and strings.eqlComptime(original_name, "await"))) {
-                    _ = ((p.log.addRangeError(p.source, js_lexer.rangeOfIdentifier(p.source, name.loc), "An async function cannot be named \"await\"")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, js_lexer.rangeOfIdentifier(p.source, name.loc), "An async function cannot be named \"await\"")) catch unreachable;
                 } else {
                     if ((((kind == .expr) and func.flags.contains(.is_generator)) and strings.eqlComptime(original_name, "yield"))) {
-                        _ = ((p.log.addRangeError(p.source, js_lexer.rangeOfIdentifier(p.source, name.loc), "An generator function expression cannot be named \"yield\"")) catch unreachable);
+                        _ = (p.log.addRangeError(p.source, js_lexer.rangeOfIdentifier(p.source, name.loc), "An generator function expression cannot be named \"yield\"")) catch unreachable;
                     }
                 }
             }
@@ -2984,13 +2985,13 @@ if (((!opts.is_typescript_declare) or (opts.is_namespace_scope and opts.is_expor
 .b_array => |bind| {
 for (bind.items) |*item| {
                 _ = &item;
-                _ = ((p.declareBinding(kind, (&(item.*).binding), opts)) catch unreachable);
+                _ = (p.declareBinding(kind, (&(item.*).binding), opts)) catch unreachable;
             }
 },
 .b_object => |bind| {
 for (cp_mut_slice(&bind.properties)) |*prop| {
                 _ = &prop;
-                _ = ((p.declareBinding(kind, (&(if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)), opts)) catch unreachable);
+                _ = (p.declareBinding(kind, (&(if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)), opts)) catch unreachable;
             }
 },
 }
@@ -3040,7 +3041,7 @@ pub fn addImportRecordByRange(p: *P, kind: ImportKind, range: logger.Range, name
 pub fn addImportRecordByRangeAndPath(p: *P, kind: ImportKind, range: logger.Range, path: fs.Path) u32 {
             const index = p.import_records.items.len;
             const record = ImportRecord{ .kind = kind, .range = range, .path = path };
-            _ = ((p.import_records.append(record)) catch unreachable);
+            _ = (p.import_records.append(record)) catch unreachable;
             return (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else cp_cast_int(i32, index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else cp_cast_int(i32, index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else cp_cast_int(i32, index))));
     }
 
@@ -3083,10 +3084,10 @@ pub fn panicLoc(p: *P, comptime fmt: []const u8, args: anytype, loc: ?logger.Loc
             _ = &panic_stream;
             const location = ((loc) orelse (p.lexer.loc()));
             if (((location.start < p.lexer.source.contents.len) and (!location.isEmpty()))) {
-                _ = (blk_catch_55: { break :blk_catch_55 ((p.log.addRangeErrorFmt(p.source, .{ .loc = location }, p.allocator, "panic here", .{})) catch |e| { _ = &e; break :blk_catch_55 bun.handleOom(e); }); });
+                if (p.log.addRangeErrorFmt(p.source, .{ .loc = location }, p.allocator, "panic here", .{})) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
             p.log.level = .verbose;
-            _ = ((p.log.print((&panic_stream))) catch unreachable);
+            _ = (p.log.print((&panic_stream))) catch unreachable;
             _ = Output.panic((fmt ++ "\n{s}"), (args ++ .{ panic_stream.buffered() }));
     }
 
@@ -3491,17 +3492,27 @@ pub fn classCanBeRemovedIfUnused(p: *P, cls: *G.Class) bool {
                     }
                     continue;
                 }
-                if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(((property.*).key) orelse (unreachable)))))) {
-                    return false;
-                }
-                if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
-                    if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?)))) {
+                if ((property.*).flags.contains(.is_computed)) {
+                    var key = (((property.*).key) orelse { return false; }).unwrapInlined();
+                    _ = &key;
+                    const is_reference = (switch (key.data) {
+.e_identifier, .e_import_identifier, .e_commonjs_export_identifier, .e_dot => true,
+else => false,
+});
+                    if (((!key.isPrimitiveLiteral()) and (!(is_reference and p.exprCanBeRemovedIfUnusedWithoutDCECheck((&key)))))) {
                         return false;
                     }
                 }
-                if (((property.*).initializer != null)) {
-                    if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(property.*).initializer.?)))) {
-                        return false;
+                if ((property.*).flags.contains(.is_static)) {
+                    if (((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) {
+                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?)))) {
+                            return false;
+                        }
+                    }
+                    if (((property.*).initializer != null)) {
+                        if ((!p.exprCanBeRemovedIfUnusedWithoutDCECheck((&(property.*).initializer.?)))) {
+                            return false;
+                        }
                     }
                 }
             }
@@ -3736,7 +3747,7 @@ const sym_ref: Ref = brk: {
                 const symbol_name = @tagName(field);
                 const loc_ref = LocRef{ .loc = loc, .ref = ((p.declareGeneratedSymbol(.other, symbol_name)) catch unreachable) };
                 _ = bun.handleOom(p.module_scope.generated.append(p.allocator, loc_ref.ref.?));
-                _ = ((p.is_import_item.put(p.allocator, loc_ref.ref.?, undefined)) catch unreachable);
+                _ = (p.is_import_item.put(p.allocator, loc_ref.ref.?, undefined)) catch unreachable;
                 @field(p.jsx_imports, @tagName(field)) = loc_ref;
                 break :brk loc_ref.ref.?;
             }
@@ -3822,7 +3833,7 @@ const count = stmts.items.len;
             decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = name_ref }, loc), .value = value };
             var local = p.s(S.Local{ .is_export = true, .decls = Decl.List.fromOwnedSlice(decls) }, loc);
             _ = &local;
-            _ = ((p.visitAndAppendStmt(stmts, (&local))) catch unreachable);
+            _ = (p.visitAndAppendStmt(stmts, (&local))) catch unreachable;
             return (count != stmts.items.len);
 },
 .inject => |with| {
@@ -3832,7 +3843,7 @@ const count = stmts.items.len;
             decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Identifier{ .ref = ((p.declareSymbol(.other, loc, (if (@typeInfo(@TypeOf(with)) == .@"enum" or @typeInfo(@TypeOf(with)) == .@"union") @tagName(with) else with.name))) catch unreachable) }, loc), .value = (if (@typeInfo(@TypeOf(with)) == .@"enum") @intFromEnum(with) else with.value) };
             var local = p.s(S.Local{ .is_export = true, .decls = Decl.List.fromOwnedSlice(decls) }, loc);
             _ = &local;
-            _ = ((p.visitAndAppendStmt(stmts, (&local))) catch unreachable);
+            _ = (p.visitAndAppendStmt(stmts, (&local))) catch unreachable;
             return (count != stmts.items.len);
 },
 }
@@ -3899,7 +3910,7 @@ pub fn markExportedBindingInsideNamespace(p: *P, sym_ref: Ref, binding: BindingN
 
 },
 .b_identifier => |ident| {
-_ = ((p.is_exported_inside_namespace.put(p.allocator, ident.ref, sym_ref)) catch unreachable);
+_ = (p.is_exported_inside_namespace.put(p.allocator, ident.ref, sym_ref)) catch unreachable;
 },
 .b_array => |array| {
 for (array.items) |item| {
@@ -3933,9 +3944,9 @@ pub fn generateClosureForTypeScriptNamespaceOrEnum(p: *P, stmts: *ListManaged(St
                 _ = &decls;
                 decls[cp_cast_int(usize, 0)] = G.Decl{ .binding = p.b(B.Identifier{ .ref = name_ref }, name_loc) };
                 if ((p.enclosing_namespace_arg_ref == null)) {
-                    _ = (blk_catch_67: { break :blk_catch_67 ((stmts.append(p.s(S.Local{ .kind = .k_var, .decls = G.Decl.List.fromOwnedSlice(decls), .is_export = is_export }, stmt_loc))) catch |e| { _ = &e; break :blk_catch_67 bun.handleOom(e); }); });
+                    if (stmts.append(p.s(S.Local{ .kind = .k_var, .decls = G.Decl.List.fromOwnedSlice(decls), .is_export = is_export }, stmt_loc))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 } else {
-                    _ = (blk_catch_68: { break :blk_catch_68 ((stmts.append(p.s(S.Local{ .kind = .k_let, .decls = G.Decl.List.fromOwnedSlice(decls) }, stmt_loc))) catch |e| { _ = &e; break :blk_catch_68 bun.handleOom(e); }); });
+                    if (stmts.append(p.s(S.Local{ .kind = .k_let, .decls = G.Decl.List.fromOwnedSlice(decls) }, stmt_loc))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
             }
             const arg_expr: Expr = arg_expr: {
@@ -3967,7 +3978,7 @@ pub fn generateClosureForTypeScriptNamespaceOrEnum(p: *P, stmts: *ListManaged(St
 };
             const call = p.newExpr(E.Call{ .target = target, .args = ExprNodeList.fromOwnedSlice(args_list) }, stmt_loc);
             const closure = p.s(S.SExpr{ .value = call, .does_not_affect_tree_shaking = all_values_are_pure }, stmt_loc);
-            _ = ((stmts.append(closure)) catch unreachable);
+            _ = (stmts.append(closure)) catch unreachable;
     }
 
 pub fn lowerClass(p: *P, stmtorexpr: js_ast.StmtOrExpr) []Stmt {
@@ -4020,7 +4031,7 @@ const is_constructor = (((prop.*).key.?.data == .e_string) and (prop.*).key.?.da
                                 const args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
                                 args[cp_cast_int(usize, 0)] = p.newExpr(E.Number{ .value = @as(f64, @floatFromInt(i)) }, arg_decorator.loc);
                                 args[cp_cast_int(usize, 1)] = arg_decorator;
-                                _ = (blk_catch_72: { break :blk_catch_72 ((decorators.append(p.allocator, p.callRuntime(arg_decorator.loc, "__legacyDecorateParamTS", args))) catch |e| { _ = &e; break :blk_catch_72 bun.handleOom(e); }); });
+                                if (decorators.append(p.allocator, p.callRuntime(arg_decorator.loc, "__legacyDecorateParamTS", args))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             }
                         }
 },
@@ -4052,7 +4063,7 @@ _ = unreachable;
                             _ = &args;
                             args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:type" }, logger.Loc.Empty);
                             args[cp_cast_int(usize, 1)] = ((p.serializeMetadata((prop.*).ts_metadata)) catch unreachable);
-                            _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                            _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                         }
                         if ((prop.*).flags.contains(.is_method)) {
                             if ((if (@typeInfo(@TypeOf((prop.*))) == .@"enum") @intFromEnum((prop.*)) else (prop.*).value)) |prop_value| {
@@ -4069,14 +4080,14 @@ _ = unreachable;
                                         args_array[cp_cast_int(usize, ma_i)] = ((p.serializeMetadata(method_args[@as(usize, @intCast(ma_i))].ts_metadata)) catch unreachable);
                                     }
                                     args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.fromOwnedSlice(args_array) }, logger.Loc.Empty);
-                                    _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                    _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                                 }
                                 {
                                     var args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
                                     _ = &args;
                                     args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:returntype" }, logger.Loc.Empty);
                                     args[cp_cast_int(usize, 1)] = ((p.serializeMetadata(prop_value.data.e_function.func.return_ts_metadata)) catch unreachable);
-                                    _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                    _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                                 }
                             }
                         }
@@ -4090,14 +4101,14 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                                 _ = &args;
                                 args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:type" }, logger.Loc.Empty);
                                 args[cp_cast_int(usize, 1)] = ((p.serializeMetadata(prop_value.data.e_function.func.return_ts_metadata)) catch unreachable);
-                                _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                             }
                             {
                                 var args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
                                 _ = &args;
                                 args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:paramtypes" }, logger.Loc.Empty);
                                 args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.empty }, logger.Loc.Empty);
-                                _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                             }
                         }
 }) else null);
@@ -4118,14 +4129,14 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                                     args_array[cp_cast_int(usize, ma_i)] = ((p.serializeMetadata(method_args[@as(usize, @intCast(ma_i))].ts_metadata)) catch unreachable);
                                 }
                                 args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.fromOwnedSlice(args_array) }, logger.Loc.Empty);
-                                _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                             }
                             if ((method_args.len >= 1)) {
                                 var args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
                                 _ = &args;
                                 args[cp_cast_int(usize, 0)] = p.newExpr(E.String{ .data = "design:type" }, logger.Loc.Empty);
                                 args[cp_cast_int(usize, 1)] = ((p.serializeMetadata(method_args[0].ts_metadata)) catch unreachable);
-                                _ = ((array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable);
+                                _ = (array.append(p.callRuntime(loc, "__legacyMetadataTS", args))) catch unreachable;
                             }
                         }
 }) else null);
@@ -4147,9 +4158,9 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                     const decorator = p.callRuntime((prop.*).key.?.loc, "__legacyDecorateClassTS", args);
                     const decorator_stmt = p.s(S.SExpr{ .value = decorator }, decorator.loc);
                     if ((prop.*).flags.contains(.is_static)) {
-                        _ = ((static_decorators.append(decorator_stmt)) catch unreachable);
+                        _ = (static_decorators.append(decorator_stmt)) catch unreachable;
                     } else {
-                        _ = ((instance_decorators.append(decorator_stmt)) catch unreachable);
+                        _ = (instance_decorators.append(decorator_stmt)) catch unreachable;
                     }
                 }
                 if ((((((prop.*).kind != .class_static_block) and (!(prop.*).flags.contains(.is_method))) and ((prop.*).key.?.data != .e_private_identifier)) and ((prop.*).ts_decorators.len > 0))) {
@@ -4172,13 +4183,13 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         target = p.newExpr(E.Index{ .target = target, .index = prop_key }, prop_key.loc);
                     }
                     if ((prop.*).flags.contains(.is_static)) {
-                        _ = ((static_members.append(Stmt.assign(target, initializer))) catch unreachable);
+                        _ = (static_members.append(Stmt.assign(target, initializer))) catch unreachable;
                     } else {
-                        _ = ((instance_members.append(Stmt.assign(target, initializer))) catch unreachable);
+                        _ = (instance_members.append(Stmt.assign(target, initializer))) catch unreachable;
                     }
                     continue;
                 }
-                _ = ((class_properties.append((prop.*))) catch unreachable);
+                _ = (class_properties.append((prop.*))) catch unreachable;
             }
             cls.properties = class_properties.items;
             if ((instance_members.items.len > 0)) {
@@ -4193,10 +4204,10 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         _ = bun.handleOom(p.current_scope.generated.append(p.allocator, arguments_ref));
                         const super = p.newExpr(E.Spread{ .value = p.newExpr(E.Identifier{ .ref = arguments_ref }, stmt.loc) }, stmt.loc);
                         const args = bun.handleOom(ExprNodeList.initOne(p.allocator, super));
-                        _ = ((constructor_stmts.append(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = target, .args = args }, stmt.loc) }, stmt.loc))) catch unreachable);
+                        _ = (constructor_stmts.append(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = target, .args = args }, stmt.loc) }, stmt.loc))) catch unreachable;
                     }
-                    _ = ((constructor_stmts.appendSlice(instance_members.items)) catch unreachable);
-                    _ = ((properties.insert(0, G.Property{ .flags = Flags.Property.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, stmt.loc), .value = p.newExpr(E.Function{ .func = G.Fn{ .name = null, .open_parens_loc = logger.Loc.Empty, .args = &.{}, .body = .{ .loc = stmt.loc, .stmts = constructor_stmts.items }, .flags = Flags.Function.init(.{}) } }, stmt.loc) })) catch unreachable);
+                    _ = (constructor_stmts.appendSlice(instance_members.items)) catch unreachable;
+                    _ = (properties.insert(0, G.Property{ .flags = Flags.Property.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, stmt.loc), .value = p.newExpr(E.Function{ .func = G.Fn{ .name = null, .open_parens_loc = logger.Loc.Empty, .args = &.{}, .body = .{ .loc = stmt.loc, .stmts = constructor_stmts.items }, .flags = Flags.Function.init(.{}) } }, stmt.loc) })) catch unreachable;
                     cls.properties = properties.items;
                 } else {
                     var constructor_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, constructor_function.?.func.body.stmts);
@@ -4219,7 +4230,7 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         _ = &j;
                         i = (j + 1);
                     }
-                    _ = ((constructor_stmts.insertSlice(i, instance_members.items)) catch unreachable);
+                    _ = (constructor_stmts.insertSlice(i, instance_members.items)) catch unreachable;
                     constructor_function.?.func.body.stmts = constructor_stmts.items;
                 }
             }
@@ -4255,7 +4266,7 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         } else {
                             args[cp_cast_int(usize, 1)] = p.newExpr(E.Array{ .items = ExprNodeList.empty }, logger.Loc.Empty);
                         }
-                        _ = ((array.append(p.callRuntime(stmt.loc, "__legacyMetadataTS", args))) catch unreachable);
+                        _ = (array.append(p.callRuntime(stmt.loc, "__legacyMetadataTS", args))) catch unreachable;
                     }
                 }
                 const args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
@@ -4355,7 +4366,7 @@ pub fn wrapIdentifierNamespace(p: *P, loc: logger.Loc, sym_ref: Ref) Expr {
     }
 
 pub fn wrapIdentifierHoisting(p: *P, loc: logger.Loc, sym_ref: Ref) Expr {
-            _ = ((p.relocated_top_level_vars.append(p.allocator, LocRef{ .loc = loc, .ref = sym_ref })) catch unreachable);
+            _ = (p.relocated_top_level_vars.append(p.allocator, LocRef{ .loc = loc, .ref = sym_ref })) catch unreachable;
             _ = p.recordUsage(sym_ref);
             return Expr.initIdentifier(sym_ref, loc);
     }
@@ -4462,7 +4473,7 @@ pub fn findLabelSymbol(p: *P, loc: logger.Loc, name: []const u8) FindLabelSymbol
                 }
             }
             const r = js_lexer.rangeOfIdentifier(p.source, loc);
-            _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "There is no containing label named \"{s}\"", .{ name })) catch unreachable);
+            _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "There is no containing label named \"{s}\"", .{ name })) catch unreachable;
             const sym_ref = ((p.newSymbol(.unbound, name)) catch unreachable);
             _ = p.recordUsage(sym_ref);
             return res;
@@ -4515,13 +4526,13 @@ _ = try decls.append(G.Decl{ .binding = binding });
 .b_array => |arr| {
 for (arr.items) |item| {
                 _ = &item;
-                _ = ((extractDeclsForBinding(item.binding, decls)) catch unreachable);
+                _ = (extractDeclsForBinding(item.binding, decls)) catch unreachable;
             }
 },
 .b_object => |obj| {
 for (cp_iter_slice(obj.properties)) |prop| {
                 _ = &prop;
-                _ = ((extractDeclsForBinding((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value), decls)) catch unreachable);
+                _ = (extractDeclsForBinding((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value), decls)) catch unreachable;
             }
 },
 }
@@ -4561,7 +4572,7 @@ pub fn generateTempRefWithScope(p: *P, default_name: ?[]const u8, scope: *Scope)
             break :brk bun.handleOom(std.fmt.allocPrint(p.allocator, "__bun_temp_ref_{x}$", .{ p.temp_ref_count }));
 }));
             const sym_ref = bun.handleOom(p.newSymbol(.other, name));
-            _ = (blk_catch_131: { break :blk_catch_131 ((p.temp_refs_to_declare.append(p.allocator, .{ .ref = sym_ref })) catch |e| { _ = &e; break :blk_catch_131 bun.handleOom(e); }); });
+            if (p.temp_refs_to_declare.append(p.allocator, .{ .ref = sym_ref })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             _ = bun.handleOom(scope.generated.append(p.allocator, sym_ref));
             return sym_ref;
     }
@@ -4728,7 +4739,7 @@ pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []co
                     }
                 }
                 ctx_storage.* = .{ .hasher = std.hash.Wyhash.init(0), .signature_cb = p.generateTempRefWithScope("_s", scope), .user_hooks = .{} };
-                _ = (blk_catch_133: { break :blk_catch_133 ((p.declared_symbols.append(p.allocator, .{ .is_top_level = true, .ref = ctx_storage.*.?.signature_cb })) catch |e| { _ = &e; break :blk_catch_133 bun.handleOom(e); }); });
+                if (p.declared_symbols.append(p.allocator, .{ .is_top_level = true, .ref = ctx_storage.*.?.signature_cb })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             }
             const ctx: *ReactRefresh.HookContext = (&ctx_storage.*.?);
             _ = ctx.hasher.update(original_name);
@@ -4875,12 +4886,12 @@ pub fn toAST(p: *P, parts: *ListManaged(js_ast.Part), exports_kind: js_ast.Expor
                             if ((part.declared_symbols.len() == 0)) {
                                 part.declared_symbols = ((p.declared_symbols.clone(p.allocator)) catch unreachable);
                             } else {
-                                _ = ((part.declared_symbols.appendList(p.allocator, p.declared_symbols)) catch unreachable);
+                                _ = (part.declared_symbols.appendList(p.allocator, p.declared_symbols)) catch unreachable;
                             }
                             if ((part.import_record_indices.len == 0)) {
                                 part.import_record_indices = .fromOwnedSlice(bun.handleOom(p.allocator.dupe(u32, p.import_records_for_current_part.items)));
                             } else {
-                                _ = (blk_catch_139: { break :blk_catch_139 ((part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) catch |e| { _ = &e; break :blk_catch_139 bun.handleOom(e); }); });
+                                if (part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             }
                             parts.items[cp_cast_int(usize, parts_end)] = part;
                             parts_end = (parts_end + 1);
@@ -4990,7 +5001,7 @@ else => {
             }
             break :brk Ref.None;
 };
-            return .{ .runtime_imports = p.runtime_imports, .module_scope = p.module_scope.*, .exports_ref = p.exports_ref, .wrapper_ref = wrapper_ref, .module_ref = p.module_ref, .export_star_import_records = p.export_star_import_records.items, .approximate_newline_count = p.lexer.approximate_newline_count, .exports_kind = exports_kind, .named_imports = p.named_imports, .named_exports = p.named_exports, .import_keyword = p.esm_import_keyword, .export_keyword = p.esm_export_keyword, .top_level_symbols_to_parts = top_level_symbols_to_parts, .char_freq = p.computeCharacterFrequency(), .directive = (if ((p.module_scope.strict_mode == .explicit_strict_mode)) "use strict" else null), .nested_scope_slot_counts = (if (p.options.features.minify_identifiers) renamer.assignNestedScopeSlots(p.allocator, p.module_scope, p.symbols.items) else js_ast.SlotCounts{  }), .require_ref = (if ((p.runtime_imports.__require != null)) p.runtime_imports.__require.? else p.require_ref), .force_cjs_to_esm = (p.unwrap_all_requires or (exports_kind == .esm_with_dynamic_fallback_from_cjs)), .uses_module_ref = (p.symbols.items[@as(usize, @intCast(p.module_ref.inner_index))].use_count_estimate > 0), .uses_exports_ref = (p.symbols.items[@as(usize, @intCast(p.exports_ref.inner_index))].use_count_estimate > 0), .uses_require_ref = (if (p.options.bundle) ((p.runtime_imports.__require != null) and (p.symbols.items[@as(usize, @intCast(p.runtime_imports.__require.?.inner_index))].use_count_estimate > 0)) else (p.symbols.items[@as(usize, @intCast(p.require_ref.inner_index))].use_count_estimate > 0)), .commonjs_module_exports_assigned_deoptimized = p.commonjs_module_exports_assigned_deoptimized, .top_level_await_keyword = p.top_level_await_keyword, .commonjs_named_exports = p.commonjs_named_exports, .has_commonjs_export_names = p.has_commonjs_export_names, .has_import_meta = p.has_import_meta, .hashbang = hashbang, .ts_enums = try p.computeTsEnumsMap(allocator), .import_meta_ref = p.import_meta_ref, .symbols = js_ast.Symbol.List.moveFromList((&p.symbols)), .parts = bun.BabyList(js_ast.Part).moveFromList(parts), .import_records = ImportRecord.List.moveFromList((&p.import_records)) };
+            return .{ .runtime_imports = p.runtime_imports, .module_scope = p.module_scope.*, .exports_ref = p.exports_ref, .wrapper_ref = wrapper_ref, .module_ref = p.module_ref, .export_star_import_records = p.export_star_import_records.items, .approximate_newline_count = p.lexer.approximate_newline_count, .exports_kind = exports_kind, .named_imports = p.named_imports, .named_exports = p.named_exports, .export_default_alias_of_import = p.export_default_alias_of_import, .import_keyword = p.esm_import_keyword, .export_keyword = p.esm_export_keyword, .top_level_symbols_to_parts = top_level_symbols_to_parts, .char_freq = p.computeCharacterFrequency(), .directive = (if ((p.module_scope.strict_mode == .explicit_strict_mode)) "use strict" else null), .nested_scope_slot_counts = (if (p.options.features.minify_identifiers) renamer.assignNestedScopeSlots(p.allocator, p.module_scope, p.symbols.items) else js_ast.SlotCounts{  }), .require_ref = (if ((p.runtime_imports.__require != null)) p.runtime_imports.__require.? else p.require_ref), .force_cjs_to_esm = (p.unwrap_all_requires or (exports_kind == .esm_with_dynamic_fallback_from_cjs)), .uses_module_ref = (p.symbols.items[@as(usize, @intCast(p.module_ref.inner_index))].use_count_estimate > 0), .uses_exports_ref = (p.symbols.items[@as(usize, @intCast(p.exports_ref.inner_index))].use_count_estimate > 0), .uses_require_ref = (if (p.options.bundle) ((p.runtime_imports.__require != null) and (p.symbols.items[@as(usize, @intCast(p.runtime_imports.__require.?.inner_index))].use_count_estimate > 0)) else (p.symbols.items[@as(usize, @intCast(p.require_ref.inner_index))].use_count_estimate > 0)), .commonjs_module_exports_assigned_deoptimized = p.commonjs_module_exports_assigned_deoptimized, .top_level_await_keyword = p.top_level_await_keyword, .commonjs_named_exports = p.commonjs_named_exports, .has_commonjs_export_names = p.has_commonjs_export_names, .has_import_meta = p.has_import_meta, .hashbang = hashbang, .ts_enums = try p.computeTsEnumsMap(allocator), .import_meta_ref = p.import_meta_ref, .symbols = js_ast.Symbol.List.moveFromList((&p.symbols)), .parts = bun.BabyList(js_ast.Part).moveFromList(parts), .import_records = ImportRecord.List.moveFromList((&p.import_records)) };
     }
 
 pub fn needsWrapperRef(p: *const P, parts: []const js_ast.Part) bool {

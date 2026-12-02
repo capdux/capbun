@@ -276,7 +276,7 @@ pub const Address = union(enum) {
 pub fn hostname(self: *const Address) []const u8 {
             return (switch (self.*) {
 .unix => |unix_addr| unix_addr,
-.host => |h| h.host,
+.host => |*h| h.host,
 });
     }
 
@@ -367,13 +367,13 @@ pub fn deinit(self: *ValkeyClient, globalObjectOrFinalizing: ?*jsc.JSGlobalObjec
                     _ = &pair;
                     var pair_ = pair;
                     _ = &pair_;
-                    _ = (blk_catch_0: { break :blk_catch_0 ((pair_.rejectCommand(globalThis, object)) catch |__ce_0| { _ = &__ce_0;  }); });
+                    if (pair_.rejectCommand(globalThis, object)) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 }
                 for (cp_iter_slice(commands.readableSlice(0))) |cmd| {
                     _ = &cmd;
                     var offline_cmd = cmd;
                     _ = &offline_cmd;
-                    _ = (blk_catch_1: { break :blk_catch_1 ((offline_cmd.promise.reject(globalThis, object)) catch |__ce_1| { _ = &__ce_1;  }); });
+                    if (offline_cmd.promise.reject(globalThis, object)) |_| {} else |__ce_1| { _ = &__ce_1;  }
                     _ = offline_cmd.deinit(self.allocator);
                 }
             } else {
@@ -440,7 +440,7 @@ pub fn onAutoFlush(self: *ValkeyClient) bool {
                 if ((!(command.*).meta.supports_auto_pipelining)) {
                     break;
                 }
-                _ = (blk_catch_2: { break :blk_catch_2 ((self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 total = (total + 1);
                 total_bytelength = (total_bytelength + (command.*).serialized_data.len);
             }
@@ -577,6 +577,8 @@ pub fn failWithJSValue(self: *ValkeyClient, globalThis: *jsc.JSGlobalObject, jsv
 pub fn close(self: *ValkeyClient) void {
             const socket = self.socket;
             self.socket = .{ .SocketTCP = .detached };
+            self.status = .disconnected;
+            self.flags.is_authenticated = false;
             _ = socket.close();
     }
 
@@ -639,7 +641,7 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
             _ = debug("Low-level onData called with {d} bytes: {s}", .{ data.len, data });
             const old_socket = self.socket;
             if ((self.read_buffer.remaining().len > 0)) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((self.read_buffer.write(self.allocator, data)) catch |__ce_3| { _ = &__ce_3; @panic("failed to write to read buffer"); }); });
+                if (self.read_buffer.write(self.allocator, data)) |_| {} else |__ce_3| { _ = &__ce_3; @panic("failed to write to read buffer"); }
                 while (true) {
                     const remaining_buffer = self.read_buffer.remaining();
                     if ((remaining_buffer.len == 0)) {
@@ -671,8 +673,8 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                     _ = self.read_buffer.consume(@truncate(bytes_consumed));
                     var value_to_handle = value;
                     _ = &value_to_handle;
-                    _ = (blk_catch_5: { break :blk_catch_5 ((self.handleResponse((&value_to_handle))) catch |e| { _ = &e; _ = try self.fail("Failed to handle response (buffer path)", e);
-                    return; }); });
+                    if (self.handleResponse((&value_to_handle))) |_| {} else |e| { _ = &e; _ = try self.fail("Failed to handle response (buffer path)", e);
+                    return; }
                     if ((!std.meta.eql(self.socket, old_socket))) {
                         return;
                     }
@@ -690,7 +692,7 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                     if (comptime bun.Environment.allow_assert) {
                         _ = debug("read_buffer: partial message on stack ({d} bytes), switching to buffer", .{ (current_data_slice.len - before_read_pos) });
                     }
-                    _ = (blk_catch_7: { break :blk_catch_7 ((self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) catch |__ce_7| { _ = &__ce_7; @panic("failed to write remaining stack data to buffer"); }); });
+                    if (self.read_buffer.write(self.allocator, current_data_slice[before_read_pos..])) |_| {} else |__ce_7| { _ = &__ce_7; @panic("failed to write remaining stack data to buffer"); }
                     return;
                 } else {
                     _ = try self.fail("Failed to read data (stack path)", e);
@@ -710,8 +712,8 @@ pub fn onData(self: *ValkeyClient, data: []const u8) bun.JSTerminated!void {
                 current_data_slice = current_data_slice[bytes_consumed..];
                 var value_to_handle = value;
                 _ = &value_to_handle;
-                _ = (blk_catch_8: { break :blk_catch_8 ((self.handleResponse((&value_to_handle))) catch |e| { _ = &e; _ = try self.fail("Failed to handle response (stack path)", e);
-                return; }); });
+                if (self.handleResponse((&value_to_handle))) |_| {} else |e| { _ = &e; _ = try self.fail("Failed to handle response (stack path)", e);
+                return; }
                 if ((!std.meta.eql(self.socket, old_socket))) {
                     return;
                 }
@@ -871,11 +873,36 @@ if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
 should_consume_promise_pair = false;
 },
 .subscribe, .unsubscribe => {
-if ((self.in_flight.readableLength() == 0)) {
+if (((self.in_flight.readableLength() == 0) or (!self.in_flight.peekItem(0).meta.subscription_request))) {
                         should_consume_promise_pair = false;
                     }
 },
 }
+                }
+},
+else => {
+
+},
+}
+            } else {
+                switch (value.*) {
+.Push => |push| {
+if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
+                    _ = &msg_type;
+                    switch (msg_type) {
+.message => {
+return;
+},
+.subscribe, .unsubscribe => {
+if (((self.in_flight.readableLength() == 0) or (!self.in_flight.peekItem(0).meta.subscription_request))) {
+                        return;
+                    }
+},
+}
+                } else {
+                    if (((((!std.mem.eql(u8, push.kind, "psubscribe")) and (!std.mem.eql(u8, push.kind, "punsubscribe"))) and (!std.mem.eql(u8, push.kind, "ssubscribe"))) and (!std.mem.eql(u8, push.kind, "sunsubscribe")))) {
+                        return;
+                    }
                 }
 },
 else => {
@@ -963,8 +990,8 @@ pub fn authenticate(self: *ValkeyClient) bun.JSTerminated!void {
             }
             var hello_cmd = Command{ .command = "HELLO", .args = .{ .raw = hello_args } };
             _ = &hello_cmd;
-            _ = (blk_catch_10: { break :blk_catch_10 ((hello_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write HELLO command", e);
-            return; }); });
+            if (hello_cmd.write(self.writer())) |_| {} else |e| { _ = &e; _ = try self.fail("Failed to write HELLO command", e);
+            return; }
             if ((self.database > 0)) {
                 var int_buf: [64]u8 = undefined;
                 _ = &int_buf;
@@ -972,8 +999,8 @@ pub fn authenticate(self: *ValkeyClient) bun.JSTerminated!void {
                 const select_args: [1][]const u8 = .{ db_str };
                 var select_cmd = Command{ .command = "SELECT", .args = .{ .raw = select_args[0..1] } };
                 _ = &select_cmd;
-                _ = (blk_catch_12: { break :blk_catch_12 ((select_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write SELECT command", e);
-                return; }); });
+                if (select_cmd.write(self.writer())) |_| {} else |e| { _ = &e; _ = try self.fail("Failed to write SELECT command", e);
+                return; }
                 self.flags.is_selecting_db_internal = true;
             }
     }
@@ -1009,7 +1036,7 @@ pub fn drain(self: *ValkeyClient) bool {
             const offline_cmd = ((self.queue.readItem()) orelse {
             return false;
 });
-            _ = (blk_catch_13: { break :blk_catch_13 ((self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise })) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+            if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const data = offline_cmd.serialized_data;
             if ((self.connectionReady() and (self.write_buffer.remaining().len == 0))) {
                 var data_guard = FreeGuard(u8){ .allocator = self.allocator, .slice = data };
@@ -1052,8 +1079,8 @@ pub fn enqueue(self: *ValkeyClient, command: *const Command, promise: *Command.P
             }
             switch (self.status) {
 .connecting, .connected => {
-_ = (blk_catch_14: { break :blk_catch_14 ((command.write(self.writer())) catch |__ce_14| { _ = &__ce_14; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
-            return; }); });
+if (command.write(self.writer())) |_| {} else |__ce_14| { _ = &__ce_14; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
+            return; }
 },
 else => {
 _ = unreachable;

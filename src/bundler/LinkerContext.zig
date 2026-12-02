@@ -222,6 +222,7 @@ pub const _LinkerOptions = struct {
     output_format: options.Format = .esm,
     ignore_dce_annotations: bool = false,
     emit_dce_annotations: bool = true,
+    deprecated_namespace_object_setters: bool = true,
     tree_shaking: bool = true,
     minify_whitespace: bool = false,
     minify_syntax: bool = false,
@@ -1577,6 +1578,26 @@ pub fn markPartLiveForTreeShaking(self: *LinkerContext, part_index: Index.Int, s
             }
     }
 
+pub fn exportRuntimeFunction(self: *const LinkerContext) []const u8 {
+            return (if (self.options.deprecated_namespace_object_setters) "__export" else "__exportGetters");
+    }
+
+pub fn isESMNamespaceRef(self: LinkerContext, source_index: u32, ref_: Ref) bool {
+            const exports_refs = self.graph.ast.items(.exports_ref);
+            if ((source_index >= exports_refs.len)) {
+                return false;
+            }
+            if ((!ref_.eql(exports_refs[@as(usize, @intCast(source_index))]))) {
+                return false;
+            }
+            const ek = self.graph.ast.items(.exports_kind)[@as(usize, @intCast(source_index))];
+            const is_esm = (switch (ek) {
+.esm, .esm_with_dynamic_fallback, .esm_with_dynamic_fallback_from_cjs => true,
+else => false,
+});
+            return (is_esm and (self.graph.@"meta".items(.flags)[@as(usize, @intCast(source_index))].wrap != .cjs));
+    }
+
 pub fn matchImportWithExport(self: *LinkerContext, init_tracker: ImportTracker, re_exports: *std.array_list.Managed(js_ast.Dependency)) MatchImport {
             const cycle_detector_top = self.cycle_detector.items.len;
             defer {
@@ -1591,6 +1612,8 @@ pub fn matchImportWithExport(self: *LinkerContext, init_tracker: ImportTracker, 
             }
             var result: MatchImport = MatchImport{  };
             _ = &result;
+            var default_alias_checkpoint: ?DefaultAliasCheckpoint = null;
+            _ = &default_alias_checkpoint;
             const named_imports = self.graph.ast.items(.named_imports);
             loop: while (true) {
                 for (cp_iter_slice(self.cycle_detector.items[cycle_detector_top..])) |prev_tracker| {
@@ -1608,6 +1631,10 @@ pub fn matchImportWithExport(self: *LinkerContext, init_tracker: ImportTracker, 
                 const advanced = self.advanceImportTracker((&tracker));
                 const next_tracker = (if (@typeInfo(@TypeOf(advanced)) == .@"enum") @intFromEnum(advanced) else advanced.value);
                 const status = advanced.status;
+                const default_alias_of = advanced.default_alias_of;
+                if (((default_alias_checkpoint != null) and (status != .found))) {
+                    break :loop;
+                }
                 const potentially_ambiguous_export_star_refs = advanced.import_data;
                 switch (status) {
 .cjs, .cjs_without_exports, .disabled, .external => {
@@ -1700,9 +1727,24 @@ for (cp_mut_slice(&potentially_ambiguous_export_star_refs)) |*ambiguous_tracker|
                     tracker = next_tracker;
                     continue :loop;
                 }
+                if (default_alias_of.isValid()) {
+                    if ((default_alias_checkpoint == null)) {
+                        default_alias_checkpoint = DefaultAliasCheckpoint{ .result = result, .re_exports_len = re_exports.items.len, .ambiguous_len = ambiguous_results.items.len };
+                    }
+                    tracker = ImportTracker{ .source_index = next_tracker.source_index, .import_ref = default_alias_of, .name_loc = next_tracker.name_loc };
+                    continue :loop;
+                }
 },
 }
                 break :loop;
+            }
+            if (default_alias_checkpoint) |cp_state| {
+                _ = &cp_state;
+                if ((!((result.kind == .normal) and self.isESMNamespaceRef(result.source_index, result.ref)))) {
+                    result = cp_state.result;
+                    _ = re_exports.shrinkRetainingCapacity(cp_state.re_exports_len);
+                    _ = ambiguous_results.shrinkRetainingCapacity(cp_state.ambiguous_len);
+                }
             }
             for (ambiguous_results.items) |ambig| {
                 _ = &ambig;
@@ -1861,7 +1903,8 @@ pub fn advanceImportTracker(self: *LinkerContext, tracker: *const ImportTracker)
             }
             if (self.graph.meta.items(.resolved_exports)[@as(usize, @intCast(other_id))].get(named_import.alias.?)) |matching_export| {
                 _ = &matching_export;
-                return .{ .value = .{ .source_index = matching_export.data.source_index, .import_ref = matching_export.data.import_ref, .name_loc = matching_export.data.name_loc }, .status = .found, .import_data = matching_export.potentially_ambiguous_export_star_refs.slice() };
+                const default_alias_of = (if ((strings.eqlComptime(named_import.alias.?, "default") and (matching_export.data.source_index.get() == other_id))) self.graph.ast.items(.export_default_alias_of_import)[@as(usize, @intCast(other_id))] else Ref.None);
+                return .{ .value = .{ .source_index = matching_export.data.source_index, .import_ref = matching_export.data.import_ref, .name_loc = matching_export.data.name_loc }, .status = .found, .import_data = matching_export.potentially_ambiguous_export_star_refs.slice(), .default_alias_of = default_alias_of };
             }
             const is_commonjs_to_esm = flags.force_cjs_to_esm;
             if ((other_kind.isESMWithDynamicFallback() or is_commonjs_to_esm)) {
@@ -2076,6 +2119,11 @@ _ = unreachable;
     pub const PendingPartRange = _PendingPartRange;
     const SubstituteChunkFinalPathResult = _SubstituteChunkFinalPathResult;
     pub const writeOutputFilesToDisk = writeOutputFilesToDiskModule.writeOutputFilesToDisk;
+    const DefaultAliasCheckpoint = struct {
+        result: MatchImport,
+        re_exports_len: usize,
+        ambiguous_len: usize,
+    };
 };
 
 const string = []const u8;

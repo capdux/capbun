@@ -81,6 +81,8 @@ export @opaque struct uws_res {}
     fn uws_res_reset_timeout(ssl: i32, res: *uws_res);
     fn uws_res_get_buffered_amount(ssl: i32, res: *uws_res): u64;
     fn uws_res_write(ssl: i32, res: *uws_res, data: [*]const u8?!, length: *usize): bool;
+    fn uws_res_try_write_body(ssl: i32, res: *uws_res, data: [*]const u8?!, length: usize, is_first: bool): usize;
+    fn uws_res_spill_body(ssl: i32, res: *uws_res, data: [*]const u8?!, length: usize);
     fn uws_res_get_write_offset(ssl: i32, res: *uws_res): u64;
     fn uws_res_override_write_offset(ssl: i32, res: *uws_res, off: u64);
     fn uws_res_has_responded(ssl: i32, res: *uws_res): bool;
@@ -207,6 +209,14 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
 
         fn writeBuffer(*_, data: string): WriteResult {
             return _.write(data);
+        }
+
+        fn tryWriteBody(*_, data: string, is_first: bool): usize {
+            return uws_res_try_write_body(ssl_flag, _.downcast(), data.ptr, data.len, is_first);
+        }
+
+        fn spillBody(*_, data: string) {
+            uws_res_spill_body(ssl_flag, _.downcast(), data.ptr, data.len);
         }
 
         fn getWriteOffset(*_): u64 {
@@ -527,6 +537,22 @@ export enum AnyResponse {
             .SSL(r) => r.write(data),
             .H3(r) => r.write(data),
         };
+    }
+
+    fn tryWriteBody(data: string, is_first: bool): usize {
+        return switch (_) {
+            .TCP(r) => r.tryWriteBody(data, is_first),
+            .SSL(r) => r.tryWriteBody(data, is_first),
+            .H3(r) => r.tryWriteBody(data, is_first),
+        };
+    }
+
+    fn spillBody(data: string) {
+        switch (_) {
+            .TCP(r) => r.spillBody(data),
+            .SSL(r) => r.spillBody(data),
+            .H3(r) => r.spillBody(data),
+        }
     }
 
     fn end(data: string, close_connection: bool) {

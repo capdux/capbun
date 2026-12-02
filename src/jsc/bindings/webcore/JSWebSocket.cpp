@@ -20,6 +20,7 @@
 
 #include "config.h"
 #include "JSWebSocket.h"
+#include "blob.h"
 
 #include "ActiveDOMObject.h"
 #include "EventNames.h"
@@ -750,8 +751,8 @@ static inline JSC::EncodedJSValue jsWebSocketPrototypeFunction_sendOverloadDispa
         if (distinguishingArg.isObject() && asObject(distinguishingArg)->inherits<JSArrayBufferView>())
             RELEASE_AND_RETURN(throwScope, (jsWebSocketPrototypeFunction_send2Body(lexicalGlobalObject, callFrame, castedThis)));
         if (distinguishingArg.isObject()) {
-            if (auto* blob = dynamicDowncast<JSBlob>(distinguishingArg)) {
-                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().send(blob); })));
+            if (dynamicDowncast<JSBlob>(distinguishingArg) || Blob__isBlob(JSValue::encode(distinguishingArg))) {
+                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().send(distinguishingArg); })));
             }
         }
 
@@ -851,8 +852,8 @@ static inline JSC::EncodedJSValue jsWebSocketPrototypeFunction_pingOverloadDispa
         if (distinguishingArg.isObject() && asObject(distinguishingArg)->inherits<JSArrayBufferView>())
             RELEASE_AND_RETURN(throwScope, (jsWebSocketPrototypeFunction_ping3Body(lexicalGlobalObject, callFrame, castedThis)));
         if (distinguishingArg.isObject()) {
-            if (auto* blob = dynamicDowncast<JSBlob>(distinguishingArg)) {
-                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().ping(blob); })));
+            if (dynamicDowncast<JSBlob>(distinguishingArg) || Blob__isBlob(JSValue::encode(distinguishingArg))) {
+                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().ping(distinguishingArg); })));
             }
         }
         RELEASE_AND_RETURN(throwScope, (jsWebSocketPrototypeFunction_ping5Body(lexicalGlobalObject, callFrame, castedThis)));
@@ -930,8 +931,8 @@ static inline JSC::EncodedJSValue jsWebSocketPrototypeFunction_pongOverloadDispa
         if (distinguishingArg.isObject() && asObject(distinguishingArg)->inherits<JSArrayBufferView>())
             RELEASE_AND_RETURN(throwScope, (jsWebSocketPrototypeFunction_pong3Body(lexicalGlobalObject, callFrame, castedThis)));
         if (distinguishingArg.isObject()) {
-            if (auto* blob = dynamicDowncast<JSBlob>(distinguishingArg)) {
-                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().pong(blob); })));
+            if (dynamicDowncast<JSBlob>(distinguishingArg) || Blob__isBlob(JSValue::encode(distinguishingArg))) {
+                RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return castedThis->wrapped().pong(distinguishingArg); })));
             }
         }
         RELEASE_AND_RETURN(throwScope, (jsWebSocketPrototypeFunction_pong5Body(lexicalGlobalObject, callFrame, castedThis)));

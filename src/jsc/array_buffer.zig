@@ -274,6 +274,26 @@ pub fn isDetached(self: ArrayBuffer) bool {
             return (self.ptr == null);
     }
 
+pub fn pin(self: ArrayBuffer) bool {
+            return (blk: {
+            break :blk JSC__JSValue__pinArrayBuffer(self.value);
+
+});
+    }
+
+pub fn unpin(self: ArrayBuffer) void {
+            {
+                _ = JSC__JSValue__unpinArrayBuffer(self.value);
+            }
+    }
+
+pub fn canBeFreedWhilePinned(self: ArrayBuffer) bool {
+            return (blk: {
+            break :blk JSC__JSValue__canBeFreedWhilePinned(self.value);
+
+});
+    }
+
 pub fn bytesPerElement(self: ArrayBuffer) ?u8 {
             return (switch (self.typed_array_type) {
 .ArrayBuffer, .DataView => null,
@@ -629,6 +649,12 @@ const Output = bun.Output;
 const jsc = bun.jsc;
 pub const BinaryType = ArrayBufferBinaryType;
 pub const TypedArrayType = ArrayBufferTypedArrayType;
+
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+
+extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
+
+extern "c" fn JSC__JSValue__canBeFreedWhilePinned(v: jsc.JSValue) callconv(.c) bool;
 
 extern "c" fn JSBuffer__fromMmap(globalObject: *jsc.JSGlobalObject, addr: *anyopaque, len: usize) callconv(.c) jsc.JSValue;
 

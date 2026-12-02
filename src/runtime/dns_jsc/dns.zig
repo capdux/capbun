@@ -1794,7 +1794,7 @@ pub fn prefetchFromJS(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             if (hostname_or_url.isString()) {
                 hostname_slice = try hostname_or_url.toSlice(globalThis, bun.default_allocator);
             } else {
-                return globalThis.throwInvalidArguments("hostname must be a string", .{});
+                return globalThis.ERR(.INVALID_ARG_TYPE, "hostname must be a string", .{}).throw();
             }
             const hostname_z = try bun.default_allocator.dupeZ(u8, hostname_slice.slice());
             var _hostname_z_guard = FreeGuard(@TypeOf(hostname_z), @TypeOf(bun.default_allocator)){ .ptr = hostname_z, .alloc = bun.default_allocator };
@@ -1804,18 +1804,9 @@ pub fn prefetchFromJS(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             var port: u16 = 443;
             _ = &port;
             if (((arguments.len > 1) and (!arguments[1].isUndefinedOrNull()))) {
-                const port_val = arguments[1];
-                if ((!port_val.isNumber())) {
-                    return globalThis.throwInvalidArgumentTypeValue("port", "number", port_val);
+                if ((!Bun__validatePort(globalThis, arguments[1], (&port)))) {
+                    return error.JSError;
                 }
-                const f = port_val.asNumber();
-                if (((!std.math.isFinite(f)) or (@floor(f) != f))) {
-                    return globalThis.ERR(.OUT_OF_RANGE, "The value of \"port\" is out of range. It must be an integer. Received {f}", .{ bun.fmt.double(f) }).throw();
-                }
-                if (((f < 0) or (f > 65535))) {
-                    return globalThis.throwRangeError(f, .{ .field_name = "port", .min = 0, .max = 65535 });
-                }
-                port = @intFromFloat(f);
             }
             _ = prefetch(jsc.VirtualMachine.get().uwsLoop(), hostname_z, port);
             return jsc.JSValue.js_undefined;
@@ -3383,6 +3374,8 @@ var getaddrinfo_calls: usize = 0;
 const default_hints: std.c.addrinfo = .{ .addr = null, .addrlen = 0, .canonname = null, .family = std.c.AF.UNSPEC, .flags = (if (Environment.isPosix) .{ .ADDRCONFIG = true } else .{}), .next = null, .protocol = 0, .socktype = std.c.SOCK.STREAM };
 var global_cache: InternalGlobalCache = InternalGlobalCache{  };
 pub const InternalDNSRequest = internal.Request;
+
+extern "c" fn Bun__validatePort(globalObject: *jsc.JSGlobalObject, value: jsc.JSValue, out: *u16) callconv(.c) bool;
 
 pub fn normalizeDNSName(name: []const u8, backend: *GetAddrInfo.Backend) []const u8 {
         if ((backend.* == .c_ares)) {

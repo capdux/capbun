@@ -393,7 +393,7 @@ pub fn createExportsForFile(c: *LinkerContext, allocator: std.mem.Allocator, id:
         var export_ref = Ref.None;
         _ = &export_ref;
         if ((properties.items.len > 0)) {
-            export_ref = c.runtimeFunction("__export");
+            export_ref = c.runtimeFunction(c.exportRuntimeFunction());
             var args = ((allocator.alloc(js_ast.Expr, 2)) catch unreachable);
             _ = &args;
             args[cp_cast_int(usize, 0)] = js_ast.Expr.initIdentifier(exports_ref, loc);

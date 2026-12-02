@@ -316,6 +316,11 @@ pub fn preserveWebSocketHeadersIfNeeded(self: *UpgradeCTX) void {
     }
 };
 
+pub const PendingPinnedWrite = struct {
+    remaining: []const u8 = "",
+    pinned_value: jsc.JSValue = .zero,
+};
+
 pub const NodeHTTPResponse = @This();
 
 ref_count: RefCount = .init(),
@@ -330,6 +335,8 @@ promise: jsc.Strong.Optional = .empty,
 server: AnyServer,
 buffered_request_body_data_during_pause: bun.ByteList = .{},
 bytes_written: usize = 0,
+pending_pinned_write: PendingPinnedWrite = .{},
+pending_pinned_write_owner: jsc.Node.StringOrBuffer = jsc.Node.StringOrBuffer.empty,
 upgrade_context: UpgradeCTX = .{},
 auto_flusher: AutoFlusher = .{},
 
@@ -603,11 +610,12 @@ pub fn getBufferedAmount(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject
         if ((client.flags.request_has_completed or client.flags.socket_closed)) {
             return jsc.JSValue.jsNumber(0);
         }
+        const pinned_len = client.pending_pinned_write.remaining.len;
         if (client.raw_response) |raw_response| {
             _ = &raw_response;
-            return jsc.JSValue.jsNumber(raw_response.getBufferedAmount());
+            return jsc.JSValue.jsNumber((raw_response.getBufferedAmount() +| pinned_len));
         }
-        return jsc.JSValue.jsNumber(0);
+        return jsc.JSValue.jsNumber(pinned_len);
 }
 
 pub fn jsRef(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -736,6 +744,7 @@ pub fn handleAbortOrTimeout(self: *NodeHTTPResponse, comptime event: AbortEvent,
         }
         if ((event == .abort)) {
             self.flags.socket_closed = true;
+            _ = self.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, js_value);
         }
         _ = self.ref();
         var _guard_deref = DerefGuard(NodeHTTPResponse){ .ptr = self };
@@ -841,6 +850,7 @@ pub fn abort(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFram
             return .js_undefined;
         }
         client.flags.socket_closed = true;
+        _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         if (client.raw_response) |raw_response| {
             _ = &raw_response;
             const state = raw_response.state();
@@ -944,11 +954,70 @@ pub fn onDrainCorked(client: *NodeHTTPResponse, offset: u64) void {
         _ = vm.eventLoop().runCallback(on_writable, globalThis, .js_undefined, (&.{ jsc.JSValue.jsNumberFromUint64(offset) }));
 }
 
+pub fn clearPendingPinnedWrite(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, js_this: jsc.JSValue) void {
+        const p = self.pending_pinned_write;
+        self.pending_pinned_write = .{};
+        if ((p.remaining.len == 0)) {
+            return;
+        }
+        if ((p.pinned_value != .zero)) {
+            _ = (jsc.ArrayBuffer{ .value = p.pinned_value }).unpin();
+        }
+        _ = self.pending_pinned_write_owner.deinit();
+        self.pending_pinned_write_owner = jsc.Node.StringOrBuffer.empty;
+        const this_value = (if ((js_this == .zero)) self.getThisValue() else js_this);
+        if ((this_value != .zero)) {
+            _ = js.pendingWriteBufferSetCached(this_value, globalObject, .zero);
+        }
+}
+
+pub fn spillPendingPinnedWrite(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject) void {
+        const p = self.pending_pinned_write;
+        if ((p.remaining.len == 0)) {
+            return;
+        }
+        if (self.raw_response) |raw| {
+            _ = &raw;
+            _ = raw.spillBody(p.remaining);
+        }
+        _ = self.clearPendingPinnedWrite(globalObject, .zero);
+}
+
+pub fn hasUnflushedWrite(self: NodeHTTPResponse) bool {
+        if ((self.pending_pinned_write.remaining.len > 0)) {
+            return true;
+        }
+        if (self.raw_response) |raw| {
+            _ = &raw;
+            return (raw.getBufferedAmount() > 0);
+        }
+        return false;
+}
+
+pub fn drainPendingPinnedWrite(self: *NodeHTTPResponse, response: uws.AnyResponse) bool {
+        const p = self.pending_pinned_write;
+        if ((p.remaining.len == 0)) {
+            return false;
+        }
+        const consumed = response.tryWriteBody(p.remaining, false);
+        if ((consumed < p.remaining.len)) {
+            self.pending_pinned_write = PendingPinnedWrite{ .remaining = p.remaining[consumed..], .pinned_value = p.pinned_value };
+            return true;
+        }
+        _ = self.clearPendingPinnedWrite(self.server.globalThis(), .zero);
+        return false;
+}
+
 pub fn onDrain(client: *NodeHTTPResponse, offset: u64, response: uws.AnyResponse) bool {
         _ = log("onDrain({d})", .{ offset });
         if (((client.flags.socket_closed or client.flags.request_has_completed) or client.flags.upgraded)) {
             return false;
         }
+        const pinned_before = client.pending_pinned_write.remaining.len;
+        if (client.drainPendingPinnedWrite(response)) {
+            return (client.pending_pinned_write.remaining.len >= pinned_before);
+        }
+        _ = response.clearOnWritable();
         _ = response.corked(onDrainCorked, .{ client, offset });
         return true;
 }
@@ -1040,6 +1109,7 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
             self.bytes_written = (self.bytes_written +| bytes.len);
         }
         if (is_end) {
+            _ = self.spillPendingPinnedWrite(globalObject);
             if (((self.body_read_ref.has and (self.body_read_state == .pending)) and ((!self.flags.hasCustomOnData) or (js.onDataGetCached(this_value) == null)))) {
                 _ = self.body_read_ref.unref(jsc.VirtualMachine.get());
                 self.body_read_state = .none;
@@ -1060,6 +1130,55 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
             return jsc.JSValue.jsNumberFromUint64(bytes.len);
         } else {
             const js_this = (if ((this_value != .zero)) this_value else self.getThisValue());
+            if (((bytes.len == 0) and self.hasUnflushedWrite())) {
+                if ((!callback_value.isUndefined())) {
+                    _ = js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                    _ = raw_response.onWritable(*NodeHTTPResponse, onDrain, self);
+                }
+                return jsc.JSValue.jsNumber(-1);
+            }
+            _ = self.spillPendingPinnedWrite(globalObject);
+            if (((bytes.len > PINNED_WRITE_THRESHOLD) and (bytes.len <= std.math.maxInt(c_uint)))) {
+                _ = log("tryWriteBody({d} bytes)", .{ bytes.len });
+                const consumed = raw_response.tryWriteBody(bytes, true);
+                if ((consumed >= bytes.len)) {
+                    _ = raw_response.clearOnWritable();
+                    _ = js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                    return jsc.JSValue.jsNumberFromUint64(bytes.len);
+                }
+                const tail = bytes[consumed..];
+                var pinned_value: jsc.JSValue = .zero;
+                _ = &pinned_value;
+                var can_pin_or_hold = true;
+                _ = &can_pin_or_hold;
+                if ((string_or_buffer == .buffer)) {
+                    const buf_val = (if (@typeInfo(@TypeOf(string_or_buffer.buffer.buffer)) == .@"enum") @intFromEnum(string_or_buffer.buffer.buffer) else string_or_buffer.buffer.buffer.value);
+                    if (buf_val.asArrayBuffer(globalObject)) |ab| {
+                        _ = &ab;
+                        if (ab.canBeFreedWhilePinned()) {
+                            can_pin_or_hold = false;
+                        } else {
+                            if (ab.pin()) {
+                                pinned_value = buf_val;
+                            }
+                        }
+                    }
+                }
+                if (can_pin_or_hold) {
+                    _ = self.pending_pinned_write_owner.deinit();
+                    self.pending_pinned_write_owner = string_or_buffer;
+                    string_or_buffer = jsc.Node.StringOrBuffer.empty;
+                    self.pending_pinned_write = PendingPinnedWrite{ .remaining = tail, .pinned_value = pinned_value };
+                    if ((self.pending_pinned_write_owner == .buffer)) {
+                        _ = js.pendingWriteBufferSetCached(js_this, globalObject, (if (@typeInfo(@TypeOf(self.pending_pinned_write_owner.buffer.buffer)) == .@"enum") @intFromEnum(self.pending_pinned_write_owner.buffer.buffer) else self.pending_pinned_write_owner.buffer.buffer.value));
+                    }
+                } else {
+                    _ = raw_response.spillBody(tail);
+                }
+                _ = js.onWritableSetCached(js_this, globalObject, (if (callback_value.isUndefined()) .js_undefined else callback_value.withAsyncContextIfNeeded(globalObject)));
+                _ = raw_response.onWritable(*NodeHTTPResponse, onDrain, self);
+                return jsc.JSValue.jsNumber((-@as(i64, @intCast(@min(bytes.len, std.math.maxInt(i64))))));
+            }
             switch (raw_response.write(bytes)) {
 .want_more => |written| {
 _ = raw_response.clearOnWritable();
@@ -1082,6 +1201,12 @@ pub fn setOnWritable(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalOb
             _ = js.onWritableSetCached(thisValue, globalObject, .zero);
         } else {
             _ = js.onWritableSetCached(thisValue, globalObject, value.withAsyncContextIfNeeded(globalObject));
+            if (client.hasUnflushedWrite()) {
+                if (client.raw_response) |raw_response| {
+                    _ = &raw_response;
+                    _ = raw_response.onWritable(*NodeHTTPResponse, onDrain, client);
+                }
+            }
         }
 }
 
@@ -1291,6 +1416,7 @@ _ = NodeHTTPResponse__resetForPipeline(1, (blk: {
 
 pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         client.flags.socket_closed = true;
+        _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         client.raw_response = null;
         return .js_undefined;
 }
@@ -1343,6 +1469,7 @@ pub fn deinit(client: *NodeHTTPResponse) void {
         _ = bun.debugAssert((!client.poll_ref.has));
         _ = bun.debugAssert((!client.flags.is_request_pending));
         _ = bun.debugAssert((client.flags.socket_closed or client.flags.request_has_completed));
+        _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         _ = client.buffered_request_body_data_during_pause.deinit(bun.default_allocator);
         _ = client.poll_ref.unref(jsc.VirtualMachine.get());
         _ = client.body_read_ref.unref(jsc.VirtualMachine.get());
@@ -1384,6 +1511,7 @@ const AutoFlusher = jsc.WebCore.AutoFlusher;
 const AnyServer = jsc.API.AnyServer;
 const ServerWebSocket = jsc.API.ServerWebSocket;
 const log = bun.Output.scoped(.NodeHTTPResponse, .visible);
+const PINNED_WRITE_THRESHOLD: usize = (16 * 1024);
 
 extern "c" fn Bun__getNodeHTTPResponseThisValue(is_ssl: bool, socket: *anyopaque) callconv(.c) jsc.JSValue;
 

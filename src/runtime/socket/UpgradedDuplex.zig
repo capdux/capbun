@@ -128,6 +128,7 @@ onWritableCallback: jsc.Strong.Optional = .empty,
 onCloseCallback: jsc.Strong.Optional = .empty,
 event_loop_timer: EventLoopTimer = .{ .next = .epoch, .tag = .UpgradedDuplex },
 current_timeout: u32 = 0,
+pending_receive_data: std.ArrayListUnmanaged(u8) = .{},
 
 pub fn onOpen(self: *UpgradedDuplex) void {
         _ = log("onOpen", .{});
@@ -179,19 +180,44 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
             if (self.global) |g| {
                 _ = &g;
                 const global_obj: *jsc.JSGlobalObject = g;
-                const writeOrEnd_opt = (if (msg_more) (blk_catch_0: { break :blk_catch_0 ((duplex.getFunction(global_obj, "write")) catch |__ce_0| { _ = &__ce_0; return; }); }) else (blk_catch_1: { break :blk_catch_1 ((duplex.getFunction(global_obj, "end")) catch |__ce_1| { _ = &__ce_1; return; }); }));
+                const teardown = ((data == null) or self.isShutdown());
+                if (teardown) {
+                    const ended_opt = (blk_catch_0: { break :blk_catch_0 ((duplex.get(global_obj, "writableEnded")) catch |e| { _ = &e; break :blk_catch_0 blk: {
+                    _ = global_obj.takeException(e);
+                    break :blk null;
+}; }); });
+                    if (ended_opt) |done| {
+                        _ = &done;
+                        if (done.toBoolean()) {
+                            return;
+                        }
+                    }
+                    const destroyed_opt = (blk_catch_1: { break :blk_catch_1 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_1 blk: {
+                    _ = global_obj.takeException(e);
+                    break :blk null;
+}; }); });
+                    if (destroyed_opt) |done| {
+                        _ = &done;
+                        if (done.toBoolean()) {
+                            return;
+                        }
+                    }
+                }
+                const writeOrEnd_opt = (if (msg_more) (blk_catch_2: { break :blk_catch_2 ((duplex.getFunction(global_obj, "write")) catch |__ce_2| { _ = &__ce_2; return; }); }) else (blk_catch_3: { break :blk_catch_3 ((duplex.getFunction(global_obj, "end")) catch |__ce_3| { _ = &__ce_3; return; }); }));
                 if ((writeOrEnd_opt == null)) {
                     return;
                 }
                 const writeOrEnd = writeOrEnd_opt.?;
                 if (data) |data_| {
                     _ = &data_;
-                    const buffer = (blk_catch_2: { break :blk_catch_2 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
+                    const buffer = (blk_catch_4: { break :blk_catch_4 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
                     return; }); });
                     _ = buffer.ensureStillAlive();
                     if (writeOrEnd.call(global_obj, duplex, (&.{ buffer }))) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 } else {
-                    if (writeOrEnd.call(global_obj, duplex, (&.{ jsc.JSValue.@"null" }))) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                    var empty_args: [0]jsc.JSValue = undefined;
+                    _ = &empty_args;
+                    if (writeOrEnd.call(global_obj, duplex, empty_args[0..0])) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 }
             }
         }
@@ -214,6 +240,27 @@ pub fn onInternalReceiveData(self: *UpgradedDuplex, data: []const u8) void {
             _ = &wrapper;
             _ = self.resetTimeout();
             _ = (wrapper.*).receiveData(data);
+        } else {
+            if (((data.len > 0) and (!self.closed))) {
+                _ = bun.handleOom(self.pending_receive_data.appendSlice(bun.default_allocator, data));
+            }
+        }
+}
+
+pub fn flushPendingReceiveData(self: *UpgradedDuplex) void {
+        if ((self.pending_receive_data.items.len == 0)) {
+            return;
+        }
+        var pending = self.pending_receive_data;
+        _ = &pending;
+        self.pending_receive_data = .{};
+        defer {
+        _ = pending.deinit(bun.default_allocator);
+        }
+        if (self.wrapper) |*wrapper| {
+            _ = &wrapper;
+            _ = self.resetTimeout();
+            _ = (wrapper.*).receiveData(pending.items);
         }
 }
 
@@ -362,6 +409,7 @@ pub fn getJSHandlers(self: *UpgradedDuplex, globalThis: *jsc.JSGlobalObject) bun
 pub fn startTLS(self: *UpgradedDuplex, ssl_options: jsc.API.ServerConfig.SSLConfig, is_client: bool) anyerror!void {
         self.wrapper = try WrapperType.init(ssl_options, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = self.wrapper.?.start();
+        _ = self.flushPendingReceiveData();
 }
 
 pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_client: bool) anyerror!void {
@@ -372,13 +420,14 @@ pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_
         self.wrapper = try WrapperType.initWithCTX(ctx, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = _ctx_guard.disarm();
         _ = self.wrapper.?.start();
+        _ = self.flushPendingReceiveData();
 }
 
 pub fn encodeAndWrite(self: *UpgradedDuplex, data: []const u8) i32 {
         _ = log("encodeAndWrite (len: {})", .{ data.len });
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
-            return @as(i32, @intCast((blk_catch_5: { break :blk_catch_5 (((wrapper.*).writeData(data)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 0; }); })));
+            return @as(i32, @intCast((blk_catch_7: { break :blk_catch_7 (((wrapper.*).writeData(data)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 0; }); })));
         }
         return 0;
 }
@@ -504,6 +553,8 @@ pub fn release(self: *UpgradedDuplex) void {
         _ = &ssl_error;
         _ = ssl_error.release();
         self.ssl_error = .{};
+        _ = self.pending_receive_data.deinit(bun.default_allocator);
+        self.pending_receive_data = .{};
 }
 
 pub fn deinit(self: *UpgradedDuplex) void {

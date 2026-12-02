@@ -1110,6 +1110,7 @@ pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: st
             bundle.linker.options.minify_identifiers = transpiler.options.minify_identifiers;
             bundle.linker.options.minify_whitespace = transpiler.options.minify_whitespace;
             bundle.linker.options.emit_dce_annotations = transpiler.options.emit_dce_annotations;
+            bundle.linker.options.deprecated_namespace_object_setters = transpiler.options.deprecated_namespace_object_setters;
             bundle.linker.options.ignore_dce_annotations = transpiler.options.ignore_dce_annotations;
             bundle.linker.options.banner = transpiler.options.banner;
             bundle.linker.options.footer = transpiler.options.footer;
@@ -3170,6 +3171,7 @@ pub const ImportTrackerIterator_ = struct {
     status: ImportTracker.Status = ImportTracker.Status.no_match,
     value: ImportTracker = .{},
     import_data: []ImportData = &.{},
+    default_alias_of: Ref = Ref.None,
 };
 
 pub const CrossChunkImportItem_ = struct {

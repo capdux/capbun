@@ -32,7 +32,25 @@ const S = js_ast.S;
 const SImport = S.Import;
 const Stmt = js_ast.Stmt;
 const ToJSError = js_ast.ToJSError;
-const VisitMap = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+const VisitMapImpl = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+
+struct VisitMap {
+    exprs: VisitMapImpl = VisitMapImpl{},
+    roots: *jsc.MarkedArgumentBuffer,
+    pub static fn init(r: *jsc.MarkedArgumentBuffer): VisitMap { return VisitMap{ exprs: VisitMapImpl{}, roots: r }; }
+    pub fn deinit(*_, allocator: std.mem.Allocator) { _.exprs.deinit(allocator); }
+    pub fn get(value: jsc.JSValue): Expr? { return _.exprs.get(value); }
+    pub fn getOrPut(*_, allocator: std.mem.Allocator, value: jsc.JSValue): VisitMapImpl.GetOrPutResult! {
+        const entry = _.exprs.getOrPut(allocator, value)?;
+        if (!entry.found_existing) _.roots.append(value);
+        return entry;
+    }
+    pub fn put(*_, allocator: std.mem.Allocator, value: jsc.JSValue, expr: Expr)! {
+        const prev = _.exprs.fetchPut(allocator, value, expr)?;
+        if (prev == null) _.roots.append(value);
+    }
+}
+const TopLevelVisitMap = VisitMap;
 
 const JavaScript = bun.jsc;
 const jsc = bun.jsc;
@@ -211,6 +229,36 @@ export struct MacroResult {
     replacement: Expr,
 }
 
+struct RunAsyncCtx {
+    caller: Expr,
+    function_name: string,
+    @"macro": *const Macro,
+    global: *jsc.JSGlobalObject,
+    allocator: std.mem.Allocator,
+    id: i32,
+    log: *logger.Log,
+    source: *const logger.Source,
+    result_js: jsc.JSValue,
+    ret: Runner.MacroError!Expr = error.MacroFailed,
+
+    @callconv("c") pub fn run(*_, roots: *jsc.MarkedArgumentBuffer) {
+        let runner = RunnerRun{
+            caller: _.caller,
+            function_name: _.function_name,
+            @"macro": _.@"macro",
+            allocator: _.allocator,
+            global: _.global,
+            id: _.id,
+            log: _.log,
+            source: _.source,
+            visited: VisitMap.init(roots),
+            stack_check: bun.StackCheck.init(),
+        };
+        const _g_visited = DeinitAllocGuard<VisitMap>{ ptr: &runner.visited, allocator: _.allocator };
+        _.ret = runner.run(_.result_js);
+    }
+}
+
 export struct RunnerRun {
     caller: Expr,
     function_name: string,
@@ -220,8 +268,9 @@ export struct RunnerRun {
     id: i32,
     log: *logger.Log,
     source: *const logger.Source,
-    visited: VisitMap = VisitMap{},
+    visited: VisitMap,
     is_top_level: bool = false,
+    stack_check: bun.StackCheck = undefined,
 
     pub static fn runAsync(
         m: Macro,
@@ -244,7 +293,7 @@ export struct RunnerRun {
                 )
             };
 
-            let runner = RunnerRun{
+            let ctx = RunAsyncCtx{
                 caller: caller,
                 function_name: function_name,
                 @"macro": &m,
@@ -253,12 +302,10 @@ export struct RunnerRun {
                 id: id,
                 log: log,
                 source: source,
-                visited: VisitMap{},
+                result_js: result,
             };
-
-            const _g_visited = DeinitAllocGuard<VisitMap>{ ptr: &runner.visited, allocator: allocator };
-
-            return runner.run(result)?;
+            jsc.MarkedArgumentBuffer.run(RunAsyncCtx, &ctx, &RunAsyncCtx.run);
+            return ctx.ret?;
         }
         return caller;
     }
@@ -267,6 +314,10 @@ export struct RunnerRun {
         *_,
         value: jsc.JSValue,
     ): Runner.MacroError!Expr {
+        if (!_.stack_check.isSafeToRecurse()) {
+            _.log.addError(_.source, _.caller.loc, "The value returned by this macro is nested too deeply") catch {};
+            return error.MacroFailed;
+        }
         const fmt_tag = jsc.ConsoleObject.Formatter.Tag.get(value, _.global)?;
         return switch (fmt_tag.tag) {
             .Error => _.coerce(value, .Error),
@@ -522,7 +573,7 @@ struct RunnerCallData {
 const TopLevelMacroError = error{ MacroFailed, OutOfMemory } || ToJSError || bun.JSError;
 
 export struct Runner {
-    pub const VisitMap = std.AutoHashMapUnmanaged(jsc.JSValue, Expr);
+    pub const VisitMap = TopLevelVisitMap;
 
     @tls pub let args_buf: [3]js.JSObjectRef = undefined;
     @tls pub let exception_holder: jsc.ZigException.Holder = undefined;

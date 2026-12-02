@@ -58,11 +58,8 @@ function prebuiltSuffix(cfg: Config): string {
   let s = "";
   if (cfg.linux && cfg.abi === "musl") s += "-musl";
   if (cfg.linux && cfg.abi === "android") s += "-android";
-  // Baseline WebKit artifacts (-march=nehalem, /arch:SSE2 ICU) exist for
-  // Linux amd64 (glibc + musl) and Windows amd64. No baseline variant for
-  // arm64 or macOS. Suffix order matches the release asset names:
-  // bun-webkit-linux-amd64-musl-baseline-lto.tar.gz
-  if (cfg.baseline && cfg.x64) s += "-baseline";
+  // Every x64 WebKit is built at the nehalem floor; there is no -baseline
+  // suffix in oven-sh/WebKit's release artifacts.
   if (cfg.debug) s += "-debug";
   else if (cfg.lto) s += "-lto";
   if (cfg.asan) s += "-asan";
@@ -208,7 +205,9 @@ export const webkit: Dependency = {
 
   build: cfg => {
     if (cfg.webkit === "prebuilt") {
-      return { kind: "none" };
+      return {
+        kind: "none",
+      };
     }
 
     // Local: nested cmake, target=jsc.
@@ -307,7 +306,11 @@ export const webkit: Dependency = {
       ENABLE_MEDIA_SOURCE: "OFF",
       ENABLE_MEDIA_STREAM: "OFF",
       ENABLE_WEB_RTC: "OFF",
-      ...(cfg.asan ? { ENABLE_SANITIZERS: "address" } : {}),
+      ...(cfg.asan
+        ? {
+            ENABLE_SANITIZERS: "address",
+          }
+        : {}),
     };
 
     const spec: NestedCmakeBuild = {
@@ -373,7 +376,10 @@ export const webkit: Dependency = {
       // postExtract.
       if (!cfg.darwin) includes.push("include/wtf/unicode");
 
-      return { libs, includes };
+      return {
+        libs,
+        includes,
+      };
     }
 
     // Local: paths relative to BUILD dir (headers generated during build).
@@ -418,6 +424,9 @@ export const webkit: Dependency = {
       includes.push(resolve(process.env.BUN_ANDROID_ICU_ROOT ?? "/tmp/icu-android", "include"));
     }
 
-    return { libs, includes };
+    return {
+      libs,
+      includes,
+    };
   },
 };

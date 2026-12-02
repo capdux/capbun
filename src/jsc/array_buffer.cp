@@ -197,6 +197,9 @@ pub enum ArrayBufferTypedArrayType: u8 {
     }
 }
 
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
+extern fn JSC__JSValue__canBeFreedWhilePinned(v: jsc.JSValue): bool;
 extern fn JSBuffer__fromMmap(globalObject: *jsc.JSGlobalObject, addr: *!, len: usize): jsc.JSValue;
 extern fn ArrayBuffer__fromSharedMemfd(fd: i64, globalObject: *jsc.JSGlobalObject, byte_offset: usize, byte_length: usize, total_size: usize, tag: jsc.JSValue.JSType): jsc.JSValue;
 extern fn Bun__allocUint8ArrayForCopy(globalObject: *jsc.JSGlobalObject, len: usize, out_ptr: **!): jsc.JSValue;
@@ -232,6 +235,18 @@ extern fn Bun__makeTypedArrayWithArrayBuffer(globalObject: *jsc.JSGlobalObject, 
 
     fn isDetached(): bool {
         return _.ptr == null;
+    }
+
+    fn pin(): bool {
+        return unsafe { JSC__JSValue__pinArrayBuffer(_.value) };
+    }
+
+    fn unpin() {
+        unsafe { JSC__JSValue__unpinArrayBuffer(_.value); }
+    }
+
+    fn canBeFreedWhilePinned(): bool {
+        return unsafe { JSC__JSValue__canBeFreedWhilePinned(_.value) };
     }
 
     fn bytesPerElement(): u8? {

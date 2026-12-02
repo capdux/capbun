@@ -205,6 +205,13 @@ pub enum AbortEvent: u8 {
     timeout = 2,
 }
 
+const PINNED_WRITE_THRESHOLD: usize = 16 * 1024;
+
+pub struct PendingPinnedWrite {
+    remaining: []const u8 = "",
+    pinned_value: jsc.JSValue = .zero,
+}
+
 @root struct NodeHTTPResponse {
 
 pub const js = jsc.Codegen.JSNodeHTTPResponse;
@@ -237,6 +244,8 @@ server: AnyServer,
 /// This should be pretty uncommon though.
 buffered_request_body_data_during_pause: bun.ByteList = {},
 bytes_written: usize = 0,
+pending_pinned_write: PendingPinnedWrite = {},
+pending_pinned_write_owner: jsc.Node.StringOrBuffer = jsc.Node.StringOrBuffer.empty,
 
 upgrade_context: UpgradeCTX = {},
 
@@ -527,10 +536,11 @@ static fn getBufferedAmount(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObj
     if (client.flags.request_has_completed || client.flags.socket_closed) {
         return jsc.JSValue.jsNumber(0);
     }
+    const pinned_len = client.pending_pinned_write.remaining.len;
     if (raw_response := client.raw_response) {
-        return jsc.JSValue.jsNumber(raw_response.getBufferedAmount());
+        return jsc.JSValue.jsNumber(raw_response.getBufferedAmount() +| pinned_len);
     }
-    return jsc.JSValue.jsNumber(0);
+    return jsc.JSValue.jsNumber(pinned_len);
 }
 
 static fn jsRef(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -665,6 +675,7 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
 
     if (event == .abort) {
         _.flags.socket_closed = true;
+        _.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, js_value);
     }
 
     _.ref();
@@ -769,6 +780,7 @@ static fn abort(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallF
     }
 
     client.flags.socket_closed = true;
+    client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     if (raw_response := client.raw_response) {
         const state = raw_response.state();
         if (state.isHttpEndCalled()) {
@@ -883,16 +895,51 @@ static fn onDrainCorked(client: *NodeHTTPResponse, offset: u64) {
     vm.eventLoop().runCallback(on_writable, globalThis, .js_undefined, &.{jsc.JSValue.jsNumberFromUint64(offset)});
 }
 
+fn clearPendingPinnedWrite(*_, globalObject: *jsc.JSGlobalObject, js_this: jsc.JSValue) {
+    const p = _.pending_pinned_write;
+    _.pending_pinned_write = {};
+    if (p.remaining.len == 0) return;
+    if (p.pinned_value != .zero) (jsc.ArrayBuffer{ value: p.pinned_value }).unpin();
+    _.pending_pinned_write_owner.deinit();
+    _.pending_pinned_write_owner = jsc.Node.StringOrBuffer.empty;
+    const this_value = if (js_this == .zero) _.getThisValue() else js_this;
+    if (this_value != .zero) js.pendingWriteBufferSetCached(this_value, globalObject, .zero);
+}
+
+fn spillPendingPinnedWrite(*_, globalObject: *jsc.JSGlobalObject) {
+    const p = _.pending_pinned_write;
+    if (p.remaining.len == 0) return;
+    if (raw := _.raw_response) raw.spillBody(p.remaining);
+    _.clearPendingPinnedWrite(globalObject, .zero);
+}
+
+fn hasUnflushedWrite(): bool {
+    if (_.pending_pinned_write.remaining.len > 0) return true;
+    if (raw := _.raw_response) return raw.getBufferedAmount() > 0;
+    return false;
+}
+
+fn drainPendingPinnedWrite(*_, response: uws.AnyResponse): bool {
+    const p = _.pending_pinned_write;
+    if (p.remaining.len == 0) return false;
+    const consumed = response.tryWriteBody(p.remaining, false);
+    if (consumed < p.remaining.len) {
+        _.pending_pinned_write = PendingPinnedWrite{ remaining: p.remaining[consumed..], pinned_value: p.pinned_value };
+        return true;
+    }
+    _.clearPendingPinnedWrite(_.server.globalThis(), .zero);
+    return false;
+}
+
 static fn onDrain(client: *NodeHTTPResponse, offset: u64, response: uws.AnyResponse): bool {
     log("onDrain({d})", .{offset});
-
-    if (client.flags.socket_closed || client.flags.request_has_completed || client.flags.upgraded) {
-        // return false means we don't have anything to drain
-        return false;
+    if (client.flags.socket_closed || client.flags.request_has_completed || client.flags.upgraded) return false;
+    const pinned_before = client.pending_pinned_write.remaining.len;
+    if (client.drainPendingPinnedWrite(response)) {
+        return client.pending_pinned_write.remaining.len >= pinned_before;
     }
-
+    response.clearOnWritable();
     response.corked(onDrainCorked, .{ client, offset });
-    // return true means we may have something to drain
     return true;
 }
 
@@ -1003,6 +1050,7 @@ fn writeOrEnd(
         _.bytes_written +|= bytes.len;
     }
     if (is_end) {
+        _.spillPendingPinnedWrite(globalObject);
 
         // Discard the body read ref if it's pending and no onData callback is set at this point.
         // This is the equivalent of req._dump().
@@ -1029,6 +1077,53 @@ fn writeOrEnd(
         return jsc.JSValue.jsNumberFromUint64(bytes.len);
     } else {
         const js_this = if (this_value != .zero) this_value else _.getThisValue();
+        if (bytes.len == 0 && _.hasUnflushedWrite()) {
+            if (!callback_value.isUndefined()) {
+                js.onWritableSetCached(js_this, globalObject, callback_value.withAsyncContextIfNeeded(globalObject));
+                raw_response.onWritable(*NodeHTTPResponse, onDrain, _);
+            }
+            return jsc.JSValue.jsNumber(-1);
+        }
+
+        _.spillPendingPinnedWrite(globalObject);
+
+        if (bytes.len > PINNED_WRITE_THRESHOLD && bytes.len <= std.math.maxInt(c_uint)) {
+            log("tryWriteBody({d} bytes)", .{bytes.len});
+            const consumed = raw_response.tryWriteBody(bytes, true);
+            if (consumed >= bytes.len) {
+                raw_response.clearOnWritable();
+                js.onWritableSetCached(js_this, globalObject, .js_undefined);
+                return jsc.JSValue.jsNumberFromUint64(bytes.len);
+            }
+            const tail = bytes[consumed..];
+            let pinned_value: jsc.JSValue = .zero;
+            let can_pin_or_hold = true;
+            if (string_or_buffer == .buffer) {
+                const buf_val = string_or_buffer.buffer.buffer.value;
+                if (ab := buf_val.asArrayBuffer(globalObject)) {
+                    if (ab.canBeFreedWhilePinned()) {
+                        can_pin_or_hold = false;
+                    } else if (ab.pin()) {
+                        pinned_value = buf_val;
+                    }
+                }
+            }
+            if (can_pin_or_hold) {
+                _.pending_pinned_write_owner.deinit();
+                _.pending_pinned_write_owner = string_or_buffer;
+                string_or_buffer = jsc.Node.StringOrBuffer.empty;
+                _.pending_pinned_write = PendingPinnedWrite{ remaining: tail, pinned_value: pinned_value };
+                if (_.pending_pinned_write_owner == .buffer) {
+                    js.pendingWriteBufferSetCached(js_this, globalObject, _.pending_pinned_write_owner.buffer.buffer.value);
+                }
+            } else {
+                raw_response.spillBody(tail);
+            }
+            js.onWritableSetCached(js_this, globalObject, if (callback_value.isUndefined()) .js_undefined else callback_value.withAsyncContextIfNeeded(globalObject));
+            raw_response.onWritable(*NodeHTTPResponse, onDrain, _);
+            return jsc.JSValue.jsNumber(-@as(i64, @intCast(@min(bytes.len, std.math.maxInt(i64)))));
+        }
+
         switch (raw_response.write(bytes)) {
             .want_more => |written| {
                 raw_response.clearOnWritable();
@@ -1052,6 +1147,11 @@ static fn setOnWritable(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globa
         js.onWritableSetCached(thisValue, globalObject, .zero);
     } else {
         js.onWritableSetCached(thisValue, globalObject, value.withAsyncContextIfNeeded(globalObject));
+        if (client.hasUnflushedWrite()) {
+            if (raw_response := client.raw_response) {
+                raw_response.onWritable(*NodeHTTPResponse, onDrain, client);
+            }
+        }
     }
 }
 
@@ -1246,6 +1346,7 @@ static fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _:
 
 static fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     client.flags.socket_closed = true;
+    client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     client.raw_response = null;
     return .js_undefined;
 }
@@ -1298,6 +1399,7 @@ static fn deinit(client: *NodeHTTPResponse) {
     bun.debugAssert(!client.flags.is_request_pending);
     bun.debugAssert(client.flags.socket_closed || client.flags.request_has_completed);
 
+    client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     client.buffered_request_body_data_during_pause.deinit(bun.default_allocator);
     client.poll_ref.unref(jsc.VirtualMachine.get());
     client.body_read_ref.unref(jsc.VirtualMachine.get());

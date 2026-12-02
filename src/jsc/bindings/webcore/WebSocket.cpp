@@ -899,7 +899,7 @@ ExceptionOr<void> WebSocket::send(ArrayBufferView& arrayBufferView)
     return {};
 }
 
-static std::optional<Exception> validateSyncBlob(ScriptExecutionContext* context, WebCore::JSBlob* blob, ASCIILiteral fnName)
+static std::optional<Exception> validateSyncBlob(ScriptExecutionContext* context, JSC::JSValue blob, ASCIILiteral fnName)
 {
     if (!Blob__isFileOrS3(JSC::JSValue::encode(blob)))
         return std::nullopt;
@@ -914,7 +914,7 @@ static std::optional<Exception> validateSyncBlob(ScriptExecutionContext* context
     return Exception { InvalidStateError };
 }
 
-WebCore::ExceptionOr<void> WebCore::WebSocket::send(WebCore::JSBlob* blob)
+WebCore::ExceptionOr<void> WebCore::WebSocket::send(JSC::JSValue blob)
 {
     if (auto exception = validateSyncBlob(scriptExecutionContext(), blob, "send"_s))
         return WTF::move(*exception);
@@ -2226,7 +2226,7 @@ extern "C" void WebSocket__decrementPendingActivity(WebCore::WebSocket* webSocke
     webSocket->decPendingActivityCount();
 }
 
-WebCore::ExceptionOr<void> WebCore::WebSocket::ping(WebCore::JSBlob* blob)
+WebCore::ExceptionOr<void> WebCore::WebSocket::ping(JSC::JSValue blob)
 {
     if (auto exception = validateSyncBlob(scriptExecutionContext(), blob, "ping"_s))
         return WTF::move(*exception);
@@ -2253,7 +2253,7 @@ WebCore::ExceptionOr<void> WebCore::WebSocket::ping(WebCore::JSBlob* blob)
     return {};
 }
 
-WebCore::ExceptionOr<void> WebCore::WebSocket::pong(WebCore::JSBlob* blob)
+WebCore::ExceptionOr<void> WebCore::WebSocket::pong(JSC::JSValue blob)
 {
     if (auto exception = validateSyncBlob(scriptExecutionContext(), blob, "pong"_s))
         return WTF::move(*exception);

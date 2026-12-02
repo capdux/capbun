@@ -340,7 +340,7 @@ export struct URL {
         if (base.len > path_offset && base[path_offset] == '/' && (offset > 0 || search_offset < std.math.maxInt(u32) || hash_offset < std.math.maxInt(u32))) {
             if (url.search.len > 0) {
                 url.pathname = base[path_offset..@min(
-                    @min(search_offset, base.len),
+                    @min(offset + url.search.len, base.len),
                     hash_offset,
                 )];
             } else if (hash_offset < std.math.maxInt(u32)) {
