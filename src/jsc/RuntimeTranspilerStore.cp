@@ -559,6 +559,7 @@ pub struct TranspilerJobInternal {
 
         let printer = source_code_printer.?.*;
         printer.ctx.reset();
+        printer.written = -1;
 
         const max_buffer_cap = 512 * 1024;
         if (printer.ctx.buffer.list.capacity > max_buffer_cap) {

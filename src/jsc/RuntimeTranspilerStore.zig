@@ -416,10 +416,10 @@ if ((ownership == .watcher)) {
             }
             if (cache.entry) |*entry| {
                 _ = &entry;
-                _ = (blk_catch_0: { break :blk_catch_0 ((vm.source_mappings.putMappings((&parse_result.source), .{ .list = .{ .items = (blk: {
+                if (vm.source_mappings.putMappings((&parse_result.source), .{ .list = .{ .items = (blk: {
                 break :blk @constCast((entry.*).sourcemap);
 
-}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) catch |__ce_0| { _ = &__ce_0;  }); });
+}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 if (comptime Environment.dump_source) {
                     _ = dumpSourceString(vm, specifier, (entry.*).output_code.byteSlice());
                 }
@@ -460,6 +460,7 @@ if ((ownership == .watcher)) {
             var printer = (source_code_printer.?).*;
             _ = &printer;
             _ = printer.ctx.reset();
+            printer.written = -1;
             const max_buffer_cap = (512 * 1024);
             if ((printer.ctx.buffer.list.capacity > max_buffer_cap)) {
                 _ = printer.ctx.buffer.deinit();
@@ -469,7 +470,7 @@ if ((ownership == .watcher)) {
                 printer = (source_code_printer.?).*;
             }
             const is_commonjs_module = (parse_result.ast.has_commonjs_export_names or (parse_result.ast.exports_kind == .cjs));
-            const module_info: ?*analyze_transpiled_module.ModuleInfo = (if (((vm.useIsolationSourceProviderCache() and (!is_commonjs_module)) and loader.isJavaScriptLike())) (blk_catch_2: { break :blk_catch_2 ((analyze_transpiled_module.ModuleInfo.create(bun.default_allocator, loader.isTypeScript())) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); }) else null);
+            const module_info: ?*analyze_transpiled_module.ModuleInfo = (if (((vm.useIsolationSourceProviderCache() and (!is_commonjs_module)) and loader.isJavaScriptLike())) ((analyze_transpiled_module.ModuleInfo.create(bun.default_allocator, loader.isTypeScript())) catch null) else null);
             if (module_info) |mi| {
                 _ = &mi;
                 mi.flags.has_tla = (!parse_result.ast.top_level_await_keyword.isEmpty());
@@ -480,12 +481,12 @@ if ((ownership == .watcher)) {
                 defer {
                 (source_code_printer.?).* = printer;
                 }
-                _ = (blk_catch_3: { break :blk_catch_3 ((transpiler.printWithSourceMap(parse_result, @TypeOf((&printer)), (&printer), .esm_ascii, mapper.get(), module_info)) catch |e| { _ = &e; if (module_info) |mi| {
+                if (transpiler.printWithSourceMap(parse_result, @TypeOf((&printer)), (&printer), .esm_ascii, mapper.get(), module_info)) |_| {} else |e| { _ = &e; if (module_info) |mi| {
                     _ = &mi;
                     _ = mi.destroy();
                 }
                 self.parse_error = e;
-                return; }); });
+                return; }
             }
             if (comptime Environment.dump_source) {
                 _ = dumpSource(self.vm, specifier, (&printer));
@@ -537,13 +538,13 @@ pub fn runFromJSThread(self: *RuntimeTranspilerStore, event_loop: *jsc.EventLoop
             _ = &iter;
             if (iter.next()) |job| {
                 _ = &job;
-                _ = (blk_catch_4: { break :blk_catch_4 ((job.runFromJSThread()) catch |e| { _ = &e; break :blk_catch_4 global.reportUncaughtExceptionFromError(e); }); });
+                if (job.runFromJSThread()) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e); }
             } else {
                 return;
             }
             while (iter.next()) |job| {
-                _ = (blk_catch_5: { break :blk_catch_5 ((event_loop.drainMicrotasksWithGlobal(global, jsc_vm)) catch |__ce_5| { _ = &__ce_5; return; }); });
-                _ = (blk_catch_6: { break :blk_catch_6 ((job.runFromJSThread()) catch |e| { _ = &e; break :blk_catch_6 global.reportUncaughtExceptionFromError(e); }); });
+                if (event_loop.drainMicrotasksWithGlobal(global, jsc_vm)) |_| {} else |__ce_5| { _ = &__ce_5; return; }
+                if (job.runFromJSThread()) |_| {} else |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e); }
             }
     }
 
@@ -617,7 +618,7 @@ pub fn dumpSource(vm: *VirtualMachine, specifier: []const u8, printer: anytype) 
 }
 
 pub fn dumpSourceString(vm: *VirtualMachine, specifier: []const u8, written: []const u8) void {
-        _ = (blk_catch_8: { break :blk_catch_8 ((dumpSourceStringFailiable(vm, specifier, written)) catch |e| { _ = &e; break :blk_catch_8 @as(void, Output.debugWarn("Failed to dump source string: {}", .{ e })); }); });
+        if (dumpSourceStringFailiable(vm, specifier, written)) |_| {} else |e| { _ = &e; _ = Output.debugWarn("Failed to dump source string: {}", .{ e }); }
 }
 
 pub fn dumpSourceStringFailiable(vm: *VirtualMachine, specifier: []const u8, written: []const u8) !void {
@@ -664,8 +665,8 @@ else => "/".len,
             var __parent_guard_moved = false; _ = &__parent_guard_moved;
             defer if (!__parent_guard_moved) { __parent_guard_moved = true; const __T = @TypeOf(parent_guard); if (@typeInfo(__T) == .optional) { if (parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = parent_guard; _drop_val.__cp_deinit(); } };
             _ = &parent_guard;
-            _ = (blk_catch_9: { break :blk_catch_9 ((parent.writeFile(.{ .sub_path = std.fs.path.basename(specifier), .data = written })) catch |e| { _ = &e; _ = Output.debugWarn("Failed to dump source string: writeFile {}", .{ e });
-            return; }); });
+            if (parent.writeFile(.{ .sub_path = std.fs.path.basename(specifier), .data = written })) |_| {} else |e| { _ = &e; _ = Output.debugWarn("Failed to dump source string: writeFile {}", .{ e });
+            return; }
             if (vm.source_mappings.get(specifier)) |mappings| {
                 _ = &mappings;
                 var mappings_guard = DerefGuard(std.@"meta".Child(@TypeOf(mappings))){ .ptr = mappings };
@@ -701,7 +702,7 @@ else => "/".len,
                 _ = try w.flush();
             }
         } else {
-            _ = (blk_catch_11: { break :blk_catch_11 ((dir.writeFile(.{ .sub_path = std.fs.path.basename(specifier), .data = written })) catch |__ce_11| { _ = &__ce_11; return; }); });
+            if (dir.writeFile(.{ .sub_path = std.fs.path.basename(specifier), .data = written })) |_| {} else |__ce_11| { _ = &__ce_11; return; }
         }
 }
 

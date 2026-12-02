@@ -74,7 +74,7 @@ pub fn ParseStmt(
                     }
 
                     if (comptime is_typescript_enabled) {
-                        if (opts.is_typescript_declare && p.lexer.isContextualKeyword("as")) {
+                        if (p.lexer.isContextualKeyword("as")) {
                             // "export as namespace ns;"
                             p.lexer.next()?;
                             p.lexer.expectContextualKeyword("namespace")?;

@@ -157,7 +157,7 @@ pub fn renameSymbolsInChunk(c: *LinkerContext, allocator: std.mem.Allocator, chu
             _ = &item;
             count = (count + item.len);
         }
-        _ = ((list.ensureTotalCapacityPrecise(count)) catch unreachable);
+        _ = (list.ensureTotalCapacityPrecise(count)) catch unreachable;
         list.items.len = count;
         var remain = list.items;
         _ = &remain;
@@ -254,7 +254,7 @@ pub fn renameSymbolsInChunk(c: *LinkerContext, allocator: std.mem.Allocator, chu
                 const void_ctx2: void = undefined;
                 _ = std.sort.pdq(renamer.StableSymbolCount, top_level_symbols.items, void_ctx2, StableSymbolCount.lessThan);
                 capacity = (capacity + top_level_symbols.items.len);
-                _ = ((top_level_symbols_all.appendSlice(top_level_symbols.items)) catch unreachable);
+                _ = (top_level_symbols_all.appendSlice(top_level_symbols.items)) catch unreachable;
             }
             _ = top_level_symbols.clearRetainingCapacity();
             for (sorted_imports_from_other_chunks.items) |stable_ref| {
@@ -265,7 +265,7 @@ pub fn renameSymbolsInChunk(c: *LinkerContext, allocator: std.mem.Allocator, chu
                 _ = &copy;
                 _ = try minify_renamer.accumulateSymbolUseCount((&top_level_symbols), copy, 1, stable_source_indices);
             }
-            _ = ((top_level_symbols_all.appendSlice(top_level_symbols.items)) catch unreachable);
+            _ = (top_level_symbols_all.appendSlice(top_level_symbols.items)) catch unreachable;
             _ = try minify_renamer.allocateTopLevelSymbolSlots(top_level_symbols_all);
             const minifier = freq.compile(allocator);
             minify_renamer.name_minifier = minifier;
@@ -366,10 +366,10 @@ else => {
                     }
                 }
             }
-            _ = ((nested_scopes.append(NestedScope{ .source_index = source_index, .scope = (blk: {
+            _ = (nested_scopes.append(NestedScope{ .source_index = source_index, .scope = (blk: {
             break :blk (&all_module_scopes[@as(usize, @intCast(source_index))]);
 
-}) })) catch unreachable);
+}) })) catch unreachable;
             continue;
 },
 .esm => {
@@ -387,7 +387,7 @@ else => {
                 _ = r.addTopLevelDeclaredSymbols((part.*).declared_symbols);
                 for (cp_iter_slice((part.*).scopes)) |scope| {
                     _ = &scope;
-                    _ = ((nested_scopes.append(NestedScope{ .source_index = source_index, .scope = scope })) catch unreachable);
+                    _ = (nested_scopes.append(NestedScope{ .source_index = source_index, .scope = scope })) catch unreachable;
                 }
             }
         }
@@ -395,10 +395,22 @@ else => {
             _ = &copy;
             _ = r.addTopLevelSymbol(copy);
         }
+        var file_used_root_names: bun.StringHashMapUnmanaged(void) = .{};
+        _ = &file_used_root_names;
+        defer {
+        _ = file_used_root_names.deinit(allocator);
+        }
+        var prev_source_index: u32 = std.math.maxInt(u32);
+        _ = &prev_source_index;
         for (nested_scopes.items) |ns| {
             _ = &ns;
+            if ((ns.source_index != prev_source_index)) {
+                prev_source_index = ns.source_index;
+                _ = r.updateFileUsedRootNames(allocator, (&file_used_root_names), (&all_module_scopes[@as(usize, @intCast(ns.source_index))]), all_parts[@as(usize, @intCast(ns.source_index))].slice());
+            }
             _ = r.assignNamesRecursiveWithNumberScope((&r.root), ns.scope, ns.source_index, sorted);
             r.number_scope_pool.hive.used = @TypeOf(r.number_scope_pool.hive.used).initEmpty();
         }
+        r.file_used_root_names = null;
         return r.toRenamer();
 }

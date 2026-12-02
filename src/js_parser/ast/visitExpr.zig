@@ -1327,6 +1327,22 @@ pub fn e_class(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             const decorator_name_from_context = p.decorator_class_name;
             p.decorator_class_name = null;
             _ = p.visitClass(expr.loc, e_, Ref.None);
+            if (comptime parser_feature__typescript) {
+                if (e_.has_decorators) {
+                    const properties = e_.properties;
+                    var end: usize = 0;
+                    _ = &end;
+                    for (cp_iter_slice(properties)) |prop| {
+                        _ = &prop;
+                        if (((prop.kind == .declare) or (prop.kind == .abstract))) {
+                            continue;
+                        }
+                        properties[cp_cast_int(usize, end)] = prop;
+                        end = (end + 1);
+                    }
+                    e_.properties = properties[0..end];
+                }
+            }
             if (e_.should_lower_standard_decorators) {
                 return p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context);
             }

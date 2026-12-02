@@ -393,7 +393,7 @@ pub fn pin(self: *MinifyRenamer, sym_ref: Ref, name: []const u8) !void {
     }
 
 pub fn finish(self: *MinifyRenamer) !void {
-            var minifier = ((self.name_minifier) orelse (unreachable));
+            var minifier = ((self.name_minifier) orelse unreachable);
             _ = &minifier;
             _ = try self.assignNamesByFrequency((&minifier));
             self.name_minifier = minifier;
@@ -539,7 +539,7 @@ pub fn deinit(self: *NumberScope, allocator: std.mem.Allocator) void {
             }
     }
 
-pub fn findNameUse(scope: *NumberScope, name: []const u8) NameUse {
+pub fn findNameUse(scope: *NumberScope, name: []const u8, renamer: ?*const NumberRenamer) NameUse {
             if (comptime Environment.allow_assert) {
                 _ = bun.assert(JSLexer.isIdentifier(name));
             }
@@ -551,6 +551,18 @@ pub fn findNameUse(scope: *NumberScope, name: []const u8) NameUse {
             var s: ?*NumberScope = scope.parent;
             _ = &s;
             while (s) |cur| : (s = cur.parent) {
+                if ((cur.parent == null)) {
+                    if (renamer) |r| {
+                        _ = &r;
+                        if (r.file_used_root_names) |used| {
+                            _ = &used;
+                            if ((r.reserved_names.containsAdapted(name, ctx) or used.containsAdapted(name, ctx))) {
+                                return .used;
+                            }
+                            continue;
+                        }
+                    }
+                }
                 if (cur.name_counts.containsAdapted(name, ctx)) {
                     return .used;
                 }
@@ -558,13 +570,13 @@ pub fn findNameUse(scope: *NumberScope, name: []const u8) NameUse {
             return .unused;
     }
 
-pub fn findUnusedName(self: *NumberScope, allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, input_name: []const u8) UnusedName {
+pub fn findUnusedName(self: *NumberScope, allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, input_name: []const u8, renamer: ?*const NumberRenamer) UnusedName {
             var name = ((bun.MutableString.ensureValidIdentifier(input_name, temp_allocator)) catch unreachable);
             _ = &name;
             const use = NumberScope.findNameUse((blk: {
             break :blk self;
 
-}), name);
+}), name, renamer);
             if ((use != .unused)) {
                 var tries: u32 = (switch (use) {
 .used => 1,
@@ -576,13 +588,13 @@ pub fn findUnusedName(self: *NumberScope, allocator: std.mem.Allocator, temp_all
                 tries = (tries + 1);
                 var mutable_name = MutableString.initEmpty(temp_allocator);
                 _ = &mutable_name;
-                _ = ((mutable_name.growIfNeeded((prefix.len + 4))) catch unreachable);
-                _ = ((mutable_name.appendSlice(prefix)) catch unreachable);
-                _ = ((mutable_name.appendInt(tries)) catch unreachable);
+                _ = (mutable_name.growIfNeeded((prefix.len + 4))) catch unreachable;
+                _ = (mutable_name.appendSlice(prefix)) catch unreachable;
+                _ = (mutable_name.appendInt(tries)) catch unreachable;
                 const cur_use = NumberScope.findNameUse((blk: {
                 break :blk self;
 
-}), mutable_name.slice());
+}), mutable_name.slice(), renamer);
                 if ((cur_use == .unused)) {
                     name = mutable_name.slice();
                     if ((use == .same_scope)) {
@@ -599,12 +611,12 @@ pub fn findUnusedName(self: *NumberScope, allocator: std.mem.Allocator, temp_all
                 } else {
                     while (true) {
                         _ = mutable_name.resetTo(prefix.len);
-                        _ = ((mutable_name.appendInt(tries)) catch unreachable);
+                        _ = (mutable_name.appendInt(tries)) catch unreachable;
                         tries = (tries + 1);
                         if ((NumberScope.findNameUse((blk: {
                         break :blk self;
 
-}), mutable_name.slice()) == .unused)) {
+}), mutable_name.slice(), renamer) == .unused)) {
                             if ((cur_use == .same_scope)) {
                                 const existing = ((self.name_counts.getOrPut(allocator, prefix)) catch unreachable);
                                 if ((!existing.found_existing)) {
@@ -623,11 +635,11 @@ pub fn findUnusedName(self: *NumberScope, allocator: std.mem.Allocator, temp_all
                 }
             }
             if (strings.eqlLong(name, input_name, true)) {
-                _ = ((self.name_counts.putNoClobber(allocator, input_name, 1)) catch unreachable);
+                _ = (self.name_counts.putNoClobber(allocator, input_name, 1)) catch unreachable;
                 return .no_collision;
             }
             name = ((allocator.dupe(u8, name)) catch unreachable);
-            _ = ((self.name_counts.putNoClobber(allocator, name, 1)) catch unreachable);
+            _ = (self.name_counts.putNoClobber(allocator, name, 1)) catch unreachable;
             return UnusedName{ .renamed = name };
     }
 };
@@ -640,6 +652,8 @@ pub const NumberRenamer = struct {
     number_scope_pool: bun.HiveArray(NumberScope, 128).Fallback,
     arena: bun.ArenaAllocator,
     root: NumberScope = .{},
+    reserved_names: bun.StringHashMapUnmanaged(void) = .{},
+    file_used_root_names: ?*const bun.StringHashMapUnmanaged(void) = null,
     name_stack_fallback: std.heap.StackFallbackAllocator(512) = undefined,
     name_temp_allocator: std.mem.Allocator = undefined,
 
@@ -681,14 +695,17 @@ pub fn assignName(self: *NumberRenamer, scope: *NumberScope, input_ref: Ref) voi
                 return;
             }
             self.name_stack_fallback.fixed_buffer_allocator.end_index = 0;
-            const name = (switch (scope.findUnusedName(self.allocator, self.name_temp_allocator, symbol.original_name)) {
+            const name = (switch (scope.findUnusedName(self.allocator, self.name_temp_allocator, symbol.original_name, (blk: {
+            break :blk self;
+
+}))) {
 .renamed => |n| n,
 .no_collision => symbol.original_name,
 });
             const new_len = @max(inner.len, (sym_ref.innerIndex() + 1));
             if ((inner.cap <= new_len)) {
                 const prev_cap = inner.len;
-                _ = ((inner.ensureUnusedCapacity(self.allocator, (new_len - prev_cap))) catch unreachable);
+                _ = (inner.ensureUnusedCapacity(self.allocator, (new_len - prev_cap))) catch unreachable;
                 const to_write = (blk: {
                 break :blk inner.ptr[prev_cap..inner.cap];
 
@@ -709,6 +726,15 @@ pub fn init(allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, sym
             renamer.name_temp_allocator = renamer.name_stack_fallback.get();
             renamer.number_scope_pool = .init(renamer.arena.allocator());
             renamer.root.name_counts = root_names;
+            var reserved_copy: bun.StringHashMapUnmanaged(void) = .{};
+            _ = &reserved_copy;
+            _ = (reserved_copy.ensureTotalCapacity(renamer.arena.allocator(), root_names.count())) catch unreachable;
+            var reserved_it = root_names.keyIterator();
+            _ = &reserved_it;
+            while (reserved_it.next()) |k| {
+                _ = reserved_copy.putAssumeCapacity(k.*, undefined);
+            }
+            renamer.reserved_names = reserved_copy;
             if (comptime Environment.allow_assert) {
                 if ((!Environment.isWindows)) {
                     if ((std.posix.getenv("BUN_DUMP_SYMBOLS") != null)) {
@@ -739,7 +765,7 @@ pub fn assignNamesRecursive(self: *NumberRenamer, scope: *js_ast.Scope, source_i
 pub fn assignNamesInScope(self: *NumberRenamer, s: *NumberScope, scope: *js_ast.Scope, source_index: u32, sorted: *std.array_list.Managed(u32)) void {
             {
                 _ = sorted.clearRetainingCapacity();
-                _ = ((sorted.ensureUnusedCapacity(scope.members.count())) catch unreachable);
+                _ = (sorted.ensureUnusedCapacity(scope.members.count())) catch unreachable;
                 sorted.items.len = scope.members.count();
                 var remaining = sorted.items;
                 _ = &remaining;
@@ -818,7 +844,7 @@ pub fn pinTopLevelSymbol(self: *NumberRenamer, input_ref: Ref, name: []const u8)
             const new_len = @max(inner.len, (sym_ref.innerIndex() + 1));
             if ((inner.cap <= new_len)) {
                 const prev_cap = inner.len;
-                _ = ((inner.ensureUnusedCapacity(self.allocator, (new_len - prev_cap))) catch unreachable);
+                _ = (inner.ensureUnusedCapacity(self.allocator, (new_len - prev_cap))) catch unreachable;
                 const to_write = (blk: {
                 break :blk inner.ptr[prev_cap..inner.cap];
 
@@ -827,7 +853,7 @@ pub fn pinTopLevelSymbol(self: *NumberRenamer, input_ref: Ref, name: []const u8)
             }
             inner.len = new_len;
             (inner.mut(sym_ref.innerIndex())).* = name;
-            _ = ((self.root.name_counts.put(self.allocator, name, 1)) catch unreachable);
+            _ = (self.root.name_counts.put(self.allocator, name, 1)) catch unreachable;
     }
 
 pub fn addTopLevelSymbol(self: *NumberRenamer, sym_ref: Ref) void {
@@ -844,6 +870,48 @@ pub fn addTopLevelDeclaredSymbols(self: *NumberRenamer, declared_symbols: js_ast
             break :blk self;
 
 }), NumberRenamer.addTopLevelSymbol);
+    }
+
+pub fn updateFileUsedRootNames(self: *NumberRenamer, allocator: std.mem.Allocator, file_used_root_names: *bun.StringHashMapUnmanaged(void), module_scope: *const js_ast.Scope, parts: []const js_ast.Part) void {
+            _ = file_used_root_names.clearRetainingCapacity();
+            if ((module_scope.contains_direct_eval or module_scope.contains_with)) {
+                self.file_used_root_names = null;
+                return;
+            }
+            for (cp_mut_slice(&parts)) |*part| {
+                _ = &part;
+                if ((!(part.*).is_live)) {
+                    continue;
+                }
+                for (cp_iter_slice((part.*).symbol_uses.keys())) |use_ref| {
+                    _ = &use_ref;
+                    if (self.assignedTopLevelName(use_ref)) |assigned| {
+                        _ = &assigned;
+                        _ = (file_used_root_names.put(allocator, assigned, undefined)) catch unreachable;
+                    }
+                }
+            }
+            self.file_used_root_names = (blk: {
+            break :blk file_used_root_names;
+
+});
+    }
+
+pub fn assignedTopLevelName(self: *NumberRenamer, sym_ref: Ref) ?[]const u8 {
+            if (sym_ref.isSourceContentsSlice()) {
+                return null;
+            }
+            const resolved = self.symbols.follow(sym_ref);
+            const source_index = resolved.sourceIndex();
+            const inner_index = resolved.innerIndex();
+            const renamed_list = self.names[@as(usize, @intCast(source_index))];
+            if ((renamed_list.len > inner_index)) {
+                const renamed = (renamed_list.at(inner_index)).*;
+                if ((renamed.len > 0)) {
+                    return renamed;
+                }
+            }
+            return null;
     }
 
 pub fn nameForSymbol(self: *NumberRenamer, sym_ref: Ref) []const u8 {
@@ -895,14 +963,14 @@ pub fn nextRenamedName(self: *ExportRenamer, input: []const u8) []const u8 {
                 _ = self.string_buffer.reset();
                 var writer = self.string_buffer.writer();
                 _ = &writer;
-                _ = ((writer.print("{s}{d}", .{ input, tries })) catch unreachable);
+                _ = (writer.print("{s}{d}", .{ input, tries })) catch unreachable;
                 tries = (tries + 1);
                 const attempt = self.string_buffer.slice();
                 if (self.used.contains(attempt)) {
                     continue;
                 }
                 const to_use = ((self.string_buffer.allocator.dupe(u8, attempt)) catch unreachable);
-                _ = ((self.used.put(to_use, 1)) catch unreachable);
+                _ = (self.used.put(to_use, 1)) catch unreachable;
                 ((self.used.getPtr(input)).?).* = tries;
                 return to_use;
             }
@@ -967,7 +1035,7 @@ pub fn assignNestedScopeSlotsHelper(sorted_members: *std.array_list.Managed(u32)
         _ = &slot;
         {
             _ = sorted_members.clearRetainingCapacity();
-            _ = ((sorted_members.ensureUnusedCapacity(scope.members.count())) catch unreachable);
+            _ = (sorted_members.ensureUnusedCapacity(scope.members.count())) catch unreachable;
             sorted_members.items.len = scope.members.count();
             var sorted_members_buf = sorted_members.items;
             _ = &sorted_members_buf;
@@ -1027,7 +1095,7 @@ pub fn computeInitialReservedNames(allocator: std.mem.Allocator, output_format: 
         _ = &names;
         const extras: struct { []const u8, []const u8, []const u8, []const u8, []const u8 } = .{ "Promise", "Require", "NaN", "Infinity", "undefined" };
         const cjs_names: struct { []const u8, []const u8 } = .{ "exports", "module" };
-        const cjs_names_len: u32 = (if ((output_format == .cjs)) cjs_names.len else 0);
+        const cjs_names_len: u32 = (if ((output_format == .cjs)) (if (comptime @typeInfo(@TypeOf(cjs_names.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(cjs_names.len)) else cp_cast_int(u32, cjs_names.len)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else cp_cast_int(u32, 0)));
         _ = try names.ensureTotalCapacityContext(allocator, (cjs_names_len + @as(u32, @truncate((((JSLexer.Keywords.keys().len + JSLexer.StrictModeReservedWords.keys().len) + 1) + extras.len)))), bun.StringHashMapContext{  });
         for (cp_iter_slice(JSLexer.Keywords.keys())) |keyword| {
             _ = &keyword;
@@ -1059,14 +1127,14 @@ pub fn computeReservedNamesForScope(scope: *js_ast.Scope, symbols: *const js_ast
         while (member_iter.next()) |member| {
             const symbol = (symbols.get(member.ref)).?;
             if (((symbol.kind == .unbound) or symbol.must_not_be_renamed)) {
-                _ = ((names.put(allocator, symbol.original_name, 1)) catch unreachable);
+                _ = (names.put(allocator, symbol.original_name, 1)) catch unreachable;
             }
         }
         for (cp_iter_slice(scope.generated.slice())) |r| {
             _ = &r;
             const symbol = (symbols.get(r)).?;
             if (((symbol.kind == .unbound) or symbol.must_not_be_renamed)) {
-                _ = ((names.put(allocator, symbol.original_name, 1)) catch unreachable);
+                _ = (names.put(allocator, symbol.original_name, 1)) catch unreachable;
             }
         }
         if ((scope.contains_direct_eval or scope.contains_with)) {

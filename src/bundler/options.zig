@@ -980,6 +980,8 @@ pub fn hashForRuntimeTranspiler(self: JSXPragma, hasher: *std.hash.Wyhash) void 
             _ = hasher.update(self.import_source.production);
             _ = hasher.update(self.classic_import_source);
             _ = hasher.update(self.package_name);
+            const dev_and_runtime: [2]u8 = .{ @intFromEnum(self.runtime), @intFromBool(self.development) };
+            _ = hasher.update((&dev_and_runtime));
     }
 
 pub fn importSource(self: *const JSXPragma) []const u8 {
@@ -1098,7 +1100,7 @@ pub const _JSXRuntimeDevelopmentPair = struct {
 
 pub const JSX = struct {
     const RuntimeDevelopmentPair = _JSXRuntimeDevelopmentPair;
-    pub const RuntimeMap = bun.ComptimeStringMap(RuntimeDevelopmentPair, .{ .{ "classic", RuntimeDevelopmentPair{ .runtime = .classic, .development = null } }, .{ "automatic", RuntimeDevelopmentPair{ .runtime = .automatic, .development = true } }, .{ "react", RuntimeDevelopmentPair{ .runtime = .classic, .development = null } }, .{ "react-jsx", RuntimeDevelopmentPair{ .runtime = .automatic, .development = false } }, .{ "react-jsxdev", RuntimeDevelopmentPair{ .runtime = .automatic, .development = true } } });
+    pub const RuntimeMap = bun.ComptimeStringMap(RuntimeDevelopmentPair, .{ .{ "classic", RuntimeDevelopmentPair{ .runtime = .classic, .development = null } }, .{ "automatic", RuntimeDevelopmentPair{ .runtime = .automatic, .development = null } }, .{ "react", RuntimeDevelopmentPair{ .runtime = .classic, .development = null } }, .{ "react-jsx", RuntimeDevelopmentPair{ .runtime = .automatic, .development = false } }, .{ "react-jsxdev", RuntimeDevelopmentPair{ .runtime = .automatic, .development = true } } });
     pub const Pragma = JSXPragma;
     pub const Runtime = api.JsxRuntime;
 };

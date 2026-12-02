@@ -1732,6 +1732,23 @@ fn VisitExprVisitors(
 
             * = p.visitClass(expr.loc, e_, Ref.None);
 
+            // Only `lower_class` removes decorated `declare` and `abstract` fields, and it only runs for
+            // class statements. Remove them here because the printer can't print them.
+            if (comptime parser_feature__typescript) {
+                if (e_.has_decorators) {
+                    const properties = e_.properties;
+                    let end: usize = 0;
+                    for (prop of properties) {
+                        if (prop.kind == .declare || prop.kind == .abstract) {
+                            continue;
+                        }
+                        properties[end] = prop;
+                        end += 1;
+                    }
+                    e_.properties = properties[0..end];
+                }
+            }
+
             // Lower standard decorators for class expressions
             if (e_.should_lower_standard_decorators) {
                 return p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context);

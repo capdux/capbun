@@ -284,10 +284,19 @@ pub fn renameSymbolsInChunk(
         r.addTopLevelSymbol(copy);
     }
 
+    let file_used_root_names: bun.StringHashMapUnmanaged(void) = .{};
+    defer file_used_root_names.deinit(allocator);
+    let prev_source_index: u32 = std.math.maxInt(u32);
+
     for (ns of nested_scopes.items) {
+        if (ns.source_index != prev_source_index) {
+            prev_source_index = ns.source_index;
+            r.updateFileUsedRootNames(allocator, &file_used_root_names, &all_module_scopes[ns.source_index], all_parts[ns.source_index].slice());
+        }
         r.assignNamesRecursiveWithNumberScope(&r.root, ns.scope, ns.source_index, sorted);
         r.number_scope_pool.hive.used = @TypeOf(r.number_scope_pool.hive.used).initEmpty();
     }
+    r.file_used_root_names = null;
 
     return r.toRenamer();
 }

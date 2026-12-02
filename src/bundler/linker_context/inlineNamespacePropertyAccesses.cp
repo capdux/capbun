@@ -14,6 +14,11 @@ const NsInlineTarget = struct {
     re_exports: []const js_ast.Dependency,
 };
 
+const PartRefKey = struct {
+    part_index: u32,
+    ns_ref: Ref,
+};
+
 const NsPropInliner = struct {
     client: *LinkerContext,
     source_id: Index.Int,
@@ -25,6 +30,7 @@ const NsPropInliner = struct {
     named_imports: []js_ast.Ast.NamedImports,
     inlined_items: *std.AutoArrayHashMap(Ref, bun.StringArrayHashMap(Ref)),
     changed_ns_refs: *std.AutoArrayHashMap(Ref, void),
+    un_inlined_ns_uses: *std.AutoArrayHashMap(PartRefKey, void),
 
     fn visitStmts(*_, stmts: []js_ast.Stmt) {
         let i: usize = 0;
@@ -164,16 +170,16 @@ const NsPropInliner = struct {
                 _.visitExprSlice(c.args.slice());
             },
             .e_dot d => {
-                _.visitExpr(&d.target, false);
                 if (!is_protected && d.optional_chain == null && d.target.data == .e_import_identifier) {
                     const ns_ref = d.target.data.e_import_identifier.ref;
                     if (ns_target := _.ns_targets.get(ns_ref)) {
                         _.tryInlineProp(expr, ns_ref, ns_target, d.name, d.name_loc);
+                        return;
                     }
                 }
+                _.visitExpr(&d.target, false);
             },
             .e_index idx => {
-                _.visitExpr(&idx.target, false);
                 _.visitExpr(&idx.index, false);
                 if (!is_protected && idx.optional_chain == null && idx.target.data == .e_import_identifier && idx.index.data == .e_string) {
                     const str = idx.index.data.e_string;
@@ -181,8 +187,15 @@ const NsPropInliner = struct {
                         const ns_ref = idx.target.data.e_import_identifier.ref;
                         if (ns_target := _.ns_targets.get(ns_ref)) {
                             _.tryInlineProp(expr, ns_ref, ns_target, str.data, idx.index.loc);
+                            return;
                         }
                     }
+                }
+                _.visitExpr(&idx.target, false);
+            },
+            .e_import_identifier id => {
+                if (_.ns_targets.contains(id.ref)) {
+                    _.un_inlined_ns_uses.put(.{ part_index: _.part_index, ns_ref: id.ref }, undefined) catch unreachable;
                 }
             },
             .e_arrow arr => {
@@ -316,6 +329,8 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
     defer inlined_items.deinit();
     let changed_ns_refs = std.AutoArrayHashMap(Ref, void).init(allocator);
     defer changed_ns_refs.deinit();
+    let un_inlined_ns_uses = std.AutoArrayHashMap(PartRefKey, void).init(allocator);
+    defer un_inlined_ns_uses.deinit();
 
     for (source_index_ of reachable) {
         const id = source_index_.get();
@@ -346,6 +361,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
 
         inlined_items.clearRetainingCapacity();
         changed_ns_refs.clearRetainingCapacity();
+        un_inlined_ns_uses.clearRetainingCapacity();
         let parts = parts_list[id].slice();
         let inliner = NsPropInliner{
             client: client,
@@ -356,6 +372,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
             named_imports: named_imports,
             inlined_items: &inlined_items,
             changed_ns_refs: &changed_ns_refs,
+            un_inlined_ns_uses: &un_inlined_ns_uses,
         };
 
         let p_idx: u32 = 1;
@@ -366,27 +383,46 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext): bun.OOM!void {
         }
 
         for (ns_ref of changed_ns_refs.keys()) {
+            let has_any_use = false;
+            let p: u32 = 1;
+            while (p < parts.len) : (p += 1) {
+                const has_un_inlined = un_inlined_ns_uses.contains(.{ part_index: p, ns_ref: ns_ref });
+                if (has_un_inlined) {
+                    has_any_use = true;
+                    const gop = parts[p].symbol_uses.getOrPut(allocator, ns_ref) catch unreachable;
+                    if (!gop.found_existing || gop.value_ptr.count_estimate == 0) {
+                        gop.value_ptr.* = .{ count_estimate: 1 };
+                    }
+                } else if (u := parts[p].symbol_uses.get(ns_ref)) {
+                    if (u.count_estimate > 0) {
+                        has_any_use = true;
+                    } else {
+                        * = parts[p].symbol_uses.swapRemove(ns_ref);
+                    }
+                }
+            }
             if (ni_ptr := named_imports[id].getPtr(ns_ref)) {
                 let write_i: u32 = 0;
-                for (p of ni_ptr.local_parts_with_uses.slice()) {
-                    const keep = if (u := parts[p].symbol_uses.get(ns_ref)) u.count_estimate > 0 else false;
+                for (p_used of ni_ptr.local_parts_with_uses.slice()) {
+                    const keep = un_inlined_ns_uses.contains(.{ part_index: p_used, ns_ref: ns_ref }) ||
+                        (if (u := parts[p_used].symbol_uses.get(ns_ref)) u.count_estimate > 0 else false);
                     if (keep) {
-                        ni_ptr.local_parts_with_uses.mut(write_i).* = p;
+                        ni_ptr.local_parts_with_uses.mut(write_i).* = p_used;
                         write_i += 1;
                     }
                 }
                 ni_ptr.local_parts_with_uses.len = write_i;
-                if (write_i == 0) {
-                    let is_reexported = false;
-                    for (exp of resolved_exports[id].values()) {
-                        if (exp.data.source_index.get() == id && exp.data.import_ref.eql(ns_ref)) {
-                            is_reexported = true;
-                            break;
-                        }
+            }
+            if (!has_any_use) {
+                let is_reexported = false;
+                for (exp of resolved_exports[id].values()) {
+                    if (exp.data.source_index.get() == id && exp.data.import_ref.eql(ns_ref)) {
+                        is_reexported = true;
+                        break;
                     }
-                    if (!is_reexported) {
-                        * = itb.swapRemove(ns_ref);
-                    }
+                }
+                if (!is_reexported) {
+                    * = itb.swapRemove(ns_ref);
                 }
             }
         }

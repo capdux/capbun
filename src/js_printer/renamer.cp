@@ -544,7 +544,7 @@ pub struct NumberScope {
         unsafe { _.* = undefined; }
     }
 
-    static fn findNameUse(scope: *NumberScope!, name: []const u8): NameUse {
+    static fn findNameUse(scope: *NumberScope!, name: []const u8, renamer: (*const NumberRenamer!)?): NameUse {
         // This version doesn't allocate
         if (comptime Environment.allow_assert) {
             bun.assert(JSLexer.isIdentifier(name));
@@ -560,6 +560,16 @@ pub struct NumberScope {
         let s: (*NumberScope!)? = scope.parent;
 
         while (cur := s) : (s = cur.parent) {
+            if (cur.parent == null) {
+                if (r := renamer) {
+                    if (used := r.file_used_root_names) {
+                        if (r.reserved_names.containsAdapted(name, ctx) || used.containsAdapted(name, ctx)) {
+                            return .used;
+                        }
+                        continue;
+                    }
+                }
+            }
             if (cur.name_counts.containsAdapted(name, ctx)) {
                 return .used;
             }
@@ -569,10 +579,10 @@ pub struct NumberScope {
     }
 
     /// Caller must use an arena allocator
-    fn findUnusedName(*_, allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, input_name: []const u8): UnusedName {
+    fn findUnusedName(*_, allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, input_name: []const u8, renamer: (*const NumberRenamer!)?): UnusedName {
         let name = bun.MutableString.ensureValidIdentifier(input_name, temp_allocator) catch unreachable;
 
-        const use = NumberScope.findNameUse(unsafe { _ }, name);
+        const use = NumberScope.findNameUse(unsafe { _ }, name, renamer);
         if (use != .unused) {
             let tries: u32 = switch (use) {
                 .used => 1,
@@ -589,7 +599,7 @@ pub struct NumberScope {
             mutable_name.appendSlice(prefix) catch unreachable;
             mutable_name.appendInt(tries) catch unreachable;
 
-            const cur_use = NumberScope.findNameUse(unsafe { _ }, mutable_name.slice());
+            const cur_use = NumberScope.findNameUse(unsafe { _ }, mutable_name.slice(), renamer);
             if (cur_use == .unused) {
                 name = mutable_name.slice();
 
@@ -612,7 +622,7 @@ pub struct NumberScope {
 
                     tries += 1;
 
-                    if (NumberScope.findNameUse(unsafe { _ }, mutable_name.slice()) == .unused) {
+                    if (NumberScope.findNameUse(unsafe { _ }, mutable_name.slice(), renamer) == .unused) {
                         if (cur_use == .same_scope) {
                             const existing = _.name_counts.getOrPut(allocator, prefix) catch unreachable;
                             if (!existing.found_existing) {
@@ -655,6 +665,8 @@ pub struct NumberRenamer {
     number_scope_pool: bun.HiveArray(NumberScope, 128).Fallback,
     arena: bun.ArenaAllocator,
     root: NumberScope = .{},
+    reserved_names: bun.StringHashMapUnmanaged(void) = .{},
+    file_used_root_names: (*const bun.StringHashMapUnmanaged(void)!)? = null,
     name_stack_fallback: std.heap.StackFallbackAllocator(512) = undefined,
     name_temp_allocator: std.mem.Allocator = undefined,
 
@@ -695,7 +707,7 @@ pub struct NumberRenamer {
         }
 
         _.name_stack_fallback.fixed_buffer_allocator.end_index = 0;
-        const name = switch (scope.findUnusedName(_.allocator, _.name_temp_allocator, symbol.original_name)) {
+        const name = switch (scope.findUnusedName(_.allocator, _.name_temp_allocator, symbol.original_name, unsafe { _ })) {
             .renamed n => n,
             .no_collision => symbol.original_name,
         };
@@ -735,6 +747,13 @@ pub struct NumberRenamer {
         renamer.name_temp_allocator = renamer.name_stack_fallback.get();
         renamer.number_scope_pool = .init(renamer.arena.allocator());
         renamer.root.name_counts = root_names;
+        let reserved_copy: bun.StringHashMapUnmanaged(void) = .{};
+        reserved_copy.ensureTotalCapacity(renamer.arena.allocator(), root_names.count()) catch unreachable;
+        let reserved_it = root_names.keyIterator();
+        while (k := reserved_it.next()) {
+            reserved_copy.putAssumeCapacity(k.*, undefined);
+        }
+        renamer.reserved_names = reserved_copy;
         if (comptime Environment.allow_assert) {
             if (!Environment.isWindows) {
                 if (std.posix.getenv("BUN_DUMP_SYMBOLS") != null) {
@@ -857,6 +876,49 @@ pub struct NumberRenamer {
         js_ast.DeclaredSymbol.forEachTopLevelSymbol(unsafe { &decls }, unsafe { _ }, NumberRenamer.addTopLevelSymbol);
     }
 
+    pub fn updateFileUsedRootNames(
+        *_,
+        allocator: std.mem.Allocator,
+        file_used_root_names: *bun.StringHashMapUnmanaged(void),
+        module_scope: *const js_ast.Scope,
+        parts: []const js_ast.Part,
+    ) {
+        file_used_root_names.clearRetainingCapacity();
+        if (module_scope.contains_direct_eval || module_scope.contains_with) {
+            _.file_used_root_names = null;
+            return;
+        }
+        for (*part of parts) {
+            if (!part.is_live) continue;
+            for (use_ref of part.symbol_uses.keys()) {
+                if (assigned := _.assignedTopLevelName(use_ref)) {
+                    file_used_root_names.put(allocator, assigned, undefined) catch unreachable;
+                }
+            }
+        }
+        _.file_used_root_names = unsafe { file_used_root_names };
+    }
+
+    fn assignedTopLevelName(*_, sym_ref: Ref): string? {
+        if (sym_ref.isSourceContentsSlice()) {
+            return null;
+        }
+
+        const resolved = _.symbols.follow(sym_ref);
+        const source_index = resolved.sourceIndex();
+        const inner_index = resolved.innerIndex();
+
+        const renamed_list = _.names[source_index];
+        if (renamed_list.len > inner_index) {
+            const renamed = renamed_list.at(inner_index).*;
+            if (renamed.len > 0) {
+                return renamed;
+            }
+        }
+
+        return null;
+    }
+
     fn nameForSymbol(*_, sym_ref: Ref): string {
         if (sym_ref.isSourceContentsSlice()) {
             bun.unreachablePanic("Unexpected unbound symbol!\n{f}", .{sym_ref});
@@ -958,7 +1020,7 @@ pub fn computeInitialReservedNames(
         "module",
     };
 
-    const cjs_names_len: u32 = if (output_format == .cjs) cjs_names.len else 0;
+    const cjs_names_len: u32 = if (output_format == .cjs) @as(u32, cjs_names.len) else @as(u32, 0);
 
     names.ensureTotalCapacityContext(
         allocator,

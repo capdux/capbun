@@ -366,3 +366,6 @@
 12. **2026-12-01 23:10 3h 审计固化（Builtin 解析保留词规避 + Debug+ASAN 分层复测策略）**：
     - **(a) `src/js/` Builtin 禁 `.call`/`.apply`**：JSC builtin 解析器将 `.call`/`.apply`（含 `Reflect.apply`）视为保留语法并报错 `Unrecognized token 'call'/'apply'`；跨原型调用统一改用 `.bind(thisArg)(...)`。
     - **(b) 分层复测避免伪失败与环境干扰**：`--compile`/4GiB 类重型测试先用 `--timeout 45000` 区分纯 Debug 体积耗时与真缺陷；依赖 `test/leaksan.supp` 的泄漏检测测试（如 `worker-entry-point`）须保留默认 `ASAN_OPTIONS` 符号化（不传 `symbolize=0`）；`install` 自动安装测试须设置 `TMPDIR=/tmp BUN_TMPDIR=/tmp` 避开工作区祖先 `node_modules`。
+13. **2026-12-02 提速战略固化（Release 无 ASAN 高速扫测 + `/data/dev/bun-ref` 子系统对照同步）**：
+    - **(a) Release 快速二进制收割纯性能超时**：使用 `bun run build:release` 生成独立 `./build/release/bun`（不覆盖 `./build/debug/bun-debug`），集中扫测高并发/重循环/GC 压测与非 `bun:internal-for-testing` 套件（实测将 `timer-gc-roots`、`setInterval`、`domjit`、`glob/leak`、`text-encoder`、`02499`、`28756`、`09041` 等 56~330s 超时用例压至 0.67~7s 秒过）；`build/debug/bun-debug` 专留作 ASAN/UAF/内存泄漏与 `internal-for-testing` 专项校验。
+    - **(b) 对照 `/data/dev/bun-ref` 按子系统批量对齐**：遇到测试已升级至 `v1.4.4`/`v1.4.5` 而 `src/` 仍停留在 `v1.3.14` 导致的批量失败（如 `cli/install`、`bundler`、`web`），禁止单点盲猜，优先由只读子智能体对照 `/data/dev/bun-ref` 提交历史定位 PR 级共性根因后批量移植至 `.cp`。

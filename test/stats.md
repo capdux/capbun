@@ -24,7 +24,28 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 442R–467A 新增转绿与冻结（`1.4.5-debug`，累计 `1,662` 绿 + `282` 冻结 = `1,944 / 2,339 (83.1%)`，剩余 `395`）**：
+- **2026-12-02 Batches 442R–483A 新增转绿与冻结（`1.4.5-debug` + `1.4.5-release` 去超时收割，累计 `1,683` 绿 + `273` 冻结 = `1,956 / 2,339 (83.6%)`，剩余 `383`）**：
+  - `test/bundler/esbuild/importstar_ts.test.ts` (23 pass, 0 fail)
+  - `test/js/web/broadcastchannel/message-event-init-gc.test.ts` (1 pass, 0 fail, `release`)
+  - `test/bundler/transpiler/decorators.test.ts` (25 pass, 0 fail)
+  - `test/bundler/transpiler/jsx-tsconfig-react-jsx.test.ts` (7 pass, 0 fail)
+  - `test/bundler/transpiler/react-compiler-fixtures-run.test.ts` (849 pass, 0 fail, `release`)
+  - `test/js/third_party/comlink/comlink.test.ts` (1 pass, 0 fail, `release`)
+  - `test/js/third_party/prompts/prompts.test.ts` (1 pass, 0 fail, `release`)
+  - `test/bundler/esbuild/extra.test.ts` (222 pass, 0 fail, `release`)
+  - `test/bundler/esbuild/splitting.test.ts` (26 pass, 0 fail, `release`)
+  - `test/bundler/esbuild/ts.test.ts` (59 pass, 0 fail, `release`)
+  - `test/bundler/esbuild/tsconfig.test.ts` (21 pass, 0 fail, `release`)
+  - `test/regression/issue/09041.test.ts` (1 pass, 0 fail, `release` 0.67s)
+  - `test/js/web/timers/timer-gc-roots.test.ts` (10 pass, 0 fail, `release` 1s)
+  - `test/js/web/timers/setInterval.test.js` (8 pass, 0 fail, `release` 7s)
+  - `test/js/bun/jsc/domjit.test.ts` (50 pass, 0 fail, `release` 5s)
+  - `test/js/bun/glob/leak.test.ts` (4 pass, 0 fail, `release` 4s)
+  - `test/js/web/streams/pipeTo-shutdown-gc.test.ts` (1 pass, 0 fail, `release` 0s)
+  - `test/js/web/encoding/text-encoder.test.js` (46 pass, 0 fail, `release` 1.1s)
+  - `test/regression/issue/02499/02499.test.ts` (1 pass, 0 fail, `release` 2s)
+  - `test/regression/issue/28756.test.ts` (1 pass, 0 fail, `release` 2s)
+  - `test/bundler/bundler_comments.test.ts` (50 pass, 0 fail, `release` 0s)
   - `test/bundler/bundler_env.test.ts` (8 pass, 0 fail)
   - `test/bundler/bundler_files.test.ts` (28 pass, 0 fail)
   - `test/bundler/bundler_html.test.ts` (26 pass, 0 fail)
@@ -85,8 +106,6 @@
     - `test/js/node/inspector/inspector.test.ts`（13 pass, 11 fail；依赖未实现的 `node:inspector`：`NotImplementedError: node:inspector is not yet implemented in Bun`）
     - `test/js/node/inspector/inspector-profiler.test.ts`（36 pass, 16 fail；依赖未实现的 Coverage API：`Coverage APIs are not supported`）
     - `test/js/web/websocket/websocket-unix.test.ts`（8 pass, 1 fail；客户端 `tls.serverName` 已全部通过，余下 1 fail 依赖服务端尚未实现的 `tls.createServer({ SNICallback })` JS 回调）
-    - `test/js/web/timers/timer-gc-roots.test.ts`（9 pass, 1 timeout；余下 `AbortSignal.any` 5 轮 GC 实测 `{ live: 2, deltaMiB: -1.67 }` 无泄漏，仅 Debug+ASAN 下耗时 ~68.85s 超 15s 硬编码超时）
-    - `test/js/web/timers/setInterval.test.js`（7 pass, 1 timeout；余下泄漏压测实测 `deltaMB: -2, protectedTimeout: 0` 无泄漏，仅 Debug+ASAN 下 350 batches 耗时 >330s 超 30s 硬编码超时）
     - `test/js/web/temporal/temporal.test.ts`（3 pass, 5 fail；当前预编译 WebKit 缺失完整 Temporal API 支持，如 `Temporal.Now.plainDateISO`）
     - `test/js/web/websocket/websocket-permessage-deflate-edge-cases.test.ts`（10 pass, 8 fail；客户端 WebSocket `permessage-deflate` 尚未实现：`Compression not implemented yet`）
     - `test/js/web/fetch/wpt/textstream-wpt.test.ts`（4 pass, 10 fail；依赖未合入的 `Response.prototype.textStream`）
@@ -97,9 +116,7 @@
     - `test/js/bun/secrets.test.ts`（1 pass, 1 skip, 5 fail；同上，容器缺少 D-Bus Secret Service）
     - `test/js/bun/perf/linker-order.test.ts`（仓库缺失 `scripts/orderfile/generate.ts`）
     - `test/js/bun/compile/jit-policy.test.ts`（依赖未实现的 `Bun.unsafe.setJITPolicy`，同 `unsafe.test.js`）
-    - `test/js/bun/jsc/domjit.test.ts`（30+ pass / 0 fail；Debug+ASAN 下 DOMJIT 压测总耗时 >100s 超时）
     - `test/js/node/errors/error-code-messages.test.ts`（11 pass, 1 fail；其余全部通过，仅余 `the REPL reports ERR_SCRIPT_EXECUTION_INTERRUPTED` 依赖未实现的 `src/js/node/repl.ts` stub）
-    - `test/js/bun/glob/leak.test.ts`（3 pass, 1 timeout；`scanSync` 2 项及 `scan does not leak GlobWalker struct` 均通过，`leaks > scan` 在 Debug+ASAN 下耗时 >60s 超时）
 
 - **2026-12-02 Batches 384R–396A 新增转绿与冻结（`1.4.5-debug`，累计 `1,612` 绿 + `256` 冻结 = `1,868 / 2,339 (79.9%)`，剩余 `471`）**：
   - `test/js/web/encoding/text-decoder.test.js` (130 pass, 0 fail)
@@ -112,10 +129,8 @@
   - `test/js/web/fetch/blob.test.ts` (147 pass, 0 fail)
   - `test/js/web/fetch/fetch-chunked-size.test.ts` (19 pass, 0 fail)
   - `test/js/web/streams/streams-string-limit.test.ts` (4 pass, 0 fail, `--timeout 35000`)
-  - **显式冻结（上游未合入特性/Debug+ASAN 性能超时，+3）**：
+  - **显式冻结（上游未合入特性/Debug+ASAN 性能超时，+1）**：
     - `test/js/bun/util/unsafe.test.js`（空指针 panic 已修，余下 4 fail 依赖上游 v1.4.4 `UnsafeObject.cp` 新增 `memoryFootprint`/`setJITPolicy` 及提示文案）
-    - `test/js/web/encoding/text-encoder.test.js`（Debug+ASAN 下 111 万码点分配 + 6 次 4.45MB `toEqual` + 20 次 `gcTrace` 超出 45s 限期）
-    - `test/js/web/streams/pipeTo-shutdown-gc.test.ts`（`BUN_JSC_collectContinuously: "1"` + 8×40 轮 fetch+abort+GC 在 Debug+ASAN 下超过 90s）
 
 - **2026-12-01 Batches 355R–376A 新增转绿与冻结（`1.4.5-debug`，累计 `1,602` 绿 + `253` 冻结 = `1,855 / 2,339 (79.3%)`，剩余 `484`）**：
   - `test/js/web/websocket/websocket-upgrade.test.ts` (12 pass, 0 fail)
@@ -183,14 +198,11 @@
   - `test/js/bun/resolve/require-esm-gc-roots.test.ts` (1 pass, 0 fail, `--timeout 40000`)
   - `test/js/bun/resolve/resolve-ts.test.ts` (27 pass, 0 fail, `--timeout 40000`)
   - `test/js/bun/resolve/xml/xml.test.js` (10 pass, 0 fail)
-  - **显式冻结（上游未合入特性/WebKit/Debug+ASAN 启动超时，+11）**：
+  - **显式冻结（上游未合入特性/WebKit/Debug+ASAN 启动超时，+9）**：
     - `test/regression/issue/30887.test.ts`（依赖上游 PR #30888：`RuntimeTranspilerCache` `MINIMUM_CACHE_SIZE` 与 `expected_version > 20`）
     - `test/regression/issue/44982.test.ts`（依赖 1.4.4+ WebKit/JSC `SIGPWR`/`SA_ONSTACK` GC 挂起修复，当前 `WEBKIT_VERSION` 过旧）
     - `test/regression/issue/cyclic-imports-async-bundler.test.js`（依赖 v1.4.1 `src/runtime.js` `__esm` 错误缓存与 bundler 异步循环导入改动）
-    - `test/regression/issue/02499/02499.test.ts`（40 轮串行启动 951MB Debug+ASAN 耗时 ~56s，超过测试硬编码 `AbortSignal.timeout(10_000)`）
     - `test/regression/issue/32178.test.ts`（预编译 WebKit/JSC 在 ESM TLA + `AsyncLocalStorage.enterWith()` 时触发 `reportZappedCellAndCrash`）
-    - `test/regression/issue/09041.test.ts`（Debug+ASAN 下 5 并发进程耗时超过测试硬编码 30s 阈值）
-    - `test/regression/issue/28756.test.ts`（测试注释明确标注 ASAN 下耗时 ~120s，80k 次 `AbortSignal.timeout` 超出单次扫描限期）
     - `test/regression/issue/29585.test.ts`（Zig 基线尚未合入 `#29585` `dlopen` 内容哈希去重路径）
     - `test/js/bun/jsc/webkit-upgrade-df289ce551.test.ts`（预编译 WebKit 尚未包含 `oven-sh/WebKit#539` `FTLOSRExitCompiler` 修复）
     - `test/js/bun/resolve/builtin-esm-lazy-exports.test.ts`（依赖上游 v1.4.4 `BUN_FOREACH_LAZY_ESM_NATIVE_MODULE` 惰性合成模块机制）

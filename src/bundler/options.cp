@@ -1316,6 +1316,8 @@ pub struct JSXPragma {
         hasher.update(_.import_source.production);
         hasher.update(_.classic_import_source);
         hasher.update(_.package_name);
+        const dev_and_runtime: [2]u8 = [ @intFromEnum(_.runtime), @intFromBool(_.development) ];
+        hasher.update(&dev_and_runtime);
     }
 
     fn importSource(): string {
@@ -1447,7 +1449,7 @@ pub struct JSX {
 
     pub const RuntimeMap = bun.ComptimeStringMap(RuntimeDevelopmentPair, [ 
         [ "classic", RuntimeDevelopmentPair{ runtime: .classic, development: null } ],
-        [ "automatic", RuntimeDevelopmentPair{ runtime: .automatic, development: true } ],
+        [ "automatic", RuntimeDevelopmentPair{ runtime: .automatic, development: null } ],
         [ "react", RuntimeDevelopmentPair{ runtime: .classic, development: null } ],
         [ "react-jsx", RuntimeDevelopmentPair{ runtime: .automatic, development: false } ],
         [ "react-jsxdev", RuntimeDevelopmentPair{ runtime: .automatic, development: true } ],

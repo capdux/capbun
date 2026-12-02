@@ -143,7 +143,7 @@ if (p.lexer.isContextualKeyword("let")) {
                 return p.parseStmt(opts);
             }
             if (comptime is_typescript_enabled) {
-                if ((opts.is_typescript_declare and p.lexer.isContextualKeyword("as"))) {
+                if (p.lexer.isContextualKeyword("as")) {
                     _ = try p.lexer.next();
                     _ = try p.lexer.expectContextualKeyword("namespace");
                     _ = try p.lexer.expect(T.t_identifier);
@@ -257,7 +257,7 @@ if (cls.@"class".class_name) |name| {
 },
 else => {
 const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
-                _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected \"{s}\"", .{ p.source.textForRange(r) })) catch unreachable);
+                _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected \"{s}\"", .{ p.source.textForRange(r) })) catch unreachable;
                 return error.SyntaxError;
 },
 }
@@ -273,7 +273,7 @@ const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
             if ((opts.ts_decorators != null)) {
                 if ((((is_identifier and strings.eqlComptime(name, "abstract")) and (expr.data == .e_identifier)) and p.lexer.has_newline_before)) {
                     const r = js_lexer.rangeOfIdentifier(p.source, expr.loc);
-                    _ = ((p.log.addRangeError(p.source, r, "Unexpected \"abstract\"")) catch unreachable);
+                    _ = (p.log.addRangeError(p.source, r, "Unexpected \"abstract\"")) catch unreachable;
                     return error.SyntaxError;
                 }
                 if ((((((!is_identifier) or (!strings.eqlComptime(name, "abstract"))) or (expr.data != .e_identifier)) or (p.lexer.token != .t_class)) or p.lexer.has_newline_before)) {
@@ -776,7 +776,7 @@ init_ = p.s(S.SExpr{ .value = expr }, init_loc);
                 var stmtOpts = ParseStatementOptions{  };
                 _ = &stmtOpts;
                 const body = try p.parseStmt((&stmtOpts));
-                return p.s(S.ForOf{ .is_await = isForAwait, .init = ((init_) orelse (unreachable)), .value = value, .body = body }, loc);
+                return p.s(S.ForOf{ .is_await = isForAwait, .init = ((init_) orelse unreachable), .value = value, .body = body }, loc);
             }
             if ((p.lexer.token == .t_in)) {
                 _ = try p.forbidInitializers(decls.slice(), "in", is_var);
@@ -786,7 +786,7 @@ init_ = p.s(S.SExpr{ .value = expr }, init_loc);
                 var stmtOpts = ParseStatementOptions{  };
                 _ = &stmtOpts;
                 const body = try p.parseStmt((&stmtOpts));
-                return p.s(S.ForIn{ .init = ((init_) orelse (unreachable)), .value = value, .body = body }, loc);
+                return p.s(S.ForIn{ .init = ((init_) orelse unreachable), .value = value, .body = body }, loc);
             }
             if (init_) |init_stmt| {
                 _ = &init_stmt;
@@ -895,8 +895,7 @@ const import_equals_only = (opts.is_export or (opts.is_namespace_scope and (!opt
                         }
                         var next_ok = true;
                         _ = &next_ok;
-                        _ = (blk_catch_6: { break :blk_catch_6 ((p.lexer.next()) catch |__ce_6| { _ = &__ce_6; next_ok = false;
-                        break :blk_catch_6 {}; }); });
+                        if (p.lexer.next()) |_| {} else |__ce_6| { _ = &__ce_6; next_ok = false; }
                         if (next_ok) {
                             leave_from = (if (import_equals_only) (p.lexer.token != .t_equals) else ((p.lexer.token == .t_string_literal) or (p.lexer.token == .t_no_substitution_template_literal)));
                         } else {
@@ -1118,7 +1117,7 @@ if ((!p.lexer.has_newline_before)) {
                         }
                         if (opts.is_export) {
                             const r = js_lexer.rangeOfIdentifier(p.source, loc);
-                            _ = ((p.log.addRangeError(p.source, r, "Unexpected \"interface\"")) catch unreachable);
+                            _ = (p.log.addRangeError(p.source, r, "Unexpected \"interface\"")) catch unreachable;
                             return error.SyntaxError;
                         }
 },
@@ -1128,7 +1127,7 @@ if (((!p.lexer.has_newline_before) and ((p.lexer.token == .t_class) or (opts.ts_
                         }
                         if (opts.is_export) {
                             const r = js_lexer.rangeOfIdentifier(p.source, loc);
-                            _ = ((p.log.addRangeError(p.source, r, "Unexpected \"abstract\"")) catch unreachable);
+                            _ = (p.log.addRangeError(p.source, r, "Unexpected \"abstract\"")) catch unreachable;
                             return error.SyntaxError;
                         }
 },
@@ -1166,7 +1165,7 @@ if ((!p.lexer.has_newline_before)) {
 },
 else => {
 const r = js_lexer.rangeOfIdentifier(p.source, stmt.loc);
-                            _ = ((p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected \"{s}\"", .{ p.source.textForRange(r) })) catch unreachable);
+                            _ = (p.log.addRangeErrorFmt(p.source, r, p.allocator, "Unexpected \"{s}\"", .{ p.source.textForRange(r) })) catch unreachable;
                             return error.SyntaxError;
 },
 }

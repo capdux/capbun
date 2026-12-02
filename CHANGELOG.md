@@ -2675,3 +2675,7 @@
 ## [2026-12-02 10:35] Batches 463R–472A 里程碑（`1,662` 绿 + `282` 冻结 = `1,944 / 2,339 = 83.1%`，`+5` 绿）
 - **CP 源码与生成 Zig**：`src/dotenv/env_loader.{cp,zig}`、`src/runtime/api/JSBundler.{cp,zig}`、`src/bundler/{Chunk,HTMLScanner,LinkerContext,ParseTask}.{cp,zig}`、`src/bundler/linker_context/{doStep5,generateCompileResultForHtmlChunk}.{cp,zig}`、`src/js_parser/ast/BundledAst.{cp,zig}`、`src/install/{PackageManager,extract_tarball,patch_install}.{cp,zig}`、`src/install/PackageManager/{PackageManagerDirectories,patchPackage}.{cp,zig}`、`src/install/lockfile/{Package,Package/WorkspaceMap}.{cp,zig}`。
 - **台账**：`test/stats.md` 更新至 `1,944 / 2,339 (83.1%)`（`1,662` 绿 + `282` 冻结）。
+
+## [2026-12-02 11:10] Batches 474R–483A 里程碑（`1,683` 绿 + `273` 冻结 = `1,956 / 2,339 = 83.6%`，`+21` 绿 / `-9` 冻结）
+- **CP 源码与生成 Zig**：`src/js_parser/ast/{visitExpr,parseStmt}.{cp,zig}`、`src/jsc/RuntimeTranspilerStore.{cp,zig}`、`src/bundler/{transpiler,options}.{cp,zig}`、`src/bundler/linker_context/{inlineNamespacePropertyAccesses,renameSymbolsInChunk}.{cp,zig}`、`src/js_printer/renamer.{cp,zig}`。
+- **台账**：`test/stats.md` 更新至 `1,956 / 2,339 (83.6%)`（`1,683` 绿 + `273` 冻结）。

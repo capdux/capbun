@@ -440,15 +440,29 @@ pub struct Transpiler {
         const _store_guard = JsAstStoreResetGuard{};
         * = _store_guard;
 
+        let had_explicit_node_env = (_.env.get("BUN_ENV") ?? _.env.get("NODE_ENV")) != null;
+        if (!had_explicit_node_env) {
+            if (m := _.options.transform_options.define) {
+                for (k of m.keys) {
+                    if (strings.eqlComptime(k, "process.env.NODE_ENV")) {
+                        had_explicit_node_env = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         _.options.loadDefines(_.allocator, _.env, &_.options.env)?;
 
         let is_development = false;
-        if (NODE_ENV := _.options.define.dots.get("NODE_ENV")) {
-            if (NODE_ENV.len > 0 && NODE_ENV[0].data.value == .e_string) {
-                if (NODE_ENV[0].data.value.e_string.eqlComptime("production")) {
-                    is_production = true;
-                } else if (NODE_ENV[0].data.value.e_string.eqlComptime("development")) {
-                    is_development = true;
+        if (had_explicit_node_env) {
+            if (NODE_ENV := _.options.define.dots.get("NODE_ENV")) {
+                if (NODE_ENV.len > 0 && NODE_ENV[0].data.value == .e_string) {
+                    if (NODE_ENV[0].data.value.e_string.eqlComptime("production")) {
+                        is_production = true;
+                    } else if (NODE_ENV[0].data.value.e_string.eqlComptime("development")) {
+                        is_development = true;
+                    }
                 }
             }
         }

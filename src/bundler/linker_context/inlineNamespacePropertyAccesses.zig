@@ -85,6 +85,10 @@ const NsInlineTarget = struct {
     target_id: Index.Int,
     re_exports: []const js_ast.Dependency,
 };
+const PartRefKey = struct {
+    part_index: u32,
+    ns_ref: Ref,
+};
 const NsPropInliner = struct {
     client: *LinkerContext,
     source_id: Index.Int,
@@ -96,6 +100,7 @@ const NsPropInliner = struct {
     named_imports: []js_ast.Ast.NamedImports,
     inlined_items: *std.AutoArrayHashMap(Ref, bun.StringArrayHashMap(Ref)),
     changed_ns_refs: *std.AutoArrayHashMap(Ref, void),
+    un_inlined_ns_uses: *std.AutoArrayHashMap(PartRefKey, void),
 
 pub fn visitStmts(self: *@This(), stmts: []js_ast.Stmt) void {
             var i: usize = 0;
@@ -295,18 +300,18 @@ _ = self.visitExpr((&c.target), false);
             _ = self.visitExprSlice(c.args.slice());
 },
 .e_dot => |d| {
-_ = self.visitExpr((&d.target), false);
-            if ((((!is_protected) and (d.optional_chain == null)) and (d.target.data == .e_import_identifier))) {
+if ((((!is_protected) and (d.optional_chain == null)) and (d.target.data == .e_import_identifier))) {
                 const ns_ref = d.target.data.e_import_identifier.ref;
                 if (self.ns_targets.get(ns_ref)) |ns_target| {
                     _ = &ns_target;
                     _ = self.tryInlineProp(expr, ns_ref, ns_target, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else d.name), d.name_loc);
+                    return;
                 }
             }
+            _ = self.visitExpr((&d.target), false);
 },
 .e_index => |idx| {
-_ = self.visitExpr((&idx.target), false);
-            _ = self.visitExpr((&idx.index), false);
+_ = self.visitExpr((&idx.index), false);
             if (((((!is_protected) and (idx.optional_chain == null)) and (idx.target.data == .e_import_identifier)) and (idx.index.data == .e_string))) {
                 const str = idx.index.data.e_string;
                 if ((!str.is_utf16)) {
@@ -314,8 +319,15 @@ _ = self.visitExpr((&idx.target), false);
                     if (self.ns_targets.get(ns_ref)) |ns_target| {
                         _ = &ns_target;
                         _ = self.tryInlineProp(expr, ns_ref, ns_target, str.data, idx.index.loc);
+                        return;
                     }
                 }
+            }
+            _ = self.visitExpr((&idx.target), false);
+},
+.e_import_identifier => |id| {
+if (self.ns_targets.contains(id.ref)) {
+                _ = (self.un_inlined_ns_uses.put(.{ .part_index = self.part_index, .ns_ref = id.ref }, undefined)) catch unreachable;
             }
 },
 .e_arrow => |arr| {
@@ -397,9 +409,9 @@ pub fn tryInlineProp(self: *@This(), expr: *js_ast.Expr, ns_ref: Ref, ns_target:
                     _ = &deps;
                     _ = deps.appendSliceAssumeCapacity(ns_target.re_exports);
                     _ = deps.appendSliceAssumeCapacity(extra_re_exports);
-                    _ = ((self.imports_to_bind[@as(usize, @intCast(self.source_id))].put(allocator, new_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(deps.items), .data = .{ .source_index = final_source, .import_ref = final_ref } })) catch unreachable);
+                    _ = (self.imports_to_bind[@as(usize, @intCast(self.source_id))].put(allocator, new_ref, .{ .re_exports = bun.BabyList(js_ast.Dependency).fromOwnedSlice(deps.items), .data = .{ .source_index = final_source, .import_ref = final_ref } })) catch unreachable;
                     const import_record_index = (if (self.named_imports[@as(usize, @intCast(self.source_id))].get(ns_ref)) |ni| ni.import_record_index else 0);
-                    _ = ((self.named_imports[@as(usize, @intCast(self.source_id))].put(allocator, new_ref, .{ .alias = prop_name, .alias_loc = loc, .namespace_ref = ns_ref, .import_record_index = import_record_index })) catch unreachable);
+                    _ = (self.named_imports[@as(usize, @intCast(self.source_id))].put(allocator, new_ref, .{ .alias = prop_name, .alias_loc = loc, .namespace_ref = ns_ref, .import_record_index = import_record_index })) catch unreachable;
                 }
                 if (self.named_imports[@as(usize, @intCast(self.source_id))].getPtr(new_ref)) |ni_ptr| {
                     _ = &ni_ptr;
@@ -413,7 +425,7 @@ pub fn tryInlineProp(self: *@This(), expr: *js_ast.Expr, ns_ref: Ref, ns_target:
                         }
                     }
                     if ((!found_part)) {
-                        _ = ((ni_ptr.local_parts_with_uses.append(allocator, self.part_index)) catch unreachable);
+                        _ = (ni_ptr.local_parts_with_uses.append(allocator, self.part_index)) catch unreachable;
                     }
                 }
                 if (self.symbol_uses.getPtr(ns_ref)) |use_ptr| {
@@ -428,7 +440,7 @@ pub fn tryInlineProp(self: *@This(), expr: *js_ast.Expr, ns_ref: Ref, ns_target:
                 } else {
                     new_use.value_ptr.* = .{ .count_estimate = 1 };
                 }
-                _ = ((self.changed_ns_refs.put(ns_ref, undefined)) catch unreachable);
+                _ = (self.changed_ns_refs.put(ns_ref, undefined)) catch unreachable;
                 expr.data = .{ .e_import_identifier = .{ .ref = new_ref, .was_originally_identifier = false } };
             } else {
                 if (self.symbol_uses.getPtr(ns_ref)) |use_ptr| {
@@ -437,7 +449,7 @@ pub fn tryInlineProp(self: *@This(), expr: *js_ast.Expr, ns_ref: Ref, ns_target:
                         use_ptr.count_estimate = (use_ptr.count_estimate - 1);
                     }
                 }
-                _ = ((self.changed_ns_refs.put(ns_ref, undefined)) catch unreachable);
+                _ = (self.changed_ns_refs.put(ns_ref, undefined)) catch unreachable;
                 expr.data = .{ .e_undefined = .{} };
             }
     }
@@ -472,6 +484,11 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
         defer {
         _ = changed_ns_refs.deinit();
         }
+        var un_inlined_ns_uses = std.AutoArrayHashMap(PartRefKey, void).init(allocator);
+        _ = &un_inlined_ns_uses;
+        defer {
+        _ = un_inlined_ns_uses.deinit();
+        }
         for (cp_iter_slice(reachable)) |source_index_| {
             _ = &source_index_;
             const id = source_index_.get();
@@ -494,7 +511,7 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
                     continue;
                 }
                 if ((((imp.data.import_ref.eql(exports_refs[@as(usize, @intCast(target_id))]) and (exports_kind[@as(usize, @intCast(target_id))] == .esm)) and (!ast_flags_list[@as(usize, @intCast(target_id))].uses_exports_ref)) and (flags[@as(usize, @intCast(target_id))].wrap != .cjs))) {
-                    _ = ((ns_targets.put(itb_keys[@as(usize, @intCast(i))], .{ .target_id = target_id, .re_exports = imp.re_exports.slice() })) catch unreachable);
+                    _ = (ns_targets.put(itb_keys[@as(usize, @intCast(i))], .{ .target_id = target_id, .re_exports = imp.re_exports.slice() })) catch unreachable;
                 }
             }
             if ((ns_targets.count() == 0)) {
@@ -502,9 +519,10 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
             }
             _ = inlined_items.clearRetainingCapacity();
             _ = changed_ns_refs.clearRetainingCapacity();
+            _ = un_inlined_ns_uses.clearRetainingCapacity();
             var parts = parts_list[@as(usize, @intCast(id))].slice();
             _ = &parts;
-            var inliner = NsPropInliner{ .client = client, .source_id = id, .ns_targets = (&ns_targets), .resolved_exports = resolved_exports, .imports_to_bind = imports_to_bind, .named_imports = named_imports, .inlined_items = (&inlined_items), .changed_ns_refs = (&changed_ns_refs) };
+            var inliner = NsPropInliner{ .client = client, .source_id = id, .ns_targets = (&ns_targets), .resolved_exports = resolved_exports, .imports_to_bind = imports_to_bind, .named_imports = named_imports, .inlined_items = (&inlined_items), .changed_ns_refs = (&changed_ns_refs), .un_inlined_ns_uses = (&un_inlined_ns_uses) };
             _ = &inliner;
             var p_idx: u32 = 1;
             _ = &p_idx;
@@ -515,32 +533,55 @@ pub fn inlineNamespacePropertyAccesses(client: *LinkerContext) bun.OOM!void {
             }
             for (cp_iter_slice(changed_ns_refs.keys())) |ns_ref| {
                 _ = &ns_ref;
+                var has_any_use = false;
+                _ = &has_any_use;
+                var p: u32 = 1;
+                _ = &p;
+                while ((p < parts.len)) : (p = (p + 1)) {
+                    const has_un_inlined = un_inlined_ns_uses.contains(.{ .part_index = p, .ns_ref = ns_ref });
+                    if (has_un_inlined) {
+                        has_any_use = true;
+                        const gop = ((parts[@as(usize, @intCast(p))].symbol_uses.getOrPut(allocator, ns_ref)) catch unreachable);
+                        if (((!gop.found_existing) or (gop.value_ptr.count_estimate == 0))) {
+                            gop.value_ptr.* = .{ .count_estimate = 1 };
+                        }
+                    } else {
+                        if (parts[@as(usize, @intCast(p))].symbol_uses.get(ns_ref)) |u| {
+                            _ = &u;
+                            if ((u.count_estimate > 0)) {
+                                has_any_use = true;
+                            } else {
+                                _ = parts[@as(usize, @intCast(p))].symbol_uses.swapRemove(ns_ref);
+                            }
+                        }
+                    }
+                }
                 if (named_imports[@as(usize, @intCast(id))].getPtr(ns_ref)) |ni_ptr| {
                     _ = &ni_ptr;
                     var write_i: u32 = 0;
                     _ = &write_i;
-                    for (cp_iter_slice(ni_ptr.local_parts_with_uses.slice())) |p| {
-                        _ = &p;
-                        const keep = (if (parts[@as(usize, @intCast(p))].symbol_uses.get(ns_ref)) |u| (u.count_estimate > 0) else false);
+                    for (cp_iter_slice(ni_ptr.local_parts_with_uses.slice())) |p_used| {
+                        _ = &p_used;
+                        const keep = (un_inlined_ns_uses.contains(.{ .part_index = p_used, .ns_ref = ns_ref }) or (if (parts[@as(usize, @intCast(p_used))].symbol_uses.get(ns_ref)) |u| (u.count_estimate > 0) else false));
                         if (keep) {
-                            (ni_ptr.local_parts_with_uses.mut(write_i)).* = p;
+                            (ni_ptr.local_parts_with_uses.mut(write_i)).* = p_used;
                             write_i = (write_i + 1);
                         }
                     }
                     ni_ptr.local_parts_with_uses.len = write_i;
-                    if ((write_i == 0)) {
-                        var is_reexported = false;
-                        _ = &is_reexported;
-                        for (resolved_exports[@as(usize, @intCast(id))].values()) |exp| {
-                            _ = &exp;
-                            if (((exp.data.source_index.get() == id) and exp.data.import_ref.eql(ns_ref))) {
-                                is_reexported = true;
-                                break;
-                            }
+                }
+                if ((!has_any_use)) {
+                    var is_reexported = false;
+                    _ = &is_reexported;
+                    for (resolved_exports[@as(usize, @intCast(id))].values()) |exp| {
+                        _ = &exp;
+                        if (((exp.data.source_index.get() == id) and exp.data.import_ref.eql(ns_ref))) {
+                            is_reexported = true;
+                            break;
                         }
-                        if ((!is_reexported)) {
-                            _ = itb.swapRemove(ns_ref);
-                        }
+                    }
+                    if ((!is_reexported)) {
+                        _ = itb.swapRemove(ns_ref);
                     }
                 }
             }
