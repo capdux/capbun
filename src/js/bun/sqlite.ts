@@ -125,6 +125,9 @@ interface CppSQLStatement {
   columnTypes: string[];
   declaredTypes: (string | null)[];
   safeIntegers: boolean;
+  readonly: boolean;
+  $setColumnNameTransform(transform: ((name: string) => string) | null | undefined): void;
+  $runTail(sql: string): number | undefined;
 }
 
 interface CppSQL {
@@ -372,6 +375,10 @@ class Statement {
 
   get paramsCount() {
     return this.#raw.paramsCount;
+  }
+
+  get readonly() {
+    return this.#raw.readonly;
   }
 
   finalize(...args) {

@@ -181,13 +181,14 @@ pub fn containsWorkspace(self: UpdateScope, is_root: bool, name_hash: PackageNam
 pub fn containsPackage(self: *UpdateScope, lockfile: *const Lockfile, id: usize) bool {
             const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(id))].tag;
             if (((tag == .root) or (tag == .workspace))) {
-                return self.containsWorkspace((tag == .root), lockfile.packages.items(.name_hash)[@as(usize, @intCast(id))], lockfile.packages.items(.name)[@as(usize, @intCast(id))].slice(lockfile.buffers.string_bytes.items));
+                const sliceFn = String.slice;
+                return self.containsWorkspace((tag == .root), lockfile.packages.items(.name_hash)[@as(usize, @intCast(id))], sliceFn((&lockfile.packages.items(.name)[@as(usize, @intCast(id))]), lockfile.buffers.string_bytes.items));
             }
             if (self.whole_workspace) {
                 return true;
             }
             const r = self.reachable(lockfile);
-            if ((id >= r.bit_length)) {
+            if ((id >= r.capacity())) {
                 return true;
             }
             return r.isSet(id);
@@ -195,15 +196,12 @@ pub fn containsPackage(self: *UpdateScope, lockfile: *const Lockfile, id: usize)
 
 pub fn containsDependency(self: *UpdateScope, lockfile: *const Lockfile, dep_id: DependencyID) bool {
             const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-            {
-                var owner: i32 = 0;
-                _ = &owner;
-                const __end_2 = dep_slices.len;
-                while (owner < __end_2) : (owner += 1) {
-                    const slice = dep_slices[@as(usize, @intCast(owner))];
-                    if (((dep_id >= slice.off) and (dep_id < (slice.off + slice.len)))) {
-                        return self.containsPackage(lockfile, owner);
-                    }
+            var owner: usize = 0;
+            _ = &owner;
+            while ((owner < dep_slices.len)) : (owner = (owner + 1)) {
+                const slice = dep_slices[@as(usize, @intCast(owner))];
+                if (((dep_id >= slice.off) and (dep_id < (slice.off + slice.len)))) {
+                    return self.containsPackage(lockfile, owner);
                 }
             }
             return true;
@@ -213,18 +211,15 @@ pub fn walkableRows(self: *UpdateScope, lockfile: *const Lockfile) DynamicBitSet
             var walk_set = bun.handleOom(DynamicBitSet.initEmpty(lockfile.allocator, lockfile.buffers.dependencies.items.len));
             _ = &walk_set;
             const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-            {
-                var id: i32 = 0;
-                _ = &id;
-                const __end_3 = dep_slices.len;
-                while (id < __end_3) : (id += 1) {
-                    const slice = dep_slices[@as(usize, @intCast(id))];
-                    if ((slice.len == 0)) {
-                        continue;
-                    }
-                    if (self.containsPackage(lockfile, id)) {
-                        _ = walk_set.setRangeValue(.{ .start = slice.off, .end = (slice.off + slice.len) }, true);
-                    }
+            var id: usize = 0;
+            _ = &id;
+            while ((id < dep_slices.len)) : (id = (id + 1)) {
+                const slice = dep_slices[@as(usize, @intCast(id))];
+                if ((slice.len == 0)) {
+                    continue;
+                }
+                if (self.containsPackage(lockfile, id)) {
+                    _ = walk_set.setRangeValue(.{ .start = slice.off, .end = (slice.off + slice.len) }, true);
                 }
             }
             return walk_set;
@@ -387,7 +382,7 @@ _ = exitMissingLockfile(silent, subject);
 if (((!silent) and (!migration.reportedUnsupportedLockfileVersion(cause)))) {
             _ = Output.errGeneric("failed to {s} lockfile: {s}", .{ @tagName(cause.step), @errorName((if (@typeInfo(@TypeOf(cause)) == .@"enum") @intFromEnum(cause) else cause.value)) });
             if (manager.log.hasErrors()) {
-                _ = (blk_catch_0: { break :blk_catch_0 ((manager.log.print(Output.errorWriter())) catch |__ce_0| { _ = &__ce_0;  }); });
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_0| { _ = &__ce_0;  }
             }
         }
         _ = Global.exit(1);
@@ -397,7 +392,8 @@ if (((!silent) and (!migration.reportedUnsupportedLockfileVersion(cause)))) {
 
 pub fn expandPositionals(manager: *PackageManager, original_cwd: []const u8, groups: UpdateGroups) void {
         const positionals = manager.options.positionals;
-        const args: []const []const u8 = (if ((positionals.len > 1)) positionals[1..] else (&&.{}));
+        const empty_args: [0][]const u8 = undefined;
+        const args: []const []const u8 = (if ((positionals.len > 1)) positionals[1..] else empty_args[0..0]);
         const selecting = (!groups.isDefault());
         var any_pattern = false;
         _ = &any_pattern;
@@ -461,7 +457,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: []const u8, gro
             var selected = bun.handleOom(workspace_selection.selectLockfileWorkspaces(alloc, lockfile, filter_patterns, original_cwd, .implicit));
             _ = &selected;
             defer {
-            _ = selected.deinit(alloc);
+            _ = selected.deinit();
             }
             const silent = (manager.options.log_level == .silent);
             if (((selected.ids.items.len == 0) and (filter_patterns.len > 0))) {
@@ -472,13 +468,14 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: []const u8, gro
             }
             var targets = bun.handleOom(alloc.alloc(UpdateTargetWorkspace, selected.ids.items.len));
             _ = &targets;
+            const sliceFn = String.slice;
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_7 = selected.ids.items.len;
-                while (i < __end_7) : (i += 1) {
+                const __end_5 = selected.ids.items.len;
+                while (i < __end_5) : (i += 1) {
                     const id = selected.ids.items[@as(usize, @intCast(i))];
-                    targets[cp_cast_int(usize, i)] = UpdateTargetWorkspace{ .is_root = (resolutions[@as(usize, @intCast(id))].tag == .root), .name_hash = name_hashes[@as(usize, @intCast(id))], .name = bun.handleOom(alloc.dupe(u8, cp_iter_slice(names[@as(usize, @intCast(id))])[@intCast(buf)..])) };
+                    targets[cp_cast_int(usize, i)] = UpdateTargetWorkspace{ .is_root = (resolutions[@as(usize, @intCast(id))].tag == .root), .name_hash = name_hashes[@as(usize, @intCast(id))], .name = bun.handleOom(alloc.dupe(u8, sliceFn((&names[@as(usize, @intCast(id))]), buf))) };
                 }
             }
             selection = targets;
@@ -514,77 +511,73 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: []const u8, gro
             defer {
             _ = decided.deinit();
             }
+            const empty_void: void = undefined;
             for (passthrough.items) |arg| {
                 _ = &arg;
-                _ = bun.handleOom(decided.put(String.Builder.stringHash(nameOfPlainArg(arg)), .{}));
+                _ = bun.handleOom(decided.put(String.Builder.stringHash(nameOfPlainArg(arg)), empty_void));
             }
             const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-            {
-                var owner: i32 = 0;
-                _ = &owner;
-                const __end_9 = dep_slices.len;
-                while (owner < __end_9) : (owner += 1) {
-                    const slice = dep_slices[@as(usize, @intCast(owner))];
-                    if ((slice.len == 0)) {
+            var owner: usize = 0;
+            _ = &owner;
+            while ((owner < dep_slices.len)) : (owner = (owner + 1)) {
+                const slice = dep_slices[@as(usize, @intCast(owner))];
+                if ((slice.len == 0)) {
+                    continue;
+                }
+                const owner_is_ws = ((pkg_res[@as(usize, @intCast(owner))].tag == .root) or (pkg_res[@as(usize, @intCast(owner))].tag == .workspace));
+                if (((!owner_is_ws) and (!include_transitive))) {
+                    continue;
+                }
+                var i: u32 = slice.off;
+                _ = &i;
+                while ((i < (slice.off + slice.len))) : (i = (i + 1)) {
+                    if ((!walk.isSet(i))) {
                         continue;
                     }
-                    const owner_is_ws = ((pkg_res[@as(usize, @intCast(owner))].tag == .root) or (pkg_res[@as(usize, @intCast(owner))].tag == .workspace));
-                    if (((!owner_is_ws) and (!include_transitive))) {
+                    const target = resolutions[@as(usize, @intCast(i))];
+                    if ((target == invalid_package_id)) {
                         continue;
                     }
-                    {
-                        var i: i32 = slice.off;
-                        _ = &i;
-                        const __end_10 = (slice.off + slice.len);
-                        while (i < __end_10) : (i += 1) {
-                            if ((!walk.isSet(i))) {
-                                continue;
-                            }
-                            const target = resolutions[@as(usize, @intCast(i))];
-                            if ((target == invalid_package_id)) {
-                                continue;
-                            }
-                            if (((pkg_res[@as(usize, @intCast(target))].tag == .root) or (pkg_res[@as(usize, @intCast(target))].tag == .workspace))) {
-                                continue;
-                            }
-                            checked = (checked + 1);
-                            const dep = deps[@as(usize, @intCast(i))];
-                            if ((owner_is_ws and (!selects(groups, dep.behavior)))) {
-                                continue;
-                            }
-                            const real = cp_iter_slice(pkg_names[@as(usize, @intCast(target))])[@intCast(buf)..];
-                            const alias = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(buf);
-                            var positive_hit = true;
-                            _ = &positive_hit;
-                            for (patterns.items) |p| {
-                                _ = &p;
-                                if ((!p.negated)) {
-                                    positive_hit = false;
-                                    break;
-                                }
-                            }
-                            var excluded = false;
-                            _ = &excluded;
-                            for (patterns.items) |*pattern| {
-                                _ = &pattern;
-                                const hit_real = matchesPattern((pattern.*).glob, real);
-                                const hit_alias = ((!strings.eqlLong(alias, real, true)) and matchesPattern((pattern.*).glob, alias));
-                                if (((!hit_real) and (!hit_alias))) {
-                                    continue;
-                                }
-                                if ((pattern.*).negated) {
-                                    excluded = true;
-                                } else {
-                                    (pattern.*).hit = true;
-                                    positive_hit = true;
-                                }
-                            }
-                            if ((positive_hit and (!excluded))) {
-                                const gop = bun.handleOom(decided.getOrPut(pkg_name_hashes[@as(usize, @intCast(target))]));
-                                if ((!gop.found_existing)) {
-                                    _ = bun.handleOom(names_list.append(bun.handleOom(alloc.dupe(u8, real))));
-                                }
-                            }
+                    if (((pkg_res[@as(usize, @intCast(target))].tag == .root) or (pkg_res[@as(usize, @intCast(target))].tag == .workspace))) {
+                        continue;
+                    }
+                    checked = (checked + 1);
+                    const dep = deps[@as(usize, @intCast(i))];
+                    if ((owner_is_ws and (!selects(groups, dep.behavior)))) {
+                        continue;
+                    }
+                    const sliceFn = String.slice;
+                    const real = sliceFn((&pkg_names[@as(usize, @intCast(target))]), buf);
+                    const alias = sliceFn((&(if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name)), buf);
+                    var positive_hit = true;
+                    _ = &positive_hit;
+                    for (patterns.items) |p| {
+                        _ = &p;
+                        if ((!p.negated)) {
+                            positive_hit = false;
+                            break;
+                        }
+                    }
+                    var excluded = false;
+                    _ = &excluded;
+                    for (patterns.items) |*pattern| {
+                        _ = &pattern;
+                        const hit_real = matchesPattern((pattern.*).glob, real);
+                        const hit_alias = ((!strings.eqlLong(alias, real, true)) and matchesPattern((pattern.*).glob, alias));
+                        if (((!hit_real) and (!hit_alias))) {
+                            continue;
+                        }
+                        if ((pattern.*).negated) {
+                            excluded = true;
+                        } else {
+                            (pattern.*).hit = true;
+                            positive_hit = true;
+                        }
+                    }
+                    if ((positive_hit and (!excluded))) {
+                        const gop = bun.handleOom(decided.getOrPut(pkg_name_hashes[@as(usize, @intCast(target))]));
+                        if ((!gop.found_existing)) {
+                            _ = bun.handleOom(names_list.append(bun.handleOom(alloc.dupe(u8, real))));
                         }
                     }
                 }
@@ -635,8 +628,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: []const u8, gro
         const empty_ctx: void = undefined;
         _ = std.mem.sort(string, names_list.items, empty_ctx, (struct {
 
-pub fn lessThan(self: @This(), unused_ctx: void, a: []const u8, b: []const u8) bool {
-        _ = self;
+pub fn lessThan(unused_ctx: void, a: []const u8, b: []const u8) bool {
             _ = &unused_ctx;
             return (std.mem.order(u8, a, b) == .lt);
     }

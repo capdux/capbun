@@ -66,6 +66,16 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const Declared = enum {
+    stays,
+    takes_spec,
+    removed,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const ExprDisablerGuard = struct {
     _unused: u8 = 0,
     __cp_dropped: bool = false,
@@ -84,6 +94,10 @@ pub const EditOptions = struct {
 };
 
 const dependency_groups = (&.{ .{ "optionalDependencies", .{ .optional = true } }, .{ "devDependencies", .{ .dev = true } }, .{ "dependencies", .{ .prod = true } }, .{ "peerDependencies", .{ .peer = true } } });
+const DeclaredPair = struct {
+    first: *E.String,
+    second: *E.String,
+};
 const UpdateRequestSlice = []UpdateRequest;
 const trusted_dependencies_string = "trustedDependencies";
 const Environment = bun.Environment;
@@ -382,6 +396,79 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
         }
 }
 
+pub fn removeEntry(package_json: *Expr, list: []const u8, name: []const u8) bool {
+        if (package_json.asProperty(list)) |query| {
+            _ = &query;
+            if ((query.expr.data != .e_object)) {
+                return false;
+            }
+            var entries = query.expr.data.e_object;
+            _ = &entries;
+            const before = entries.properties.len;
+            var i: usize = entries.properties.len;
+            _ = &i;
+            while ((i > 0)) {
+                i = (i - 1);
+                if (entries.properties.slice()[@as(usize, @intCast(i))].key) |key| {
+                    _ = &key;
+                    if (((key.data == .e_string) and key.data.e_string.eql(string, name))) {
+                        _ = entries.properties.orderedRemove(i);
+                    }
+                }
+            }
+            if ((entries.properties.len == before)) {
+                return false;
+            }
+            if ((entries.properties.len == 0)) {
+                _ = package_json.data.e_object.properties.orderedRemove(query.i);
+            }
+            return true;
+        }
+        return false;
+}
+
+pub fn stringEntry(package_json: *Expr, list: []const u8, name: []const u8) ?*E.String {
+        if (package_json.asProperty(list)) |list_query| {
+            _ = &list_query;
+            if (list_query.expr.asProperty(name)) |entry| {
+                _ = &entry;
+                if ((entry.expr.data == .e_string)) {
+                    return entry.expr.data.e_string;
+                }
+            }
+        }
+        return null;
+}
+
+pub fn movesToTarget(manager: *PackageManager) bool {
+        return manager.options.enable.move_to_group;
+}
+
+pub fn fateOfDeclared(list: []const u8, target: []const u8, move_to_target: bool) Declared {
+        const peer: []const u8 = "peerDependencies";
+        if (strings.eqlLong(list, target, true)) {
+            return .takes_spec;
+        } else {
+            if ((!move_to_target)) {
+                if ((strings.eqlLong(list, peer, true) == strings.eqlLong(target, peer, true))) {
+                    return .takes_spec;
+                } else {
+                    return .stays;
+                }
+            } else {
+                if (strings.eqlLong(list, peer, true)) {
+                    return .stays;
+                } else {
+                    if ((strings.eqlLong(target, peer, true) and strings.eqlLong(list, "devDependencies", true))) {
+                        return .takes_spec;
+                    } else {
+                        return .removed;
+                    }
+                }
+            }
+        }
+}
+
 pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_package_json: *Expr, dependency_list: []const u8, options: EditOptions) !void {
         _ = Expr.Disabler.disable();
         var _disabler_guard = ExprDisablerGuard{  };
@@ -395,6 +482,13 @@ pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_pack
         var replacing: usize = 0;
         _ = &replacing;
         const only_add_missing = manager.options.enable.only_missing;
+        const move_to_target = movesToTarget(manager);
+        const fold_positionals = (((!options.before_install) and (manager.subcommand == .add)) and (manager.options.add_catalog == null));
+        var also_declared: std.ArrayListUnmanaged(DeclaredPair) = .{};
+        _ = &also_declared;
+        defer {
+        _ = also_declared.deinit(allocator);
+        }
         {
             var original_trusted_dependencies: E.Array = brk: {
             const empty_arr: E.Array = .{};
@@ -434,7 +528,75 @@ pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_pack
                 loop: while ((i < updates.*.len)) {
                     var request = (&updates.*[@as(usize, @intCast(i))]);
                     _ = &request;
-                    inline for (dep_lists) |list| {
+                    const resolved_name: ?[]const u8 = brk: {
+                    if (((fold_positionals and (!request.is_aliased)) and (stringEntry(current_package_json, dependency_list, request.getName()) != null))) {
+                        if (request.getNameInLockfile(manager.lockfile)) |rname| {
+                            _ = &rname;
+                            if (((rname.len > 0) and (!strings.eqlLong(rname, request.getName(), true)))) {
+                                break :brk try allocator.dupe(u8, rname);
+                            }
+                        }
+                    }
+                    break :brk null;
+};
+                    if (resolved_name) |rname| {
+                        _ = &rname;
+                        const optional_peer: bool = brk: {
+                        if (current_package_json.asProperty("peerDependenciesMeta")) |peer_meta| {
+                            _ = &peer_meta;
+                            if (peer_meta.expr.asProperty(rname)) |peer_entry| {
+                                _ = &peer_entry;
+                                if (peer_entry.expr.asProperty("optional")) |opt| {
+                                    _ = &opt;
+                                    if ((opt.expr.data == .e_boolean)) {
+                                        break :brk (if (@typeInfo(@TypeOf(opt.expr.data.e_boolean)) == .@"enum") @intFromEnum(opt.expr.data.e_boolean) else opt.expr.data.e_boolean.value);
+                                    }
+                                }
+                            }
+                        }
+                        break :brk false;
+};
+                        var slot: ?*E.String = null;
+                        _ = &slot;
+                        for (cp_iter_slice(dep_lists)) |list| {
+                            _ = &list;
+                            if ((optional_peer and strings.eqlLong(list, "peerDependencies", true))) {
+                                continue;
+                            }
+                            if (stringEntry(current_package_json, list, rname)) |declared| {
+                                _ = &declared;
+                                switch (fateOfDeclared(list, dependency_list, move_to_target)) {
+.stays => {
+
+},
+.removed => {
+_ = removeEntry(current_package_json, list, rname);
+},
+.takes_spec => {
+if ((move_to_target and (!strings.eqlLong(list, dependency_list, true)))) {
+                                } else {
+                                    if (slot) |first| {
+                                        _ = &first;
+                                        _ = try also_declared.append(allocator, DeclaredPair{ .first = first, .second = declared });
+                                    } else {
+                                        slot = declared;
+                                    }
+                                }
+},
+}
+                            }
+                        }
+                        if (slot) |s| {
+                            _ = &s;
+                            _ = removeEntry(current_package_json, dependency_list, request.getName());
+                            request.e_string = s;
+                            remaining = (remaining - 1);
+                            i = (i + 1);
+                            continue :loop;
+                        }
+                    }
+                    dependency_group: for (cp_iter_slice(dep_lists)) |list| {
+                        _ = &list;
                         if (current_package_json.asProperty(list)) |query| {
                             _ = &query;
                             if ((query.expr.data == .e_object)) {
@@ -442,57 +604,67 @@ pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_pack
                                 if (query.expr.asProperty(name)) |value| {
                                     _ = &value;
                                     if ((value.expr.data == .e_string)) {
-                                        if (((request.package_id != invalid_package_id) and strings.eqlLong(list, dependency_list, true))) {
+                                        const in_target_list = strings.eqlLong(list, dependency_list, true);
+                                        if ((((request.package_id != invalid_package_id) and (manager.subcommand != .update)) and in_target_list)) {
                                             replacing = (replacing + 1);
                                         } else {
-                                            if (((manager.subcommand == .update) and options.before_install)) {
-                                                _ = add_packages_to_update: {
-                                                const maybe_version_literal = try value.expr.asStringCloned(allocator);
-                                                if ((maybe_version_literal == null)) {
-                                                    break :add_packages_to_update;
+                                            if ((move_to_target and (!in_target_list))) {
+                                                if ((fateOfDeclared(list, dependency_list, true) == .removed)) {
+                                                    _ = removeEntry(current_package_json, list, name);
                                                 }
-                                                const version_literal = maybe_version_literal.?;
-                                                var tag = Dependency.Version.Tag.infer(version_literal);
-                                                _ = &tag;
-                                                if (((tag != .npm) and (tag != .dist_tag))) {
-                                                    break :add_packages_to_update;
-                                                }
-                                                const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, name));
-                                                if (entry.found_existing) {
-                                                    break :add_packages_to_update;
-                                                }
-                                                var is_alias = false;
-                                                _ = &is_alias;
-                                                if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
-                                                    if (strings.lastIndexOfChar(version_literal, 64)) |at_index| {
-                                                        _ = &at_index;
-                                                        tag = Dependency.Version.Tag.infer(version_literal[(at_index + 1)..]);
-                                                        if (((tag != .npm) and (tag != .dist_tag))) {
-                                                            break :add_packages_to_update;
-                                                        }
-                                                        is_alias = true;
-                                                    }
-                                                }
-                                                entry.value_ptr.* = .{ .original_version_literal = version_literal, .is_alias = is_alias, .original_version = null };
-                                                break :add_packages_to_update;
-};
-                                            }
-                                            if ((!only_add_missing)) {
-                                                request.e_string = value.expr.data.e_string;
-                                                remaining = (remaining - 1);
                                             } else {
-                                                if ((i < (updates.*.len - 1))) {
-                                                    updates.*[cp_cast_int(usize, i)] = updates.*[@as(usize, @intCast((updates.*.len - 1)))];
+                                                if ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and options.before_install)) {
+                                                    _ = add_packages_to_update: {
+                                                    const maybe_version_literal = try value.expr.asStringCloned(allocator);
+                                                    if ((maybe_version_literal == null)) {
+                                                        break :add_packages_to_update;
+                                                    }
+                                                    const version_literal = maybe_version_literal.?;
+                                                    var tag = Dependency.Version.Tag.infer(version_literal);
+                                                    _ = &tag;
+                                                    if (((tag != .npm) and (tag != .dist_tag))) {
+                                                        break :add_packages_to_update;
+                                                    }
+                                                    const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, name));
+                                                    if (entry.found_existing) {
+                                                        break :add_packages_to_update;
+                                                    }
+                                                    var is_alias = false;
+                                                    _ = &is_alias;
+                                                    if (strings.hasPrefixComptime(strings.trim(version_literal, strings.whitespace_chars), "npm:")) {
+                                                        if (strings.lastIndexOfChar(version_literal, 64)) |at_index| {
+                                                            _ = &at_index;
+                                                            tag = Dependency.Version.Tag.infer(version_literal[(at_index + 1)..]);
+                                                            if (((tag != .npm) and (tag != .dist_tag))) {
+                                                                break :add_packages_to_update;
+                                                            }
+                                                            is_alias = true;
+                                                        }
+                                                    }
+                                                    entry.value_ptr.* = .{ .original_version_literal = version_literal, .is_alias = is_alias, .original_version = null };
+                                                    break :add_packages_to_update;
+};
                                                 }
-                                                updates.*.len = (updates.*.len - 1);
-                                                remaining = (remaining - 1);
-                                                continue :loop;
+                                                if ((!only_add_missing)) {
+                                                    request.e_string = value.expr.data.e_string;
+                                                    remaining = (remaining - 1);
+                                                } else {
+                                                    if ((i < (updates.*.len - 1))) {
+                                                        updates.*[cp_cast_int(usize, i)] = updates.*[@as(usize, @intCast((updates.*.len - 1)))];
+                                                    }
+                                                    updates.*.len = (updates.*.len - 1);
+                                                    remaining = (remaining - 1);
+                                                    continue :loop;
+                                                }
                                             }
                                         }
                                     }
+                                    if (move_to_target) {
+                                        continue :dependency_group;
+                                    }
                                     break;
                                 } else {
-                                    if (((request.version.tag == .github) or (request.version.tag == .git))) {
+                                    if (((((request.e_string == null) and (!request.is_aliased)) and ((!move_to_target) or strings.eqlLong(list, dependency_list, true))) and (((((request.version.tag == .github) or (request.version.tag == .git)) or (request.version.tag == .tarball)) or (request.version.tag == .folder)) or (request.version.tag == .symlink)))) {
                                         for (cp_iter_slice(query.expr.data.e_object.properties.slice())) |item| {
                                             _ = &item;
                                             if ((if (@typeInfo(@TypeOf(item)) == .@"enum") @intFromEnum(item) else item.value)) |v| {
@@ -501,7 +673,7 @@ pub fn edit(manager: *PackageManager, updates: *UpdateRequestSlice, current_pack
                                                 if (((v.data == .e_string) and v.data.e_string.eql(string, url))) {
                                                     request.e_string = v.data.e_string;
                                                     remaining = (remaining - 1);
-                                                    break;
+                                                    break :dependency_group;
                                                 }
                                             }
                                         }
@@ -717,7 +889,7 @@ else => try allocator.dupe(u8, (request.*).version.literal.slice((request.*).ver
                 }
                 e_string.data = (switch (resolutions[@as(usize, @intCast((request.*).package_id))].tag) {
 .npm => npm: {
-                if (((manager.subcommand == .update) and (((request.*).version.tag == .dist_tag) or ((request.*).version.tag == .npm)))) {
+                if ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and (((request.*).version.tag == .dist_tag) or ((request.*).version.tag == .npm)))) {
                     if (manager.updating_packages.fetchSwapRemove((if (@typeInfo(@TypeOf((request.*))) == .@"enum" or @typeInfo(@TypeOf((request.*))) == .@"union") @tagName((request.*)) else (request.*).name))) |entry| {
                         _ = &entry;
                         var alias_at_index: ?usize = null;
@@ -755,16 +927,14 @@ else => try allocator.dupe(u8, (request.*).version.literal.slice((request.*).ver
                         break :npm new_version;
                     }
                 }
-                if ((((request.*).version.tag == .dist_tag) or (((manager.subcommand == .update) and ((request.*).version.tag == .npm)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact())))) {
+                if ((((((request.*).version.tag == .dist_tag) and ((manager.subcommand != .update) or manager.options.do.update_to_latest)) or ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and ((request.*).version.tag == .npm)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact()))) or ((((manager.subcommand == .add) and ((request.*).version.tag == .npm)) and (options.exact_versions or (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact())))) {
                     const new_version = (switch (options.exact_versions) {
 inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime exact_versions) "{f}" else "^{f}"), .{ (if (@typeInfo(@TypeOf(resolutions[@as(usize, @intCast((request.*).package_id))])) == .@"enum") @intFromEnum(resolutions[@as(usize, @intCast((request.*).package_id))]) else resolutions[@as(usize, @intCast((request.*).package_id))].value).npm.version.fmt((request.*).version_buf) }),
 });
                     if ((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias)) {
                         const dep_literal = (request.*).version.literal.slice((request.*).version_buf);
-                        if (strings.indexOfChar(dep_literal, 64)) |at_index| {
-                            _ = &at_index;
-                            break :npm try std.fmt.allocPrint(allocator, "{s}@{s}", .{ dep_literal[0..at_index], new_version });
-                        }
+                        const alias = (if (strings.lastIndexOfChar(dep_literal, 64)) |at_index| (if ((at_index > "npm:".len)) dep_literal[0..at_index] else dep_literal) else dep_literal);
+                        break :npm try std.fmt.allocPrint(allocator, "{s}@{s}", .{ alias, new_version });
                     }
                     break :npm new_version;
                 }
@@ -773,6 +943,70 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
 .workspace => try allocator.dupe(u8, "workspace:*"),
 else => try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf)),
 });
+            }
+        }
+        if ((move_to_target and strings.eqlLong(dependency_list, "peerDependencies", true))) {
+            for (cp_iter_slice(updates.*)) |request| {
+                _ = &request;
+                const name = request.getResolvedName(manager.lockfile);
+                if (stringEntry(current_package_json, dependency_list, name)) |first| {
+                    _ = &first;
+                    if (stringEntry(current_package_json, "devDependencies", name)) |second| {
+                        _ = &second;
+                        _ = try also_declared.append(allocator, DeclaredPair{ .first = first, .second = second });
+                    }
+                }
+            }
+        }
+        if (((!move_to_target) and (manager.subcommand == .add))) {
+            const features = manager.options.local_package_features;
+            const group_props: [3][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies" };
+            const group_followed: [3]bool = .{ true, features.dev_dependencies, features.optional_dependencies };
+            for (cp_iter_slice(updates.*)) |request| {
+                _ = &request;
+                const name = request.getResolvedName(manager.lockfile);
+                var skip = false;
+                _ = &skip;
+                var idx: usize = 0;
+                _ = &idx;
+                while ((idx < 3)) : (idx = (idx + 1)) {
+                    if (((!group_followed[@as(usize, @intCast(idx))]) and (stringEntry(current_package_json, group_props[@as(usize, @intCast(idx))], name) != null))) {
+                        skip = true;
+                        break;
+                    }
+                }
+                if (skip) {
+                    continue;
+                }
+                var first_slot: ?*E.String = null;
+                _ = &first_slot;
+                idx = 0;
+                while ((idx < 3)) : (idx = (idx + 1)) {
+                    if (stringEntry(current_package_json, group_props[@as(usize, @intCast(idx))], name)) |group_entry| {
+                        _ = &group_entry;
+                        if ((first_slot == null)) {
+                            if (request.e_string) |req_es| {
+                                _ = &req_es;
+                                if ((req_es == group_entry)) {
+                                    first_slot = req_es;
+                                } else {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        } else {
+                            const fs = (first_slot.?);
+                            _ = try also_declared.append(allocator, DeclaredPair{ .first = fs, .second = group_entry });
+                        }
+                    }
+                }
+            }
+        }
+        for (also_declared.items) |pair| {
+            _ = &pair;
+            if ((!strings.eqlLong(pair.second.data, pair.first.data, true))) {
+                pair.second.data = pair.first.data;
             }
         }
 }

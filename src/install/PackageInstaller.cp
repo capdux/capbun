@@ -1637,6 +1637,21 @@ pub union(enum) LazyPackageDestinationDir_ {
     }
 }
 
+pub fn removePlacedPackage(lockfile: *const Lockfile, tree_id: Lockfile.Tree.Id, alias: []const u8) {
+    let rel_buf: bun.PathBuffer = undefined;
+    let depth_buf: [bun.MAX_PATH_BYTES]u32 = undefined;
+    const rel_res = Lockfile.Tree.relativePathAndDepth(lockfile, tree_id, &rel_buf, &depth_buf, .node_modules);
+    const rel_path = rel_res[0];
+    let abs = AutoAbsPath.initTopLevelDir();
+    defer abs.deinit();
+    abs.append(rel_path);
+    const nm_fd = Syscall.openatA(FD.cwd(), abs.slice(), bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch return;
+    defer nm_fd.close();
+    const nm_dir = nm_fd.stdDir();
+    nm_dir.deleteTree(alias) catch {};
+    install.prune.pruneBins(lockfile.allocator, nm_fd);
+}
+
 type string = []const u8;
 const DefaultAbsPath = bun.AbsPath({});
 const AutoAbsPath = bun.AbsPath({ sep: .auto });

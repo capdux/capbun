@@ -677,7 +677,7 @@ fn isSharedDirectory(dir: []const u8): bool {
             //
             // probably wont matter as if package.json isn't writable, it's likely that
             // the underlying directory and node_modules isn't either.
-            const need_write = subcommand != .install || cli.positionals.len > 1;
+            const need_write = (subcommand != .install || cli.positionals.len > 1) && !cli.dry_run && !cli.no_save;
 
             while (true) {
                 let package_json_path_buf: bun.PathBuffer = undefined;
@@ -698,6 +698,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                 ) catch e => brk_err: {
                     if (e != error.FileNotFound && this_cwd.len != original_cwd.len && isSharedDirectory(this_cwd)) {
                         Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{this_cwd});
+                        if (cli.global) break;
                         if (parent := std.fs.path.dirname(this_cwd)) {
                             this_cwd = strings.withoutTrailingSlash(parent);
                             continue;
@@ -706,6 +707,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                         }
                     }
                     if (e == error.FileNotFound) {
+                        if (cli.global) break;
                         if (parent := std.fs.path.dirname(this_cwd)) {
                             this_cwd = strings.withoutTrailingSlash(parent);
                             continue;
@@ -745,7 +747,12 @@ fn isSharedDirectory(dir: []const u8): bool {
                 }
             }
 
-            if (subcommand == .install) {
+            if (cli.dry_run && (subcommand == .add || (subcommand == .install && cli.positionals.len > 1))) {
+                this_cwd = original_cwd;
+                no_project = true;
+                break :child std.fs.File{ .handle = bun.invalid_fd.native() };
+            }
+            if (subcommand == .install && !cli.dry_run) {
                 if (cli.positionals.len > 1) {
                     // this is `bun add <package>`.
                     //
@@ -778,7 +785,7 @@ fn isSharedDirectory(dir: []const u8): bool {
         // Check if this is a workspace; if so, use root package
         let found = false;
         if (subcommand.shouldChdirToRoot()) {
-            if (!created_package_json && !no_project) {
+            if (!created_package_json && !no_project && !cli.global) {
                 ws_while: while (parent := std.fs.path.dirname(this_cwd)) : (this_cwd = parent) {
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);
                     let parent_path_buf: bun.PathBuffer = undefined;
@@ -898,6 +905,10 @@ fn isSharedDirectory(dir: []const u8): bool {
         @memcpy(root_package_json_path_buf[0..p.len], p);
         root_package_json_path_buf[p.len] = 0;
         root_package_json_path = root_package_json_path_buf[0..p.len :0];
+        if (cli.dry_run) {
+            const json_source = logger.Source.initPathString(original_package_json_path, "{}\n");
+            * = workspace_package_json_cache.getWithSource(ctx.allocator, ctx.log, &json_source, { guess_indentation: true }).unwrap()?;
+        }
     } else {
         root_package_json_path = bun.getFdPathZ(.fromStdFile(root_package_json_file), &root_package_json_path_buf)?;
     }

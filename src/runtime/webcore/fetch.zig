@@ -1248,6 +1248,12 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             _ = &sig;
             if (sig.aborted()) {
                 const reason = sig.jsReason(globalThis);
+                if ((body == .ReadableStream)) {
+                    if (body.ReadableStream.get(globalThis)) |stream| {
+                        _ = &stream;
+                        _ = stream.cancelWithReason(globalThis, reason);
+                    }
+                }
                 return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, reason);
             }
         }

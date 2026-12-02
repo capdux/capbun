@@ -642,6 +642,9 @@ pub fn handleResolve(ctx: *RequestContext, value: jsc.JSValue) void {
                 return;
             }
             const response = response_opt.?;
+            if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                return;
+            }
             ctx.response_jsvalue = value;
             _ = assert((!ctx.flags.response_protected));
             ctx.flags.response_protected = true;
@@ -1655,14 +1658,39 @@ pub fn endRequestStreamingAndDrain(self: *@This()) void {
 pub fn endRequestStreaming(self: *@This()) bun.JSTerminated!bool {
             _ = assert((self.server != null));
             _ = self.request_body_buf.clearAndFree(bun.default_allocator);
+            var any_js_calls = false;
+            _ = &any_js_calls;
+            const globalThis = self.server.?.globalThis;
             if (self.request_body) |body| {
                 _ = &body;
                 if (((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) == .Locked)) {
-                    _ = try (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .AbortReason = .ConnectionClosed }, self.server.?.globalThis);
-                    return true;
+                    _ = try (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .AbortReason = .ConnectionClosed }, globalThis);
+                    any_js_calls = true;
                 }
             }
-            return false;
+            var strong = self.request_body_readable_stream_ref;
+            _ = &strong;
+            self.request_body_readable_stream_ref = .{};
+            var _guard_strong = DeinitGuard(@TypeOf(&strong)){ .val = (&strong) };
+            _ = &_guard_strong;
+            var ___guard_strong_moved = false; _ = &___guard_strong_moved;
+            defer if (!___guard_strong_moved) { ___guard_strong_moved = true; const __T = @TypeOf(_guard_strong); if (@typeInfo(__T) == .optional) { if (_guard_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_strong; _drop_val.__cp_deinit(); } };
+            if (strong.get(globalThis)) |readable| {
+                _ = &readable;
+                _ = (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value).ensureStillAlive();
+                if ((readable.ptr == .Bytes)) {
+                    const bytes = readable.ptr.Bytes;
+                    if ((!bytes.has_received_last_chunk)) {
+                        var err_val = jsc.WebCore.Body.Value.ValueError{ .AbortReason = .ConnectionClosed };
+                        _ = &err_val;
+                        var stream_err = err_val.toStreamError(globalThis);
+                        _ = &stream_err;
+                        _ = try bytes.onData(.{ .err = stream_err }, bun.default_allocator);
+                        any_js_calls = true;
+                    }
+                }
+            }
+            return any_js_calls;
     }
 
 pub fn detachResponse(self: *@This()) void {
@@ -1864,6 +1892,9 @@ pub fn onResponse(ctx: *RequestContext, req_ctx: *ThisServer, request_value: JSV
             }
             if (response_value.as(jsc.WebCore.Response)) |response| {
                 _ = &response;
+                if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                    return;
+                }
                 ctx.response_jsvalue = response_value;
                 _ = ctx.response_jsvalue.ensureStillAlive();
                 ctx.flags.response_protected = false;
@@ -1926,6 +1957,9 @@ if (ctx.didUpgradeWebSocket()) {
                 }
                 var response = response_opt.?;
                 _ = &response;
+                if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                    return;
+                }
                 ctx.response_jsvalue = fulfilled_value;
                 _ = ctx.response_jsvalue.ensureStillAlive();
                 ctx.flags.response_protected = false;
@@ -1964,6 +1998,7 @@ _ = ctx.handleReject(err);
 },
 }
             }
+            _ = ctx.renderMissingInvalidResponse(response_value);
     }
 
 pub fn handleResolveStream(req: *RequestContext) void {
@@ -1982,7 +2017,7 @@ pub fn handleResolveStream(req: *RequestContext) void {
                 req.sink = null;
                 _ = wrapper.sink.destroy();
             }
-            if (sink_done) {
+            if ((sink_done and ((req.resp == null) or req.resp.?.hasResponded()))) {
                 const had_resp = (req.resp != null);
                 _ = req.detachResponse();
                 _ = req.endRequestStreamingAndDrain();
@@ -2063,7 +2098,7 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                 req.sink = null;
                 _ = wrapper.sink.destroy();
             }
-            if (sink_done) {
+            if ((sink_done and ((req.resp == null) or req.resp.?.hasResponded()))) {
                 const had_resp = (req.resp != null);
                 _ = req.detachResponse();
                 _ = req.endRequestStreamingAndDrain();
@@ -2790,9 +2825,37 @@ pub fn setResponse(self: *@This(), response: *jsc.WebCore.Response) void {
             self.response_weakref = .initRef(response);
     }
 
+pub fn rejectUnsendableResponse(self: *@This(), status: u16) bool {
+            if (HTTPStatusText.isSendable(status)) {
+                return false;
+            }
+            if (self.server) |server| {
+                _ = &server;
+                const globalThis = server.globalThis;
+                const err = globalThis.createErrorInstance("Cannot send a Response with status {d}. HTTP status codes must be between 100 and 999 (Response.error() returns status 0).", .{ status });
+                _ = self.runErrorHandler(err);
+                return true;
+            }
+            _ = self.renderProductionError(500);
+            return true;
+    }
+
 pub fn render(self: *@This(), response: *jsc.WebCore.Response) void {
             _ = ctxLog("render", .{});
+            if ((self.method == .HEAD)) {
+                if (self.resp) |resp| {
+                    _ = &resp;
+                    var pair = HeaderResponsePair{ .this = self, .response = response };
+                    _ = &pair;
+                    _ = resp.runCorkedWithType((&pair), doRenderHeadResponse);
+                }
+                return;
+            }
             _ = self.setResponse(response);
+            if (HTTPStatusText.isNullBody(response.statusCode())) {
+                _ = self.doRenderNullBodyStatus();
+                return;
+            }
             _ = self.doRender();
     }
 

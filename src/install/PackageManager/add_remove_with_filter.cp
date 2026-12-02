@@ -327,10 +327,11 @@ pub fn printPackageJsonIntoCacheEntry(allocator: Allocator, entry: *MapEntry, ro
 }
 
 pub fn reparseEntryRoot(allocator: Allocator, log: *logger.Log, entry: *MapEntry) {
-    entry.root = JSON.parsePackageJSONUTF8(&entry.source, log, allocator) catch (e) {
+    const parsed = JSON.parsePackageJSONUTF8(&entry.source, log, allocator) catch (e) {
         Output.prettyErrorln("package.json failed to parse due to error {s}", .{@errorName(e)});
         Global.crash();
     };
+    entry.root = bun.handleOom(parsed.deepClone(bun.default_allocator));
 }
 
 pub fn storeEntry(manager: *PackageManager, target: *const WorkspaceTarget, root: Expr) {
@@ -437,7 +438,58 @@ pub fn localRelativePath(request: *const UpdateRequest): LocalRelPath? {
     return null;
 }
 
-fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Expr, updates: []const UpdateRequest): bool {
+pub fn respellLocalPaths(
+    manager: *PackageManager,
+    original_cwd: []const u8,
+    updates: []UpdateRequest,
+): []UpdateRequest {
+    const allocator = manager.allocator;
+    const pj_path = manager.original_package_json_path;
+    const target_dir = strings.withoutTrailingSlash(bun.path.dirname(pj_path, .auto));
+    const orig_dir = strings.withoutTrailingSlash(original_cwd);
+    if (!manager.options.global && std.mem.eql(u8, target_dir, orig_dir)) {
+        return updates;
+    }
+
+    let requests = UpdateRequest.Array.initCapacity(allocator, updates.len) catch bun.outOfMemory();
+    for (request of updates) {
+        const rel_path_opt = localRelativePath(&request);
+        if (rel_path_opt == null) {
+            requests.appendAssumeCapacity(request);
+            continue;
+        }
+        const rel_path = rel_path_opt.?;
+        let abs_buf: bun.PathBuffer = undefined;
+        const abs = bun.path.joinAbsStringBuf(orig_dir, &abs_buf, &[rel_path.path], .auto);
+        const rel = if (manager.options.global)
+            abs
+        else
+            bun.path.relativeNormalized(target_dir, abs, .auto, true);
+        if (rel.len >= bun.MAX_PATH_BYTES) {
+            Output.errGeneric("Dependency \"{s}\" has an unsafe folder path", .{request.version.literal.slice(request.version_buf)});
+            Global.crash();
+        }
+        let pos_buf = std.array_list.Managed(u8).initCapacity(allocator, request.name.len + rel_path.prefix.len + rel.len + 4) catch bun.outOfMemory();
+        if (request.is_aliased) {
+            pos_buf.appendSliceAssumeCapacity(request.name);
+            pos_buf.appendAssumeCapacity('@');
+        }
+        pos_buf.appendSliceAssumeCapacity(rel_path.prefix);
+        if (!manager.options.global && !strings.hasPrefixComptime(rel, "../") && !strings.eqlComptime(rel, "..") && !strings.hasPrefixComptime(rel, "./") && !strings.eqlComptime(rel, ".") && !bun.path.Platform.auto.isAbsolute(rel)) {
+            pos_buf.appendSliceAssumeCapacity("./");
+        }
+        pos_buf.appendSliceAssumeCapacity(rel);
+        const typed = request.version.literal.slice(request.version_buf);
+        if (typed.len > 0 && (typed[typed.len - 1] == '/' || typed[typed.len - 1] == '\\') && (pos_buf.items.len == 0 || pos_buf.items[pos_buf.items.len - 1] != '/')) {
+            pos_buf.appendAssumeCapacity('/');
+        }
+        const pos_slice: [1][]const u8 = [pos_buf.items];
+        * = UpdateRequest.parse(allocator, manager, manager.log, &pos_slice, &requests, manager.subcommand);
+    }
+    return requests.items;
+}
+
+pub fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Expr, updates: []const UpdateRequest): bool {
     if (package_json.data != .e_object) return false;
     let removed_any = false;
     for (group of dependency_groups) {
@@ -465,8 +517,12 @@ fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Expr, 
             }
         }
         if (kept.items.len != props.len) {
-            const new_slice = allocator.dupe(G.Property, kept.items) catch bun.outOfMemory();
-            obj.properties = G.Property.List.fromOwnedSlice(new_slice);
+            if (kept.items.len == 0) {
+                * = package_json.data.e_object.properties.orderedRemove(q.i);
+            } else {
+                const new_slice = allocator.dupe(G.Property, kept.items) catch bun.outOfMemory();
+                obj.properties = G.Property.List.fromOwnedSlice(new_slice);
+            }
         }
     }
     return removed_any;

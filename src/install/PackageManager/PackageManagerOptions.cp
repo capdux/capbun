@@ -140,7 +140,8 @@ pub union(enum) PatchFeatures {
     /// install. Off by default; set BUN_INSTALL_GLOBAL_STORE=1 or
     /// `install.globalStore = true` in bunfig to enable.
     global_virtual_store: bool = false,
-    _: u6 = 0,
+    move_to_group: bool = false,
+    _: u5 = 0,
 }
 
 @root struct Options {
@@ -572,6 +573,7 @@ pub union(enum) PatchFeatures {
         if (cli := maybe_cli) {
             _.do.analyze = cli.analyze;
             _.enable.only_missing = cli.only_missing || cli.analyze;
+            _.enable.move_to_group = cli.names_group && !cli.only_missing && !cli.analyze;
 
             if (cli.registry.len > 0) {
                 _.scope.url = URL.parse(cli.registry);

@@ -79,6 +79,7 @@ pub const install_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("-D, --development") catch unreachable,
     clap.parseParam("--optional                        Add dependency to \"optionalDependencies\"") catch unreachable,
     clap.parseParam("--peer                        Add dependency to \"peerDependencies\"") catch unreachable,
+    clap.parseParam("--save-prod                   Add dependency to \"dependencies\", also when another group lists it") catch unreachable,
     clap.parseParam("-E, --exact                  Add the exact version instead of the ^range") catch unreachable,
     clap.parseParam("-F, --filter <STR>...             Install packages for the matching workspaces") catch unreachable,
     clap.parseParam("-a, --analyze                   Analyze & install all dependencies of files passed as arguments recursively (using Bun's bundler)") catch unreachable,
@@ -91,7 +92,7 @@ pub const update_params: []const ParamType = &(shared_params_no_prod ++ [
     clap.parseParam("-p, --production                      Only update dependencies and optionalDependencies (alias: --prod)") catch unreachable,
     clap.parseParam("--latest                              Update packages to their latest versions") catch unreachable,
     clap.parseParam("-i, --interactive                     Show an interactive list of outdated packages to select for update") catch unreachable,
-    clap.parseParam("--filter <STR>...                     Update packages for the matching workspaces") catch unreachable,
+    clap.parseParam("-F, --filter <STR>...                 Update packages for the matching workspaces") catch unreachable,
     clap.parseParam("-r, --recursive                       Update packages in all workspaces") catch unreachable,
     clap.parseParam("<POS> ...                             \"name\" of packages to update") catch unreachable,
 ]);
@@ -129,6 +130,7 @@ pub const add_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("-D, --development") catch unreachable,
     clap.parseParam("--optional                        Add dependency to \"optionalDependencies\"") catch unreachable,
     clap.parseParam("--peer                        Add dependency to \"peerDependencies\"") catch unreachable,
+    clap.parseParam("--save-prod                   Add dependency to \"dependencies\", also when another group lists it") catch unreachable,
     clap.parseParam("-E, --exact                  Add the exact version instead of the ^range") catch unreachable,
     clap.parseParam("-F, --filter <STR>...            Add the package(s) to the matching workspaces instead of the current package") catch unreachable,
     clap.parseParam("-a, --analyze                   Recursively analyze & install dependencies of files passed as arguments (using Bun's bundler)") catch unreachable,
@@ -297,6 +299,7 @@ pack_gzip_level: string? = null,
 development: bool = false,
 optional: bool = false,
 peer: bool = false,
+names_group: bool = false,
 
 omit: Omit? = null,
 
@@ -1145,6 +1148,7 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.development = args.flag("--development") || args.flag("--dev");
         cli.optional = args.flag("--optional");
         cli.peer = args.flag("--peer");
+        cli.names_group = args.flag("--save-prod") || cli.development || cli.optional || cli.peer;
         cli.exact = args.flag("--exact");
         cli.analyze = args.flag("--analyze");
         cli.only_missing = args.flag("--only-missing");
@@ -1259,7 +1263,7 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.diff_args = args.options("--diff");
         cli.diff_name_only = args.flag("--name-only");
         cli.diff_raw = args.flag("--raw") || args.flag("--unformatted");
-        cli.no_project_ok = cli.positionals.len > 1 && strings.eqlComptime(cli.positionals[1], "diff");
+        cli.no_project_ok = cli.positionals.len > 1 && (strings.eqlComptime(cli.positionals[1], "diff") || (cli.global && strings.eqlComptime(cli.positionals[1], "bin")));
         cli.diff_unminify = args.flag("--unminify");
         cli.diff_minify = args.flag("--minify");
         cli.diff_ignore_space = args.flag("--ignore-space");

@@ -367,6 +367,82 @@ pub fn editUpdateNoArgs(
 }
 
 /// edits dependencies and trusted dependencies
+/// Also removes `list` once nothing is left in it. Returns whether `name` was there.
+pub fn removeEntry(package_json: *Expr, list: string, name: string): bool {
+    if (query := package_json.asProperty(list)) {
+        if (query.expr.data != .e_object) return false;
+        let entries = query.expr.data.e_object;
+        const before = entries.properties.len;
+        let i: usize = entries.properties.len;
+        while (i > 0) {
+            i -= 1;
+            if (key := entries.properties.slice()[i].key) {
+                if (key.data == .e_string && key.data.e_string.eql(string, name)) {
+                    * = entries.properties.orderedRemove(i);
+                }
+            }
+        }
+        if (entries.properties.len == before) {
+            return false;
+        }
+        if (entries.properties.len == 0) {
+            * = package_json.data.e_object.properties.orderedRemove(query.i);
+        }
+        return true;
+    }
+    return false;
+}
+
+fn stringEntry(package_json: *Expr, list: string, name: string): (*E.String)? {
+    if (list_query := package_json.asProperty(list)) {
+        if (entry := list_query.expr.asProperty(name)) {
+            if (entry.expr.data == .e_string) {
+                return entry.expr.data.e_string;
+            }
+        }
+    }
+    return null;
+}
+
+pub fn movesToTarget(manager: *PackageManager): bool {
+    return manager.options.enable.move_to_group;
+}
+
+pub enum Declared {
+    stays,
+    takes_spec,
+    removed,
+}
+
+const DeclaredPair = struct {
+    first: *E.String,
+    second: *E.String,
+};
+
+/// Decides what happens to the entry that `list` already has for a package that `bun add` puts into
+/// `target`.
+pub fn fateOfDeclared(list: string, target: string, move_to_target: bool): Declared {
+    const peer = "peerDependencies";
+    if (strings.eqlLong(list, target, true)) {
+        return .takes_spec;
+    } else if (!move_to_target) {
+        // A peer entry and an entry in another list can have the same name. Neither replaces the
+        // other.
+        if (strings.eqlLong(list, peer, true) == strings.eqlLong(target, peer, true)) {
+            return .takes_spec;
+        } else {
+            return .stays;
+        }
+    } else if (strings.eqlLong(list, peer, true)) {
+        return .stays;
+    } else if (strings.eqlLong(target, peer, true) && strings.eqlLong(list, "devDependencies", true)) {
+        // The entry that provides the peer during development follows the peer's range.
+        return .takes_spec;
+    } else {
+        return .removed;
+    }
+}
+
 /// if options.add_trusted_dependencies is true, gets list from PackageManager.trusted_deps_to_add_to_package_json
 const UpdateRequestSlice = []UpdateRequest;
 
@@ -388,6 +464,12 @@ pub fn edit(
     let remaining = updates.*.len;
     let replacing: usize = 0;
     const only_add_missing = manager.options.enable.only_missing;
+    const move_to_target = movesToTarget(manager);
+    const fold_positionals = !options.before_install &&
+        manager.subcommand == .add &&
+        manager.options.add_catalog == null;
+    let also_declared: std.ArrayListUnmanaged(DeclaredPair) = .{};
+    defer also_declared.deinit(allocator);
 
     // There are three possible scenarios here
     // 1. There is no "dependencies" (or equivalent list) or it is empty
@@ -428,17 +510,79 @@ pub fn edit(
             const dep_lists: [4]string = [ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" ];
             loop: while (i < updates.*.len) {
                 let request = &updates.*[i];
-                inline for (list of dep_lists) {
+                const resolved_name: string? = brk: {
+                    if (fold_positionals && !request.is_aliased && stringEntry(current_package_json, dependency_list, request.getName()) != null) {
+                        if (rname := request.getNameInLockfile(manager.lockfile)) {
+                            if (rname.len > 0 && !strings.eqlLong(rname, request.getName(), true)) {
+                                break :brk allocator.dupe(u8, rname)?;
+                            }
+                        }
+                    }
+                    break :brk null;
+                };
+                if (rname := resolved_name) {
+                    const optional_peer: bool = brk: {
+                        if (peer_meta := current_package_json.asProperty("peerDependenciesMeta")) {
+                            if (peer_entry := peer_meta.expr.asProperty(rname)) {
+                                if (opt := peer_entry.expr.asProperty("optional")) {
+                                    if (opt.expr.data == .e_boolean) {
+                                        break :brk opt.expr.data.e_boolean.value;
+                                    }
+                                }
+                            }
+                        }
+                        break :brk false;
+                    };
+                    let slot: (*E.String)? = null;
+                    for (list of dep_lists) {
+                        if (optional_peer && strings.eqlLong(list, "peerDependencies", true)) {
+                            continue;
+                        }
+                        if (declared := stringEntry(current_package_json, list, rname)) {
+                            switch (fateOfDeclared(list, dependency_list, move_to_target)) {
+                                .stays => {},
+                                .removed => {
+                                    * = removeEntry(current_package_json, list, rname);
+                                },
+                                .takes_spec => {
+                                    if (move_to_target && !strings.eqlLong(list, dependency_list, true)) {
+                                        // The dev entry beside a new peer entry follows it at the end.
+                                    } else if (first := slot) {
+                                        also_declared.append(allocator, DeclaredPair{ first: first, second: declared })?;
+                                    } else {
+                                        slot = declared;
+                                    }
+                                },
+                            }
+                        }
+                    }
+                    if (s := slot) {
+                        * = removeEntry(current_package_json, dependency_list, request.getName());
+                        request.e_string = s;
+                        remaining -= 1;
+                        i += 1;
+                        continue :loop;
+                    }
+                }
+                dependency_group: for (list of dep_lists) {
                     if (query := current_package_json.asProperty(list)) {
                         if (query.expr.data == .e_object) {
                             const name = request.getName();
 
                             if (value := query.expr.asProperty(name)) {
                                 if (value.expr.data == .e_string) {
-                                    if (request.package_id != invalid_package_id && strings.eqlLong(list, dependency_list, true)) {
+                                    const in_target_list = strings.eqlLong(list, dependency_list, true);
+                                    if (request.package_id != invalid_package_id &&
+                                        manager.subcommand != .update &&
+                                        in_target_list)
+                                    {
                                         replacing += 1;
+                                    } else if (move_to_target && !in_target_list) {
+                                        if (fateOfDeclared(list, dependency_list, true) == .removed) {
+                                            * = removeEntry(current_package_json, list, name);
+                                        }
                                     } else {
-                                        if (manager.subcommand == .update && options.before_install) add_packages_to_update: {
+                                        if (manager.subcommand == .update && manager.options.do.update_to_latest && options.before_install) add_packages_to_update: {
                                             const maybe_version_literal = value.expr.asStringCloned(allocator)?;
                                             if (maybe_version_literal == null) break :add_packages_to_update;
                                             const version_literal = maybe_version_literal.?;
@@ -481,16 +625,27 @@ pub fn edit(
                                         }
                                     }
                                 }
+                                if (move_to_target) {
+                                    continue :dependency_group;
+                                }
                                 break;
                             } else {
-                                if (request.version.tag == .github || request.version.tag == .git) {
+                                if (request.e_string == null &&
+                                    !request.is_aliased &&
+                                    (!move_to_target || strings.eqlLong(list, dependency_list, true)) &&
+                                    (request.version.tag == .github ||
+                                        request.version.tag == .git ||
+                                        request.version.tag == .tarball ||
+                                        request.version.tag == .folder ||
+                                        request.version.tag == .symlink))
+                                {
                                     for (item of query.expr.data.e_object.properties.slice()) {
                                         if (v := item.value) {
                                             const url = request.version.literal.slice(request.version_buf);
                                             if (v.data == .e_string && v.data.e_string.eql(string, url)) {
                                                 request.e_string = v.data.e_string;
                                                 remaining -= 1;
-                                                break;
+                                                break :dependency_group;
                                             }
                                         }
                                     }
@@ -742,7 +897,7 @@ pub fn edit(
             }
             e_string.data = switch (resolutions[request.package_id].tag) {
                 .npm => npm: {
-                    if (manager.subcommand == .update && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
+                    if (manager.subcommand == .update && manager.options.do.update_to_latest && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
                         if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
                             let alias_at_index: usize? = null;
 
@@ -784,8 +939,9 @@ pub fn edit(
                             break :npm new_version;
                         }
                     }
-                    if (request.version.tag == .dist_tag ||
-                        (manager.subcommand == .update && request.version.tag == .npm && !request.version.value.npm.version.isExact()))
+                    if ((request.version.tag == .dist_tag && (manager.subcommand != .update || manager.options.do.update_to_latest)) ||
+                        (manager.subcommand == .update && manager.options.do.update_to_latest && request.version.tag == .npm && !request.version.value.npm.version.isExact()) ||
+                        (manager.subcommand == .add && request.version.tag == .npm && (options.exact_versions || request.version.value.npm.is_alias) && !request.version.value.npm.version.isExact()))
                     {
                         const new_version = switch (options.exact_versions) {
                             inline else => |exact_versions| std.fmt.allocPrint(
@@ -799,12 +955,14 @@ pub fn edit(
 
                         if (request.version.tag == .npm && request.version.value.npm.is_alias) {
                             const dep_literal = request.version.literal.slice(request.version_buf);
-                            if (at_index := strings.indexOfChar(dep_literal, '@')) {
-                                break :npm std.fmt.allocPrint(allocator, "{s}@{s}", .{
-                                    dep_literal[0..at_index],
-                                    new_version,
-                                })?;
-                            }
+                            const alias = if (at_index := strings.lastIndexOfChar(dep_literal, '@'))
+                                if (at_index > "npm:".len) dep_literal[0..at_index] else dep_literal
+                            else
+                                dep_literal;
+                            break :npm std.fmt.allocPrint(allocator, "{s}@{s}", .{
+                                alias,
+                                new_version,
+                            })?;
                         }
 
                         break :npm new_version;
@@ -816,6 +974,59 @@ pub fn edit(
                 .workspace => allocator.dupe(u8, "workspace:*")?,
                 else => allocator.dupe(u8, request.version.literal.slice(request.version_buf))?,
             };
+        }
+    }
+    if (move_to_target && strings.eqlLong(dependency_list, "peerDependencies", true)) {
+        for (request of updates.*) {
+            const name = request.getResolvedName(manager.lockfile);
+            if (first := stringEntry(current_package_json, dependency_list, name)) {
+                if (second := stringEntry(current_package_json, "devDependencies", name)) {
+                    also_declared.append(allocator, DeclaredPair{ first: first, second: second })?;
+                }
+            }
+        }
+    }
+    if (!move_to_target && manager.subcommand == .add) {
+        const features = manager.options.local_package_features;
+        const group_props: [3]string = [ "dependencies", "devDependencies", "optionalDependencies" ];
+        const group_followed: [3]bool = [ true, features.dev_dependencies, features.optional_dependencies ];
+        for (request of updates.*) {
+            const name = request.getResolvedName(manager.lockfile);
+            let skip = false;
+            let idx: usize = 0;
+            while (idx < 3) : (idx += 1) {
+                if (!group_followed[idx] && stringEntry(current_package_json, group_props[idx], name) != null) {
+                    skip = true;
+                    break;
+                }
+            }
+            if (skip) continue;
+
+            let first_slot: (*E.String)? = null;
+            idx = 0;
+            while (idx < 3) : (idx += 1) {
+                if (group_entry := stringEntry(current_package_json, group_props[idx], name)) {
+                    if (first_slot == null) {
+                        if (req_es := request.e_string) {
+                            if (req_es == group_entry) {
+                                first_slot = req_es;
+                            } else {
+                                break;
+                            }
+                        } else {
+                            break;
+                        }
+                    } else {
+                        const fs = first_slot;
+                        also_declared.append(allocator, DeclaredPair{ first: fs, second: group_entry })?;
+                    }
+                }
+            }
+        }
+    }
+    for (pair of also_declared.items) {
+        if (!strings.eqlLong(pair.second.data, pair.first.data, true)) {
+            pair.second.data = pair.first.data;
         }
     }
 }

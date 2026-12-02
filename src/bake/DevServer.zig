@@ -1180,6 +1180,7 @@ pub fn reset(self: *IncrementalResult) void {
 pub const GraphTraceState = struct {
     client_bits: DynamicBitSetUnmanaged,
     server_bits: DynamicBitSetUnmanaged,
+    failures: ArrayListUnmanaged(SerializedFailure) = .empty,
 
 pub fn bits(self: *GraphTraceState, side: bake.Side) *DynamicBitSetUnmanaged {
             return (switch (side) {
@@ -1191,11 +1192,13 @@ pub fn bits(self: *GraphTraceState, side: bake.Side) *DynamicBitSetUnmanaged {
 pub fn deinit(self: *GraphTraceState, alloc: Allocator) void {
             _ = self.client_bits.deinit(alloc);
             _ = self.server_bits.deinit(alloc);
+            _ = self.failures.deinit(alloc);
     }
 
 pub fn clear(self: *GraphTraceState) void {
             _ = self.server_bits.setAll(false);
             _ = self.client_bits.setAll(false);
+            _ = self.failures.clearRetainingCapacity();
     }
 
 pub fn resize(self: *GraphTraceState, side: bake.Side, alloc: Allocator, new_size: usize) !void {
@@ -1211,6 +1214,7 @@ pub fn resize(self: *GraphTraceState, side: bake.Side, alloc: Allocator, new_siz
 pub fn clearAndFree(self: *GraphTraceState, alloc: Allocator) void {
             _ = (self.client_bits.resize(alloc, 0, false)) catch unreachable;
             _ = (self.server_bits.resize(alloc, 0, false)) catch unreachable;
+            _ = self.failures.clearAndFree(alloc);
     }
 };
 
@@ -2436,13 +2440,6 @@ pub fn checkRouteFailures(dev: *DevServer, route_bundle_index: RouteBundle.Index
         defer if (!__gts_guard_moved) { __gts_guard_moved = true; const __T = @TypeOf(gts_guard); if (@typeInfo(__T) == .optional) { if (gts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { gts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = gts_guard; _drop_val.__cp_deinit(); } };
         var gts = (&gts_guard.state);
         _ = &gts;
-        var failures_clear_guard = FailuresAddedClearGuard{ .list = (blk: {
-        break :blk (&dev.incremental_result.failures_added);
-
-}) };
-        _ = &failures_clear_guard;
-        var __failures_clear_guard_moved = false; _ = &__failures_clear_guard_moved;
-        defer if (!__failures_clear_guard_moved) { __failures_clear_guard_moved = true; const __T = @TypeOf(failures_clear_guard); if (@typeInfo(__T) == .optional) { if (failures_clear_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { failures_clear_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = failures_clear_guard; _drop_val.__cp_deinit(); } };
         _ = dev.graph_safety_lock.lock();
         var lock_guard = GraphSafetyLockGuard{ .lock = (blk: {
         break :blk (&dev.graph_safety_lock);
@@ -2452,7 +2449,7 @@ pub fn checkRouteFailures(dev: *DevServer, route_bundle_index: RouteBundle.Index
         var __lock_guard_moved = false; _ = &__lock_guard_moved;
         defer if (!__lock_guard_moved) { __lock_guard_moved = true; const __T = @TypeOf(lock_guard); if (@typeInfo(__T) == .optional) { if (lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = lock_guard; _drop_val.__cp_deinit(); } };
         _ = try dev.traceAllRouteImports(dev.routeBundlePtr(route_bundle_index), gts, .find_errors);
-        if ((dev.incremental_result.failures_added.items.len > 0)) {
+        if ((gts.failures.items.len > 0)) {
             if ((!dev.assume_perfect_incremental_bundling)) {
                 inline for (.{ .{ .graph = (&dev.client_graph), .bits = (&gts.client_bits) }, .{ .graph = (&dev.server_graph), .bits = (&gts.server_bits) } }) |entry| {
                     var it = entry.bits.iterator(.{});
@@ -2463,7 +2460,7 @@ pub fn checkRouteFailures(dev: *DevServer, route_bundle_index: RouteBundle.Index
                 }
                 return .rebuild;
             }
-            _ = try dev.sendSerializedFailures(resp, dev.incremental_result.failures_added.items, .bundler, null);
+            _ = try dev.sendSerializedFailures(resp, gts.failures.items, .bundler, null);
             return .stop;
         } else {
             return .ok;
@@ -3825,13 +3822,6 @@ const route = dev.router.routePtr(fw.route_index);
                     defer if (!__trace_gts_guard_moved) { __trace_gts_guard_moved = true; const __T = @TypeOf(trace_gts_guard); if (@typeInfo(__T) == .optional) { if (trace_gts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_gts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_gts_guard; _drop_val.__cp_deinit(); } };
                     var trace_gts = (&trace_gts_guard.state);
                     _ = &trace_gts;
-                    var trace_failures_clear_guard = FailuresAddedClearGuard{ .list = (blk: {
-                    break :blk (&dev.incremental_result.failures_added);
-
-}) };
-                    _ = &trace_failures_clear_guard;
-                    var __trace_failures_clear_guard_moved = false; _ = &__trace_failures_clear_guard_moved;
-                    defer if (!__trace_failures_clear_guard_moved) { __trace_failures_clear_guard_moved = true; const __T = @TypeOf(trace_failures_clear_guard); if (@typeInfo(__T) == .optional) { if (trace_failures_clear_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_failures_clear_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_failures_clear_guard; _drop_val.__cp_deinit(); } };
                     _ = dev.graph_safety_lock.lock();
                     var trace_lock_guard = GraphSafetyLockGuard{ .lock = (blk: {
                     break :blk (&dev.graph_safety_lock);
@@ -3841,7 +3831,7 @@ const route = dev.router.routePtr(fw.route_index);
                     var __trace_lock_guard_moved = false; _ = &__trace_lock_guard_moved;
                     defer if (!__trace_lock_guard_moved) { __trace_lock_guard_moved = true; const __T = @TypeOf(trace_lock_guard); if (@typeInfo(__T) == .optional) { if (trace_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_lock_guard; _drop_val.__cp_deinit(); } };
                     _ = try dev.traceAllRouteImports(dev.routeBundlePtr(n.data.route_bundle_index), trace_gts, .find_errors);
-                    reaches_failure = (dev.incremental_result.failures_added.items.len > 0);
+                    reaches_failure = (trace_gts.failures.items.len > 0);
                 }
                 var rb = dev.routeBundlePtr(n.data.route_bundle_index);
                 _ = &rb;
@@ -3887,13 +3877,6 @@ const route = dev.router.routePtr(fw.route_index);
                 defer if (!__trace_gts_guard_moved) { __trace_gts_guard_moved = true; const __T = @TypeOf(trace_gts_guard); if (@typeInfo(__T) == .optional) { if (trace_gts_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_gts_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_gts_guard; _drop_val.__cp_deinit(); } };
                 var trace_gts = (&trace_gts_guard.state);
                 _ = &trace_gts;
-                var trace_failures_clear_guard = FailuresAddedClearGuard{ .list = (blk: {
-                break :blk (&dev.incremental_result.failures_added);
-
-}) };
-                _ = &trace_failures_clear_guard;
-                var __trace_failures_clear_guard_moved = false; _ = &__trace_failures_clear_guard_moved;
-                defer if (!__trace_failures_clear_guard_moved) { __trace_failures_clear_guard_moved = true; const __T = @TypeOf(trace_failures_clear_guard); if (@typeInfo(__T) == .optional) { if (trace_failures_clear_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_failures_clear_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_failures_clear_guard; _drop_val.__cp_deinit(); } };
                 _ = dev.graph_safety_lock.lock();
                 var trace_lock_guard = GraphSafetyLockGuard{ .lock = (blk: {
                 break :blk (&dev.graph_safety_lock);
@@ -3903,7 +3886,7 @@ const route = dev.router.routePtr(fw.route_index);
                 var __trace_lock_guard_moved = false; _ = &__trace_lock_guard_moved;
                 defer if (!__trace_lock_guard_moved) { __trace_lock_guard_moved = true; const __T = @TypeOf(trace_lock_guard); if (@typeInfo(__T) == .optional) { if (trace_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { trace_lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = trace_lock_guard; _drop_val.__cp_deinit(); } };
                 _ = try dev.traceAllRouteImports(dev.routeBundlePtr(req.route_bundle_index), trace_gts, .find_errors);
-                if ((dev.incremental_result.failures_added.items.len > 0)) {
+                if ((trace_gts.failures.items.len > 0)) {
                     const resp_opt: ?DevResponse = (switch (req.handler) {
 .aborted => null,
 .server_handler => |*saved| brk: {
@@ -3919,7 +3902,7 @@ const route = dev.router.routePtr(fw.route_index);
 });
                     if (resp_opt) |resp| {
                         _ = &resp;
-                        _ = try dev.sendSerializedFailures(resp, dev.incremental_result.failures_added.items, .bundler, null);
+                        _ = try dev.sendSerializedFailures(resp, trace_gts.failures.items, .bundler, null);
                     }
                     continue;
                 }

@@ -314,6 +314,16 @@ pub struct PackageDiff<PackageType> {
     ): !Summary {
         let summary = Summary{};
         const is_root = id_mapping != null;
+        const none_named = if (updates := update_requests) updates.len == 0 else true;
+        const named_update_here = none_named || brk: {
+            let scope = bun.install.update_scope.UpdateScope.of(pm);
+            defer scope.deinit();
+            break :brk scope.containsWorkspace(
+                from_package.resolution.tag == .root,
+                from_package.name_hash,
+                from_package.name.slice(from_lockfile.buffers.string_bytes.items),
+            );
+        };
         let to_deps = to.dependencies.get(to_lockfile.buffers.dependencies.items);
         const from_deps = from_package.dependencies.get(from_lockfile.buffers.dependencies.items);
         const from_resolutions = from_package.resolutions.get(from_lockfile.buffers.resolutions.items);
@@ -606,6 +616,7 @@ pub struct PackageDiff<PackageType> {
             if (to_deps[to_i].eql(&from_dep, to_lockfile.buffers.string_bytes.items, from_lockfile.buffers.string_bytes.items)) {
                 if (updates := update_requests) {
                     const should_update = if (updates.len == 0) true else brk: {
+                        if (!named_update_here) break :brk false;
                         for (request of updates) {
                             if (from_dep.name_hash == request.name_hash) break :brk true;
                         }

@@ -136,21 +136,23 @@ pub struct UpdateScope {
     fn containsPackage(*_, lockfile: *const Lockfile, id: usize): bool {
         const tag = lockfile.packages.items(.resolution)[id].tag;
         if (tag == .root || tag == .workspace) {
+            const sliceFn = String.slice;
             return _.containsWorkspace(
                 tag == .root,
                 lockfile.packages.items(.name_hash)[id],
-                lockfile.packages.items(.name)[id].slice(lockfile.buffers.string_bytes.items),
+                sliceFn(&lockfile.packages.items(.name)[id], lockfile.buffers.string_bytes.items),
             );
         }
         if (_.whole_workspace) return true;
         const r = _.reachable(lockfile);
-        if (id >= r.bit_length) return true;
+        if (id >= r.capacity()) return true;
         return r.isSet(id);
     }
 
     fn containsDependency(*_, lockfile: *const Lockfile, dep_id: DependencyID): bool {
         const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-        for (owner of 0..dep_slices.len) {
+        let owner: usize = 0;
+        while (owner < dep_slices.len) : (owner += 1) {
             const slice = dep_slices[owner];
             if (dep_id >= slice.off && dep_id < slice.off + slice.len) {
                 return _.containsPackage(lockfile, owner);
@@ -162,7 +164,8 @@ pub struct UpdateScope {
     fn walkableRows(*_, lockfile: *const Lockfile): DynamicBitSet {
         let walk_set = bun.handleOom(DynamicBitSet.initEmpty(lockfile.allocator, lockfile.buffers.dependencies.items.len));
         const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-        for (id of 0..dep_slices.len) {
+        let id: usize = 0;
+        while (id < dep_slices.len) : (id += 1) {
             const slice = dep_slices[id];
             if (slice.len == 0) continue;
             if (_.containsPackage(lockfile, id)) {
@@ -320,7 +323,8 @@ fn exitOnLockfileLoadFailure(manager: *PackageManager, subject: string): string 
 
 pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups: UpdateGroups) {
     const positionals = manager.options.positionals;
-    const args: []const string = if (positionals.len > 1) positionals[1..] else &[];
+    const empty_args: [0]string = undefined;
+    const args: []const string = if (positionals.len > 1) positionals[1..] else empty_args[0..0];
     const selecting = !groups.isDefault();
     let any_pattern = false;
     if (!selecting) {
@@ -380,7 +384,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
             original_cwd,
             .implicit,
         ));
-        defer selected.deinit(alloc);
+        defer selected.deinit();
         const silent = manager.options.log_level == .silent;
         if (selected.ids.items.len == 0 && filter_patterns.len > 0) {
             if (silent) {
@@ -389,12 +393,13 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
             workspace_selection.errorUnmatched(filter_patterns);
         }
         let targets = bun.handleOom(alloc.alloc(UpdateTargetWorkspace, selected.ids.items.len));
+        const sliceFn = String.slice;
         for (i of 0..selected.ids.items.len) {
             const id = selected.ids.items[i];
             targets[i] = UpdateTargetWorkspace{
                 is_root: resolutions[id].tag == .root,
                 name_hash: name_hashes[id],
-                name: bun.handleOom(alloc.dupe(u8, names[id].slice(buf))),
+                name: bun.handleOom(alloc.dupe(u8, sliceFn(&names[id], buf))),
             };
         }
         selection = targets;
@@ -426,18 +431,21 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
 
         let decided = std.AutoHashMap(PackageNameHash, void).init(alloc);
         defer decided.deinit();
+        const empty_void: void = undefined;
         for (arg of passthrough.items) {
-            bun.handleOom(decided.put(String.Builder.stringHash(nameOfPlainArg(arg)), {}));
+            bun.handleOom(decided.put(String.Builder.stringHash(nameOfPlainArg(arg)), empty_void));
         }
 
         const dep_slices: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
-        for (owner of 0..dep_slices.len) {
+        let owner: usize = 0;
+        while (owner < dep_slices.len) : (owner += 1) {
             const slice = dep_slices[owner];
             if (slice.len == 0) continue;
             const owner_is_ws = pkg_res[owner].tag == .root || pkg_res[owner].tag == .workspace;
             if (!owner_is_ws && !include_transitive) continue;
 
-            for (i of slice.off .. slice.off + slice.len) {
+            let i: u32 = slice.off;
+            while (i < slice.off + slice.len) : (i += 1) {
                 if (!walk.isSet(i)) continue;
                 const target = resolutions[i];
                 if (target == invalid_package_id) continue;
@@ -447,8 +455,9 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
                 const dep = deps[i];
                 if (owner_is_ws && !selects(groups, dep.behavior)) continue;
 
-                const real = pkg_names[target].slice(buf);
-                const alias = dep.name.slice(buf);
+                const sliceFn = String.slice;
+                const real = sliceFn(&pkg_names[target], buf);
+                const alias = sliceFn(&dep.name, buf);
                 let positive_hit = true;
                 for (p of patterns.items) {
                     if (!p.negated) {
@@ -518,7 +527,7 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
 
     const empty_ctx: void = undefined;
     std.mem.sort(string, names_list.items, empty_ctx, struct {
-        fn lessThan(unused_ctx: void, a: string, b: string): bool {
+        static fn lessThan(unused_ctx: void, a: string, b: string): bool {
             * = unused_ctx;
             return std.mem.order(u8, a, b) == .lt;
         }

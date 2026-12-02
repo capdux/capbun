@@ -1089,6 +1089,7 @@ else => {
                 }
                 const onRequest = onRequest_.withAsyncContextIfNeeded(global);
                 args.onNodeHTTPRequest = onRequest;
+                args.is_node_http = true;
             }
             if (try arg.getTruthy(global, "fetch")) |onRequest_| {
                 _ = &onRequest_;
@@ -1098,7 +1099,7 @@ else => {
                 const onRequest = onRequest_.withAsyncContextIfNeeded(global);
                 args.onRequest = onRequest;
             } else {
-                if (((((args.bake == null) and (args.onNodeHTTPRequest == .zero)) and (((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0) and (!(opts.has_existing_fetch or (opts.has_user_routes and (!args.had_routes_object)))))) and opts.is_fetch_required)) {
+                if (((((args.bake == null) and (!args.is_node_http)) and (((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0) and (!(opts.has_existing_fetch or (opts.has_user_routes and (!args.had_routes_object)))))) and opts.is_fetch_required)) {
                     if (global.hasException()) {
                         return error.JSError;
                     }

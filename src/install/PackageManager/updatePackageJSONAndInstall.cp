@@ -24,6 +24,10 @@ const PatchCommitResult = PackageManager.PatchCommitResult;
 const Subcommand = PackageManager.Subcommand;
 const UpdateRequest = PackageManager.UpdateRequest;
 const attemptToCreatePackageJSON = PackageManager.attemptToCreatePackageJSON;
+const add_catalog = PackageManager.add_catalog;
+const add_remove_with_filter = PackageManager.add_remove_with_filter;
+const package_json_write_back = PackageManager.package_json_write_back;
+const WorkspaceTarget = add_remove_with_filter.WorkspaceTarget;
 
 pub struct DeinitWithAllocGuard<T> {
     val: T,
@@ -213,6 +217,11 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
         );
     }
 
+    add_catalog.prepare(manager, updates);
+    if (subcommand == .add) {
+        updates = add_remove_with_filter.respellLocalPaths(manager, original_cwd, updates);
+    }
+
     let current_package_json = switch (manager.workspace_package_json_cache.getWithPath(
         manager.allocator,
         manager.log,
@@ -276,52 +285,11 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
     let not_in_workspace_root: PatchCommitResult? = null;
     switch (subcommand) {
         .remove => {
-            // if we're removing, they don't have to specify where it is installed in the dependencies list
-            // they can even put it multiple times and we will just remove all of them
-            for (request of updates) {
-                const dep_lists: [4]string = [ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" ];
-            for (list of dep_lists) {
-                    if (query := current_package_json.root.asProperty(list)) {
-                        if (query.expr.data == .e_object) {
-                            let dependencies = query.expr.data.e_object.properties.slice();
-                            let i: usize = 0;
-                            let new_len = dependencies.len;
-                            while (i < dependencies.len) : (i += 1) {
-                                if (dependencies[i].key.?.data == .e_string) {
-                                    if (dependencies[i].key.?.data.e_string.eql(string, request.name)) {
-                                        if (new_len > 1) {
-                                            dependencies[i] = dependencies[new_len - 1];
-                                            new_len -= 1;
-                                        } else {
-                                            new_len = 0;
-                                        }
-
-                                        any_changes = true;
-                                    }
-                                }
-                            }
-
-                            const changed = new_len != dependencies.len;
-                            if (changed) {
-                                query.expr.data.e_object.properties.len = @as(u32, @truncate(new_len));
-
-                                // If the dependencies list is now empty, remove it from the package.json
-                                // since we're swapRemove, we have to re-sort it
-                                if (query.expr.data.e_object.properties.len == 0) {
-                                    // TODO: Theoretically we could change these two lines to
-                                    // `.orderedRemove(query.i)`, but would that change user-facing
-                                    // behavior?
-                                    * = current_package_json.root.data.e_object.properties.swapRemove(query.i);
-                                    current_package_json.root.data.e_object.packageJSONSort();
-                                } else {
-                                    let obj = query.expr.data.e_object;
-                                    obj.alphabetizeProperties();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            any_changes = add_remove_with_filter.removeDependenciesFromPackageJson(
+                manager.allocator,
+                &current_package_json.root,
+                updates,
+            );
         },
 
         .link, .add, .update => {
@@ -329,18 +297,22 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
             // update will not exceed the current dependency range if it exists
 
             if (updates.len != 0) {
-                const updates_ptr = &updates;
-                PackageJSONEditor.edit(
+                let updates_slice = updates;
+                add_catalog.editTarget(
                     manager,
-                    updates_ptr,
+                    &updates_slice,
                     &current_package_json.root,
                     dependency_list,
-                    {
+                    PackageJSONEditor.EditOptions{
                         exact_versions: manager.options.enable.exact_versions,
                         before_install: true,
                     },
                 )?;
-            } else if (subcommand == .update) {
+                updates = updates_slice;
+                if (manager.options.add_catalog != null && manager.workspace_name_hash == null) {
+                    add_catalog.editRootBeforeInstall(manager, &current_package_json.root)?;
+                }
+            } else if (subcommand == .update && manager.update_target_workspaces == null) {
                 PackageJSONEditor.editUpdateNoArgs(
                     manager,
                     &current_package_json.root,
@@ -366,6 +338,7 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
                             stuff.patch_key,
                             stuff.patchfile_path,
                         )?;
+                        any_changes = true;
                     }
                 }
             }
@@ -380,37 +353,17 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
         manager.update_requests = cloned;
     }
 
-    let buffer_writer = JSPrinter.BufferWriter.init(manager.allocator);
-    buffer_writer.buffer.list.ensureTotalCapacity(manager.allocator, current_package_json.source.contents.len + 1)?;
-    buffer_writer.append_newline = preserve_trailing_newline_at_eof_for_package_json;
-    let package_json_writer = JSPrinter.BufferPrinter.init(buffer_writer);
-
-    let written = JSPrinter.printJSON(
-        @TypeOf(&package_json_writer),
-        &package_json_writer,
-        current_package_json.root,
-        &current_package_json.source,
-        {
-            indent: current_package_json_indent,
-            mangled_props: null,
-        },
-    ) catch (e) {
-        Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e)});
-        Global.crash();
+    const current_target = WorkspaceTarget{
+        name: "",
+        name_hash: manager.workspace_name_hash,
+        package_json_path: manager.original_package_json_path,
     };
+    add_remove_with_filter.storeEntry(manager, &current_target, current_package_json.root);
 
-    // There are various tradeoffs with how we commit updates when you run `bun add` or `bun remove`
-    // The one we chose here is to effectively pretend a human did:
-    // 1. "bun add react@latest"
-    // 2. open lockfile, find what react resolved to
-    // 3. open package.json
-    // 4. replace "react" : "latest" with "react" : "^16.2.0"
-    // 5. save package.json
-    // The Smarter™ approach is you resolve ahead of time and write to disk once!
-    // But, turns out that's slower in any case where more than one package has to be resolved (most of the time!)
-    // Concurrent network requests are faster than doing one and then waiting until the next batch
-    let new_package_json_source = manager.allocator.dupe(u8, package_json_writer.ctx.writtenWithoutTrailingZero())?;
-    current_package_json.source.contents = new_package_json_source;
+    const received_requests = subcommand == .add || subcommand == .update || subcommand == .link;
+    if ((received_requests && manager.update_target_workspaces == null) || any_changes) {
+        package_json_write_back.record(manager, current_target, received_requests);
+    }
 
     // may or may not be the package json we are editing
     const top_level_dir_without_trailing_slash = strings.withoutTrailingSlash(FileSystem.instance.top_level_dir);
@@ -434,14 +387,14 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
         )) {
             .parse_err e => {
                 manager.log.print(Output.errorWriter()) catch {};
-                Output.errGeneric("failed to parse package.json \"{s}\": {s}", .{ 
+                Output.errGeneric("failed to parse package.json \"{s}\": {s}", .{
                     root_package_json_path,
                     @errorName(e),
                 });
                 Global.crash();
             },
             .read_err e => {
-                Output.errGeneric("failed to read package.json \"{s}\": {s}", .{ 
+                Output.errGeneric("failed to read package.json \"{s}\": {s}", .{
                     manager.original_package_json_path,
                     @errorName(e),
                 });
@@ -451,31 +404,22 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
         };
 
         if (stuff := not_in_workspace_root) {
+            const root_target = WorkspaceTarget{
+                name: "",
+                name_hash: null,
+                package_json_path: add_remove_with_filter.rootPackageJsonPath(manager.allocator),
+            };
+            let root_expr = add_remove_with_filter.fetchEntryRoot(manager, &root_target);
             PackageJSONEditor.editPatchedDependencies(
                 manager,
-                &root_package_json.root,
+                &root_expr,
                 stuff.patch_key,
                 stuff.patchfile_path,
             )?;
-            let buffer_writer2 = JSPrinter.BufferWriter.init(manager.allocator);
-            buffer_writer2.buffer.list.ensureTotalCapacity(manager.allocator, root_package_json.source.contents.len + 1)?;
-            buffer_writer2.append_newline = preserve_trailing_newline_at_eof_for_package_json;
-            let package_json_writer2 = JSPrinter.BufferPrinter.init(buffer_writer2);
-
-            * = JSPrinter.printJSON(
-                @TypeOf(&package_json_writer2),
-                &package_json_writer2,
-                root_package_json.root,
-                &root_package_json.source,
-                {
-                    indent: root_package_json.indentation,
-                    mangled_props: null,
-                },
-            ) catch (e) {
-                Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e)});
-                Global.crash();
-            };
-            root_package_json.source.contents = manager.allocator.dupe(u8, package_json_writer2.ctx.writtenWithoutTrailingZero())?;
+            add_remove_with_filter.storeEntry(manager, &root_target, root_expr);
+            package_json_write_back.record(manager, root_target, false);
+        } else if (manager.options.add_catalog != null && manager.workspace_name_hash != null) {
+            add_catalog.editRootEntryBeforeInstall(manager, root_package_json)?;
         }
 
         break :root_package_json_path root_package_json_path_buf[0..root_package_json_path.len :0];
@@ -483,101 +427,21 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
 
     manager.installWithManager(ctx, root_package_json_path, original_cwd)?;
 
-    if (subcommand == .update || subcommand == .add || subcommand == .link) {
-        for (request of updates) {
+    if (received_requests) {
+        for (request of manager.update_requests) {
             if (request.failed) {
                 Global.exit(1);
                 return;
             }
         }
-
-        const source = &logger.Source.initPathString("package.json", new_package_json_source);
-
-        // Now, we _re_ parse our in-memory edited package.json
-        // so we can commit the version we changed from the lockfile
-        let new_package_json = JSON.parsePackageJSONUTF8(source, manager.log, manager.allocator) catch (e) {
-            Output.prettyErrorln("package.json failed to parse due to error {s}", .{ @errorName(e)});
-            Global.crash();
-        };
-
-        if (updates.len == 0) {
-            PackageJSONEditor.editUpdateNoArgs(
-                manager,
-                &new_package_json,
-                {
-                    exact_versions: manager.options.enable.exact_versions,
-                },
-            )?;
-        } else {
-            const updates_ptr = &updates;
-            PackageJSONEditor.edit(
-                manager,
-                updates_ptr,
-                &new_package_json,
-                dependency_list,
-                {
-                    exact_versions: manager.options.enable.exact_versions,
-                    add_trusted_dependencies: manager.options.do.trust_dependencies_from_args,
-                },
-            )?;
-        }
-        let buffer_writer_two = JSPrinter.BufferWriter.init(manager.allocator);
-        buffer_writer_two.buffer.list.ensureTotalCapacity(manager.allocator, source.contents.len + 1)?;
-        buffer_writer_two.append_newline =
-            preserve_trailing_newline_at_eof_for_package_json;
-        let package_json_writer_two = JSPrinter.BufferPrinter.init(buffer_writer_two);
-
-        written = JSPrinter.printJSON(
-            @TypeOf(&package_json_writer_two),
-            &package_json_writer_two,
-            new_package_json,
-            source,
-            {
-                indent: current_package_json_indent,
-                mangled_props: null,
-            },
-        ) catch (e) {
-            Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e)});
-            Global.crash();
-        };
-
-        new_package_json_source = manager.allocator.dupe(u8, package_json_writer_two.ctx.writtenWithoutTrailingZero())?;
     }
 
+    package_json_write_back.flush(manager)?;
+
     if (manager.options.do.write_package_json) {
-        const source_and_path = if (manager.options.patch_features == .commit) source_and_path: {
-            const root_package_json_entry = manager.workspace_package_json_cache.getWithPath(
-                manager.allocator,
-                manager.log,
-                root_package_json_path,
-                {},
-            ).unwrap() catch (e) {
-                Output.err(e, "failed to read/parse package.json at '{s}'", .{ root_package_json_path});
-                Global.exit(1);
-            };
-
-            break :source_and_path .{ root_package_json_entry.source.contents, root_package_json_path };
-        } else .{ new_package_json_source, manager.original_package_json_path };
-        const source = source_and_path[0];
-        const path = source_and_path[1];
-
-        // Now that we've run the install step
-        // We can save our in-memory package.json to disk
-        const file_res = bun.sys.File.openat(
-            .cwd(),
-            path,
-            bun.O.RDWR,
-            0,
-        ).unwrap()?;
-        const workspace_package_json_file = file_res.handle.stdFile();
-
-        workspace_package_json_file.pwriteAll(source, 0)?;
-        std.posix.ftruncate(workspace_package_json_file.handle, source.len) catch {};
-        workspace_package_json_file.close();
-
         if (subcommand == .remove) {
             if (!any_changes) {
-                Global.exit(0);
+                Global.exit(@intFromBool(manager.any_failed_to_install));
                 return;
             }
 
@@ -598,38 +462,17 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
                 }
             }
 
-            // This is where we clean dangling symlinks
-            // This could be slow if there are a lot of symlinks
-            const open_res = bun.openDir(cwd, manager.options.bin_path) catch (e) {
-                if (e != error.ENOENT) {
-                    Output.err(e, "while reading node_modules/.bin", .{});
-                    Global.crash();
-                }
-                null
-            };
-            if (node_modules_bin_val := open_res) {
-                let node_modules_bin_guard = CloseGuard<std.fs.Dir>{ val: node_modules_bin_val };
-                let iter: std.fs.Dir.Iterator = node_modules_bin_guard.val.iterate();
-                while (entry := (iter.next() catch null)) {
-                    switch (entry.kind) {
-                        .sym_link => {
-
-                            // any symlinks which we are unable to open are assumed to be dangling
-                            // note that using access won't work here, because access doesn't resolve symlinks
-                            bun.copy(u8, &node_modules_buf, entry.name);
-                            node_modules_buf[entry.name.len] = 0;
-                            const buf: [:0]u8 = node_modules_buf[0..entry.name.len :0];
-
-                            let file = node_modules_bin_guard.val.openFileZ(buf, { mode: .read_only }) catch {
-                                node_modules_bin_guard.val.deleteFileZ(buf) catch {};
-                                continue;
-                            };
-
-                            file.close();
-                        },
-                        else => {},
-                    }
-                }
+            if (node_modules_dir := bun.openDir(cwd, "node_modules") catch null) {
+                let nm_fd = bun.FD.fromStdDir(node_modules_dir);
+                defer nm_fd.close();
+                bun.install.prune.pruneBins(manager.allocator, nm_fd);
+            }
+            if (manager.options.global) {
+                let global_node_modules = bun.AbsPath(.{ .sep = .auto }).initTopLevelDir();
+                defer global_node_modules.deinit();
+                global_node_modules.append("node_modules");
+                bun.install.prune.pruneGlobalBins(manager.allocator, manager.options.bin_path, global_node_modules.slice());
+                bun.install.Bin.Linker.linkFreeGlobalBins(manager.lockfile, manager.options.bin_path);
             }
         }
     }
@@ -673,8 +516,10 @@ fn initManagerOrCreate(
                     Global.crash();
                 },
                 else => {
-                    attemptToCreatePackageJSON()?;
-                    return PackageManager.init(ctx, cli, subcommand);
+                    if (!cli.dry_run && cli.filters.len == 0) {
+                        attemptToCreatePackageJSON()?;
+                        return PackageManager.init(ctx, cli, subcommand);
+                    }
                 },
             }
         }
@@ -705,6 +550,15 @@ fn updatePackageJSONAndInstallAndCLI(
         if (manager.options.global && manager.options.log_level != .silent) {
             manager.track_installed_bin = .pending;
         }
+    }
+
+    if (subcommand == .update) {
+        const update_groups = bun.install.update_scope.UpdateGroups{
+            dev: cli.development,
+            prod: cli.production,
+            no_optional: if (o := cli.omit) o.optional else false,
+        };
+        bun.install.update_scope.expandPositionals(manager, original_cwd_guard.slice, update_groups);
     }
 
     updatePackageJSONAndInstallWithManager(manager, ctx, original_cwd_guard.slice)?;

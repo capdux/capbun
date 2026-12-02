@@ -195,7 +195,8 @@ pub const Enable = packed struct(u16) {
     exact_versions: bool = false,
     only_missing: bool = false,
     global_virtual_store: bool = false,
-    _: u6 = 0,
+    move_to_group: bool = false,
+    _: u5 = 0,
 };
 
 pub const Options = @This();
@@ -567,6 +568,7 @@ self.ca = (&.{ ca_str });
             _ = &cli;
             self.do.analyze = cli.analyze;
             self.enable.only_missing = (cli.only_missing or cli.analyze);
+            self.enable.move_to_group = ((cli.names_group and (!cli.only_missing)) and (!cli.analyze));
             if ((cli.registry.len > 0)) {
                 self.scope.url = URL.parse(cli.registry);
             }

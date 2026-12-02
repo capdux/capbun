@@ -2217,11 +2217,7 @@ pub fn unlinkLinks(allocator: Allocator, dir: FD, ctx: anytype, comptime should_
         }
 }
 
-pub fn pruneBins(allocator: Allocator, dir: FD) void {
-        const bin = ((openRealSubdir(dir, ".bin")) orelse { return; });
-        defer {
-        _ = bin.close();
-        }
+pub fn removeDanglingBins(allocator: Allocator, bin: FD, global_bin_path: ?[]const u8, global_node_modules: ?[]const u8) void {
         var dangling = std.array_list.Managed([]u8).init(allocator);
         _ = &dangling;
         defer {
@@ -2238,6 +2234,27 @@ pub fn pruneBins(allocator: Allocator, dir: FD) void {
         while (((iter.next().unwrap()) catch null)) |entry_opt| {
             const name = (if (@typeInfo(@TypeOf(entry_opt)) == .@"enum" or @typeInfo(@TypeOf(entry_opt)) == .@"union") @tagName(entry_opt) else entry_opt.name).slice();
             if (((entryKind(bin, name, entry_opt.kind) == .sym_link) and isDangling(bin, name))) {
+                if (global_bin_path) |bin_path| {
+                    _ = &bin_path;
+                    if (global_node_modules) |gnm| {
+                        _ = &gnm;
+                        var dest_buf: bun.PathBuffer = undefined;
+                        _ = &dest_buf;
+                        const dest_z = bun.path.joinAbsStringBufZ(bin_path, (&dest_buf), (&.{ name }), .auto);
+                        var link_buf: bun.PathBuffer = undefined;
+                        _ = &link_buf;
+                        switch (bun.sys.readlink(dest_z, (&link_buf))) {
+.result => |existing| {
+if ((!bun.install.Bin.Linker.linkLeadsInto(dest_z, existing, gnm))) {
+                            continue;
+                        }
+},
+.err => {
+_ = continue;
+},
+}
+                    }
+                }
                 if (dangling.append((blk_catch_41: { break :blk_catch_41 ((allocator.dupe(u8, name)) catch |__ce_41| { _ = &__ce_41; continue; }); }))) |_| {} else |__ce_42| { _ = &__ce_42; continue; }
             }
         }
@@ -2245,6 +2262,75 @@ pub fn pruneBins(allocator: Allocator, dir: FD) void {
             _ = &name;
             _ = removeLink(bin, name);
         }
+}
+
+pub fn pruneBins(allocator: Allocator, dir: FD) void {
+        const bin = ((openRealSubdir(dir, ".bin")) orelse { return; });
+        defer {
+        _ = bin.close();
+        }
+        _ = removeDanglingBins(allocator, bin, null, null);
+}
+
+pub fn pruneGlobalBins(allocator: Allocator, bin_path: []const u8, global_node_modules: []const u8) void {
+        const bin = (blk_catch_43: { break :blk_catch_43 ((bun.sys.openatA(FD.cwd(), bin_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_43| { _ = &__ce_43; return; }); });
+        defer {
+        _ = bin.close();
+        }
+        _ = removeDanglingBins(allocator, bin, bin_path, global_node_modules);
+}
+
+pub fn unlinkUnhoisted(manager: *const PackageManager) void {
+        const pattern = ((manager.options.hoist_pattern) orelse { return; });
+        const hidden = (blk_catch_44: { break :blk_catch_44 ((bun.sys.openatA(FD.cwd(), "node_modules/.bun/node_modules", (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_44| { _ = &__ce_44; return; }); });
+        defer {
+        _ = hidden.close();
+        }
+        const Ctx = struct {
+    pat: @TypeOf(pattern),
+
+pub fn check(ctx: @This(), d: FD, alias: []const u8, name: []const u8) bool {
+            _ = &d;
+            _ = &name;
+            return (!ctx.pat.isMatch(alias));
+    }
+};
+        _ = unlinkLinks(manager.allocator, hidden, Ctx{ .pat = pattern }, Ctx.check);
+}
+
+pub fn removePlantedLink(dir: FD, path_z: [:0]const u8) bool {
+        switch (bun.sys.lstatat(dir, path_z)) {
+.result => |st| {
+if ((bun.sys.kindFromMode(st.mode) == .sym_link)) {
+            return (bun.sys.unlinkat(dir, path_z) == .result);
+        }
+        return true;
+},
+.err => |e| {
+const err_val = e.getErrno();
+        return ((err_val == .NOENT) or (err_val == .NOTDIR));
+},
+}
+}
+
+pub fn removePlantedLinks(path_str: []const u8, real_len_in: usize) bool {
+        const seps: []const u8 = (if (comptime bun.Environment.isWindows) "/\\" else "/");
+        var real_len = real_len_in;
+        _ = &real_len;
+        var buf: bun.PathBuffer = undefined;
+        _ = &buf;
+        while ((real_len < path_str.len)) {
+            const rest = path_str[(real_len + 1)..];
+            const next_sep = ((std.mem.indexOfAny(u8, rest, seps)) orelse (rest.len));
+            real_len = (real_len + (1 + next_sep));
+            const sub = path_str[0..real_len];
+            _ = @memcpy(buf[0..sub.len], sub);
+            buf[cp_cast_int(usize, sub.len)] = 0;
+            if ((!removePlantedLink(FD.cwd(), buf[0..sub.len :0]))) {
+                return false;
+            }
+        }
+        return true;
 }
 
 pub fn housekeeping(allocator: Allocator, plan: *const Plan, layout: Layout, manager: *const PackageManager) void {

@@ -1097,7 +1097,7 @@ if ((file.is_client_component_boundary or (file.kind == .css))) {
             if (((goal == .find_errors) and file.failed)) {
                 const adapter: SerializedFailure.ArrayHashAdapter = .{};
                 const fail = ((self.owner().bundling_failures.getKeyAdapted(SerializedFailure.Owner{ .server = file_index }, adapter)) orelse (@panic("Failed to get bundling failure")));
-                _ = try self.owner().incremental_result.failures_added.append(self.allocator(), fail);
+                _ = try gts.failures.append(self.allocator(), fail);
             }
 },
 .client => {
@@ -1122,7 +1122,7 @@ else => {
             if (((goal == .find_errors) and file.failed)) {
                 const adapter: SerializedFailure.ArrayHashAdapter = .{};
                 const fail = ((self.owner().bundling_failures.getKeyAdapted(SerializedFailure.Owner{ .client = file_index }, adapter)) orelse (@panic("Failed to get bundling failure")));
-                _ = try self.owner().incremental_result.failures_added.append(self.allocator(), fail);
+                _ = try gts.failures.append(self.allocator(), fail);
                 return;
             }
 },

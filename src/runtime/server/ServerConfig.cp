@@ -998,6 +998,7 @@ pub static fn fromJS(
             }
             const onRequest = onRequest_.withAsyncContextIfNeeded(global);
             args.onNodeHTTPRequest = onRequest;
+            args.is_node_http = true;
         }
 
         if (onRequest_ := arg.getTruthy(global, "fetch")?) {
@@ -1006,7 +1007,7 @@ pub static fn fromJS(
             }
             const onRequest = onRequest_.withAsyncContextIfNeeded(global);
             args.onRequest = onRequest;
-        } else if (args.bake == null && args.onNodeHTTPRequest == .zero && ((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0 && !(opts.has_existing_fetch || (opts.has_user_routes && !args.had_routes_object))) && opts.is_fetch_required) {
+        } else if (args.bake == null && !args.is_node_http && ((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0 && !(opts.has_existing_fetch || (opts.has_user_routes && !args.had_routes_object))) && opts.is_fetch_required) {
             if (global.hasException()) return error.JSError;
             return global.throwInvalidArguments(
                 "Bun.serve() needs either:\n\n  - A routes object:\n     routes: {\n       \"/path\": {\n         GET: (req) => new Response(\"Hello\")\n       }\n     }\n\n  - Or a fetch handler:\n     fetch: (req) => {\n       return new Response(\"Hello\")\n     }\n\nLearn more at https://bun.com/docs/api/http"

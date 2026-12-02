@@ -1833,6 +1833,9 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
         _ = Global.exit(1); }
         break :is_new_bun_modules true;
 };
+        if ((!is_new_bun_modules)) {
+            _ = install.prune.unlinkUnhoisted(manager);
+        }
         {
             var root_node: *Progress.Node = undefined;
             _ = &root_node;
@@ -2305,6 +2308,7 @@ _ = (comptime unreachable);
                 }
                 _ = bun.debugAssert(done);
             }
+            _ = installer.unlinkLeftOutEntries();
             installer.summary.successfully_installed = installer.installed;
             return installer.summary;
         }

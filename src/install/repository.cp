@@ -349,12 +349,17 @@ pub struct TopFormatter {
 
     pub fn clone(buf: []const u8, comptime StringBuilder: type, builder: StringBuilder): Repository {
         const slice_fn = String.slice;
+        const owner = _.owner;
+        const repo = _.repo;
+        const committish = _.committish;
+        const resolved = _.resolved;
+        const package_name = _.package_name;
         return {
-            owner: builder.append(String, slice_fn(&_.owner, buf)),
-            repo: builder.append(String, slice_fn(&_.repo, buf)),
-            committish: builder.append(String, slice_fn(&_.committish, buf)),
-            resolved: builder.append(String, slice_fn(&_.resolved, buf)),
-            package_name: builder.append(String, slice_fn(&_.package_name, buf)),
+            owner: builder.append(String, slice_fn(&owner, buf)),
+            repo: builder.append(String, slice_fn(&repo, buf)),
+            committish: builder.append(String, slice_fn(&committish, buf)),
+            resolved: builder.append(String, slice_fn(&resolved, buf)),
+            package_name: builder.append(String, slice_fn(&package_name, buf)),
         };
     }
 
@@ -372,7 +377,7 @@ pub struct TopFormatter {
 
     pub fn fmtStorePath(label: string, string_buf: string): TopStorePathFormatter {
         return {
-            repo: _,
+            repo: _.*,
             label: label,
             string_buf: string_buf,
         };
@@ -382,7 +387,7 @@ pub struct TopFormatter {
 
     pub fn fmt(label: string, buf: []const u8): TopFormatter {
         return {
-            repository: _,
+            repository: _.*,
             buf: buf,
             label: label,
         };
@@ -589,7 +594,7 @@ pub struct TopFormatter {
             ];
 
             * = exec(allocator, env, &clone_argv) catch e => {
-                if (e == error.RepositoryNotFound || attempt > 1) {
+                if (e == error.RepositoryNotFound || e == error.InstallFailed || attempt > 1) {
                     const err_args = .{ name };
                     log.addErrorFmt(
                         null,

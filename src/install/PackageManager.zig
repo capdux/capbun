@@ -907,7 +907,7 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
         var created_package_json = false;
         _ = &created_package_json;
         const child_json = child: {
-        const need_write = ((subcommand != .install) or (cli.positionals.len > 1));
+        const need_write = ((((subcommand != .install) or (cli.positionals.len > 1)) and (!cli.dry_run)) and (!cli.no_save));
         while (true) {
             var package_json_path_buf: bun.PathBuffer = undefined;
             _ = &package_json_path_buf;
@@ -926,6 +926,9 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
             const opened_opt: ?std.fs.File = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().openFileZ(package_json_path, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; break :blk_catch_8 brk_err: {
             if ((((e != error.FileNotFound) and (this_cwd.len != original_cwd.len)) and __cp_trampoline_isSharedDirectory.isSharedDirectory(this_cwd))) {
                 _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ this_cwd });
+                if (cli.global) {
+                    break;
+                }
                 if (std.fs.path.dirname(this_cwd)) |parent| {
                     _ = &parent;
                     this_cwd = strings.withoutTrailingSlash(parent);
@@ -935,6 +938,9 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
                 }
             }
             if ((e == error.FileNotFound)) {
+                if (cli.global) {
+                    break;
+                }
                 if (std.fs.path.dirname(this_cwd)) |parent| {
                     _ = &parent;
                     this_cwd = strings.withoutTrailingSlash(parent);
@@ -974,7 +980,12 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
                 break :child opened_file;
             }
         }
-        if ((subcommand == .install)) {
+        if ((cli.dry_run and ((subcommand == .add) or ((subcommand == .install) and (cli.positionals.len > 1))))) {
+            this_cwd = original_cwd;
+            no_project = true;
+            break :child std.fs.File{ .handle = bun.invalid_fd.native() };
+        }
+        if (((subcommand == .install) and (!cli.dry_run))) {
             if ((cli.positionals.len > 1)) {
                 this_cwd = original_cwd;
                 created_package_json = true;
@@ -997,7 +1008,7 @@ pub fn init(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcomm
         var found = false;
         _ = &found;
         if (subcommand.shouldChdirToRoot()) {
-            if (((!created_package_json) and (!no_project))) {
+            if ((((!created_package_json) and (!no_project)) and (!cli.global))) {
                 ws_while: while (std.fs.path.dirname(this_cwd)) |parent| : (this_cwd = parent) {
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);
                     var parent_path_buf: bun.PathBuffer = undefined;
@@ -1124,6 +1135,10 @@ else => null,
             _ = @memcpy(root_package_json_path_buf[0..p.len], p);
             root_package_json_path_buf[cp_cast_int(usize, p.len)] = 0;
             root_package_json_path = root_package_json_path_buf[0..p.len :0];
+            if (cli.dry_run) {
+                const json_source = logger.Source.initPathString(original_package_json_path, "{}\n");
+                _ = try workspace_package_json_cache.getWithSource(ctx.allocator, ctx.log, (&json_source), .{ .guess_indentation = true }).unwrap();
+            }
         } else {
             root_package_json_path = try bun.getFdPathZ(.fromStdFile(root_package_json_file), (&root_package_json_path_buf));
         }

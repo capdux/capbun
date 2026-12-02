@@ -1861,11 +1861,10 @@ fn checkRouteFailures(
     const sfa = sfa_state.get();
     let gts_guard = GraphTraceStateGuard{ state: dev.initGraphTraceState(sfa, 0)?, alloc: sfa };
     let gts = *gts_guard.state;
-    const failures_clear_guard = FailuresAddedClearGuard{ list: unsafe { &dev.incremental_result.failures_added } };
     dev.graph_safety_lock.lock();
     const lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
     dev.traceAllRouteImports(dev.routeBundlePtr(route_bundle_index), gts, .find_errors)?;
-    if (dev.incremental_result.failures_added.items.len > 0) {
+    if (gts.failures.items.len > 0) {
         // See comment on this field for information
         if (!dev.assume_perfect_incremental_bundling) {
             // Cache bust EVERYTHING reachable
@@ -1883,7 +1882,7 @@ fn checkRouteFailures(
 
         dev.sendSerializedFailures(
             resp,
-            dev.incremental_result.failures_added.items,
+            gts.failures.items,
             .bundler,
             null,
         )?;
@@ -3619,11 +3618,10 @@ pub fn finalizeBundle(
                 const trace_sfa = trace_sfa_state.get();
                 let trace_gts_guard = GraphTraceStateGuard{ state: dev.initGraphTraceState(trace_sfa, 0)?, alloc: trace_sfa };
                 let trace_gts = *trace_gts_guard.state;
-                const trace_failures_clear_guard = FailuresAddedClearGuard{ list: unsafe { &dev.incremental_result.failures_added } };
                 dev.graph_safety_lock.lock();
                 const trace_lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
                 dev.traceAllRouteImports(dev.routeBundlePtr(n.data.route_bundle_index), trace_gts, .find_errors)?;
-                reaches_failure = dev.incremental_result.failures_added.items.len > 0;
+                reaches_failure = trace_gts.failures.items.len > 0;
             }
             let rb = dev.routeBundlePtr(n.data.route_bundle_index);
             rb.server_state = if (reaches_failure) .possible_bundling_failures else .loaded;
@@ -3648,11 +3646,10 @@ pub fn finalizeBundle(
             const trace_sfa = trace_sfa_state.get();
             let trace_gts_guard = GraphTraceStateGuard{ state: dev.initGraphTraceState(trace_sfa, 0)?, alloc: trace_sfa };
             let trace_gts = *trace_gts_guard.state;
-            const trace_failures_clear_guard = FailuresAddedClearGuard{ list: unsafe { &dev.incremental_result.failures_added } };
             dev.graph_safety_lock.lock();
             const trace_lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
             dev.traceAllRouteImports(dev.routeBundlePtr(req.route_bundle_index), trace_gts, .find_errors)?;
-            if (dev.incremental_result.failures_added.items.len > 0) {
+            if (trace_gts.failures.items.len > 0) {
                 const resp_opt: DevResponse? = switch (req.handler) {
                     .aborted => null,
                     .server_handler => |*saved| brk: {
@@ -3667,7 +3664,7 @@ pub fn finalizeBundle(
                     },
                 };
                 if (resp := resp_opt) {
-                    dev.sendSerializedFailures(resp, dev.incremental_result.failures_added.items, .bundler, null)?;
+                    dev.sendSerializedFailures(resp, trace_gts.failures.items, .bundler, null)?;
                 }
                 continue;
             }
@@ -4261,6 +4258,7 @@ pub struct IncrementalResult {
 pub struct GraphTraceState {
     client_bits: DynamicBitSetUnmanaged,
     server_bits: DynamicBitSetUnmanaged,
+    failures: ArrayListUnmanaged(SerializedFailure) = .empty,
 
     fn bits(*_, side: bake.Side): *DynamicBitSetUnmanaged {
         return switch (side) {
@@ -4272,11 +4270,13 @@ pub struct GraphTraceState {
     fn deinit(*_, alloc: Allocator) {
         _.client_bits.deinit(alloc);
         _.server_bits.deinit(alloc);
+        _.failures.deinit(alloc);
     }
 
     fn clear(*_) {
         _.server_bits.setAll(false);
         _.client_bits.setAll(false);
+        _.failures.clearRetainingCapacity();
     }
 
     fn resize(*_, side: bake.Side, alloc: Allocator, new_size: usize)! {
@@ -4294,6 +4294,7 @@ pub struct GraphTraceState {
             unreachable; // freeing memory can not fail
         _.server_bits.resize(alloc, 0, false) catch
             unreachable; // freeing memory can not fail
+        _.failures.clearAndFree(alloc);
     }
 }
 

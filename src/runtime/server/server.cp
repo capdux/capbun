@@ -1341,7 +1341,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     }
                 }
             }
-            if (_.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest) {
+            if (_.config.is_node_http && _.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest) {
                 _.config.onNodeHTTPRequest = new_config.onNodeHTTPRequest;
                 if (server_js_value := _.js_value.tryGet()) {
                     if (server_js_value != .zero) {
@@ -1464,6 +1464,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (globalThis.hasException()) {
                 new_config.deinit();
                 return error.JSError;
+            }
+            if (!_.config.is_node_http && new_config.is_node_http) {
+                new_config.deinit();
+                return globalThis.throwInvalidArguments("Cannot reload a Bun.serve() server with onNodeHTTPRequest", .{});
             }
 
             _.onReloadFromZig(&new_config, globalThis);

@@ -1189,10 +1189,14 @@ pub struct Installer {
     /// they resolve identically after the rename) && renamed into place as
     /// the final step. The directory existing at its final path is the only
     /// completeness signal the warm-hit check needs.
+    /// global_store_tmp_suffix: u64,
     global_store_tmp_suffix: u64,
+
+    left_out_entries: std.ArrayListUnmanaged(Store.Entry.Id) = .{},
 
     pub fn deinit(*_) {
         _.trusted_dependencies_from_update_requests.deinit(_.lockfile.allocator);
+        _.left_out_entries.deinit(_.lockfile.allocator);
     }
 
     fn isNewlyTrusted(*_, entry_id: Store.Entry.Id): bool {
@@ -1429,8 +1433,10 @@ pub struct Installer {
             .uninitialized,
             .single_file_module,
             .root,
-            .workspace,
-            .symlink => {},
+            .workspace => {},
+            .symlink => {
+                bun.handleOom(_.left_out_entries.append(_.lockfile.allocator, entry_id));
+            },
 
             _ => {},
 
@@ -1459,6 +1465,79 @@ pub struct Installer {
 
         _.decrementPendingTasks();
         _.resumeUnblockedTasks();
+    }
+
+    pub fn unlinkLeftOutEntries(*_) {
+        if (_.left_out_entries.items.len == 0) return;
+
+        const entries = _.store.entries.slice();
+        const entry_deps_list = entries.items(.dependencies);
+        const entry_node_ids = entries.items(.node_id);
+        const entry_hoisted = entries.items(.hoisted);
+        const nodes = _.store.nodes.slice();
+        const node_pkg_ids = nodes.items(.pkg_id);
+        const node_dep_ids = nodes.items(.dep_id);
+        const pkgs = _.lockfile.packages.slice();
+        const pkg_names = pkgs.items(.name);
+        const pkg_resolutions = pkgs.items(.resolution);
+        const dependencies = _.lockfile.buffers.dependencies.items;
+        const string_buf = _.lockfile.buffers.string_bytes.items;
+
+        let entry_idx: usize = 0;
+        while (entry_idx < entry_deps_list.len) : (entry_idx += 1) {
+            const entry_id = Store.Entry.Id.@"from"(@as(u32, @intCast(entry_idx)));
+            if (_.entryUsesGlobalStore(entry_id)) continue;
+            const node_id = entry_node_ids[entry_idx];
+            const pkg_id = node_pkg_ids[node_id.get()];
+            const dep_id = node_dep_ids[node_id.get()];
+            const pkg_res = pkg_resolutions[pkg_id];
+
+            for (dep of entry_deps_list[entry_idx].slice()) {
+                let is_left_out = false;
+                for (lo of _.left_out_entries.items) {
+                    if (lo.get() == dep.entry_id.get()) {
+                        is_left_out = true;
+                        break;
+                    }
+                }
+                if (!is_left_out) continue;
+
+                const dep_name = dependencies[dep.dep_id].name.slice(string_buf);
+                let dest = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+                _.appendRealStoreNodeModulesPath(&dest.val, entry_id, .final);
+                dest.val.append(dep_name);
+                if (entry_nm_name := _.entryStoreNodeModulesPackageName(dep_id, pkg_id, &pkg_res, pkg_names)) {
+                    if (strings.eqlLong(dep_name, entry_nm_name, true)) {
+                        dest.val.append("node_modules");
+                        dest.val.append(dep_name);
+                    }
+                }
+                const dest_z = dest.val.sliceZ();
+                switch (sys.lstatat(FD.cwd(), dest_z)) {
+                    .result st => {
+                        if (sys.kindFromMode(st.mode) == .sym_link) {
+                            * = sys.unlinkat(FD.cwd(), dest_z);
+                        }
+                    },
+                    .err => {},
+                }
+            }
+        }
+
+        const hidden_nm = "node_modules" ++ std.fs.path.sep_str ++ ".bun" ++ std.fs.path.sep_str ++ "node_modules";
+        for (entry_id of _.left_out_entries.items) {
+            if (!entry_hoisted[entry_id.get()]) continue;
+            const node_id = entry_node_ids[entry_id.get()];
+            const pkg_id = node_pkg_ids[node_id.get()];
+            const pkg_name = pkg_names[pkg_id].slice(string_buf);
+            let hidden = DeinitGuard<PathAuto>{ val: .init() };
+            hidden.val.append(hidden_nm);
+            hidden.val.append(pkg_name);
+            const scope = bun.path.dirname(hidden.val.slice(), .auto);
+            if (install.prune.removePlantedLinks(scope, hidden_nm.len)) {
+                * = sys.unlinkat(FD.cwd(), hidden.val.sliceZ());
+            }
+        }
     }
 
     pub fn decrementPendingTasks(*_) {

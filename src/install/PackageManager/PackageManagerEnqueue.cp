@@ -1641,6 +1641,44 @@ pub struct ResolvedPackageResult {
     task: ResolvedPackageTask? = null,
 }
 
+fn namesUpdateRequest(
+    mgr: *const PackageManager,
+    dependency: *const Dependency,
+    name_hash: PackageNameHash,
+    name: String,
+): bool {
+    const buf = mgr.lockfile.buffers.string_bytes.items;
+    const sliceFn = Semver.String.slice;
+    const dep_name = sliceFn(&dependency.name, buf);
+    const pkg_name = sliceFn(&name, buf);
+    for (req of mgr.update_requests) {
+        if (req.name_hash == dependency.name_hash && (req.name.len == 0 || strings.eqlLong(req.name, dep_name, true))) {
+            return true;
+        }
+        if (name_hash != dependency.name_hash && req.name_hash == name_hash && (req.name.len == 0 || strings.eqlLong(req.name, pkg_name, true))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn updateTargetDeclares(mgr: *PackageManager, dependency_id: DependencyID): bool {
+    const lockfile = mgr.lockfile;
+    if (targets := mgr.update_target_workspaces) {
+        const pkg_id = Lockfile.getWorkspacePkgIfWorkspaceDep(lockfile, dependency_id);
+        if (pkg_id == invalid_package_id) return false;
+        const packages = lockfile.packages.slice();
+        const is_root = packages.items(.resolution)[pkg_id].tag == .root;
+        const hash = packages.items(.name_hash)[pkg_id];
+        const pkg_name = packages.items(.name)[pkg_id].slice(lockfile.buffers.string_bytes.items);
+        for (t of targets) {
+            if (t.matches(is_root, hash, pkg_name)) return true;
+        }
+        return false;
+    }
+    return lockfile.isRootDependency(mgr, dependency_id);
+}
+
 fn getOrPutResolvedPackageWithFindResult(
     mgr: *PackageManager,
     name_hash: PackageNameHash,
@@ -1654,12 +1692,16 @@ fn getOrPutResolvedPackageWithFindResult(
     install_peer: bool,
     comptime successFn: auto,
 ): !ResolvedPackageResult? {
-    const should_update = mgr.to_update &&
-        // If updating, only update packages in the current workspace
-        mgr.lockfile.isRootDependency(mgr, dependency_id) &&
-        // no need to do a look up if update requests are empty (`bun update` with no args)
-        (mgr.update_requests.len == 0 ||
-            mgr.updating_packages.contains(dependency.name.slice(mgr.lockfile.buffers.string_bytes.items)));
+    const should_update = mgr.to_update && brk: {
+        if (mgr.update_requests.len > 0) {
+            if (!namesUpdateRequest(mgr, dependency, name_hash, name)) break :brk false;
+            let scope = bun.install.update_scope.UpdateScope.of(mgr);
+            defer scope.deinit();
+            break :brk scope.containsDependency(mgr.lockfile, dependency_id);
+        } else {
+            break :brk dependency.version.tag == .catalog || updateTargetDeclares(mgr, dependency_id);
+        }
+    };
 
     // Was this package already allocated? Let's reuse the existing one.
     if (id := mgr.lockfile.getPackageID(

@@ -185,9 +185,11 @@ using namespace JSC;
     macro(requireNativeModule) \
     macro(resolveSync) \
     macro(resume) \
+    macro(runTail) \
     macro(sameSite) \
     macro(secure) \
     macro(self) \
+    macro(setColumnNameTransform) \
     macro(signal) \
     macro(sink) \
     macro(size) \

@@ -418,7 +418,7 @@ pub struct BodyAbortListener {
             response: _,
             global: globalObject,
         });
-        listener.signal = signal.listen(BodyAbortListener, listener, BodyAbortListener.onAbort);
+        listener.signal = signal.ref().listen(BodyAbortListener, listener, BodyAbortListener.onAbort);
         _.#abort_listener = listener;
     }
 

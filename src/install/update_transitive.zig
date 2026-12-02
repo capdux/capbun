@@ -828,11 +828,11 @@ pub fn registerMoved(manager: *PackageManager, moved: []const PackageID) !void {
             }
             const tag_len = (current.tag.pre.len() + current.tag.build.len());
             const tag_buf = bun.handleOom(manager.allocator.alloc(u8, tag_len));
-            var cursor: []u8 = tag_buf;
-            _ = &cursor;
+            var offset: usize = 0;
+            _ = &offset;
             var original = current;
             _ = &original;
-            original.tag = current.tag.cloneInto(buf, (&cursor));
+            original.tag = current.tag.cloneInto(buf, tag_buf, (&offset));
             entry.value_ptr.* = PackageUpdateInfo{ .original_version_literal = "", .is_alias = false, .original_version_string_buf = tag_buf, .original_version = original };
         }
 }

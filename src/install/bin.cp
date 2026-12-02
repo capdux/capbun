@@ -581,8 +581,23 @@ pub struct BinLinker {
         }
     }
 
-    static fn unlinkBinOrShim(abs_dest: [:0]const u8) {
+    pub static fn linkLeadsInto(abs_dest: [:0]const u8, link_target: []const u8, abs_dir: []const u8): bool {
+        let resolved_buf: bun.PathBuffer = undefined;
+        const resolved = path.joinAbsStringBuf(path.dirname(abs_dest, .auto), &resolved_buf, &.{link_target}, .auto);
+        return path.isParentOrEqual(abs_dir, resolved) == .parent;
+    }
+
+    static fn unlinkBinOrShim(abs_dest: [:0]const u8, global_owner: ([]const u8)?) {
         if (comptime !Environment.isWindows) {
+            if (owner := global_owner) {
+                let link_buf: bun.PathBuffer = undefined;
+                switch (bun.sys.readlink(abs_dest, &link_buf)) {
+                    .result existing => {
+                        if (!BinLinker.linkLeadsInto(abs_dest, existing, owner)) return;
+                    },
+                    .err => { return; },
+                }
+            }
             * = bun.sys.unlink(abs_dest);
             return;
         }
@@ -591,7 +606,10 @@ pub struct BinLinker {
         const abs_dest_w = strings.convertUTF8toUTF16InBuffer(&dest_buf, abs_dest);
         @memcpy(dest_buf[abs_dest_w.len..][0..".bunx\x00".len], comptime strings.literal(u16, ".bunx\x00"));
         const abs_bunx_file: [:0]const u16 = dest_buf[0 .. abs_dest_w.len + ".bunx".len :0];
-        * = bun.sys.unlinkW(abs_bunx_file);
+        const had_bunx_file = bun.sys.unlinkW(abs_bunx_file).isOk();
+        if (global_owner != null && !had_bunx_file) {
+            return;
+        }
         @memcpy(dest_buf[abs_dest_w.len..][0..".exe\x00".len], comptime strings.literal(u16, ".exe\x00"));
         const abs_exe_file: [:0]const u16 = dest_buf[0 .. abs_dest_w.len + ".exe".len :0];
         * = bun.sys.unlinkW(abs_exe_file);
@@ -643,7 +661,7 @@ pub struct BinLinker {
 
         if (_.err != null) {
             // cleanup on error just in case
-            BinLinker.unlinkBinOrShim(abs_dest);
+            BinLinker.unlinkBinOrShim(abs_dest, null);
             return;
         }
 
@@ -880,23 +898,38 @@ pub struct BinLinker {
             return;
         }
 
-        if (errno_val == .PERM || errno_val == .ACCES || errno_val == .OPNOTSUPP) {
-            let existing_buf: bun.PathBuffer = undefined;
-            switch (bun.sys.readlink(abs_dest, &existing_buf)) {
-                .err readlink_err => {
-                    if (readlink_err.getErrno() == .NOENT && !global && isBinDirWritable(abs_dest_dir)) {
-                        warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
-                        return;
-                    }
+        let existing_buf: bun.PathBuffer = undefined;
+        switch (bun.sys.readlink(abs_dest, &existing_buf)) {
+            .result existing => {
+                if (strings.eqlLong(existing, rel_target, true)) {
+                    return;
+                }
+                if (global && !BinLinker.linkLeadsInto(abs_dest, existing, _.node_modules_path.slice())) {
+                    _.err = error.EEXIST;
+                    return;
+                }
+                * = bun.sys.unlink(abs_dest);
+            },
+            .err readlink_err => {
+                const rl_errno = readlink_err.getErrno();
+                if (rl_errno == .INVAL && global) {
+                    _.err = error.EEXIST;
+                    return;
+                }
+                if (rl_errno == .NOENT && !global && isBinDirWritable(abs_dest_dir)) {
+                    warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
+                    return;
+                }
+                if (errno_val != .EXIST && rl_errno != .INVAL) {
                     _.err = symlink_err.toZigErr();
                     return;
-                },
-                .result => {},
-            }
+                }
+                if (rl_errno == .INVAL) {
+                    std.fs.deleteTreeAbsolute(abs_dest) catch {};
+                }
+            },
         }
 
-        // delete and try again
-        std.fs.deleteTreeAbsolute(abs_dest) catch {};
         bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap() catch e => {
             _.err = e;
         };
@@ -1141,6 +1174,7 @@ pub struct BinLinker {
             return;
         }
         const package_dir = package_dir_opt.?;
+        const global_owner: ([]const u8)? = if (global) package_dir else null;
         let abs_dest_buf_remain = abs_dest_buf_opt.?;
 
         bun.assertWithLocation(_.bin.tag != .none, @src());
@@ -1155,7 +1189,7 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                BinLinker.unlinkBinOrShim(abs_dest);
+                BinLinker.unlinkBinOrShim(abs_dest, global_owner);
             },
             .named_file => {
                 const name = @TypeOf(_.bin.value.named_file[0]).slice(&_.bin.value.named_file[0], _.string_buf);
@@ -1168,7 +1202,7 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                BinLinker.unlinkBinOrShim(abs_dest);
+                BinLinker.unlinkBinOrShim(abs_dest, global_owner);
             },
             .map => {
                 let i = _.bin.value.map.begin();
@@ -1188,7 +1222,7 @@ pub struct BinLinker {
                     const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                     const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                    BinLinker.unlinkBinOrShim(abs_dest);
+                    BinLinker.unlinkBinOrShim(abs_dest, global_owner);
                 }
             },
             .dir => {
@@ -1216,7 +1250,7 @@ pub struct BinLinker {
                             const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                             const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                            BinLinker.unlinkBinOrShim(abs_dest);
+                            BinLinker.unlinkBinOrShim(abs_dest, global_owner);
                         },
                         else => {},
                     }
@@ -1224,6 +1258,82 @@ pub struct BinLinker {
             },
         }
     }
+
+    static fn deinitSeen(allocator: std.mem.Allocator, seen: *SeenMap) {
+        let it = seen.keyIterator();
+        while (k := it.next()) {
+            allocator.free(k.*);
+        }
+        seen.deinit();
+    }
+
+    static fn linkFreeGlobalBins(lockfile: *const Install.Lockfile, global_bin_path: stringZ) {
+        const pkgs = lockfile.packages.slice();
+        if (pkgs.len == 0) return;
+        const dependencies = pkgs.items(.dependencies)[0].get(lockfile.buffers.dependencies.items);
+        const resolutions = pkgs.items(.resolutions)[0].get(lockfile.buffers.resolutions.items);
+        const string_buf = lockfile.buffers.string_bytes.items;
+        const bins = pkgs.items(.bin);
+
+        let node_modules_path = AbsPath.initTopLevelDir();
+        defer node_modules_path.deinit();
+        node_modules_path.append("node_modules");
+
+        let seen = SeenMap.init(lockfile.allocator);
+        defer deinitSeen(lockfile.allocator, &seen);
+        if (!seeNamesIn(global_bin_path, &seen)) return;
+
+        let abs_target_buf: bun.PathBuffer = undefined;
+        let abs_dest_buf: bun.PathBuffer = undefined;
+        let rel_buf: bun.PathBuffer = undefined;
+
+        let i: usize = 0;
+        while (i < dependencies.len) : (i += 1) {
+            const package_id = resolutions[i];
+            if (package_id >= bins.len) continue;
+            const bin = bins[package_id];
+            if (bin.tag == .none) continue;
+            const folder = dependencies[i].name.slice(string_buf);
+            let linker = BinLinker{
+                bin: bin,
+                target_node_modules_path: &node_modules_path,
+                target_package_name: strings.StringOrTinyString.init(folder),
+                seen: &seen,
+                node_modules_path: &node_modules_path,
+                package_name: strings.StringOrTinyString.init(folder),
+                global_bin_path: global_bin_path,
+                string_buf: string_buf,
+                extern_string_buf: lockfile.buffers.extern_strings.items,
+                abs_target_buf: &abs_target_buf,
+                abs_dest_buf: &abs_dest_buf,
+                rel_buf: &rel_buf,
+            };
+            linker.link(true);
+        }
+    }
+}
+
+fn seeNamesIn(bin_path: []const u8, seen: *SeenMap): bool {
+    let dir = std.fs.cwd().openDir(bin_path, .{ .iterate = true }) catch return false;
+    defer dir.close();
+    let dest_buf: bun.PathBuffer = undefined;
+    let iter = dir.iterate();
+    while (entry := iter.next() catch null) {
+        let name = entry.name;
+        if (comptime Environment.isWindows) {
+            if (strings.endsWithComptime(name, ".bunx")) {
+                name = name[0 .. name.len - ".bunx".len];
+            } else if (strings.endsWithComptime(name, ".exe")) {
+                name = name[0 .. name.len - ".exe".len];
+            }
+        }
+        const full = path.joinAbsStringBuf(bin_path, &dest_buf, &.{name}, .auto);
+        const put_res = bun.handleOom(seen.getOrPut(full));
+        if (!put_res.found_existing) {
+            put_res.key_ptr.* = bun.handleOom(seen.allocator.dupe(u8, full));
+        }
+    }
+    return true;
 }
 
 pub enum FormatStyle {

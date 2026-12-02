@@ -182,14 +182,14 @@ return e;
             _ = &version;
             const total = (version.tag.build.len() + version.tag.pre.len());
             if ((total > 0)) {
-                _ = ((tags_buf.ensureUnusedCapacity(total)) catch unreachable);
-                var available = tags_buf.items.ptr[tags_buf.items.len..tags_buf.capacity];
-                _ = &available;
-                const new_version = version.cloneInto(name, (&available));
-                tags_buf.items.len = (tags_buf.items.len + total);
+                _ = (tags_buf.ensureUnusedCapacity(total)) catch unreachable;
+                var offset: usize = tags_buf.items.len;
+                _ = &offset;
+                const new_version = version.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], (&offset));
+                tags_buf.items.len = offset;
                 version = new_version;
             }
-            _ = ((list.append(version)) catch unreachable);
+            _ = (list.append(version)) catch unreachable;
         }
         return list;
 }

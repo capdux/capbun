@@ -24,7 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-02 Batches 548R–572A 新增转绿（`1.4.5-release`，累计 `1,778` 绿 + `349` 冻结 = `2,127 / 2,339 (90.9%)`，剩余 `212`）**：
+- **2026-12-02 Batches 548R–583A 新增转绿（`1.4.5-release`，累计 `1,782` 绿 + `349` 冻结 = `2,131 / 2,339 (91.1%)`，剩余 `208`）**：
+  - `test/js/sql/sqlite-url-parsing.test.ts` (346 pass, 0 fail, `release` 0.31s)
+  - `test/js/sql/sql-query-building.test.ts` (28 pass, 3 skip, 0 fail, `release` 0.68s)
+  - `test/js/web/fetch/fetch-gzip.test.ts` (89 pass, 0 fail, `release` 4.10s)
+  - `test/js/node/http/node-http-pinned-write.test.ts` (11 pass, 0 fail, `release` 3.58s)
   - `test/cli/install/bun-pm-version.test.ts` (114 pass, 0 fail, `release` 0.65s)
   - `test/cli/install/bun-security-scanner-workspaces.test.ts` (11 pass, 0 fail, `release` 0.43s)
   - `test/js/bun/shell/shell-worker-terminate-leak.test.ts` (1 pass, 7 skip, 0 fail, `release` 0.21s)

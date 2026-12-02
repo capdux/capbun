@@ -69,6 +69,10 @@ else => false,
 });
 }
 
+pub fn isSendable(code: u16) bool {
+        return ((code >= 100) and (code <= 999));
+}
+
 pub fn get(code: u16) ?[]const u8 {
         return (switch (code) {
 'd' => "100 Continue",

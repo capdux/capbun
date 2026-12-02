@@ -1012,15 +1012,24 @@ fn writeOrEnd(
         }
 
         let encoding: jsc.Node.Encoding = .utf8;
-        if (!encoding_value.isUndefinedOrNull()) {
-            if (!encoding_value.isString()) {
-                return globalObject.throwInvalidArgumentTypeValue("encoding", "string", encoding_value);
-            }
-
-            if (enc := jsc.Node.Encoding.fromJS(encoding_value, globalObject)?) {
+        if (encoding_value.toBoolean()) {
+            const known: jsc.Node.Encoding? = if (encoding_value.isString())
+                jsc.Node.Encoding.fromJS(encoding_value, globalObject)?
+            else
+                null;
+            if (enc := known) {
                 encoding = enc;
+            } else if (encoding_value.isString()) {
+                let name = encoding_value.toBunString(globalObject)?;
+                defer name.deref();
+                return globalObject.ERR(.UNKNOWN_ENCODING, "Unknown encoding: {f}", .{name}).throw();
             } else {
-                return globalObject.throwInvalidArguments("Invalid encoding", {});
+                let formatter = jsc.ConsoleObject.Formatter{
+                    .globalThis = globalObject,
+                    .quote_strings = true,
+                };
+                defer formatter.deinit();
+                return globalObject.ERR(.UNKNOWN_ENCODING, "Unknown encoding: {f}", .{encoding_value.toFmt(&formatter)}).throw();
             }
         }
 

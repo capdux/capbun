@@ -421,8 +421,9 @@ pub fn printPackageJsonIntoCacheEntry(allocator: Allocator, entry: *MapEntry, ro
 }
 
 pub fn reparseEntryRoot(allocator: Allocator, log: *logger.Log, entry: *MapEntry) void {
-        entry.root = (blk_catch_19: { break :blk_catch_19 ((JSON.parsePackageJSONUTF8((&entry.source), log, allocator)) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to parse due to error {s}", .{ @errorName(e) });
+        const parsed = (blk_catch_19: { break :blk_catch_19 ((JSON.parsePackageJSONUTF8((&entry.source), log, allocator)) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to parse due to error {s}", .{ @errorName(e) });
         break :blk_catch_19 Global.crash(); }); });
+        entry.root = bun.handleOom(parsed.deepClone(bun.default_allocator));
 }
 
 pub fn storeEntry(manager: *PackageManager, target: *const WorkspaceTarget, root: Expr) void {
@@ -546,6 +547,53 @@ return null;
         return null;
 }
 
+pub fn respellLocalPaths(manager: *PackageManager, original_cwd: []const u8, updates: []UpdateRequest) []UpdateRequest {
+        const allocator = manager.allocator;
+        const pj_path = manager.original_package_json_path;
+        const target_dir = strings.withoutTrailingSlash(bun.path.dirname(pj_path, .auto));
+        const orig_dir = strings.withoutTrailingSlash(original_cwd);
+        if (((!manager.options.global) and std.mem.eql(u8, target_dir, orig_dir))) {
+            return updates;
+        }
+        var requests = (blk_catch_21: { break :blk_catch_21 ((UpdateRequest.Array.initCapacity(allocator, updates.len)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 bun.outOfMemory(); }); });
+        _ = &requests;
+        for (cp_iter_slice(updates)) |request| {
+            _ = &request;
+            const rel_path_opt = localRelativePath((&request));
+            if ((rel_path_opt == null)) {
+                _ = requests.appendAssumeCapacity(request);
+                continue;
+            }
+            const rel_path = rel_path_opt.?;
+            var abs_buf: bun.PathBuffer = undefined;
+            _ = &abs_buf;
+            const abs = bun.path.joinAbsStringBuf(orig_dir, (&abs_buf), (&.{ rel_path.path }), .auto);
+            const rel = (if (manager.options.global) abs else bun.path.relativeNormalized(target_dir, abs, .auto, true));
+            if ((rel.len >= bun.MAX_PATH_BYTES)) {
+                _ = Output.errGeneric("Dependency \"{s}\" has an unsafe folder path", .{ request.version.literal.slice(request.version_buf) });
+                _ = Global.crash();
+            }
+            var pos_buf = (blk_catch_22: { break :blk_catch_22 ((std.array_list.Managed(u8).initCapacity(allocator, ((((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len + rel_path.prefix.len) + rel.len) + 4))) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 bun.outOfMemory(); }); });
+            _ = &pos_buf;
+            if (request.is_aliased) {
+                _ = pos_buf.appendSliceAssumeCapacity((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name));
+                _ = pos_buf.appendAssumeCapacity(64);
+            }
+            _ = pos_buf.appendSliceAssumeCapacity(rel_path.prefix);
+            if (((((((!manager.options.global) and (!strings.hasPrefixComptime(rel, "../"))) and (!strings.eqlComptime(rel, ".."))) and (!strings.hasPrefixComptime(rel, "./"))) and (!strings.eqlComptime(rel, "."))) and (!bun.path.Platform.auto.isAbsolute(rel)))) {
+                _ = pos_buf.appendSliceAssumeCapacity("./");
+            }
+            _ = pos_buf.appendSliceAssumeCapacity(rel);
+            const typed = request.version.literal.slice(request.version_buf);
+            if ((((typed.len > 0) and ((typed[@as(usize, @intCast((typed.len - 1)))] == 47) or (typed[@as(usize, @intCast((typed.len - 1)))] == 92))) and ((pos_buf.items.len == 0) or (pos_buf.items[@as(usize, @intCast((pos_buf.items.len - 1)))] != 47)))) {
+                _ = pos_buf.appendAssumeCapacity(47);
+            }
+            const pos_slice: [1][]const u8 = .{ pos_buf.items };
+            _ = UpdateRequest.parse(allocator, manager, manager.log, (&pos_slice), (&requests), manager.subcommand);
+        }
+        return requests.items;
+}
+
 pub fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Expr, updates: []const UpdateRequest) bool {
         if ((package_json.data != .e_object)) {
             return false;
@@ -584,12 +632,16 @@ pub fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Ex
                     }
                 }
                 if ((!match_found)) {
-                    if (kept.append(prop)) |_| {} else |__ce_21| { _ = &__ce_21; _ = bun.outOfMemory(); }
+                    if (kept.append(prop)) |_| {} else |__ce_23| { _ = &__ce_23; _ = bun.outOfMemory(); }
                 }
             }
             if ((kept.items.len != props.len)) {
-                const new_slice = (blk_catch_22: { break :blk_catch_22 ((allocator.dupe(G.Property, kept.items)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 bun.outOfMemory(); }); });
-                obj.properties = G.Property.List.fromOwnedSlice(new_slice);
+                if ((kept.items.len == 0)) {
+                    _ = package_json.data.e_object.properties.orderedRemove(q.i);
+                } else {
+                    const new_slice = (blk_catch_24: { break :blk_catch_24 ((allocator.dupe(G.Property, kept.items)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); });
+                    obj.properties = G.Property.List.fromOwnedSlice(new_slice);
+                }
             }
         }
         return removed_any;
@@ -615,9 +667,9 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
             }
             for (targets.items) |t| {
                 _ = &t;
-                if (hashes.append(t.name_hash)) |_| {} else |__ce_23| { _ = &__ce_23; _ = bun.outOfMemory(); }
+                if (hashes.append(t.name_hash)) |_| {} else |__ce_25| { _ = &__ce_25; _ = bun.outOfMemory(); }
             }
-            manager.filtered_link_targets = (blk_catch_24: { break :blk_catch_24 ((workspace_selection.LinkTargets.fromImporters(allocator, hashes.items)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); });
+            manager.filtered_link_targets = (blk_catch_26: { break :blk_catch_26 ((workspace_selection.LinkTargets.fromImporters(allocator, hashes.items)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 bun.outOfMemory(); }); });
         }
         _ = add_catalog.prepare(manager, updates_in);
         const subcommand = manager.subcommand;
@@ -642,7 +694,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
         const root_target = WorkspaceTarget{ .name = "", .name_hash = null, .package_json_path = root_pj_path };
         var updates = std.array_list.Managed(UpdateRequest).init(allocator);
         _ = &updates;
-        if (updates.appendSlice(updates_in)) |_| {} else |__ce_25| { _ = &__ce_25; _ = bun.outOfMemory(); }
+        if (updates.appendSlice(updates_in)) |_| {} else |__ce_27| { _ = &__ce_27; _ = bun.outOfMemory(); }
         var changed = std.array_list.Managed(PendingTarget).init(allocator);
         _ = &changed;
         for (targets.items) |target| {
@@ -654,7 +706,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                     continue;
                 }
                 _ = storeEntry(manager, (&target), root);
-                if (changed.append(PendingTarget{ .target = target, .received = &.{}, .updating = .empty })) |_| {} else |__ce_26| { _ = &__ce_26; _ = bun.outOfMemory(); }
+                if (changed.append(PendingTarget{ .target = target, .received = &.{}, .updating = .empty })) |_| {} else |__ce_28| { _ = &__ce_28; _ = bun.outOfMemory(); }
             } else {
                 _ = resetEStrings(updates.items);
                 const outer = manager.updating_packages;
@@ -678,7 +730,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                 for (cp_iter_slice(slice)) |r| {
                     _ = &r;
                     if ((r.e_string != null)) {
-                        if (rec.append(r.name_hash)) |_| {} else |__ce_27| { _ = &__ce_27; _ = bun.outOfMemory(); }
+                        if (rec.append(r.name_hash)) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
                     }
                 }
                 if ((rec.items.len == 0)) {
@@ -686,7 +738,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                     continue;
                 }
                 _ = storeEntry(manager, (&target), root);
-                if (changed.append(PendingTarget{ .target = target, .received = (blk_catch_28: { break :blk_catch_28 ((rec.toOwnedSlice()) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); }), .updating = mine })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
+                if (changed.append(PendingTarget{ .target = target, .received = (blk_catch_30: { break :blk_catch_30 ((rec.toOwnedSlice()) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 bun.outOfMemory(); }); }), .updating = mine })) |_| {} else |__ce_31| { _ = &__ce_31; _ = bun.outOfMemory(); }
             }
         }
         for (changed.items) |pending| {
@@ -712,7 +764,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
             manager.workspace_name_hash = changed.items[0].target.name_hash;
         }
         manager.to_update = is_update;
-        manager.update_requests = (blk_catch_30: { break :blk_catch_30 ((updates.toOwnedSlice()) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 bun.outOfMemory(); }); });
+        manager.update_requests = (blk_catch_32: { break :blk_catch_32 ((updates.toOwnedSlice()) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 bun.outOfMemory(); }); });
         if (update_targets) |ut| {
             _ = &ut;
             manager.update_target_workspaces = ut;

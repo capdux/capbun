@@ -437,7 +437,12 @@ pub fn count(self: Repository, buf: []const u8, comptime StringBuilder: type, bu
 
 pub fn clone(self: Repository, buf: []const u8, comptime StringBuilder: type, builder: StringBuilder) Repository {
             const slice_fn = String.slice;
-            return .{ .owner = builder.append(String, slice_fn((&self.owner), buf)), .repo = builder.append(String, slice_fn((&self.repo), buf)), .committish = builder.append(String, slice_fn((&self.committish), buf)), .resolved = builder.append(String, slice_fn((&self.resolved), buf)), .package_name = builder.append(String, slice_fn((&self.package_name), buf)) };
+            const owner = self.owner;
+            const repo = self.repo;
+            const committish = self.committish;
+            const resolved = self.resolved;
+            const package_name = self.package_name;
+            return .{ .owner = builder.append(String, slice_fn((&owner), buf)), .repo = builder.append(String, slice_fn((&repo), buf)), .committish = builder.append(String, slice_fn((&committish), buf)), .resolved = builder.append(String, slice_fn((&resolved), buf)), .package_name = builder.append(String, slice_fn((&package_name), buf)) };
     }
 
 pub fn eql(lhs: *const Repository, rhs: *const Repository, lhs_buf: []const u8, rhs_buf: []const u8) bool {
@@ -458,12 +463,12 @@ pub fn formatAs(self: Repository, label: []const u8, buf: []const u8, writer: *s
             return try formatter.format(writer);
     }
 
-pub fn fmtStorePath(self: Repository, label: []const u8, string_buf: []const u8) TopStorePathFormatter {
-            return .{ .repo = self, .label = label, .string_buf = string_buf };
+pub fn fmtStorePath(self: *const Repository, label: []const u8, string_buf: []const u8) TopStorePathFormatter {
+            return .{ .repo = self.*, .label = label, .string_buf = string_buf };
     }
 
-pub fn fmt(self: Repository, label: []const u8, buf: []const u8) TopFormatter {
-            return .{ .repository = self, .buf = buf, .label = label };
+pub fn fmt(self: *const Repository, label: []const u8, buf: []const u8) TopFormatter {
+            return .{ .repository = self.*, .buf = buf, .label = label };
     }
 
 pub fn exec(allocator: std.mem.Allocator, _env: DotEnv.Map, argv: []const []const u8) ![]const u8 {
@@ -584,27 +589,27 @@ pub fn download(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             bun.analytics.Features.git_dependencies = (bun.analytics.Features.git_dependencies + 1);
             const hex = bun.fmt.hexIntLower(task_id.get());
             const folder_name = try std.fmt.bufPrintZ((&tl_bufs.get().folder_name_buf), "{f}.git", .{ hex });
-            if ((blk_catch_2: { break :blk_catch_2 ((cache_dir.openDirZ(folder_name, .{})) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); })) |dir| {
+            if (((cache_dir.openDirZ(folder_name, .{})) catch null)) |dir| {
                 _ = &dir;
                 const path_parts: [1][]const u8 = .{ folder_name };
                 const path = Path.joinAbsString(PackageManager.get().cache_directory_path, (&path_parts), .auto);
                 const fetch_argv: [5][]const u8 = .{ "git", "-C", path, "fetch", "--quiet" };
-                _ = (blk_catch_3: { break :blk_catch_3 ((exec(allocator, env, (&fetch_argv))) catch |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
-                _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git fetch\" for \"{s}\" failed", err_args)) catch unreachable);
-                return e; }); });
+                if (exec(allocator, env, (&fetch_argv))) |_| {} else |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
+                _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git fetch\" for \"{s}\" failed", err_args)) catch unreachable;
+                return e; }
                 return dir;
             } else {
-                _ = (blk_catch_5: { break :blk_catch_5 ((cache_dir.openDirZ(folder_name, .{})) catch |not_found| { _ = &not_found; if ((not_found != error.FileNotFound)) {
+                if (cache_dir.openDirZ(folder_name, .{})) |_| {} else |not_found| { _ = &not_found; if ((not_found != error.FileNotFound)) {
                     return not_found;
-                } }); });
+                } }
                 const target_parts: [1][]const u8 = .{ folder_name };
                 const target = Path.joinAbsString(PackageManager.get().cache_directory_path, (&target_parts), .auto);
                 const clone_argv: [8][]const u8 = .{ "git", "clone", "-c", "core.longpaths=true", "--quiet", "--bare", url, target };
-                _ = (blk_catch_6: { break :blk_catch_6 ((exec(allocator, env, (&clone_argv))) catch |e| { _ = &e; if (((e == error.RepositoryNotFound) or (attempt > 1))) {
+                if (exec(allocator, env, (&clone_argv))) |_| {} else |e| { _ = &e; if ((((e == error.RepositoryNotFound) or (e == error.InstallFailed)) or (attempt > 1))) {
                     const err_args: struct { []const u8 } = .{ name };
-                    _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{s}\" failed", err_args)) catch unreachable);
+                    _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{s}\" failed", err_args)) catch unreachable;
                 }
-                return e; }); });
+                return e; }
                 return try cache_dir.openDirZ(folder_name, .{});
             }
     }
@@ -616,7 +621,7 @@ pub fn findCommit(allocator: std.mem.Allocator, env: *DotEnv.Loader, log: *logge
             _ = &repo_dir;
             const argv_with_commit: [7][]const u8 = .{ "git", "-C", path, "log", "--format=%H", "-1", committish };
             const argv_no_commit: [6][]const u8 = .{ "git", "-C", path, "log", "--format=%H", "-1" };
-            return std.mem.trim(u8, (blk_catch_8: { break :blk_catch_8 ((exec(allocator, Repository.shared_env.get(allocator, env), (if ((committish.len > 0)) (&argv_with_commit) else (&argv_no_commit)))) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "no commit matching \"{s}\" found for \"{s}\" (but repository exists)", .{ committish, name })) catch unreachable);
+            return std.mem.trim(u8, (blk_catch_8: { break :blk_catch_8 ((exec(allocator, Repository.shared_env.get(allocator, env), (if ((committish.len > 0)) (&argv_with_commit) else (&argv_no_commit)))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "no commit matching \"{s}\" found for \"{s}\" (but repository exists)", .{ committish, name })) catch unreachable;
             return e; }); }), " \t\r\n");
     }
 
@@ -643,7 +648,7 @@ pub fn isSafeResolvedTag(resolved: []const u8) bool {
 pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log, cache_dir: std.fs.Dir, repo_dir: std.fs.Dir, name: []const u8, url: []const u8, resolved: []const u8) !ExtractData {
             bun.analytics.Features.git_dependencies = (bun.analytics.Features.git_dependencies + 1);
             if ((!isSafeResolvedTag(resolved))) {
-                _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "invalid git commit \"{s}\" for \"{s}\"", .{ resolved, name })) catch unreachable);
+                _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "invalid git commit \"{s}\" for \"{s}\"", .{ resolved, name })) catch unreachable;
                 return error.InstallFailed;
             }
             const bufs = tl_bufs.get();
@@ -656,18 +661,18 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             const target = Path.joinAbsString(PackageManager.get().cache_directory_path, (&target_parts), .auto);
             const fd_path = try bun.getFdPath(.fromStdDir(repo_dir), (&bufs.final_path_buf));
             const clone_argv: [8][]const u8 = .{ "git", "clone", "-c", "core.longpaths=true", "--quiet", "--no-checkout", fd_path, target };
-            _ = (blk_catch_12: { break :blk_catch_12 ((exec(allocator, env, (&clone_argv))) catch |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
-            _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{s}\" failed", err_args)) catch unreachable);
-            return e; }); });
+            if (exec(allocator, env, (&clone_argv))) |_| {} else |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
+            _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{s}\" failed", err_args)) catch unreachable;
+            return e; }
             const folder_parts: [1][]const u8 = .{ folder_name };
             const folder = Path.joinAbsString(PackageManager.get().cache_directory_path, (&folder_parts), .auto);
             const checkout_argv: [6][]const u8 = .{ "git", "-C", folder, "checkout", "--quiet", resolved };
-            _ = (blk_catch_14: { break :blk_catch_14 ((exec(allocator, env, (&checkout_argv))) catch |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
-            _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git checkout\" for \"{s}\" failed", err_args)) catch unreachable);
-            return e; }); });
+            if (exec(allocator, env, (&checkout_argv))) |_| {} else |e| { _ = &e; const err_args: struct { []const u8 } = .{ name };
+            _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git checkout\" for \"{s}\" failed", err_args)) catch unreachable;
+            return e; }
             var dir = try bun.openDir(cache_dir, folder_name);
             _ = &dir;
-            _ = (blk_catch_16: { break :blk_catch_16 ((dir.deleteTree(".git")) catch |__ce_16| { _ = &__ce_16;  }); });
+            if (dir.deleteTree(".git")) |_| {} else |__ce_16| { _ = &__ce_16;  }
             if ((resolved.len > 0)) {
                 _ = insert_tag: {
                 const git_tag = (blk_catch_17: { break :blk_catch_17 ((dir.createFileZ(".bun-tag", .{ .truncate = true })) catch |__ce_17| { _ = &__ce_17; break :insert_tag; }); });
@@ -689,7 +694,7 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             const json_res = (blk_catch_20: { break :blk_catch_20 ((bun.sys.File.readFileFrom(package_dir, "package.json", allocator).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
                 return .{ .url = url, .resolved = resolved };
             }
-            _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to open: {s}", .{ name, @errorName(e) })) catch unreachable);
+            _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to open: {s}", .{ name, @errorName(e) })) catch unreachable;
             return error.InstallFailed; }); });
             const json_file = json_res[0];
             const json_buf = json_res[1];
@@ -697,7 +702,7 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             _ = &_json_file_guard;
             var ___json_file_guard_moved = false; _ = &___json_file_guard_moved;
             defer if (!___json_file_guard_moved) { ___json_file_guard_moved = true; const __T = @TypeOf(_json_file_guard); if (@typeInfo(__T) == .optional) { if (_json_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _json_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _json_file_guard; _drop_val.__cp_deinit(); } };
-            const json_path = (blk_catch_22: { break :blk_catch_22 ((json_file.getPath((&bufs.json_path_buf)).unwrap()) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable);
+            const json_path = (blk_catch_22: { break :blk_catch_22 ((json_file.getPath((&bufs.json_path_buf)).unwrap()) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable;
             return error.InstallFailed; }); });
             const ret_json_path = try FileSystem.instance.dirname_store.append(@TypeOf(json_path), json_path);
             return .{ .url = url, .resolved = resolved, .json = .{ .path = ret_json_path, .buf = json_buf } };

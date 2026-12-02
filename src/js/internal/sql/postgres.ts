@@ -1,19 +1,32 @@
 import type { PostgresErrorOptions } from "internal/sql/errors";
+import type { SSLMode } from "./options";
 import type { Query } from "./query";
-import type { ArrayType, DatabaseAdapter, SQLArrayParameter, SQLHelper, SQLResultArray, SSLMode } from "./shared";
+import type { ArrayType, DatabaseAdapter, OnConnected, SQLHelper } from "./shared";
 const {
-  SQLHelper,
-  SSLMode,
+  SQLDialect,
   SQLResultArray,
   SQLArrayParameter,
-  buildDefinedColumnsAndQuery,
-  runWithAsyncContext,
-} = require("internal/sql/shared");
+} = require("internal/sql/shared") as typeof import("./shared").default;
 const {
-  Query,
   SQLQueryFlags,
-  symbols: { _strings, _values, _flags, _results, _handle },
+  symbols: { _results, _handle },
 } = require("internal/sql/query");
+function runWithAsyncContext(
+  asyncContext: any,
+  callback: ((err: Error | null) => void) | undefined,
+  thisArg: any,
+  err: Error | null,
+) {
+  if (callback) {
+    const prev = $getInternalField($asyncContext, 0);
+    $putInternalField($asyncContext, 0, asyncContext);
+    try {
+      callback.call(thisArg, err);
+    } finally {
+      $putInternalField($asyncContext, 0, prev);
+    }
+  }
+}
 function isTypedArray(value: any) {
   // Buffer should be treated as a normal object
   // Typed arrays should be treated like an array
@@ -508,7 +521,7 @@ class PooledPostgresConnection {
         // makes no sense from a security point of view, and it only promises
         // performance overhead if possible. It is only provided as the default for
         // backward compatibility, and is not recommended in secure deployments.
-        sslMode || SSLMode.disable,
+        sslMode || (0 as SSLMode),
         tls || null,
         query || "",
         path || "",
@@ -690,6 +703,7 @@ class PooledPostgresConnection {
 }
 
 class PostgresAdapter
+  extends SQLDialect
   implements
     DatabaseAdapter<
       PooledPostgresConnection,
@@ -698,6 +712,7 @@ class PostgresAdapter
     >
 {
   public readonly connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions;
+  public readonly supportsReservedConnections = true;
 
   public readonly connections: PooledPostgresConnection[];
   public readonly readyConnections: Set<PooledPostgresConnection>;
@@ -712,6 +727,7 @@ class PostgresAdapter
   public readonly callbackAsyncContext: any;
 
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
+    super();
     this.connectionInfo = connectionInfo;
     this.connections = new Array(connectionInfo.max);
     this.readyConnections = new Set();
@@ -719,50 +735,59 @@ class PostgresAdapter
       connectionInfo?.onconnect || connectionInfo?.onclose ? $getInternalField($asyncContext, 0) : undefined;
   }
 
+  placeholder(index: number): string {
+    return "$" + index;
+  }
+
+  error(code: string, message: string): Error {
+    return new PostgresError(message, { code: `ERR_POSTGRES_${code}` });
+  }
+
   escapeIdentifier(str: string) {
     return '"' + str.replaceAll('"', '""').replaceAll(".", '"."') + '"';
   }
 
-  connectionClosedError() {
-    return new PostgresError("Connection closed", {
-      code: "ERR_POSTGRES_CONNECTION_CLOSED",
-    });
-  }
-  notTaggedCallError() {
-    return new PostgresError("Query not called as a tagged template literal", {
-      code: "ERR_POSTGRES_NOT_TAGGED_CALL",
-    });
-  }
-  queryCancelledError(): Error {
-    return new PostgresError("Query cancelled", {
-      code: "ERR_POSTGRES_QUERY_CANCELLED",
-    });
-  }
-  invalidTransactionStateError(message: string) {
-    return new PostgresError(message, {
-      code: "ERR_POSTGRES_INVALID_TRANSACTION_STATE",
-    });
-  }
-  supportsReservedConnections() {
-    return true;
+  cancelConnect(onConnected: OnConnected<PooledPostgresConnection>): boolean {
+    let idx = this.waitingQueue.indexOf(onConnected as any);
+    if (idx !== -1) {
+      this.waitingQueue.splice(idx, 1);
+      return true;
+    }
+    idx = this.reservedQueue.indexOf(onConnected as any);
+    if (idx !== -1) {
+      this.reservedQueue.splice(idx, 1);
+      return true;
+    }
+    return false;
   }
 
   getConnectionForQuery(pooledConnection: PooledPostgresConnection) {
+    if (!pooledConnection.connection) {
+      throw this.connectionClosedError();
+    }
     return pooledConnection.connection;
   }
 
-  attachConnectionCloseHandler(connection: PooledPostgresConnection, handler: () => void): void {
+  attachConnectionCloseHandler(connection: PooledPostgresConnection, handler: (err: Error) => void): void {
     // PostgreSQL pooled connections support onClose handlers
     if (connection.onClose) {
-      connection.onClose(handler);
+      connection.onClose(handler as () => void);
     }
   }
 
-  detachConnectionCloseHandler(connection: PooledPostgresConnection, handler: () => void): void {
+  detachConnectionCloseHandler(connection: PooledPostgresConnection, handler: (err: Error) => void): void {
     // PostgreSQL pooled connections track queries
     if (connection.queries) {
-      connection.queries.delete(handler);
+      connection.queries.delete(handler as () => void);
     }
+  }
+
+  getFinishDistributedSQL(commit: boolean, name: string): string {
+    return commit ? this.getCommitDistributedSQL(name) : this.getRollbackDistributedSQL(name);
+  }
+
+  listen(_channel: string, _onnotify: (payload: string) => void, _onlisten?: () => void): Promise<unknown> {
+    return Promise.$reject(new Error("LISTEN/NOTIFY is not supported in this build"));
   }
 
   array(values: any[], typeNameOrID?: number | ArrayType): SQLArrayParameter {
@@ -783,7 +808,7 @@ class PostgresAdapter
       SAVEPOINT: "SAVEPOINT",
       RELEASE_SAVEPOINT: "RELEASE SAVEPOINT",
       ROLLBACK_TO_SAVEPOINT: "ROLLBACK TO SAVEPOINT",
-    };
+    } as import("./shared").TransactionCommands;
   }
 
   getDistributedTransactionCommands(name: string): import("./shared").TransactionCommands | null {
@@ -799,7 +824,7 @@ class PostgresAdapter
       RELEASE_SAVEPOINT: "RELEASE SAVEPOINT",
       ROLLBACK_TO_SAVEPOINT: "ROLLBACK TO SAVEPOINT",
       BEFORE_COMMIT_OR_ROLLBACK: null,
-    };
+    } as unknown as import("./shared").TransactionCommands;
   }
 
   validateTransactionOptions(options: string): { valid: boolean; error?: string } {
@@ -955,7 +980,7 @@ class PostgresAdapter
   }
 
   #dropExcessPreReservations() {
-    const preReserved: PostgresPooledConnection[] = [];
+    const preReserved: PooledPostgresConnection[] = [];
     const pollSize = this.connections.length;
     for (let i = 0; i < pollSize; i++) {
       const connection = this.connections[i];
@@ -1243,210 +1268,8 @@ class PostgresAdapter
     }
   }
 
-  normalizeQuery(strings: string | TemplateStringsArray, values: unknown[], binding_idx = 1): [string, unknown[]] {
-    // This function handles array values in single fields:
-    // - JSON/JSONB are the only field types that can be arrays themselves, so we serialize them
-    // - SQL array field types (e.g., INTEGER[], TEXT[]) require the sql.array() helper
-    // - All other types are handled natively
-
-    if (typeof strings === "string") {
-      // identifier or unsafe query
-      return [strings, values || []];
-    }
-
-    if (!$isArray(strings)) {
-      // we should not hit this path
-      throw new SyntaxError("Invalid query: SQL Fragment cannot be executed or was misused");
-    }
-
-    const str_len = strings.length;
-    if (str_len === 0) {
-      return ["", []];
-    }
-
-    let binding_values: any[] = [];
-    let query = "";
-
-    for (let i = 0; i < str_len; i++) {
-      const string = strings[i];
-
-      if (typeof string === "string") {
-        query += string;
-
-        if (values.length > i) {
-          const value = values[i];
-
-          if (value instanceof Query) {
-            const q = value as Query<any, any>;
-            const [sub_query, sub_values] = this.normalizeQuery(q[_strings], q[_values], binding_idx);
-
-            query += sub_query;
-            for (let j = 0; j < sub_values.length; j++) {
-              binding_values.push(sub_values[j]);
-            }
-            binding_idx += sub_values.length;
-          } else if (value instanceof SQLHelper) {
-            const command = detectCommand(query);
-            // only selectIn, insert, update, updateSet are allowed
-            if (command === SQLCommand.none || command === SQLCommand.where) {
-              throw new SyntaxError("Helpers are only allowed for INSERT, UPDATE and IN commands");
-            }
-            const { columns, value: items } = value as SQLHelper;
-            const columnCount = columns.length;
-            if (columnCount === 0 && command !== SQLCommand.in) {
-              throw new SyntaxError(`Cannot ${commandToString(command)} with no columns`);
-            }
-            const lastColumnIndex = columns.length - 1;
-
-            if (command === SQLCommand.insert) {
-              //
-              // insert into users ${sql(users)} or insert into users ${sql(user)}
-              //
-
-              // Build column list while determining which columns have at least one defined value
-              const { definedColumns, columnsSql } = buildDefinedColumnsAndQuery(
-                columns,
-                items,
-                this.escapeIdentifier.bind(this),
-              );
-
-              const definedColumnCount = definedColumns.length;
-              if (definedColumnCount === 0) {
-                throw new SyntaxError("Insert needs to have at least one column with a defined value");
-              }
-              const lastDefinedColumnIndex = definedColumnCount - 1;
-
-              query += columnsSql;
-              if ($isArray(items)) {
-                const itemsCount = items.length;
-                const lastItemIndex = itemsCount - 1;
-                for (let j = 0; j < itemsCount; j++) {
-                  query += "(";
-                  const item = items[j];
-                  for (let k = 0; k < definedColumnCount; k++) {
-                    const column = definedColumns[k];
-                    const columnValue = item[column];
-                    query += `$${binding_idx++}${k < lastDefinedColumnIndex ? ", " : ""}`;
-                    // If this item has undefined for a column that other items defined, use null
-                    binding_values.push(typeof columnValue === "undefined" ? null : columnValue);
-                  }
-                  if (j < lastItemIndex) {
-                    query += "),";
-                  } else {
-                    query += ") "; // the user can add RETURNING * or RETURNING id
-                  }
-                }
-              } else {
-                query += "(";
-                const item = items;
-                for (let j = 0; j < definedColumnCount; j++) {
-                  const column = definedColumns[j];
-                  const columnValue = item[column];
-                  query += `$${binding_idx++}${j < lastDefinedColumnIndex ? ", " : ""}`;
-                  binding_values.push(columnValue);
-                }
-                query += ") "; // the user can add RETURNING * or RETURNING id
-              }
-            } else if (command === SQLCommand.in) {
-              // SELECT * FROM users WHERE id IN (${sql([1, 2, 3])})
-              if (!$isArray(items)) {
-                throw new SyntaxError("An array of values is required for WHERE IN helper");
-              }
-              const itemsCount = items.length;
-              const lastItemIndex = itemsCount - 1;
-              query += "(";
-              for (let j = 0; j < itemsCount; j++) {
-                query += `$${binding_idx++}${j < lastItemIndex ? ", " : ""}`;
-                if (columnCount > 0) {
-                  // we must use a key from a object
-                  if (columnCount > 1) {
-                    // we should not pass multiple columns here
-                    throw new SyntaxError("Cannot use WHERE IN helper with multiple columns");
-                  }
-                  // SELECT * FROM users WHERE id IN (${sql(users, "id")})
-                  const value = items[j];
-                  if (typeof value === "undefined") {
-                    binding_values.push(null);
-                  } else {
-                    const value_from_key = value[columns[0]];
-
-                    if (typeof value_from_key === "undefined") {
-                      binding_values.push(null);
-                    } else {
-                      binding_values.push(value_from_key);
-                    }
-                  }
-                } else {
-                  const value = items[j];
-                  if (typeof value === "undefined") {
-                    binding_values.push(null);
-                  } else {
-                    binding_values.push(value);
-                  }
-                }
-              }
-              query += ") "; // more conditions can be added after this
-            } else {
-              // UPDATE users SET ${sql({ name: "John", age: 31 })} WHERE id = 1
-              let item;
-              if ($isArray(items)) {
-                if (items.length > 1) {
-                  throw new SyntaxError("Cannot use array of objects for UPDATE");
-                }
-                item = items[0];
-              } else {
-                item = items;
-              }
-              // no need to include if is updateSet
-              if (command === SQLCommand.update) {
-                query += " SET ";
-              }
-              let hasValues = false;
-              for (let i = 0; i < columnCount; i++) {
-                const column = columns[i];
-                const columnValue = item[column];
-                if (typeof columnValue === "undefined") {
-                  // skip undefined values, this is the expected behavior in JS
-                  continue;
-                }
-                hasValues = true;
-                query += `${this.escapeIdentifier(column)} = $${binding_idx++}${i < lastColumnIndex ? ", " : ""}`;
-                binding_values.push(columnValue);
-              }
-              if (query.endsWith(", ")) {
-                // we got an undefined value at the end, lets remove the last comma
-                query = query.substring(0, query.length - 2);
-              }
-              if (!hasValues) {
-                throw new SyntaxError("Update needs to have at least one column");
-              }
-              // the user can add where clause after this
-              query += " ";
-            }
-          } else if (value instanceof SQLArrayParameter) {
-            query += `$${binding_idx++}::${value.arrayType}[] `;
-            binding_values.push(value.serializedValues);
-          } else {
-            query += `$${binding_idx++} `;
-            if (typeof value === "undefined") {
-              binding_values.push(null);
-            } else {
-              binding_values.push(value);
-            }
-          }
-        }
-      } else {
-        throw new SyntaxError("Invalid query: SQL Fragment cannot be executed or was misused");
-      }
-    }
-
-    return [query, binding_values];
-  }
 }
 
 export default {
   PostgresAdapter,
-  SQLCommand,
-  commandToString,
-  detectCommand,
 };

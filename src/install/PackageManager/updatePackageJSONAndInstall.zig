@@ -194,6 +194,10 @@ const PatchCommitResult = PackageManager.PatchCommitResult;
 const Subcommand = PackageManager.Subcommand;
 const UpdateRequest = PackageManager.UpdateRequest;
 const attemptToCreatePackageJSON = PackageManager.attemptToCreatePackageJSON;
+const add_catalog = PackageManager.add_catalog;
+const add_remove_with_filter = PackageManager.add_remove_with_filter;
+const package_json_write_back = PackageManager.package_json_write_back;
+const WorkspaceTarget = add_remove_with_filter.WorkspaceTarget;
 
 pub fn updatePackageJSONAndInstallWithManager(manager: *PackageManager, ctx: Command.Context, original_cwd: []const u8) !void {
         var update_requests_guard = DeinitWithAllocGuard(UpdateRequest.Array){ .val = bun.handleOom(UpdateRequest.Array.initCapacity(manager.allocator, 64)), .allocator = manager.allocator };
@@ -246,6 +250,10 @@ pub fn updatePackageJSONAndInstallWithManagerWithUpdates(manager: *PackageManage
         if (((((subcommand == .add) or (subcommand == .remove)) and (manager.options.filter_patterns.len > 0)) or (((subcommand == .update) and (updates.len > 0)) and (manager.options.do.recursive or (manager.options.filter_patterns.len > 0))))) {
             return PackageManager.add_remove_with_filter.updateFilteredWorkspacesAndInstall(manager, ctx, original_cwd, updates);
         }
+        _ = add_catalog.prepare(manager, updates);
+        if ((subcommand == .add)) {
+            updates = add_remove_with_filter.respellLocalPaths(manager, original_cwd, updates);
+        }
         var current_package_json = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, manager.original_package_json_path, .{ .guess_indentation = true })) {
 .parse_err => |e| {
 {
@@ -264,7 +272,9 @@ pub fn updatePackageJSONAndInstallWithManagerWithUpdates(manager: *PackageManage
 });
         _ = &current_package_json;
         const current_package_json_indent = current_package_json.indentation;
+        _ = &current_package_json_indent;
         const preserve_trailing_newline_at_eof_for_package_json = ((current_package_json.source.contents.len > 0) and (current_package_json.source.contents[@as(usize, @intCast((current_package_json.source.contents.len - 1)))] == 10));
+        _ = &preserve_trailing_newline_at_eof_for_package_json;
         if ((subcommand == .remove)) {
             if ((current_package_json.root.data != .e_object)) {
                 _ = Output.errGeneric("package.json is not an Object {{}}, so there's nothing to {s}!", .{ @tagName(subcommand) });
@@ -288,56 +298,19 @@ pub fn updatePackageJSONAndInstallWithManagerWithUpdates(manager: *PackageManage
         _ = &not_in_workspace_root;
         switch (subcommand) {
 .remove => {
-for (cp_iter_slice(updates)) |request| {
-            _ = &request;
-            const dep_lists: [4][]const u8 = .{ "dependencies", "devDependencies", "optionalDependencies", "peerDependencies" };
-            for (cp_iter_slice(dep_lists)) |list| {
-                _ = &list;
-                if (current_package_json.root.asProperty(list)) |query| {
-                    _ = &query;
-                    if ((query.expr.data == .e_object)) {
-                        var dependencies = query.expr.data.e_object.properties.slice();
-                        _ = &dependencies;
-                        var i: usize = 0;
-                        _ = &i;
-                        var new_len = dependencies.len;
-                        _ = &new_len;
-                        while ((i < dependencies.len)) : (i = (i + 1)) {
-                            if ((dependencies[@as(usize, @intCast(i))].key.?.data == .e_string)) {
-                                if (dependencies[@as(usize, @intCast(i))].key.?.data.e_string.eql(string, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) {
-                                    if ((new_len > 1)) {
-                                        dependencies[cp_cast_int(usize, i)] = dependencies[@as(usize, @intCast((new_len - 1)))];
-                                        new_len = (new_len - 1);
-                                    } else {
-                                        new_len = 0;
-                                    }
-                                    any_changes = true;
-                                }
-                            }
-                        }
-                        const changed = (new_len != dependencies.len);
-                        if (changed) {
-                            query.expr.data.e_object.properties.len = @as(u32, @truncate(new_len));
-                            if ((query.expr.data.e_object.properties.len == 0)) {
-                                _ = current_package_json.root.data.e_object.properties.swapRemove(query.i);
-                                _ = current_package_json.root.data.e_object.packageJSONSort();
-                            } else {
-                                var obj = query.expr.data.e_object;
-                                _ = &obj;
-                                _ = obj.alphabetizeProperties();
-                            }
-                        }
-                    }
-                }
-            }
-        }
+any_changes = add_remove_with_filter.removeDependenciesFromPackageJson(manager.allocator, (&current_package_json.root), updates);
 },
 .link, .add, .update => {
 if ((updates.len != 0)) {
-            const updates_ptr = (&updates);
-            _ = try PackageJSONEditor.edit(manager, updates_ptr, (&current_package_json.root), dependency_list, .{ .exact_versions = manager.options.enable.exact_versions, .before_install = true });
+            var updates_slice = updates;
+            _ = &updates_slice;
+            _ = try add_catalog.editTarget(manager, (&updates_slice), (&current_package_json.root), dependency_list, PackageJSONEditor.EditOptions{ .exact_versions = manager.options.enable.exact_versions, .before_install = true });
+            updates = updates_slice;
+            if (((manager.options.add_catalog != null) and (manager.workspace_name_hash == null))) {
+                _ = try add_catalog.editRootBeforeInstall(manager, (&current_package_json.root));
+            }
         } else {
-            if ((subcommand == .update)) {
+            if (((subcommand == .update) and (manager.update_target_workspaces == null))) {
                 _ = try PackageJSONEditor.editUpdateNoArgs(manager, (&current_package_json.root), .{ .exact_versions = true, .before_install = true });
             }
         }
@@ -352,6 +325,7 @@ if ((manager.options.patch_features == .commit)) {
                     not_in_workspace_root = stuff;
                 } else {
                     _ = try PackageJSONEditor.editPatchedDependencies(manager, (&current_package_json.root), stuff.patch_key, stuff.patchfile_path);
+                    any_changes = true;
                 }
             }
         }
@@ -362,18 +336,12 @@ if ((manager.options.patch_features == .commit)) {
             const cloned = updates;
             manager.update_requests = cloned;
         }
-        var buffer_writer = JSPrinter.BufferWriter.init(manager.allocator);
-        _ = &buffer_writer;
-        _ = try buffer_writer.buffer.list.ensureTotalCapacity(manager.allocator, (current_package_json.source.contents.len + 1));
-        buffer_writer.append_newline = preserve_trailing_newline_at_eof_for_package_json;
-        var package_json_writer = JSPrinter.BufferPrinter.init(buffer_writer);
-        _ = &package_json_writer;
-        var written = (blk_catch_2: { break :blk_catch_2 ((JSPrinter.printJSON(@TypeOf((&package_json_writer)), (&package_json_writer), current_package_json.root, (&current_package_json.source), .{ .indent = current_package_json_indent, .mangled_props = null })) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e) });
-        break :blk_catch_2 Global.crash(); }); });
-        _ = &written;
-        var new_package_json_source = try manager.allocator.dupe(u8, package_json_writer.ctx.writtenWithoutTrailingZero());
-        _ = &new_package_json_source;
-        current_package_json.source.contents = new_package_json_source;
+        const current_target = WorkspaceTarget{ .name = "", .name_hash = manager.workspace_name_hash, .package_json_path = manager.original_package_json_path };
+        _ = add_remove_with_filter.storeEntry(manager, (&current_target), current_package_json.root);
+        const received_requests = (((subcommand == .add) or (subcommand == .update)) or (subcommand == .link));
+        if (((received_requests and (manager.update_target_workspaces == null)) or any_changes)) {
+            _ = package_json_write_back.record(manager, current_target, received_requests);
+        }
         const top_level_dir_without_trailing_slash = strings.withoutTrailingSlash(FileSystem.instance.top_level_dir);
         var root_package_json_path_buf: bun.PathBuffer = undefined;
         _ = &root_package_json_path_buf;
@@ -385,7 +353,7 @@ if ((manager.options.patch_features == .commit)) {
         const root_package_json = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{ .guess_indentation = true })) {
 .parse_err => |e| {
 {
-            if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_3| { _ = &__ce_3;  }
+            if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_2| { _ = &__ce_2;  }
             _ = Output.errGeneric("failed to parse package.json \"{s}\": {s}", .{ root_package_json_path, @errorName(e) });
             _ = Global.crash();
         }
@@ -400,64 +368,34 @@ if ((manager.options.patch_features == .commit)) {
 });
         if (not_in_workspace_root) |stuff| {
             _ = &stuff;
-            _ = try PackageJSONEditor.editPatchedDependencies(manager, (&root_package_json.root), stuff.patch_key, stuff.patchfile_path);
-            var buffer_writer2 = JSPrinter.BufferWriter.init(manager.allocator);
-            _ = &buffer_writer2;
-            _ = try buffer_writer2.buffer.list.ensureTotalCapacity(manager.allocator, (root_package_json.source.contents.len + 1));
-            buffer_writer2.append_newline = preserve_trailing_newline_at_eof_for_package_json;
-            var package_json_writer2 = JSPrinter.BufferPrinter.init(buffer_writer2);
-            _ = &package_json_writer2;
-            if (JSPrinter.printJSON(@TypeOf((&package_json_writer2)), (&package_json_writer2), root_package_json.root, (&root_package_json.source), .{ .indent = root_package_json.indentation, .mangled_props = null })) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e) });
-            _ = Global.crash(); }
-            root_package_json.source.contents = try manager.allocator.dupe(u8, package_json_writer2.ctx.writtenWithoutTrailingZero());
+            const root_target = WorkspaceTarget{ .name = "", .name_hash = null, .package_json_path = add_remove_with_filter.rootPackageJsonPath(manager.allocator) };
+            var root_expr = add_remove_with_filter.fetchEntryRoot(manager, (&root_target));
+            _ = &root_expr;
+            _ = try PackageJSONEditor.editPatchedDependencies(manager, (&root_expr), stuff.patch_key, stuff.patchfile_path);
+            _ = add_remove_with_filter.storeEntry(manager, (&root_target), root_expr);
+            _ = package_json_write_back.record(manager, root_target, false);
+        } else {
+            if (((manager.options.add_catalog != null) and (manager.workspace_name_hash != null))) {
+                _ = try add_catalog.editRootEntryBeforeInstall(manager, root_package_json);
+            }
         }
         break :root_package_json_path root_package_json_path_buf[0..root_package_json_path.len :0];
 };
         _ = try manager.installWithManager(ctx, root_package_json_path, original_cwd);
-        if ((((subcommand == .update) or (subcommand == .add)) or (subcommand == .link))) {
-            for (cp_iter_slice(updates)) |request| {
+        if (received_requests) {
+            for (cp_iter_slice(manager.update_requests)) |request| {
                 _ = &request;
                 if (request.failed) {
                     _ = Global.exit(1);
                     return;
                 }
             }
-            const source = (&logger.Source.initPathString("package.json", new_package_json_source));
-            var new_package_json = (blk_catch_5: { break :blk_catch_5 ((JSON.parsePackageJSONUTF8(source, manager.log, manager.allocator)) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to parse due to error {s}", .{ @errorName(e) });
-            break :blk_catch_5 Global.crash(); }); });
-            _ = &new_package_json;
-            if ((updates.len == 0)) {
-                _ = try PackageJSONEditor.editUpdateNoArgs(manager, (&new_package_json), .{ .exact_versions = manager.options.enable.exact_versions });
-            } else {
-                const updates_ptr = (&updates);
-                _ = try PackageJSONEditor.edit(manager, updates_ptr, (&new_package_json), dependency_list, .{ .exact_versions = manager.options.enable.exact_versions, .add_trusted_dependencies = manager.options.do.trust_dependencies_from_args });
-            }
-            var buffer_writer_two = JSPrinter.BufferWriter.init(manager.allocator);
-            _ = &buffer_writer_two;
-            _ = try buffer_writer_two.buffer.list.ensureTotalCapacity(manager.allocator, (source.contents.len + 1));
-            buffer_writer_two.append_newline = preserve_trailing_newline_at_eof_for_package_json;
-            var package_json_writer_two = JSPrinter.BufferPrinter.init(buffer_writer_two);
-            _ = &package_json_writer_two;
-            written = (blk_catch_6: { break :blk_catch_6 ((JSPrinter.printJSON(@TypeOf((&package_json_writer_two)), (&package_json_writer_two), new_package_json, source, .{ .indent = current_package_json_indent, .mangled_props = null })) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e) });
-            break :blk_catch_6 Global.crash(); }); });
-            new_package_json_source = try manager.allocator.dupe(u8, package_json_writer_two.ctx.writtenWithoutTrailingZero());
         }
+        _ = try package_json_write_back.flush(manager);
         if (manager.options.do.write_package_json) {
-            const source_and_path = (if ((manager.options.patch_features == .commit)) source_and_path: {
-            const root_package_json_entry = (blk_catch_7: { break :blk_catch_7 ((manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{}).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "failed to read/parse package.json at '{s}'", .{ root_package_json_path });
-            break :blk_catch_7 Global.exit(1); }); });
-            break :source_and_path .{ root_package_json_entry.source.contents, root_package_json_path };
-} else .{ new_package_json_source, manager.original_package_json_path });
-            const source = source_and_path[0];
-            const path = source_and_path[1];
-            const file_res = try bun.sys.File.openat(.cwd(), path, bun.O.RDWR, 0).unwrap();
-            const workspace_package_json_file = file_res.handle.stdFile();
-            _ = try workspace_package_json_file.pwriteAll(source, 0);
-            if (std.posix.ftruncate(workspace_package_json_file.handle, source.len)) |_| {} else |__ce_8| { _ = &__ce_8;  }
-            _ = workspace_package_json_file.close();
             if ((subcommand == .remove)) {
                 if ((!any_changes)) {
-                    _ = Global.exit(0);
+                    _ = Global.exit(@intFromBool(manager.any_failed_to_install));
                     return;
                 }
                 var cwd = std.fs.cwd();
@@ -471,38 +409,27 @@ if ((manager.options.patch_features == .commit)) {
                     _ = &request;
                     if ((std.mem.indexOfScalar(PackageNameHash, name_hashes, String.Builder.stringHash((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) == null)) {
                         _ = bun.copy(u8, offset_buf, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name));
-                        if (cwd.deleteTree(node_modules_buf[0..("node_modules/".len + (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len)])) |_| {} else |__ce_9| { _ = &__ce_9;  }
+                        if (cwd.deleteTree(node_modules_buf[0..("node_modules/".len + (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len)])) |_| {} else |__ce_3| { _ = &__ce_3;  }
                     }
                 }
-                const open_res = (blk_catch_10: { break :blk_catch_10 ((bun.openDir(cwd, manager.options.bin_path)) catch |e| { _ = &e; if ((e != error.ENOENT)) {
-                    _ = Output.err(e, "while reading node_modules/.bin", .{});
-                    _ = Global.crash();
-                }
-                break :blk_catch_10 null; }); });
-                if (open_res) |node_modules_bin_val| {
-                    _ = &node_modules_bin_val;
-                    var node_modules_bin_guard = CloseGuard(std.fs.Dir){ .val = node_modules_bin_val };
-                    _ = &node_modules_bin_guard;
-                    var __node_modules_bin_guard_moved = false; _ = &__node_modules_bin_guard_moved;
-                    defer if (!__node_modules_bin_guard_moved) { __node_modules_bin_guard_moved = true; const __T = @TypeOf(node_modules_bin_guard); if (@typeInfo(__T) == .optional) { if (node_modules_bin_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { node_modules_bin_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = node_modules_bin_guard; _drop_val.__cp_deinit(); } };
-                    var iter: std.fs.Dir.Iterator = node_modules_bin_guard.val.iterate();
-                    _ = &iter;
-                    while (((iter.next()) catch null)) |entry| {
-                        switch (entry.kind) {
-.sym_link => {
-_ = bun.copy(u8, (&node_modules_buf), (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name));
-                        node_modules_buf[cp_cast_int(usize, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).len)] = 0;
-                        const buf: [:0]u8 = node_modules_buf[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).len :0];
-                        var file = (blk_catch_12: { break :blk_catch_12 ((node_modules_bin_guard.val.openFileZ(buf, .{ .mode = .read_only })) catch |__ce_12| { _ = &__ce_12; if (node_modules_bin_guard.val.deleteFileZ(buf)) |_| {} else |__ce_13| { _ = &__ce_13;  }
-                        continue; }); });
-                        _ = &file;
-                        _ = file.close();
-},
-else => {
-
-},
-}
+                if (((bun.openDir(cwd, "node_modules")) catch null)) |node_modules_dir| {
+                    _ = &node_modules_dir;
+                    var nm_fd = bun.FD.fromStdDir(node_modules_dir);
+                    _ = &nm_fd;
+                    defer {
+                    _ = nm_fd.close();
                     }
+                    _ = bun.install.prune.pruneBins(manager.allocator, nm_fd);
+                }
+                if (manager.options.global) {
+                    var global_node_modules = bun.AbsPath(.{ .sep = .auto }).initTopLevelDir();
+                    _ = &global_node_modules;
+                    defer {
+                    _ = global_node_modules.deinit();
+                    }
+                    _ = global_node_modules.append("node_modules");
+                    _ = bun.install.prune.pruneGlobalBins(manager.allocator, manager.options.bin_path, global_node_modules.slice());
+                    _ = bun.install.Bin.Linker.linkFreeGlobalBins(manager.lockfile, manager.options.bin_path);
                 }
             }
         }
@@ -512,7 +439,7 @@ pub fn updatePackageJSONAndInstallCatchError(ctx: Command.Context, subcommand: S
         if (updatePackageJSONAndInstall(ctx, subcommand)) |_| {} else |e| { _ = &e; switch (e) {
 error.InstallFailed, error.InvalidPackageJSON => {
 const log = (&bun.cli.Cli.log_);
-        if (log.print(bun.Output.errorWriter())) |_| {} else |__ce_15| { _ = &__ce_15;  }
+        if (log.print(bun.Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
         _ = bun.Global.exit(1);
         return;
 },
@@ -523,7 +450,7 @@ return e;
 }
 
 pub fn initManagerOrCreate(ctx: Command.Context, cli: CommandLineArguments, subcommand: Subcommand) @TypeOf(PackageManager.init(ctx, cli, subcommand)) {
-        return (blk_catch_16: { break :blk_catch_16 ((PackageManager.init(ctx, cli, subcommand)) catch |e| { _ = &e; if ((e == error.MissingPackageJSON)) {
+        return (blk_catch_7: { break :blk_catch_7 ((PackageManager.init(ctx, cli, subcommand)) catch |e| { _ = &e; if ((e == error.MissingPackageJSON)) {
             switch (subcommand) {
 .update => {
 _ = Output.prettyErrorln("<r>No package.json, so nothing to update", .{});
@@ -538,8 +465,10 @@ _ = Output.prettyErrorln("<r>No package.json, so nothing to patch", .{});
             _ = Global.crash();
 },
 else => {
-_ = try attemptToCreatePackageJSON();
-            return PackageManager.init(ctx, cli, subcommand);
+if (((!cli.dry_run) and (cli.filters.len == 0))) {
+                _ = try attemptToCreatePackageJSON();
+                return PackageManager.init(ctx, cli, subcommand);
+            }
 },
 }
         }
@@ -562,6 +491,10 @@ pub fn updatePackageJSONAndInstallAndCLI(ctx: Command.Context, subcommand: Subco
             if ((manager.options.global and (manager.options.log_level != .silent))) {
                 manager.track_installed_bin = .pending;
             }
+        }
+        if ((subcommand == .update)) {
+            const update_groups = bun.install.update_scope.UpdateGroups{ .dev = cli.development, .prod = cli.production, .no_optional = (if (cli.omit) |o| o.optional else false) };
+            _ = bun.install.update_scope.expandPositionals(manager, original_cwd_guard.slice, update_groups);
         }
         _ = try updatePackageJSONAndInstallWithManager(manager, ctx, original_cwd_guard.slice);
         if ((manager.options.patch_features == .patch)) {

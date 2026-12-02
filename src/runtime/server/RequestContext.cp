@@ -411,6 +411,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 return;
             }
             const response = response_opt.?;
+            if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                return;
+            }
             ctx.response_jsvalue = value;
             assert(!ctx.flags.response_protected);
             ctx.flags.response_protected = true;
@@ -1553,17 +1556,39 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             _.request_body_buf.clearAndFree(bun.default_allocator);
 
+            let any_js_calls = false;
+            const globalThis = _.server.?.globalThis;
             // if we cannot, we have to reject pending promises
             // first, we reject the request body promise
             if (body := _.request_body) {
                 // User called .blob(), .json(), text(), or .arrayBuffer() on the Request object
                 // but we received nothing or the connection was aborted
                 if (body.value == .Locked) {
-                    body.value.toErrorInstance(.{ .AbortReason = .ConnectionClosed }, _.server.?.globalThis)?;
-                    return true;
+                    body.value.toErrorInstance(.{ .AbortReason = .ConnectionClosed }, globalThis)?;
+                    any_js_calls = true;
                 }
             }
-            return false;
+
+            let strong = _.request_body_readable_stream_ref;
+            _.request_body_readable_stream_ref = .{};
+            const _guard_strong = DeinitGuard<@TypeOf(&strong)>{ val: &strong };
+            if (readable := strong.get(globalThis)) {
+                readable.value.ensureStillAlive();
+                if (readable.ptr == .Bytes) {
+                    const bytes = readable.ptr.Bytes;
+                    if (!bytes.has_received_last_chunk) {
+                        let err_val = jsc.WebCore.Body.Value.ValueError{ .AbortReason = .ConnectionClosed };
+                        let stream_err = err_val.toStreamError(globalThis);
+                        bytes.onData(
+                            { err: stream_err },
+                            bun.default_allocator,
+                        )?;
+                        any_js_calls = true;
+                    }
+                }
+            }
+
+            return any_js_calls;
         }
         fn detachResponse(*_) {
             _.request_body_buf.clearAndFree(bun.default_allocator);
@@ -1778,6 +1803,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
 
             if (response := response_value.as(jsc.WebCore.Response)) {
+                if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                    return;
+                }
                 ctx.response_jsvalue = response_value;
                 ctx.response_jsvalue.ensureStillAlive();
                 ctx.flags.response_protected = false;
@@ -1840,6 +1868,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             return;
                         }
                         let response = response_opt.?;
+                        if (ctx.rejectUnsendableResponse(response.statusCode())) {
+                            return;
+                        }
 
                         ctx.response_jsvalue = fulfilled_value;
                         ctx.response_jsvalue.ensureStillAlive();
@@ -1875,6 +1906,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     },
                 }
             }
+
+            ctx.renderMissingInvalidResponse(response_value);
         }
 
         static fn handleResolveStream(req: *RequestContext) {
@@ -1893,7 +1926,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 wrapper.sink.destroy();
             }
 
-            if (sink_done) {
+            if (sink_done && (req.resp == null || req.resp.?.hasResponded())) {
                 const had_resp = req.resp != null;
                 req.detachResponse();
                 req.endRequestStreamingAndDrain();
@@ -1971,7 +2004,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 wrapper.sink.destroy();
             }
 
-            if (sink_done) {
+            if (sink_done && (req.resp == null || req.resp.?.hasResponded())) {
                 const had_resp = req.resp != null;
                 req.detachResponse();
                 req.endRequestStreamingAndDrain();
@@ -2750,9 +2783,38 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.response_weakref = .initRef(response);
         }
 
+        fn rejectUnsendableResponse(*_, status: u16): bool {
+            if (HTTPStatusText.isSendable(status)) {
+                return false;
+            }
+            if (server := _.server) {
+                const globalThis = server.globalThis;
+                const err = globalThis.createErrorInstance(
+                    "Cannot send a Response with status {d}. HTTP status codes must be between 100 and 999 (Response.error() returns status 0).",
+                    .{status},
+                );
+                _.runErrorHandler(err);
+                return true;
+            }
+            _.renderProductionError(500);
+            return true;
+        }
+
         fn render(*_, response: *jsc.WebCore.Response) {
             ctxLog("render", .{});
+            if (_.method == .HEAD) {
+                if (resp := _.resp) {
+                    let pair = HeaderResponsePair{ .this = _, .response = response };
+                    resp.runCorkedWithType(&pair, doRenderHeadResponse);
+                }
+                return;
+            }
             _.setResponse(response);
+
+            if (HTTPStatusText.isNullBody(response.statusCode())) {
+                _.doRenderNullBodyStatus();
+                return;
+            }
 
             _.doRender();
         }

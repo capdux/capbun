@@ -366,6 +366,15 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                 var summary = Summary{  };
                 _ = &summary;
                 const is_root = (id_mapping != null);
+                const none_named = (if (update_requests) |updates| (updates.len == 0) else true);
+                const named_update_here = (none_named or brk: {
+                var scope = bun.install.update_scope.UpdateScope.of(pm);
+                _ = &scope;
+                defer {
+                _ = scope.deinit();
+                }
+                break :brk scope.containsWorkspace((from_package.resolution.tag == .root), from_package.name_hash, (if (@typeInfo(@TypeOf(from_package)) == .@"enum" or @typeInfo(@TypeOf(from_package)) == .@"union") @tagName(from_package) else from_package.name).slice(from_lockfile.buffers.string_bytes.items));
+});
                 var to_deps = to.dependencies.get(to_lockfile.buffers.dependencies.items);
                 _ = &to_deps;
                 const from_deps = from_package.dependencies.get(from_lockfile.buffers.dependencies.items);
@@ -616,6 +625,9 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                         if (update_requests) |updates| {
                             _ = &updates;
                             const should_update = (if ((updates.len == 0)) true else brk: {
+                            if ((!named_update_here)) {
+                                break :brk false;
+                            }
                             for (cp_iter_slice(updates)) |request| {
                                 _ = &request;
                                 if (((from_dep.*).name_hash == request.name_hash)) {

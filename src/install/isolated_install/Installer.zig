@@ -1244,9 +1244,11 @@ pub const Installer = struct {
     trusted_dependencies_from_update_requests: std.AutoArrayHashMapUnmanaged(TruncatedPackageNameHash, void),
     global_store_path: ?[:0]const u8,
     global_store_tmp_suffix: u64,
+    left_out_entries: std.ArrayListUnmanaged(Store.Entry.Id) = .{},
 
 pub fn deinit(self: *Installer) void {
             _ = self.trusted_dependencies_from_update_requests.deinit(self.lockfile.allocator);
+            _ = self.left_out_entries.deinit(self.lockfile.allocator);
     }
 
 pub fn isNewlyTrusted(self: *Installer, entry_id: Store.Entry.Id) bool {
@@ -1418,8 +1420,11 @@ else => {
                 if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_7| { _ = &__ce_7;  }
             }
             switch (pkg_res.tag) {
-.uninitialized, .single_file_module, .root, .workspace, .symlink => {
+.uninitialized, .single_file_module, .root, .workspace => {
 
+},
+.symlink => {
+_ = bun.handleOom(self.left_out_entries.append(self.lockfile.allocator, entry_id));
 },
 else => {
 
@@ -1439,6 +1444,96 @@ var store_path = DeinitGuard(RelPathAuto){ .val = .init() };
             self.summary.fail = (self.summary.fail + 1);
             _ = self.decrementPendingTasks();
             _ = self.resumeUnblockedTasks();
+    }
+
+pub fn unlinkLeftOutEntries(self: *Installer) void {
+            if ((self.left_out_entries.items.len == 0)) {
+                return;
+            }
+            const entries = self.store.entries.slice();
+            const entry_deps_list = entries.items(.dependencies);
+            const entry_node_ids = entries.items(.node_id);
+            const entry_hoisted = entries.items(.hoisted);
+            const nodes = self.store.nodes.slice();
+            const node_pkg_ids = nodes.items(.pkg_id);
+            const node_dep_ids = nodes.items(.dep_id);
+            const pkgs = self.lockfile.packages.slice();
+            const pkg_names = pkgs.items(.name);
+            const pkg_resolutions = pkgs.items(.resolution);
+            const dependencies = self.lockfile.buffers.dependencies.items;
+            const string_buf = self.lockfile.buffers.string_bytes.items;
+            var entry_idx: usize = 0;
+            _ = &entry_idx;
+            while ((entry_idx < entry_deps_list.len)) : (entry_idx = (entry_idx + 1)) {
+                const entry_id = Store.Entry.Id.@"from"(@as(u32, @intCast(entry_idx)));
+                if (self.entryUsesGlobalStore(entry_id)) {
+                    continue;
+                }
+                const node_id = entry_node_ids[@as(usize, @intCast(entry_idx))];
+                const pkg_id = node_pkg_ids[@as(usize, @intCast(node_id.get()))];
+                const dep_id = node_dep_ids[@as(usize, @intCast(node_id.get()))];
+                const pkg_res = pkg_resolutions[@as(usize, @intCast(pkg_id))];
+                for (cp_iter_slice(entry_deps_list[@as(usize, @intCast(entry_idx))].slice())) |dep| {
+                    _ = &dep;
+                    var is_left_out = false;
+                    _ = &is_left_out;
+                    for (self.left_out_entries.items) |lo| {
+                        _ = &lo;
+                        if ((lo.get() == dep.entry_id.get())) {
+                            is_left_out = true;
+                            break;
+                        }
+                    }
+                    if ((!is_left_out)) {
+                        continue;
+                    }
+                    const dep_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep.dep_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep.dep_id))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(dep.dep_id))]) else dependencies[@as(usize, @intCast(dep.dep_id))].name).slice(string_buf);
+                    var dest = DeinitGuard(PathAuto){ .val = .initTopLevelDir() };
+                    _ = &dest;
+                    var __dest_moved = false; _ = &__dest_moved;
+                    defer if (!__dest_moved) { __dest_moved = true; const __T = @TypeOf(dest); if (@typeInfo(__T) == .optional) { if (dest) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dest.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dest; _drop_val.__cp_deinit(); } };
+                    _ = self.appendRealStoreNodeModulesPath((&dest.val), entry_id, .final);
+                    _ = dest.val.append(dep_name);
+                    if (self.entryStoreNodeModulesPackageName(dep_id, pkg_id, (&pkg_res), pkg_names)) |entry_nm_name| {
+                        _ = &entry_nm_name;
+                        if (strings.eqlLong(dep_name, entry_nm_name, true)) {
+                            _ = dest.val.append("node_modules");
+                            _ = dest.val.append(dep_name);
+                        }
+                    }
+                    const dest_z = dest.val.sliceZ();
+                    switch (sys.lstatat(FD.cwd(), dest_z)) {
+.result => |st| {
+if ((sys.kindFromMode(st.mode) == .sym_link)) {
+                        _ = sys.unlinkat(FD.cwd(), dest_z);
+                    }
+},
+.err => {
+
+},
+}
+                }
+            }
+            const hidden_nm = (((("node_modules" ++ std.fs.path.sep_str) ++ ".bun") ++ std.fs.path.sep_str) ++ "node_modules");
+            for (self.left_out_entries.items) |entry_id| {
+                _ = &entry_id;
+                if ((!entry_hoisted[@as(usize, @intCast(entry_id.get()))])) {
+                    continue;
+                }
+                const node_id = entry_node_ids[@as(usize, @intCast(entry_id.get()))];
+                const pkg_id = node_pkg_ids[@as(usize, @intCast(node_id.get()))];
+                const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(string_buf);
+                var hidden = DeinitGuard(PathAuto){ .val = .init() };
+                _ = &hidden;
+                var __hidden_moved = false; _ = &__hidden_moved;
+                defer if (!__hidden_moved) { __hidden_moved = true; const __T = @TypeOf(hidden); if (@typeInfo(__T) == .optional) { if (hidden) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { hidden.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = hidden; _drop_val.__cp_deinit(); } };
+                _ = hidden.val.append(hidden_nm);
+                _ = hidden.val.append(pkg_name);
+                const scope = bun.path.dirname(hidden.val.slice(), .auto);
+                if (install.prune.removePlantedLinks(scope, hidden_nm.len)) {
+                    _ = sys.unlinkat(FD.cwd(), hidden.val.sliceZ());
+                }
+            }
     }
 
 pub fn decrementPendingTasks(self: *Installer) void {
@@ -1545,8 +1640,8 @@ pub fn resumeUnblockedTasks(self: *Installer) void {
             {
                 var id_int: i32 = 0;
                 _ = &id_int;
-                const __end_5 = self.store.entries.len;
-                while (id_int < __end_5) : (id_int += 1) {
+                const __end_8 = self.store.entries.len;
+                while (id_int < __end_8) : (id_int += 1) {
                     const entry_id: Store.Entry.Id = Store.Entry.Id.from(@intCast(id_int));
                     const entry_step = entry_steps[@as(usize, @intCast(entry_id.get()))].load(.monotonic);
                     if ((entry_step != .blocked)) {

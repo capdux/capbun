@@ -7,6 +7,7 @@ const {
   validateHeaderValue,
 } = require("node:_http_common");
 const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger } = require("internal/validators");
+const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
 const { ConnResetException } = require("internal/shared");
 
 const { isPrimary } = require("internal/cluster/isPrimary");
@@ -422,6 +423,7 @@ Server.prototype.listen = function () {
       if (otherTLS && $isObject(otherTLS)) {
         tls = normalizeServerTls({ ...otherTLS });
       }
+      addServerAbortSignalOption(this, arguments[0]);
     } else if (typeof arguments[0] === "string" && !(Number(arguments[0]) >= 0)) {
       // (path[...][, cb])
       socketPath = arguments[0];
@@ -449,6 +451,7 @@ Server.prototype.listen = function () {
 
   if ($isCallable(arguments[arguments.length - 1])) {
     onListen = arguments[arguments.length - 1];
+    this.once("listening", onListen);
   }
 
   try {
@@ -497,7 +500,7 @@ Server.prototype.listen = function () {
 
     server[kRealListen](tls, port, host, socketPath, true, onListen);
   } catch (err) {
-    setTimeout(() => server.emit("error", err), 1);
+    process.nextTick(() => server.emit("error", err));
   }
 
   return this;
@@ -705,10 +708,6 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       this[serverSymbol]?.unref?.();
     }
 
-    if ($isCallable(onListen)) {
-      this.once("listening", onListen);
-    }
-
     if (this[kDeferredTimeouts]) {
       for (const { msecs, callback } of this[kDeferredTimeouts]) {
         this.setTimeout(msecs, callback);
@@ -716,7 +715,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       delete this[kDeferredTimeouts];
     }
 
-    setTimeout(emitListeningNextTick, 1, this, this[serverSymbol]?.hostname, this[serverSymbol]?.port);
+    process.nextTick(emitListeningNextTick, this, this[serverSymbol]?.hostname, this[serverSymbol]?.port);
   }
 };
 

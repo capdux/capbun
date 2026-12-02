@@ -441,7 +441,7 @@ pub fn attachAbortSignal(self: *Response, globalObject: *jsc.JSGlobalObject, sig
         }
         var listener = bun.new(BodyAbortListener, BodyAbortListener{ .response = self, .global = globalObject });
         _ = &listener;
-        listener.signal = signal.listen(BodyAbortListener, listener, BodyAbortListener.onAbort);
+        listener.signal = signal.ref().listen(BodyAbortListener, listener, BodyAbortListener.onAbort);
         self.#abort_listener = listener;
 }
 

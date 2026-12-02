@@ -266,10 +266,16 @@ pub fn installWithManager(manager: *PackageManager, ctx: Command.Context, root_p
         _ = &needs_new_lockfile;
         manager.options.enable.force_save_lockfile = ((manager.options.enable.force_save_lockfile or changed_config_version) or ((load_result == .ok) and ((load_result.ok.migrated != .none) or ((load_result.ok.format == .binary) and ((manager.options.save_text_lockfile) orelse (false))))));
         const bare_update = ((manager.subcommand == .update) and (manager.update_requests.len == 0));
+        const named_update = (manager.to_update and (manager.update_requests.len > 0));
         var transitive = bun.install.update_transitive.TransitiveUpdate.initEmpty(manager.allocator);
         _ = &transitive;
         defer {
         _ = transitive.deinit();
+        }
+        var named_moved = std.array_list.Managed(bun.install.update_transitive.DepMove).init(manager.allocator);
+        _ = &named_moved;
+        defer {
+        _ = named_moved.deinit();
         }
         if ((manager.to_update and (load_result == .ok))) {
             var scope = bun.install.update_scope.UpdateScope.of(manager);
@@ -357,9 +363,9 @@ loaded_package_count = manager.lockfile.packages.len;
                         const tag_total = (original.tag.pre.len() + original.tag.build.len());
                         if ((tag_total > 0)) {
                             const tag_buf = bun.handleOom(manager.allocator.alloc(u8, tag_total));
-                            var ptr = tag_buf;
-                            _ = &ptr;
-                            original.tag = (if (@typeInfo(@TypeOf(original_resolution)) == .@"enum") @intFromEnum(original_resolution) else original_resolution.value).npm.version.tag.cloneInto(lockfile.buffers.string_bytes.items, (&ptr));
+                            var offset: usize = 0;
+                            _ = &offset;
+                            original.tag = (if (@typeInfo(@TypeOf(original_resolution)) == .@"enum") @intFromEnum(original_resolution) else original_resolution.value).npm.version.tag.cloneInto(lockfile.buffers.string_bytes.items, tag_buf, (&offset));
                             entry_ptr.original_version_string_buf = tag_buf;
                         }
                         entry_ptr.original_version = original;
@@ -415,7 +421,7 @@ loaded_package_count = manager.lockfile.packages.len;
         _ = @memset(mapping, invalid_package_id);
         manager.summary = try Package.Diff.generate(manager, manager.allocator, manager.log, manager.lockfile, (&lockfile), (&root), (&maybe_root), (if (manager.to_update) manager.update_requests else null), mapping);
         had_any_diffs = manager.summary.hasDiffs();
-        if (had_any_diffs) {
+        if ((had_any_diffs or named_update)) {
             direct_deps_before = bun.install.update_transitive.DirectDependencies.snapshot(manager.allocator, manager.lockfile);
         }
         if ((!had_any_diffs)) {
@@ -657,7 +663,31 @@ else => {
 
 },
 }
+        const lockfile_name = loadedLockfileName((&load_result));
+        if (((!needs_new_lockfile) and named_update)) {
+            _ = try enqueueNamedUpdates(manager, (&direct_deps_before), lockfile_name, (&named_moved));
+        }
         if (needs_new_lockfile) {
+            if (named_update) {
+                var unknown = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, manager.update_requests.len));
+                _ = &unknown;
+                defer {
+                _ = unknown.deinit();
+                }
+                var out_of_scope = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, manager.update_requests.len));
+                _ = &out_of_scope;
+                defer {
+                _ = out_of_scope.deinit();
+                }
+                var req_i: usize = 0;
+                _ = &req_i;
+                while ((req_i < manager.update_requests.len)) : (req_i = (req_i + 1)) {
+                    if ((manager.update_requests[@as(usize, @intCast(req_i))].e_string == null)) {
+                        _ = unknown.set(req_i);
+                    }
+                }
+                _ = reportUnknownOrOutOfScopeUpdates(manager, lockfile_name, (&unknown), (&out_of_scope));
+            }
             root = .{};
             _ = manager.lockfile.initEmpty(manager.allocator);
             if ((manager.options.enable.frozen_lockfile and (load_result != .not_found))) {
@@ -757,12 +787,16 @@ else => {
         _ = manager.log.reset();
         if (bare_update) {
             _ = transitive.redirectDependents(manager.lockfile);
+        } else {
+            if (named_update) {
+                _ = bun.install.update_transitive.redirectMovedEdges(manager.lockfile, named_moved.items);
+            }
         }
         if ((manager.subcommand != .dedupe)) {
             _ = bun.install.dedupe.collapseAppended(manager, loaded_package_count);
         }
         _ = bun.install.update_transitive.printKeptPatched(manager);
-        _ = transitive.printPlan(manager, (&direct_deps_before), &.{});
+        _ = transitive.printPlan(manager, (&direct_deps_before), named_moved.items);
         const lockfile_before_clean = manager.lockfile;
         manager.lockfile = try manager.lockfile.cleanWithLogger(manager, manager.update_requests, manager.log, manager.options.enable.exact_versions, log_level);
         if (((manager.subcommand == .update) and (!manager.options.dry_run))) {
@@ -986,6 +1020,9 @@ else => {
         if (should_save_lockfile) {
             _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
         }
+        if ((manager.options.global and manager.options.do.install_packages)) {
+            _ = bun.install.Bin.Linker.linkFreeGlobalBins(manager.lockfile, manager.options.bin_path);
+        }
         if (needs_new_lockfile) {
             manager.summary.add = @as(u32, @truncate(manager.lockfile.packages.len));
         }
@@ -1149,6 +1186,250 @@ pub fn addDependencyError(manager: *PackageManager, dependency: *const Dependenc
         } else {
             _ = (manager.log.addZigErrorWithNote(manager.allocator, e, fmt_str, .{ path_arg })) catch unreachable;
         }
+}
+
+pub fn loadedLockfileName(load_result: *const Lockfile.LoadResult) []const u8 {
+        if ((load_result.* == .ok)) {
+            if ((load_result.ok.format == .binary)) {
+                return "bun.lockb";
+            }
+        }
+        return "bun.lock";
+}
+
+pub fn indexOfUpdateRequest(manager: *const PackageManager, name_hash: PackageNameHash, name: []const u8) ?usize {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < manager.update_requests.len)) : (i = (i + 1)) {
+            const req = manager.update_requests[@as(usize, @intCast(i))];
+            if (((req.name_hash == name_hash) and (((if (@typeInfo(@TypeOf(req)) == .@"enum" or @typeInfo(@TypeOf(req)) == .@"union") @tagName(req) else req.name).len == 0) or strings.eqlLong((if (@typeInfo(@TypeOf(req)) == .@"enum" or @typeInfo(@TypeOf(req)) == .@"union") @tagName(req) else req.name), name, true)))) {
+                return i;
+            }
+        }
+        return null;
+}
+
+pub fn indexOfNamedUpdate(manager: *const PackageManager, dependency: *const Dependency, package_id: PackageID) ?usize {
+        const buf = manager.lockfile.buffers.string_bytes.items;
+        if (indexOfUpdateRequest(manager, dependency.name_hash, (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).slice(buf))) |i| {
+            _ = &i;
+            return i;
+        }
+        if ((package_id != invalid_package_id)) {
+            const name_hash = manager.lockfile.packages.items(.name_hash)[@as(usize, @intCast(package_id))];
+            if ((name_hash == dependency.name_hash)) {
+                return null;
+            }
+            const pkg_name = manager.lockfile.packages.items(.name)[@as(usize, @intCast(package_id))].slice(buf);
+            return indexOfUpdateRequest(manager, name_hash, pkg_name);
+        }
+        const realname = Dependency.realname(dependency);
+        if (realname.eql((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name), buf, buf)) {
+            return null;
+        }
+        const realname_str = realname.slice(buf);
+        return indexOfUpdateRequest(manager, Semver.String.Builder.stringHash(realname_str), realname_str);
+}
+
+pub fn workspacesReachingRequest(manager: *const PackageManager, scope: *const bun.install.update_scope.UpdateScope, request_index: usize) std.array_list.Managed(string) {
+        const lockfile = manager.lockfile;
+        const buf = lockfile.buffers.string_bytes.items;
+        const packages = lockfile.packages.slice();
+        const package_resolutions = packages.items(.resolution);
+        const names = packages.items(.name);
+        const name_hashes = packages.items(.name_hash);
+        const dep_lists = packages.items(.dependencies);
+        const res_lists = packages.items(.resolutions);
+        var owners = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, packages.len));
+        _ = &owners;
+        defer {
+        _ = owners.deinit();
+        }
+        const all_deps = lockfile.buffers.dependencies.items;
+        const all_resolutions = lockfile.buffers.resolutions.items;
+        var pkg_id: usize = 0;
+        _ = &pkg_id;
+        while ((pkg_id < packages.len)) : (pkg_id = (pkg_id + 1)) {
+            const deps = dep_lists[@as(usize, @intCast(pkg_id))].get(all_deps);
+            const res = res_lists[@as(usize, @intCast(pkg_id))].get(all_resolutions);
+            var j: usize = 0;
+            _ = &j;
+            while ((j < deps.len)) : (j = (j + 1)) {
+                if (indexOfNamedUpdate(manager, (&deps[@as(usize, @intCast(j))]), res[@as(usize, @intCast(j))])) |idx| {
+                    _ = &idx;
+                    if ((idx == request_index)) {
+                        _ = owners.set(pkg_id);
+                        break;
+                    }
+                }
+            }
+        }
+        var workspaces = std.array_list.Managed(string).init(manager.allocator);
+        _ = &workspaces;
+        if ((owners.count() == 0)) {
+            return workspaces;
+        }
+        var importer: usize = 0;
+        _ = &importer;
+        while ((importer < packages.len)) : (importer = (importer + 1)) {
+            const tag = package_resolutions[@as(usize, @intCast(importer))].tag;
+            if (((tag != .root) and (tag != .workspace))) {
+                continue;
+            }
+            const name = names[@as(usize, @intCast(importer))].slice(buf);
+            if (((name.len == 0) or scope.containsWorkspace((tag == .root), name_hashes[@as(usize, @intCast(importer))], name))) {
+                continue;
+            }
+            var importer_roots: [1]PackageID = .{ @intCast(importer) };
+            _ = &importer_roots;
+            var reached = bun.handleOom(Lockfile.reachable.packagesFrom(manager.allocator, lockfile, all_resolutions, (&importer_roots), false, Lockfile.reachable.Options.all(0)));
+            _ = &reached;
+            defer {
+            _ = reached.deinit();
+            }
+            var pid: usize = 0;
+            _ = &pid;
+            while ((pid < packages.len)) : (pid = (pid + 1)) {
+                if ((owners.isSet(pid) and reached.isSet(pid))) {
+                    _ = bun.handleOom(workspaces.append(name));
+                    break;
+                }
+            }
+        }
+        return workspaces;
+}
+
+pub fn reportUnknownOrOutOfScopeUpdates(manager: *const PackageManager, lockfile_name: []const u8, unknown: *const bun.bit_set.DynamicBitSet, out_of_scope: *const bun.bit_set.DynamicBitSet) void {
+        if (((unknown.count() == 0) and (out_of_scope.count() == 0))) {
+            return;
+        }
+        if ((manager.options.log_level == .silent)) {
+            _ = Global.exit(1);
+        }
+        _ = Output.flush();
+        var scope = bun.install.update_scope.UpdateScope.of(manager);
+        _ = &scope;
+        defer {
+        _ = scope.deinit();
+        }
+        const of_what = (if ((scope.targets != null)) "the selected workspaces" else "this workspace");
+        var i: usize = 0;
+        _ = &i;
+        while ((i < manager.update_requests.len)) : (i = (i + 1)) {
+            if ((!out_of_scope.isSet(i))) {
+                continue;
+            }
+            const name = manager.update_requests[@as(usize, @intCast(i))].getName();
+            _ = Output.errGeneric("\"{s}\" is not a dependency of {s}", .{ name, of_what });
+            _ = Output.prettyErrorln("    <cyan>bun update -r {s}<r>", .{ name });
+            var reaching = workspacesReachingRequest(manager, (&scope), i);
+            _ = &reaching;
+            defer {
+            _ = reaching.deinit();
+            }
+            for (reaching.items) |workspace| {
+                _ = &workspace;
+                _ = Output.prettyErrorln("    <cyan>bun update --filter {s} {s}<r>", .{ workspace, name });
+            }
+        }
+        i = 0;
+        while ((i < manager.update_requests.len)) : (i = (i + 1)) {
+            if ((!unknown.isSet(i))) {
+                continue;
+            }
+            const name = manager.update_requests[@as(usize, @intCast(i))].getName();
+            _ = Output.errGeneric("\"{s}\" is not in {s}", .{ name, lockfile_name });
+            _ = Output.prettyErrorln("    <cyan>bun add {s}<r>", .{ name });
+        }
+        _ = Output.flush();
+        _ = Global.exit(1);
+}
+
+pub fn enqueueNamedUpdates(manager: *PackageManager, direct: *const bun.install.update_transitive.DirectDependencies, lockfile_name: []const u8, moved: *std.array_list.Managed(bun.install.update_transitive.DepMove)) !void {
+        var scope = bun.install.update_scope.UpdateScope.of(manager);
+        _ = &scope;
+        defer {
+        _ = scope.deinit();
+        }
+        var walkable = scope.walkableRows(manager.lockfile);
+        _ = &walkable;
+        defer {
+        _ = walkable.deinit();
+        }
+        var plannable_peers = bun.install.update_transitive.plannablePeerRows(manager.lockfile, direct);
+        _ = &plannable_peers;
+        defer {
+        _ = plannable_peers.deinit();
+        }
+        const requests = manager.update_requests.len;
+        var matched = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, requests));
+        _ = &matched;
+        defer {
+        _ = matched.deinit();
+        }
+        var matched_elsewhere = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, requests));
+        _ = &matched_elsewhere;
+        defer {
+        _ = matched_elsewhere.deinit();
+        }
+        var peer_rows = std.array_list.Managed(DependencyID).init(manager.allocator);
+        _ = &peer_rows;
+        defer {
+        _ = peer_rows.deinit();
+        }
+        const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
+        var dependency_i: usize = 0;
+        _ = &dependency_i;
+        while ((dependency_i < dependencies_len)) : (dependency_i = (dependency_i + 1)) {
+            const row: DependencyID = @intCast(dependency_i);
+            const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
+            const package_id = manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_i))];
+            const req_opt = indexOfNamedUpdate(manager, (&dependency), package_id);
+            if ((req_opt == null)) {
+                continue;
+            }
+            const request = req_opt.?;
+            if ((!walkable.isSet(dependency_i))) {
+                _ = matched_elsewhere.set(request);
+                continue;
+            }
+            _ = matched.set(request);
+            if ((((package_id == invalid_package_id) or dependency.behavior.isBundled()) or dependency.behavior.isWorkspace())) {
+                continue;
+            }
+            if (dependency.behavior.isPeer()) {
+                if (plannable_peers.isSet(dependency_i)) {
+                    _ = bun.handleOom(peer_rows.append(row));
+                }
+                continue;
+            }
+            manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dependency_i)] = invalid_package_id;
+            _ = bun.handleOom(moved.append(bun.install.update_transitive.DepMove{ .dep_id = row, .from_id = package_id }));
+            if (manager.enqueueDependencyWithMain(row, (&dependency), invalid_package_id, false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dependency), e); }
+        }
+        var unknown = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, requests));
+        _ = &unknown;
+        defer {
+        _ = unknown.deinit();
+        }
+        var out_of_scope = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, requests));
+        _ = &out_of_scope;
+        defer {
+        _ = out_of_scope.deinit();
+        }
+        var req_i: usize = 0;
+        _ = &req_i;
+        while ((req_i < requests)) : (req_i = (req_i + 1)) {
+            if ((!matched.isSet(req_i))) {
+                if (matched_elsewhere.isSet(req_i)) {
+                    _ = out_of_scope.set(req_i);
+                } else {
+                    _ = unknown.set(req_i);
+                }
+            }
+        }
+        _ = reportUnknownOrOutOfScopeUpdates(manager, lockfile_name, (&unknown), (&out_of_scope));
+        _ = try bun.install.update_transitive.enqueuePeerRows(manager, peer_rows.items, moved);
 }
 
 pub fn runAndWaitFn(comptime check_peers: bool, comptime only_pre_patch: bool) *const fn (*PackageManager) anyerror!void {

@@ -2089,7 +2089,7 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                     }
                 }
             }
-            if ((self.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest)) {
+            if ((self.config.is_node_http and (self.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest))) {
                 self.config.onNodeHTTPRequest = new_config.onNodeHTTPRequest;
                 if (self.js_value.tryGet()) |server_js_value| {
                     _ = &server_js_value;
@@ -2215,6 +2215,10 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             if (globalThis.hasException()) {
                 _ = new_config.deinit();
                 return error.JSError;
+            }
+            if (((!self.config.is_node_http) and new_config.is_node_http)) {
+                _ = new_config.deinit();
+                return globalThis.throwInvalidArguments("Cannot reload a Bun.serve() server with onNodeHTTPRequest", .{});
             }
             _ = self.onReloadFromZig((&new_config), globalThis);
             return ((self.js_value.tryGet()) orelse (.js_undefined));

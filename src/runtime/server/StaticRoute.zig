@@ -154,6 +154,9 @@ pub fn memoryCost(self: StaticRoute) usize {
 pub fn fromJS(globalThis: *jsc.JSGlobalObject, argument: jsc.JSValue) bun.JSError!?*StaticRoute {
         if (argument.as(jsc.WebCore.Response)) |response| {
             _ = &response;
+            if ((!HTTPStatusText.isSendable(response.statusCode()))) {
+                return globalThis.throwInvalidArguments("Cannot use a Response with status {d} as a static route. HTTP status codes must be between 100 and 999 (Response.error() returns status 0).", .{ response.statusCode() });
+            }
             const bodyValue = response.getBodyValue();
             const was_string = bodyValue.wasString();
             _ = bodyValue.toBlobIfPossible();

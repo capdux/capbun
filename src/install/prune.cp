@@ -1858,9 +1858,7 @@ fn unlinkLinks(
     }
 }
 
-fn pruneBins(allocator: Allocator, dir: FD) {
-    const bin = openRealSubdir(dir, ".bin") ?? return;
-    defer bin.close();
+fn removeDanglingBins(allocator: Allocator, bin: FD, global_bin_path: ([]const u8)?, global_node_modules: ([]const u8)?) {
     let dangling = std.array_list.Managed([]u8).init(allocator);
     defer {
         for (s of dangling.items) allocator.free(s);
@@ -1870,12 +1868,87 @@ fn pruneBins(allocator: Allocator, dir: FD) {
     while (entry_opt := iter.next().unwrap() catch null) {
         const name = entry_opt.name.slice();
         if (entryKind(bin, name, entry_opt.kind) == .sym_link && isDangling(bin, name)) {
+            if (bin_path := global_bin_path) {
+                if (gnm := global_node_modules) {
+                    let dest_buf: bun.PathBuffer = undefined;
+                    const dest_z = bun.path.joinAbsStringBufZ(bin_path, &dest_buf, &.{name}, .auto);
+                    let link_buf: bun.PathBuffer = undefined;
+                    switch (bun.sys.readlink(dest_z, &link_buf)) {
+                        .result existing => {
+                            if (!bun.install.Bin.Linker.linkLeadsInto(dest_z, existing, gnm)) {
+                                continue;
+                            }
+                        },
+                        .err => continue,
+                    }
+                }
+            }
             dangling.append(allocator.dupe(u8, name) catch continue) catch continue;
         }
     }
     for (name of dangling.items) {
         * = removeLink(bin, name);
     }
+}
+
+pub fn pruneBins(allocator: Allocator, dir: FD) {
+    const bin = openRealSubdir(dir, ".bin") ?? return;
+    defer bin.close();
+    removeDanglingBins(allocator, bin, null, null);
+}
+
+pub fn pruneGlobalBins(allocator: Allocator, bin_path: []const u8, global_node_modules: []const u8) {
+    const bin = bun.sys.openatA(FD.cwd(), bin_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch return;
+    defer bin.close();
+    removeDanglingBins(allocator, bin, bin_path, global_node_modules);
+}
+
+pub fn unlinkUnhoisted(manager: *const PackageManager) {
+    const pattern = manager.options.hoist_pattern ?? return;
+    const hidden = bun.sys.openatA(FD.cwd(), "node_modules/.bun/node_modules", bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap() catch return;
+    defer hidden.close();
+    const Ctx = struct {
+        pat: @TypeOf(pattern),
+        static fn check(ctx: @This(), d: FD, alias: []const u8, name: []const u8): bool {
+            * = d;
+            * = name;
+            return !ctx.pat.isMatch(alias);
+        }
+    };
+    unlinkLinks(manager.allocator, hidden, Ctx{ pat: pattern }, Ctx.check);
+}
+
+fn removePlantedLink(dir: FD, path_z: [:0]const u8): bool {
+    switch (bun.sys.lstatat(dir, path_z)) {
+        .result st => {
+            if (bun.sys.kindFromMode(st.mode) == .sym_link) {
+                return bun.sys.unlinkat(dir, path_z) == .result;
+            }
+            return true;
+        },
+        .err e => {
+            const err_val = e.getErrno();
+            return err_val == .NOENT || err_val == .NOTDIR;
+        },
+    }
+}
+
+pub fn removePlantedLinks(path_str: []const u8, real_len_in: usize): bool {
+    const seps: []const u8 = if (comptime bun.Environment.isWindows) "/\\" else "/";
+    let real_len = real_len_in;
+    let buf: bun.PathBuffer = undefined;
+    while (real_len < path_str.len) {
+        const rest = path_str[real_len + 1 ..];
+        const next_sep = std.mem.indexOfAny(u8, rest, seps) ?? rest.len;
+        real_len += 1 + next_sep;
+        const sub = path_str[0..real_len];
+        @memcpy(buf[0..sub.len], sub);
+        buf[sub.len] = 0;
+        if (!removePlantedLink(FD.cwd(), buf[0..sub.len :0])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 fn housekeeping(allocator: Allocator, plan: *const Plan, layout: Layout, manager: *const PackageManager) {

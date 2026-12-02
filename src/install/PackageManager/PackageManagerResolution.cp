@@ -103,9 +103,9 @@ pub fn getInstalledVersionsFromDiskCache(client: *PackageManager, tags_buf: *std
         const total = version.tag.build.len() + version.tag.pre.len();
         if (total > 0) {
             tags_buf.ensureUnusedCapacity(total) catch unreachable;
-            let available = tags_buf.items.ptr[tags_buf.items.len..tags_buf.capacity];
-            const new_version = version.cloneInto(name, &available);
-            tags_buf.items.len += total;
+            let offset: usize = tags_buf.items.len;
+            const new_version = version.cloneInto(name, tags_buf.items.ptr[0..tags_buf.capacity], &offset);
+            tags_buf.items.len = offset;
             version = new_version;
         }
 

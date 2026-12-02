@@ -351,7 +351,7 @@ const target_cpu = manager.options.cpu;
                     if (bin_linker.err) |e| {
                         _ = &e;
                         if ((log_level != .silent)) {
-                            _ = (blk_catch_0: { break :blk_catch_0 ((manager.log.addErrorFmtOpts(manager.allocator, "Failed to link <b>{s}<r>: {s}", .{ alias, @errorName(e) }, .{})) catch |oom| { _ = &oom; break :blk_catch_0 bun.handleOom(oom); }); });
+                            if (manager.log.addErrorFmtOpts(manager.allocator, "Failed to link <b>{s}<r>: {s}", .{ alias, @errorName(e) }, .{})) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
                         }
                         if (self.options.enable.fail_early) {
                             _ = manager.crash();
@@ -405,7 +405,7 @@ pub fn runAvailableScripts(self: *PackageInstaller, log_level: Options.LogLevel)
                 if (self.canRunScripts(tree_id)) {
                     _ = self.pending_lifecycle_scripts.swapRemove(i);
                     const output_in_foreground = false;
-                    _ = (blk_catch_1: { break :blk_catch_1 ((self.manager.spawnPackageLifecycleScripts(self.command_ctx, entry.list, optional, output_in_foreground, null)) catch |e| { _ = &e; if ((log_level != .silent)) {
+                    if (self.manager.spawnPackageLifecycleScripts(self.command_ctx, entry.list, optional, output_in_foreground, null)) |_| {} else |e| { _ = &e; if ((log_level != .silent)) {
                         const fmt: []const u8 = "\n<r><red>error:<r> failed to spawn life-cycle scripts for <b>{s}<r>: {s}\n";
                         if (log_level.showProgress()) {
                             if (Output.enable_ansi_colors_stderr) {
@@ -421,8 +421,7 @@ pub fn runAvailableScripts(self: *PackageInstaller, log_level: Options.LogLevel)
                         _ = Global.exit(1);
                     }
                     _ = Output.flush();
-                    self.summary.fail = (self.summary.fail + 1);
-                    break :blk_catch_1 {}; }); });
+                    self.summary.fail = (self.summary.fail + 1); }
                 }
             }
     }
@@ -480,7 +479,7 @@ pub fn completeRemainingScripts(self: *PackageInstaller, log_level: Options.LogL
                 }
                 const optional = entry.optional;
                 const output_in_foreground = false;
-                _ = (blk_catch_2: { break :blk_catch_2 ((self.manager.spawnPackageLifecycleScripts(self.command_ctx, entry.list, optional, output_in_foreground, null)) catch |e| { _ = &e; if ((log_level != .silent)) {
+                if (self.manager.spawnPackageLifecycleScripts(self.command_ctx, entry.list, optional, output_in_foreground, null)) |_| {} else |e| { _ = &e; if ((log_level != .silent)) {
                     const fmt: []const u8 = "\n<r><red>error:<r> failed to spawn life-cycle scripts for <b>{s}<r>: {s}\n";
                     if (log_level.showProgress()) {
                         if (Output.enable_ansi_colors_stderr) {
@@ -496,8 +495,7 @@ pub fn completeRemainingScripts(self: *PackageInstaller, log_level: Options.LogL
                     _ = Global.exit(1);
                 }
                 _ = Output.flush();
-                self.summary.fail = (self.summary.fail + 1);
-                break :blk_catch_2 {}; }); });
+                self.summary.fail = (self.summary.fail + 1); }
             }
             while ((self.manager.pending_lifecycle_script_tasks.load(.monotonic) > 0)) {
                 _ = self.manager.reportSlowLifecycleScripts();
@@ -652,13 +650,13 @@ pub fn getInstalledPackageScriptsCount(self: *PackageInstaller, alias: []const u
             _ = (&_guard_tlf);
             var string_builder = temp_lockfile.stringBuilder();
             _ = &string_builder;
-            _ = (blk_catch_3: { break :blk_catch_3 ((temp.fillFromPackageJSON(self.lockfile.allocator, (&string_builder), self.manager.log, folder_path)) catch |e| { _ = &e; if ((log_level != .silent)) {
+            if (temp.fillFromPackageJSON(self.lockfile.allocator, (&string_builder), self.manager.log, folder_path)) |_| {} else |e| { _ = &e; if ((log_level != .silent)) {
                 _ = Output.errGeneric("failed to fill lifecycle scripts for <b>{s}<r>: {s}", .{ alias, @errorName(e) });
             }
             if (self.manager.options.enable.fail_early) {
                 _ = Global.crash();
             }
-            return 0; }); });
+            return 0; }
             break :brk temp;
 };
             if (comptime Environment.allow_assert) {
@@ -851,7 +849,7 @@ if (comptime Environment.allow_assert) {
                 if ((resolution.tag.canEnqueueInstallTask() and installer.packageMissingFromCache(self.manager, package_id, resolution.tag))) {
                     if (comptime (!needs_verify)) {
                         const name_str = alias.slice(self.lockfile.buffers.string_bytes.items);
-                        _ = ((self.manager.log.addErrorFmt(null, bun.logger.Loc.Empty, self.manager.allocator, "Package \"{s}\" was downloaded but is missing from the cache", .{ name_str })) catch unreachable);
+                        _ = (self.manager.log.addErrorFmt(null, bun.logger.Loc.Empty, self.manager.allocator, "Package \"{s}\" was downloaded but is missing from the cache", .{ name_str })) catch unreachable;
                         self.summary.fail = (self.summary.fail + 1);
                         _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
                         return;
@@ -872,7 +870,7 @@ const url = self.manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(resolution)) ==
                     var ___guard_url_moved = false; _ = &___guard_url_moved;
                     defer if (!___guard_url_moved) { ___guard_url_moved = true; const __T = @TypeOf(_guard_url); if (@typeInfo(__T) == .optional) { if (_guard_url) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_url.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_url; _drop_val.__cp_deinit(); } };
                     _ = (&_guard_url);
-                    _ = (blk_catch_7: { break :blk_catch_7 ((self.manager.enqueueTarballForDownload(dependency_id, package_id, url, context, download_patch_hash)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (self.manager.enqueueTarballForDownload(dependency_id, package_id, url, context, download_patch_hash)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -882,13 +880,13 @@ const url = self.manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(resolution)) ==
                                 _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
                             }
                         }
-                    } }); });
+                    } }
 },
 .local_tarball => {
 _ = self.manager.enqueueTarballForReading(dependency_id, package_id, alias.slice(self.lockfile.buffers.string_bytes.items), resolution, context);
 },
 .remote_tarball => {
-_ = (blk_catch_8: { break :blk_catch_8 ((self.manager.enqueueTarballForDownload(dependency_id, package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball.slice(self.lockfile.buffers.string_bytes.items), context, download_patch_hash)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+if (self.manager.enqueueTarballForDownload(dependency_id, package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball.slice(self.lockfile.buffers.string_bytes.items), context, download_patch_hash)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -898,7 +896,7 @@ _ = (blk_catch_8: { break :blk_catch_8 ((self.manager.enqueueTarballForDownload(
                                 _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
                             }
                         }
-                    } }); });
+                    } }
 },
 .npm => {
 if (comptime Environment.isDebug) {
@@ -906,7 +904,7 @@ if (comptime Environment.isDebug) {
                             _ = Output.debugWarn("package {s}@{f} missing tarball_url", .{ @TypeOf(pkg_name).slice((&pkg_name), self.lockfile.buffers.string_bytes.items), resolution.fmt(self.lockfile.buffers.string_bytes.items, .posix) });
                         }
                     }
-                    _ = (blk_catch_9: { break :blk_catch_9 ((self.manager.enqueuePackageForDownload(@TypeOf(pkg_name).slice((&pkg_name), self.lockfile.buffers.string_bytes.items), dependency_id, package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.url.slice(self.lockfile.buffers.string_bytes.items), context, download_patch_hash)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (self.manager.enqueuePackageForDownload(@TypeOf(pkg_name).slice((&pkg_name), self.lockfile.buffers.string_bytes.items), dependency_id, package_id, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.url.slice(self.lockfile.buffers.string_bytes.items), context, download_patch_hash)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -916,7 +914,7 @@ if (comptime Environment.isDebug) {
                                 _ = self.incrementTreeInstallCount(self.current_tree_id, (!is_pending_package_install), log_level);
                             }
                         }
-                    } }); });
+                    } }
 },
 else => {
 if (comptime Environment.allow_assert) {
@@ -938,7 +936,7 @@ if (comptime Environment.allow_assert) {
                     }
                 }
                 if (((!is_pending_package_install) and (!self.canInstallPackageForTree(self.lockfile.buffers.trees.items, self.current_tree_id)))) {
-                    _ = (blk_catch_10: { break :blk_catch_10 ((self.trees[@as(usize, @intCast(self.current_tree_id))].pending_installs.append(self.manager.allocator, .{ .dependency_id = dependency_id, .tree_id = self.current_tree_id, .path = bun.handleOom(self.node_modules.path.clone()) })) catch |e| { _ = &e; break :blk_catch_10 bun.handleOom(e); }); });
+                    if (self.trees[@as(usize, @intCast(self.current_tree_id))].pending_installs.append(self.manager.allocator, .{ .dependency_id = dependency_id, .tree_id = self.current_tree_id, .path = bun.handleOom(self.node_modules.path.clone()) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     return;
                 }
                 var destination_dir = (blk_catch_11: { break :blk_catch_11 ((self.node_modules.makeAndOpenDir(self.root_node_modules_folder)) catch |e| { _ = &e; if ((log_level != .silent)) {
@@ -1015,12 +1013,12 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            _ = (blk_catch_13: { break :blk_catch_13 ((self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items))))) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items))))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             if ((self.lockfile.trusted_dependencies == null)) {
                                 self.lockfile.trusted_dependencies = .{};
                             }
                             const void_val: void = undefined;
-                            _ = (blk_catch_14: { break :blk_catch_14 ((self.lockfile.trusted_dependencies.?.put(self.manager.allocator, truncated_dep_name_hash, void_val)) catch |e| { _ = &e; break :blk_catch_14 bun.handleOom(e); }); });
+                            if (self.lockfile.trusted_dependencies.?.put(self.manager.allocator, truncated_dep_name_hash, void_val)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                     }
 };
@@ -1151,14 +1149,14 @@ if (comptime Environment.allow_assert) {
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            _ = (blk_catch_18: { break :blk_catch_18 ((self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items))))) catch |e| { _ = &e; break :blk_catch_18 bun.handleOom(e); }); });
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items))))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                         if (add_to_lockfile) {
                             if ((self.lockfile.trusted_dependencies == null)) {
                                 self.lockfile.trusted_dependencies = .{};
                             }
                             const void_val: void = undefined;
-                            _ = (blk_catch_19: { break :blk_catch_19 ((self.lockfile.trusted_dependencies.?.put(self.manager.allocator, truncated_dep_name_hash, void_val)) catch |e| { _ = &e; break :blk_catch_19 bun.handleOom(e); }); });
+                            if (self.lockfile.trusted_dependencies.?.put(self.manager.allocator, truncated_dep_name_hash, void_val)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }
                     }
 };
@@ -1202,7 +1200,7 @@ pub fn enqueueLifecycleScripts(self: *PackageInstaller, folder_name: []const u8,
                     _ = self.manager.setNodeName(scripts_node, scripts_list.?.package_name, PackageManager.ProgressStrings.script_emoji, true);
                     _ = scripts_node.setEstimatedTotalItems((scripts_node.unprotected_estimated_total_items + scripts_list.?.total));
                 }
-                _ = (blk_catch_21: { break :blk_catch_21 ((self.pending_lifecycle_scripts.append(self.manager.allocator, .{ .list = scripts_list.?, .tree_id = self.current_tree_id, .optional = optional })) catch |e| { _ = &e; break :blk_catch_21 bun.handleOom(e); }); });
+                if (self.pending_lifecycle_scripts.append(self.manager.allocator, .{ .list = scripts_list.?, .tree_id = self.current_tree_id, .optional = optional })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return true;
             }
             return false;
@@ -1408,3 +1406,25 @@ const Lockfile = install.Lockfile;
 const Package = Lockfile.Package;
 const PackageManager = install.PackageManager;
 const Options = PackageManager.Options;
+
+pub fn removePlacedPackage(lockfile: *const Lockfile, tree_id: Lockfile.Tree.Id, alias: []const u8) void {
+        var rel_buf: bun.PathBuffer = undefined;
+        _ = &rel_buf;
+        var depth_buf: [bun.MAX_PATH_BYTES]u32 = undefined;
+        _ = &depth_buf;
+        const rel_res = Lockfile.Tree.relativePathAndDepth(lockfile, tree_id, (&rel_buf), (&depth_buf), .node_modules);
+        const rel_path = rel_res[0];
+        var abs = AutoAbsPath.initTopLevelDir();
+        _ = &abs;
+        defer {
+        _ = abs.deinit();
+        }
+        _ = abs.append(rel_path);
+        const nm_fd = (blk_catch_23: { break :blk_catch_23 ((Syscall.openatA(FD.cwd(), abs.slice(), (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_23| { _ = &__ce_23; return; }); });
+        defer {
+        _ = nm_fd.close();
+        }
+        const nm_dir = nm_fd.stdDir();
+        if (nm_dir.deleteTree(alias)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+        _ = install.prune.pruneBins(lockfile.allocator, nm_fd);
+}

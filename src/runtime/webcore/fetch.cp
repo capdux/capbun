@@ -986,6 +986,11 @@ fn fetchImpl(
     if (sig := signal) {
         if (sig.aborted()) {
             const reason = sig.jsReason(globalThis);
+            if (body == .ReadableStream) {
+                if (stream := body.ReadableStream.get(globalThis)) {
+                    stream.cancelWithReason(globalThis, reason);
+                }
+            }
             return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, reason);
         }
     }

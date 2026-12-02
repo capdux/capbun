@@ -472,6 +472,10 @@ pub fn printImpl(
             const npm_name = sliceFn(&dependency.version.value.npm.name, string_buf);
             const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors);
             writer.print(fmt, .{npm_name})?;
+        } else if (dependency.version.tag == .dist_tag && !dependency.version.value.dist_tag.name.eql(dependency.name, string_buf, string_buf)) {
+            const npm_name = sliceFn(&dependency.version.value.dist_tag.name, string_buf);
+            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors);
+            writer.print(fmt, .{npm_name})?;
         }
 
         switch (bin.tag) {

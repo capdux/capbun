@@ -337,12 +337,17 @@ JSC_DECLARE_CUSTOM_GETTER(jsSqlStatementGetColumnTypes);
 JSC_DECLARE_CUSTOM_GETTER(jsSqlStatementGetColumnDeclaredTypes);
 JSC_DECLARE_CUSTOM_GETTER(jsSqlStatementGetSafeIntegers);
 JSC_DECLARE_CUSTOM_SETTER(jsSqlStatementSetSafeIntegers);
+JSC_DECLARE_CUSTOM_GETTER(jsSqlStatementGetReadonly);
+JSC_DECLARE_HOST_FUNCTION(jsSQLStatementSetColumnNameTransformFunction);
+JSC_DECLARE_HOST_FUNCTION(jsSQLStatementRunTailFunction);
 
-static JSValue createSQLiteError(JSC::JSGlobalObject* globalObject, sqlite3* db)
+static JSValue createSQLiteError(JSC::JSGlobalObject* globalObject, sqlite3* db, int64_t byteOffsetBase = 0)
 {
     auto& vm = JSC::getVM(globalObject);
     int code = sqlite3_extended_errcode(db);
-    int byteOffset = sqlite3_error_offset(db);
+    int64_t byteOffset = sqlite3_error_offset(db);
+    if (byteOffset >= 0)
+        byteOffset += byteOffsetBase;
 
     const char* msg = sqlite3_errmsg(db);
     WTF::String str = WTF::String::fromUTF8(msg);
@@ -374,16 +379,16 @@ static JSValue createSQLiteError(JSC::JSGlobalObject* globalObject, sqlite3* db)
 class SQLiteBindingsMap {
 public:
     SQLiteBindingsMap() = default;
-    SQLiteBindingsMap(uint16_t count = 0, bool trimLeadingPrefix = false)
+    SQLiteBindingsMap(uint32_t count = 0, bool trimLeadingPrefix = false)
     {
         this->trimLeadingPrefix = trimLeadingPrefix;
         hasLoadedNames = false;
         reset(count);
     }
 
-    void reset(uint16_t count = 0)
+    void reset(uint32_t count = 0)
     {
-        ASSERT(count <= std::numeric_limits<uint16_t>::max());
+        ASSERT(count <= std::numeric_limits<uint32_t>::max());
         if (this->count != count) {
             hasLoadedNames = false;
             bindingNames.clear();
@@ -441,7 +446,7 @@ public:
     }
 
     Vector<Identifier> bindingNames;
-    uint16_t count = 0;
+    uint32_t count = 0;
     bool hasLoadedNames : 1 = false;
     bool isOnlyIndexed : 1 = false;
     bool trimLeadingPrefix : 1 = false;
@@ -510,6 +515,7 @@ public:
     mutable JSC::WriteBarrier<JSC::JSObject> _prototype;
     mutable JSC::WriteBarrier<JSC::Structure> _structure;
     mutable JSC::WriteBarrier<JSC::JSObject> userPrototype;
+    mutable JSC::WriteBarrier<JSC::JSObject> columnNameTransform;
     size_t extraMemorySize = 0;
     SQLiteBindingsMap m_bindingNames = { 0, false };
     bool hasExecuted : 1 = false;
@@ -664,6 +670,7 @@ static const HashTableValue JSSQLStatementPrototypeTableValues[] = {
     { "isFinalized"_s, static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsSqlStatementGetIsFinalized, 0 } },
     { "columnTypes"_s, static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsSqlStatementGetColumnTypes, 0 } },
     { "declaredTypes"_s, static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsSqlStatementGetColumnDeclaredTypes, 0 } },
+    { "readonly"_s, static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsSqlStatementGetReadonly, 0 } },
     { "safeIntegers"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), NoIntrinsic, { HashTableValue::GetterSetterType, jsSqlStatementGetSafeIntegers, jsSqlStatementSetSafeIntegers } },
 };
 
@@ -700,6 +707,8 @@ private:
     {
         Base::finishCreation(vm);
         reifyStaticProperties(vm, JSSQLStatementPrototype::info(), JSSQLStatementPrototypeTableValues, *this);
+        putDirectNativeFunction(vm, globalObject, WebCore::builtinNames(vm).setColumnNameTransformPrivateName(), 1, jsSQLStatementSetColumnNameTransformFunction, ImplementationVisibility::Private, NoIntrinsic, PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum | 0);
+        putDirectNativeFunction(vm, globalObject, WebCore::builtinNames(vm).runTailPrivateName(), 1, jsSQLStatementRunTailFunction, ImplementationVisibility::Private, NoIntrinsic, PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum | 0);
     }
 };
 
@@ -711,6 +720,23 @@ Structure* createJSSQLStatementStructure(JSGlobalObject* globalObject)
     prototypeStructure->setMayBePrototype(true);
     JSSQLStatementPrototype* prototype = JSSQLStatementPrototype::create(globalObject->vm(), globalObject, prototypeStructure);
     return JSSQLStatement::createStructure(globalObject->vm(), globalObject, prototype);
+}
+
+static Identifier columnKey(JSC::JSGlobalObject* globalObject, JSSQLStatement* castedThis, const char* utf8, size_t len)
+{
+    auto& vm = JSC::getVM(globalObject);
+    if (auto* transform = castedThis->columnNameTransform.get()) [[unlikely]] {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        WTF::String name = len == 0 ? emptyString() : WTF::String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const unsigned char*>(utf8), len });
+        MarkedArgumentBuffer arguments;
+        arguments.append(jsString(vm, name));
+        JSValue key = JSC::call(globalObject, transform, JSC::getCallData(transform), jsUndefined(), arguments);
+        RETURN_IF_EXCEPTION(scope, {});
+        name = key.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        return name.isEmpty() ? vm.propertyNames->emptyIdentifier : Identifier::fromString(vm, name);
+    }
+    return len == 0 ? vm.propertyNames->emptyIdentifier : Identifier::fromString(vm, WTF::String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const unsigned char*>(utf8), len }));
 }
 
 static void initializeColumnNames(JSC::JSGlobalObject* lexicalGlobalObject, JSSQLStatement* castedThis)
@@ -761,9 +787,10 @@ static void initializeColumnNames(JSC::JSGlobalObject* lexicalGlobalObject, JSSQ
             // When joining multiple tables, the same column names can appear multiple times
             // columnNames de-dupes property names internally
             // We can't have two properties with the same name, so we use validColumns to track this.
+            auto key = columnKey(lexicalGlobalObject, castedThis, name, len);
+            RETURN_IF_EXCEPTION(scope, );
             auto preCount = columnNames->size();
-            columnNames->add(
-                len == 0 ? vm.propertyNames->emptyIdentifier : Identifier::fromString(vm, WTF::String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const unsigned char*>(name), len })));
+            columnNames->add(key);
             auto curCount = columnNames->size();
 
             if (preCount != curCount) {
@@ -813,7 +840,8 @@ static void initializeColumnNames(JSC::JSGlobalObject* lexicalGlobalObject, JSSQ
             break;
 
         size_t len = strlen(name);
-        const auto key = len == 0 ? vm.propertyNames->emptyIdentifier : Identifier::fromString(vm, WTF::String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const unsigned char*>(name), len }));
+        const auto key = columnKey(lexicalGlobalObject, castedThis, name, len);
+        RETURN_IF_EXCEPTION(scope, );
 
         JSC::JSValue primitive = JSC::jsUndefined();
         auto decl = sqlite3_column_decltype(stmt, i);
@@ -928,6 +956,9 @@ static inline bool rebindValue(JSC::JSGlobalObject* lexicalGlobalObject, sqlite3
     } else if (JSC::JSArrayBufferView* buffer = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
         const void* ptr = buffer->vector();
         CHECK_BIND(sqlite3_bind_blob64(stmt, i, ptr ? ptr : "", buffer->byteLength(), SQLITE_TRANSIENT));
+    } else if (JSC::JSArrayBuffer* buffer = dynamicDowncast<JSC::JSArrayBuffer>(value)) {
+        const void* ptr = buffer->impl()->data();
+        CHECK_BIND(sqlite3_bind_blob64(stmt, i, ptr ? ptr : "", buffer->impl()->byteLength(), SQLITE_TRANSIENT));
     } else {
         throwException(lexicalGlobalObject, scope, createTypeError(lexicalGlobalObject, "Binding expected string, TypedArray, boolean, number, bigint or null"_s));
         return false;
@@ -1481,8 +1512,9 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementExecuteFunction, (JSC::JSGlobalObject * l
         return {};
     }
 
-    const char* sqlStringHead = utf8.span().data();
-    const char* end = utf8.span().data() + utf8.span().size();
+    const char* sqlBegin = utf8.span().data();
+    const char* sqlStringHead = sqlBegin;
+    const char* end = sqlBegin + utf8.span().size();
 
     bool didSetBindings = false;
     bool didExecuteAny = false;
@@ -1533,7 +1565,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementExecuteFunction, (JSC::JSGlobalObject * l
             if (bindingsAliveScope.value().isObject()) {
                 int count = sqlite3_bind_parameter_count(sql.stmt);
 
-                SQLiteBindingsMap bindings { static_cast<uint16_t>(count > -1 ? count : 0), strict };
+                SQLiteBindingsMap bindings { static_cast<uint32_t>(count > -1 ? count : 0), strict };
                 JSC::JSValue reb = rebindStatement(lexicalGlobalObject, bindingsAliveScope.value(), scope, db, databases()[handle], sql.stmt, bindings, safeIntegers, nullptr);
                 if (databases()[handle]->handle() != db) [[unlikely]] {
                     if (!scope.exception())
@@ -1561,7 +1593,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSQLStatementExecuteFunction, (JSC::JSGlobalObject * l
     }
 
     if (rc != SQLITE_OK && rc != SQLITE_DONE) [[unlikely]] {
-        throwException(lexicalGlobalObject, scope, createSQLiteError(lexicalGlobalObject, db));
+        throwException(lexicalGlobalObject, scope, createSQLiteError(lexicalGlobalObject, db, sqlStringHead - sqlBegin));
         return {};
     }
 
@@ -2915,6 +2947,153 @@ JSC_DEFINE_CUSTOM_SETTER(jsSqlStatementSetSafeIntegers, (JSGlobalObject * lexica
     return true;
 }
 
+JSC_DEFINE_CUSTOM_GETTER(jsSqlStatementGetReadonly, (JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisValue, PropertyName attributeName))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    JSSQLStatement* castedThis = dynamicDowncast<JSSQLStatement>(JSValue::decode(thisValue));
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    CHECK_THIS
+    CHECK_PREPARED
+
+    RELEASE_AND_RETURN(scope, JSC::JSValue::encode(JSC::jsBoolean(sqlite3_stmt_readonly(castedThis->stmt) != 0)));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsSQLStatementSetColumnNameTransformFunction, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    JSSQLStatement* castedThis = dynamicDowncast<JSSQLStatement>(callFrame->thisValue());
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    CHECK_THIS
+    CHECK_PREPARED
+
+    JSValue value = callFrame->argument(0);
+    if (!value.isUndefinedOrNull() && !value.isCallable()) [[unlikely]] {
+        throwTypeError(lexicalGlobalObject, scope, "Expected a function or null"_s);
+        return {};
+    }
+
+    castedThis->columnNameTransform.setMayBeNull(vm, castedThis, value.getObject());
+    castedThis->_structure.clear();
+    castedThis->_prototype.clear();
+    castedThis->hasExecuted = false;
+    return JSValue::encode(jsUndefined());
+}
+
+// SQLite parses text that ends in a NUL in place. It copies any other text, once for each prepare.
+class NulTerminatedSQL {
+public:
+    bool init(JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, JSC::JSString* string)
+    {
+        auto view = string->view(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (view->is8Bit() && view->containsOnlyASCII()) {
+            auto characters = view->span8();
+            if (m_ascii.tryReserveInitialCapacity(characters.size() + 1)) [[likely]] {
+                m_ascii.append(std::span<const char>(reinterpret_cast<const char*>(characters.data()), characters.size()));
+                m_ascii.append('\0');
+                m_text = m_ascii.span().subspan(0, characters.size());
+                return true;
+            }
+        } else if (auto expected = view->tryGetUTF8()) {
+            m_converted = WTF::move(expected.value());
+            m_text = std::span<const char>(m_converted.data(), m_converted.length());
+            return true;
+        }
+        JSC::throwOutOfMemoryError(globalObject, scope);
+        return false;
+    }
+
+    const char* begin() const { return m_text.data(); }
+    // The NUL.
+    const char* end() const { return m_text.data() + m_text.size(); }
+
+private:
+    // One lookaside slot: what SQLite copied without a malloc is copied here without one.
+    WTF::Vector<char, 1200> m_ascii;
+    WTF::CString m_converted;
+    std::span<const char> m_text;
+};
+
+JSC_DEFINE_HOST_FUNCTION(jsSQLStatementRunTailFunction, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    JSSQLStatement* castedThis = dynamicDowncast<JSSQLStatement>(callFrame->thisValue());
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    CHECK_THIS
+    CHECK_PREPARED
+
+    JSC::JSValue sqlValue = callFrame->argument(0);
+    if (!sqlValue.isString()) [[unlikely]] {
+        throwException(lexicalGlobalObject, scope, createError(lexicalGlobalObject, "Expected SQL string"_s));
+        return {};
+    }
+
+    auto* jsSqlString = sqlValue.toString(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    NulTerminatedSQL sql;
+    if (!sql.init(lexicalGlobalObject, scope, jsSqlString)) [[unlikely]]
+        return {};
+
+    const char* sqlBegin = sql.begin();
+    const char* end = sql.end();
+    const char* preparedSql = sqlite3_sql(castedThis->stmt);
+    const size_t ownLength = std::min<size_t>(preparedSql ? strlen(preparedSql) : 0, end - sqlBegin);
+    const char* sqlStringHead = sqlBegin + ownLength;
+
+    sqlite3* db = sqlite3_db_handle(castedThis->stmt);
+    const int total_changes_before = sqlite3_total_changes(db);
+    bool didExecuteAny = false;
+    int rc = SQLITE_OK;
+
+    while (sqlStringHead && sqlStringHead < end) {
+        if (isSkippedInSQLiteQuery(*sqlStringHead)) [[unlikely]] {
+            sqlStringHead++;
+            while (sqlStringHead < end && isSkippedInSQLiteQuery(*sqlStringHead))
+                sqlStringHead++;
+        }
+        if (sqlStringHead >= end)
+            break;
+
+        AutoDestructingSQLiteStatement sql;
+        const char* tail = nullptr;
+
+        rc = sqlite3_prepare_v3(db, sqlStringHead, -1, 0, &sql.stmt, &tail);
+        if (rc != SQLITE_OK)
+            break;
+
+        if (!sql.stmt) {
+            if (tail == sqlStringHead)
+                break;
+            sqlStringHead = tail;
+            continue;
+        }
+
+        if (sqlite3_bind_parameter_count(sql.stmt) > 0) [[unlikely]] {
+            throwException(lexicalGlobalObject, scope, createError(lexicalGlobalObject, "Only the first statement of a SQLite query can have parameters"_s));
+            return {};
+        }
+
+        do {
+            rc = sqlite3_step(sql.stmt);
+        } while (rc == SQLITE_ROW);
+
+        if (rc != SQLITE_OK && rc != SQLITE_DONE) [[unlikely]]
+            break;
+
+        didExecuteAny = true;
+        if (tail == sqlStringHead)
+            break;
+        sqlStringHead = tail;
+    }
+
+    if (rc != SQLITE_OK && rc != SQLITE_DONE) [[unlikely]] {
+        throwException(lexicalGlobalObject, scope, createSQLiteError(lexicalGlobalObject, db, sqlStringHead - sqlBegin));
+        return {};
+    }
+
+    return JSValue::encode(didExecuteAny ? jsNumber(sqlite3_total_changes(db) - total_changes_before) : jsUndefined());
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsSQLStatementFunctionFinalize, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
@@ -3012,6 +3191,7 @@ void JSSQLStatement::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     visitor.append(thisObject->_structure);
     visitor.append(thisObject->_prototype);
     visitor.append(thisObject->userPrototype);
+    visitor.append(thisObject->columnNameTransform);
 }
 
 DEFINE_VISIT_CHILDREN(JSSQLStatement);
@@ -3025,6 +3205,7 @@ void JSSQLStatement::visitAdditionalChildrenInGCThread(Visitor& visitor)
     visitor.append(thisObject->_structure);
     visitor.append(thisObject->_prototype);
     visitor.append(thisObject->userPrototype);
+    visitor.append(thisObject->columnNameTransform);
 }
 
 template<typename Visitor>

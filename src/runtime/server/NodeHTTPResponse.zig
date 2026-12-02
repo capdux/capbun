@@ -1068,15 +1068,27 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
         }
         var encoding: jsc.Node.Encoding = .utf8;
         _ = &encoding;
-        if ((!encoding_value.isUndefinedOrNull())) {
-            if ((!encoding_value.isString())) {
-                return globalObject.throwInvalidArgumentTypeValue("encoding", "string", encoding_value);
-            }
-            if (try jsc.Node.Encoding.fromJS(encoding_value, globalObject)) |enc| {
+        if (encoding_value.toBoolean()) {
+            const known: ?jsc.Node.Encoding = (if (encoding_value.isString()) try jsc.Node.Encoding.fromJS(encoding_value, globalObject) else null);
+            if (known) |enc| {
                 _ = &enc;
                 encoding = enc;
             } else {
-                return globalObject.throwInvalidArguments("Invalid encoding", .{});
+                if (encoding_value.isString()) {
+                    var name = try encoding_value.toBunString(globalObject);
+                    _ = &name;
+                    defer {
+                    _ = name.deref();
+                    }
+                    return globalObject.ERR(.UNKNOWN_ENCODING, "Unknown encoding: {f}", .{ name }).throw();
+                } else {
+                    var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalObject, .quote_strings = true };
+                    _ = &formatter;
+                    defer {
+                    _ = formatter.deinit();
+                    }
+                    return globalObject.ERR(.UNKNOWN_ENCODING, "Unknown encoding: {f}", .{ encoding_value.toFmt((&formatter)) }).throw();
+                }
             }
         }
         const result = try jsc.Node.StringOrBuffer.fromJSWithEncoding(globalObject, bun.default_allocator, input_value, encoding);

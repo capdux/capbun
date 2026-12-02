@@ -1425,6 +1425,10 @@ pub fn installIsolatedPackages(
         break :is_new_bun_modules true;
     };
 
+    if (!is_new_bun_modules) {
+        install.prune.unlinkUnhoisted(manager);
+    }
+
     {
         let root_node: *Progress.Node = undefined;
         let download_node: Progress.Node = undefined;
@@ -1948,6 +1952,7 @@ pub fn installIsolatedPackages(
             bun.debugAssert(done);
         }
 
+        installer.unlinkLeftOutEntries();
         installer.summary.successfully_installed = installer.installed;
 
         return installer.summary;

@@ -630,9 +630,9 @@ pub fn registerMoved(manager: *PackageManager, moved: []const PackageID)! {
         }
         const tag_len = current.tag.pre.len() + current.tag.build.len();
         const tag_buf = bun.handleOom(manager.allocator.alloc(u8, tag_len));
-        let cursor: []u8 = tag_buf;
+        let offset: usize = 0;
         let original = current;
-        original.tag = current.tag.cloneInto(buf, &cursor);
+        original.tag = current.tag.cloneInto(buf, tag_buf, &offset);
         entry.value_ptr.* = PackageUpdateInfo{
             original_version_literal: "",
             is_alias: false,

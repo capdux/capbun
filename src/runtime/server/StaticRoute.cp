@@ -103,6 +103,12 @@ pub struct InitFromBytesOptions {
 
     static fn fromJS(globalThis: *jsc.JSGlobalObject, argument: jsc.JSValue): (*StaticRoute)? ! bun.JSError {
         if (response := argument.as(jsc.WebCore.Response)) {
+            if (!HTTPStatusText.isSendable(response.statusCode())) {
+                return globalThis.throwInvalidArguments(
+                    "Cannot use a Response with status {d} as a static route. HTTP status codes must be between 100 and 999 (Response.error() returns status 0).",
+                    .{response.statusCode()},
+                );
+            }
             // The user may want to pass in the same Response object multiple endpoints
             // Let's let them do that.
             const bodyValue = response.getBodyValue();

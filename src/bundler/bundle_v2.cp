@@ -812,10 +812,12 @@ pub struct BundleV2 {
                     entry.value_ptr.* = idx;
                     const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                     record.source_index = Index.init(idx);
+                    record.path = _.graph.input_files.items(.source)[idx].path;
                     * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, idx));
                 } else {
                     const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                     record.source_index = Index.init(entry.value_ptr.*);
+                    record.path = _.graph.input_files.items(.source)[entry.value_ptr.*].path;
                     * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
                 }
                 return;
@@ -1022,6 +1024,7 @@ pub struct BundleV2 {
         if (source_index := out_source_index) {
             const record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
             record.source_index = source_index;
+            record.path = _.graph.input_files.items(.source)[source_index.get()].path;
             * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(_, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
         }
     }
@@ -2471,6 +2474,7 @@ pub struct BundleV2 {
                         } else {
                             const import_record: *ImportRecord = &source_import_records.slice()[resolve.import_record.import_record_index];
                             import_record.source_index = source_index;
+                            import_record.path = bundle.graph.input_files.items(.source)[source_index.get()].path;
                             * = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
                         }
                     }

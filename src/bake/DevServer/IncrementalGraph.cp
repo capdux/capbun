@@ -1378,7 +1378,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                             adapter,
                         ) ??
                             @panic("Failed to get bundling failure");
-                        _.owner().incremental_result.failures_added.append(_.allocator(), fail)?;
+                        gts.failures.append(_.allocator(), fail)?;
                     }
                 },
                 .client => {
@@ -1412,7 +1412,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                             adapter,
                         ) ??
                             @panic("Failed to get bundling failure");
-                        _.owner().incremental_result.failures_added.append(_.allocator(), fail)?;
+                        gts.failures.append(_.allocator(), fail)?;
                         return;
                     }
                 },

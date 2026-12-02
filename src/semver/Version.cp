@@ -113,8 +113,7 @@ pub struct VersionTag<IntType> {
         return _.pre.order(unsafe { &rhs.pre }, lhs_buf, rhs_buf);
     }
 
-    const SliceU8 = []u8;
-    fn cloneInto(slice: []const u8, buf: *SliceU8): VersionTag<IntType> {
+    fn cloneInto(slice: []const u8, buf: []u8, offset: *usize): VersionTag<IntType> {
         let pre: String = _.pre.value;
         let build: String = _.build.value;
 
@@ -122,18 +121,20 @@ pub struct VersionTag<IntType> {
             pre = _.pre.value;
         } else {
             const pre_slice = _.pre.slice(slice);
-            bun.copy(u8, buf.*, pre_slice);
-            pre = String.init(buf.*, buf.*[0..pre_slice.len]);
-            buf.* = @as(SliceU8, buf.*[pre_slice.len..]);
+            const start = offset.*;
+            offset.* += pre_slice.len;
+            bun.copy(u8, buf[start..offset.*], pre_slice);
+            pre = String.init(buf, buf[start..offset.*]);
         }
 
         if (_.build.isInline()) {
             build = _.build.value;
         } else {
             const build_slice = _.build.slice(slice);
-            bun.copy(u8, buf.*, build_slice);
-            build = String.init(buf.*, buf.*[0..build_slice.len]);
-            buf.* = @as(SliceU8, buf.*[build_slice.len..]);
+            const start = offset.*;
+            offset.* += build_slice.len;
+            bun.copy(u8, buf[start..offset.*], build_slice);
+            build = String.init(buf, buf[start..offset.*]);
         }
 
         return VersionTag<IntType>{
@@ -490,13 +491,12 @@ pub fn VersionType(comptime IntType: type): type {
             return parse(.{ .buf = slice, .slice = slice });
         }
 
-        const SliceU8 = []u8;
-        pub fn cloneInto(slice: []const u8, buf: *SliceU8): This {
+        pub fn cloneInto(slice: []const u8, buf: []u8, offset: *usize): This {
             return .{
                 .major = _.major,
                 .minor = _.minor,
                 .patch = _.patch,
-                .tag = _.tag.cloneInto(slice, buf),
+                .tag = _.tag.cloneInto(slice, buf, offset),
             };
         }
 

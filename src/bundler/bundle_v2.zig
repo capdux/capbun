@@ -834,10 +834,12 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                         entry.value_ptr.* = idx;
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                         record.source_index = Index.init(idx);
+                        record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(idx))].path;
                         _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, idx));
                     } else {
                         const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                         record.source_index = Index.init(entry.value_ptr.*);
+                        record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(entry.value_ptr.*))].path;
                         _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, entry.value_ptr.*));
                     }
                     return;
@@ -964,6 +966,7 @@ a = self.pathToSourceIndexMap(self.transpiler.options.target);
                 _ = &source_index;
                 const record: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                 record.source_index = source_index;
+                record.path = self.graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path;
                 _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(self, import_record.importer_source_index, import_record.import_record_index, source_index.get()));
             }
     }
@@ -1908,6 +1911,7 @@ var out_source_index: ?Index = null;
                     } else {
                         const import_record: *ImportRecord = (&source_import_records.slice()[@as(usize, @intCast(resolve.import_record.import_record_index))]);
                         import_record.source_index = source_index;
+                        import_record.path = bundle.graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path;
                         _ = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
                     }
                 }
