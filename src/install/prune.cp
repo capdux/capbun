@@ -1918,7 +1918,7 @@ pub fn unlinkUnhoisted(manager: *const PackageManager) {
     unlinkLinks(manager.allocator, hidden, Ctx{ pat: pattern }, Ctx.check);
 }
 
-fn removePlantedLink(dir: FD, path_z: [:0]const u8): bool {
+pub fn removePlantedLink(dir: FD, path_z: [:0]const u8): bool {
     switch (bun.sys.lstatat(dir, path_z)) {
         .result st => {
             if (bun.sys.kindFromMode(st.mode) == .sym_link) {

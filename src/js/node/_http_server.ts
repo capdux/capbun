@@ -618,6 +618,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
           [kHandle]: handle,
           [kRejectNonStandardBodyWrites]: server.rejectNonStandardBodyWrites,
         });
+        http_res._keepAliveTimeout = server.keepAliveTimeout;
 
         setIsNextIncomingMessageHTTPS(prevIsNextIncomingMessageHTTPS);
         if (hasBody) {
@@ -813,6 +814,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   _secureEstablished = false;
   [kParser] = null;
   #pendingCallback = null;
+  #closeHandled = false;
+  #closingHandle;
 
   get parser() {
     return (this[kParser] ??= { incoming: this[kRequest] ?? null });
@@ -880,7 +883,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
   #closeHandle(handle, callback, err = undefined) {
     this[kHandle] = undefined;
-    handle.onclose = this.#onCloseForDestroy.bind(this, callback, err);
+    this.#closingHandle = handle;
+    handle.onclose = this.#onCloseForDestroy.bind(this, callback, err, handle);
     handle.close();
     // lets sync check and destroy the request if it's not complete
     const message = this._httpMessage;
@@ -892,7 +896,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       req.destroy();
     }
   }
-  #onClose() {
+  #onClose(closedHandle = this[kHandle]) {
+    if (this.#closeHandled) return;
+    this.#closeHandled = true;
     this[kHandle] = null;
     this[serverSymbol] = undefined;
 
@@ -952,13 +958,14 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         this.push(null);
         this.read(0);
       }
-      if (!this.destroyed) {
-        this.destroy();
-      }
+    }
+    if (!this.destroyed) {
+      this.destroy();
     }
   }
-  #onCloseForDestroy(closeCallback, err) {
-    this.#onClose();
+  #onCloseForDestroy(closeCallback, err, handle) {
+    this.#closingHandle = undefined;
+    this.#onClose(handle);
     if ($isCallable(closeCallback)) closeCallback(err);
   }
 
@@ -1286,6 +1293,19 @@ function _writeHead(statusCode, reason, obj, response) {
   }
 
   updateHasBody(response, statusCode);
+
+  if (
+    statusCode !== 101 &&
+    !response._removedConnection &&
+    !response.hasHeader("connection") &&
+    response.shouldKeepAlive &&
+    !response.hasHeader("keep-alive") &&
+    response._keepAliveTimeout
+  ) {
+    const timeoutSecs = Math.floor(response._keepAliveTimeout / 1000);
+    response.setHeader("Connection", "keep-alive");
+    response.setHeader("Keep-Alive", `timeout=${timeoutSecs}`);
+  }
 }
 
 Object.defineProperty(NodeHTTPServerSocket, "name", { value: "Socket" });

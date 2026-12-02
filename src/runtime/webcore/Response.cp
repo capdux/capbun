@@ -231,17 +231,7 @@ pub struct BodyAbortListener {
             if (body_val.* == .Locked) {
                 if (readable := response.getBodyReadableStream(global)) {
                     readable.value.ensureStillAlive();
-                    if (readable.ptr == .Bytes) {
-                        reason.protect();
-                        readable.ptr.Bytes.onData(
-                            { err: { JSValue: reason } },
-                            bun.default_allocator,
-                        ) catch e => {
-                            * = global.takeException(e);
-                        };
-                    } else {
-                        readable.abort(global);
-                    }
+                    readable.@"error"(global, reason);
                 }
             }
             const err_val = Body.Value.ValueError{ JSValue: jsc.Strong.Optional.create(reason, global) };

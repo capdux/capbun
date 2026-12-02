@@ -211,6 +211,15 @@ pub fn onCancel(self: *FileReader) void {
         }
 }
 
+pub fn errorNativeConsumer(self: *FileReader, global: *jsc.JSGlobalObject, reason: jsc.JSValue) void {
+        _ = &global;
+        if ((self.pending.state == .pending)) {
+            _ = reason.protect();
+            self.pending.result = .{ .err = .{ .JSValue = reason } };
+            _ = self.pending.run();
+        }
+}
+
 pub fn deinit(self: *FileReader) void {
         _ = self.buffered.deinit(bun.default_allocator);
         _ = self.reader.updateRef(false);

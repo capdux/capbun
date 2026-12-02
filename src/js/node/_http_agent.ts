@@ -221,13 +221,15 @@ Agent.prototype.createSocket = function createSocket(req, options, cb) {
   options.encoding = null;
 
   const oncreate = once((err, s) => {
-    if (err) return cb(err);
+    const done = cb;
+    cb = undefined;
+    if (err) return done(err);
     this.sockets[name] ||= [];
     this.sockets[name].push(s);
     this.totalSocketCount++;
     $debug("sockets", name, this.sockets[name].length, this.totalSocketCount);
     installListeners(this, s, options);
-    cb(null, s);
+    done(null, s);
   });
   if (this.keepAlive) {
     options.keepAlive = this.keepAlive;

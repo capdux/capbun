@@ -259,6 +259,19 @@ pub fn cancelWithReason(self: ReadableStream, globalThis: *JSGlobalObject, reaso
         _ = self.done(globalThis);
 }
 
+pub fn @"error"(self: ReadableStream, globalThis: *JSGlobalObject, reason: jsc.JSValue) void {
+        _ = jsc.markBinding(@src());
+        _ = ReadableStream__error(self.value, globalThis, reason);
+        if ((self.ptr == .Bytes)) {
+            _ = self.ptr.Bytes.errorNativeConsumer(globalThis, reason);
+        } else {
+            if ((self.ptr == .File)) {
+                _ = self.ptr.File.errorNativeConsumer(globalThis, reason);
+            }
+        }
+        _ = self.done(globalThis);
+}
+
 pub fn abort(self: ReadableStream, globalThis: *JSGlobalObject) void {
         _ = jsc.markBinding(@src());
         _ = self.cancel(globalThis);
@@ -642,6 +655,8 @@ extern "c" fn ReadableStream__used(globalObject: *JSGlobalObject) callconv(.c) j
 extern "c" fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn ReadableStream__cancelWithReason(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue) callconv(.c) void;
+
+extern "c" fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue) callconv(.c) void;
 
 extern "c" fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) void;
 

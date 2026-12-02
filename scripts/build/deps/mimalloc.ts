@@ -51,7 +51,12 @@ export const mimalloc: Dependency = {
       // free(). MI_SKIP_COLLECT_ON_EXIT only skips the heap walk inside it.
       MI_NO_PROCESS_DETACH: 1,
 
-      ...(cfg.release && { MI_BUILD_RELEASE: true }),
+      // Enable mimalloc stat counters (e.g. malloc_normal_count in heapStats()) even in release builds.
+      MI_STAT: 2,
+
+      ...(cfg.release && {
+        MI_BUILD_RELEASE: true,
+      }),
     };
 
     // Disable Transparent Huge Pages. Measured impact:
@@ -98,11 +103,7 @@ export const mimalloc: Dependency = {
     // only — clang-cl doesn't recognize -ftls-model (COFF has no TLS
     // models; mimalloc's cmake gates it behind NOT WIN32 too).
     if (!cfg.windows) {
-      cflags.push(
-        cfg.abi === "musl"
-          ? "-ftls-model=local-dynamic"
-          : "-ftls-model=initial-exec",
-      );
+      cflags.push(cfg.abi === "musl" ? "-ftls-model=local-dynamic" : "-ftls-model=initial-exec");
     }
 
     if (override) cflags.push("-fno-builtin-malloc");

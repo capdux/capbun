@@ -1,11 +1,13 @@
 #include "JSNodeHTTPServerSocket.h"
 #include "JSNodeHTTPServerSocketPrototype.h"
+#include "AsyncContextFrame.h"
 #include "ZigGlobalObject.h"
 #include "ZigGeneratedClasses.h"
 #include "DOMIsoSubspaces.h"
 #include "ScriptExecutionContext.h"
 #include "helpers.h"
 #include "JSSocketAddressDTO.h"
+#include <JavaScriptCore/TopExceptionScope.h>
 #include <JavaScriptCore/JSCJSValueInlines.h>
 #include <JavaScriptCore/VMTrapsInlines.h>
 #include <wtf/text/WTFString.h>
@@ -24,6 +26,16 @@ namespace Bun {
 
 using namespace JSC;
 using namespace WebCore;
+
+static void callStoredCallback(Zig::GlobalObject* globalObject, JSObject* callback, JSValue thisValue, const ArgList& args)
+{
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(globalObject->vm());
+    AsyncContextFrame::call(globalObject, callback, thisValue, args);
+    if (auto* exception = scope.exception()) {
+        (void)scope.tryClearException();
+        globalObject->reportUncaughtExceptionAtEventLoop(globalObject, exception);
+    }
+}
 
 const JSC::ClassInfo JSNodeHTTPServerSocket::s_info = { "NodeHTTPServerSocket"_s, &Base::s_info, nullptr, nullptr,
     CREATE_METHOD_TABLE(JSNodeHTTPServerSocket) };
@@ -57,9 +69,26 @@ void JSNodeHTTPServerSocket::clearSocketData(bool upgraded, us_socket_t* socket)
     }
 }
 
+template<bool SSL>
+static void flushPartialResponseBeforeClose(us_socket_t* socket)
+{
+    auto* httpResponseData = reinterpret_cast<uWS::HttpResponseData<SSL>*>(us_socket_ext(socket));
+    if ((httpResponseData->state & uWS::HttpResponseData<SSL>::HTTP_WRITE_CALLED)
+        && !(httpResponseData->state & uWS::HttpResponseData<SSL>::HTTP_END_CALLED)) {
+        reinterpret_cast<uWS::AsyncSocket<SSL>*>(socket)->uncork();
+    }
+}
+
 void JSNodeHTTPServerSocket::close()
 {
     if (socket) {
+        if (!upgraded && !us_socket_is_closed(socket) && !us_socket_is_shut_down(socket)) {
+            if (is_ssl) {
+                flushPartialResponseBeforeClose<true>(socket);
+            } else {
+                flushPartialResponseBeforeClose<false>(socket);
+            }
+        }
         us_socket_close(socket, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
     }
 }
@@ -161,7 +190,6 @@ void JSNodeHTTPServerSocket::onClose()
 
     if (scriptExecutionContext) {
         scriptExecutionContext->postTask([self = this](ScriptExecutionContext& context) {
-            WTF::NakedPtr<JSC::Exception> exception;
             auto* globalObject = defaultGlobalObject(context.globalObject());
             auto* thisObject = self;
             auto* callbackObject = thisObject->functionToCallOnClose.get();
@@ -172,7 +200,6 @@ void JSNodeHTTPServerSocket::onClose()
                 thisObject->detach();
                 return;
             }
-            auto callData = JSC::getCallData(callbackObject);
             MarkedArgumentBuffer args;
             EnsureStillAliveScope ensureStillAlive(self);
 
@@ -181,12 +208,7 @@ void JSNodeHTTPServerSocket::onClose()
                     Bun__NodeHTTPResponse_onClose(res->m_ctx, JSValue::encode(res));
                 }
 
-                profiledCall(globalObject, JSC::ProfilingReason::API, callbackObject, callData, thisObject, args, exception);
-
-                if (auto* ptr = exception.get()) {
-                    exception.clear();
-                    globalObject->reportUncaughtExceptionAtEventLoop(globalObject, ptr);
-                }
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
             }
             thisObject->detach();
         });
@@ -222,24 +244,17 @@ void JSNodeHTTPServerSocket::onDrain()
 
     if (scriptExecutionContext) {
         scriptExecutionContext->postTask([self = this](ScriptExecutionContext& context) {
-            WTF::NakedPtr<JSC::Exception> exception;
             auto* globalObject = defaultGlobalObject(context.globalObject());
             auto* thisObject = self;
             auto* callbackObject = thisObject->functionToCallOnDrain.get();
             if (!callbackObject) {
                 return;
             }
-            auto callData = JSC::getCallData(callbackObject);
             MarkedArgumentBuffer args;
             EnsureStillAliveScope ensureStillAlive(self);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
-                profiledCall(globalObject, JSC::ProfilingReason::API, callbackObject, callData, thisObject, args, exception);
-
-                if (auto* ptr = exception.get()) {
-                    exception.clear();
-                    globalObject->reportUncaughtExceptionAtEventLoop(globalObject, ptr);
-                }
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
             }
         });
     }
@@ -271,7 +286,6 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
     if (vm.heap.currentThreadIsDoingGCWork()) {
         gcProtect(chunk);
         scriptExecutionContext->postTask([self = this, chunk = chunk, last = last](ScriptExecutionContext& context) {
-            WTF::NakedPtr<JSC::Exception> exception;
             auto* globalObject = defaultGlobalObject(context.globalObject());
             auto* thisObject = self;
             auto* callbackObject = thisObject->functionToCallOnData.get();
@@ -281,26 +295,18 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
                 return;
             }
 
-            auto callData = JSC::getCallData(callbackObject);
             MarkedArgumentBuffer args;
             args.append(chunk);
             args.append(JSC::jsBoolean(last));
             EnsureStillAliveScope ensureStillAlive(self);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
-                profiledCall(globalObject, JSC::ProfilingReason::API, callbackObject, callData, thisObject, args, exception);
-
-                if (auto* ptr = exception.get()) {
-                    exception.clear();
-                    globalObject->reportUncaughtExceptionAtEventLoop(globalObject, ptr);
-                }
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
             }
         });
         return;
     }
 
-    WTF::NakedPtr<JSC::Exception> exception;
-    auto callData = JSC::getCallData(callbackObject);
     MarkedArgumentBuffer args;
     args.append(chunk);
     args.append(JSC::jsBoolean(last));
@@ -308,12 +314,7 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
     EnsureStillAliveScope ensureChunkStillAlive(chunk);
 
     if (globalObject->scriptExecutionStatus(globalObject, this) == ScriptExecutionStatus::Running) {
-        profiledCall(globalObject, JSC::ProfilingReason::API, callbackObject, callData, this, args, exception);
-
-        if (auto* ptr = exception.get()) {
-            exception.clear();
-            globalObject->reportUncaughtExceptionAtEventLoop(globalObject, ptr);
-        }
+        callStoredCallback(globalObject, callbackObject, this, args);
     }
 }
 

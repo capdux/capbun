@@ -244,6 +244,10 @@ pub struct PackageInstaller {
 
                 break :global false;
             };
+            // The other global packages keep their links in the global bin dir.
+            if (!global && tree_id == 0 && manager.options.global && pkgs.items(.dependencies)[0].contains(dep_id)) {
+                continue;
+            }
 
             while (true) {
                 let target_nm_path = &node_modules_path;

@@ -2327,8 +2327,8 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                         _ = &string_builder;
                         const is_protocol_relative = (i == 0);
                         const protocol_name = (if (is_protocol_relative) self.url.displayProtocol() else location[0..i]);
-                        const is_http = strings.eqlComptime(protocol_name, "http");
-                        if ((is_http or strings.eqlComptime(protocol_name, "https"))) {
+                        const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
+                        if ((is_http or strings.eqlCaseInsensitiveASCII(protocol_name, "https", true))) {
                         } else {
                             return error.UnsupportedRedirectProtocol;
                         }
@@ -2378,7 +2378,7 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                             if ((((protocol_name.len + 1) + location.len) > MAX_REDIRECT_URL_LENGTH)) {
                                 return error.RedirectURLTooLong;
                             }
-                            const is_http = strings.eqlComptime(protocol_name, "http");
+                            const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
                             if (is_http) {
                                 _ = string_builder.count("http:");
                             } else {
@@ -2418,7 +2418,12 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                                 return error.InvalidRedirectURL;
                             }
                             const new_url = (blk_catch_24: { break :blk_catch_24 ((new_url_.toOwnedSlice(bun.default_allocator)) catch |__ce_24| { _ = &__ce_24; return error.RedirectURLTooLong; }); });
-                            self.url = URL.parse(new_url);
+                            const parsed_url = URL.parse(new_url);
+                            if ((!parsed_url.hasHTTPLikeProtocol())) {
+                                _ = bun.default_allocator.free(new_url);
+                                return error.UnsupportedRedirectProtocol;
+                            }
+                            self.url = parsed_url;
                             is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(self.url.origin), strings.withoutTrailingSlash(original_url.origin), true);
                             _ = bun.debugAssert((self.prev_redirect.len == 0));
                             self.prev_redirect = self.redirect;

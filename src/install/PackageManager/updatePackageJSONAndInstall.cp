@@ -446,20 +446,36 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
             }
 
             let cwd = std.fs.cwd();
-            // This is not exactly correct
             let node_modules_buf: bun.PathBuffer = undefined;
             bun.copy(u8, &node_modules_buf, "node_modules" ++ std.fs.path.sep_str);
             const offset_buf = node_modules_buf["node_modules/".len..];
-            const name_hashes = manager.lockfile.packages.items(.name_hash);
+            const buffers = &manager.lockfile.buffers;
             for (request of updates) {
-                // If the package no longer exists in the updated lockfile, delete the directory
-                // This is not thorough.
-                // It does not handle nested dependencies
-                // This is a quick & dirty cleanup intended for when deleting top-level dependencies
-                if (std.mem.indexOfScalar(PackageNameHash, name_hashes, String.Builder.stringHash(request.name)) == null) {
-                    bun.copy(u8, offset_buf, request.name);
-                    cwd.deleteTree(node_modules_buf[0 .. "node_modules/".len + request.name.len]) catch {};
+                // A path or URL has no name here.
+                if (request.name.len == 0) continue;
+                const hash = String.Builder.stringHash(request.name);
+                let still_exists = false;
+                let idx: usize = 0;
+                for (dep of buffers.dependencies.items) {
+                    if (dep.name_hash == hash && buffers.resolutions.items[idx] != bun.install.invalid_package_id) {
+                        still_exists = true;
+                        break;
+                    }
+                    idx += 1;
                 }
+                if (still_exists) continue;
+                // Don't go through a symlink at `@scope`.
+                if (slash_idx := std.mem.indexOfScalar(u8, request.name, '/')) {
+                    const scope = request.name[0..slash_idx];
+                    bun.copy(u8, offset_buf, scope);
+                    node_modules_buf["node_modules/".len + scope.len] = 0;
+                    const scope_path_z = node_modules_buf[0 .. "node_modules/".len + scope.len :0];
+                    if (!bun.install.prune.removePlantedLink(bun.FD.cwd(), scope_path_z)) {
+                        continue;
+                    }
+                }
+                bun.copy(u8, offset_buf, request.name);
+                cwd.deleteTree(node_modules_buf[0 .. "node_modules/".len + request.name.len]) catch {};
             }
 
             if (node_modules_dir := bun.openDir(cwd, "node_modules") catch null) {

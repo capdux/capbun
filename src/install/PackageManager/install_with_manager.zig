@@ -1066,8 +1066,9 @@ else => {
                 }
             }
         }
+        const requests_removed_from_lockfile: u32 = (if ((manager.subcommand == .remove)) countRequestsRemovedFromLockfile(manager, lockfile_before_clean) else 0);
         if ((log_level != .silent)) {
-            _ = try printInstallSummary(manager, ctx, (&install_summary), did_meta_hash_change, log_level);
+            _ = try printInstallSummary(manager, ctx, (&install_summary), did_meta_hash_change, requests_removed_from_lockfile, log_level);
         }
         if ((install_summary.fail > 0)) {
             manager.any_failed_to_install = true;
@@ -1075,7 +1076,21 @@ else => {
         _ = Output.flush();
 }
 
-pub fn printInstallSummary(manager: *PackageManager, ctx: Command.Context, install_summary: *const PackageInstall.Summary, did_meta_hash_change: bool, log_level: Options.LogLevel) !void {
+pub fn countRequestsRemovedFromLockfile(manager: *const PackageManager, before_clean: *const Lockfile) u32 {
+        const before = before_clean.packages.items(.name_hash);
+        const after = manager.lockfile.packages.items(.name_hash);
+        var count: u32 = 0;
+        _ = &count;
+        for (cp_iter_slice(manager.update_requests)) |request| {
+            _ = &request;
+            if (((std.mem.indexOfScalar(PackageNameHash, before, request.name_hash) != null) and (std.mem.indexOfScalar(PackageNameHash, after, request.name_hash) == null))) {
+                count = (count + 1);
+            }
+        }
+        return count;
+}
+
+pub fn printInstallSummary(manager: *PackageManager, ctx: Command.Context, install_summary: *const PackageInstall.Summary, did_meta_hash_change: bool, requests_removed_from_lockfile: u32, log_level: Options.LogLevel) !void {
         defer {
         _ = Output.flush();
         }
@@ -1094,10 +1109,20 @@ _ = try Lockfile.Printer.Tree.print((&printer), manager, @TypeOf(writer), writer
 },
 }
             }
+            const print_removed = (((manager.subcommand == .remove) and (manager.summary.remove > 0)) and (install_summary.success == 0));
+            if ((manager.subcommand == .remove)) {
+                manager.summary.remove = requests_removed_from_lockfile;
+            }
             if ((!did_meta_hash_change)) {
                 manager.summary.remove = 0;
                 manager.summary.add = 0;
                 manager.summary.update = 0;
+            }
+            if (print_removed) {
+                for (cp_iter_slice(manager.update_requests)) |request| {
+                    _ = &request;
+                    _ = Output.prettyln("<r><red>-<r> {s}", .{ (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name) });
+                }
             }
             if ((manager.subcommand == .dedupe)) {
                 _ = bun.install.dedupe.printDedupeSummary(manager, install_summary.success, ctx.start_time);
@@ -1115,12 +1140,6 @@ _ = try Lockfile.Printer.Tree.print((&printer), manager, @TypeOf(writer), writer
                 }
             } else {
                 if ((manager.summary.remove > 0)) {
-                    if ((manager.subcommand == .remove)) {
-                        for (cp_iter_slice(manager.update_requests)) |request| {
-                            _ = &request;
-                            _ = Output.prettyln("<r><red>-<r> {s}", .{ (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name) });
-                        }
-                    }
                     _ = Output.pretty("<r><b>{d}<r> package{s} removed ", .{ manager.summary.remove, (if ((manager.summary.remove == 1)) "" else "s") });
                     _ = Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
                     printed_timestamp = true;

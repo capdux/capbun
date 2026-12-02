@@ -404,13 +404,40 @@ if ((manager.options.patch_features == .commit)) {
                 _ = &node_modules_buf;
                 _ = bun.copy(u8, (&node_modules_buf), ("node_modules" ++ std.fs.path.sep_str));
                 const offset_buf = node_modules_buf["node_modules/".len..];
-                const name_hashes = manager.lockfile.packages.items(.name_hash);
+                const buffers = (&manager.lockfile.buffers);
                 for (cp_iter_slice(updates)) |request| {
                     _ = &request;
-                    if ((std.mem.indexOfScalar(PackageNameHash, name_hashes, String.Builder.stringHash((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) == null)) {
-                        _ = bun.copy(u8, offset_buf, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name));
-                        if (cwd.deleteTree(node_modules_buf[0..("node_modules/".len + (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len)])) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                    if (((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len == 0)) {
+                        continue;
                     }
+                    const hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name));
+                    var still_exists = false;
+                    _ = &still_exists;
+                    var idx: usize = 0;
+                    _ = &idx;
+                    for (buffers.dependencies.items) |dep| {
+                        _ = &dep;
+                        if (((dep.name_hash == hash) and (buffers.resolutions.items[@as(usize, @intCast(idx))] != bun.install.invalid_package_id))) {
+                            still_exists = true;
+                            break;
+                        }
+                        idx = (idx + 1);
+                    }
+                    if (still_exists) {
+                        continue;
+                    }
+                    if (std.mem.indexOfScalar(u8, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name), 47)) |slash_idx| {
+                        _ = &slash_idx;
+                        const scope = (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name)[0..slash_idx];
+                        _ = bun.copy(u8, offset_buf, scope);
+                        node_modules_buf[cp_cast_int(usize, ("node_modules/".len + scope.len))] = 0;
+                        const scope_path_z = node_modules_buf[0..("node_modules/".len + scope.len) :0];
+                        if ((!bun.install.prune.removePlantedLink(bun.FD.cwd(), scope_path_z))) {
+                            continue;
+                        }
+                    }
+                    _ = bun.copy(u8, offset_buf, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name));
+                    if (cwd.deleteTree(node_modules_buf[0..("node_modules/".len + (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len)])) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 }
                 if (((bun.openDir(cwd, "node_modules")) catch null)) |node_modules_dir| {
                     _ = &node_modules_dir;

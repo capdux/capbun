@@ -1414,7 +1414,7 @@ Socket.prototype.resume = function resume() {
 };
 
 Socket.prototype.pause = function pause() {
-  if (!this.destroyed) {
+  if (!this.connecting && !this.secureConnecting && !this.destroyed) {
     this._handle?.pause();
   }
   return Duplex.prototype.pause.$call(this);

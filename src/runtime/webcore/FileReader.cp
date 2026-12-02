@@ -315,6 +315,15 @@ pub union(enum) Lazy {
             _.reader.close();
     }
 
+    fn errorNativeConsumer(*_, global: *jsc.JSGlobalObject, reason: jsc.JSValue) {
+        * = global;
+        if (_.pending.state == .pending) {
+            reason.protect();
+            _.pending.result = .{ .err = .{ .JSValue = reason } };
+            _.pending.run();
+        }
+    }
+
     pub fn deinit(*_) {
         _.buffered.deinit(bun.default_allocator);
         _.reader.updateRef(false);

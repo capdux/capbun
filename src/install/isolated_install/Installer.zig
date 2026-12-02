@@ -1953,6 +1953,31 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                 if ((bin.tag == .none)) {
                     continue;
                 }
+                const global = ((parent_entry_id == .root) and self.manager.options.global);
+                const installed = (self.tasks[@as(usize, @intCast(dep.entry_id.get()))].relink == .off);
+                if (global) {
+                    var links_globally = false;
+                    _ = &links_globally;
+                    for (cp_iter_slice(self.manager.update_requests)) |req| {
+                        _ = &req;
+                        if ((req.package_id == pkg_id)) {
+                            links_globally = true;
+                            break;
+                        }
+                    }
+                    if ((((!links_globally) and installed) and (pkgs.len > 0))) {
+                        for (cp_iter_slice(pkg_resolutions_lists[0].get(pkg_resolutions_buffer))) |res_id| {
+                            _ = &res_id;
+                            if ((res_id == pkg_id)) {
+                                links_globally = true;
+                                break;
+                            }
+                        }
+                    }
+                    if ((!links_globally)) {
+                        continue;
+                    }
+                }
                 const alias = (if (@typeInfo(@TypeOf(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"enum" or @typeInfo(@TypeOf(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"union") @tagName(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]) else lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].name);
                 var target_node_modules_path = OptDeinitGuard(AbsPathEmpty){ .val = null };
                 _ = &target_node_modules_path;
@@ -1977,7 +2002,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                 }
                 var bin_linker: Bin.Linker = .{ .bin = bin, .global_bin_path = self.manager.options.bin_path, .package_name = package_name, .string_buf = string_buf, .extern_string_buf = extern_string_buf, .seen = (&seen.val), .node_modules_path = (&node_modules_path.val), .target_node_modules_path = target_nm_path, .target_package_name = (if ((target_node_modules_path.val != null)) target_package_name else package_name), .abs_target_buf = link_target_buf.buf, .abs_dest_buf = link_dest_buf.buf, .rel_buf = link_rel_buf.buf };
                 _ = &bin_linker;
-                _ = bin_linker.link(false);
+                _ = bin_linker.link(global);
                 if (((target_node_modules_path.val != null) and (bin_linker.skipped_due_to_missing_bin or (bin_linker.err != null)))) {
                     _ = target_node_modules_path.val.?.deinit();
                     target_node_modules_path.val = null;
@@ -1986,7 +2011,7 @@ pub fn linkDependencyBins(self: Installer, parent_entry_id: Store.Entry.Id) !voi
                     if (self.manager.options.log_level.isVerbose()) {
                         _ = Output.prettyErrorln("<d>[Bin Linker]<r> {s} -> {s} retrying without native bin link", .{ package_name.slice(), target_package_name.slice() });
                     }
-                    _ = bin_linker.link(false);
+                    _ = bin_linker.link(global);
                 }
                 if (bin_linker.err) |err| {
                     _ = &err;

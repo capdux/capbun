@@ -434,6 +434,16 @@ pub fn onCancel(self: *ByteStream) void {
         }
 }
 
+pub fn errorNativeConsumer(self: *ByteStream, global: *JSGlobalObject, reason: JSValue) void {
+        const waiting = (((self.pipe.ctx != null) or (self.buffer_action != null)) or (self.pending.state == .pending));
+        if (waiting) {
+            _ = reason.protect();
+            if (self.onData(.{ .err = .{ .JSValue = reason } }, default_allocator)) |_| {} else |e| { _ = &e; _ = global.takeException(e); }
+        } else {
+            if (self.onData(.{ .err = .{ .AbortReason = .UserAbort } }, default_allocator)) |_| {} else |e| { _ = &e; _ = global.takeException(e); }
+        }
+}
+
 pub fn memoryCost(ctx: *const ByteStream) usize {
         return ctx.buffer.capacity;
 }

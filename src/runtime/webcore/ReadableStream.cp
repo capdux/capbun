@@ -75,6 +75,7 @@ type OpaqueOpt = *!?;
     fn ReadableStream__used(globalObject: *JSGlobalObject): jsc.JSValue;
     fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__cancelWithReason(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
+    fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
     fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__fromBlob(globalObject: *JSGlobalObject, store: *!, offset: usize, length: usize): jsc.JSValue;
@@ -238,6 +239,17 @@ fn cancel(globalThis: *JSGlobalObject) {
 fn cancelWithReason(globalThis: *JSGlobalObject, reason: jsc.JSValue) {
     jsc.markBinding(@src());
     ReadableStream__cancelWithReason(_.value, globalThis, reason);
+    _.done(globalThis);
+}
+
+fn @"error"(globalThis: *JSGlobalObject, reason: jsc.JSValue) {
+    jsc.markBinding(@src());
+    ReadableStream__error(_.value, globalThis, reason);
+    if (_.ptr == .Bytes) {
+        _.ptr.Bytes.errorNativeConsumer(globalThis, reason);
+    } else if (_.ptr == .File) {
+        _.ptr.File.errorNativeConsumer(globalThis, reason);
+    }
     _.done(globalThis);
 }
 

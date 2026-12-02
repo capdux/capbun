@@ -274,12 +274,7 @@ pub fn onAbort(listener: *BodyAbortListener, reason: JSValue) void {
                     if (response.getBodyReadableStream(global)) |readable| {
                         _ = &readable;
                         _ = (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value).ensureStillAlive();
-                        if ((readable.ptr == .Bytes)) {
-                            _ = reason.protect();
-                            if (readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = reason } }, bun.default_allocator)) |_| {} else |e| { _ = &e; _ = global.takeException(e); }
-                        } else {
-                            _ = readable.abort(global);
-                        }
+                        _ = readable.@"error"(global, reason);
                     }
                 }
                 const err_val = Body.Value.ValueError{ .JSValue = jsc.Strong.Optional.create(reason, global) };
@@ -423,7 +418,7 @@ pub fn getBodyReadableStream(self: *Response, globalObject: *JSGlobalObject) ?js
             _ = &js_r;
             if (js.gc.stream.get(js_r)) |stream| {
                 _ = &stream;
-                return (blk_catch_2: { break :blk_catch_2 ((jsc.WebCore.ReadableStream.fromJS(stream, globalObject)) catch |e| { _ = &e; _ = globalObject.takeException(e);
+                return (blk_catch_1: { break :blk_catch_1 ((jsc.WebCore.ReadableStream.fromJS(stream, globalObject)) catch |e| { _ = &e; _ = globalObject.takeException(e);
                 return null; }); });
             }
         }
@@ -783,7 +778,7 @@ pub fn constructJSON(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
                 if (arg_init.isNumber()) {
                     response.#init.status_code = @as(u16, @intCast(@min(@max(0, arg_init.toInt32()), std.math.maxInt(u16))));
                 } else {
-                    const maybe_init = (blk_catch_3: { break :blk_catch_3 ((Init.init(globalThis, arg_init)) catch |e| { _ = &e; break :blk_catch_3 @as(?Init, blk: {
+                    const maybe_init = (blk_catch_2: { break :blk_catch_2 ((Init.init(globalThis, arg_init)) catch |e| { _ = &e; break :blk_catch_2 @as(?Init, blk: {
                     if ((e == error.JSError)) {
                         return JSValue.zero;
                     }
@@ -949,7 +944,7 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, j
                     var __s3_init_guard_moved = false; _ = &__s3_init_guard_moved;
                     defer if (!__s3_init_guard_moved) { __s3_init_guard_moved = true; const __T = @TypeOf(s3_init_guard); if (@typeInfo(__T) == .optional) { if (s3_init_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { s3_init_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = s3_init_guard; _drop_val.__cp_deinit(); } };
                     const credentials = blob.store.?.data.s3.getCredentials();
-                    var result = (blk_catch_4: { break :blk_catch_4 ((credentials.signRequest(.{ .path = blob.store.?.data.s3.path(), .method = .GET }, false, .{ .expires = (15 * 60) })) catch |sign_err| { _ = &sign_err; return s3.throwSignError(sign_err, globalThis); }); });
+                    var result = (blk_catch_3: { break :blk_catch_3 ((credentials.signRequest(.{ .path = blob.store.?.data.s3.path(), .method = .GET }, false, .{ .expires = (15 * 60) })) catch |sign_err| { _ = &sign_err; return s3.throwSignError(sign_err, globalThis); }); });
                     _ = &result;
                     var result_guard = DeinitGuard(@TypeOf(result)){ .ptr = (blk: {
                     break :blk (&result);
@@ -1137,12 +1132,12 @@ const blob = (&@field(body, "Blob"));
         defer {
         body.* = .{ .Used = undefined };
         }
-        return (blk_catch_5: { break :blk_catch_5 ((blob.toArrayBufferView(globalObject, .transfer, .ArrayBuffer)) catch |__ce_5| { _ = &__ce_5; return .zero; }); });
+        return (blk_catch_4: { break :blk_catch_4 ((blob.toArrayBufferView(globalObject, .transfer, .ArrayBuffer)) catch |__ce_4| { _ = &__ce_4; return .zero; }); });
 },
 .WTFStringImpl, .InternalBlob => {
 var any_blob = body.useAsAnyBlob();
         _ = &any_blob;
-        return (blk_catch_6: { break :blk_catch_6 ((any_blob.toArrayBufferTransfer(globalObject)) catch |__ce_6| { _ = &__ce_6; return .zero; }); });
+        return (blk_catch_5: { break :blk_catch_5 ((any_blob.toArrayBufferTransfer(globalObject)) catch |__ce_5| { _ = &__ce_5; return .zero; }); });
 },
 .Error, .Locked => {
 return .js_undefined;

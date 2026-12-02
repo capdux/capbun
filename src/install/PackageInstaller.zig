@@ -331,6 +331,9 @@ const target_cpu = manager.options.cpu;
                 }
                 break :global false;
 }));
+                if (((((!global) and (tree_id == 0)) and manager.options.global) and pkgs.items(.dependencies)[0].contains(dep_id))) {
+                    continue;
+                }
                 while (true) {
                     var target_nm_path = (&node_modules_path);
                     _ = &target_nm_path;

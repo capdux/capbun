@@ -3053,8 +3053,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
                                     const is_protocol_relative = i == 0;
                                     const protocol_name = if (is_protocol_relative) _.url.displayProtocol() else location[0..i];
-                                    const is_http = strings.eqlComptime(protocol_name, "http");
-                                    if (is_http || strings.eqlComptime(protocol_name, "https")) {} else {
+                                    const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
+                                    if (is_http || strings.eqlCaseInsensitiveASCII(protocol_name, "https", true)) {} else {
                                         return error.UnsupportedRedirectProtocol;
                                     }
 
@@ -3113,7 +3113,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                         return error.RedirectURLTooLong;
                                     }
 
-                                    const is_http = strings.eqlComptime(protocol_name, "http");
+                                    const is_http = strings.eqlCaseInsensitiveASCII(protocol_name, "http", true);
 
                                     if (is_http) {
                                         string_builder.count("http:");
@@ -3162,7 +3162,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     const new_url = new_url_.toOwnedSlice(bun.default_allocator) catch {
                                         return error.RedirectURLTooLong;
                                     };
-                                    _.url = URL.parse(new_url);
+                                    const parsed_url = URL.parse(new_url);
+                                    if (!parsed_url.hasHTTPLikeProtocol()) {
+                                        bun.default_allocator.free(new_url);
+                                        return error.UnsupportedRedirectProtocol;
+                                    }
+                                    _.url = parsed_url;
                                     is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(_.url.origin), strings.withoutTrailingSlash(original_url.origin), true);
                                     bun.debugAssert(_.prev_redirect.len == 0);
                                     _.prev_redirect = _.redirect;

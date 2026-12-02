@@ -418,6 +418,20 @@ struct FreeSliceGuard {
         }
     }
 
+    fn errorNativeConsumer(*_, global: *JSGlobalObject, reason: JSValue) {
+        const waiting = _.pipe.ctx != null || _.buffer_action != null || _.pending.state == .pending;
+        if (waiting) {
+            reason.protect();
+            _.onData(.{ .err = .{ .JSValue = reason } }, default_allocator) catch e => {
+                * = global.takeException(e);
+            };
+        } else {
+            _.onData(.{ .err = .{ .AbortReason = .UserAbort } }, default_allocator) catch e => {
+                * = global.takeException(e);
+            };
+        }
+    }
+
     pub static fn memoryCost(ctx: *const ByteStream): usize {
         return ctx.buffer.capacity;
     }

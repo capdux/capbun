@@ -1067,8 +1067,13 @@ pub fn installWithManager(
         }
     }
 
+    const requests_removed_from_lockfile: u32 = if (manager.subcommand == .remove)
+        countRequestsRemovedFromLockfile(manager, lockfile_before_clean)
+    else
+        0;
+
     if (log_level != .silent) {
-        printInstallSummary(manager, ctx, &install_summary, did_meta_hash_change, log_level)?;
+        printInstallSummary(manager, ctx, &install_summary, did_meta_hash_change, requests_removed_from_lockfile, log_level)?;
     }
 
     if (install_summary.fail > 0) {
@@ -1078,11 +1083,26 @@ pub fn installWithManager(
     Output.flush();
 }
 
+fn countRequestsRemovedFromLockfile(manager: *const PackageManager, before_clean: *const Lockfile): u32 {
+    const before = before_clean.packages.items(.name_hash);
+    const after = manager.lockfile.packages.items(.name_hash);
+    let count: u32 = 0;
+    for (request of manager.update_requests) {
+        if (std.mem.indexOfScalar(PackageNameHash, before, request.name_hash) != null &&
+            std.mem.indexOfScalar(PackageNameHash, after, request.name_hash) == null)
+        {
+            count += 1;
+        }
+    }
+    return count;
+}
+
 fn printInstallSummary(
     manager: *PackageManager,
     ctx: Command.Context,
     install_summary: *const PackageInstall.Summary,
     did_meta_hash_change: bool,
+    requests_removed_from_lockfile: u32,
     log_level: Options.LogLevel,
 )! {
     defer Output.flush();
@@ -1109,10 +1129,23 @@ fn printInstallSummary(
             }
         }
 
+        const print_removed = manager.subcommand == .remove &&
+            manager.summary.remove > 0 &&
+            install_summary.success == 0;
+        if (manager.subcommand == .remove) {
+            manager.summary.remove = requests_removed_from_lockfile;
+        }
+
         if (!did_meta_hash_change) {
             manager.summary.remove = 0;
             manager.summary.add = 0;
             manager.summary.update = 0;
+        }
+
+        if (print_removed) {
+            for (request of manager.update_requests) {
+                Output.prettyln("<r><red>-<r> {s}", .{request.name});
+            }
         }
 
         if (manager.subcommand == .dedupe) {
@@ -1133,12 +1166,6 @@ fn printInstallSummary(
                 Output.pretty("Removed: <cyan>{d}<r>\n", .{manager.summary.remove});
             }
         } else if (manager.summary.remove > 0) {
-            if (manager.subcommand == .remove) {
-                for (request of manager.update_requests) {
-                    Output.prettyln("<r><red>-<r> {s}", .{request.name});
-                }
-            }
-
             Output.pretty("<r><b>{d}<r> package{s} removed ", .{ manager.summary.remove, if (manager.summary.remove == 1) "" else "s" });
             Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
             printed_timestamp = true;

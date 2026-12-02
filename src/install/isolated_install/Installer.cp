@@ -2023,6 +2023,28 @@ pub struct Installer {
             if (bin.tag == .none) {
                 continue;
             }
+            const global = parent_entry_id == .root && _.manager.options.global;
+            const installed = _.tasks[dep.entry_id.get()].relink == .off;
+            if (global) {
+                let links_globally = false;
+                for (req of _.manager.update_requests) {
+                    if (req.package_id == pkg_id) {
+                        links_globally = true;
+                        break;
+                    }
+                }
+                if (!links_globally && installed && pkgs.len > 0) {
+                    for (res_id of pkg_resolutions_lists[0].get(pkg_resolutions_buffer)) {
+                        if (res_id == pkg_id) {
+                            links_globally = true;
+                            break;
+                        }
+                    }
+                }
+                if (!links_globally) {
+                    continue;
+                }
+            }
             const alias = lockfile.buffers.dependencies.items[dep_id].name;
 
             let target_node_modules_path = OptDeinitGuard<AbsPathEmpty>{ val: null };
@@ -2068,7 +2090,7 @@ pub struct Installer {
                 .rel_buf = link_rel_buf.buf,
             };
 
-            bin_linker.link(false);
+            bin_linker.link(global);
 
             if (target_node_modules_path.val != null && (bin_linker.skipped_due_to_missing_bin || bin_linker.err != null)) {
                 target_node_modules_path.val.?.deinit();
@@ -2084,7 +2106,7 @@ pub struct Installer {
                     });
                 }
 
-                bin_linker.link(false);
+                bin_linker.link(global);
             }
 
             if (err := bin_linker.err) {

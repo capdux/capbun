@@ -1,8 +1,24 @@
 // Hardcoded module "node:https"
 const http = require("node:http");
+const { isIP } = require("internal/net/isIP");
 const { urlToHttpOptions } = require("internal/url");
-const { isTlsSymbol, filterEnvForProxies } = require("internal/http");
+const { once } = require("internal/shared");
+const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel } = require("internal/http");
+const { validateHeaderValue } = require("node:_http_common");
 const { convertALPNProtocols } = require("node:tls");
+
+interface ProxyTunnelError extends Error {
+  code: "ERR_PROXY_TUNNEL";
+  statusCode?: number;
+  proxyTunnelTimeout?: number;
+}
+
+function createProxyTunnelError(message: string): ProxyTunnelError {
+  const err = new Error(message) as ProxyTunnelError;
+  err.name = "Error";
+  err.code = "ERR_PROXY_TUNNEL";
+  return err;
+}
 
 const ArrayPrototypeShift = Array.prototype.shift;
 const ObjectAssign = Object.assign;
@@ -47,7 +63,247 @@ function Agent(options) {
   if (this.maxCachedSessions === undefined) this.maxCachedSessions = 100;
 }
 $toClass(Agent, "Agent", http.Agent);
-Agent.prototype.createConnection = http.createConnection;
+
+// HTTPS agents.
+// See ProxyConfig in internal/http.ts for how the connection should be handled
+// when the agent is configured to use a proxy server. Port of Node.js's
+// getTunnelConfigForProxiedHttps() and establishTunnel():
+// https://github.com/nodejs/node/blob/v26.3.0/lib/https.js
+function getTunnelConfigForProxiedHttps(agent, reqOptions) {
+  if (agent[kProxyConfig] === undefined || agent[kProxyConfig] === null) {
+    return null;
+  }
+  if ((reqOptions.protocol || agent.protocol) !== "https:") {
+    return null;
+  }
+  const shouldUseProxy = checkShouldUseProxy(agent[kProxyConfig], reqOptions);
+  $debug(`getTunnelConfigForProxiedHttps should use proxy for ${reqOptions.host}:${reqOptions.port}:`, shouldUseProxy);
+  if (shouldUseProxy === false || shouldUseProxy === null || shouldUseProxy === undefined) {
+    return null;
+  }
+  const { auth } = agent[kProxyConfig];
+  // The request is a HTTPS request, assemble the payload for establishing the tunnel.
+  const ipType = isIP(reqOptions.host);
+  // The request target must put IPv6 address in square brackets.
+  // Here reqOptions is already processed by urlToHttpOptions so we'll add them back if necessary.
+  // See https://www.rfc-editor.org/rfc/rfc3986#section-3.2.2
+  const requestHost = ipType === 6 ? `[${reqOptions.host}]` : reqOptions.host;
+  const requestPort = reqOptions.port || agent.defaultPort;
+  const endpoint = `${requestHost}:${requestPort}`;
+  validateHeaderValue("host", endpoint);
+
+  let payload = `CONNECT ${endpoint} HTTP/1.1\r\n`;
+  if (auth) {
+    payload += `proxy-authorization: ${auth}\r\n`;
+  }
+  if (agent.keepAlive || agent.maxSockets !== Infinity) {
+    payload += "proxy-connection: keep-alive\r\n";
+  }
+  payload += `host: ${endpoint}`;
+  payload += "\r\n\r\n";
+
+  const result = {
+    __proto__: null,
+    proxyTunnelPayload: payload,
+    requestOptions: {
+      __proto__: null,
+      servername: reqOptions.servername || (ipType ? undefined : reqOptions.host),
+      ...reqOptions,
+    },
+  };
+  return result;
+}
+
+function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
+  const { proxyTunnelPayload } = tunnelConfig;
+  let tunnelDone = false;
+
+  function read() {
+    let chunk;
+    while (tunnelDone === false && (chunk = socket.read()) !== null) {
+      if (onProxyData(chunk) !== -1) {
+        break;
+      }
+    }
+    if (tunnelDone === false) {
+      socket.once("readable", read);
+    }
+  }
+
+  function cleanup() {
+    tunnelDone = true;
+    socket.removeListener("end", onProxyEnd);
+    socket.removeListener("error", onProxyError);
+    socket.removeListener("readable", read);
+    socket.setTimeout(0);
+  }
+
+  function onProxyError(err) {
+    $debug("onProxyError", err);
+    cleanup();
+    afterSocket(err, socket);
+  }
+
+  let buffer = "";
+  function onProxyData(chunk) {
+    const str = chunk.toString();
+    $debug("onProxyData", str);
+    buffer += str;
+    const headerEndIndex = buffer.indexOf("\r\n\r\n");
+    if (headerEndIndex === -1) return headerEndIndex;
+    const statusLine = buffer.substring(0, buffer.indexOf("\r\n"));
+    const statusCode = statusLine.split(" ")[1];
+    if (statusCode !== "200") {
+      $debug(`onProxyData receives ${statusCode}, cleaning up`);
+      cleanup();
+      const targetHost = proxyTunnelPayload.split("\r")[0].split(" ")[1];
+      const message = `Failed to establish tunnel to ${targetHost} via ${agent[kProxyConfig].href}: ${statusLine}`;
+      const err = createProxyTunnelError(message);
+      err.statusCode = parseInt(statusCode);
+      afterSocket(err, socket);
+    } else {
+      $debug("onProxyData receives 200, establishing tunnel");
+      cleanup();
+
+      const { requestOptions } = tunnelConfig;
+      tunnelConfig.requestOptions = null;
+      requestOptions.socket = socket;
+      let tunneledSocket;
+      function onTLSHandshakeError(err) {
+        $debug("Propagate error event from tunneled socket to tunnel socket");
+        afterSocket(err, tunneledSocket);
+      }
+      function onTLSHandshakeSuccess() {
+        $debug("TLS handshake over tunnel succeeded");
+        tunneledSocket.removeListener("error", onTLSHandshakeError);
+        afterSocket(null, tunneledSocket);
+      }
+      function onTunneledSocketFree() {
+        $debug("Propagate free event from tunneled socket to tunnel socket");
+        socket.emit("free");
+      }
+      try {
+        tunneledSocket = require("node:tls").connect(requestOptions, onTLSHandshakeSuccess);
+      } catch (err) {
+        $debug("tls.connect() over tunnel threw", err);
+        socket.destroy();
+        afterSocket(err, socket);
+        return headerEndIndex;
+      }
+      tunneledSocket.on("free", onTunneledSocketFree);
+      tunneledSocket.on("error", onTLSHandshakeError);
+    }
+    return headerEndIndex;
+  }
+
+  function onProxyEnd() {
+    cleanup();
+    const err = createProxyTunnelError("Connection to establish proxy tunnel ended unexpectedly");
+    afterSocket(err, socket);
+  }
+
+  const proxyTunnelTimeout = tunnelConfig.requestOptions.timeout;
+  function onProxyTimeout() {
+    $debug("onProxyTimeout", proxyTunnelTimeout);
+    cleanup();
+    const err = createProxyTunnelError(
+      `Connection to establish proxy tunnel timed out after ${proxyTunnelTimeout}ms`,
+    );
+    err.proxyTunnelTimeout = proxyTunnelTimeout;
+    afterSocket(err, socket);
+  }
+
+  if (proxyTunnelTimeout && proxyTunnelTimeout > 0) {
+    $debug("proxy tunnel setTimeout", proxyTunnelTimeout);
+    socket.setTimeout(proxyTunnelTimeout, onProxyTimeout);
+  }
+
+  socket.on("error", onProxyError);
+  socket.on("end", onProxyEnd);
+  socket.write(proxyTunnelPayload);
+
+  read();
+}
+
+function createConnection(...args) {
+  let options;
+  if (args[0] !== null && typeof args[0] === "object") {
+    options = args[0];
+  } else if (args[1] !== null && typeof args[1] === "object") {
+    options = { ...args[1] };
+  } else if (args[2] === null || typeof args[2] !== "object") {
+    options = {};
+  } else {
+    options = { ...args[2] };
+  }
+  if (typeof args[0] === "number") {
+    options.port = args[0];
+  }
+  if (typeof args[1] === "string") {
+    options.host = args[1];
+  }
+  let cb;
+  const lastArg = args[args.length - 1];
+  if (typeof lastArg === "function") {
+    cb = lastArg;
+  }
+
+  $debug("https createConnection", options);
+
+  let socket;
+  const tunnelConfig = getTunnelConfigForProxiedHttps(this, options);
+
+  if (tunnelConfig === null) {
+    socket = cb ? require("node:tls").connect(options, cb) : require("node:tls").connect(options);
+  } else {
+    const connectOptions = {
+      ...this[kProxyConfig].proxyConnectionOptions,
+    };
+    $debug("Create proxy socket", connectOptions);
+    const agent = this;
+    function onError(err) {
+      cleanupAndPropagate(err, socket);
+    }
+    const proxyTunnelTimeout = tunnelConfig.requestOptions.timeout;
+    function onTimeout() {
+      const err = createProxyTunnelError(
+        `Connection to establish proxy tunnel timed out after ${proxyTunnelTimeout}ms`,
+      );
+      err.proxyTunnelTimeout = proxyTunnelTimeout;
+      cleanupAndPropagate(err, socket);
+    }
+    const cleanupAndPropagate = once(function cleanupAndPropagateImpl(err, currentSocket) {
+      $debug("cleanupAndPropagate", err);
+      socket.removeListener("error", onError);
+      socket.removeListener("timeout", onTimeout);
+      if (err && err.code === "ERR_PROXY_TUNNEL") {
+        socket.destroy();
+      }
+      if (cb) {
+        cb(err, currentSocket);
+      }
+    });
+    function onProxyConnection() {
+      socket.removeListener("error", onError);
+      establishTunnel(agent, socket, options, tunnelConfig, cleanupAndPropagate);
+    }
+    if (this[kProxyConfig].protocol === "http:") {
+      socket = require("node:net").connect(connectOptions, onProxyConnection);
+    } else {
+      socket = require("node:tls").connect(connectOptions, onProxyConnection);
+    }
+
+    socket.on("error", onError);
+    if (proxyTunnelTimeout) {
+      socket.setTimeout(proxyTunnelTimeout, onTimeout);
+    }
+    socket[kWaitForProxyTunnel] = true;
+  }
+
+  return socket;
+}
+
+Agent.prototype.createConnection = createConnection;
 
 function Server(opts, requestListener) {
   if (!(this instanceof Server)) return new Server(opts, requestListener);

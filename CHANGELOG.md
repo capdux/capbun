@@ -2704,3 +2704,8 @@
 - **HTTP / Fetch / Node HTTP / Server**：`src/runtime/webcore/{Response,fetch,Blob}.cp`、`src/runtime/server/{RequestContext,NodeHTTPResponse,HTTPStatusText,StaticRoute,ServerConfig,server}.cp`、`src/js/internal/net/server_abort_signal.ts`、`src/js/node/_http_server.ts`、`src/bundler/bundle_v2.cp`、`src/bake/{DevServer.cp,DevServer/IncrementalGraph.cp}`
 - **SQL / SQLite**：`src/js/internal/sql/{options,pool,shared,query,errors,sqlite,postgres,mysql}.ts`、`src/js/bun/{sql,sqlite}.ts`、`src/js/builtins/BunBuiltinNames.h`、`src/js/private.d.ts`、`src/jsc/bindings/ProcessBindingNatives.cpp`、`src/jsc/bindings/sqlite/JSSQLStatement.cpp`
 - **Install / Semver**：`src/install/{PackageManager,bin,prune,isolated_install,PackageInstaller,update_scope,repository,update_transitive}.cp`、`src/install/isolated_install/Installer.cp`、`src/install/lockfile/{Package,printer/tree_printer}.cp`、`src/install/PackageManager/{CommandLineArguments,PackageManagerOptions,PackageJSONEditor,PackageManagerResolution,PackageManagerEnqueue,add_remove_with_filter,install_with_manager,updatePackageJSONAndInstall}.cp`、`src/semver/Version.cp`
+
+## 2026-12-02 Batches 584R–591A 里程碑（91.1% → 91.2%，+2 绿）
+- **SQLite / Build**：`scripts/build/deps/mimalloc.ts`（Release 开启 `MI_STAT: 2`）
+- **Fetch / HTTP / Node**：`src/http/http.cp`、`src/js/node/{net,_http_agent,_http_server,https}.ts`、`src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`、`src/jsc/bindings/webcore/ReadableStream.cpp`、`src/runtime/webcore/{ByteStream,FileReader,ReadableStream,Response}.cp`
+- **Install**：`src/install/{prune,PackageInstaller,isolated_install/Installer}.cp`、`src/install/PackageManager/{updatePackageJSONAndInstall,install_with_manager}.cp`

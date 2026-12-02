@@ -2086,3 +2086,8 @@
 1. **UAF 与缓存悬垂指针根除**：`Response.cp:421` `attachAbortSignal` 补齐 `signal.ref()`，消除 `fetch.test.ts` 与 `serve.test.ts` 的 `pure virtual method called` / `libpas` double-free 崩溃；`add_remove_with_filter.cp:329` `reparseEntryRoot` 补齐 `parsed.deepClone(bun.default_allocator)`，消除 `Expr.Data.Store` 重置导致的 `bun-add`/`bun-update`/`bun-remove` 3 处段错误与 OOM。
 2. **SQL / SQLite 对齐**：移植 `options.ts`/`pool.ts` 并同步 `sql.ts`/`sqlite.ts` 与 `JSSQLStatement.cpp`（32-bit bindings、`ArrayBuffer`、`readonly`、`$runTail`、`$setColumnNameTransform`、`byteOffsetBase`、`NulTerminatedSQL`），打通 `sqlite-url-parsing.test.ts`（346/346）、`sql-query-building.test.ts`（28/28）及 `sqlite-sql.test.ts`（357/358）。
 3. **HTTP / Fetch / Install 收敛**：`RequestContext.cp` `sink_done && (req.resp == null || req.resp.?.hasResponded())` 打通 `fetch-gzip.test.ts`（89/89）；`NodeHTTPResponse.cp`、`server_abort_signal.ts`、`_http_server.ts`、`Blob.cp`、`HTTPStatusText.cp` 修复 `node-http` 与 `serve` 50+ 项失败；Install 全管线对齐推动 `bun-add`（75→134）、`bun-update`（20→54）、`bun-remove`（16→24）。
+
+## 2026-12-02 Batches 584R–591A 收敛总结（91.1% → 91.2%）
+1. **`sqlite-sql.test.ts` 358/358 全绿**：`scripts/build/deps/mimalloc.ts` Release 增加 `MI_STAT: 2`，修复 `heapStats().mimalloc.malloc_normal_count` 恒为 0 的最后 1 项失败。
+2. **`fetch-redirect.test.ts` 30/30 全绿**：`http.cp` 协议头比较改用 `eqlCaseInsensitiveASCII`，非 `://` 重定向补充 `hasHTTPLikeProtocol()` 校验。
+3. **`bun-remove.test.ts` 32/37 & `node-http-uaf` 全绿**：`net.ts` TLS 握手期间保护 `pause()`，`_http_server.ts` + `JSNodeHTTPServerSocket.cpp` 补齐幂等关闭与 `uncork`；`updatePackageJSONAndInstall.cp` / `PackageInstaller.cp` / `Installer.cp` / `install_with_manager.cp` 修复空路径误删 `node_modules`、全局 bin 漏链与删除摘要计数。
