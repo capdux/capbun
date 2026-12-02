@@ -225,6 +225,11 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             }
             if (transpiler.options.compile) {
                 transpiler.options.emit_dce_annotations = false;
+                if (self.config.compile) |compile_opts| {
+                    _ = &compile_opts;
+                    const raw_name = bun.path.basename(compile_opts.outfile.list.items);
+                    transpiler.options.compile_entry_point_name = (if (bun.strings.hasSuffixComptime(raw_name, ".exe")) raw_name[0..(raw_name.len - 4)] else raw_name);
+                }
             }
             _ = transpiler.configureLinker();
             _ = try transpiler.configureDefines();

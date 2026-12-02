@@ -143,6 +143,19 @@ pub const Update = struct {
     development: bool = false,
     optional: bool = false,
     peer: bool = false,
+
+pub fn prop(self: *const Update) []const u8 {
+            if (self.development) {
+                return "devDependencies";
+            }
+            if (self.optional) {
+                return "optionalDependencies";
+            }
+            if (self.peer) {
+                return "peerDependencies";
+            }
+            return "dependencies";
+    }
 };
 
 pub const PatchFeatures = union(enum) {
@@ -524,7 +537,7 @@ self.ca = (&.{ ca_str });
         }
         if (env.get("BUN_CONFIG_HTTP_RETRY_COUNT")) |retry_count| {
             _ = &retry_count;
-            if ((blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u16, retry_count, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |int| {
+            if (((std.fmt.parseInt(u16, retry_count, 10)) catch null)) |int| {
                 _ = &int;
                 self.max_retry_count = int;
             }

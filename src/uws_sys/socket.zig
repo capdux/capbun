@@ -199,8 +199,8 @@ if (bun.Environment.isWindows) {
 });
     }
 
-pub fn get(self: InternalSocket) ?*us_socket_t {
-            return (switch (self) {
+pub fn get(self: *const InternalSocket) ?*us_socket_t {
+            return (switch (self.*) {
 .connected => |socket| socket,
 else => null,
 });
@@ -314,7 +314,7 @@ pub fn write(self: AnySocket, data: []const u8) i32 {
 });
     }
 
-pub fn getNativeHandle(self: AnySocket) ?*anyopaque {
+pub fn getNativeHandle(self: *const AnySocket) ?*anyopaque {
             return (switch (self.socket()) {
 .connected => |sock| sock.getNativeHandle(),
 else => null,
@@ -335,24 +335,24 @@ pub fn isSSL(self: AnySocket) bool {
 });
     }
 
-pub fn socket(self: AnySocket) InternalSocket {
-            return (switch (self) {
-.SocketTCP => |s| s.socket,
-.SocketTLS => |s| s.socket,
+pub fn socket(self: *const AnySocket) InternalSocket {
+            return (switch (self.*) {
+.SocketTCP => |*s| s.socket,
+.SocketTLS => |*s| s.socket,
 });
     }
 
-pub fn ext(self: AnySocket, comptime ContextType: type) ?*ContextType {
-            return (switch (self) {
-.SocketTCP => |s| s.ext(ContextType),
-.SocketTLS => |s| s.ext(ContextType),
+pub fn ext(self: *const AnySocket, comptime ContextType: type) ?*ContextType {
+            return (switch (self.*) {
+.SocketTCP => |*s| s.ext(ContextType),
+.SocketTLS => |*s| s.ext(ContextType),
 });
     }
 
-pub fn group(self: AnySocket) *SocketGroup {
-            return (switch (self) {
-.SocketTCP => |sock| (sock.group()).?,
-.SocketTLS => |sock| (sock.group()).?,
+pub fn group(self: *const AnySocket) *SocketGroup {
+            return (switch (self.*) {
+.SocketTCP => |*sock| (sock.group()).?,
+.SocketTLS => |*sock| (sock.group()).?,
 });
     }
 };
@@ -740,6 +740,17 @@ if (bun.Environment.isWindows) {
 }
         }
 
+pub fn dnsError(self: @This()) i32 {
+                switch (self.socket) {
+.connecting => |socket| {
+return socket.getDnsError();
+},
+else => {
+return 0;
+},
+}
+        }
+
 pub fn isClosed(self: @This()) bool {
                 return self.socket.isClosed();
         }
@@ -764,14 +775,14 @@ pub fn remotePort(self: @This()) i32 {
 
 pub fn remoteAddress(self: *const @This(), buf: []u8) ?[]const u8 {
                 return (switch (self.socket) {
-.connected => |sock| (blk_catch_0: { break :blk_catch_0 ((sock.remoteAddress(buf)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); }),
+.connected => |sock| ((sock.remoteAddress(buf)) catch null),
 .pipe, .upgradedDuplex, .connecting, .detached => null,
 });
         }
 
 pub fn localAddress(self: *const @This(), buf: []u8) ?[]const u8 {
                 return (switch (self.socket) {
-.connected => |sock| (blk_catch_1: { break :blk_catch_1 ((sock.localAddress(buf)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); }),
+.connected => |sock| ((sock.localAddress(buf)) catch null),
 .pipe, .upgradedDuplex, .connecting, .detached => null,
 });
         }

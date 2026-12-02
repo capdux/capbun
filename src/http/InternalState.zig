@@ -128,6 +128,8 @@ request_body: []const u8 = "",
 original_request_body: HTTPRequestBody = HTTPRequestBody{ .bytes = "" },
 request_sent_len: usize = 0,
 fail: ?anyerror = null,
+dns_error: i32 = 0,
+dns_hostname: ?[]const u8 = null,
 request_stage: HTTPStage = .pending,
 response_stage: HTTPStage = .pending,
 certificate_info: ?CertificateInfo = null,
@@ -163,6 +165,11 @@ pub fn reset(self: *InternalState, allocator: std.mem.Allocator) void {
             _ = &info;
             self.certificate_info = null;
             _ = info.deinit(bun.default_allocator);
+        }
+        if (self.dns_hostname) |hostname| {
+            _ = &hostname;
+            _ = bun.default_allocator.free(hostname);
+            self.dns_hostname = null;
         }
         _ = self.original_request_body.deinit();
         self.* = .{ .body_out_str = body_msg, .compressed_body = MutableString{ .allocator = bun.http.default_allocator, .list = .{} }, .response_message_buffer = MutableString{ .allocator = bun.http.default_allocator, .list = .{} }, .original_request_body = .{ .bytes = "" }, .request_body = "", .certificate_info = null, .flags = .{}, .total_body_received = 0 };

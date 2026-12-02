@@ -131,7 +131,7 @@ const Buffer = bun.api.node.Buffer;
 const jsc = bun.jsc;
 const ZigString = jsc.ZigString;
 
-extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 
@@ -314,10 +314,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
             _ = try throwUnlessIdle(stream, globalThis);
-            if ((!(blk: {
+            if (((blk: {
             break :blk JSC__JSValue__pinArrayBuffer(arguments[4]);
 
-}))) {
+}) == 0)) {
                 return globalThis.throwOutOfMemory();
             }
             if ((!arguments[1].isNull())) {
@@ -333,10 +333,10 @@ pub fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
                     stream.wasm_in_buf = wasm_copy;
                     in_slice = wasm_copy;
                 } else {
-                    if ((!(blk: {
+                    if (((blk: {
                     break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
 
-}))) {
+}) == 0)) {
                         {
                             _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
                         }

@@ -26,6 +26,7 @@ pub struct ExecCommand {
         ];
         const script_path = bun.path.join(&parts, .auto);
 
+        ctrl_c.install();
         const code = bun.shell.Interpreter.initAndRunFromSource(ctx, mini, script_path, script, null) catch e => {
             Output.err(e, "failed to run script <b>{s}<r>", .{ script_path });
             Global.exit(1);
@@ -43,6 +44,7 @@ pub struct ExecCommand {
 }
 
 import bun from "bun";
+import ctrl_c from "./ctrl_c.cp";
 import jsc_config from "../jsc/config.zig";
 const Global = bun.Global;
 const Output = bun.Output;

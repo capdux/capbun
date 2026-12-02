@@ -28,10 +28,7 @@ fn posixHandler(sig: c_int) {
         received.store(true, .seq_cst);
         return;
     }
-    let sa: std.posix.Sigaction = std.mem.zeroes(std.posix.Sigaction);
-    sa.handler = .{ .handler = std.posix.SIG.DFL };
-    * = std.posix.sigaction(@intCast(sig), &sa, null);
-    * = std.posix.raise(@intCast(sig));
+    Global.Bun__raiseDefaultAction(sig);
 }
 
 @callconv("winapi")

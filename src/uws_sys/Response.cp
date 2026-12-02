@@ -17,13 +17,14 @@ pub const ResDataHandlerFn = @TypeOf(&_ResHandlerSigs.data_cb);
 pub type ResDataHandler = ResDataHandlerFn?;
 pub const ResCorkHandler = @TypeOf(&_ResHandlerSigs.cork_cb);
 
-export enum State : u8 {
+export enum State : u32 {
     HTTP_STATUS_CALLED = 1,
     HTTP_WRITE_CALLED = 2,
     HTTP_END_CALLED = 4,
     HTTP_RESPONSE_PENDING = 8,
     HTTP_CONNECTION_CLOSE = 16,
     HTTP_WROTE_CONTENT_LENGTH_HEADER = 32,
+    HTTP_NODE_RECEIVED_FIN = 1 << 15,
 
     fn isResponsePending(): bool {
         return (@intFromEnum(_) & @intFromEnum(State.HTTP_RESPONSE_PENDING)) != 0;
@@ -47,6 +48,10 @@ export enum State : u8 {
 
     fn isHttpConnectionClose(): bool {
         return (@intFromEnum(_) & @intFromEnum(State.HTTP_CONNECTION_CLOSE)) != 0;
+    }
+
+    fn isNodeReceivedFin(): bool {
+        return (@intFromEnum(_) & @intFromEnum(State.HTTP_NODE_RECEIVED_FIN)) != 0;
     }
 }
 

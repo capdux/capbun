@@ -691,8 +691,21 @@ pub fn onTimeout(
 
 fn onConnectError(
     client: *HTTPClient,
+    dns_error: i32,
 ) {
-    bun.Output.scoped(.fetch, .visible)("onConnectError  {s}\n", [client.url.href]);
+    bun.Output.scoped(.fetch, .visible)("onConnectError  {s} dns_error={d}\n", .{ client.url.href, dns_error });
+    if (dns_error != 0) {
+        client.state.dns_error = dns_error;
+        if (prev := client.state.dns_hostname) {
+            bun.default_allocator.free(prev);
+            client.state.dns_hostname = null;
+        }
+        if (client.connected_url.hostname.len > 0) {
+            client.state.dns_hostname = bun.default_allocator.dupe(u8, client.connected_url.hostname) catch null;
+        }
+        client.fail(error.DNSResolveFailed);
+        return;
+    }
     client.fail(error.ConnectionRefused);
 }
 
@@ -882,6 +895,10 @@ export @root @value struct HTTPClient {
         _.custom_ssl_ctx = null;
         _.unix_socket_path.deinit();
         _.unix_socket_path = bun.jsc.ZigString.Slice.empty;
+        if (hostname := _.state.dns_hostname) {
+            bun.default_allocator.free(hostname);
+            _.state.dns_hostname = null;
+        }
     }
 
     pub fn targetVerification(): PeerVerification {
@@ -1240,6 +1257,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         else
             .unknown;
 
+        let dns_hostname: string? = null;
+        if (h := _.state.dns_hostname) {
+            _.state.dns_hostname = null;
+            dns_hostname = h;
+        }
+
         let certificate_info: CertificateInfo? = null;
         if (info := _.state.certificate_info) {
             _.state.certificate_info = null;
@@ -1252,6 +1275,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     .body = _.state.body_out_str,
                     .redirected = _.flags.redirected,
                     .fail = _.state.fail,
+                    .dns_error = _.state.dns_error,
+                    .dns_hostname = dns_hostname,
                     .has_more = certificate_info != null || (_.state.fail == null && !_.state.isDone()),
                     .body_size = body_size,
                     .certificate_info = null,
@@ -1265,6 +1290,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             .metadata = null,
             .redirected = _.flags.redirected,
             .fail = _.state.fail,
+            .dns_error = _.state.dns_error,
+            .dns_hostname = dns_hostname,
             .has_more = certificate_info != null || (_.state.fail == null && !_.state.isDone()),
             .body_size = body_size,
             .certificate_info = certificate_info,
@@ -3274,6 +3301,8 @@ export @value struct HTTPClientResult {
     is_http2: bool = false,
 
     fail: anyerror? = null,
+    dns_error: i32 = 0,
+    dns_hostname: string? = null,
 
     metadata: HTTPResponseMetadata? = null,
     body_size: BodySize = .unknown,

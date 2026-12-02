@@ -41,11 +41,7 @@ pub fn posixHandler(sig: c_int) callconv(.c) void {
             _ = received.store(true, .seq_cst);
             return;
         }
-        var sa: std.posix.Sigaction = std.mem.zeroes(std.posix.Sigaction);
-        _ = &sa;
-        sa.handler = .{ .handler = std.posix.SIG.DFL };
-        _ = std.posix.sigaction(@intCast(sig), (&sa), null);
-        _ = std.posix.raise(@intCast(sig));
+        _ = Global.Bun__raiseDefaultAction(sig);
 }
 
 pub fn winHandler(ctrl_type: u32) callconv(.winapi) windows.BOOL {

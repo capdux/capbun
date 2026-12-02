@@ -4,7 +4,7 @@ const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 
-extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 
 struct ArrayBufferPinGuard {
@@ -103,7 +103,7 @@ pub fn renderToAnsi(
     }
     const buffer = buffer_opt.?;
 
-    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
@@ -164,7 +164,7 @@ pub fn renderToHTML(
     }
     const buffer = buffer_opt.?;
 
-    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
@@ -284,7 +284,7 @@ pub fn render(
     }
     const buffer = buffer_opt.?;
 
-    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
@@ -369,7 +369,7 @@ fn renderAST(
     }
     const buffer = buffer_opt.?;
 
-    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } else false;
+    const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)

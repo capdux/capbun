@@ -40,6 +40,10 @@ pub fn getError(self: *ConnectingSocket) i32 {
             return us_connecting_socket_get_error(self);
     }
 
+pub fn getDnsError(self: *ConnectingSocket) i32 {
+            return us_connecting_socket_get_dns_error(self);
+    }
+
 pub fn getNativeHandle(self: *ConnectingSocket) ?*anyopaque {
             return us_connecting_socket_get_native_handle(self);
     }
@@ -79,6 +83,8 @@ extern "c" fn us_connecting_socket_kind(s: *ConnectingSocket) callconv(.c) u8;
 extern "c" fn us_connecting_socket_ext(s: *ConnectingSocket) callconv(.c) *anyopaque;
 
 extern "c" fn us_connecting_socket_get_error(s: *ConnectingSocket) callconv(.c) i32;
+
+extern "c" fn us_connecting_socket_get_dns_error(s: *ConnectingSocket) callconv(.c) i32;
 
 extern "c" fn us_connecting_socket_get_native_handle(s: *ConnectingSocket) callconv(.c) ?*anyopaque;
 

@@ -989,7 +989,6 @@ pub static fn fromJS(
             }
             const onErrorSnapshot = onError.withAsyncContextIfNeeded(global);
             args.onError = onErrorSnapshot;
-            onErrorSnapshot.protect();
         }
         if (global.hasException()) return error.JSError;
 
@@ -998,7 +997,6 @@ pub static fn fromJS(
                 return global.throwInvalidArguments("Expected onNodeHTTPRequest to be a function", .{});
             }
             const onRequest = onRequest_.withAsyncContextIfNeeded(global);
-            onRequest.protect();
             args.onNodeHTTPRequest = onRequest;
         }
 
@@ -1007,7 +1005,6 @@ pub static fn fromJS(
                 return global.throwInvalidArguments("Expected fetch() to be a function", .{});
             }
             const onRequest = onRequest_.withAsyncContextIfNeeded(global);
-            onRequest.protect();
             args.onRequest = onRequest;
         } else if (args.bake == null && args.onNodeHTTPRequest == .zero && ((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0 && !(opts.has_existing_fetch || (opts.has_user_routes && !args.had_routes_object))) && opts.is_fetch_required) {
             if (global.hasException()) return error.JSError;

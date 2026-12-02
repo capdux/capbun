@@ -393,15 +393,20 @@ pub struct Route {
             config.minify.syntax = true;
         }
 
+        const dev_bool: []const u8 = if (is_development) "true" else "false";
+        const prod_bool: []const u8 = if (is_development) "false" else "true";
+        const mode_str: []const u8 = if (is_development) "\"development\"" else "\"production\"";
+        bun.handleOom(config.define.put("import.meta.env.DEV", dev_bool));
+        bun.handleOom(config.define.put("import.meta.env.PROD", prod_bool));
+        bun.handleOom(config.define.put("import.meta.env.MODE", mode_str));
+        bun.handleOom(config.define.put("import.meta.env.SSR", "false"));
+        bun.handleOom(config.define.put("import.meta.env.STATIC", "false"));
+
         if (define := bun.cli.Command.get().args.serve_define) {
             bun.assert(define.keys.len == define.values.len);
-            config.define.map.ensureUnusedCapacity(define.keys.len)?;
-            config.define.map.unmanaged.entries.len = define.keys.len;
-            @memcpy(config.define.map.keys(), define.keys);
             for (i of 0..define.keys.len) {
-                config.define.map.values()[i] = bun.handleOom(config.define.map.allocator.dupe(u8, define.values[i]));
+                bun.handleOom(config.define.put(define.keys[i], define.values[i]));
             }
-            config.define.map.reIndex()?;
         }
 
         if (!is_development) {
@@ -412,7 +417,12 @@ pub struct Route {
             config.jsx.development = true;
         }
         // Production defaults to no sourcemaps so original sources are not served publicly.
-        config.source_map = if (is_development) .linked else .none;
+        config.source_map = if (mode := bun.cli.Command.get().args.serve_sourcemap)
+            bun.options.SourceMapOption.fromApi(mode)
+        else if (is_development)
+            .linked
+        else
+            .none;
 
         const completion_task = bun.BundleV2.createAndScheduleCompletionTask(
             config,
@@ -495,18 +505,25 @@ pub struct Route {
                         break :brk output_file.loader.toMimeType(empty_paths[0..0]).value;
                     };
                     bun.handleOom(headers.append("Content-Type", content_type));
-                    if (output_file.loader != .html && output_file.value == .buffer) {
-                        let hashbuf: [64]u8 = undefined;
-                        const etag_str = std.fmt.bufPrint(
-                            &hashbuf,
-                            "{f}",
-                            .{bun.fmt.hexIntLower(output_file.hash)},
-                        ) catch e => switch (e) {
-                            error.NoSpaceLeft => unreachable,
-                        };
-                        bun.handleOom(headers.append("ETag", etag_str));
-                        if (!server.config().isDevelopment() && (output_file.output_kind == .chunk))
-                            bun.handleOom(headers.append("Cache-Control", "public, max-age=31536000"));
+                    const is_html = output_file.loader == .html;
+                    const hash: u64 = if (output_file.hash != 0)
+                        output_file.hash
+                    else
+                        std.hash.XxHash64.hash(0, blob.Blob.sharedView());
+                    let hashbuf: [64]u8 = undefined;
+                    const etag_str = std.fmt.bufPrint(
+                        &hashbuf,
+                        "\"{f}\"",
+                        .{bun.fmt.hexIntLower(hash)},
+                    ) catch e => switch (e) {
+                        error.NoSpaceLeft => unreachable,
+                    };
+                    bun.handleOom(headers.append("ETag", etag_str));
+                    if (!server.config().isDevelopment()) {
+                        bun.handleOom(headers.append(
+                            "Cache-Control",
+                            if (is_html) "no-cache" else "public, max-age=31536000, immutable",
+                        ));
                     }
 
                     if (server.config().isDevelopment()) {

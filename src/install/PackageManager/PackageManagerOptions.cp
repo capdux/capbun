@@ -84,6 +84,13 @@ pub struct Update {
     development: bool = false,
     optional: bool = false,
     peer: bool = false,
+
+    fn prop(): []const u8 {
+        if (_.development) return "devDependencies";
+        if (_.optional) return "optionalDependencies";
+        if (_.peer) return "peerDependencies";
+        return "dependencies";
+    }
 }
 
 pub union(enum) PatchFeatures {

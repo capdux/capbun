@@ -187,7 +187,9 @@ struct PathBufGuard<T> {
 
             switch (entry.kind) {
                 .directory => {
-                    FD.cwd().makePath(u8, _.dest.sliceZ()) catch {};
+                    FD.cwd().makePath(u8, _.dest.sliceZ()) catch e => {
+                        return .initErr(makePathErr(e));
+                    };
                 },
                 .file => {
                     switch (sys.linkatZ(entry.dir, entry.basename, FD.cwd(), _.dest.sliceZ())) {
@@ -203,7 +205,9 @@ struct PathBufGuard<T> {
                                 },
                                 .NOENT => {
                                     if (dest_parent := _.dest.dirname()) {
-                                        FD.cwd().makePath(u8, dest_parent) catch {};
+                                        FD.cwd().makePath(u8, dest_parent) catch e => {
+                                            return .initErr(makePathErr(e));
+                                        };
                                         switch (sys.linkatZ(entry.dir, entry.basename, FD.cwd(), _.dest.sliceZ())) {
                                             .result => {},
                                             .err link_err2 => return .initErr(link_err2),
@@ -223,4 +227,17 @@ struct PathBufGuard<T> {
 
         return .success;
     }
+}
+
+fn makePathErr(e: anyerror): sys.Error {
+    const code: sys.E = switch (e) {
+        error.AccessDenied => .ACCES,
+        error.FileNotFound => .NOENT,
+        error.NotDir => .NOTDIR,
+        error.ReadOnlyFileSystem => .ROFS,
+        error.NoSpaceLeft => .NOSPC,
+        error.NameTooLong => .NAMETOOLONG,
+        else => .IO,
+    };
+    return sys.Error.fromCode(code, .mkdir);
 }

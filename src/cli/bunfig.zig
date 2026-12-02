@@ -96,12 +96,12 @@ pub const BunfigParser = struct {
     ctx: Command.Context,
 
 pub fn addError(self: *BunfigParser, loc: logger.Loc, comptime text: []const u8) !void {
-            _ = ((self.log.addErrorOpts(text, .{ .source = self.source, .loc = loc, .redact_sensitive_information = true })) catch unreachable);
+            _ = (self.log.addErrorOpts(text, .{ .source = self.source, .loc = loc, .redact_sensitive_information = true })) catch unreachable;
             return error.@"Invalid Bunfig";
     }
 
 pub fn addErrorFormat(self: *BunfigParser, loc: logger.Loc, allocator: std.mem.Allocator, comptime text: []const u8, args: anytype) !void {
-            _ = ((self.log.addErrorFmtOpts(allocator, text, args, .{ .source = self.source, .loc = loc, .redact_sensitive_information = true })) catch unreachable);
+            _ = (self.log.addErrorFmtOpts(allocator, text, args, .{ .source = self.source, .loc = loc, .redact_sensitive_information = true })) catch unreachable;
             return error.@"Invalid Bunfig";
     }
 
@@ -1173,6 +1173,36 @@ _ = try self.addError(exclusions.loc, "Expected array for minimumReleaseAgeExclu
                         }
                         self.bunfig.serve_define = api.StringMap{ .keys = keys, .values = values };
                     }
+                    if (serve_obj.get("sourcemap")) |sourcemap| {
+                        _ = &sourcemap;
+                        switch (sourcemap.data) {
+.e_boolean => |boolean| {
+self.bunfig.serve_sourcemap = (if ((if (@typeInfo(@TypeOf(boolean)) == .@"enum") @intFromEnum(boolean) else boolean.value)) .linked else .none);
+},
+.e_string => |str| {
+if (str.eqlComptime("none")) {
+                            self.bunfig.serve_sourcemap = .none;
+                        } else {
+                            if (str.eqlComptime("linked")) {
+                                self.bunfig.serve_sourcemap = .linked;
+                            } else {
+                                if (str.eqlComptime("inline")) {
+                                    self.bunfig.serve_sourcemap = .@"inline";
+                                } else {
+                                    if (str.eqlComptime("external")) {
+                                        self.bunfig.serve_sourcemap = .external;
+                                    } else {
+                                        if (self.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'")) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                                    }
+                                }
+                            }
+                        }
+},
+else => {
+if (self.addError(sourcemap.loc, "Expected sourcemap to be boolean or string")) |_| {} else |__ce_11| { _ = &__ce_11;  }
+},
+}
+                    }
                     self.bunfig.bunfig_path = bun.handleOom(bun.default_allocator.dupe(u8, self.source.path.text));
                     if (serve_obj.get("publicPath")) |public_path| {
                         _ = &public_path;
@@ -1444,7 +1474,7 @@ pub fn expectString(self: *BunfigParser, expr: js_ast.Expr) !void {
 
 },
 else => {
-_ = ((self.log.addErrorFmtOpts(self.allocator, "expected string but received {f}", .{ std.meta.activeTag(expr.data) }, .{ .source = self.source, .loc = expr.loc, .redact_sensitive_information = true })) catch unreachable);
+_ = (self.log.addErrorFmtOpts(self.allocator, "expected string but received {f}", .{ std.meta.activeTag(expr.data) }, .{ .source = self.source, .loc = expr.loc, .redact_sensitive_information = true })) catch unreachable;
             return error.@"Invalid Bunfig";
 },
 }
@@ -1452,7 +1482,7 @@ _ = ((self.log.addErrorFmtOpts(self.allocator, "expected string but received {f}
 
 pub fn expect(self: *BunfigParser, expr: js_ast.Expr, token: js_ast.Expr.Tag) !void {
             if ((std.meta.activeTag(expr.data) != token)) {
-                _ = ((self.log.addErrorFmtOpts(self.allocator, "expected {f} but received {f}", .{ token, std.meta.activeTag(expr.data) }, .{ .source = self.source, .loc = expr.loc, .redact_sensitive_information = true })) catch unreachable);
+                _ = (self.log.addErrorFmtOpts(self.allocator, "expected {f} but received {f}", .{ token, std.meta.activeTag(expr.data) }, .{ .source = self.source, .loc = expr.loc, .redact_sensitive_information = true })) catch unreachable;
                 return error.@"Invalid Bunfig";
             }
     }
@@ -1462,10 +1492,10 @@ pub const Bunfig = struct {
 
 pub fn parse(allocator: std.mem.Allocator, source: *const logger.Source, ctx: Command.Context, comptime cmd: Command.Tag) !void {
             const log_count = (ctx.log.errors + ctx.log.warnings);
-            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).ext[1..], "toml")) (blk_catch_12: { break :blk_catch_12 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            const expr = (if (strings.eqlComptime((if (@typeInfo(@TypeOf(source.path)) == .@"enum" or @typeInfo(@TypeOf(source.path)) == .@"union") @tagName(source.path) else source.path.name).ext[1..], "toml")) (blk_catch_14: { break :blk_catch_14 ((TOML.parse(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
-            return e; }); }) else (blk_catch_13: { break :blk_catch_13 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
+            return e; }); }) else (blk_catch_15: { break :blk_catch_15 ((JSONParser.parseTSConfig(source, ctx.log, allocator, true)) catch |e| { _ = &e; if (((ctx.log.errors + ctx.log.warnings) == log_count)) {
                 _ = try ctx.log.addErrorOpts("Failed to parse", .{ .source = source, .redact_sensitive_information = true });
             }
             return e; }); }));

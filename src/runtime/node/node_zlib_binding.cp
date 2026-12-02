@@ -1,4 +1,4 @@
-extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 extern fn JSC__JSValue__isWasmMemory(v: jsc.JSValue): bool;
 
@@ -162,7 +162,7 @@ pub fn CompressionStream(comptime T: type): type {
             throwUnlessIdle(stream, globalThis)?;
 
             // Pin out first, then pin or copy in (WasmMemory input is copied to avoid UAF on grow).
-            if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) }) return globalThis.throwOutOfMemory();
+            if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
             if (!arguments[1].isNull()) {
                 if (unsafe { JSC__JSValue__isWasmMemory(arguments[1]) }) {
                     const in_buf = arguments[1].asArrayBuffer(globalThis).?;
@@ -173,7 +173,7 @@ pub fn CompressionStream(comptime T: type): type {
                     stream.wasm_in_buf = wasm_copy;
                     in_slice = wasm_copy;
                 } else {
-                    if (!unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) }) {
+                    if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) } == 0) {
                         unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
                         return globalThis.throwOutOfMemory();
                     }

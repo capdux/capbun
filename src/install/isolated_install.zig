@@ -122,8 +122,8 @@ pub const IsolatedWait_ = struct {
 
 pub fn isDone(self: *IsolatedWait_) bool {
             const pkg_manager = self.installer.manager;
-            _ = (blk_catch_0: { break :blk_catch_0 ((pkg_manager.runTasks(*Store.Installer, self.installer, .{ .onExtract = Store.Installer.onPackageExtracted, .onResolve = .{}, .onPackageManifestError = .{}, .onPackageDownloadError = Store.Installer.onPackageDownloadError }, true, pkg_manager.options.log_level)) catch |e| { _ = &e; self.err_val = e;
-            return true; }); });
+            if (pkg_manager.runTasks(*Store.Installer, self.installer, .{ .onExtract = Store.Installer.onPackageExtracted, .onResolve = .{}, .onPackageManifestError = .{}, .onPackageDownloadError = Store.Installer.onPackageDownloadError }, true, pkg_manager.options.log_level)) |_| {} else |e| { _ = &e; self.err_val = e;
+            return true; }
             if (pkg_manager.scripts_node) |node| {
                 _ = &node;
                 const pending_lifecycle_scripts = pkg_manager.pending_lifecycle_script_tasks.load(.monotonic);
@@ -1363,7 +1363,7 @@ pub fn installIsolatedPackages(manager: *PackageManager, command_ctx: Command.Co
                         if ((lockfile.patched_dependencies.count() > 0)) {
                             var name_version_buf: bun.PathBuffer = undefined;
                             _ = &name_version_buf;
-                            const nv_opt = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&name_version_buf), "{s}@{f}", .{ pkg_names[@as(usize, @intCast(pkg_id))].slice(string_buf), pkg_res.fmt(string_buf, .posix) })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); });
+                            const nv_opt = ((std.fmt.bufPrint((&name_version_buf), "{s}@{f}", .{ pkg_names[@as(usize, @intCast(pkg_id))].slice(string_buf), pkg_res.fmt(string_buf, .posix) })) catch null);
                             if ((nv_opt == null)) {
                                 break :eligible false;
                             }
@@ -1393,7 +1393,7 @@ else => false,
                             _ = &hw;
                             var w = hw.writer();
                             _ = &w;
-                            _ = ((w.print("{f}", .{ Store.Entry.fmtStorePath(id, (&store), lockfile) })) catch unreachable);
+                            _ = (w.print("{f}", .{ Store.Entry.fmtStorePath(id, (&store), lockfile) })) catch unreachable;
                         }
                         _ = top.hasher.update(std.mem.asBytes((&pkg_metas[@as(usize, @intCast(pkg_id))].integrity)));
                     }
@@ -1557,7 +1557,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                                     _ = &hw;
                                     var w_ = hw.writer();
                                     _ = &w_;
-                                    _ = ((w_.print("{f}", .{ Store.Entry.fmtStorePath(Store.Entry.Id.@"from"(@as(u32, @intCast(m))), (&store), lockfile) })) catch unreachable);
+                                    _ = (w_.print("{f}", .{ Store.Entry.fmtStorePath(Store.Entry.Id.@"from"(@as(u32, @intCast(m))), (&store), lockfile) })) catch unreachable;
                                     _ = sub.update(std.mem.asBytes((&pkg_metas[@as(usize, @intCast(node_pkg_ids[@as(usize, @intCast(entry_node_ids[@as(usize, @intCast(m))].get()))]))].integrity)));
                                     var poisoned = false;
                                     _ = &poisoned;
@@ -1605,7 +1605,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                                         _ = &hw;
                                         var w_ = hw.writer();
                                         _ = &w_;
-                                        _ = ((w_.print("{f}", .{ Store.Entry.fmtStorePath(Store.Entry.Id.@"from"(@as(u32, @intCast(m))), (&store), lockfile) })) catch unreachable);
+                                        _ = (w_.print("{f}", .{ Store.Entry.fmtStorePath(Store.Entry.Id.@"from"(@as(u32, @intCast(m))), (&store), lockfile) })) catch unreachable;
                                         _ = sub.update(std.mem.asBytes((&pkg_metas[@as(usize, @intCast(node_pkg_ids[@as(usize, @intCast(entry_node_ids[@as(usize, @intCast(m))].get()))]))].integrity)));
                                         _ = try member_sub.append(manager.allocator, sub.final());
                                         for (cp_iter_slice(entry_dependencies[@as(usize, @intCast(m))].slice())) |dep| {
@@ -1723,7 +1723,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                         break :is_new_bun_modules true;
                     }
                 }
-                const node_modules_opt = (blk_catch_6: { break :blk_catch_6 ((bun.openDirForIteration(FD.cwd(), "node_modules").unwrap()) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 null; }); });
+                const node_modules_opt = ((bun.openDirForIteration(FD.cwd(), "node_modules").unwrap()) catch null);
                 if ((node_modules_opt == null)) {
                     break :is_new_bun_modules true;
                 }
@@ -1737,7 +1737,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                 var node_modules_iter = bun.DirIterator.iterate(node_modules, .@"u8");
                 _ = &node_modules_iter;
                 while (true) {
-                    const next_opt = (blk_catch_7: { break :blk_catch_7 ((node_modules_iter.next().unwrap()) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 null; }); });
+                    const next_opt = ((node_modules_iter.next().unwrap()) catch null);
                     if ((next_opt == null)) {
                         break :is_new_bun_modules true;
                     }
@@ -1759,7 +1759,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                     var ___rename_path_save_guard_moved = false; _ = &___rename_path_save_guard_moved;
                     defer if (!___rename_path_save_guard_moved) { ___rename_path_save_guard_moved = true; const __T = @TypeOf(_rename_path_save_guard); if (@typeInfo(__T) == .optional) { if (_rename_path_save_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _rename_path_save_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _rename_path_save_guard; _drop_val.__cp_deinit(); } };
                     _ = rename_path.append((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name).slice());
-                    _ = (blk_catch_8: { break :blk_catch_8 ((sys.renameat(FD.cwd(), entry_path.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) catch |__ce_8| { _ = &__ce_8;  }); });
+                    if (sys.renameat(FD.cwd(), entry_path.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) |_| {} else |__ce_8| { _ = &__ce_8;  }
                 }
                 for (lockfile.workspace_paths.values()) |workspace_path| {
                     _ = &workspace_path;
@@ -1776,7 +1776,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                     var ___rename_path_save_guard_moved = false; _ = &___rename_path_save_guard_moved;
                     defer if (!___rename_path_save_guard_moved) { ___rename_path_save_guard_moved = true; const __T = @TypeOf(_rename_path_save_guard); if (@typeInfo(__T) == .optional) { if (_rename_path_save_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _rename_path_save_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _rename_path_save_guard; _drop_val.__cp_deinit(); } };
                     _ = rename_path.appendFmt(".old_{s}_modules", .{ basename });
-                    _ = (blk_catch_9: { break :blk_catch_9 ((sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) catch |__ce_9| { _ = &__ce_9;  }); });
+                    if (sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 }
             } else {
                 var temp_node_modules_buf: bun.PathBuffer = undefined;
@@ -1785,10 +1785,10 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                 if ((sys.renameat(FD.cwd(), "node_modules", FD.cwd(), temp_node_modules).asErr() != null)) {
                     break :is_new_bun_modules true;
                 }
-                _ = (blk_catch_11: { break :blk_catch_11 ((sys.mkdirat(FD.cwd(), node_modules_path, 493).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules'", .{});
-                break :blk_catch_11 Global.exit(1); }); });
-                _ = (blk_catch_12: { break :blk_catch_12 ((sys.mkdirat(FD.cwd(), bun_modules_path, 493).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules/.bun'", .{});
-                break :blk_catch_12 Global.exit(1); }); });
+                if (sys.mkdirat(FD.cwd(), node_modules_path, 493).unwrap()) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules'", .{});
+                _ = Global.exit(1); }
+                if (sys.mkdirat(FD.cwd(), bun_modules_path, 493).unwrap()) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules/.bun'", .{});
+                _ = Global.exit(1); }
                 var rename_path = bun.AutoRelPath.@"from"("node_modules");
                 _ = &rename_path;
                 var _rename_path_guard = AutoRelPathGuard_{ .path = (&rename_path) };
@@ -1807,7 +1807,7 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                 var ___cache_path_guard_moved = false; _ = &___cache_path_guard_moved;
                 defer if (!___cache_path_guard_moved) { ___cache_path_guard_moved = true; const __T = @TypeOf(_cache_path_guard); if (@typeInfo(__T) == .optional) { if (_cache_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cache_path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cache_path_guard; _drop_val.__cp_deinit(); } };
                 _ = cache_path.append(".cache");
-                _ = (blk_catch_13: { break :blk_catch_13 ((sys.renameat(FD.cwd(), rename_path.sliceZ(), FD.cwd(), cache_path.sliceZ()).unwrap()) catch |__ce_13| { _ = &__ce_13;  }); });
+                if (sys.renameat(FD.cwd(), rename_path.sliceZ(), FD.cwd(), cache_path.sliceZ()).unwrap()) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 _ = rename_path.undo(1);
                 for (lockfile.workspace_paths.values()) |workspace_path| {
                     _ = &workspace_path;
@@ -1824,13 +1824,13 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                     var ___rename_path_save_guard_moved = false; _ = &___rename_path_save_guard_moved;
                     defer if (!___rename_path_save_guard_moved) { ___rename_path_save_guard_moved = true; const __T = @TypeOf(_rename_path_save_guard); if (@typeInfo(__T) == .optional) { if (_rename_path_save_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _rename_path_save_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _rename_path_save_guard; _drop_val.__cp_deinit(); } };
                     _ = rename_path.appendFmt(".old_{s}_modules", .{ basename });
-                    _ = (blk_catch_14: { break :blk_catch_14 ((sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) catch |__ce_14| { _ = &__ce_14;  }); });
+                    if (sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 }
             }
             break :is_new_bun_modules true;
         }
-        _ = (blk_catch_15: { break :blk_catch_15 ((sys.mkdirat(FD.cwd(), bun_modules_path, 493).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules/.bun'", .{});
-        break :blk_catch_15 Global.exit(1); }); });
+        if (sys.mkdirat(FD.cwd(), bun_modules_path, 493).unwrap()) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to create './node_modules/.bun'", .{});
+        _ = Global.exit(1); }
         break :is_new_bun_modules true;
 };
         {
@@ -2093,6 +2093,10 @@ _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                         if (entry_hoisted[@as(usize, @intCast(entry_id.get()))]) {
                             _ = installer.linkToHiddenNodeModules(entry_id);
                         }
+                        if ((!uses_global_store)) {
+                            _ = installer.startRelinkTask(entry_id);
+                            continue;
+                        }
                         _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                         _ = installer.onTaskComplete(entry_id, .skipped);
                         continue;
@@ -2161,7 +2165,7 @@ else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapO
 .npm => {
 var enqueue_failed = false;
                     _ = &enqueue_failed;
-                    _ = (blk_catch_16: { break :blk_catch_16 ((manager.enqueuePackageForDownload(pkg_name.slice(string_buf), dep_id, pkg_id, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.url.slice(string_buf), ctx, patch_info.nameAndVersionHash())) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (manager.enqueuePackageForDownload(pkg_name.slice(string_buf), dep_id, pkg_id, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.url.slice(string_buf), ctx, patch_info.nameAndVersionHash())) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         return error.OutOfMemory;
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -2174,7 +2178,7 @@ var enqueue_failed = false;
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
                         }
-                    } }); });
+                    } }
                     if (enqueue_failed) {
                         continue;
                     }
@@ -2190,7 +2194,7 @@ const url = manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum
                     defer if (!___url_guard_moved) { ___url_guard_moved = true; const __T = @TypeOf(_url_guard); if (@typeInfo(__T) == .optional) { if (_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _url_guard; _drop_val.__cp_deinit(); } };
                     var enqueue_failed = false;
                     _ = &enqueue_failed;
-                    _ = (blk_catch_17: { break :blk_catch_17 ((manager.enqueueTarballForDownload(dep_id, pkg_id, url, ctx, patch_info.nameAndVersionHash())) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (manager.enqueueTarballForDownload(dep_id, pkg_id, url, ctx, patch_info.nameAndVersionHash())) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -2203,7 +2207,7 @@ const url = manager.allocGitHubURL((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
                         }
-                    } }); });
+                    } }
                     if (enqueue_failed) {
                         continue;
                     }
@@ -2214,7 +2218,7 @@ _ = manager.enqueueTarballForReading(dep_id, pkg_id, (if (@typeInfo(@TypeOf(dep)
 .remote_tarball => {
 var enqueue_failed = false;
                     _ = &enqueue_failed;
-                    _ = (blk_catch_18: { break :blk_catch_18 ((manager.enqueueTarballForDownload(dep_id, pkg_id, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball.slice(string_buf), ctx, patch_info.nameAndVersionHash())) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    if (manager.enqueueTarballForDownload(dep_id, pkg_id, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball.slice(string_buf), ctx, patch_info.nameAndVersionHash())) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.InvalidURL)) {
@@ -2227,7 +2231,7 @@ var enqueue_failed = false;
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
                         }
-                    } }); });
+                    } }
                     if (enqueue_failed) {
                         continue;
                     }

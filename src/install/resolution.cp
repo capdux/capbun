@@ -551,6 +551,53 @@ fn initResolutionValue(comptime ValueT: type, comptime TagT: type, field: bun.@"
     return value;
 }
 
+fn urlCredentialOffsets(url: string): [3]usize {
+    let authority_start: usize = 0;
+    if (colon := strings.indexOfChar(url, ':')) {
+        if (strings.startsWith(url[colon + 1 ..], "//")) {
+            authority_start = colon + 3;
+        }
+    }
+    let authority_end: usize = url.len;
+    if (i := strings.indexOfAny(url[authority_start..], "/?#")) {
+        authority_end = authority_start + i;
+    }
+    let host_start: usize = authority_start;
+    if (at := strings.lastIndexOfChar(url[authority_start..authority_end], '@')) {
+        host_start = authority_start + at + 1;
+    }
+    let query_start: usize = url.len;
+    if (i := strings.indexOfChar(url[host_start..], '?')) {
+        query_start = host_start + i;
+    }
+    return [ authority_start, host_start, query_start ];
+}
+
+pub fn appendWithoutUrlCredentials(out: *std.ArrayList(u8), allocator: std.mem.Allocator, specifier: string)! {
+    const offsets = urlCredentialOffsets(specifier);
+    const authority_start = offsets[0];
+    const host_start = offsets[1];
+    const query_start = offsets[2];
+    if (authority_start == 0) {
+        out.appendSlice(allocator, specifier)?;
+        return;
+    }
+    out.appendSlice(allocator, specifier[0..authority_start])?;
+    out.appendSlice(allocator, specifier[host_start..query_start])?;
+    const query = specifier[query_start..];
+    if (fragment := strings.indexOfChar(query, '#')) {
+        out.appendSlice(allocator, query[fragment..])?;
+    }
+}
+
+pub fn appendWithoutUrlUserinfo(out: *std.ArrayList(u8), allocator: std.mem.Allocator, url: string)! {
+    const offsets = urlCredentialOffsets(url);
+    const authority_start = offsets[0];
+    const host_start = offsets[1];
+    out.appendSlice(allocator, url[0..authority_start])?;
+    out.appendSlice(allocator, url[if (authority_start == 0) 0 else host_start ..])?;
+}
+
 type string = []const u8;
 
 import { Repository } from "./repository.zig";

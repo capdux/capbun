@@ -175,6 +175,75 @@ pub struct RunCommand {
     // - npm run
     // Replace them with "bun run"
 
+    /// npm takes `-w` / `--workspaces` anywhere, `bun run` only in front. Returns the `args` consumed.
+    static fn appendNpmRunInWorkspaces(
+        out: *std.array_list.Managed(u8),
+        args: string,
+    ): OOM!usize {
+        const end = strings.indexOfAny(args, ";|&\r\n") ?? args.len;
+        const command = std.mem.trimRight(u8, args[0..end], " \t");
+        if (strings.indexOfAny(command, "'\"()$`\\#") != null) {
+            return 0;
+        }
+
+        let flags = std.array_list.Managed(u8).init(out.allocator);
+        defer flags.deinit();
+        let rest = std.array_list.Managed(u8).init(out.allocator);
+        defer rest.deinit();
+        let selects_workspaces = false;
+        let tokens = std.mem.tokenizeAny(u8, command, " \t");
+        while (token := tokens.next()) {
+            let workspace_opt: ([]const u8)? = null;
+            if (strings.eqlComptime(token, "-w") || strings.eqlComptime(token, "--workspace")) {
+                workspace_opt = tokens.next();
+            } else if (strings.eqlComptime(token, "--workspaces") || strings.eqlComptime(token, "--ws")) {
+                selects_workspaces = true;
+                flags.appendSlice(" --workspaces")?;
+                continue;
+            } else if (strings.eqlComptime(token, "--if-present")) {
+                flags.appendSlice(" --if-present")?;
+                continue;
+            } else if (strings.eqlComptime(token, "--")) {
+                rest.append(' ')?;
+                rest.appendSlice(token)?;
+                while (passed_on := tokens.next()) {
+                    rest.append(' ')?;
+                    rest.appendSlice(passed_on)?;
+                }
+                break;
+            } else if (strings.hasPrefixComptime(token, "--workspace=")) {
+                workspace_opt = token["--workspace=".len..];
+            } else if (strings.hasPrefixComptime(token, "-w=")) {
+                workspace_opt = token["-w=".len..];
+            } else {
+                rest.append(' ')?;
+                rest.appendSlice(token)?;
+                continue;
+            }
+
+            if (ws := workspace_opt) {
+                if (ws.len == 0 || ws[0] == '-' || strings.indexOfAny(ws, "<>") != null) {
+                    return 0;
+                }
+                selects_workspaces = true;
+                flags.appendSlice(" --filter=")?;
+                if (strings.indexOfChar(ws, '/') != null && ws[0] != '@' && ws[0] != '.' && ws[0] != '/') {
+                    flags.appendSlice("./")?;
+                }
+                flags.appendSlice(ws)?;
+            } else {
+                return 0;
+            }
+        }
+
+        if (!selects_workspaces) {
+            return 0;
+        }
+        out.appendSlice(flags.items)?;
+        out.appendSlice(rest.items)?;
+        return command.len;
+    }
+
     static inline fn replacePackageManagerRun(
         copy_script: *std.array_list.Managed(u8),
         script: string,
@@ -245,8 +314,13 @@ pub struct RunCommand {
                 'n' => {
                     if (delimiter > 0) {
                         if (strings.hasPrefixComptime(script[start..], "npm run ")) {
-                            copy_script.appendSlice(BUN_RUN ++ " ")?;
-                            entry_i += "npm run ".len;
+                            copy_script.appendSlice(BUN_RUN)?;
+                            const after_npm_run = start + "npm run ".len;
+                            const consumed = appendNpmRunInWorkspaces(copy_script, script[after_npm_run..])?;
+                            if (consumed == 0) {
+                                copy_script.append(' ')?;
+                            }
+                            entry_i = after_npm_run + consumed;
                             delimiter = 0;
                             continue;
                         }
@@ -380,6 +454,43 @@ pub struct RunCommand {
             }
         }
         return out.items;
+    }
+
+    static fn runLifecycleScriptForeground(
+        ctx: Command.Context,
+        allocator: std.mem.Allocator,
+        original_script: string,
+        name: string,
+        cwd: string,
+        env: *DotEnv.Loader,
+        silent: bool,
+    )! {
+        let original_path: []const u8 = "";
+        const new_path = configurePathForRunWithEnv(
+            ctx,
+            "",
+            env,
+            &bun.fs.FileSystem.instance,
+            &original_path,
+            cwd,
+            ctx.debug.run_in_bun,
+        )?;
+        bun.handleOom(env.map.put("PATH", new_path));
+        defer bun.handleOom(env.map.put("PATH", original_path));
+
+        const empty_passthrough: [0]string = undefined;
+        return runPackageScriptForeground(
+            ctx,
+            allocator,
+            original_script,
+            name,
+            cwd,
+            env,
+            empty_passthrough[0..0],
+            silent,
+            ctx.debug.use_system_shell,
+            original_path,
+        );
     }
 
     static fn runPackageScriptForeground(
@@ -528,7 +639,7 @@ pub struct RunCommand {
 
         switch (spawn_result.status) {
             .exited => |exit_code| {
-                if (exit_code.signal.valid() && exit_code.signal != .SIGINT && !silent) {
+                if (@intFromEnum(exit_code.signal) != 0 && exit_code.signal != .SIGINT && !silent) {
                     Output.prettyErrorln("<r><red>error<r><d>:<r> script <b>\"{s}\"<r> was terminated by signal {f}<r>", .{ name, exit_code.signal.fmt(Output.enable_ansi_colors_stderr) });
                     Output.flush();
 
@@ -556,7 +667,7 @@ pub struct RunCommand {
             },
 
             .signaled => |signal| {
-                if (signal.valid() && signal != .SIGINT && !silent) {
+                if (@intFromEnum(signal) != 0 && signal != .SIGINT && !silent) {
                     Output.prettyErrorln("<r><red>error<r><d>:<r> script <b>\"{s}\"<r> was terminated by signal {f}<r>", .{ name, signal.fmt(Output.enable_ansi_colors_stderr) });
                     Output.flush();
                 }
@@ -1136,7 +1247,27 @@ pub struct RunCommand {
         cwd: string,
         force_using_bun: bool,
     ): ![]u8 {
-        const PATH = this_transpiler.env.get("PATH") ?? "";
+        return configurePathForRunWithEnv(
+            ctx,
+            package_json_dir,
+            this_transpiler.env,
+            this_transpiler.fs,
+            ORIGINAL_PATH,
+            cwd,
+            force_using_bun,
+        );
+    }
+
+    static fn configurePathForRunWithEnv(
+        ctx: Command.Context,
+        package_json_dir: string,
+        env: *DotEnv.Loader,
+        fs: *bun.fs.FileSystem,
+        ORIGINAL_PATH: (*[]const u8)?,
+        cwd: string,
+        force_using_bun: bool,
+    ): ![]u8 {
+        const PATH = env.get("PATH") ?? "";
         if (original_path := ORIGINAL_PATH) {
             original_path.* = PATH;
         }
@@ -1145,8 +1276,8 @@ pub struct RunCommand {
         const bun_node_dir_win_opt = bun.Dirname.dirname(u8, bun_node_exe);
         if (bun_node_dir_win_opt == null) return error.FailedToGetTempPath;
         const bun_node_dir_win = bun_node_dir_win_opt.?;
-        const found_node = this_transpiler.env.loadNodeJSConfig(
-            this_transpiler.fs,
+        const found_node = env.loadNodeJSConfig(
+            fs,
             if (force_using_bun) bun_node_exe else "",
         ) catch false;
 
@@ -1190,9 +1321,9 @@ pub struct RunCommand {
             };
 
             if (!force_using_bun) {
-                bun.handleOom(this_transpiler.env.map.put("NODE", bun_node_exe));
-                bun.handleOom(this_transpiler.env.map.put("npm_node_execpath", bun_node_exe));
-                bun.handleOom(this_transpiler.env.map.put("npm_execpath", optional_bun_self_path));
+                bun.handleOom(env.map.put("NODE", bun_node_exe));
+                bun.handleOom(env.map.put("npm_node_execpath", bun_node_exe));
+                bun.handleOom(env.map.put("npm_execpath", optional_bun_self_path));
             }
 
             needs_to_force_bun = false;

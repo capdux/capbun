@@ -646,3 +646,59 @@ value.single_file_module = v;
 }
         return value;
 }
+
+pub fn urlCredentialOffsets(url: []const u8) [3]usize {
+        var authority_start: usize = 0;
+        _ = &authority_start;
+        if (strings.indexOfChar(url, 58)) |colon| {
+            _ = &colon;
+            if (strings.startsWith(url[(colon + 1)..], "//")) {
+                authority_start = (colon + 3);
+            }
+        }
+        var authority_end: usize = url.len;
+        _ = &authority_end;
+        if (strings.indexOfAny(url[authority_start..], "/?#")) |i| {
+            _ = &i;
+            authority_end = (authority_start + i);
+        }
+        var host_start: usize = authority_start;
+        _ = &host_start;
+        if (strings.lastIndexOfChar(url[authority_start..authority_end], 64)) |at| {
+            _ = &at;
+            host_start = ((authority_start + at) + 1);
+        }
+        var query_start: usize = url.len;
+        _ = &query_start;
+        if (strings.indexOfChar(url[host_start..], 63)) |i| {
+            _ = &i;
+            query_start = (host_start + i);
+        }
+        return .{ authority_start, host_start, query_start };
+}
+
+pub fn appendWithoutUrlCredentials(out: *std.ArrayList(u8), allocator: std.mem.Allocator, specifier: []const u8) !void {
+        const offsets = urlCredentialOffsets(specifier);
+        const authority_start = offsets[0];
+        const host_start = offsets[1];
+        const query_start = offsets[2];
+        if ((authority_start == 0)) {
+            _ = try out.appendSlice(allocator, specifier);
+            return;
+        }
+        _ = try out.appendSlice(allocator, specifier[0..authority_start]);
+        _ = try out.appendSlice(allocator, specifier[host_start..query_start]);
+        const query = specifier[query_start..];
+        if (strings.indexOfChar(query, 35)) |fragment| {
+            _ = &fragment;
+            _ = try out.appendSlice(allocator, query[fragment..]);
+        }
+}
+
+pub fn appendWithoutUrlUserinfo(out: *std.ArrayList(u8), allocator: std.mem.Allocator, url: []const u8) !void {
+        const offsets = urlCredentialOffsets(url);
+        const authority_start = offsets[0];
+        const host_start = offsets[1];
+        _ = try out.appendSlice(allocator, url[0..authority_start]);
+        _ = try out.appendSlice(allocator, url[(if ((authority_start == 0)) 0 else host_start)..]);
+}

@@ -337,6 +337,7 @@ else => unreachable,
 pub const BodyValueError = union(enum) {
     AbortReason: jsc.CommonAbortReason,
     SystemError: jsc.SystemError,
+    SystemTypeError: jsc.SystemError,
     Message: bun.String,
     TypeError: bun.String,
     JSValue: jsc.Strong.Optional,
@@ -352,6 +353,7 @@ pub fn toJS(self: *BodyValueError, globalObject: *jsc.JSGlobalObject) jsc.JSValu
             const js_value = (switch (self.*) {
 .AbortReason => |reason| reason.toJS(globalObject),
 .SystemError => |system_error| system_error.toErrorInstance(globalObject),
+.SystemTypeError => |system_error| system_error.toTypeErrorInstance(globalObject),
 .Message => |message| message.toErrorInstance(globalObject),
 .TypeError => |message| message.toTypeErrorInstance(globalObject),
 .JSValue => |js_value| {
@@ -374,6 +376,9 @@ pub fn dupe(self: *BodyValueError, globalObject: *jsc.JSGlobalObject) BodyValueE
             switch (self.*) {
 .SystemError => {
 _ = value.SystemError.ref();
+},
+.SystemTypeError => {
+_ = value.SystemTypeError.ref();
 },
 .Message => {
 _ = value.Message.ref();
@@ -398,6 +403,9 @@ if (js_ref.get()) |js_value| {
 pub fn deinit(self: *BodyValueError) void {
             switch (self.*) {
 .SystemError => |system_error| {
+_ = system_error.deref();
+},
+.SystemTypeError => |system_error| {
 _ = system_error.deref();
 },
 .Message => |message| {

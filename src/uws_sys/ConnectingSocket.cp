@@ -8,6 +8,7 @@ import { Loop } from "./Loop.cp";
     fn us_connecting_socket_kind(s: *ConnectingSocket): u8;
     fn us_connecting_socket_ext(s: *ConnectingSocket): *!;
     fn us_connecting_socket_get_error(s: *ConnectingSocket): i32;
+    fn us_connecting_socket_get_dns_error(s: *ConnectingSocket): i32;
     fn us_connecting_socket_get_native_handle(s: *ConnectingSocket): *!?;
     fn us_connecting_socket_is_closed(s: *ConnectingSocket): i32;
     fn us_connecting_socket_is_shut_down(s: *ConnectingSocket): i32;
@@ -47,6 +48,10 @@ export @opaque class ConnectingSocket {
 
     pub fn getError(*_): i32 {
         return us_connecting_socket_get_error(_);
+    }
+
+    pub fn getDnsError(*_): i32 {
+        return us_connecting_socket_get_dns_error(_);
     }
 
     pub fn getNativeHandle(*_): *!? {

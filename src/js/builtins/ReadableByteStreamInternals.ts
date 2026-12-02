@@ -250,6 +250,14 @@ export function readableByteStreamControllerShouldCallPull(controller) {
   return false;
 }
 
+export function onRBSControllerPullFulfilled(controller) {
+  $putByIdDirectPrivate(controller, "pulling", false);
+  if ($getByIdDirectPrivate(controller, "pullAgain")) {
+    $putByIdDirectPrivate(controller, "pullAgain", false);
+    $readableByteStreamControllerCallPullIfNeeded(controller);
+  }
+}
+
 export function readableByteStreamControllerCallPullIfNeeded(controller) {
   $assert(controller);
   if (!$readableByteStreamControllerShouldCallPull(controller)) return;
@@ -261,22 +269,36 @@ export function readableByteStreamControllerCallPullIfNeeded(controller) {
 
   $assert(!$getByIdDirectPrivate(controller, "pullAgain"));
   $putByIdDirectPrivate(controller, "pulling", true);
-  $promiseInvokeOrNoop($getByIdDirectPrivate(controller, "underlyingByteSource"), "pull", [controller]).$then(
-    () => {
-      $putByIdDirectPrivate(controller, "pulling", false);
-      if ($getByIdDirectPrivate(controller, "pullAgain")) {
-        $putByIdDirectPrivate(controller, "pullAgain", false);
-        $readableByteStreamControllerCallPullIfNeeded(controller);
-      }
-    },
-    error => {
-      if (
-        $getByIdDirectPrivate($getByIdDirectPrivate(controller, "controlledReadableStream"), "state") ===
-        $streamReadable
-      )
-        $readableByteStreamControllerError(controller, error);
-    },
-  );
+  const onRejected = error => {
+    if (
+      $getByIdDirectPrivate($getByIdDirectPrivate(controller, "controlledReadableStream"), "state") ===
+      $streamReadable
+    )
+      $readableByteStreamControllerError(controller, error);
+  };
+  const underlyingByteSource = $getByIdDirectPrivate(controller, "underlyingByteSource");
+  let result;
+  try {
+    const pullMethod = underlyingByteSource.pull;
+    result = pullMethod === undefined ? undefined : pullMethod.$call(underlyingByteSource, controller);
+  } catch (error) {
+    $enqueueJob(() => onRejected(error), undefined);
+    return;
+  }
+  if (
+    result === undefined ||
+    (!$isPromise(result) && (typeof result !== "object" || result === null) && typeof result !== "function")
+  ) {
+    $enqueueJob($onRBSControllerPullFulfilled, controller);
+  } else if ($isPromise(result)) {
+    result.$then(() => {
+      $onRBSControllerPullFulfilled(controller);
+    }, onRejected);
+  } else {
+    Promise.$resolve(result).$then(() => {
+      $onRBSControllerPullFulfilled(controller);
+    }, onRejected);
+  }
 }
 
 export function transferBufferToCurrentRealm(buffer) {

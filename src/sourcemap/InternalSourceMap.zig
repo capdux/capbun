@@ -158,6 +158,8 @@ pub const WindowReader = struct {
     delta_idx: u8,
 
 pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) bool {
+            self.count = 0;
+            self.delta_idx = 0;
             if (((start > bytes.len) or ((bytes.len - start) < win_hdr.gen_col_lane_off))) {
                 return false;
             }
@@ -165,10 +167,8 @@ pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) bool {
                 const b = (bytes.ptr + start);
                 self.bytes = bytes;
                 self.base = b;
-                self.count = @min(b[@as(usize, @intCast(win_hdr.count_off))], (if (comptime @typeInfo(@TypeOf(sync_interval)) == .@"enum") cp_cast_int(u8, @intFromEnum(sync_interval)) else cp_cast_int(u8, sync_interval)));
                 const flags = b[@as(usize, @intCast(win_hdr.flags_off))];
                 self.flags = flags;
-                self.delta_idx = 0;
                 const gen_col_len: usize = @as(u16, @bitCast((b[win_hdr.gen_col_len_off..][0..2]).*));
                 const orig_line_len: usize = @as(u16, @bitCast((b[win_hdr.orig_line_len_off..][0..2]).*));
                 const orig_col_len: usize = @as(u16, @bitCast((b[win_hdr.orig_col_len_off..][0..2]).*));
@@ -179,27 +179,42 @@ pub fn parse(self: *WindowReader, bytes: []const u8, start: usize) bool {
                 _ = &pos;
                 self.gen_line_exc_next_idx = 255;
                 if ((flags != 0)) {
-                    if ((((flags & flag_has_gen_line_exceptions) != 0) and (pos < bytes.len))) {
+                    if (((flags & flag_has_gen_line_exceptions) != 0)) {
+                        if ((pos >= bytes.len)) {
+                            return false;
+                        }
                         self.gen_line_exc_pos = pos;
                         self.gen_line_exc_next_idx = bytes[@as(usize, @intCast(pos))];
-                        while (((pos < bytes.len) and (bytes[@as(usize, @intCast(pos))] != 255))) {
+                        var pairs: usize = 0;
+                        _ = &pairs;
+                        while (true) {
+                            if ((pos >= bytes.len)) {
+                                return false;
+                            }
+                            if ((bytes[@as(usize, @intCast(pos))] == 255)) {
+                                break;
+                            }
+                            if ((pairs == (sync_interval - 1))) {
+                                return false;
+                            }
+                            pairs = (pairs + 1);
                             pos = (pos + 1);
-                            _ = readVarint(bytes, @as(*usize, @ptrCast(@alignCast(&(pos)))));
+                            if ((readVarint(bytes, @as(*usize, @ptrCast(@alignCast(&(pos))))) == null)) {
+                                return false;
+                            }
                         }
-                        if ((pos < bytes.len)) {
-                            pos = (pos + 1);
-                        }
+                        pos = (pos + 1);
                     }
                     if (((flags & flag_has_src_idx) != 0)) {
-                        if (((pos + 8) <= bytes.len)) {
-                            self.src_idx_mask = (bytes.ptr + pos);
-                            pos = (pos + 8);
-                            self.src_idx_exc_pos = pos;
-                        } else {
-                            self.flags = (self.flags & (~flag_has_src_idx));
+                        if (((pos + 8) > bytes.len)) {
+                            return false;
                         }
+                        self.src_idx_mask = (bytes.ptr + pos);
+                        pos = (pos + 8);
+                        self.src_idx_exc_pos = pos;
                     }
                 }
+                self.count = @min(b[@as(usize, @intCast(win_hdr.count_off))], (if (comptime @typeInfo(@TypeOf(sync_interval)) == .@"enum") cp_cast_int(u8, @intFromEnum(sync_interval)) else cp_cast_int(u8, sync_interval)));
             }
             return true;
     }
@@ -208,7 +223,15 @@ pub inline fn done(self: *const WindowReader) bool {
             return ((self.delta_idx + 1) >= self.count);
     }
 
-pub fn next(self: *WindowReader, state: *State) void {
+pub fn next(self: *WindowReader, state: *State) bool {
+            if ((!self.applyNext(state))) {
+                self.count = 0;
+                return false;
+            }
+            return true;
+    }
+
+pub fn applyNext(self: *WindowReader, state: *State) bool {
             const delta_idx = self.delta_idx;
             self.delta_idx = (delta_idx + 1);
             const b = self.base;
@@ -217,57 +240,99 @@ pub fn next(self: *WindowReader, state: *State) void {
 
 })) 1 else 0);
             _ = &d_gen_line;
-            const d_gen_col = (blk: {
+            var d_gen_col: i32 = 0;
+            _ = &d_gen_col;
+            if ((blk: {
             break :blk readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.gen_col_pos)))));
 
-});
-            var d_orig_line: i32 = (if ((blk: {
+})) |v| {
+                _ = &v;
+                d_gen_col = v;
+            } else {
+                return false;
+            }
+            var d_orig_line: i32 = d_gen_line;
+            _ = &d_orig_line;
+            if ((!(blk: {
             break :blk testBit((b + win_hdr.orig_line_eq_mask_off), delta_idx);
 
-})) d_gen_line else (blk: {
-            break :blk readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.orig_line_exc_pos)))));
+}))) {
+                if ((blk: {
+                break :blk readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.orig_line_exc_pos)))));
 
-}));
-            _ = &d_orig_line;
-            const d_orig_col: i32 = (if ((blk: {
+})) |v| {
+                    _ = &v;
+                    d_orig_line = v;
+                } else {
+                    return false;
+                }
+            }
+            var d_orig_col: i32 = d_gen_col;
+            _ = &d_orig_col;
+            if ((!(blk: {
             break :blk testBit((b + win_hdr.orig_col_eq_mask_off), delta_idx);
 
-})) d_gen_col else (blk: {
-            break :blk readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.orig_col_exc_pos)))));
+}))) {
+                if ((blk: {
+                break :blk readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.orig_col_exc_pos)))));
 
-}));
+})) |v| {
+                    _ = &v;
+                    d_orig_col = v;
+                } else {
+                    return false;
+                }
+            }
             if ((self.flags != 0)) {
-                {
-                    _ = self.nextRare(delta_idx, @as(*i32, @ptrCast(@alignCast(&(d_gen_line)))), @as(*i32, @ptrCast(@alignCast(&(d_orig_line)))), state);
+                if ((!(blk: {
+                break :blk self.nextRare(delta_idx, @as(*i32, @ptrCast(@alignCast(&(d_gen_line)))), @as(*i32, @ptrCast(@alignCast(&(d_orig_line)))), state);
+
+}))) {
+                    return false;
                 }
             }
             if ((d_gen_line != 0)) {
-                state.generated_line = (state.generated_line + d_gen_line);
+                state.generated_line = (state.generated_line +% d_gen_line);
                 state.generated_column = d_gen_col;
             } else {
-                state.generated_column = (state.generated_column + d_gen_col);
+                state.generated_column = (state.generated_column +% d_gen_col);
             }
-            state.original_line = (state.original_line + d_orig_line);
-            state.original_column = (state.original_column + d_orig_col);
+            state.original_line = (state.original_line +% d_orig_line);
+            state.original_column = (state.original_column +% d_orig_col);
+            return true;
     }
 
-pub fn nextRare(self: *WindowReader, delta_idx: u8, d_gen_line: *i32, d_orig_line: *i32, state: *State) void {
+pub fn nextRare(self: *WindowReader, delta_idx: u8, d_gen_line: *i32, d_orig_line: *i32, state: *State) bool {
             @branchHint(.cold);
             {
                 if ((self.gen_line_exc_next_idx == delta_idx)) {
                     var p = (self.gen_line_exc_pos + 1);
                     _ = &p;
-                    d_gen_line.* = readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(p)))));
+                    if (readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(p)))))) |v| {
+                        _ = &v;
+                        d_gen_line.* = v;
+                    } else {
+                        return false;
+                    }
                     if (testBit((self.base + win_hdr.orig_line_eq_mask_off), delta_idx)) {
                         d_orig_line.* = d_gen_line.*;
                     }
                     self.gen_line_exc_pos = p;
-                    self.gen_line_exc_next_idx = (if ((p < self.bytes.len)) self.bytes[@as(usize, @intCast(p))] else 255);
+                    if ((p >= self.bytes.len)) {
+                        return false;
+                    }
+                    self.gen_line_exc_next_idx = self.bytes[@as(usize, @intCast(p))];
                 }
                 if ((((self.flags & flag_has_src_idx) != 0) and (!testBit(self.src_idx_mask, delta_idx)))) {
-                    state.source_index = (state.source_index + readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.src_idx_exc_pos))))));
+                    if (readVarint(self.bytes, @as(*usize, @ptrCast(@alignCast(&(self.src_idx_exc_pos)))))) |v| {
+                        _ = &v;
+                        state.source_index = (state.source_index +% v);
+                    } else {
+                        return false;
+                    }
                 }
             }
+            return true;
     }
 };
 
@@ -415,7 +480,9 @@ pub fn advanceOne(self: *Cursor) ?State {
             }
             var nxt: State = ((self.peek) orelse (self.state));
             _ = &nxt;
-            _ = self.reader.next((&nxt));
+            if ((!self.reader.next((&nxt)))) {
+                return null;
+            }
             return nxt;
     }
 
@@ -852,7 +919,9 @@ pub fn findWithCache(self: InternalSourceMap, line: bun.Ordinal, column: bun.Ord
         var state: State = cache.decoded[@as(usize, @intCast((decoded_count - 1)))];
         _ = &state;
         while (((!cache.reader.done()) and state.lessOrEqual(target_line, target_col))) {
-            _ = cache.reader.next((&state));
+            if ((!cache.reader.next((&state)))) {
+                return null;
+            }
             cache.decoded[cp_cast_int(usize, decoded_count)] = state;
             decoded_count = (decoded_count + 1);
         }
@@ -901,14 +970,16 @@ pub fn find(self: InternalSourceMap, line: bun.Ordinal, column: bun.Ordinal) ?Ma
         _ = &nxt;
         while ((!reader.done())) {
             nxt = state;
-            _ = reader.next((&nxt));
+            if ((!reader.next((&nxt)))) {
+                return null;
+            }
             if ((!nxt.lessOrEqual(target_line, target_col))) {
                 break;
             }
             best = nxt;
             state = nxt;
         }
-        if ((best.generated_line != target_line)) {
+        if (((reader.count == 0) or (best.generated_line != target_line))) {
             return null;
         }
         return best.toMapping();
@@ -939,7 +1010,9 @@ pub fn appendVLQTo(self: InternalSourceMap, out: *MutableString) void {
                 _ = InternalSourceMap.emitVLQ((&state), (&prev), @as(*i32, @ptrCast(@alignCast(&(generated_line)))), out);
             }
             while ((!reader.done())) {
-                _ = reader.next((&state));
+                if ((!reader.next((&state)))) {
+                    return;
+                }
                 {
                     _ = InternalSourceMap.emitVLQ((&state), (&prev), @as(*i32, @ptrCast(@alignCast(&(generated_line)))), out);
                 }
@@ -1107,14 +1180,14 @@ pub fn writeVarint(buf: [*]u8, signed: i32) usize {
         }
 }
 
-pub fn readVarint(bytes: []const u8, pos: *usize) i32 {
+pub fn readVarint(bytes: []const u8, pos: *usize) ?i32 {
         var i = (blk: {
         break :blk pos.*;
 
 });
         _ = &i;
         if ((i >= bytes.len)) {
-            return 0;
+            return null;
         }
         const first = bytes[@as(usize, @intCast(i))];
         i = (i + 1);
@@ -1129,8 +1202,11 @@ pub fn readVarint(bytes: []const u8, pos: *usize) i32 {
         var shift: u6 = 7;
         _ = &shift;
         while (true) {
-            if (((i >= bytes.len) or (shift > 28))) {
-                break;
+            if ((shift > 28)) {
+                return null;
+            }
+            if ((i >= bytes.len)) {
+                return null;
             }
             const byte = bytes[@as(usize, @intCast(i))];
             i = (i + 1);

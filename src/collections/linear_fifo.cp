@@ -428,9 +428,10 @@ pub fn LinearFifo(
                 } else {
                     index %= _.buf.len;
                 }
+                const wrap_len = _.head + _.count - _.buf.len;
                 if (index < _.head) {
                     // If the item to remove is before the head, one slice is moved.
-                    const rest = _.buf[index .. _.count - _.head];
+                    const rest = _.buf[index..wrap_len];
                     bun.copy(T, rest[0 .. rest.len - 1], rest[1..]);
                 } else {
                     // The items before and after the head have to be shifted
@@ -438,7 +439,7 @@ pub fn LinearFifo(
                     const right = _.buf[index..];
                     bun.copy(T, right[0 .. right.len - 1], right[1..]);
                     _.buf[_.buf.len - 1] = wrap;
-                    const left = _.buf[0 .. _.head - _.count];
+                    const left = _.buf[0..wrap_len];
                     bun.copy(T, left[0 .. left.len - 1], left[1..]);
                 }
             }

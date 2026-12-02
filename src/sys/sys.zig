@@ -980,7 +980,7 @@ pub fn chdir(path: anytype, destination: anytype) Maybe(void) {
         const Type = @TypeOf(destination);
         if (comptime Environment.isPosix) {
             if (comptime ((Type == ByteSlice) or (Type == ConstByteSlice))) {
-                return chdirOSPath((&(blk_catch_2: { break :blk_catch_2 ((std.posix.toPosixPath(path)) catch |__ce_2| { _ = &__ce_2; return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EINVAL), .syscall = .chdir } }; }); })), (&(blk_catch_3: { break :blk_catch_3 ((std.posix.toPosixPath(destination)) catch |__ce_3| { _ = &__ce_3; return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EINVAL), .syscall = .chdir } }; }); })));
+                return chdirOSPath((&(blk_catch_2: { break :blk_catch_2 ((std.posix.toPosixPath(path)) catch |e| { _ = &e; return .{ .err = .{ .errno = @intFromEnum((if ((e == error.NameTooLong)) E.NAMETOOLONG else E.INVAL)), .syscall = .chdir } }; }); })), (&(blk_catch_3: { break :blk_catch_3 ((std.posix.toPosixPath(destination)) catch |e| { _ = &e; return .{ .err = .{ .errno = @intFromEnum((if ((e == error.NameTooLong)) E.NAMETOOLONG else E.INVAL)), .syscall = .chdir } }; }); })));
             }
             return chdirOSPath(path, destination);
         }
@@ -2588,7 +2588,7 @@ return .success;
 
 pub fn symlink(target: [:0]const u8, dest: [:0]const u8) Maybe(void) {
         while (true) {
-            if (Maybe(void).errnoSys(syscall.symlink(target, dest), .symlink)) |e| {
+            if (Maybe(void).errnoSysP(std.c.symlink(target, dest), .symlink, dest)) |e| {
                 _ = &e;
                 if ((e.getErrno() == .INTR)) {
                     continue;

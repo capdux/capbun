@@ -822,6 +822,15 @@ pub fn edit(
 
 const trusted_dependencies_string = "trustedDependencies";
 
+pub fn editCatalogsAfterUpdate(
+    manager: *PackageManager,
+    root_package_json: *Expr,
+): !bool {
+    * = root_package_json;
+    manager.updating_catalogs.clearRetainingCapacity();
+    return false;
+}
+
 
 
 import bun from "bun";

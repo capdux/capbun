@@ -223,6 +223,32 @@ pub fn bunxAddCreatePrefix(allocator: std.mem.Allocator, input: []const u8)![:0]
     return new_str;
 }
 
+fn binTargetInPackage(target: []const u8): ([]const u8)? {
+    if (target.len == 0) return null;
+    if (strings.containsChar(target, 0)) return null;
+    if (std.fs.path.isAbsolute(target) || target[0] == '/' || target[0] == '\\') return null;
+
+    let first = true;
+    let depth: usize = 0;
+    let it = std.mem.tokenizeAny(u8, target, "/\\");
+    while (comp := it.next()) {
+        if (first) {
+            first = false;
+            if (strings.containsChar(comp, ':')) return null;
+        } else if (bun.Environment.isWindows && strings.containsChar(comp, ':')) {
+            return null;
+        }
+        if (std.mem.eql(u8, comp, ".")) continue;
+        if (std.mem.eql(u8, comp, "..")) {
+            if (depth == 0) return null;
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    return target;
+}
+
 fn bunxGetBinNameFromSubpath(transpiler: *bun.Transpiler, dir_fd: bun.FD, subpath_z: [:0]const u8)![]const u8 {
     const target_package_json_fd = bun.sys.openat(dir_fd, subpath_z, bun.O.RDONLY, 0).unwrap()?;
     const target_package_json = bun.sys.File{ .handle = target_package_json_fd };
@@ -274,20 +300,25 @@ fn bunxGetBinNameFromSubpath(transpiler: *bun.Transpiler, dir_fd: bun.FD, subpat
 
     if (dirs := expr.asProperty("directories")) {
         if (bin_prop := dirs.expr.asProperty("bin")) {
-            if (dir_name := bin_prop.expr.asString(transpiler.allocator)) {
-                const bin_dir = bun.sys.openatA(dir_fd, dir_name, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap()?;
-                const _guard_bin_dir = CloseGuard<bun.FD>{ val: bin_dir };
-                let iterator = bun.DirIterator.iterate(bin_dir, bun.DirIterator.PathType.u8);
-                let entry = iterator.next();
-                while (true) : (entry = iterator.next()) {
-                    const current = switch (entry) {
-                        .err => break,
-                        .result result => result,
-                    } ?? break;
+            if (raw_dir_name := bin_prop.expr.asString(transpiler.allocator)) {
+                if (dir_name := binTargetInPackage(raw_dir_name)) {
+                    const pkg_dir = std.fs.path.dirname(bun.span(subpath_z)) ?? ".";
+                    let dir_path_buf: bun.PathBuffer = undefined;
+                    const dir_path = bun.path.joinStringBuf(&dir_path_buf, &.{ pkg_dir, dir_name }, .auto);
+                    const bin_dir = bun.sys.openatA(dir_fd, dir_path, bun.O.RDONLY | bun.O.DIRECTORY, 0).unwrap()?;
+                    const _guard_bin_dir = CloseGuard<bun.FD>{ val: bin_dir };
+                    let iterator = bun.DirIterator.iterate(bin_dir, bun.DirIterator.PathType.u8);
+                    let entry = iterator.next();
+                    while (true) : (entry = iterator.next()) {
+                        const current = switch (entry) {
+                            .err => break,
+                            .result result => result,
+                        } ?? break;
 
-                    if (current.kind == .file) {
-                        if (current.name.len == 0) continue;
-                        return transpiler.allocator.dupe(u8, current.name.slice())?;
+                        if (current.kind == .file) {
+                            if (current.name.len == 0) continue;
+                            return transpiler.allocator.dupe(u8, current.name.slice())?;
+                        }
                     }
                 }
             }
@@ -651,7 +682,13 @@ pub fn bunxExec(ctx: bun.cli.Command.Context, argv: [][:0]const u8)! {
         bun.assert(root_dir_fd.isValid());
         if (opts.binary_name == null) {
             const pkg_bin_opt: ([]const u8)? = pkg_bin_blk: {
-                const v = bunxGetBinName(&this_transpiler, root_dir_fd, bunx_cache_dir, result_package_name) catch break :pkg_bin_blk null;
+                const v = bunxGetBinName(&this_transpiler, root_dir_fd, bunx_cache_dir, result_package_name) catch e => {
+                    if (e == error.NoBinFound) {
+                        Output.errGeneric("could not determine executable to run for package <b>{s}<r>", .{ result_package_name });
+                        Global.exit(1);
+                    }
+                    break :pkg_bin_blk null;
+                };
                 break :pkg_bin_blk v;
             };
             if (package_name_for_bin := pkg_bin_opt) {

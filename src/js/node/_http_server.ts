@@ -1718,14 +1718,6 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_req.complete = true;
     }
     server.emit("upgrade", http_req, socket, kEmptyBuffer);
-    if (!isQueued && !socket._httpMessage) {
-      if (canUseInternalAssignSocket) {
-        // ~10% performance improvement in JavaScriptCore due to avoiding .once("close", ...) and removing a listener
-        assignSocketInternal(http_res, socket);
-      } else {
-        http_res.assignSocket(socket);
-      }
-    }
   } else if (http_req.headers.expect !== undefined) {
     if (http_req[noBodySymbol]) {
       emitEOFIncomingMessage(http_req);

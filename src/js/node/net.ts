@@ -335,6 +335,32 @@ function SocketEmitEndNT(self, _err?) {
 }
 
 const ServerHandlers: SocketHandler<NetSocket> = {
+  serverName(server, servername) {
+    const cb = (server as any)?._SNICallback;
+    if (typeof cb !== "function" || !servername) return undefined;
+    let selected: any = undefined;
+    let settled = false;
+    let failed: any = undefined;
+    cb.$call(server, servername, (err, context) => {
+      if (settled) return;
+      settled = true;
+      if (err) {
+        failed = err;
+        return;
+      }
+      if (context == null) return;
+      const innerContext = typeof context === "object" ? context.context : undefined;
+      if (innerContext) {
+        selected = innerContext;
+      } else {
+        selected = context;
+      }
+    });
+    if (failed !== undefined) {
+      return undefined;
+    }
+    return selected;
+  },
   data(socket, buffer) {
     const { data: self } = socket;
     if (!self) return;
@@ -986,8 +1012,20 @@ function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
   if ((self[kended] || self._readableState?.ended) && !self.readableEnded) {
     self.once("end", self[kOnUpgradedClose]);
-  } else if (!self.allowHalfOpen && self.writableEnding && !self.writableFinished && !self._hadError && !self.destroyed) {
-    self.once("finish", self[kOnUpgradedClose]);
+  } else if (!self.allowHalfOpen && !self.writableFinished && !self._hadError && !self.destroyed) {
+    if (self.writableEnding) {
+      self.once("finish", self[kOnUpgradedClose]);
+    } else if (self.writable) {
+      process.nextTick(() => {
+        if (self.writableEnding && !self.writableFinished && !self._hadError && !self.destroyed) {
+          self.once("finish", self[kOnUpgradedClose]);
+        } else {
+          self.destroy();
+        }
+      });
+    } else {
+      self.destroy();
+    }
   } else {
     self.destroy();
   }

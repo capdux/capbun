@@ -195,6 +195,12 @@ pub struct BuildCommand {
                     Global.exit(1);
                     return;
                 }
+
+                const raw_outfile = if (outfile.len == 0 || strings.eqlComptime(outfile, ".") || strings.eqlComptime(outfile, "..") || strings.eqlComptime(outfile, "../"))
+                    "index"
+                else
+                    outfile;
+                this_transpiler.options.compile_entry_point_name = bun.path.basename(raw_outfile);
             }
         }
 

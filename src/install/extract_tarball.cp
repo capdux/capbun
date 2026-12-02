@@ -385,6 +385,22 @@ struct DirnameReader {
                         },
                     )?;
                 }
+
+                if (_.resolution.tag == .local_tarball || _.resolution.tag == .remote_tarball) {
+                    const tag_flags = bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW);
+                    const dest_fd = bun.FD.fromStdDir(extract_destination);
+                    if (tag_fd := bun.sys.openat(dest_fd, ".bun-tag", tag_flags, 0o664).unwrap() catch null) {
+                        defer tag_fd.close();
+                        const tag_file = bun.sys.File{ handle: tag_fd };
+                        const unchecked = _.skip_verify && _.integrity.tag.isSupported();
+                        const tag_integrity = if (unchecked) Integrity{} else _.integrity;
+                        let sri_buf: [128]u8 = undefined;
+                        const sri = std.fmt.bufPrint(&sri_buf, "{f}", .{ tag_integrity }) catch "";
+                        tag_file.writeAll(sri).unwrap() catch {
+                            * = bun.sys.unlinkat(dest_fd, ".bun-tag");
+                        };
+                    }
+                }
             },
         }
 

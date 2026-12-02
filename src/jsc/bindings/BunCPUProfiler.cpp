@@ -128,8 +128,10 @@ static WTF::String formatLocation(const WTF::String& url, int lineNumber)
     // Extract path from file:// URL using WTF::URL
     WTF::String path = url;
     WTF::URL parsedUrl { url };
-    if (parsedUrl.isValid() && parsedUrl.protocolIsFile())
-        path = parsedUrl.fileSystemPath();
+    if (parsedUrl.isValid() && parsedUrl.protocolIsFile()) {
+        if (auto decoded = parsedUrl.fileSystemPath(); !decoded.isNull())
+            path = WTF::move(decoded);
+    }
 
     if (lineNumber >= 0) {
         WTF::StringBuilder sb;

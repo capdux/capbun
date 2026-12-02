@@ -14,6 +14,7 @@ struct SystemErrorDerefGuard {
 
 @c {
     fn SystemError__toErrorInstance(err: *const SystemError, global: *JSGlobalObject): JSValue;
+    fn SystemError__toTypeErrorInstance(err: *const SystemError, global: *JSGlobalObject): JSValue;
     fn SystemError__toErrorInstanceWithInfoObject(err: *const SystemError, global: *jsc.JSGlobalObject): JSValue;
 }
 
@@ -29,7 +30,7 @@ struct SystemErrorDerefGuard {
     fd: c_int = std.math.minInt(c_int),
     dest: String = .empty,
 
-    pub fn Maybe(comptime Result: type): type {
+    pub static fn Maybe(comptime Result: type): type {
         return union(enum) {
             @"err": SystemError,
             result: Result,
@@ -61,7 +62,12 @@ struct SystemErrorDerefGuard {
 
     pub fn toErrorInstance(global: *JSGlobalObject): JSValue {
         const _guard = SystemErrorDerefGuard{ ptr: unsafe { &_ } };
-        return SystemError__toErrorInstance(&_, global);
+        return SystemError__toErrorInstance(unsafe { &_ }, global);
+    }
+
+    pub fn toTypeErrorInstance(global: *JSGlobalObject): JSValue {
+        const _guard = SystemErrorDerefGuard{ ptr: unsafe { &_ } };
+        return SystemError__toTypeErrorInstance(unsafe { &_ }, global);
     }
 
     /// Like `toErrorInstance` but populates the error's stack trace with async
@@ -95,7 +101,7 @@ struct SystemErrorDerefGuard {
     /// to match the error code that `node:os` throws.
     pub fn toErrorInstanceWithInfoObject(global: *JSGlobalObject): JSValue {
         const _guard = SystemErrorDerefGuard{ ptr: unsafe { &_ } };
-        return SystemError__toErrorInstanceWithInfoObject(&_, global);
+        return SystemError__toErrorInstanceWithInfoObject(unsafe { &_ }, global);
     }
 
     pub fn format(writer: *std.Io.Writer)! {

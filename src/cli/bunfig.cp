@@ -1014,6 +1014,29 @@ pub struct BunfigParser {
                             values: values,
                         };
                     }
+                    if (sourcemap := serve_obj.get("sourcemap")) {
+                        switch (sourcemap.data) {
+                            .e_boolean => |boolean| {
+                                _.bunfig.serve_sourcemap = if (boolean.value) .linked else .none;
+                            },
+                            .e_string => |str| {
+                                if (str.eqlComptime("none")) {
+                                    _.bunfig.serve_sourcemap = .none;
+                                } else if (str.eqlComptime("linked")) {
+                                    _.bunfig.serve_sourcemap = .linked;
+                                } else if (str.eqlComptime("inline")) {
+                                    _.bunfig.serve_sourcemap = .@"inline";
+                                } else if (str.eqlComptime("external")) {
+                                    _.bunfig.serve_sourcemap = .external;
+                                } else {
+                                    _.addError(sourcemap.loc, "Expected sourcemap to be one of 'none', 'linked', 'inline', or 'external'") catch {};
+                                }
+                            },
+                            else => {
+                                _.addError(sourcemap.loc, "Expected sourcemap to be boolean or string") catch {};
+                            },
+                        }
+                    }
                     _.bunfig.bunfig_path = bun.handleOom(bun.default_allocator.dupe(u8, _.source.path.text));
 
                     if (public_path := serve_obj.get("publicPath")) {

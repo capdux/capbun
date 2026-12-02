@@ -136,6 +136,7 @@ pub fn description(signal: SignalCode) ?[]const u8 {
 .SIGPIPE => "Broken pipe",
 .SIGALRM => "Timer expired",
 .SIGTERM => "Polite quit request",
+.SIGSTKFLT => "Stack fault",
 .SIGCHLD => "Child process status changed",
 .SIGCONT => "Continue previously stopped process",
 .SIGSTOP => "Forced stop",

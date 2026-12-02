@@ -1334,16 +1334,28 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             // only reload those two, but ignore if they're not specified.
             if (_.config.onRequest != new_config.onRequest && (new_config.onRequest != .zero && !new_config.onRequest.isUndefined())) {
-                _.config.onRequest.unprotect();
                 _.config.onRequest = new_config.onRequest;
+                if (server_js_value := _.js_value.tryGet()) {
+                    if (server_js_value != .zero) {
+                        js.gc.onRequest.set(server_js_value, globalThis, new_config.onRequest);
+                    }
+                }
             }
             if (_.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest) {
-                _.config.onNodeHTTPRequest.unprotect();
                 _.config.onNodeHTTPRequest = new_config.onNodeHTTPRequest;
+                if (server_js_value := _.js_value.tryGet()) {
+                    if (server_js_value != .zero) {
+                        js.gc.onNodeHTTPRequest.set(server_js_value, globalThis, if (new_config.onNodeHTTPRequest == .zero) .js_undefined else new_config.onNodeHTTPRequest);
+                    }
+                }
             }
             if (_.config.onError != new_config.onError && (new_config.onError != .zero && !new_config.onError.isUndefined())) {
-                _.config.onError.unprotect();
                 _.config.onError = new_config.onError;
+                if (server_js_value := _.js_value.tryGet()) {
+                    if (server_js_value != .zero) {
+                        js.gc.onError.set(server_js_value, globalThis, new_config.onError);
+                    }
+                }
             }
 
             if (*ws := new_config.websocket) {
@@ -1871,6 +1883,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             {
                 if (*ws := _.config.websocket) {
                     ws.handler.app = null;
+                    ws.unprotect();
+                    _.config.websocket = null;
                 }
                 _.unref();
 
@@ -1938,6 +1952,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             } else if (!_.flags.terminated) {
                 if (*ws := _.config.websocket) {
                     ws.handler.app = null;
+                    ws.unprotect();
+                    _.config.websocket = null;
                 }
                 _.flags.terminated = true;
                 _.app.?.close();

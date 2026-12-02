@@ -930,7 +930,7 @@ pub struct Valid {
     }
 }
 
-extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 
 pub struct VectorArrayBuffer {

@@ -232,6 +232,7 @@ pub fn runTasks(
 
                     if (task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
+                        armRetry(manager, e);
                         manager.enqueueNetworkTask(task);
 
                         if (manager.options.log_level.isVerbose()) {
@@ -409,6 +410,7 @@ pub fn runTasks(
 
                     if (task.retried < manager.options.max_retry_count) {
                         task.retried += 1;
+                        armRetry(manager, e);
                         // Streaming never committed (asserted above), so
                         // the pre-allocated stream is safe to reuse for
                         // the retry attempt.
@@ -1331,6 +1333,15 @@ pub fn generateNetworkTaskForTarball(
     return network_task;
 }
 
+fn armRetry(manager: *PackageManager, e: anyerror) {
+    if (manager.options.log_level == .silent) return;
+    if (!manager.retry_queue.announced && e == error.Timeout) {
+        manager.retry_queue.announced = true;
+        Output.flush();
+        manager.progress.log("warn: registry requests failed, retrying\n", .{});
+    }
+}
+
 /// `bun add` / `bun update <name>` exits 1 and saves nothing when a download for the request fails.
 fn failUpdateRequests(
     manager: *PackageManager,
@@ -1374,13 +1385,17 @@ fn failUpdateRequests(
                 if (!was_for) {
                     for (waiter of waiters) {
                         switch (waiter) {
-                            .dependency => |waiting| if (waiting == id) {
-                                was_for = true;
-                                break;
+                            .dependency waiting => {
+                                if (waiting == id) {
+                                    was_for = true;
+                                    break;
+                                }
                             },
-                            .root_dependency => |waiting| if (waiting == id) {
-                                was_for = true;
-                                break;
+                            .root_dependency waiting => {
+                                if (waiting == id) {
+                                    was_for = true;
+                                    break;
+                                }
                             },
                             else => {},
                         }

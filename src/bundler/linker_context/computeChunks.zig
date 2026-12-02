@@ -486,6 +486,8 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
         const kinds = ctx.graph.files.items(.entry_point_kind);
         const output_paths = ctx.graph.entry_points.items(.output_path);
         const bv2: *bundler.BundleV2 = @fieldParentPtr("linker", ctx);
+        var compile_entry_point_pending = (bv2.transpiler.options.compile_entry_point_name.len > 0);
+        _ = &compile_entry_point_pending;
         {
             var chunk_id: i32 = 0;
             _ = &chunk_id;
@@ -496,6 +498,18 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                 chunk.unique_key = unique_key_builder.fmt("{f}C{d:0>8}", .{ bun.fmt.hexIntLower(unique_key), @as(usize, @intCast(chunk_id)) });
                 if ((ctx.unique_key_prefix.len == 0)) {
                     ctx.unique_key_prefix = chunk.unique_key[0..std.fmt.count("{f}", .{ bun.fmt.hexIntLower(unique_key) })];
+                }
+                if (compile_entry_point_pending) {
+                    const output_kind = (if ((chunk.content == .css)) .asset else (if (chunk.entry_point.is_entry_point) kinds[@as(usize, @intCast(chunk.entry_point.source_index))].outputKind() else .chunk));
+                    const side: bun.bake.Side = (if (((chunk.content == .css) or chunk.flags.is_browser_chunk_from_server_build)) .client else (switch (ast_targets[@as(usize, @intCast(chunk.entry_point.source_index))]) {
+.browser => .client,
+else => .server,
+}));
+                    if (((output_kind == .@"entry-point") and (side == .server))) {
+                        compile_entry_point_pending = false;
+                        chunk.template = PathTemplate{ .data = "./[name]", .placeholder = .{ .name = bv2.transpiler.options.compile_entry_point_name }, .is_compile = ctx.options.compile };
+                        continue;
+                    }
                 }
                 if ((chunk.entry_point.is_entry_point and ((chunk.content == .html) or ((kinds[@as(usize, @intCast(chunk.entry_point.source_index))] == .user_specified) and (!chunk.flags.has_html_chunk))))) {
                     if ((has_server_html_imports and (bv2.transpiler.options.entry_naming.len == 0))) {

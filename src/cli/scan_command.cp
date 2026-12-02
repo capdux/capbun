@@ -1,5 +1,6 @@
 import bun from "bun";
 import cli from "./cli.zig";
+import pm_cmd from "./package_manager_command.zig";
 import install from "../install/install.zig";
 import security_scanner from "../install/PackageManager/security_scanner.zig";
 
@@ -7,6 +8,7 @@ const Global = bun.Global;
 const Output = bun.Output;
 const Command = cli.Command;
 const PackageManager = install.PackageManager;
+const PackageManagerCommand = pm_cmd.PackageManagerCommand;
 
 struct FreeGuard<T> {
     allocator: std.mem.Allocator,
@@ -48,18 +50,11 @@ pub struct ScanCommand {
             Global.exit(1);
         }
 
-        Output.prettyError(comptime Output.prettyFmt("<r><b>bun pm scan <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n", true), .{});
+        Output.prettyError("<r><b>bun pm scan <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n", .{});
         Output.flush();
 
         const load_lockfile = manager.lockfile.loadFromCwd(manager, ctx.allocator, ctx.log, true);
-        if (load_lockfile == .not_found) {
-            Output.errGeneric("Lockfile not found. Run 'bun install' first to generate a lockfile.", .{});
-            Global.exit(1);
-        }
-        if (load_lockfile == .err) {
-            Output.errGeneric("Error loading lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
-            Global.exit(1);
-        }
+        PackageManagerCommand.handleLoadLockfileErrorsFor(load_lockfile, manager, "scan");
 
         const security_scan_results = security_scanner.performSecurityScanForAll(manager, ctx, original_cwd) catch e => {
             Output.errGeneric("Could not perform security scan (<d>{s}<r>)", .{ @errorName(e) });

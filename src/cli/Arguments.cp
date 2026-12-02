@@ -408,7 +408,9 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: string?, ctx:
             // "bun"
             (ctx.positionals.len == 0 ||
                 // "bun file.js"
-                ctx.positionals.len > 0 && options.defaultLoaders.has(std.fs.path.extension(ctx.positionals[0]))))))
+                ctx.positionals.len > 0 && options.defaultLoaders.has(std.fs.path.extension(ctx.positionals[0])))) ||
+        ((cmd == .RunCommand || cmd == .AutoCommand) &&
+            (ctx.parallel || ctx.sequential || ctx.workspaces || ctx.filters.len > 0))))
     {
         config_path_ = "bunfig.toml";
         auto_loaded = true;

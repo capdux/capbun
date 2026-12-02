@@ -105,9 +105,9 @@ fn writeVarint(buf: [*]u8!, signed: i32): usize {
     }
 }
 
-fn readVarint(bytes: []const u8, pos: *usize!): i32 {
+fn readVarint(bytes: []const u8, pos: *usize!): i32? {
     let i = unsafe { pos.* };
-    if (i >= bytes.len) return 0;
+    if (i >= bytes.len) return null;
     const first = bytes[i];
     i += 1;
     if (first < 0x80) {
@@ -117,7 +117,8 @@ fn readVarint(bytes: []const u8, pos: *usize!): i32 {
     let result: u32 = first & 0x7f;
     let shift: u6 = 7;
     while (true) {
-        if (i >= bytes.len || shift > 28) break;
+        if (shift > 28) return null;
+        if (i >= bytes.len) return null;
         const byte = bytes[i];
         i += 1;
         result |= @as(u32, byte & 0x7f) << @as(u5, @intCast(shift));
@@ -159,15 +160,15 @@ struct WindowReader {
     delta_idx: u8,
 
     pub fn parse(*_, bytes: []const u8, start: usize): bool {
+        _.count = 0;
+        _.delta_idx = 0;
         if (start > bytes.len || bytes.len - start < win_hdr.gen_col_lane_off) return false;
         unsafe {
             const b = bytes.ptr + start;
             _.bytes = bytes;
             _.base = b;
-            _.count = @min(b[win_hdr.count_off], sync_interval as u8);
             const flags = b[win_hdr.flags_off];
             _.flags = flags;
-            _.delta_idx = 0;
 
             const gen_col_len: usize = @as(u16, @bitCast(b[win_hdr.gen_col_len_off..][0..2].*));
             const orig_line_len: usize = @as(u16, @bitCast(b[win_hdr.orig_line_len_off..][0..2].*));
@@ -179,25 +180,29 @@ struct WindowReader {
             let pos = _.orig_col_exc_pos + orig_col_len;
             _.gen_line_exc_next_idx = 0xFF;
             if (flags != 0) {
-                if ((flags & flag_has_gen_line_exceptions) != 0 && pos < bytes.len) {
+                if ((flags & flag_has_gen_line_exceptions) != 0) {
+                    if (pos >= bytes.len) return false;
                     _.gen_line_exc_pos = pos;
                     _.gen_line_exc_next_idx = bytes[pos];
-                    while (pos < bytes.len && bytes[pos] != 0xFF) {
+                    let pairs: usize = 0;
+                    while (true) {
+                        if (pos >= bytes.len) return false;
+                        if (bytes[pos] == 0xFF) break;
+                        if (pairs == sync_interval - 1) return false;
+                        pairs += 1;
                         pos += 1;
-                        * = readVarint(bytes, *pos!);
+                        if (readVarint(bytes, *pos!) == null) return false;
                     }
-                    if (pos < bytes.len) pos += 1;
+                    pos += 1;
                 }
                 if ((flags & flag_has_src_idx) != 0) {
-                    if (pos + 8 <= bytes.len) {
-                        _.src_idx_mask = bytes.ptr + pos;
-                        pos += 8;
-                        _.src_idx_exc_pos = pos;
-                    } else {
-                        _.flags &= ~flag_has_src_idx;
-                    }
+                    if (pos + 8 > bytes.len) return false;
+                    _.src_idx_mask = bytes.ptr + pos;
+                    pos += 8;
+                    _.src_idx_exc_pos = pos;
                 }
             }
+            _.count = @min(b[win_hdr.count_off], sync_interval as u8);
         }
         return true;
     }
@@ -206,46 +211,76 @@ struct WindowReader {
         return _.delta_idx + 1 >= _.count;
     }
 
-    pub fn next(*_, state: *State) {
+    pub fn next(*_, state: *State): bool {
+        if (!_.applyNext(state)) {
+            _.count = 0;
+            return false;
+        }
+        return true;
+    }
+
+    fn applyNext(*_, state: *State): bool {
         const delta_idx = _.delta_idx;
         _.delta_idx = delta_idx + 1;
         const b = _.base;
 
         let d_gen_line: i32 = if (unsafe { testBit(b + win_hdr.gen_line_mask_off, delta_idx) }) 1 else 0;
-        const d_gen_col = unsafe { readVarint(_.bytes, *_.gen_col_pos!) };
-        let d_orig_line: i32 = if (unsafe { testBit(b + win_hdr.orig_line_eq_mask_off, delta_idx) }) d_gen_line else unsafe { readVarint(_.bytes, *_.orig_line_exc_pos!) };
-        const d_orig_col: i32 = if (unsafe { testBit(b + win_hdr.orig_col_eq_mask_off, delta_idx) }) d_gen_col else unsafe { readVarint(_.bytes, *_.orig_col_exc_pos!) };
+        let d_gen_col: i32 = 0;
+        if (v := unsafe { readVarint(_.bytes, *_.gen_col_pos!) }) {
+            d_gen_col = v;
+        } else return false;
+
+        let d_orig_line: i32 = d_gen_line;
+        if (!unsafe { testBit(b + win_hdr.orig_line_eq_mask_off, delta_idx) }) {
+            if (v := unsafe { readVarint(_.bytes, *_.orig_line_exc_pos!) }) {
+                d_orig_line = v;
+            } else return false;
+        }
+
+        let d_orig_col: i32 = d_gen_col;
+        if (!unsafe { testBit(b + win_hdr.orig_col_eq_mask_off, delta_idx) }) {
+            if (v := unsafe { readVarint(_.bytes, *_.orig_col_exc_pos!) }) {
+                d_orig_col = v;
+            } else return false;
+        }
 
         if (_.flags != 0) {
-            unsafe {
-                _.nextRare(delta_idx, *d_gen_line!, *d_orig_line!, state);
+            if (!unsafe { _.nextRare(delta_idx, *d_gen_line!, *d_orig_line!, state) }) {
+                return false;
             }
         }
 
         if (d_gen_line != 0) {
-            state.generated_line += d_gen_line;
+            state.generated_line +%= d_gen_line;
             state.generated_column = d_gen_col;
         } else {
-            state.generated_column += d_gen_col;
+            state.generated_column +%= d_gen_col;
         }
-        state.original_line += d_orig_line;
-        state.original_column += d_orig_col;
+        state.original_line +%= d_orig_line;
+        state.original_column +%= d_orig_col;
+        return true;
     }
 
-    fn nextRare(*_, delta_idx: u8, d_gen_line: *i32!, d_orig_line: *i32!, state: *State) {
+    fn nextRare(*_, delta_idx: u8, d_gen_line: *i32!, d_orig_line: *i32!, state: *State): bool {
         @branchHint(.cold);
         unsafe {
             if (_.gen_line_exc_next_idx == delta_idx) {
                 let p = _.gen_line_exc_pos + 1;
-                d_gen_line.* = readVarint(_.bytes, *p!);
+                if (v := readVarint(_.bytes, *p!)) {
+                    d_gen_line.* = v;
+                } else return false;
                 if (testBit(_.base + win_hdr.orig_line_eq_mask_off, delta_idx)) d_orig_line.* = d_gen_line.*;
                 _.gen_line_exc_pos = p;
-                _.gen_line_exc_next_idx = if (p < _.bytes.len) _.bytes[p] else 0xFF;
+                if (p >= _.bytes.len) return false;
+                _.gen_line_exc_next_idx = _.bytes[p];
             }
             if ((_.flags & flag_has_src_idx) != 0 && !testBit(_.src_idx_mask, delta_idx)) {
-                state.source_index += readVarint(_.bytes, *_.src_idx_exc_pos!);
+                if (v := readVarint(_.bytes, *_.src_idx_exc_pos!)) {
+                    state.source_index +%= v;
+                } else return false;
             }
         }
+        return true;
     }
 }
 
@@ -354,7 +389,7 @@ pub struct Cursor {
             return seed;
         }
         let nxt: State = _.peek ?? _.state;
-        _.reader.next(*nxt);
+        if (!_.reader.next(*nxt)) return null;
         return nxt;
     }
 
@@ -698,7 +733,7 @@ export @root struct InternalSourceMap {
         let decoded_count = cache.decoded_count;
         let state: State = cache.decoded[decoded_count - 1];
         while (!cache.reader.done() && state.lessOrEqual(target_line, target_col)) {
-            cache.reader.next(*state);
+            if (!cache.reader.next(*state)) return null;
             cache.decoded[decoded_count] = state;
             decoded_count += 1;
         }
@@ -737,13 +772,13 @@ export @root struct InternalSourceMap {
         let nxt: State = state;
         while (!reader.done()) {
             nxt = state;
-            reader.next(*nxt);
+            if (!reader.next(*nxt)) return null;
             if (!nxt.lessOrEqual(target_line, target_col)) break;
             best = nxt;
             state = nxt;
         }
 
-        if (best.generated_line != target_line) return null;
+        if (reader.count == 0 || best.generated_line != target_line) return null;
         return best.toMapping();
     }
 
@@ -764,7 +799,7 @@ export @root struct InternalSourceMap {
             if (!_.seedWindow(idx, *state, *reader)) continue;
             unsafe { emitVLQ(*state, *prev, *generated_line!, out); }
             while (!reader.done()) {
-                reader.next(*state);
+                if (!reader.next(*state)) return;
                 unsafe { emitVLQ(*state, *prev, *generated_line!, out); }
             }
         }

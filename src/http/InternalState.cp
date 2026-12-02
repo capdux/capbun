@@ -62,6 +62,8 @@ export @root @value struct InternalState {
     original_request_body: HTTPRequestBody = HTTPRequestBody{ bytes: "" },
     request_sent_len: usize = 0,
     fail: anyerror? = null,
+    dns_error: i32 = 0,
+    dns_hostname: string? = null,
     request_stage: HTTPStage = .pending,
     response_stage: HTTPStage = .pending,
     certificate_info: CertificateInfo? = null,
@@ -105,6 +107,11 @@ export @root @value struct InternalState {
         if (info := _.certificate_info) {
             _.certificate_info = null;
             info.deinit(bun.default_allocator);
+        }
+
+        if (hostname := _.dns_hostname) {
+            bun.default_allocator.free(hostname);
+            _.dns_hostname = null;
         }
 
         _.original_request_body.deinit();

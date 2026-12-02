@@ -173,25 +173,24 @@ fn editUpdateTargets(
         }
     }
 
-    const update_to_latest = manager.options.do.update_to_latest;
     for (target of selected.items) {
         let ast = add_remove_with_filter.fetchEntryRoot(manager, &target);
-        let updating = bun.StringArrayHashMap(PackageManager.PackageUpdateInfo).empty;
-        PackageJSONEditor.editUpdateNoArgsIn(
-            manager.lockfile,
-            allocator,
-            &updating,
-            target.name_hash,
-            update_to_latest,
+        const outer_updating = manager.updating_packages;
+        manager.updating_packages = .empty;
+        const outer_ws = manager.workspace_name_hash;
+        manager.workspace_name_hash = target.name_hash;
+        defer {
+            manager.updating_packages.deinit(allocator);
+            manager.workspace_name_hash = outer_ws;
+            manager.updating_packages = outer_updating;
+        }
+        PackageJSONEditor.editUpdateNoArgs(
+            manager,
             &ast,
             EditOptions{ exact_versions: true, before_install: true },
         )?;
-        PackageJSONEditor.editUpdateNoArgsIn(
-            manager.lockfile,
-            allocator,
-            &updating,
-            target.name_hash,
-            update_to_latest,
+        PackageJSONEditor.editUpdateNoArgs(
+            manager,
             &ast,
             EditOptions{ exact_versions: exact, before_install: false },
         )?;
@@ -201,7 +200,7 @@ fn editUpdateTargets(
 
     if (manager.updating_catalogs.items.len > 0) {
         const root = rootTarget(allocator);
-        const root_ast = add_remove_with_filter.fetchEntryRoot(manager, &root);
+        let root_ast = add_remove_with_filter.fetchEntryRoot(manager, &root);
         if (PackageJSONEditor.editCatalogsAfterUpdate(manager, &root_ast)?) {
             add_remove_with_filter.storeEntry(manager, &root, root_ast);
             push(edited, root, false);
@@ -230,7 +229,7 @@ fn editCwd(
             * = PackageJSONEditor.editCatalogsAfterUpdate(manager, &ast)?;
         }
     } else {
-        const dependency_list = manager.options.update.prop;
+        const dependency_list = manager.options.update.prop();
         let slice = updates;
         add_catalog.editTarget(manager, &slice, &ast, dependency_list, options)?;
     }
@@ -243,7 +242,7 @@ fn editCwd(
     if (in_root) return;
 
     const root = rootTarget(allocator);
-    const root_ast = add_remove_with_filter.fetchEntryRoot(manager, &root);
+    let root_ast = add_remove_with_filter.fetchEntryRoot(manager, &root);
     let changed = catalog_mode && updates.len > 0;
     if (manager.updating_catalogs.items.len > 0) {
         changed = changed || PackageJSONEditor.editCatalogsAfterUpdate(manager, &root_ast)?;
@@ -329,7 +328,7 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
             const lbuf = manager.lockfile.buffers.string_bytes.items;
             const row_deps = row.get(manager.lockfile.buffers.dependencies.items);
             let claimed = DynamicBitSet.initEmpty(allocator, row_deps.len)?;
-            defer claimed.deinit(allocator);
+            defer claimed.deinit();
 
             let si: usize = 0;
             while (si < scratch_deps.len) : (si += 1) {
@@ -354,15 +353,15 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
             }
         }
 
-        const sync_maps = is_root && (scratch.lockfile.overrides.count() > 0 ||
+        const sync_maps = is_root && (scratch.lockfile.overrides.map.count() > 0 ||
             scratch.lockfile.catalogs.hasAny() ||
-            manager.lockfile.overrides.count() > 0 ||
+            manager.lockfile.overrides.map.count() > 0 ||
             manager.lockfile.catalogs.hasAny());
         if (changed.items.len == 0 && !sync_maps) continue;
 
         let builder = manager.lockfile.stringBuilder();
         for (c of changed.items) {
-            scratch_deps[c.si].count(sbuf, &builder);
+            scratch_deps[c.si].count(sbuf, *Lockfile.StringBuilder, &builder);
         }
         if (sync_maps) {
             scratch.lockfile.overrides.count(&scratch.lockfile, &builder);
@@ -371,7 +370,7 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
         builder.allocate()?;
         let rows = row.mut(manager.lockfile.buffers.dependencies.items);
         for (c of changed.items) {
-            rows[c.ti] = scratch_deps[c.si].clone(manager, &scratch.lockfile, manager.lockfile, &builder)?;
+            rows[c.ti] = scratch_deps[c.si].clone(manager, sbuf, *Lockfile.StringBuilder, &builder)?;
         }
         if (sync_maps) {
             manager.lockfile.overrides = scratch.lockfile.overrides.clone(manager, &scratch.lockfile, manager.lockfile, &builder)?;

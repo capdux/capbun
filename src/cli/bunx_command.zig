@@ -364,6 +364,48 @@ pub fn bunxAddCreatePrefix(allocator: std.mem.Allocator, input: []const u8) ![:0
         return new_str;
 }
 
+pub fn binTargetInPackage(target: []const u8) ?[]const u8 {
+        if ((target.len == 0)) {
+            return null;
+        }
+        if (strings.containsChar(target, 0)) {
+            return null;
+        }
+        if (((std.fs.path.isAbsolute(target) or (target[0] == 47)) or (target[0] == 92))) {
+            return null;
+        }
+        var first = true;
+        _ = &first;
+        var depth: usize = 0;
+        _ = &depth;
+        var it = std.mem.tokenizeAny(u8, target, "/\\");
+        _ = &it;
+        while (it.next()) |comp| {
+            if (first) {
+                first = false;
+                if (strings.containsChar(comp, 58)) {
+                    return null;
+                }
+            } else {
+                if ((bun.Environment.isWindows and strings.containsChar(comp, 58))) {
+                    return null;
+                }
+            }
+            if (std.mem.eql(u8, comp, ".")) {
+                continue;
+            }
+            if (std.mem.eql(u8, comp, "..")) {
+                if ((depth == 0)) {
+                    return null;
+                }
+                depth = (depth - 1);
+            } else {
+                depth = (depth + 1);
+            }
+        }
+        return target;
+}
+
 pub fn bunxGetBinNameFromSubpath(transpiler: *bun.Transpiler, dir_fd: bun.FD, subpath_z: [:0]const u8) ![]const u8 {
         const target_package_json_fd = try bun.sys.openat(dir_fd, subpath_z, bun.O.RDONLY, 0).unwrap();
         const target_package_json = bun.sys.File{ .handle = target_package_json_fd };
@@ -419,27 +461,34 @@ pub fn bunxGetBinNameFromSubpath(transpiler: *bun.Transpiler, dir_fd: bun.FD, su
             _ = &dirs;
             if (dirs.expr.asProperty("bin")) |bin_prop| {
                 _ = &bin_prop;
-                if (bin_prop.expr.asString(transpiler.allocator)) |dir_name| {
-                    _ = &dir_name;
-                    const bin_dir = try bun.sys.openatA(dir_fd, dir_name, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap();
-                    var _guard_bin_dir = CloseGuard(bun.FD){ .val = bin_dir };
-                    _ = &_guard_bin_dir;
-                    var ___guard_bin_dir_moved = false; _ = &___guard_bin_dir_moved;
-                    defer if (!___guard_bin_dir_moved) { ___guard_bin_dir_moved = true; const __T = @TypeOf(_guard_bin_dir); if (@typeInfo(__T) == .optional) { if (_guard_bin_dir) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_bin_dir.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_bin_dir; _drop_val.__cp_deinit(); } };
-                    var iterator = bun.DirIterator.iterate(bin_dir, bun.DirIterator.PathType.u8);
-                    _ = &iterator;
-                    var entry = iterator.next();
-                    _ = &entry;
-                    while (true) : (entry = iterator.next()) {
-                        const current = (((switch (entry) {
+                if (bin_prop.expr.asString(transpiler.allocator)) |raw_dir_name| {
+                    _ = &raw_dir_name;
+                    if (binTargetInPackage(raw_dir_name)) |dir_name| {
+                        _ = &dir_name;
+                        const pkg_dir = ((std.fs.path.dirname(bun.span(subpath_z))) orelse ("."));
+                        var dir_path_buf: bun.PathBuffer = undefined;
+                        _ = &dir_path_buf;
+                        const dir_path = bun.path.joinStringBuf((&dir_path_buf), (&.{ pkg_dir, dir_name }), .auto);
+                        const bin_dir = try bun.sys.openatA(dir_fd, dir_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap();
+                        var _guard_bin_dir = CloseGuard(bun.FD){ .val = bin_dir };
+                        _ = &_guard_bin_dir;
+                        var ___guard_bin_dir_moved = false; _ = &___guard_bin_dir_moved;
+                        defer if (!___guard_bin_dir_moved) { ___guard_bin_dir_moved = true; const __T = @TypeOf(_guard_bin_dir); if (@typeInfo(__T) == .optional) { if (_guard_bin_dir) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_bin_dir.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_bin_dir; _drop_val.__cp_deinit(); } };
+                        var iterator = bun.DirIterator.iterate(bin_dir, bun.DirIterator.PathType.u8);
+                        _ = &iterator;
+                        var entry = iterator.next();
+                        _ = &entry;
+                        while (true) : (entry = iterator.next()) {
+                            const current = (((switch (entry) {
 .err => break,
 .result => |result| result,
 })) orelse break);
-                        if ((current.kind == .file)) {
-                            if (((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else current.name).len == 0)) {
-                                continue;
+                            if ((current.kind == .file)) {
+                                if (((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else current.name).len == 0)) {
+                                    continue;
+                                }
+                                return try transpiler.allocator.dupe(u8, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else current.name).slice());
                             }
-                            return try transpiler.allocator.dupe(u8, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else current.name).slice());
                         }
                     }
                 }
@@ -731,7 +780,11 @@ break :is_stale true;
             _ = bun.assert(root_dir_fd.isValid());
             if ((opts.binary_name == null)) {
                 const pkg_bin_opt: ?[]const u8 = pkg_bin_blk: {
-                const v = (blk_catch_13: { break :blk_catch_13 ((bunxGetBinName((&this_transpiler), root_dir_fd, bunx_cache_dir, result_package_name)) catch |__ce_13| { _ = &__ce_13; break :pkg_bin_blk null; }); });
+                const v = (blk_catch_13: { break :blk_catch_13 ((bunxGetBinName((&this_transpiler), root_dir_fd, bunx_cache_dir, result_package_name)) catch |e| { _ = &e; if ((e == error.NoBinFound)) {
+                    _ = Output.errGeneric("could not determine executable to run for package <b>{s}<r>", .{ result_package_name });
+                    _ = Global.exit(1);
+                }
+                break :pkg_bin_blk null; }); });
                 break :pkg_bin_blk v;
 };
                 if (pkg_bin_opt) |package_name_for_bin| {

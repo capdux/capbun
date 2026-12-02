@@ -413,6 +413,13 @@ export class SocketHandler<const is_ssl: bool> {
         }
     }
 
+    pub fn dnsError(): i32 {
+        switch (_.socket) {
+            .connecting(socket) => return socket.getDnsError(),
+            else => return 0,
+        }
+    }
+
     pub fn isClosed(): bool {
         return _.socket.isClosed();
     }

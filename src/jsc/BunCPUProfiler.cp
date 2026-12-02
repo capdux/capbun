@@ -124,10 +124,12 @@ fn buildOutputPath(path: *bun.AutoAbsPath, config: CPUProfilerConfig, is_md_form
 
     // Append directory if specified
     if (config.dir.len > 0) {
+        if (path.len() + config.dir.len + 1 >= bun.MAX_PATH_BYTES) return error.FilenameTooLong;
         path.join(&.{ config.dir });
     }
 
     // Append filename
+    if (path.len() + filename.len + 1 >= bun.MAX_PATH_BYTES) return error.FilenameTooLong;
     path.append(filename);
 }
 

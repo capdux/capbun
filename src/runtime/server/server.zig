@@ -2081,16 +2081,31 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                 }
             }
             if (((self.config.onRequest != new_config.onRequest) and ((new_config.onRequest != .zero) and (!new_config.onRequest.isUndefined())))) {
-                _ = self.config.onRequest.unprotect();
                 self.config.onRequest = new_config.onRequest;
+                if (self.js_value.tryGet()) |server_js_value| {
+                    _ = &server_js_value;
+                    if ((server_js_value != .zero)) {
+                        _ = js.gc.onRequest.set(server_js_value, globalThis, new_config.onRequest);
+                    }
+                }
             }
             if ((self.config.onNodeHTTPRequest != new_config.onNodeHTTPRequest)) {
-                _ = self.config.onNodeHTTPRequest.unprotect();
                 self.config.onNodeHTTPRequest = new_config.onNodeHTTPRequest;
+                if (self.js_value.tryGet()) |server_js_value| {
+                    _ = &server_js_value;
+                    if ((server_js_value != .zero)) {
+                        _ = js.gc.onNodeHTTPRequest.set(server_js_value, globalThis, (if ((new_config.onNodeHTTPRequest == .zero)) .js_undefined else new_config.onNodeHTTPRequest));
+                    }
+                }
             }
             if (((self.config.onError != new_config.onError) and ((new_config.onError != .zero) and (!new_config.onError.isUndefined())))) {
-                _ = self.config.onError.unprotect();
                 self.config.onError = new_config.onError;
+                if (self.js_value.tryGet()) |server_js_value| {
+                    _ = &server_js_value;
+                    if ((server_js_value != .zero)) {
+                        _ = js.gc.onError.set(server_js_value, globalThis, new_config.onError);
+                    }
+                }
             }
             if (new_config.websocket) |*ws| {
                 _ = &ws;
@@ -2633,6 +2648,8 @@ pub fn deinitIfWeCan(self: *@This()) void {
                 if (self.config.websocket) |*ws| {
                     _ = &ws;
                     (ws.*).handler.app = null;
+                    _ = (ws.*).unprotect();
+                    self.config.websocket = null;
                 }
                 _ = self.unref();
                 if (self.dev_server) |dev| {
@@ -2698,6 +2715,8 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                     if (self.config.websocket) |*ws| {
                         _ = &ws;
                         (ws.*).handler.app = null;
+                        _ = (ws.*).unprotect();
+                        self.config.websocket = null;
                     }
                     self.flags.terminated = true;
                     _ = self.app.?.close();

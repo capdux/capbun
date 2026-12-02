@@ -275,6 +275,77 @@ pub fn formatJSONStringUTF8(text: string, opts: JSONFormatterUTF8Options): JSONF
     return JSONFormatterUTF8{ input: text, opts: opts };
 }
 
+struct EscapeControlCharsFormatter {
+    text: string;
+    keep_line_breaks: bool;
+
+    pub fn format(writer: *std.Io.Writer): ! {
+        try formatEscapedControlChars(_.text, _.keep_line_breaks, writer);
+    }
+}
+
+pub fn escapeControlChars(text: string): EscapeControlCharsFormatter {
+    return EscapeControlCharsFormatter{ text: text, keep_line_breaks: false };
+}
+
+pub fn escapeControlCharsMultiline(text: string): EscapeControlCharsFormatter {
+    return EscapeControlCharsFormatter{ text: text, keep_line_breaks: true };
+}
+
+fn formatEscapedControlChars(s: string, keep_line_breaks: bool, writer: *std.Io.Writer): ! {
+    let start: usize = 0;
+    let next: usize = 0;
+    while (clean := strings.indexOfNeedsEscapeForJavaScriptString(s[next..], '"')) {
+        const i = next + @as(usize, clean);
+        const byte = s[i];
+        if (byte < 0x80) {
+            next = i + 1;
+            const pass_through = switch (byte) {
+                '\t', '\n' => keep_line_breaks,
+                '\r' => keep_line_breaks && i + 1 < s.len && s[i + 1] == '\n',
+                0x00..=0x08, 0x0b..=0x0c, 0x0e..=0x1f, 0x7f => false,
+                else => true,
+            };
+            if (pass_through) continue;
+
+            try writer.writeAll(s[start..i]);
+            switch (byte) {
+                '\n' => try writer.writeAll("\\n"),
+                '\r' => try writer.writeAll("\\r"),
+                '\t' => try writer.writeAll("\\t"),
+                else => try writer.print("\\x{x:02}", .{ byte }),
+            }
+            start = next;
+        } else {
+            const seq_len_u3 = std.unicode.utf8ByteSequenceLength(byte) catch 0;
+            const seq_len: usize = @as(usize, seq_len_u3);
+            if (seq_len == 0 || i + seq_len > s.len) {
+                try writer.writeAll(s[start..i]);
+                try writer.writeAll("\xef\xbf\xbd");
+                next = i + 1;
+                start = next;
+                continue;
+            }
+            const cp: u21 = std.unicode.utf8Decode(s[i .. i + seq_len]) catch 0x1FFFFF;
+            if (cp == 0x1FFFFF) {
+                try writer.writeAll(s[start..i]);
+                try writer.writeAll("\xef\xbf\xbd");
+                next = i + 1;
+                start = next;
+                continue;
+            }
+            next = i + seq_len;
+            const is_ctrl = (cp >= 0x80 && cp <= 0x9f) || (cp >= 0x2028 && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069);
+            if (!is_ctrl) continue;
+
+            try writer.writeAll(s[start..i]);
+            try writer.print("\\u{x:04}", .{ cp });
+            start = next;
+        }
+    }
+    try writer.writeAll(s[start..]);
+}
+
 pub fn substituteNamed(allocator: std.mem.Allocator, template: string, args: []const [2]string): ![]u8 {
     let out = try std.ArrayListUnmanaged(u8).initCapacity(allocator, template.len);
     errdefer out.deinit(allocator);

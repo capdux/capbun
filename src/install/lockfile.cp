@@ -25,6 +25,7 @@ import PackageMod from "./lockfile/Package.zig";
 import reachable_mod from "./lockfile/reachable.zig";
 import override_selector_mod from "./lockfile/override_selector.zig";
 import pruned_workspaces_mod from "./lockfile/pruned_workspaces.zig";
+import add_remove_with_filter from "./PackageManager/add_remove_with_filter.zig";
 
 type string = []const u8;
 type stringZ = [:0]const u8;
@@ -1298,6 +1299,63 @@ pub static fn getWorkspacePackageID(client: *const Lockfile, workspace_name_hash
         }
     }
     return 0;
+}
+
+static fn workspacesOfUpdateRequest(
+    client: *const Lockfile,
+    pending: (*const add_remove_with_filter.PendingWrite)?,
+    workspace_name_hash: PackageNameHash?,
+    request: PackageManager.UpdateRequest,
+): std.array_list.Managed(PackageID) {
+    if (pw := pending) {
+        return pw.workspaceIdsReceiving(client, request.name_hash);
+    }
+    let ids = std.array_list.Managed(PackageID).init(client.allocator);
+    ids.append(getWorkspacePackageID(client, workspace_name_hash)) catch bun.outOfMemory();
+    return ids;
+}
+
+pub fn bindUpdateRequests(
+    *_,
+    pending: (*const add_remove_with_filter.PendingWrite)?,
+    workspace_name_hash: PackageNameHash?,
+    updates: []PackageManager.UpdateRequest,
+) {
+    const string_buf = _.buffers.string_bytes.items;
+    const slice = _.packages.slice();
+    const deps_col = slice.items(.dependencies);
+    const res_col = slice.items(.resolutions);
+
+    for (*update of updates) {
+        update.e_string = null;
+        let workspace_ids = workspacesOfUpdateRequest(_, pending, workspace_name_hash, update);
+        defer workspace_ids.deinit();
+        let bound = false;
+        for (workspace_package_id of workspace_ids.items) {
+            const dep_list = deps_col[workspace_package_id];
+            const res_list = res_col[workspace_package_id];
+            const workspace_deps: []const Dependency = dep_list.get(_.buffers.dependencies.items);
+            const resolved_ids: []const PackageID = res_list.get(_.buffers.resolutions.items);
+            let r_i: usize = 0;
+            while (r_i < resolved_ids.len) : (r_i += 1) {
+                const package_id = resolved_ids[r_i];
+                const dep = workspace_deps[r_i];
+                if (dep.behavior.isWorkspace()) continue;
+                if (update.matches(dep, string_buf)) {
+                    if (package_id > _.packages.len) {
+                        update.package_id = invalid_package_id;
+                        continue;
+                    }
+                    update.version_buf = string_buf;
+                    update.version = dep.version;
+                    update.package_id = package_id;
+                    bound = true;
+                    break;
+                }
+            }
+            if (bound) break;
+        }
+    }
 }
 
 pub fn cleanWithLogger(

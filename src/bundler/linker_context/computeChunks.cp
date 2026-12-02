@@ -438,11 +438,38 @@ pub noinline fn computeChunks(
     const kinds = ctx.graph.files.items(.entry_point_kind);
     const output_paths = ctx.graph.entry_points.items(.output_path);
     const bv2: *bundler.BundleV2 = @fieldParentPtr("linker", ctx);
+    let compile_entry_point_pending = bv2.transpiler.options.compile_entry_point_name.len > 0;
     for (chunk_id of 0..chunks.len) {
         let chunk = &chunks[chunk_id];
         chunk.unique_key = unique_key_builder.fmt("{f}C{d:0>8}", .{ bun.fmt.hexIntLower(unique_key), @as(usize, @intCast(chunk_id)) });
         if (ctx.unique_key_prefix.len == 0)
             ctx.unique_key_prefix = chunk.unique_key[0..std.fmt.count("{f}", .{ bun.fmt.hexIntLower(unique_key) })];
+
+        if (compile_entry_point_pending) {
+            const output_kind = if (chunk.content == .css)
+                .asset
+            else if (chunk.entry_point.is_entry_point)
+                kinds[chunk.entry_point.source_index].outputKind()
+            else
+                .chunk;
+            const side: bun.bake.Side = if (chunk.content == .css || chunk.flags.is_browser_chunk_from_server_build)
+                .client
+            else switch (ast_targets[chunk.entry_point.source_index]) {
+                .browser => .client,
+                else => .server,
+            };
+            if (output_kind == .@"entry-point" && side == .server) {
+                compile_entry_point_pending = false;
+                chunk.template = PathTemplate{
+                    data: "./[name]",
+                    placeholder: .{
+                        name: bv2.transpiler.options.compile_entry_point_name,
+                    },
+                    is_compile: ctx.options.compile,
+                };
+                continue;
+            }
+        }
 
         if (chunk.entry_point.is_entry_point &&
             (chunk.content == .html || (kinds[chunk.entry_point.source_index] == .user_specified && !chunk.flags.has_html_chunk)))

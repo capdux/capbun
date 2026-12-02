@@ -426,8 +426,8 @@ pub fn prune(manager: *PackageManager, original_cwd: []const u8)! {
                 plan.printRow(removal);
             }
             Output.pretty(
-                "<r><b>{d}<r> package{s} can be removed <d>(checked {d})<r> ",
-                .{ n, plural(n), checked },
+                "<r><b>{d}<r> package{s} can be removed <d>(checked {d} installed package{s})<r> ",
+                .{ n, plural(n), checked, plural(checked) },
             );
             printElapsed();
             printApplyHint();
@@ -445,7 +445,7 @@ pub fn prune(manager: *PackageManager, original_cwd: []const u8)! {
         if (failed > 0) {
             Output.pretty(", <red>{d} failed<r>", .{failed});
         }
-        Output.pretty(" <d>(checked {d})<r> ", .{checked});
+        Output.pretty(" <d>(checked {d} installed package{s})<r> ", .{ checked, plural(checked) });
         printElapsed();
     }
     if (failed > 0) {

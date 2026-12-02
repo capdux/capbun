@@ -1101,7 +1101,7 @@ const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 pub const renderReact = jsc.MarkedArgumentBuffer.wrap(renderReactImpl);
 
-extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 
@@ -1146,10 +1146,10 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) (blk: {
+        const pinned = (if ((buffer == .buffer)) ((blk: {
         break :blk JSC__JSValue__pinArrayBuffer(input_value);
 
-}) else false);
+}) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
@@ -1211,10 +1211,10 @@ pub fn renderToHTML(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) (blk: {
+        const pinned = (if ((buffer == .buffer)) ((blk: {
         break :blk JSC__JSValue__pinArrayBuffer(input_value);
 
-}) else false);
+}) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
@@ -1345,10 +1345,10 @@ pub fn render(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) (blk: {
+        const pinned = (if ((buffer == .buffer)) ((blk: {
         break :blk JSC__JSValue__pinArrayBuffer(input_value);
 
-}) else false);
+}) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
@@ -1417,10 +1417,10 @@ pub fn renderAST(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, mar
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) (blk: {
+        const pinned = (if ((buffer == .buffer)) ((blk: {
         break :blk JSC__JSValue__pinArrayBuffer(input_value);
 
-}) else false);
+}) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;

@@ -457,11 +457,13 @@ pub struct Framework {
     /// All resolution errors will happen before returning error.ModuleNotFound
     /// Errors written into `r.log`
     fn resolve(server: *bun.resolver.Resolver, client: *bun.resolver.Resolver, arena: Allocator): !Framework {
-        let clone = _;
+        let clone: Framework = _.*;
         let had_errors: bool = false;
 
-        if (*react_fast_refresh := clone.react_fast_refresh) {
-            _.resolveHelper(client, &react_fast_refresh.import_source, &had_errors, "react refresh runtime");
+        if (clone.react_fast_refresh != null) {
+            let rfr = clone.react_fast_refresh.?;
+            _.resolveHelper(client, &rfr.import_source, &had_errors, "react refresh runtime");
+            clone.react_fast_refresh = rfr;
         }
 
         if (*sc := clone.server_components) {
@@ -648,12 +650,11 @@ pub struct Framework {
             out.options.env.behavior = bundler_options.env;
             out.options.env.prefix = bundler_options.env_prefix ?? "";
         }
+        out.options.jsx.development = mode == .development;
         out.resolver.opts = out.options;
 
         out.configureLinker();
         out.configureDefines()?;
-
-        out.options.jsx.development = mode == .development;
 
         addImportMetaDefines(arena, out.options.define, mode, switch (renderer) {
             .client => .client,

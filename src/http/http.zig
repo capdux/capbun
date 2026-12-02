@@ -361,6 +361,11 @@ pub fn deinit(self: *HTTPClient) void {
         self.custom_ssl_ctx = null;
         _ = self.unix_socket_path.deinit();
         self.unix_socket_path = bun.jsc.ZigString.Slice.empty;
+        if (self.state.dns_hostname) |hostname| {
+            _ = &hostname;
+            _ = bun.default_allocator.free(hostname);
+            self.state.dns_hostname = null;
+        }
 }
 
 pub fn targetVerification(self: HTTPClient) PeerVerification {
@@ -744,6 +749,13 @@ pub fn completeConnectingProcess(self: *HTTPClient) void {
 
 pub fn toResult(self: *HTTPClient) HTTPClientResult {
         const body_size: HTTPClientResult.BodySize = (if (self.state.isChunkedEncoding()) .{ .total_received = self.state.total_body_received } else (if ((self.state.content_length != null)) .{ .content_length = self.state.content_length.? } else .unknown));
+        var dns_hostname: ?[]const u8 = null;
+        _ = &dns_hostname;
+        if (self.state.dns_hostname) |h| {
+            _ = &h;
+            self.state.dns_hostname = null;
+            dns_hostname = h;
+        }
         var certificate_info: ?CertificateInfo = null;
         _ = &certificate_info;
         if (self.state.certificate_info) |info| {
@@ -754,10 +766,10 @@ pub fn toResult(self: *HTTPClient) HTTPClientResult {
             if (self.state.cloned_metadata) |metadata| {
                 _ = &metadata;
                 self.state.cloned_metadata = null;
-                return HTTPClientResult{ .metadata = metadata, .body = self.state.body_out_str, .redirected = self.flags.redirected, .fail = self.state.fail, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = null, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
+                return HTTPClientResult{ .metadata = metadata, .body = self.state.body_out_str, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = null, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
             }
         }
-        return HTTPClientResult{ .body = self.state.body_out_str, .metadata = null, .redirected = self.flags.redirected, .fail = self.state.fail, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = certificate_info, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
+        return HTTPClientResult{ .body = self.state.body_out_str, .metadata = null, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = certificate_info, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
 }
 
 pub fn getSslCtx(self: *const HTTPClient, comptime is_ssl: bool) *NewHTTPContext(is_ssl) {
@@ -2522,6 +2534,8 @@ pub const HTTPClientResult = struct {
     can_stream: bool = false,
     is_http2: bool = false,
     fail: ?anyerror = null,
+    dns_error: i32 = 0,
+    dns_hostname: ?[]const u8 = null,
     metadata: ?HTTPResponseMetadata = null,
     body_size: BodySize = .unknown,
     certificate_info: ?CertificateInfo = null,
@@ -3056,8 +3070,21 @@ pub fn onTimeout(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
         _ = client.fail(error.Timeout);
 }
 
-pub fn onConnectError(client: *HTTPClient) void {
-        _ = bun.Output.scoped(.fetch, .visible)("onConnectError  {s}\n", .{ client.url.href });
+pub fn onConnectError(client: *HTTPClient, dns_error: i32) void {
+        _ = bun.Output.scoped(.fetch, .visible)("onConnectError  {s} dns_error={d}\n", .{ client.url.href, dns_error });
+        if ((dns_error != 0)) {
+            client.state.dns_error = dns_error;
+            if (client.state.dns_hostname) |prev| {
+                _ = &prev;
+                _ = bun.default_allocator.free(prev);
+                client.state.dns_hostname = null;
+            }
+            if ((client.connected_url.hostname.len > 0)) {
+                client.state.dns_hostname = ((bun.default_allocator.dupe(u8, client.connected_url.hostname)) catch null);
+            }
+            _ = client.fail(error.DNSResolveFailed);
+            return;
+        }
         _ = client.fail(error.ConnectionRefused);
 }
 

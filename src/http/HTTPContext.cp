@@ -308,10 +308,11 @@ pub struct _Handler<const ssl: bool> {
         socket: SocketHandler(ssl),
         _: c_int,
     ) {
+        const dns_error = socket.dnsError();
         const tagged = HTTPContext(ssl).getTagged(ptr);
         HTTPContext(ssl).markTaggedSocketAsDead(socket, tagged);
         if (client := tagged.get(bun.http)) {
-            client.onConnectError();
+            client.onConnectError(dns_error);
         } else {
             bun.http.unregisterAbortTrackerForSocket(ssl, socket);
         }

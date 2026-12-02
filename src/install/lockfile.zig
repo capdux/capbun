@@ -96,6 +96,7 @@ pub const PackageMod = @import("./lockfile/Package.zig");
 pub const reachable_mod = @import("./lockfile/reachable.zig");
 pub const override_selector_mod = @import("./lockfile/override_selector.zig");
 pub const pruned_workspaces_mod = @import("./lockfile/pruned_workspaces.zig");
+pub const add_remove_with_filter = @import("./PackageManager/add_remove_with_filter.zig");
 pub const LockfileFormatVersion = enum(u32) {
     v0 = 0,
     v1 = 1,
@@ -575,7 +576,7 @@ _ = Output.prettyErrorln("<r><red>lockfile not found:<r> {f}", .{ bun.fmt.Quoted
 },
 }
             const writer = Output.writerBuffered();
-            _ = (blk_catch_0: { break :blk_catch_0 ((printWithLockfile(allocator, lockfile, format, @TypeOf(writer), writer)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if (printWithLockfile(allocator, lockfile, format, @TypeOf(writer), writer)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             } else {
                 if (((e == error.BrokenPipe) or (e == error.WriteFailed))) {
@@ -583,7 +584,7 @@ _ = Output.prettyErrorln("<r><red>lockfile not found:<r> {f}", .{ bun.fmt.Quoted
                 } else {
                     return e;
                 }
-            } }); });
+            } }
             _ = Output.flush();
     }
 
@@ -894,11 +895,11 @@ pub fn loadFromDir(self: *Lockfile, dir: bun.FD, manager: ?*PackageManager, allo
             const source = (&logger.Source.initPathString("bun.lock", buf));
             _ = initializeStore();
             const json = (blk_catch_5: { break :blk_catch_5 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; return .{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = lockfile_format } }; }); });
-            _ = (blk_catch_6: { break :blk_catch_6 ((TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, manager)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if (TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, manager)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             } else {
                 return .{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = lockfile_format } };
-            } }); });
+            } }
             bun.analytics.Features.text_lockfile = (bun.analytics.Features.text_lockfile + 1);
             return .{ .ok = .{ .lockfile = self, .serializer_result = .{}, .loaded_from_binary_lockfile = false, .format = lockfile_format } };
         }
@@ -913,12 +914,12 @@ if ((bun.env_var.BUN_DEBUG_TEST_TEXT_LOCKFILE.get() and (manager != null))) {
             var ___writer_guard_moved = false; _ = &___writer_guard_moved;
             defer if (!___writer_guard_moved) { ___writer_guard_moved = true; const __T = @TypeOf(_writer_guard); if (@typeInfo(__T) == .optional) { if (_writer_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _writer_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _writer_guard; _drop_val.__cp_deinit(); } };
             const writer = (&writer_allocating.writer);
-            _ = (blk_catch_7: { break :blk_catch_7 ((TextLockfile.Stringifier.saveFromBinary(allocator, result.ok.lockfile, (&result), (&manager.?.options), writer)) catch |e| { _ = &e; break :blk_catch_7 Output.panic("failed to convert binary lockfile to text lockfile: {s}", .{ @errorName(e) }); }); });
+            if (TextLockfile.Stringifier.saveFromBinary(allocator, result.ok.lockfile, (&result), (&manager.?.options), writer)) |_| {} else |e| { _ = &e; _ = Output.panic("failed to convert binary lockfile to text lockfile: {s}", .{ @errorName(e) }); }
             const text_lockfile_bytes = bun.handleOom(writer_allocating.toOwnedSlice());
             const source = (&logger.Source.initPathString("bun.lock", text_lockfile_bytes));
             _ = initializeStore();
             const json = (blk_catch_8: { break :blk_catch_8 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; break :blk_catch_8 Output.panic("failed to print valid json from binary lockfile: {s}", .{ @errorName(e) }); }); });
-            _ = (blk_catch_9: { break :blk_catch_9 ((TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, (manager.?))) catch |e| { _ = &e; break :blk_catch_9 Output.panic("failed to parse text lockfile converted from binary lockfile: {s}", .{ @errorName(e) }); }); });
+            if (TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, (manager.?))) |_| {} else |e| { _ = &e; _ = Output.panic("failed to parse text lockfile converted from binary lockfile: {s}", .{ @errorName(e) }); }
             bun.analytics.Features.text_lockfile = (bun.analytics.Features.text_lockfile + 1);
         }
 },
@@ -942,7 +943,7 @@ pub fn loadFromBytes(client: *Lockfile, pm: ?*PackageManager, buf: []u8, allocat
         client.patched_dependencies = .{};
         const load_result = (blk_catch_10: { break :blk_catch_10 ((Lockfile.Serializer.load(client, (&stream), allocator, log, pm)) catch |e| { _ = &e; return LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lockb", .format = .binary } }; }); });
         if (Environment.allow_assert) {
-            _ = (blk_catch_11: { break :blk_catch_11 ((client.verifyData()) catch |__ce_11| { _ = &__ce_11; @panic("lockfile data is corrupt"); }); });
+            if (client.verifyData()) |_| {} else |__ce_11| { _ = &__ce_11; @panic("lockfile data is corrupt"); }
         }
         return LoadResult{ .ok = .{ .lockfile = client, .serializer_result = load_result, .loaded_from_binary_lockfile = true, .format = .binary } };
 }
@@ -1180,6 +1181,65 @@ pub fn getWorkspacePackageID(client: *const Lockfile, workspace_name_hash: ?Pack
         return 0;
 }
 
+pub fn workspacesOfUpdateRequest(client: *const Lockfile, pending: ?*const add_remove_with_filter.PendingWrite, workspace_name_hash: ?PackageNameHash, request: PackageManager.UpdateRequest) std.array_list.Managed(PackageID) {
+        if (pending) |pw| {
+            _ = &pw;
+            return pw.workspaceIdsReceiving(client, request.name_hash);
+        }
+        var ids = std.array_list.Managed(PackageID).init(client.allocator);
+        _ = &ids;
+        if (ids.append(getWorkspacePackageID(client, workspace_name_hash))) |_| {} else |__ce_13| { _ = &__ce_13; _ = bun.outOfMemory(); }
+        return ids;
+}
+
+pub fn bindUpdateRequests(self: *Lockfile, pending: ?*const add_remove_with_filter.PendingWrite, workspace_name_hash: ?PackageNameHash, updates: []PackageManager.UpdateRequest) void {
+        const string_buf = self.buffers.string_bytes.items;
+        const slice = self.packages.slice();
+        const deps_col = slice.items(.dependencies);
+        const res_col = slice.items(.resolutions);
+        for (cp_mut_slice(&updates)) |*update| {
+            _ = &update;
+            (update.*).e_string = null;
+            var workspace_ids = Lockfile.workspacesOfUpdateRequest(self, pending, workspace_name_hash, (update.*));
+            _ = &workspace_ids;
+            defer {
+            _ = workspace_ids.deinit();
+            }
+            var bound = false;
+            _ = &bound;
+            for (workspace_ids.items) |workspace_package_id| {
+                _ = &workspace_package_id;
+                const dep_list = deps_col[@as(usize, @intCast(workspace_package_id))];
+                const res_list = res_col[@as(usize, @intCast(workspace_package_id))];
+                const workspace_deps: []const Dependency = dep_list.get(self.buffers.dependencies.items);
+                const resolved_ids: []const PackageID = res_list.get(self.buffers.resolutions.items);
+                var r_i: usize = 0;
+                _ = &r_i;
+                while ((r_i < resolved_ids.len)) : (r_i = (r_i + 1)) {
+                    const package_id = resolved_ids[@as(usize, @intCast(r_i))];
+                    const dep = workspace_deps[@as(usize, @intCast(r_i))];
+                    if (dep.behavior.isWorkspace()) {
+                        continue;
+                    }
+                    if ((update.*).matches(dep, string_buf)) {
+                        if ((package_id > self.packages.len)) {
+                            (update.*).package_id = invalid_package_id;
+                            continue;
+                        }
+                        (update.*).version_buf = string_buf;
+                        (update.*).version = dep.version;
+                        (update.*).package_id = package_id;
+                        bound = true;
+                        break;
+                    }
+                }
+                if (bound) {
+                    break;
+                }
+            }
+        }
+}
+
 pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []PackageManager.UpdateRequest, log: *logger.Log, exact_versions: bool, log_level: PackageManager.Options.LogLevel) !*Lockfile {
         const old = self;
         var timer: std.time.Timer = undefined;
@@ -1378,7 +1438,7 @@ pub fn hoist(lockfile: *Lockfile, log: *logger.Log, comptime method: Tree.Builde
 }
 
 pub fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Lockfile, manager: *PackageManager, comptime update_os_cpu: bool) OOM!void {
-        _ = (blk_catch_13: { break :blk_catch_13 ((manager.populateManifestCache(.all)) catch |__ce_13| { _ = &__ce_13; return; }); });
+        if (manager.populateManifestCache(.all)) |_| {} else |__ce_14| { _ = &__ce_14; return; }
         const pkgs = client.packages.slice();
         const pkg_names = pkgs.items(.name);
         const pkg_name_hashes = pkgs.items(.name_hash);
@@ -1508,8 +1568,8 @@ pub fn verifyData(client: *const Lockfile) !void {
 pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *const PackageManager.Options) void {
         const save_format = load_result.saveFormat(options);
         if (comptime Environment.allow_assert) {
-            _ = (blk_catch_14: { break :blk_catch_14 ((client.verifyData()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> failed to verify lockfile: {s}", .{ @errorName(e) });
-            break :blk_catch_14 @as(void, Global.crash()); }); });
+            if (client.verifyData()) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error:<r> failed to verify lockfile: {s}", .{ @errorName(e) });
+            _ = Global.crash(); }
             _ = assert(FileSystem.instance_loaded);
         }
         const bytes = bytes: {
@@ -1521,12 +1581,12 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
             var ___writer_guard_moved = false; _ = &___writer_guard_moved;
             defer if (!___writer_guard_moved) { ___writer_guard_moved = true; const __T = @TypeOf(_writer_guard); if (@typeInfo(__T) == .optional) { if (_writer_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _writer_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _writer_guard; _drop_val.__cp_deinit(); } };
             const writer = (&writer_allocating.writer);
-            _ = (blk_catch_15: { break :blk_catch_15 ((TextLockfile.Stringifier.saveFromBinary(bun.default_allocator, client, load_result, options, writer)) catch |e| { _ = &e; if ((e == error.WriteFailed)) {
+            if (TextLockfile.Stringifier.saveFromBinary(bun.default_allocator, client, load_result, options, writer)) |_| {} else |e| { _ = &e; if ((e == error.WriteFailed)) {
                 _ = bun.outOfMemory();
-            } }); });
-            _ = (blk_catch_16: { break :blk_catch_16 ((writer.flush()) catch |e| { _ = &e; if ((e == error.WriteFailed)) {
+            } }
+            if (writer.flush()) |_| {} else |e| { _ = &e; if ((e == error.WriteFailed)) {
                 _ = bun.outOfMemory();
-            } }); });
+            } }
             break :bytes bun.handleOom(writer_allocating.toOwnedSlice());
         }
         var bytes = std.array_list.Managed(u8).init(bun.default_allocator);
@@ -1535,8 +1595,8 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
         _ = &total_size;
         var end_pos: usize = 0;
         _ = &end_pos;
-        _ = (blk_catch_17: { break :blk_catch_17 ((Lockfile.Serializer.save(client, options, (&bytes), (&total_size), (&end_pos))) catch |e| { _ = &e; _ = Output.err(e, "failed to serialize lockfile", .{});
-        break :blk_catch_17 Global.crash(); }); });
+        if (Lockfile.Serializer.save(client, options, (&bytes), (&total_size), (&end_pos))) |_| {} else |e| { _ = &e; _ = Output.err(e, "failed to serialize lockfile", .{});
+        _ = Global.crash(); }
         if ((bytes.items.len >= end_pos)) {
             (bytes.items[end_pos..][0..@sizeOf(usize)]).* = @bitCast(total_size);
         }
@@ -1590,10 +1650,10 @@ _ = file.close();
 },
 }
         }
-        _ = (blk_catch_20: { break :blk_catch_20 ((file.closeAndMoveTo(tmpname, save_format.filename())) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+        if (file.closeAndMoveTo(tmpname, save_format.filename())) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
         _ = bun.sys.unlink(tmpname);
         _ = Output.err(e, "Failed to replace old lockfile with new lockfile on disk", .{});
-        break :blk_catch_20 Global.crash(); }); });
+        _ = Global.crash(); }
 }
 
 pub fn rootPackage(client: *const Lockfile) ?Lockfile.Package {
@@ -1991,7 +2051,7 @@ pub fn generateMetaHash(client: *Lockfile, print_name_version_string: bool, pack
             _ = string_builder.count(scripts_end);
         }
         _ = std.sort.pdq(PackageID, alphabetized_names, Lockfile.Package.Alphabetizer{ .names = names, .buf = bytes, .resolutions = resolutions }, Lockfile.Package.Alphabetizer.isAlphabetical);
-        _ = ((string_builder.allocate(client.allocator)) catch unreachable);
+        _ = (string_builder.allocate(client.allocator)) catch unreachable;
         _ = @memcpy(string_builder.ptr.?[0..hash_prefix.len], hash_prefix);
         string_builder.len = (string_builder.len + hash_prefix.len);
         const str_slice = String.slice;
@@ -2018,7 +2078,7 @@ pub fn generateMetaHash(client: *Lockfile, print_name_version_string: bool, pack
         if (print_name_version_string) {
             _ = Output.flush();
             _ = Output.disableBuffering();
-            _ = ((Output.writer().writeAll(alphabetized_name_version_string)) catch unreachable);
+            _ = (Output.writer().writeAll(alphabetized_name_version_string)) catch unreachable;
             _ = Output.enableBuffering();
         }
         var digest = zero_hash;

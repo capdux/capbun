@@ -83,7 +83,7 @@ pub const WorkspaceTarget = struct {
     name_hash: ?PackageNameHash,
     package_json_path: []const u8,
 
-pub fn clone(self: WorkspaceTarget, allocator: Allocator) WorkspaceTarget {
+pub fn clone(self: *const WorkspaceTarget, allocator: Allocator) WorkspaceTarget {
             return WorkspaceTarget{ .name = (blk_catch_0: { break :blk_catch_0 ((allocator.dupe(u8, self.name)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); }), .name_hash = self.name_hash, .package_json_path = (blk_catch_1: { break :blk_catch_1 ((allocator.dupe(u8, self.package_json_path)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); }) };
     }
 };
@@ -113,7 +113,7 @@ pub const LocalRelPath = struct {
 pub const PendingTarget = struct {
     target: WorkspaceTarget,
     received: []const PackageNameHash,
-    updating: bun.StringArrayHashMap(PackageUpdateInfo),
+    updating: bun.StringArrayHashMapUnmanaged(PackageUpdateInfo),
 };
 
 pub const PendingWrite = struct {
@@ -125,7 +125,7 @@ pub fn deinit(self: *PendingWrite, allocator: Allocator) void {
             for (self.targets.items) |*t| {
                 _ = &t;
                 _ = allocator.free((t.*).received);
-                _ = (t.*).updating.deinit();
+                _ = (t.*).updating.deinit(allocator);
             }
             _ = self.targets.deinit();
     }
@@ -140,7 +140,7 @@ pub fn workspaceIdsReceiving(self: PendingWrite, lockfile: *const Lockfile, requ
                 }
                 const id = lockfile.getWorkspacePackageID(pending.target.name_hash);
                 if (((pending.target.name_hash == null) or (id != 0))) {
-                    _ = (blk_catch_2: { break :blk_catch_2 ((ids.append(id)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); });
+                    if (ids.append(id)) |_| {} else |__ce_2| { _ = &__ce_2; _ = bun.outOfMemory(); }
                 }
             }
             return ids;
@@ -148,7 +148,7 @@ pub fn workspaceIdsReceiving(self: PendingWrite, lockfile: *const Lockfile, requ
 
 pub fn editEntries(self: *PendingWrite, manager: *PackageManager, updates: []UpdateRequest) !void {
             const allocator = manager.allocator;
-            const dependency_list = manager.options.update.prop;
+            const dependency_list = manager.options.update.prop();
             const exact_versions = manager.options.enable.exact_versions;
             var summary_order = try allocator.alloc(PackageNameHash, updates.len);
             _ = &summary_order;
@@ -247,7 +247,7 @@ root_expr = entry.root;
         }
 },
 .parse_err => |e| {
-_ = (blk_catch_5: { break :blk_catch_5 ((manager.log.print(Output.errorWriter())) catch |__ce_5| { _ = &__ce_5;  }); });
+if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
         _ = Output.errGeneric("failed to parse package.json \"{s}\": {s}", .{ root_path, @errorName(e) });
         _ = Global.crash();
 },
@@ -281,12 +281,12 @@ _ = Output.errGeneric("failed to read package.json \"{s}\": {s}", .{ root_path, 
         }
         if (arr_opt) |arr| {
             _ = &arr;
-            _ = (blk_catch_6: { break :blk_catch_6 ((members.processNamesArray(allocator, (&manager.workspace_package_json_cache), manager.log, arr, (&root_source), loc_opt, null)) catch |e| { _ = &e; if (manager.log.hasAnyErrors()) {
-                _ = (blk_catch_7: { break :blk_catch_7 ((manager.log.print(Output.errorWriter())) catch |__ce_7| { _ = &__ce_7;  }); });
+            if (members.processNamesArray(allocator, (&manager.workspace_package_json_cache), manager.log, arr, (&root_source), loc_opt, null)) |_| {} else |e| { _ = &e; if (manager.log.hasAnyErrors()) {
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
             } else {
                 _ = Output.errGeneric("failed to load workspaces from package.json \"{s}\": {s}", .{ root_path, @errorName(e) });
             }
-            break :blk_catch_6 Global.crash(); }); });
+            _ = Global.crash(); }
         }
         return WorkspaceMembers{ .root_path = root_path, .root_name = root_name, .members = members };
 }
@@ -316,7 +316,7 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8) !std.ar
         defer {
         _ = candidates.deinit();
         }
-        _ = (blk_catch_9: { break :blk_catch_9 ((candidates.ensureTotalCapacity((ws.members.count() + 1))) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 bun.outOfMemory(); }); });
+        if (candidates.ensureTotalCapacity((ws.members.count() + 1))) |_| {} else |__ce_9| { _ = &__ce_9; _ = bun.outOfMemory(); }
         _ = candidates.appendAssumeCapacity(TargetWithSubject{ .target = WorkspaceTarget{ .name = (blk_catch_10: { break :blk_catch_10 ((allocator.dupe(u8, ws.root_name)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.outOfMemory(); }); }), .name_hash = null, .package_json_path = (blk_catch_11: { break :blk_catch_11 ((allocator.dupe(u8, ws.root_path)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); }) }, .subject = root_subject });
         const keys = ws.members.keys();
         const vals = ws.members.values();
@@ -373,7 +373,7 @@ pub fn selectTargets(manager: *PackageManager, original_cwd: []const u8) !std.ar
         _ = &ci;
         while ((ci < candidates.items.len)) : (ci = (ci + 1)) {
             if (selection.selected.isSet(ci)) {
-                _ = (blk_catch_15: { break :blk_catch_15 ((targets.append(candidates.items[@as(usize, @intCast(ci))].target)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
+                if (targets.append(candidates.items[@as(usize, @intCast(ci))].target)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
             }
         }
         if ((targets.items.len == 0)) {
@@ -410,12 +410,12 @@ pub fn fetchEntryRoot(manager: *PackageManager, target: *const WorkspaceTarget) 
 pub fn printPackageJsonIntoCacheEntry(allocator: Allocator, entry: *MapEntry, root: Expr) void {
         var buffer_writer = JSPrinter.BufferWriter.init(allocator);
         _ = &buffer_writer;
-        _ = (blk_catch_16: { break :blk_catch_16 ((buffer_writer.buffer.list.ensureTotalCapacity(allocator, (entry.source.contents.len + 1))) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
+        if (buffer_writer.buffer.list.ensureTotalCapacity(allocator, (entry.source.contents.len + 1))) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
         buffer_writer.append_newline = ((entry.source.contents.len > 0) and (entry.source.contents[@as(usize, @intCast((entry.source.contents.len - 1)))] == 10));
         var printer = JSPrinter.BufferPrinter.init(buffer_writer);
         _ = &printer;
-        _ = (blk_catch_17: { break :blk_catch_17 ((JSPrinter.printJSON(@TypeOf((&printer)), (&printer), root, (&entry.source), .{ .indent = entry.indentation, .mangled_props = null })) catch |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e) });
-        break :blk_catch_17 Global.crash(); }); });
+        if (JSPrinter.printJSON(@TypeOf((&printer)), (&printer), root, (&entry.source), .{ .indent = entry.indentation, .mangled_props = null })) |_| {} else |e| { _ = &e; _ = Output.prettyErrorln("package.json failed to write due to error {s}", .{ @errorName(e) });
+        _ = Global.crash(); }
         entry.source.contents = (blk_catch_18: { break :blk_catch_18 ((allocator.dupe(u8, printer.ctx.writtenWithoutTrailingZero())) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); });
         entry.root = root;
 }
@@ -584,7 +584,7 @@ pub fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Ex
                     }
                 }
                 if ((!match_found)) {
-                    _ = (blk_catch_21: { break :blk_catch_21 ((kept.append(prop)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 bun.outOfMemory(); }); });
+                    if (kept.append(prop)) |_| {} else |__ce_21| { _ = &__ce_21; _ = bun.outOfMemory(); }
                 }
             }
             if ((kept.items.len != props.len)) {
@@ -615,7 +615,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
             }
             for (targets.items) |t| {
                 _ = &t;
-                _ = (blk_catch_23: { break :blk_catch_23 ((hashes.append(t.name_hash)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 bun.outOfMemory(); }); });
+                if (hashes.append(t.name_hash)) |_| {} else |__ce_23| { _ = &__ce_23; _ = bun.outOfMemory(); }
             }
             manager.filtered_link_targets = (blk_catch_24: { break :blk_catch_24 ((workspace_selection.LinkTargets.fromImporters(allocator, hashes.items)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); });
         }
@@ -635,14 +635,14 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
             }
             update_targets = ut;
         }
-        const dependency_list = manager.options.update.prop;
+        const dependency_list = manager.options.update.prop();
         const exact_versions = manager.options.enable.exact_versions;
         const catalog_mode = ((subcommand == .add) and (manager.options.add_catalog != null));
         const root_pj_path = rootPackageJsonPath(allocator);
         const root_target = WorkspaceTarget{ .name = "", .name_hash = null, .package_json_path = root_pj_path };
         var updates = std.array_list.Managed(UpdateRequest).init(allocator);
         _ = &updates;
-        _ = (blk_catch_25: { break :blk_catch_25 ((updates.appendSlice(updates_in)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 bun.outOfMemory(); }); });
+        if (updates.appendSlice(updates_in)) |_| {} else |__ce_25| { _ = &__ce_25; _ = bun.outOfMemory(); }
         var changed = std.array_list.Managed(PendingTarget).init(allocator);
         _ = &changed;
         for (targets.items) |target| {
@@ -654,7 +654,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                     continue;
                 }
                 _ = storeEntry(manager, (&target), root);
-                _ = (blk_catch_26: { break :blk_catch_26 ((changed.append(PendingTarget{ .target = target, .received = &.{}, .updating = .empty })) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 bun.outOfMemory(); }); });
+                if (changed.append(PendingTarget{ .target = target, .received = &.{}, .updating = .empty })) |_| {} else |__ce_26| { _ = &__ce_26; _ = bun.outOfMemory(); }
             } else {
                 _ = resetEStrings(updates.items);
                 const outer = manager.updating_packages;
@@ -678,7 +678,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                 for (cp_iter_slice(slice)) |r| {
                     _ = &r;
                     if ((r.e_string != null)) {
-                        _ = (blk_catch_27: { break :blk_catch_27 ((rec.append(r.name_hash)) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 bun.outOfMemory(); }); });
+                        if (rec.append(r.name_hash)) |_| {} else |__ce_27| { _ = &__ce_27; _ = bun.outOfMemory(); }
                     }
                 }
                 if ((rec.items.len == 0)) {
@@ -686,7 +686,7 @@ pub fn updateFilteredWorkspacesAndInstall(manager: *PackageManager, ctx: Command
                     continue;
                 }
                 _ = storeEntry(manager, (&target), root);
-                _ = (blk_catch_29: { break :blk_catch_29 ((changed.append(PendingTarget{ .target = target, .received = (blk_catch_28: { break :blk_catch_28 ((rec.toOwnedSlice()) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); }), .updating = mine })) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 bun.outOfMemory(); }); });
+                if (changed.append(PendingTarget{ .target = target, .received = (blk_catch_28: { break :blk_catch_28 ((rec.toOwnedSlice()) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); }), .updating = mine })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
             }
         }
         for (changed.items) |pending| {

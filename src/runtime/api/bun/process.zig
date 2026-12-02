@@ -1374,6 +1374,8 @@ pub const PosixSpawnOptions = struct {
     extra_fds: []const Stdio = &.{},
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: ?u32 = null,
+    gid: ?u32 = null,
     windows: void = undefined,
     argv0: ?[*:0]const u8 = null,
     stream: bool = true,
@@ -1470,6 +1472,8 @@ pub const WindowsSpawnOptions = struct {
     extra_fds: []const Stdio = &.{},
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: ?u32 = null,
+    gid: ?u32 = null,
     windows: WindowsOptions = .{},
     argv0: ?[*:0]const u8 = null,
     stream: bool = true,
@@ -1656,6 +1660,8 @@ pub const SyncOptions = struct {
     ipc: ?bun.FD = null,
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: ?u32 = null,
+    gid: ?u32 = null,
     argv: []const []const u8,
     envp: ?[*:null]OptCStr,
     use_execve_on_macos: bool = false,
@@ -1664,7 +1670,7 @@ pub const SyncOptions = struct {
 }) else undefined),
 
 pub fn toSpawnOptions(self: SyncOptions, new_process_group: bool) SpawnOptions {
-            return SpawnOptions{ .stdin = self.stdin.toStdio(), .stdout = self.stdout.toStdio(), .stderr = self.stderr.toStdio(), .ipc = self.ipc, .cwd = self.cwd, .detached = self.detached, .use_execve_on_macos = self.use_execve_on_macos, .stream = false, .argv0 = self.argv0, .new_process_group = new_process_group, .windows = (if (Environment.isWindows) self.windows else undefined) };
+            return SpawnOptions{ .stdin = self.stdin.toStdio(), .stdout = self.stdout.toStdio(), .stderr = self.stderr.toStdio(), .ipc = self.ipc, .cwd = self.cwd, .detached = self.detached, .uid = self.uid, .gid = self.gid, .use_execve_on_macos = self.use_execve_on_macos, .stream = false, .argv0 = self.argv0, .new_process_group = new_process_group, .windows = (if (Environment.isWindows) self.windows else undefined) };
     }
     pub const Stdio = SyncOptionsStdio;
 };
@@ -2521,6 +2527,8 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         }
         attr.pty_slave_fd = options.pty_slave_fd;
         attr.new_process_group = options.new_process_group;
+        attr.uid = options.uid;
+        attr.gid = options.gid;
         if (Environment.isLinux) {
             if (options.linux_pdeathsig) |sig| {
                 _ = &sig;

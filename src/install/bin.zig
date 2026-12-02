@@ -429,7 +429,7 @@ pub fn nextInDir(self: *BinNamesIterator) !?[]const u8 {
             }
             var iter = (&self.dir_iterator.?);
             _ = &iter;
-            if ((blk_catch_0: { break :blk_catch_0 ((iter.next()) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); })) |entry| {
+            if (((iter.next()) catch null)) |entry| {
                 _ = &entry;
                 self.i = (self.i + 1);
                 return (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name);
@@ -519,6 +519,7 @@ pub const BinLinker = struct {
     rel_buf: []u8,
     @"err": ?anyerror = null,
     skipped_due_to_missing_bin: bool = false,
+    pub var warned_symlink_unsupported: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
 
 pub fn ensureUmask() void {
             if ((!has_set_umask)) {
@@ -660,12 +661,12 @@ return;
                 _ = &_tmpfile_guard;
                 var ___tmpfile_guard_moved = false; _ = &___tmpfile_guard_moved;
                 defer if (!___tmpfile_guard_moved) { ___tmpfile_guard_moved = true; const __T = @TypeOf(_tmpfile_guard); if (@typeInfo(__T) == .optional) { if (_tmpfile_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _tmpfile_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _tmpfile_guard; _drop_val.__cp_deinit(); } };
-                _ = (blk_catch_7: { break :blk_catch_7 ((tmpfile.writeAll(chunk_without_newline[0..(chunk_without_newline.len - 1)]).unwrap()) catch |__ce_7| { _ = &__ce_7; return; }); });
-                _ = (blk_catch_8: { break :blk_catch_8 ((tmpfile.writeAll("\n").unwrap()) catch |__ce_8| { _ = &__ce_8; return; }); });
+                if (tmpfile.writeAll(chunk_without_newline[0..(chunk_without_newline.len - 1)]).unwrap()) |_| {} else |__ce_7| { _ = &__ce_7; return; }
+                if (tmpfile.writeAll("\n").unwrap()) |_| {} else |__ce_8| { _ = &__ce_8; return; }
                 if ((content.len > (newline + 1))) {
-                    _ = (blk_catch_9: { break :blk_catch_9 ((tmpfile.writeAll(content[(newline + 1)..]).unwrap()) catch |__ce_9| { _ = &__ce_9; return; }); });
+                    if (tmpfile.writeAll(content[(newline + 1)..]).unwrap()) |_| {} else |__ce_9| { _ = &__ce_9; return; }
                 }
-                _ = (blk_catch_10: { break :blk_catch_10 ((bun.sys.fchmodat(.cwd(), tmppath, @as(bun.Mode, @intCast((original_stat.mode & 511))), 0).unwrap()) catch |__ce_10| { _ = &__ce_10; return; }); });
+                if (bun.sys.fchmodat(.cwd(), tmppath, @as(bun.Mode, @intCast((original_stat.mode & 511))), 0).unwrap()) |_| {} else |__ce_10| { _ = &__ce_10; return; }
             }
             switch (bun.sys.renameat(.cwd(), tmppath, .cwd(), abs_target)) {
 .result => {
@@ -696,7 +697,7 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
             }
             const node_modules_path_save = self.node_modules_path.save();
             _ = self.node_modules_path.append(".bin");
-            _ = (blk_catch_12: { break :blk_catch_12 ((bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) catch |__ce_12| { _ = &__ce_12;  }); });
+            if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
             _ = node_modules_path_save.restore();
             break :bunx_file (blk_catch_13: { break :blk_catch_13 ((bun.sys.File.openatOSPath(bun.invalid_fd, abs_bunx_file, ((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC), 436).unwrap()) catch |real_err| { _ = &real_err; self.err = real_err;
             return; }); });
@@ -735,17 +736,17 @@ pub fn createWindowsShim(self: *BinLinker, target: bun.FD, abs_target: [:0]const
                 return;
             }
             const metadata = shim_buf[0..len];
-            _ = (blk_catch_16: { break :blk_catch_16 ((shim.encodeInto(metadata)) catch |__ce_16| { _ = &__ce_16; self.err = error.InvalidBinContent;
-            return; }); });
-            _ = (blk_catch_17: { break :blk_catch_17 ((bunx_file.writer().writeAll(metadata)) catch |e| { _ = &e; self.err = e;
-            return; }); });
+            if (shim.encodeInto(metadata)) |_| {} else |__ce_16| { _ = &__ce_16; self.err = error.InvalidBinContent;
+            return; }
+            if (bunx_file.writer().writeAll(metadata)) |_| {} else |e| { _ = &e; self.err = e;
+            return; }
             _ = @memcpy(dest_buf[abs_dest_w.len..][0..".exe\x00".len], (comptime strings.literal(u16, ".exe\x00")));
             const abs_exe_file: [:0]const u16 = dest_buf[0..(abs_dest_w.len + ".exe".len) :0];
-            _ = (blk_catch_18: { break :blk_catch_18 ((bun.sys.File.writeFile(bun.invalid_fd, abs_exe_file, WinBinLinkingShim.embedded_executable_data).unwrap()) catch |e| { _ = &e; if ((e == error.EBUSY)) {
+            if (bun.sys.File.writeFile(bun.invalid_fd, abs_exe_file, WinBinLinkingShim.embedded_executable_data).unwrap()) |_| {} else |e| { _ = &e; if ((e == error.EBUSY)) {
                 return;
             }
             self.err = e;
-            return; }); });
+            return; }
     }
 
 pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) void {
@@ -759,43 +760,76 @@ pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]c
             const abs_dest_dir = path.dirname(abs_dest, .auto);
             const rel_target = path.relativeBufZ(self.rel_buf, abs_dest_dir, abs_target);
             _ = bun.assertWithLocation(strings.hasPrefixComptime(rel_target, ".."), @src());
+            var symlink_err: bun.sys.Error = undefined;
+            _ = &symlink_err;
             switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
 .err => |syserr| {
-if (((syserr.getErrno() != .EXIST) and (syserr.getErrno() != .NOENT))) {
-                self.err = syserr.toZigErr();
-                return;
-            }
-            if ((syserr.getErrno() == .NOENT)) {
-                if (global) {
-                    self.err = syserr.toZigErr();
-                    return;
-                }
+if (((syserr.getErrno() == .NOENT) and (!global))) {
                 const node_modules_path_save = self.node_modules_path.save();
                 _ = self.node_modules_path.append(".bin");
-                _ = (blk_catch_19: { break :blk_catch_19 ((bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) catch |__ce_19| { _ = &__ce_19;  }); });
+                if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_19| { _ = &__ce_19;  }
                 _ = node_modules_path_save.restore();
                 switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
 .err => |real_error| {
-self.err = real_error.toZigErr();
-                return;
+symlink_err = real_error;
 },
 .result => {
 return;
 },
 }
-                _ = (blk_catch_20: { break :blk_catch_20 ((bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap()) catch |real_err| { _ = &real_err; self.err = real_err;
-                break :blk_catch_20 {}; }); });
+            } else {
+                symlink_err = syserr;
+            }
+},
+.result => {
+return;
+},
+}
+            const errno_val = symlink_err.getErrno();
+            if (((((errno_val != .EXIST) and (errno_val != .PERM)) and (errno_val != .ACCES)) and (errno_val != .OPNOTSUPP))) {
+                if ((((!global) and (errno_val == .NOENT)) and BinLinker.isBinDirWritable(abs_dest_dir))) {
+                    _ = BinLinker.warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
+                    return;
+                }
+                self.err = symlink_err.toZigErr();
                 return;
             }
-            _ = bun.assertWithLocation((syserr.getErrno() == .EXIST), @src());
+            if ((((errno_val == .PERM) or (errno_val == .ACCES)) or (errno_val == .OPNOTSUPP))) {
+                var existing_buf: bun.PathBuffer = undefined;
+                _ = &existing_buf;
+                switch (bun.sys.readlink(abs_dest, (&existing_buf))) {
+.err => |readlink_err| {
+if ((((readlink_err.getErrno() == .NOENT) and (!global)) and BinLinker.isBinDirWritable(abs_dest_dir))) {
+                    _ = BinLinker.warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
+                    return;
+                }
+                self.err = symlink_err.toZigErr();
+                return;
 },
 .result => {
-return;
+
 },
 }
-            _ = (blk_catch_21: { break :blk_catch_21 ((std.fs.deleteTreeAbsolute(abs_dest)) catch |__ce_21| { _ = &__ce_21;  }); });
-            _ = (blk_catch_22: { break :blk_catch_22 ((bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap()) catch |e| { _ = &e; self.err = e;
-            break :blk_catch_22 {}; }); });
+            }
+            if (std.fs.deleteTreeAbsolute(abs_dest)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+            if (bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap()) |_| {} else |e| { _ = &e; self.err = e; }
+    }
+
+pub fn isBinDirWritable(abs_dest_dir: []const u8) bool {
+            if (comptime Environment.isWindows) {
+                return false;
+            }
+            var dir_buf: bun.PathBuffer = undefined;
+            _ = &dir_buf;
+            const abs_dest_dir_z = (blk_catch_22: { break :blk_catch_22 ((std.fmt.bufPrintZ((&dir_buf), "{s}", .{ abs_dest_dir })) catch |__ce_22| { _ = &__ce_22; return false; }); });
+            return bun.sys.access(abs_dest_dir_z, std.posix.W_OK).isOk();
+    }
+
+pub fn warnCannotCreateSymlinks(err_name: []const u8, abs_dest_dir: []const u8) void {
+            if ((!warned_symlink_unsupported.swap(true, .acq_rel))) {
+                _ = bun.Output.warn("{s}: cannot create symlinks in {s}, skipping bin links", .{ err_name, abs_dest_dir });
+                _ = bun.Output.flush();
+            }
     }
 
 pub fn isNativeBinlinkRedirect(self: BinLinker) bool {
@@ -963,7 +997,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             const abs_dest_dir_end = abs_dest_buf_remain;
             var iter = target_dir.iterate();
             _ = &iter;
-            while ((blk_catch_24: { break :blk_catch_24 ((iter.next()) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 null; }); })) |entry| {
+            while (((iter.next()) catch null)) |entry| {
                 switch (entry.kind) {
 .sym_link, .file => {
 const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (&.{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name) }), .auto);
@@ -1072,7 +1106,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             const abs_dest_dir_end = abs_dest_buf_remain;
             var iter = target_dir.iterate();
             _ = &iter;
-            while ((blk_catch_26: { break :blk_catch_26 ((iter.next()) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 null; }); })) |entry| {
+            while (((iter.next()) catch null)) |entry| {
                 switch (entry.kind) {
 .sym_link, .file => {
 abs_dest_buf_remain = abs_dest_dir_end;

@@ -1078,7 +1078,6 @@ else => {
                 }
                 const onErrorSnapshot = onError.withAsyncContextIfNeeded(global);
                 args.onError = onErrorSnapshot;
-                _ = onErrorSnapshot.protect();
             }
             if (global.hasException()) {
                 return error.JSError;
@@ -1089,7 +1088,6 @@ else => {
                     return global.throwInvalidArguments("Expected onNodeHTTPRequest to be a function", .{});
                 }
                 const onRequest = onRequest_.withAsyncContextIfNeeded(global);
-                _ = onRequest.protect();
                 args.onNodeHTTPRequest = onRequest;
             }
             if (try arg.getTruthy(global, "fetch")) |onRequest_| {
@@ -1098,7 +1096,6 @@ else => {
                     return global.throwInvalidArguments("Expected fetch() to be a function", .{});
                 }
                 const onRequest = onRequest_.withAsyncContextIfNeeded(global);
-                _ = onRequest.protect();
                 args.onRequest = onRequest;
             } else {
                 if (((((args.bake == null) and (args.onNodeHTTPRequest == .zero)) and (((args.static_routes.items.len + args.user_routes_to_build.items.len) == 0) and (!(opts.has_existing_fetch or (opts.has_user_routes and (!args.had_routes_object)))))) and opts.is_fetch_required)) {

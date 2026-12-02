@@ -57,7 +57,7 @@ $getter;
 export function ready() {
   if (!$isWritableStreamDefaultWriter(this)) return Promise.$reject($ERR_INVALID_THIS("WritableStreamDefaultWriter"));
 
-  return $getByIdDirectPrivate(this, "readyPromise").promise;
+  return $writableStreamDefaultWriterGetReadyPromise(this);
 }
 
 export function abort(reason) {

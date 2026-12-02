@@ -58,6 +58,7 @@ const callback_fields = [
     "onEnd",
     "onError",
     "onHandshake",
+    "onServerName",
 ];
 
 pub struct HandlersScope {
@@ -88,6 +89,7 @@ pub struct HandlersScope {
     onEnd: jsc.JSValue = .zero,
     onError: jsc.JSValue = .zero,
     onHandshake: jsc.JSValue = .zero,
+    onServerName: jsc.JSValue = .zero,
 
     binary_type: BinaryType = .Buffer,
 
@@ -259,6 +261,7 @@ pub struct HandlersScope {
         _.onEnd.unprotect();
         _.onError.unprotect();
         _.onHandshake.unprotect();
+        _.onServerName.unprotect();
     }
 
     fn withAsyncContextIfNeeded(_: *Handlers, globalObject: *jsc.JSGlobalObject) {
@@ -283,6 +286,7 @@ pub struct HandlersScope {
         _.onEnd.protect();
         _.onError.protect();
         _.onHandshake.protect();
+        _.onServerName.protect();
     }
 }
 

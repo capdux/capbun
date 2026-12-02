@@ -233,15 +233,15 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tr
             _ = &dep_id;
             const pkg_id = builder.resolutions[@as(usize, @intCast(dep_id))];
             if (comptime (method == .filter)) {
-                if (isFilteredDependencyOrWorkspace(dep_id, parent_pkg_id, builder.workspace_filters, builder.install_root_dependencies, builder.manager, builder.lockfile)) {
-                    continue;
-                }
                 if ((pkg_id == invalid_package_id)) {
                     continue;
                 }
+                var skip_workspace_filter = false;
+                _ = &skip_workspace_filter;
                 if (builder.packages_to_install) |packages_to_install| {
                     _ = &packages_to_install;
                     if ((parent_pkg_id == 0)) {
+                        skip_workspace_filter = true;
                         var found = false;
                         _ = &found;
                         for (cp_iter_slice(packages_to_install)) |package_to_install| {
@@ -255,6 +255,9 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tr
                             continue;
                         }
                     }
+                }
+                if (((!skip_workspace_filter) and isFilteredDependencyOrWorkspace(dep_id, parent_pkg_id, builder.workspace_filters, builder.install_root_dependencies, builder.manager, builder.lockfile))) {
+                    continue;
                 }
             }
             const dependency = builder.dependencies[@as(usize, @intCast(dep_id))];
@@ -585,7 +588,7 @@ pub fn Builder(comptime method: BuilderMethod) type {
     packages_to_install: if (is_filter) ?[]const PackageID else void,
 
 pub fn maybeReportError(self: @This(), comptime fmt: []const u8, args: anytype) void {
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.log.addErrorFmt(null, logger.Loc.Empty, self.allocator, fmt, args)) catch |__ce_0| { _ = &__ce_0; _ = 0; }); });
+            if (self.log.addErrorFmt(null, logger.Loc.Empty, self.allocator, fmt, args)) |_| {} else |__ce_0| { _ = &__ce_0; _ = 0; }
     }
 
 pub fn buf(self: *const @This()) []const u8 {

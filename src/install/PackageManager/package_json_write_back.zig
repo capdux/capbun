@@ -118,7 +118,7 @@ pub fn push(edited: *std.array_list.Managed(EditedPackageJson), target: Workspac
                 return;
             }
         }
-        _ = (blk_catch_0: { break :blk_catch_0 ((edited.append(EditedPackageJson{ .target = target, .received_requests = received_requests })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); });
+        if (edited.append(EditedPackageJson{ .target = target, .received_requests = received_requests })) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
 }
 
 pub fn record(manager: *PackageManager, target: WorkspaceTarget, received_requests: bool) void {
@@ -244,24 +244,33 @@ pub fn editUpdateTargets(manager: *PackageManager, targets: []const UpdateTarget
                     continue;
                 }
                 const joined = bun.path.joinAbsStringBuf(top_level, path_buf, (&.{ rel, "package.json" }), .auto);
-                _ = (blk_catch_3: { break :blk_catch_3 ((selected.append(WorkspaceTarget{ .name = (blk_catch_1: { break :blk_catch_1 ((allocator.dupe(u8, name)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); }), .name_hash = name_hash, .package_json_path = (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, joined)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); }) })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+                if (selected.append(WorkspaceTarget{ .name = (blk_catch_1: { break :blk_catch_1 ((allocator.dupe(u8, name)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); }), .name_hash = name_hash, .package_json_path = (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, joined)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); }) })) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
             }
         }
-        const update_to_latest = manager.options.do.update_to_latest;
         for (selected.items) |target| {
             _ = &target;
             var ast = add_remove_with_filter.fetchEntryRoot(manager, (&target));
             _ = &ast;
-            var updating = bun.StringArrayHashMap(PackageManager.PackageUpdateInfo).empty;
-            _ = &updating;
-            _ = try PackageJSONEditor.editUpdateNoArgsIn(manager.lockfile, allocator, (&updating), target.name_hash, update_to_latest, (&ast), EditOptions{ .exact_versions = true, .before_install = true });
-            _ = try PackageJSONEditor.editUpdateNoArgsIn(manager.lockfile, allocator, (&updating), target.name_hash, update_to_latest, (&ast), EditOptions{ .exact_versions = exact, .before_install = false });
+            const outer_updating = manager.updating_packages;
+            manager.updating_packages = .empty;
+            const outer_ws = manager.workspace_name_hash;
+            manager.workspace_name_hash = target.name_hash;
+            defer {
+            {
+                _ = manager.updating_packages.deinit(allocator);
+                manager.workspace_name_hash = outer_ws;
+                manager.updating_packages = outer_updating;
+            }
+            }
+            _ = try PackageJSONEditor.editUpdateNoArgs(manager, (&ast), EditOptions{ .exact_versions = true, .before_install = true });
+            _ = try PackageJSONEditor.editUpdateNoArgs(manager, (&ast), EditOptions{ .exact_versions = exact, .before_install = false });
             _ = add_remove_with_filter.storeEntry(manager, (&target), ast);
             _ = push(edited, target, false);
         }
         if ((manager.updating_catalogs.items.len > 0)) {
             const root = rootTarget(allocator);
-            const root_ast = add_remove_with_filter.fetchEntryRoot(manager, (&root));
+            var root_ast = add_remove_with_filter.fetchEntryRoot(manager, (&root));
+            _ = &root_ast;
             if (try PackageJSONEditor.editCatalogsAfterUpdate(manager, (&root_ast))) {
                 _ = add_remove_with_filter.storeEntry(manager, (&root), root_ast);
                 _ = push(edited, root, false);
@@ -284,7 +293,7 @@ pub fn editCwd(manager: *PackageManager, edited: *std.array_list.Managed(EditedP
                 _ = try PackageJSONEditor.editCatalogsAfterUpdate(manager, (&ast));
             }
         } else {
-            const dependency_list = manager.options.update.prop;
+            const dependency_list = manager.options.update.prop();
             var slice = updates;
             _ = &slice;
             _ = try add_catalog.editTarget(manager, (&slice), (&ast), dependency_list, options);
@@ -298,7 +307,8 @@ pub fn editCwd(manager: *PackageManager, edited: *std.array_list.Managed(EditedP
             return;
         }
         const root = rootTarget(allocator);
-        const root_ast = add_remove_with_filter.fetchEntryRoot(manager, (&root));
+        var root_ast = add_remove_with_filter.fetchEntryRoot(manager, (&root));
+        _ = &root_ast;
         var changed = (catalog_mode and (updates.len > 0));
         _ = &changed;
         if ((manager.updating_catalogs.items.len > 0)) {
@@ -397,7 +407,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                 var claimed = try DynamicBitSet.initEmpty(allocator, row_deps.len);
                 _ = &claimed;
                 defer {
-                _ = claimed.deinit(allocator);
+                _ = claimed.deinit();
                 }
                 var si: usize = 0;
                 _ = &si;
@@ -420,11 +430,11 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     const ti = ((ti_opt) orelse continue);
                     _ = claimed.set(ti);
                     if ((!std.mem.eql(u8, row_deps[@as(usize, @intCast(ti))].version.literal.slice(lbuf), s.version.literal.slice(sbuf)))) {
-                        _ = (blk_catch_4: { break :blk_catch_4 ((changed.append(ChangedRow{ .ti = ti, .si = si })) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
+                        if (changed.append(ChangedRow{ .ti = ti, .si = si })) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
                     }
                 }
             }
-            const sync_maps = (is_root and ((((scratch.lockfile.overrides.count() > 0) or scratch.lockfile.catalogs.hasAny()) or (manager.lockfile.overrides.count() > 0)) or manager.lockfile.catalogs.hasAny()));
+            const sync_maps = (is_root and ((((scratch.lockfile.overrides.map.count() > 0) or scratch.lockfile.catalogs.hasAny()) or (manager.lockfile.overrides.map.count() > 0)) or manager.lockfile.catalogs.hasAny()));
             if (((changed.items.len == 0) and (!sync_maps))) {
                 continue;
             }
@@ -432,7 +442,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
             _ = &builder;
             for (changed.items) |c| {
                 _ = &c;
-                _ = scratch_deps[@as(usize, @intCast(c.si))].count(sbuf, (&builder));
+                _ = scratch_deps[@as(usize, @intCast(c.si))].count(sbuf, *Lockfile.StringBuilder, (&builder));
             }
             if (sync_maps) {
                 _ = scratch.lockfile.overrides.count((&scratch.lockfile), (&builder));
@@ -443,7 +453,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
             _ = &rows;
             for (changed.items) |c| {
                 _ = &c;
-                rows[cp_cast_int(usize, c.ti)] = try scratch_deps[@as(usize, @intCast(c.si))].clone(manager, (&scratch.lockfile), manager.lockfile, (&builder));
+                rows[cp_cast_int(usize, c.ti)] = try scratch_deps[@as(usize, @intCast(c.si))].clone(manager, sbuf, *Lockfile.StringBuilder, (&builder));
             }
             if (sync_maps) {
                 manager.lockfile.overrides = try scratch.lockfile.overrides.clone(manager, (&scratch.lockfile), manager.lockfile, (&builder));

@@ -317,7 +317,7 @@ pub fn loadConfig(allocator: std.mem.Allocator, user_config_path_: ?[]const u8, 
         _ = &config_path_;
         var auto_loaded: bool = false;
         _ = &auto_loaded;
-        if (((config_path_.len == 0) and (((user_config_path_ != null) or Command.Tag.always_loads_config.get(cmd)) or ((cmd == .AutoCommand) and ((ctx.positionals.len == 0) or ((ctx.positionals.len > 0) and options.defaultLoaders.has(std.fs.path.extension(ctx.positionals[0])))))))) {
+        if (((config_path_.len == 0) and ((((user_config_path_ != null) or Command.Tag.always_loads_config.get(cmd)) or ((cmd == .AutoCommand) and ((ctx.positionals.len == 0) or ((ctx.positionals.len > 0) and options.defaultLoaders.has(std.fs.path.extension(ctx.positionals[0])))))) or (((cmd == .RunCommand) or (cmd == .AutoCommand)) and (((ctx.parallel or ctx.sequential) or ctx.workspaces) or (ctx.filters.len > 0)))))) {
             config_path_ = "bunfig.toml";
             auto_loaded = true;
         }

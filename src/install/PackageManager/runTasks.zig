@@ -256,8 +256,8 @@ const entries = installer.store.entries.slice();
                 const node_id = entries.items(.node_id)[@as(usize, @intCast(task.entry_id.get()))];
                 const dep_id = installer.store.nodes.items(.dep_id)[@as(usize, @intCast(node_id.get()))];
                 const dep = installer.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
-                _ = (blk_catch_0: { break :blk_catch_0 ((installer.manager.spawnPackageLifecycleScripts(installer.command_ctx, list.*, dep.behavior.optional, false, .{ .entry_id = task.entry_id, .installer = installer })) catch |e| { _ = &e; _ = entries.items(.step)[@as(usize, @intCast(task.entry_id.get()))].store(.done, .monotonic);
-                break :blk_catch_0 installer.onTaskFail(task.entry_id, .{ .run_scripts = e }); }); });
+                if (installer.manager.spawnPackageLifecycleScripts(installer.command_ctx, list.*, dep.behavior.optional, false, .{ .entry_id = task.entry_id, .installer = installer })) |_| {} else |e| { _ = &e; _ = entries.items(.step)[@as(usize, @intCast(task.entry_id.get()))].store(.done, .monotonic);
+                _ = installer.onTaskFail(task.entry_id, .{ .run_scripts = e }); }
 },
 .done => {
 if (comptime Environment.ci_assert) {
@@ -299,9 +299,10 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                 const e = ((task.response.fail) orelse (error.HTTPError));
                 if ((task.retried < manager.options.max_retry_count)) {
                     task.retried = (task.retried + 1);
+                    _ = armRetry(manager, e);
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d}...", .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count })) catch unreachable);
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "{s} downloading package manifest <b>{s}<r>. Retry {d}/{d}...", .{ bun.span(@errorName(e)), name.slice(), task.retried, manager.options.max_retry_count })) catch unreachable;
                     }
                     continue;
                 }
@@ -313,9 +314,9 @@ const name = (if (@typeInfo(@TypeOf(manifest_req)) == .@"enum" or @typeInfo(@Typ
                 } else {
                     const fmt: []const u8 = "{s} downloading package manifest <b>{s}<r>";
                     if (manager.isNetworkTaskRequired(task.task_id)) {
-                        _ = (blk_catch_2: { break :blk_catch_2 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), name.slice() })) catch |oom_err| { _ = &oom_err; break :blk_catch_2 bun.handleOom(oom_err); }); });
+                        if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), name.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                     } else {
-                        _ = (blk_catch_3: { break :blk_catch_3 ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), name.slice() })) catch |oom_err| { _ = &oom_err; break :blk_catch_3 bun.handleOom(oom_err); }); });
+                        if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), name.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                     }
                     _ = failUpdateRequests(manager, task.task_id, name.slice(), null);
                 }
@@ -338,9 +339,9 @@ else => error.PackageManifestHTTP5xx,
                     continue;
                 }
                 if (manager.isNetworkTaskRequired(task.task_id)) {
-                    _ = (blk_catch_4: { break :blk_catch_4 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "<r><red><b>GET<r><red> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) catch |oom_err| { _ = &oom_err; break :blk_catch_4 bun.handleOom(oom_err); }); });
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "<r><red><b>GET<r><red> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 } else {
-                    _ = (blk_catch_5: { break :blk_catch_5 ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) catch |oom_err| { _ = &oom_err; break :blk_catch_5 bun.handleOom(oom_err); }); });
+                    if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 _ = failUpdateRequests(manager, task.task_id, name.slice(), null);
                 continue;
@@ -394,10 +395,11 @@ _ = bun.debugAssert((!task.streaming_committed));
                 const e = ((task.response.fail) orelse (error.TarballFailedToDownload));
                 if ((task.retried < manager.options.max_retry_count)) {
                     task.retried = (task.retried + 1);
+                    _ = armRetry(manager, e);
                     _ = task.resetStreamingForRetry();
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow>warn:<r> {s} downloading tarball <b>{s}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto), task.retried, manager.options.max_retry_count })) catch unreachable);
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow>warn:<r> {s} downloading tarball <b>{s}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto), task.retried, manager.options.max_retry_count })) catch unreachable;
                     }
                     continue;
                 }
@@ -418,9 +420,9 @@ _ = bun.debugAssert((!task.streaming_committed));
                 }
                 const fmt: []const u8 = "{s} downloading tarball <b>{s}@{f}<r>";
                 if (is_required) {
-                    _ = (blk_catch_7: { break :blk_catch_7 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) catch |oom_err| { _ = &oom_err; break :blk_catch_7 bun.handleOom(oom_err); }); });
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 } else {
-                    _ = (blk_catch_8: { break :blk_catch_8 ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) catch |oom_err| { _ = &oom_err; break :blk_catch_8 bun.handleOom(oom_err); }); });
+                    if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 _ = failUpdateRequests(manager, task.task_id, (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.dependency_id);
                 if (manager.task_queue.fetchRemove(task.task_id)) |removed| {
@@ -455,9 +457,9 @@ else => error.TarballHTTP5xx,
                     continue;
                 }
                 if (is_required) {
-                    _ = (blk_catch_9: { break :blk_catch_9 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "<r><red><b>GET<r><red> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) catch |oom_err| { _ = &oom_err; break :blk_catch_9 bun.handleOom(oom_err); }); });
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "<r><red><b>GET<r><red> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 } else {
-                    _ = (blk_catch_10: { break :blk_catch_10 ((manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) catch |oom_err| { _ = &oom_err; break :blk_catch_10 bun.handleOom(oom_err); }); });
+                    if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>", .{ metadata.url, response.status_code })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 _ = failUpdateRequests(manager, task.task_id, (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.dependency_id);
                 if (manager.task_queue.fetchRemove(task.task_id)) |removed| {
@@ -519,7 +521,7 @@ var _net_guard = PutBackGuard(@TypeOf(manager.preallocated_network_tasks), @Type
                 if (((@TypeOf(callbacks.onPackageManifestError) != void) and (@TypeOf(callbacks.onPackageManifestError) != @TypeOf(.{})))) {
                     _ = callbacks.onPackageManifestError(extract_ctx, name.slice(), e, task.request.package_manifest.network.url_buf);
                 } else {
-                    _ = (blk_catch_11: { break :blk_catch_11 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} parsing package manifest for <b>{s}<r>", .{ @errorName(e), name.slice() })) catch |oom_err| { _ = &oom_err; break :blk_catch_11 bun.handleOom(oom_err); }); });
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} parsing package manifest for <b>{s}<r>", .{ @errorName(e), name.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 continue;
             }
@@ -569,7 +571,7 @@ else => unreachable,
                     }
                     continue;
                 }
-                _ = (blk_catch_12: { break :blk_catch_12 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} extracting tarball from <b>{s}<r>", .{ @errorName(e), alias })) catch |oom_err| { _ = &oom_err; break :blk_catch_12 bun.handleOom(oom_err); }); });
+                if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} extracting tarball from <b>{s}<r>", .{ @errorName(e), alias })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 if (manager.task_queue.fetchRemove(task.id)) |removed| {
                     _ = &removed;
                     var list = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);
@@ -592,7 +594,7 @@ _ = @compileError("unexpected context type");
             } else {
                 if (manager.processExtractedTarballPackage((&package_id), dependency_id, resolution, (&task.data.extract), log_level)) |pkg| {
                     _ = &pkg;
-                    _ = ((manager.appended_task_packages.put(manager.allocator, task.id, pkg.meta.id)) catch unreachable);
+                    _ = (manager.appended_task_packages.put(manager.allocator, task.id, pkg.meta.id)) catch unreachable;
                     var any_root = false;
                     _ = &any_root;
                     if (manager.task_queue.getEntry(task.id)) |dependency_list_entry| {
@@ -636,7 +638,7 @@ else => {
                             _ = try manager.processDependencyListItem(dep, (&any_root), install_peer);
 },
 else => {
-_ = ((dependency_list_entry.value_ptr.append(manager.allocator, dep)) catch unreachable);
+_ = (dependency_list_entry.value_ptr.append(manager.allocator, dep)) catch unreachable;
 },
 }
                         }
@@ -706,13 +708,13 @@ else => continue,
                         }
                     } else {
                         if ((log_level != .silent)) {
-                            _ = (blk_catch_15: { break :blk_catch_15 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} cloning repository for <b>{s}<r>", .{ @errorName(e), name })) catch |oom_err| { _ = &oom_err; break :blk_catch_15 bun.handleOom(oom_err); }); });
+                            if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} cloning repository for <b>{s}<r>", .{ @errorName(e), name })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                         }
                     }
                 }
                 continue;
             }
-            _ = ((manager.git_repositories.put(manager.allocator, task.id, repo_fd)) catch unreachable);
+            _ = (manager.git_repositories.put(manager.allocator, task.id, repo_fd)) catch unreachable;
             if (comptime (((@TypeOf(callbacks.onExtract) != void) and (@TypeOf(callbacks.onExtract) != @TypeOf(.{}))) and ((@typeInfo(Ctx) == .pointer) and (@typeInfo(Ctx).pointer.child == PackageInstaller)))) {
                 if (manager.task_queue.fetchRemove(task.id)) |removed| {
                     _ = &removed;
@@ -773,7 +775,7 @@ const git_checkout = (&task.request.git_checkout);
                 if ((((@TypeOf(callbacks.onPackageDownloadError) != void) and (@TypeOf(callbacks.onPackageDownloadError) != @TypeOf(.{}))) and (Ctx == *Store.Installer))) {
                     _ = callbacks.onPackageDownloadError(extract_ctx, task.id, alias.slice(), resolution, e, manager.lockfile.str((&(if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).git.repo)));
                 } else {
-                    _ = (blk_catch_17: { break :blk_catch_17 ((manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} checking out repository for <b>{s}<r>", .{ @errorName(e), alias.slice() })) catch |oom_err| { _ = &oom_err; break :blk_catch_17 bun.handleOom(oom_err); }); });
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} checking out repository for <b>{s}<r>", .{ @errorName(e), alias.slice() })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 continue;
             }
@@ -789,7 +791,7 @@ _ = @compileError("unexpected context type");
             } else {
                 if (manager.processExtractedTarballPackage((&package_id), git_checkout.dependency_id, resolution, (&task.data.git_checkout), log_level)) |pkg| {
                     _ = &pkg;
-                    _ = ((manager.appended_task_packages.put(manager.allocator, task.id, pkg.meta.id)) catch unreachable);
+                    _ = (manager.appended_task_packages.put(manager.allocator, task.id, pkg.meta.id)) catch unreachable;
                     var any_root = false;
                     _ = &any_root;
                     if (manager.task_queue.getEntry(task.id)) |dependency_list_entry| {
@@ -821,7 +823,7 @@ var repo = (&(if (@typeInfo(@TypeOf(manager.lockfile.buffers.dependencies.items[
                             _ = try manager.processDependencyListItem(dep, (&any_root), install_peer);
 },
 else => {
-_ = ((dependency_list_entry.value_ptr.append(manager.allocator, dep)) catch unreachable);
+_ = (dependency_list_entry.value_ptr.append(manager.allocator, dep)) catch unreachable;
 },
 }
                         }
@@ -882,7 +884,7 @@ pub fn doFlushDependencyQueue(client: *PackageManager) void {
             const end = (dependencies_list.off + dependencies_list.len);
             while ((i < end)) : (i = (i + 1)) {
                 const dependency = lockfile.buffers.dependencies.items[@as(usize, @intCast(i))];
-                _ = (blk_catch_20: { break :blk_catch_20 ((client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) catch |__ce_20| { _ = &__ce_20;  }); });
+                if (client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) |_| {} else |__ce_20| { _ = &__ce_20;  }
             }
         }
         _ = client.flushNetworkQueue();
@@ -997,6 +999,17 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
         return network_task;
 }
 
+pub fn armRetry(manager: *PackageManager, e: anyerror) void {
+        if ((manager.options.log_level == .silent)) {
+            return;
+        }
+        if (((!manager.retry_queue.announced) and (e == error.Timeout))) {
+            manager.retry_queue.announced = true;
+            _ = Output.flush();
+            _ = manager.progress.log("warn: registry requests failed, retrying\n", .{});
+        }
+}
+
 pub fn failUpdateRequests(manager: *PackageManager, task_id: Task.Id, package_name: []const u8, tarball_dependency_id: ?DependencyID) void {
         if ((manager.subcommand == .remove)) {
             return;
@@ -1040,16 +1053,16 @@ pub fn failUpdateRequests(manager: *PackageManager, task_id: Task.Id, package_na
                             _ = &waiter;
                             switch (waiter) {
 .dependency => |waiting| {
-_ = (if ((waiting == id)) ({
-                            was_for = true;
-                            break;
-}) else null);
+if ((waiting == id)) {
+                                was_for = true;
+                                break;
+                            }
 },
 .root_dependency => |waiting| {
-_ = (if ((waiting == id)) ({
-                            was_for = true;
-                            break;
-}) else null);
+if ((waiting == id)) {
+                                was_for = true;
+                                break;
+                            }
 },
 else => {
 

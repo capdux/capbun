@@ -222,6 +222,14 @@ pub union(enum) TaskYield {
     }
 }
 
+pub enum Relink: u8 {
+    off,
+    pending,
+    unchanged,
+    changed_optional,
+    changed,
+}
+
 pub struct TopTask {
     entry_id: Store.Entry.Id,
     installer: *Installer,
@@ -230,6 +238,9 @@ pub struct TopTask {
     next: (*TopTask)?,
 
     result: TaskResult,
+    relink: Relink = .off,
+    newly_trusted: bool = false,
+    blocked_scripts: u8 = 0,
 
     pub const Result = TaskResult;
     pub const Error = TaskError;
@@ -241,7 +252,7 @@ pub struct TopTask {
             .link_package => .symlink_dependencies,
             .symlink_dependencies => .check_if_blocked,
             .check_if_blocked => .symlink_dependency_binaries,
-            .symlink_dependency_binaries => .run_preinstall,
+            .symlink_dependency_binaries => if (_.relink == .off || _.newly_trusted) .run_preinstall else .done,
             .run_preinstall => .binaries,
             .binaries => .@"run (post)install && (pre/post)prepare",
             .@"run (post)install && (pre/post)prepare" => .done,
@@ -255,6 +266,38 @@ pub struct TopTask {
         return next_step;
     }
 
+
+    pub static fn countBlockedScripts(installer: *Installer, entry_id: Store.Entry.Id, which: TopWhich): u8 {
+        const lockfile = installer.lockfile;
+        const manager = installer.manager;
+        const node_id = installer.store.entries.items(.node_id)[entry_id.get()];
+        const pkg_id = installer.store.nodes.items(.pkg_id)[node_id.get()];
+        const dep_id = installer.store.nodes.items(.dep_id)[node_id.get()];
+        const pkgs = lockfile.packages.slice();
+        if (!pkgs.items(.@"meta")[pkg_id].hasInstallScript()) return 0;
+        let pkg_scripts: Package.Scripts = pkgs.items(.scripts)[pkg_id];
+        const string_buf = lockfile.buffers.string_bytes.items;
+        const dep_name = lockfile.buffers.dependencies.items[dep_id].name.slice(string_buf);
+        const pkg_res = pkgs.items(.resolution)[pkg_id];
+        let pkg_cwd = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        installer.appendRealStorePath(&pkg_cwd.val, entry_id, which);
+        let log = DeinitGuard<bun.logger.Log>{ val: bun.logger.Log.init(bun.default_allocator) };
+        const list = pkg_scripts.getList(&log.val, lockfile, &pkg_cwd.val, dep_name, &pkg_res) catch e => {
+            if (manager.options.log_level != .silent) {
+                Output.errGeneric("failed to fill lifecycle scripts for <b>{s}<r>: {s}", .{ dep_name, @errorName(e) });
+                Output.flush();
+            }
+            return 0;
+        };
+        if (l := list) {
+            if (manager.options.log_level.isVerbose()) {
+                Output.prettyErrorln("Blocked {d} scripts for: {s}@{f}", .{ l.total, dep_name, pkg_res.fmt(string_buf, .posix) });
+                Output.flush();
+            }
+            return l.total;
+        }
+        return 0;
+    }
 
     /// Called from task thread
     fn run(*_): OOM!Yield {
@@ -688,7 +731,8 @@ pub struct TopTask {
                 }
             },
             .symlink_dependencies => {
-                const link_strategy: Symlinker.Strategy = if (pkg_res.tag == .root || pkg_res.tag == .workspace)
+                const relinking = _.relink != .off;
+                const link_strategy: Symlinker.Strategy = if (relinking || pkg_res.tag == .root || pkg_res.tag == .workspace)
                     // root && workspace packages ensure their dependency symlinks
                     // exist unconditionally. To make sure it's fast, first readlink
                     // then create the symlink if necessary
@@ -699,6 +743,7 @@ pub struct TopTask {
                     // is touching this path.
                     .expect_missing;
 
+                let changed: Relink = .unchanged;
                 for (dep of entry_dependencies[_.entry_id.get()].slice()) {
                     const dep_node_id = entry_node_ids[dep.entry_id.get()];
                     const dep_pkg_id = node_pkg_ids[dep_node_id.get()];
@@ -710,14 +755,29 @@ pub struct TopTask {
                     }
 
                     switch (installer.linkSingleDependency(_.entry_id, pkg_id, dep_id, &pkg_res, dep, link_strategy)) {
-                        .result => {},
+                        .result => |written| {
+                            if (written) {
+                                const behavior = lockfile.buffers.dependencies.items[dep.dep_id].behavior;
+                                if (!(behavior.isOptional() || behavior.isOptionalPeer())) {
+                                    changed = .changed;
+                                } else if (changed == .unchanged) {
+                                    changed = .changed_optional;
+                                }
+                            }
+                        },
                         .err => |err| {
                             return Yield.failure(.{ .symlink_dependencies = err });
                         },
                     }
                 }
 
-                if (installer.entryUsesGlobalStore(_.entry_id)) {
+                if (relinking) {
+                    _.relink = changed;
+                    if (changed == .unchanged && !_.newly_trusted) {
+                        entry_steps[_.entry_id.get()].store(.done, .release);
+                        return TaskYield.done;
+                    }
+                } else if (installer.entryUsesGlobalStore(_.entry_id)) {
                     // The entry now exists in the shared global virtual store.
                     // Project-local `node_modules/.bun/<storepath>` becomes a
                     // symlink into it so that the relative `../../<dep>` links
@@ -748,6 +808,11 @@ pub struct TopTask {
                     continue;
             },
             .symlink_dependency_binaries => {
+                if (_.relink != .off) {
+                    installer.removePlantedLinksIn(_.entry_id, Installer.storePathLen()) catch e => {
+                        return Yield.failure(.{ .binaries = e });
+                    };
+                }
                 switch (installer.linkSymlinkDependencies(_.entry_id, pkg_id, dep_id, &pkg_res)) {
                     .result => {},
                     .err => |err| {
@@ -786,26 +851,12 @@ pub struct TopTask {
                     continue;
             },
             .run_preinstall => {
-                if (!installer.manager.options.do.run_scripts || _.entry_id == .root) {
-                    current_step_val = _.nextStep(.run_preinstall);
-                    continue;
-                }
-
-                // The eligibility check excludes any package whose
-                // lifecycle scripts are trusted to run, so a global-store
-                // entry should never reach script enqueueing. Guard it
-                // anyway: `meta.hasInstallScript` can be a false negative
-                // (yarn-migrated lockfiles force it to `.false`), && a
-                // script running with cwd inside a shared content-
-                // addressed directory would mutate every other project's
-                // copy.
-                if (installer.entryUsesGlobalStore(_.entry_id)) {
+                if (_.entry_id == .root) {
                     current_step_val = _.nextStep(.run_preinstall);
                     continue;
                 }
 
                 const string_buf = installer.lockfile.buffers.string_bytes.items;
-
                 const dep = installer.lockfile.buffers.dependencies.items[dep_id];
                 const truncated_dep_name_hash: TruncatedPackageNameHash = @truncate(dep.name_hash);
 
@@ -821,11 +872,21 @@ pub struct TopTask {
                 const is_trusted = trusted_pair[0];
                 const is_trusted_through_update_request = trusted_pair[1];
 
-                let pkg_cwd = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+                if (pkg_res.tag != .workspace && !is_trusted) {
+                    _.blocked_scripts = countBlockedScripts(installer, _.entry_id, .staging);
+                    current_step_val = _.nextStep(.run_preinstall);
+                    continue;
+                }
 
+                if (!installer.manager.options.do.run_scripts || installer.entryUsesGlobalStore(_.entry_id)) {
+                    current_step_val = _.nextStep(.run_preinstall);
+                    continue;
+                }
+
+                let pkg_cwd = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
                 installer.appendStorePath(&pkg_cwd.val, _.entry_id);
 
-                if (pkg_res.tag != .root && (pkg_res.tag == .workspace || is_trusted)) enqueue_lifecycle_scripts: {
+                enqueue_lifecycle_scripts: {
                     let pkg_scripts: Package.Scripts = pkg_script_lists[pkg_id];
                     if (is_trusted && manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(
                         .{
@@ -878,28 +939,10 @@ pub struct TopTask {
                         if (list.first_index != 0) {
                             // has scripts but not a preinstall
                             current_step_val = _.nextStep(.run_preinstall);
-                    continue;
+                            continue;
                         }
 
                         return .{ .run_scripts = clone };
-                    }
-                } else if (pkg_res.tag == .symlink && !is_trusted && pkg_metas[pkg_id].hasInstallScript()) {
-                    let pkg_scripts: Package.Scripts = pkg_script_lists[pkg_id];
-                    let log = DeinitGuard<bun.logger.Log>{ val: bun.logger.Log.init(bun.default_allocator) };
-                    if (list := (pkg_scripts.getList(
-                        &log.val,
-                        installer.lockfile,
-                        &pkg_cwd.val,
-                        dep.name.slice(string_buf),
-                        &pkg_res,
-                    ) catch null)) {
-                        if (list.total > 0) {
-                            installer.trusted_dependencies_mutex.lock();
-                            const _mutex_guard = MutexUnlockGuard{ mutex: &installer.trusted_dependencies_mutex };
-                            const entry = bun.handleOom(installer.summary.packages_with_blocked_scripts.getOrPut(installer.manager.allocator, truncated_dep_name_hash));
-                            if (!entry.found_existing) entry.value_ptr.* = 0;
-                            entry.value_ptr.* += list.total;
-                        }
                     }
                 }
 
@@ -1150,6 +1193,25 @@ pub struct Installer {
 
     pub fn deinit(*_) {
         _.trusted_dependencies_from_update_requests.deinit(_.lockfile.allocator);
+    }
+
+    fn isNewlyTrusted(*_, entry_id: Store.Entry.Id): bool {
+        const node_id = _.store.entries.items(.node_id)[entry_id.get()];
+        const dep_id = _.store.nodes.items(.dep_id)[node_id.get()];
+        if (dep_id == invalid_dependency_id) return false;
+        const dep = _.lockfile.buffers.dependencies.items[dep_id];
+        const truncated: TruncatedPackageNameHash = @truncate(dep.name_hash);
+        return _.trusted_dependencies_from_update_requests.contains(truncated) ||
+            _.manager.summary.added_trusted_dependencies.contains(truncated);
+    }
+
+    pub fn startRelinkTask(*_, entry_id: Store.Entry.Id) {
+        const newly_trusted = _.isNewlyTrusted(entry_id);
+        const task: *Task = &_.tasks[entry_id.get()];
+        task.relink = .pending;
+        task.newly_trusted = newly_trusted;
+        _.store.entries.items(.step)[entry_id.get()].store(.symlink_dependencies, .monotonic);
+        _.startTask(entry_id);
     }
 
     /// Called from main thread
@@ -1462,6 +1524,7 @@ pub struct Installer {
         }
 
         const nodes = _.store.nodes.slice();
+        const relink = _.tasks[entry_id.get()].relink;
 
         const state_pair = state: {
             if (entry_id == .root) {
@@ -1479,7 +1542,7 @@ pub struct Installer {
 
             const dep = _.lockfile.buffers.dependencies.items[dep_id];
 
-            if (dep.behavior.isWorkspace()) {
+            if (relink == .unchanged || relink == .changed_optional || dep.behavior.isWorkspace()) {
                 break :state .{ node_id, .skipped };
             }
 
@@ -1505,6 +1568,16 @@ pub struct Installer {
         const is_duplicate = _.installed.isSet(pkg_id);
         _.summary.success += @intFromBool(!is_duplicate);
         _.installed.set(pkg_id);
+
+        const blocked_scripts = _.tasks[entry_id.get()].blocked_scripts;
+        if (blocked_scripts > 0 && !is_duplicate) {
+            const dep_id = nodes.items(.dep_id)[node_id.get()];
+            const dep = _.lockfile.buffers.dependencies.items[dep_id];
+            const truncated: TruncatedPackageNameHash = @truncate(dep.name_hash);
+            const entry = bun.handleOom(_.summary.packages_with_blocked_scripts.getOrPut(_.manager.allocator, truncated));
+            if (!entry.found_existing) entry.value_ptr.* = 0;
+            entry.value_ptr.* += blocked_scripts;
+        }
     }
 
     // This function runs only on the main thread. The installer tasks threads
@@ -1687,6 +1760,61 @@ pub struct Installer {
         return null;
     }
 
+    static fn storePathLen(): usize {
+        let store_dir = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+        store_dir.val.append("node_modules/.bun");
+        return store_dir.val.slice().len;
+    }
+
+    fn removePlantedLinks(path: []const u8, real_len_in: usize): !void {
+        const separators: []const u8 = if (comptime Environment.isWindows) "/\\" else "/";
+        let real_len = real_len_in;
+        while (real_len < path.len) {
+            const rest = path[real_len + 1 ..];
+            const sep_idx = std.mem.indexOfAny(u8, rest, separators) ?? rest.len;
+            real_len += 1 + sep_idx;
+            let buf: bun.PathBuffer = undefined;
+            const sub = path[0..real_len];
+            @memcpy(buf[0..sub.len], sub);
+            buf[sub.len] = 0;
+            const zpath: [:0]const u8 = buf[0..sub.len :0];
+            switch (sys.lstat(zpath)) {
+                .result => |st| {
+                    if (std.posix.S.ISLNK(@as(u32, @intCast(st.mode)))) {
+                        if (sys.unlink(zpath) == .err) {
+                            if (comptime Environment.isWindows) {
+                                sys.rmdir(zpath).unwrap() catch return error.SystemError;
+                            } else {
+                                return error.SystemError;
+                            }
+                        }
+                    }
+                },
+                .err => |err| {
+                    const errno = err.getErrno();
+                    if (errno != .NOENT && errno != .NOTDIR) return error.SystemError;
+                },
+            }
+        }
+    }
+
+    fn removePlantedLinksIn(*_, entry_id: Store.Entry.Id, real_len: usize): !void {
+        if (_.is_new_bun_modules) return;
+        let bin = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        _.appendRealStoreNodeModulesPath(&bin.val, entry_id, .final);
+        const nm_len = bin.val.slice().len;
+        bin.val.append(".bin");
+        removePlantedLinks(bin.val.slice(), real_len)?;
+        let pkg = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        _.appendStorePath(&pkg.val, entry_id);
+        const pkg_slice = pkg.val.slice();
+        const node_id = _.store.entries.items(.node_id)[entry_id.get()];
+        const pkg_id = _.store.nodes.items(.pkg_id)[node_id.get()];
+        const pkg_res = _.lockfile.packages.items(.resolution)[pkg_id];
+        const target_slice = if (pkg_res.canEnqueueInstallTask()) (pkg.val.dirname() ?? "") else pkg_slice;
+        removePlantedLinks(target_slice, nm_len)?;
+    }
+
     fn linkSingleDependency(
         *_,
         entry_id: Store.Entry.Id,
@@ -1695,7 +1823,7 @@ pub struct Installer {
         pkg_res: *const Resolution,
         dep: auto,
         link_strategy: Symlinker.Strategy,
-    ): sys.Maybe(void) {
+    ): sys.Maybe(bool) {
         const string_buf = _.lockfile.buffers.string_bytes.items;
         const dependencies = _.lockfile.buffers.dependencies.items;
         const pkgs = _.lockfile.packages.slice();
@@ -1728,7 +1856,7 @@ pub struct Installer {
         const dep_pkg_id = _.store.nodes.items(.pkg_id)[dep_node_id.get()];
         if (pkgs.items(.resolution)[dep_pkg_id].tag == .symlink) {
             if (!(sys.directoryExistsAt(FD.cwd(), dep_store_path.val.sliceZ()).asValue() ?? false)) {
-                return .success;
+                return .{ .result = false };
             }
         }
 
@@ -2214,8 +2342,8 @@ pub struct Installer {
 
 fn needsCopy(hardlink_err: bun.sys.Error): bool {
     const errno_val = hardlink_err.getErrno();
-    // EACCES/EPERM: FUSE (e.g. Android SDCARD) does not support hardlinks.
+    // EACCES/EPERM: FUSE (e.g. Android SDCARD) does not support hardlinks. ENOTSUP: nor does exFAT.
     // Only the link itself can say that. A `mkdir` or the walk of the package fails with the same
     // errnos, and a copy does not avoid those.
-    return hardlink_err.syscall == .link && (errno_val == .XDEV || errno_val == .ACCES || errno_val == .PERM);
+    return hardlink_err.syscall == .link && (errno_val == .XDEV || errno_val == .ACCES || errno_val == .PERM || errno_val == .OPNOTSUPP);
 }

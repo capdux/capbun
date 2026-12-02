@@ -475,7 +475,7 @@ fn removeDependenciesFromPackageJson(allocator: Allocator, package_json: *Expr, 
 pub struct PendingTarget {
     target: WorkspaceTarget,
     received: []const PackageNameHash,
-    updating: bun.StringArrayHashMap(PackageUpdateInfo),
+    updating: bun.StringArrayHashMapUnmanaged(PackageUpdateInfo),
 }
 
 pub struct PendingWrite {
@@ -486,7 +486,7 @@ pub struct PendingWrite {
     fn deinit(*_, allocator: Allocator) {
         for (*t of _.targets.items) {
             allocator.free(t.received);
-            t.updating.deinit();
+            t.updating.deinit(allocator);
         }
         _.targets.deinit();
     }
@@ -505,7 +505,7 @@ pub struct PendingWrite {
 
     fn editEntries(*_, manager: *PackageManager, updates: []UpdateRequest)! {
         const allocator = manager.allocator;
-        const dependency_list = manager.options.update.prop;
+        const dependency_list = manager.options.update.prop();
         const exact_versions = manager.options.enable.exact_versions;
         let summary_order = allocator.alloc(PackageNameHash, updates.len)?;
         defer allocator.free(summary_order);
@@ -596,7 +596,7 @@ pub fn updateFilteredWorkspacesAndInstall(
         update_targets = ut;
     }
 
-    const dependency_list = manager.options.update.prop;
+    const dependency_list = manager.options.update.prop();
     const exact_versions = manager.options.enable.exact_versions;
     const catalog_mode = subcommand == .add && manager.options.add_catalog != null;
 

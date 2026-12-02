@@ -976,9 +976,11 @@ pub fn abortAfterFailedStart(self: *ShellSubprocess) void {
                 return;
             }
             if (((self.stdout == .pipe) and (self.stdout.pipe.state == .pending))) {
+                _ = self.stdout.pipe.close();
                 self.stdout.pipe.state = .{ .err = null };
             }
             if (((self.stderr == .pipe) and (self.stderr.pipe.state == .pending))) {
+                _ = self.stderr.pipe.close();
                 self.stderr.pipe.state = .{ .err = null };
             }
             self.process.exit_handler = .{};
@@ -1178,9 +1180,7 @@ pub fn onProcessExit(self: *ShellSubprocess, _proc: *Process, status: bun.spawn.
             if (exit_code) |code| {
                 _ = &code;
                 const cmd = self.cmd_parent;
-                if ((cmd.exit_code == null)) {
-                    _ = cmd.onExit(code);
-                }
+                _ = cmd.onExit(code);
             }
     }
     const Subprocess = @This();
@@ -1271,7 +1271,9 @@ pub fn start(self: *PipeReader, process: *ShellSubprocess, event_loop: jsc.Event
             if (Environment.isWindows) {
                 return self.reader.startWithCurrentPipe();
             }
-            switch (self.reader.start(self.stdio_result.?, true)) {
+            const fd = self.stdio_result.?;
+            self.stdio_result = null;
+            switch (self.reader.start(fd, true)) {
 .err => |e| {
 return .{ .err = e };
 },
@@ -1454,6 +1456,9 @@ pub fn onReaderError(self: *PipeReader, e: bun.sys.Error) void {
                 _ = bun.default_allocator.free(self.state.done);
             }
             self.state = .{ .err = e.toSystemError() };
+            if ((!self.isDone())) {
+                return;
+            }
             _ = self.ref();
             var _deref_guard = DerefGuard(PipeReader){ .ptr = self };
             _ = &_deref_guard;
@@ -1472,7 +1477,17 @@ pub fn onReaderError(self: *PipeReader, e: bun.sys.Error) void {
 pub fn close(self: *PipeReader) void {
             switch (self.state) {
 .pending => {
-_ = self.reader.close();
+if (comptime Environment.isPosix) {
+                if ((self.reader.handle == .closed)) {
+                    if (self.stdio_result) |fd| {
+                        _ = &fd;
+                        _ = fd.close();
+                        self.stdio_result = null;
+                    }
+                    return;
+                }
+            }
+            _ = self.reader.close();
 },
 .done => {
 
@@ -1519,6 +1534,13 @@ pub fn deinit(self: *PipeReader) void {
                 }
             }
             _ = self.buffered_output.deinit();
+            if (comptime Environment.isPosix) {
+                if (self.stdio_result) |fd| {
+                    _ = &fd;
+                    _ = fd.close();
+                    self.stdio_result = null;
+                }
+            }
             _ = self.reader.deinit();
             _ = bun.destroy(self);
     }

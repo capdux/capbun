@@ -1,4 +1,4 @@
-extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): bool;
+extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
 
 pub enum RealpathVariant { native, emulated }
@@ -3011,7 +3011,7 @@ pub struct _ArgumentsRead {
         else
             null;
 
-        const pinned = if (arguments.will_be_async) unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } else false;
+        const pinned = if (arguments.will_be_async) unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } == 1 else false;
         if (pinned) {
             if (b := Buffer.fromJS(ctx, buffer_value)) {
                 buffer = b;

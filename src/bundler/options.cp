@@ -1966,6 +1966,7 @@ pub struct BundleOptions {
     debugger: bool = false,
 
     compile: bool = false,
+    compile_entry_point_name: []const u8 = "",
     compile_to_standalone_html: bool = false,
     metafile: bool = false,
     /// Path to write JSON metafile (for Bun.build API)

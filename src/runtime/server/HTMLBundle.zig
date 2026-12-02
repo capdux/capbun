@@ -128,7 +128,7 @@ path: []const u8,
 pub fn noHtmlPageLog(self: HTMLBundle) bun.logger.Log {
         var log = bun.logger.Log.init(bun.default_allocator);
         _ = &log;
-        _ = (blk_catch_0: { break :blk_catch_0 ((log.addErrorFmt(null, bun.logger.Loc.Empty, bun.default_allocator, "Bundling {f} did not produce an html page for it. A plugin may have resolved it to another file or loaded it as something other than html.", .{ bun.fmt.quote(self.path) })) catch |__ce_0| { _ = &__ce_0;  }); });
+        if (log.addErrorFmt(null, bun.logger.Loc.Empty, bun.default_allocator, "Bundling {f} did not produce an html page for it. A plugin may have resolved it to another file or loaded it as something other than html.", .{ bun.fmt.quote(self.path) })) |_| {} else |__ce_0| { _ = &__ce_0;  }
         return log;
 }
 
@@ -379,8 +379,8 @@ pub fn setBuildError(self: *Route, server: AnyServer, log: bun.logger.Log) void 
                 switch (bun.Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors| {
 const writer = bun.Output.errorWriterBuffered();
-                _ = (blk_catch_1: { break :blk_catch_1 ((log.printWithEnableAnsiColors(writer, enable_ansi_colors)) catch |__ce_1| { _ = &__ce_1;  }); });
-                _ = (blk_catch_2: { break :blk_catch_2 ((writer.flush()) catch |__ce_2| { _ = &__ce_2;  }); });
+                if (log.printWithEnableAnsiColors(writer, enable_ansi_colors)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                if (writer.flush()) |_| {} else |__ce_2| { _ = &__ce_2;  }
 },
 }
             }
@@ -454,21 +454,25 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     config.minify.syntax = true;
                 }
             }
+            const dev_bool: []const u8 = (if (is_development) "true" else "false");
+            const prod_bool: []const u8 = (if (is_development) "false" else "true");
+            const mode_str: []const u8 = (if (is_development) "\"development\"" else "\"production\"");
+            _ = bun.handleOom(config.define.put("import.meta.env.DEV", dev_bool));
+            _ = bun.handleOom(config.define.put("import.meta.env.PROD", prod_bool));
+            _ = bun.handleOom(config.define.put("import.meta.env.MODE", mode_str));
+            _ = bun.handleOom(config.define.put("import.meta.env.SSR", "false"));
+            _ = bun.handleOom(config.define.put("import.meta.env.STATIC", "false"));
             if (bun.cli.Command.get().args.serve_define) |define| {
                 _ = &define;
                 _ = bun.assert((define.keys.len == define.values.len));
-                _ = try config.define.map.ensureUnusedCapacity(define.keys.len);
-                config.define.map.unmanaged.entries.len = define.keys.len;
-                _ = @memcpy(config.define.map.keys(), define.keys);
                 {
                     var i: i32 = 0;
                     _ = &i;
                     const __end_0 = define.keys.len;
                     while (i < __end_0) : (i += 1) {
-                        config.define.map.values()[cp_cast_int(usize, i)] = bun.handleOom(config.define.map.allocator.dupe(u8, define.values[@as(usize, @intCast(i))]));
+                        _ = bun.handleOom(config.define.put(define.keys[@as(usize, @intCast(i))], define.values[@as(usize, @intCast(i))]));
                     }
                 }
-                _ = try config.define.map.reIndex();
             }
             if ((!is_development)) {
                 _ = bun.handleOom(config.define.put("process.env.NODE_ENV", "\"production\""));
@@ -477,7 +481,7 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                 config.force_node_env = .development;
                 config.jsx.development = true;
             }
-            config.source_map = (if (is_development) .linked else .none);
+            config.source_map = (if (bun.cli.Command.get().args.serve_sourcemap) |mode| bun.options.SourceMapOption.fromApi(mode) else (if (is_development) .linked else .none));
             const completion_task = try bun.BundleV2.createAndScheduleCompletionTask(config, plugins, global, vm.eventLoop(), bun.default_allocator);
             completion_task.started_at_ns = bun.getRoughTickCount(.allow_mocked_time).ns();
             completion_task.html_build_task = self;
@@ -571,14 +575,14 @@ if (bun.Environment.enable_logs) {
                         break :brk (if (@typeInfo(@TypeOf(output_file.loader.toMimeType(empty_paths[0..0]))) == .@"enum") @intFromEnum(output_file.loader.toMimeType(empty_paths[0..0])) else output_file.loader.toMimeType(empty_paths[0..0]).value);
 }));
                         _ = bun.handleOom(headers.append("Content-Type", content_type));
-                        if (((output_file.loader != .html) and ((if (@typeInfo(@TypeOf(output_file)) == .@"enum") @intFromEnum(output_file) else output_file.value) == .buffer))) {
-                            var hashbuf: [64]u8 = undefined;
-                            _ = &hashbuf;
-                            const etag_str = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&hashbuf), "{f}", .{ bun.fmt.hexIntLower(output_file.hash) })) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_4: { const __disc_4 = e; _ = &__disc_4; if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .NoSpaceLeft)) {  break :__sw_blk_4 cp_val(unreachable); } }  unreachable; }); }); });
-                            _ = bun.handleOom(headers.append("ETag", etag_str));
-                            if (((!server.config().isDevelopment()) and (output_file.output_kind == .chunk))) {
-                                _ = bun.handleOom(headers.append("Cache-Control", "public, max-age=31536000"));
-                            }
+                        const is_html = (output_file.loader == .html);
+                        const hash: u64 = (if ((output_file.hash != 0)) output_file.hash else std.hash.XxHash64.hash(0, blob.Blob.sharedView()));
+                        var hashbuf: [64]u8 = undefined;
+                        _ = &hashbuf;
+                        const etag_str = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&hashbuf), "\"{f}\"", .{ bun.fmt.hexIntLower(hash) })) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_4: { const __disc_4 = e; _ = &__disc_4; if ((!cp_has_ok_val(__disc_4) and !cp_is_null_val(__disc_4))) { const __err_v_4 = cp_unwrap_err_val(__disc_4); _ = &__err_v_4; if (cp_match_tag(__err_v_4, .NoSpaceLeft)) {  break :__sw_blk_4 cp_val(unreachable); } }  unreachable; }); }); });
+                        _ = bun.handleOom(headers.append("ETag", etag_str));
+                        if ((!server.config().isDevelopment())) {
+                            _ = bun.handleOom(headers.append("Cache-Control", (if (is_html) "no-cache" else "public, max-age=31536000, immutable")));
                         }
                         if (server.config().isDevelopment()) {
                             if ((output_file.source_map_index != std.math.maxInt(u32))) {

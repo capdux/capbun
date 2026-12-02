@@ -909,9 +909,11 @@ pub struct ShellSubprocess {
     fn abortAfterFailedStart(*_) {
         if (Environment.isWindows) return;
         if (_.stdout == .pipe && _.stdout.pipe.state == .pending) {
+            _.stdout.pipe.close();
             _.stdout.pipe.state = { err: null };
         }
         if (_.stderr == .pipe && _.stderr.pipe.state == .pending) {
+            _.stderr.pipe.close();
             _.stderr.pipe.state = { err: null };
         }
         _.process.exit_handler = {};
@@ -1171,9 +1173,7 @@ pub struct ShellSubprocess {
 
         if (code := exit_code) {
             const cmd = _.cmd_parent;
-            if (cmd.exit_code == null) {
-                cmd.onExit(code);
-            }
+            cmd.onExit(code);
         }
     }
 }
@@ -1264,7 +1264,9 @@ pub struct PipeReader {
             return _.reader.startWithCurrentPipe();
         }
 
-        switch (_.reader.start(_.stdio_result.?, true)) {
+        const fd = _.stdio_result.?;
+        _.stdio_result = null;
+        switch (_.reader.start(fd, true)) {
             .err => |e| {
                 return { err: e };
             },
@@ -1431,6 +1433,7 @@ pub struct PipeReader {
             bun.default_allocator.free(_.state.done);
         }
         _.state = { err: e.toSystemError() };
+        if (!_.isDone()) return;
         // we need to ref because the process might be done and deref inside signalDoneToCmd and we wanna to keep it alive to check this.process
         _.ref();
         let _deref_guard = DerefGuard<PipeReader>{ ptr: _ };
@@ -1446,6 +1449,15 @@ pub struct PipeReader {
     fn close(*_) {
         switch (_.state) {
             .pending => {
+                if (comptime Environment.isPosix) {
+                    if (_.reader.handle == .closed) {
+                        if (fd := _.stdio_result) {
+                            fd.close();
+                            _.stdio_result = null;
+                        }
+                        return;
+                    }
+                }
                 _.reader.close();
             },
             .done => {},
@@ -1491,6 +1503,13 @@ pub struct PipeReader {
         }
 
         _.buffered_output.deinit();
+
+        if (comptime Environment.isPosix) {
+            if (fd := _.stdio_result) {
+                fd.close();
+                _.stdio_result = null;
+            }
+        }
 
         _.reader.deinit();
         bun.destroy(_);

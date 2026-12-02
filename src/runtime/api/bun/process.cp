@@ -1345,6 +1345,8 @@ pub struct PosixSpawnOptions {
     extra_fds: []const Stdio = [],
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: u32? = null,
+    gid: u32? = null,
     windows: void = undefined,
     argv0: [*:0]const u8? = null,
     stream: bool = true,
@@ -1462,6 +1464,8 @@ pub struct WindowsSpawnOptions {
     extra_fds: []const Stdio = [],
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: u32? = null,
+    gid: u32? = null,
     windows: WindowsOptions = {},
     argv0: [*:0]const u8? = null,
     stream: bool = true,
@@ -1707,6 +1711,8 @@ pub fn spawnProcessPosix(
     // Pass PTY slave fd to attr for controlling terminal setup
     attr.pty_slave_fd = options.pty_slave_fd;
     attr.new_process_group = options.new_process_group;
+    attr.uid = options.uid;
+    attr.gid = options.gid;
 
     if (Environment.isLinux) {
         // Explicit per-spawn value wins; otherwise no-orphans mode defaults
@@ -2320,6 +2326,8 @@ pub struct SyncOptions {
     ipc: bun.FD? = null,
     cwd: []const u8 = "",
     detached: bool = false,
+    uid: u32? = null,
+    gid: u32? = null,
 
     argv: []const []const u8,
     /// null = inherit parent env
@@ -2341,6 +2349,8 @@ pub struct SyncOptions {
 
             cwd: _.cwd,
             detached: _.detached,
+            uid: _.uid,
+            gid: _.gid,
             use_execve_on_macos: _.use_execve_on_macos,
             stream: false,
             argv0: _.argv0,

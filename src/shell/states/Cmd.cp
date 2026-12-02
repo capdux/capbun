@@ -805,7 +805,9 @@ pub struct ShellAsyncSubprocessDone {
 
     /// Called by Subprocess
     fn onExit(*_, exit_code: ExitCode) {
-        _.exit_code = exit_code;
+        if (_.exit_code == null) {
+            _.exit_code = exit_code;
+        }
 
         const has_finished = _.hasFinished();
         log("cmd exit code={d} has_finished={} ({x})", .{ exit_code, has_finished, unsafe { @intFromPtr(_) } });

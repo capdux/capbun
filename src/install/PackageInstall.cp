@@ -1497,7 +1497,9 @@ pub struct PackageInstall {
                 const res = _.installWithHardlink(destination_dir) catch e => blk: {
                     if (comptime !Environment.isWindows) {
                         if (e == error.NotSameFileSystem) {
-                            PackageInstall.supported_method = .copyfile;
+                            if (resolution_tag != .folder) {
+                                PackageInstall.supported_method = .copyfile;
+                            }
                             supported_method_to_use = .copyfile;
                             fallback = true;
                             break :blk .success;

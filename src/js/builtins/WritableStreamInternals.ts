@@ -154,26 +154,15 @@ export function setUpWritableStreamDefaultWriter(writer, stream) {
   $putByIdDirectPrivate(writer, "stream", stream);
   $putByIdDirectPrivate(stream, "writer", writer);
 
-  const readyPromiseCapability = $newPromiseCapability(Promise);
+  $putByIdDirectPrivate(writer, "readyPromise", undefined);
   const closedPromiseCapability = $newPromiseCapability(Promise);
-  $putByIdDirectPrivate(writer, "readyPromise", readyPromiseCapability);
   $putByIdDirectPrivate(writer, "closedPromise", closedPromiseCapability);
 
   const state = $getByIdDirectPrivate(stream, "state");
-  if (state === "writable") {
-    if ($writableStreamCloseQueuedOrInFlight(stream) || !$getByIdDirectPrivate(stream, "backpressure"))
-      readyPromiseCapability.resolve.$call();
-  } else if (state === "erroring") {
-    readyPromiseCapability.reject.$call(undefined, $getByIdDirectPrivate(stream, "storedError"));
-    $markPromiseAsHandled(readyPromiseCapability.promise);
-  } else if (state === "closed") {
-    readyPromiseCapability.resolve.$call();
+  if (state === "closed") {
     closedPromiseCapability.resolve.$call();
-  } else {
-    $assert(state === "errored");
+  } else if (state === "errored") {
     const storedError = $getByIdDirectPrivate(stream, "storedError");
-    readyPromiseCapability.reject.$call(undefined, storedError);
-    $markPromiseAsHandled(readyPromiseCapability.promise);
     closedPromiseCapability.reject.$call(undefined, storedError);
     $markPromiseAsHandled(closedPromiseCapability.promise);
   }
@@ -216,8 +205,10 @@ export function writableStreamClose(stream) {
   $putByIdDirectPrivate(stream, "closeRequest", closePromiseCapability);
 
   const writer = $getByIdDirectPrivate(stream, "writer");
-  if (writer !== undefined && $getByIdDirectPrivate(stream, "backpressure") && state === "writable")
-    $getByIdDirectPrivate(writer, "readyPromise").resolve.$call();
+  if (writer !== undefined && $getByIdDirectPrivate(stream, "backpressure") && state === "writable") {
+    const readyPromiseCapability = $getByIdDirectPrivate(writer, "readyPromise");
+    if (readyPromiseCapability !== undefined) readyPromiseCapability.resolve.$call();
+  }
 
   $writableStreamDefaultControllerClose($getByIdDirectPrivate(stream, "controller"));
 
@@ -445,8 +436,12 @@ export function writableStreamUpdateBackpressure(stream, backpressure) {
 
   const writer = $getByIdDirectPrivate(stream, "writer");
   if (writer !== undefined && backpressure !== $getByIdDirectPrivate(stream, "backpressure")) {
-    if (backpressure) $putByIdDirectPrivate(writer, "readyPromise", $newPromiseCapability(Promise));
-    else $getByIdDirectPrivate(writer, "readyPromise").resolve.$call();
+    if (backpressure) {
+      $putByIdDirectPrivate(writer, "readyPromise", undefined);
+    } else {
+      const readyPromiseCapability = $getByIdDirectPrivate(writer, "readyPromise");
+      if (readyPromiseCapability !== undefined) readyPromiseCapability.resolve.$call();
+    }
   }
   $putByIdDirectPrivate(stream, "backpressure", backpressure);
 }
@@ -491,11 +486,42 @@ export function writableStreamDefaultWriterEnsureClosedPromiseRejected(writer, e
   $markPromiseAsHandled(closedPromise);
 }
 
+export function writableStreamDefaultWriterGetReadyPromise(writer) {
+  let readyPromiseCapability = $getByIdDirectPrivate(writer, "readyPromise");
+  if (readyPromiseCapability !== undefined) return readyPromiseCapability.promise;
+
+  const stream = $getByIdDirectPrivate(writer, "stream");
+  $assert(stream !== undefined);
+  const state = $getByIdDirectPrivate(stream, "state");
+  if (state === "writable") {
+    if ($writableStreamCloseQueuedOrInFlight(stream) || !$getByIdDirectPrivate(stream, "backpressure")) {
+      const promise = Promise.$resolve();
+      $putByIdDirectPrivate(writer, "readyPromise", { promise });
+      return promise;
+    }
+    readyPromiseCapability = $newPromiseCapability(Promise);
+    $putByIdDirectPrivate(writer, "readyPromise", readyPromiseCapability);
+    return readyPromiseCapability.promise;
+  }
+  if (state === "closed") {
+    const promise = Promise.$resolve();
+    $putByIdDirectPrivate(writer, "readyPromise", { promise });
+    return promise;
+  }
+  const promise = Promise.$reject($getByIdDirectPrivate(stream, "storedError"));
+  $markPromiseAsHandled(promise);
+  $putByIdDirectPrivate(writer, "readyPromise", { promise });
+  return promise;
+}
+
 export function writableStreamDefaultWriterEnsureReadyPromiseRejected(writer, error) {
   let readyPromiseCapability = $getByIdDirectPrivate(writer, "readyPromise");
-  let readyPromise = readyPromiseCapability.promise;
+  let readyPromise = readyPromiseCapability?.promise;
 
-  if (($getPromiseInternalField(readyPromise, $promiseFieldFlags) & $promiseStateMask) !== $promiseStatePending) {
+  if (
+    readyPromise === undefined ||
+    ($getPromiseInternalField(readyPromise, $promiseFieldFlags) & $promiseStateMask) !== $promiseStatePending
+  ) {
     readyPromiseCapability = $newPromiseCapability(Promise);
     readyPromise = readyPromiseCapability.promise;
     $putByIdDirectPrivate(writer, "readyPromise", readyPromiseCapability);
@@ -628,9 +654,7 @@ export function setUpWritableStreamDefaultControllerFromUnderlyingSink(
   const controller = new $WritableStreamDefaultController();
 
   let startAlgorithm: (...args: any[]) => any = () => {};
-  let writeAlgorithm: (...args: any[]) => any = () => {
-    return Promise.$resolve();
-  };
+  let writeAlgorithm: (...args: any[]) => any = () => undefined;
   let closeAlgorithm: (...args: any[]) => any = () => {
     return Promise.$resolve();
   };
@@ -644,7 +668,8 @@ export function setUpWritableStreamDefaultControllerFromUnderlyingSink(
   }
   if ("write" in underlyingSinkDict) {
     const writeMethod = underlyingSinkDict["write"];
-    writeAlgorithm = chunk => $promiseInvokeOrNoopMethod(underlyingSink, writeMethod, [chunk, controller]);
+    writeAlgorithm =
+      writeMethod === undefined ? () => undefined : chunk => writeMethod.$call(underlyingSink, chunk, controller);
   }
   if ("close" in underlyingSinkDict) {
     const closeMethod = underlyingSinkDict["close"];
@@ -758,33 +783,54 @@ export function writableStreamDefaultControllerProcessClose(controller) {
   );
 }
 
+export function onWSSinkWriteFulfilled(controller) {
+  const stream = $getByIdDirectPrivate(controller, "stream");
+  $writableStreamFinishInFlightWrite(stream);
+  const state = $getByIdDirectPrivate(stream, "state");
+  $assert(state === "writable" || state === "erroring");
+
+  $dequeueValue($getByIdDirectPrivate(controller, "queue"));
+  if (!$writableStreamCloseQueuedOrInFlight(stream) && state === "writable") {
+    const backpressure = $writableStreamDefaultControllerGetBackpressure(controller);
+    $writableStreamUpdateBackpressure(stream, backpressure);
+  }
+  $writableStreamDefaultControllerAdvanceQueueIfNeeded(controller);
+}
+
 export function writableStreamDefaultControllerProcessWrite(controller, chunk) {
   const stream = $getByIdDirectPrivate(controller, "stream");
 
   $writableStreamMarkFirstWriteRequestInFlight(stream);
 
-  const sinkWritePromise = $getByIdDirectPrivate(controller, "writeAlgorithm").$call(undefined, chunk);
+  const onRejected = reason => {
+    const state = $getByIdDirectPrivate(stream, "state");
+    if (state === "writable") $writableStreamDefaultControllerClearAlgorithms(controller);
 
-  sinkWritePromise.$then(
-    () => {
-      $writableStreamFinishInFlightWrite(stream);
-      const state = $getByIdDirectPrivate(stream, "state");
-      $assert(state === "writable" || state === "erroring");
+    $writableStreamFinishInFlightWriteWithError(stream, reason);
+  };
 
-      $dequeueValue($getByIdDirectPrivate(controller, "queue"));
-      if (!$writableStreamCloseQueuedOrInFlight(stream) && state === "writable") {
-        const backpressure = $writableStreamDefaultControllerGetBackpressure(controller);
-        $writableStreamUpdateBackpressure(stream, backpressure);
-      }
-      $writableStreamDefaultControllerAdvanceQueueIfNeeded(controller);
-    },
-    reason => {
-      const state = $getByIdDirectPrivate(stream, "state");
-      if (state === "writable") $writableStreamDefaultControllerClearAlgorithms(controller);
+  let result;
+  try {
+    result = $getByIdDirectPrivate(controller, "writeAlgorithm").$call(undefined, chunk);
+  } catch (reason) {
+    $enqueueJob(() => onRejected(reason), undefined);
+    return;
+  }
 
-      $writableStreamFinishInFlightWriteWithError(stream, reason);
-    },
-  );
+  if (
+    result === undefined ||
+    (!$isPromise(result) && (typeof result !== "object" || result === null) && typeof result !== "function")
+  ) {
+    $enqueueJob($onWSSinkWriteFulfilled, controller);
+  } else if ($isPromise(result)) {
+    result.$then(() => {
+      $onWSSinkWriteFulfilled(controller);
+    }, onRejected);
+  } else {
+    Promise.$resolve(result).$then(() => {
+      $onWSSinkWriteFulfilled(controller);
+    }, onRejected);
+  }
 }
 
 export function writableStreamDefaultControllerWrite(controller, chunk, chunkSize) {

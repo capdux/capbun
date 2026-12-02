@@ -1524,13 +1524,10 @@ static void sni_node_destructor(void *user) {
 
 static struct sni_node_t *resolve_listener_ctx(struct us_listen_socket_t *ls, const char *hostname) {
   if (!ls->sni) return NULL;
-  struct sni_node_t *node = (struct sni_node_t *)sni_find(ls->sni, hostname);
-  if (!node) {
-    if (!ls->on_server_name) return NULL;
+  if (ls->on_server_name) {
     ls->on_server_name(ls, hostname);
-    node = (struct sni_node_t *)sni_find(ls->sni, hostname);
   }
-  return node;
+  return (struct sni_node_t *)sni_find(ls->sni, hostname);
 }
 
 static int sni_cb(SSL *ssl, int *al, void *arg) {
@@ -1597,6 +1594,10 @@ void *us_listen_socket_find_server_name_userdata(struct us_listen_socket_t *ls,
 void us_listen_socket_on_server_name(struct us_listen_socket_t *ls,
                                      void (*cb)(struct us_listen_socket_t *, const char *)) {
   ls->on_server_name = cb;
+  if (ls->ssl_ctx && !ls->sni) {
+    ls->sni = sni_new();
+    SSL_CTX_set_tlsext_servername_callback(ls->ssl_ctx, sni_cb);
+  }
 }
 
 void *us_socket_server_name_userdata(struct us_socket_t *s) {

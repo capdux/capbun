@@ -125,25 +125,6 @@ pub struct PmVersionCommand {
             break :brk null;
         };
 
-        if (s := scripts_obj) {
-            if (script := s.get("preversion")) {
-                if (script_command := script.asString(ctx.allocator)) {
-                    RunCommand.runPackageScriptForeground(
-                        ctx,
-                        ctx.allocator,
-                        script_command,
-                        "preversion",
-                        package_json_dir,
-                        pm.env,
-                        &.{},
-                        pm.options.log_level == .silent,
-                        ctx.debug.use_system_shell,
-                        "",
-                    )?;
-                }
-            }
-        }
-
         const current_version = brk_version: {
             if (v := json.asProperty("version")) {
                 switch (v.expr.data) {
@@ -165,6 +146,23 @@ pub struct PmVersionCommand {
                 Global.exit(1);
             }
         }
+
+        if (!pm.options.dry_run) {
+            bun.handleOom(pm.env.map.put("npm_command", "version"));
+            bun.handleOom(pm.env.map.put("npm_package_json", package_json_path));
+            if (name_prop := json.asProperty("name")) {
+                if (pkg_name := name_prop.expr.asString(ctx.allocator)) {
+                    bun.handleOom(pm.env.map.put("npm_package_name", pkg_name));
+                }
+            }
+            if (ver := current_version) {
+                bun.handleOom(pm.env.map.put("npm_package_version", ver));
+            }
+            bun.handleOom(pm.env.map.put("npm_old_version", current_version ?? "0.0.0"));
+            bun.handleOom(pm.env.map.put("npm_new_version", new_version_str));
+        }
+
+        runLifecycle(ctx, pm, scripts_obj, "preversion", package_json_dir)?;
 
         if (!pm.options.dry_run) {
             json.data.e_object.putString(ctx.allocator, "version", new_version_str)?;
@@ -196,50 +194,26 @@ pub struct PmVersionCommand {
             };
         }
 
-        if (s := scripts_obj) {
-            if (script := s.get("version")) {
-                if (script_command := script.asString(ctx.allocator)) {
-                    RunCommand.runPackageScriptForeground(
-                        ctx,
-                        ctx.allocator,
-                        script_command,
-                        "version",
-                        package_json_dir,
-                        pm.env,
-                        &.{},
-                        pm.options.log_level == .silent,
-                        ctx.debug.use_system_shell,
-                        "",
-                    )?;
-                }
-            }
-        }
+        runLifecycle(ctx, pm, scripts_obj, "version", package_json_dir)?;
 
         if (!pm.options.dry_run && pm.options.git_tag_version) {
             gitCommitAndTag(ctx.allocator, new_version_str, pm.options.message, package_json_dir)?;
         }
 
-        if (s := scripts_obj) {
-            if (script := s.get("postversion")) {
-                if (script_command := script.asString(ctx.allocator)) {
-                    RunCommand.runPackageScriptForeground(
-                        ctx,
-                        ctx.allocator,
-                        script_command,
-                        "postversion",
-                        package_json_dir,
-                        pm.env,
-                        &.{},
-                        pm.options.log_level == .silent,
-                        ctx.debug.use_system_shell,
-                        "",
-                    )?;
-                }
-            }
-        }
+        runLifecycle(ctx, pm, scripts_obj, "postversion", package_json_dir)?;
 
         Output.println("v{s}", .{ new_version_str });
         Output.flush();
+    }
+
+    static fn runLifecycle(ctx: Command.Context, pm: *PackageManager, scripts_obj: bun.ast.Expr?, name: string, dir: string)! {
+        if (s := scripts_obj) {
+            if (script := s.get(name)) {
+                if (cmd := script.asString(ctx.allocator)) {
+                    RunCommand.runLifecycleScriptForeground(ctx, ctx.allocator, cmd, name, dir, pm.env, pm.options.log_level == .silent)?;
+                }
+            }
+        }
     }
 
     static fn findPackageDir(allocator: std.mem.Allocator, start_dir: []const u8): bun.OOM![]const u8 {
@@ -266,8 +240,8 @@ pub struct PmVersionCommand {
         if (!pm.options.git_tag_version) return;
 
         let path_buf: bun.PathBuffer = undefined;
-        const git_dir_path = bun.path.joinAbsStringBuf(cwd, &path_buf, &[ ".git" ], .auto);
-        if (!bun.FD.cwd().directoryExistsAt(git_dir_path).isTrue()) {
+        const git_dir_path_z = bun.path.joinAbsStringBufZ(cwd, &path_buf, &[ ".git" ], .auto);
+        if (!bun.FD.cwd().existsAt(git_dir_path_z)) {
             pm.options.git_tag_version = false;
             return;
         }
@@ -461,16 +435,20 @@ pub struct PmVersionCommand {
 
     static fn incrementVersion(allocator: std.mem.Allocator, current_str: []const u8, current: Semver.Version.ParseResult, version_type: PmVersionType, preid: []const u8): bun.OOM![]const u8 {
         let new_version: Semver.Version = current.version.min();
+        const is_release = !current.version.tag.hasPre();
 
         switch (version_type) {
             .patch => {
-                return std.fmt.allocPrint(allocator, "{d}.{d}.{d}", .{ new_version.major, new_version.minor, new_version.patch + 1 });
+                const patch = if (is_release) new_version.patch + 1 else new_version.patch;
+                return std.fmt.allocPrint(allocator, "{d}.{d}.{d}", .{ new_version.major, new_version.minor, patch });
             },
             .minor => {
-                return std.fmt.allocPrint(allocator, "{d}.{d}.0", .{ new_version.major, new_version.minor + 1 });
+                const minor = if (is_release || new_version.patch != 0) new_version.minor + 1 else new_version.minor;
+                return std.fmt.allocPrint(allocator, "{d}.{d}.0", .{ new_version.major, minor });
             },
             .major => {
-                return std.fmt.allocPrint(allocator, "{d}.0.0", .{ new_version.major + 1 });
+                const major = if (is_release || new_version.minor != 0 || new_version.patch != 0) new_version.major + 1 else new_version.major;
+                return std.fmt.allocPrint(allocator, "{d}.0.0", .{ major });
             },
             .prepatch => {
                 if (preid.len > 0) {

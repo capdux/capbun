@@ -1015,7 +1015,13 @@ pub fn onDrain(client: *NodeHTTPResponse, offset: u64, response: uws.AnyResponse
         }
         const pinned_before = client.pending_pinned_write.remaining.len;
         if (client.drainPendingPinnedWrite(response)) {
-            return (client.pending_pinned_write.remaining.len >= pinned_before);
+            if ((client.pending_pinned_write.remaining.len < pinned_before)) {
+                return false;
+            }
+            if (response.state().isNodeReceivedFin()) {
+                _ = client.spillPendingPinnedWrite(client.server.globalThis());
+            }
+            return true;
         }
         _ = response.clearOnWritable();
         _ = response.corked(onDrainCorked, .{ client, offset });
@@ -1158,7 +1164,7 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
                         if (ab.canBeFreedWhilePinned()) {
                             can_pin_or_hold = false;
                         } else {
-                            if (ab.pin()) {
+                            if ((ab.pin() == 1)) {
                                 pinned_value = buf_val;
                             }
                         }

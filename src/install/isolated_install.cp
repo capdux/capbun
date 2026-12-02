@@ -1705,6 +1705,10 @@ pub fn installIsolatedPackages(
                         if (entry_hoisted[entry_id.get()]) {
                             installer.linkToHiddenNodeModules(entry_id);
                         }
+                        if (!uses_global_store) {
+                            installer.startRelinkTask(entry_id);
+                            continue;
+                        }
                         // .monotonic is okay because the task isn't running on another thread.
                         entry_steps[entry_id.get()].store(.done, .monotonic);
                         installer.onTaskComplete(entry_id, .skipped);

@@ -202,7 +202,21 @@ pub fn raiseIgnoringPanicHandler(sig: bun.SignalCode) noreturn {
             _ = std.posix.sigprocmask(std.posix.SIG.UNBLOCK, (&unblock_mask), null);
         }
         _ = std.c.raise(@intFromEnum(sig));
-        _ = std.c.abort();
+        _ = std.c._exit((128 +% (if (comptime @typeInfo(@TypeOf(@intFromEnum(sig))) == .@"enum") cp_cast_int(c_int, @intFromEnum(@intFromEnum(sig))) else cp_cast_int(c_int, @intFromEnum(sig)))));
+}
+
+pub export fn Bun__raiseDefaultAction(sig: c_int) callconv(.c) noreturn {
+        if ((bun.Environment.os != .windows)) {
+            var sa = bun.sys.Sigaction{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = bun.sys.sigemptyset(), .flags = std.posix.SA.RESETHAND };
+            _ = &sa;
+            _ = bun.sys.sigaction(@intCast(sig), (&sa), null);
+            var unblock_mask = bun.sys.sigemptyset();
+            _ = &unblock_mask;
+            _ = bun.sys.sigaddset((&unblock_mask), @intCast(sig));
+            _ = std.posix.sigprocmask(std.posix.SIG.UNBLOCK, (&unblock_mask), null);
+        }
+        _ = std.c.raise(sig);
+        _ = std.c._exit((128 +% sig));
 }
 
 pub inline fn mimalloc_cleanup(force: bool) void {

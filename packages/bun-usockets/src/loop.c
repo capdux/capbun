@@ -404,8 +404,15 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
     case POLL_TYPE_SEMI_SOCKET: {
             /* Both connect and listen sockets are semi-sockets
              * but they poll for different events */
-            if (us_poll_events(p) == LIBUS_SOCKET_WRITABLE) {
-                us_internal_socket_after_open((struct us_socket_t *) p, error || eof);
+            if (us_poll_events(p) & LIBUS_SOCKET_WRITABLE) {
+                int connect_error = 0;
+                if (error || eof) {
+                    connect_error = us_socket_get_error((struct us_socket_t *) p);
+                    if (connect_error == 0) {
+                        connect_error = LIBUS_ECONNRESET;
+                    }
+                }
+                us_internal_socket_after_open((struct us_socket_t *) p, connect_error);
             } else {
                 struct us_listen_socket_t *listen_socket = (struct us_listen_socket_t *) p;
                 struct us_socket_group_t *accept_group = listen_socket->accept_group;

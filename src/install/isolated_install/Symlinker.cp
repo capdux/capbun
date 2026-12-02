@@ -28,38 +28,44 @@ pub struct Symlinker {
 
     pub fn ensureSymlink(
         strategy: LinkStrategy,
-    ): sys.Maybe(void) {
+    ): sys.Maybe(bool) {
         return switch (strategy) {
             .ignore_failure => {
                 return switch (_.symlink()) {
-                    .result => .success,
+                    .result => .{ .result = true },
                     .err symlink_err => switch (symlink_err.getErrno()) {
                         .NOENT => {
                             if (dest_parent := _.dest.dirname()) {
                                 FD.cwd().makePath(u8, dest_parent) catch {};
-                                * = _.symlink();
+                                if (_.symlink() == .result) return .{ .result = true };
                             }
-                            return .success;
+                            return .{ .result = false };
                         },
-                        else => .success,
+                        else => .{ .result = false },
                     },
                 };
             },
             .expect_missing => {
                 return switch (_.symlink()) {
-                    .result => .success,
+                    .result => .{ .result = true },
                     .err symlink_err1 => switch (symlink_err1.getErrno()) {
                         .NOENT => {
                             if (dest_parent := _.dest.dirname()) {
                                 FD.cwd().makePath(u8, dest_parent) catch {};
-                                return _.symlink();
+                                return switch (_.symlink()) {
+                                    .result => .{ .result = true },
+                                    .err => |e| .initErr(e),
+                                };
                             } else {
                                 return .initErr(symlink_err1);
                             }
                         },
                         .EXIST => {
                             FD.cwd().deleteTree(_.dest.sliceZ()) catch {};
-                            return _.symlink();
+                            return switch (_.symlink()) {
+                                .result => .{ .result = true },
+                                .err => |e| .initErr(e),
+                            };
                         },
                         else => .initErr(symlink_err1),
                     },
@@ -72,12 +78,15 @@ pub struct Symlinker {
                     .result res => res,
                     .err readlink_err => return switch (readlink_err.getErrno()) {
                         .NOENT => switch (_.symlink()) {
-                            .result => .success,
+                            .result => .{ .result = true },
                             .err symlink_err => switch (symlink_err.getErrno()) {
                                 .NOENT => {
                                     if (dest_parent := _.dest.dirname()) {
                                         FD.cwd().makePath(u8, dest_parent) catch {};
-                                        return _.symlink();
+                                        return switch (_.symlink()) {
+                                            .result => .{ .result = true },
+                                            .err => |e| .initErr(e),
+                                        };
                                     } else {
                                         return .initErr(symlink_err);
                                     }
@@ -101,9 +110,12 @@ pub struct Symlinker {
                             } else if (st := sys.lstat(_.dest.sliceZ()).asValue()) {
                                 is_dir = std.posix.S.ISDIR(@as(u32, @intCast(st.mode)));
                             }
-                            if (is_dir) return .success;
+                            if (is_dir) return .{ .result = false };
                             * = sys.unlink(_.dest.sliceZ());
-                            return _.symlink();
+                            return switch (_.symlink()) {
+                                .result => .{ .result = true },
+                                .err => |e| .initErr(e),
+                            };
                         },
                     },
                 };
@@ -112,12 +124,12 @@ pub struct Symlinker {
                 current_link = strings.withoutTrailingSlash(current_link);
 
                 if (strings.eqlLong(current_link, _.target.sliceZ(), true)) {
-                    return .success;
+                    return .{ .result = false };
                 }
 
                 if (comptime Environment.isWindows) {
                     if (strings.eqlLong(current_link, _.fallback_junction_target.slice(), true)) {
-                        return .success;
+                        return .{ .result = false };
                     }
 
                     // this existing link is pointing to the wrong package.
@@ -137,7 +149,10 @@ pub struct Symlinker {
                     * = sys.unlink(_.dest.sliceZ());
                 }
 
-                return _.symlink();
+                return switch (_.symlink()) {
+                    .result => .{ .result = true },
+                    .err => |e| .initErr(e),
+                };
             },
         };
     }

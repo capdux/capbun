@@ -140,7 +140,8 @@ export function setupReadableStreamDefaultController(
   );
 
   var asyncContext = stream.$asyncContext;
-  const pullAlgorithm = () => $promiseInvokeOrNoopMethod(underlyingSource, pullMethod, [controller]);
+  const pullAlgorithm =
+    pullMethod === undefined ? () => undefined : () => pullMethod.$call(underlyingSource, controller);
   const cancelAlgorithm = asyncContext
     ? reason => {
         var prev = $getInternalField($asyncContext, 0);
@@ -334,7 +335,7 @@ export function pipeToDoReadWrite(pipeState) {
   $assert(!pipeState.shuttingDown);
 
   pipeState.pendingReadPromiseCapability = $newPromiseCapability(Promise);
-  $getByIdDirectPrivate(pipeState.writer, "readyPromise").promise.$then(
+  $writableStreamDefaultWriterGetReadyPromise(pipeState.writer).$then(
     () => {
       if (pipeState.shuttingDown) {
         pipeState.pendingReadPromiseCapability.resolve.$call(undefined, false);
@@ -1802,6 +1803,15 @@ export function readableStreamDefaultControllerShouldCallPull(controller) {
   return desiredSize > 0;
 }
 
+export function onRSDefaultControllerPullFulfilled(controller) {
+  $putByIdDirectPrivate(controller, "pulling", false);
+  if ($getByIdDirectPrivate(controller, "pullAgain")) {
+    $putByIdDirectPrivate(controller, "pullAgain", false);
+
+    $readableStreamDefaultControllerCallPullIfNeeded(controller);
+  }
+}
+
 export function readableStreamDefaultControllerCallPullIfNeeded(controller) {
   // FIXME: use $readableStreamDefaultControllerShouldCallPull
   const stream = $getByIdDirectPrivate(controller, "controlledReadableStream");
@@ -1822,21 +1832,36 @@ export function readableStreamDefaultControllerCallPullIfNeeded(controller) {
 
   $assert(!$getByIdDirectPrivate(controller, "pullAgain"));
   $putByIdDirectPrivate(controller, "pulling", true);
-  $getByIdDirectPrivate(controller, "pullAlgorithm")
-    .$call(undefined)
-    .$then(
+  const onRejected = function (error) {
+    $readableStreamDefaultControllerError(controller, error);
+  };
+  let result;
+  try {
+    result = $getByIdDirectPrivate(controller, "pullAlgorithm").$call(undefined);
+  } catch (error) {
+    $enqueueJob(() => onRejected(error), undefined);
+    return;
+  }
+  if (
+    result === undefined ||
+    (!$isPromise(result) && (typeof result !== "object" || result === null) && typeof result !== "function")
+  ) {
+    $enqueueJob($onRSDefaultControllerPullFulfilled, controller);
+  } else if ($isPromise(result)) {
+    result.$then(
       function () {
-        $putByIdDirectPrivate(controller, "pulling", false);
-        if ($getByIdDirectPrivate(controller, "pullAgain")) {
-          $putByIdDirectPrivate(controller, "pullAgain", false);
-
-          $readableStreamDefaultControllerCallPullIfNeeded(controller);
-        }
+        $onRSDefaultControllerPullFulfilled(controller);
       },
-      function (error) {
-        $readableStreamDefaultControllerError(controller, error);
-      },
+      onRejected,
     );
+  } else {
+    Promise.$resolve(result).$then(
+      function () {
+        $onRSDefaultControllerPullFulfilled(controller);
+      },
+      onRejected,
+    );
+  }
 }
 
 $alwaysInline = true;
@@ -2495,8 +2520,6 @@ export function lazyLoadStream(stream, autoAllocateChunkSize) {
   if (Prototype === undefined) {
     $lazyStreamPrototypeMap.$set($getPrototypeOf(handle), (Prototype = $createLazyLoadedStreamPrototype()));
   }
-
-  stream.$disturbed = true;
 
   if (autoAllocateChunkSize === undefined) {
     // This default is what Node.js uses as well.

@@ -161,6 +161,7 @@ pub const Replaced = struct {
     entry: []const u8,
 };
 
+const UpdateRequestSlice = []UpdateRequest;
 const Allocator = std.mem.Allocator;
 const Global = bun.Global;
 const Output = bun.Output;
@@ -239,12 +240,12 @@ pub fn noteReplaced(allocator: Allocator, name: []const u8, old_ver: []const u8,
         _ = &i;
         for (cp_iter_slice(also_used_by)) |user| {
             _ = &user;
-            _ = (blk_catch_0: { break :blk_catch_0 ((suffix.appendSlice((if ((i == 0)) " (also used by " else ", "))) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); });
-            _ = (blk_catch_1: { break :blk_catch_1 ((suffix.appendSlice(user)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
+            if (suffix.appendSlice((if ((i == 0)) " (also used by " else ", "))) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
+            if (suffix.appendSlice(user)) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
             i = (i + 1);
         }
         if ((also_used_by.len > 0)) {
-            _ = (blk_catch_2: { break :blk_catch_2 ((suffix.append(41)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); });
+            if (suffix.append(41)) |_| {} else |__ce_2| { _ = &__ce_2; _ = bun.outOfMemory(); }
         }
         _ = Output.note("catalog entry {s} changed from \"{s}\" to \"{s}\"{s}", .{ name, old_ver, to, suffix.items });
         _ = Output.flush();
@@ -256,10 +257,10 @@ pub fn refuseDeclared(allocator: Allocator, literal: []const u8, target: []const
         defer {
         _ = flag_spelling.deinit();
         }
-        _ = (blk_catch_3: { break :blk_catch_3 ((flag_spelling.appendSlice("--catalog")) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+        if (flag_spelling.appendSlice("--catalog")) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
         if ((flag.len > 0)) {
-            _ = (blk_catch_4: { break :blk_catch_4 ((flag_spelling.append(61)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
-            _ = (blk_catch_5: { break :blk_catch_5 ((flag_spelling.appendSlice(flag)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 bun.outOfMemory(); }); });
+            if (flag_spelling.append(61)) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
+            if (flag_spelling.appendSlice(flag)) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
         }
         _ = Output.flush();
         _ = Output.errGeneric("--catalog cannot add \"{s}\": {s} already declares {s}\n  bun add {s}@{s} {s}", .{ literal, target, name, name, literal, flag_spelling.items });
@@ -277,7 +278,7 @@ pub fn referenceLiteral(allocator: Allocator, name: []const u8) []const u8 {
         }
         var literal = std.array_list.Managed(u8).init(allocator);
         _ = &literal;
-        _ = (blk_catch_7: { break :blk_catch_7 ((literal.ensureTotalCapacity(("catalog:".len + name.len))) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); });
+        if (literal.ensureTotalCapacity(("catalog:".len + name.len))) |_| {} else |__ce_7| { _ = &__ce_7; _ = bun.outOfMemory(); }
         _ = literal.appendSliceAssumeCapacity("catalog:");
         _ = literal.appendSliceAssumeCapacity(name);
         return (blk_catch_8: { break :blk_catch_8 ((literal.toOwnedSlice()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
@@ -434,7 +435,7 @@ pub fn collectRootEntries(allocator: Allocator, root: *const Expr, group: []cons
                 _ = &prop;
                 const key = (if (prop.key) |k| ((k.asString(allocator)) orelse continue) else continue);
                 const val = (if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |v| ((v.asString(allocator)) orelse continue) else continue);
-                _ = (blk_catch_12: { break :blk_catch_12 ((out.append(RootEntry{ .name = (blk_catch_10: { break :blk_catch_10 ((allocator.dupe(u8, key)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.outOfMemory(); }); }), .text = (blk_catch_11: { break :blk_catch_11 ((allocator.dupe(u8, val)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); }) })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
+                if (out.append(RootEntry{ .name = (blk_catch_10: { break :blk_catch_10 ((allocator.dupe(u8, key)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.outOfMemory(); }); }), .text = (blk_catch_11: { break :blk_catch_11 ((allocator.dupe(u8, val)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); }) })) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
             }
         }
 }
@@ -454,7 +455,7 @@ pub fn memberTargets(allocator: Allocator, ws: *const WorkspaceMembers, out: *st
             const rel = keys[@as(usize, @intCast(idx))];
             const entry = vals[@as(usize, @intCast(idx))];
             const joined = bun.path.joinAbsStringBuf(top_level, buf, (&.{ rel, "package.json" }), .auto);
-            _ = (blk_catch_15: { break :blk_catch_15 ((out.append(WorkspaceTarget{ .name = (blk_catch_13: { break :blk_catch_13 ((allocator.dupe(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name))) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 bun.outOfMemory(); }); }), .name_hash = Semver.String.Builder.stringHash((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name)), .package_json_path = (blk_catch_14: { break :blk_catch_14 ((allocator.dupe(u8, joined)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); }) })) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
+            if (out.append(WorkspaceTarget{ .name = (blk_catch_13: { break :blk_catch_13 ((allocator.dupe(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name))) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 bun.outOfMemory(); }); }), .name_hash = Semver.String.Builder.stringHash((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name)), .package_json_path = (blk_catch_14: { break :blk_catch_14 ((allocator.dupe(u8, joined)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); }) })) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
         }
 }
 
@@ -537,7 +538,7 @@ pub fn prepare(manager: *PackageManager, updates: []const UpdateRequest) void {
             const q = ((entries.asProperty((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) orelse continue);
             const entry_text = ((q.expr.asString(allocator)) orelse continue);
             if (((!hasExplicitVersion((&request))) or std.mem.eql(u8, requestLiteral((&request)), entry_text))) {
-                _ = (blk_catch_16: { break :blk_catch_16 ((manager.catalog_add.auto_use.append(request.name_hash)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
+                if (manager.catalog_add.auto_use.append(request.name_hash)) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
             }
         }
 }
@@ -559,7 +560,7 @@ pub fn existingSlot(allocator: Allocator, package_json: *const Expr, name: []con
 }
 
 pub fn catalogGroupOf(reference: []const u8) []const u8 {
-        return strings.trim(reference["catalog:".len..], (&strings.whitespace_chars));
+        return strings.trim(reference["catalog:".len..], strings.whitespace_chars);
 }
 
 pub fn referencesFlagGroup(slot: []const u8, flag: []const u8) bool {
@@ -567,10 +568,11 @@ pub fn referencesFlagGroup(slot: []const u8, flag: []const u8) bool {
 }
 
 pub fn findAdd(adds: []Add, name_hash: PackageNameHash, group: []const u8) ?*Add {
-        for (cp_mut_slice(&adds)) |*add| {
-            _ = &add;
-            if ((((add.*).name_hash == name_hash) and sameCatalogName((add.*).group, group))) {
-                return (add.*);
+        var i: usize = 0;
+        _ = &i;
+        while ((i < adds.len)) : (i = (i + 1)) {
+            if (((adds[@as(usize, @intCast(i))].name_hash == name_hash) and sameCatalogName(adds[@as(usize, @intCast(i))].group, group))) {
+                return (&adds[@as(usize, @intCast(i))]);
             }
         }
         return null;
@@ -585,7 +587,7 @@ else => false,
 }
 
 pub fn pushAdd(allocator: Allocator, state: *State, request: *const UpdateRequest, group: []const u8, candidate: Candidate) void {
-        _ = (blk_catch_19: { break :blk_catch_19 ((state.adds.append(Add{ .name = (blk_catch_17: { break :blk_catch_17 ((allocator.dupe(u8, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); }), .name_hash = request.name_hash, .group = (blk_catch_18: { break :blk_catch_18 ((allocator.dupe(u8, group)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); }), .candidate = candidate, .outcome = .pending, .targets = std.array_list.Managed([]const u8).init(allocator) })) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 bun.outOfMemory(); }); });
+        if (state.adds.append(Add{ .name = (blk_catch_17: { break :blk_catch_17 ((allocator.dupe(u8, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); }), .name_hash = request.name_hash, .group = (blk_catch_18: { break :blk_catch_18 ((allocator.dupe(u8, group)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); }), .candidate = candidate, .outcome = .pending, .targets = std.array_list.Managed([]const u8).init(allocator) })) |_| {} else |__ce_19| { _ = &__ce_19; _ = bun.outOfMemory(); }
 }
 
 pub fn recordAdd(allocator: Allocator, state: *State, request: *const UpdateRequest, group: []const u8, declared_opt: ?[]const u8, target: []const u8, quiet: bool) Decision {
@@ -595,7 +597,7 @@ pub fn recordAdd(allocator: Allocator, state: *State, request: *const UpdateRequ
                 _ = pushAdd(allocator, state, request, group, Candidate{ .explicit = lit });
             }
             const add = (findAdd(state.adds.items, request.name_hash, group)).?;
-            _ = (blk_catch_22: { break :blk_catch_22 ((add.targets.append((blk_catch_21: { break :blk_catch_21 ((allocator.dupe(u8, target)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 bun.outOfMemory(); }); }))) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 bun.outOfMemory(); }); });
+            if (add.targets.append((blk_catch_21: { break :blk_catch_21 ((allocator.dupe(u8, target)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 bun.outOfMemory(); }); }))) |_| {} else |__ce_22| { _ = &__ce_22; _ = bun.outOfMemory(); }
             return .convert;
         }
         var declared: ?[]const u8 = null;
@@ -657,7 +659,7 @@ return .convert;
 }
 }
 
-pub fn dropAlreadyCataloged(allocator: Allocator, noalias updates: []UpdateRequest, noalias package_json: *const Expr, noalias root_entries: []const RootEntry, noalias flag: []const u8) void {
+pub fn dropAlreadyCataloged(allocator: Allocator, updates: *UpdateRequestSlice, package_json: *const Expr, root_entries: []const RootEntry, flag: []const u8) void {
         var i: usize = 0;
         _ = &i;
         while ((i < updates.len)) {
@@ -795,7 +797,7 @@ pub fn settleResolvedPositional(allocator: Allocator, state: *State, request: *c
                 _ = &fi;
                 entry = state.adds.items[@as(usize, @intCast(fi))].candidate.literal();
             } else {
-                _ = (blk_catch_27: { break :blk_catch_27 ((state.adds.append(Add{ .name = (blk_catch_24: { break :blk_catch_24 ((allocator.dupe(u8, name)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); }), .name_hash = name_hash, .group = (blk_catch_25: { break :blk_catch_25 ((allocator.dupe(u8, flag)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 bun.outOfMemory(); }); }), .candidate = Candidate{ .resolved = (blk_catch_26: { break :blk_catch_26 ((allocator.dupe(u8, literal)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 bun.outOfMemory(); }); }) }, .outcome = .pending, .targets = std.array_list.Managed([]const u8).init(allocator) })) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 bun.outOfMemory(); }); });
+                if (state.adds.append(Add{ .name = (blk_catch_24: { break :blk_catch_24 ((allocator.dupe(u8, name)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.outOfMemory(); }); }), .name_hash = name_hash, .group = (blk_catch_25: { break :blk_catch_25 ((allocator.dupe(u8, flag)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 bun.outOfMemory(); }); }), .candidate = Candidate{ .resolved = (blk_catch_26: { break :blk_catch_26 ((allocator.dupe(u8, literal)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 bun.outOfMemory(); }); }) }, .outcome = .pending, .targets = std.array_list.Managed([]const u8).init(allocator) })) |_| {} else |__ce_27| { _ = &__ce_27; _ = bun.outOfMemory(); }
             }
         }
         if ((!std.mem.eql(u8, entry, literal))) {
@@ -805,7 +807,7 @@ pub fn settleResolvedPositional(allocator: Allocator, state: *State, request: *c
         return .convert;
 }
 
-pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateRequest, noalias package_json: *Expr, noalias dependency_list: []const u8, options: EditOptions) !void {
+pub fn editTarget(manager: *PackageManager, updates: *UpdateRequestSlice, package_json: *Expr, dependency_list: []const u8, options: EditOptions) !void {
         if ((!manager.catalog_add.enabled)) {
             _ = try PackageJSONEditor.edit(manager, updates, package_json, dependency_list, options);
             return;
@@ -832,7 +834,7 @@ pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateReq
             }
             if (existingSlot(allocator, package_json, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name))) |slot| {
                 _ = &slot;
-                _ = (blk_catch_28: { break :blk_catch_28 ((captured.append(Captured{ .name_hash = request.name_hash, .slot = slot })) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); });
+                if (captured.append(Captured{ .name_hash = request.name_hash, .slot = slot })) |_| {} else |__ce_28| { _ = &__ce_28; _ = bun.outOfMemory(); }
             }
         }
         _ = try PackageJSONEditor.edit(manager, updates, package_json, dependency_list, options);
@@ -845,7 +847,7 @@ pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateReq
                 if ((options.before_install or ((request.*).package_id == invalid_package_id))) {
                     continue;
                 }
-                const decision = settleResolvedPositional(allocator, (&manager.catalog_add), (request.*), manager.lockfile, package_json, dependency_list, f, e_string, label, quiet);
+                const decision = settleResolvedPositional(allocator, (&manager.catalog_add), (&(request.*)), manager.lockfile, package_json, dependency_list, f, e_string, label, quiet);
                 if ((decision == .convert)) {
                     e_string.data = flag_literal.?;
                 }
@@ -876,10 +878,10 @@ pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateReq
                 if (existing_ref) |ref_val| {
                     _ = &ref_val;
                     if ((flag != null)) {
-                        _ = recordAdd(allocator, (&manager.catalog_add), (request.*), catalogGroupOf(ref_val), null, label, quiet);
+                        _ = recordAdd(allocator, (&manager.catalog_add), (&(request.*)), catalogGroupOf(ref_val), null, label, quiet);
                         literal = ref_val;
                     } else {
-                        if ((!hasExplicitVersion((request.*)))) {
+                        if ((!hasExplicitVersion((&(request.*))))) {
                             literal = ref_val;
                         } else {
                             continue;
@@ -888,7 +890,7 @@ pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateReq
                 } else {
                     if (flag) |f| {
                         _ = &f;
-                        const decision = recordAdd(allocator, (&manager.catalog_add), (request.*), f, existing, label, quiet);
+                        const decision = recordAdd(allocator, (&manager.catalog_add), (&(request.*)), f, existing, label, quiet);
                         if ((decision == .convert)) {
                             literal = flag_literal.?;
                         } else {
@@ -922,10 +924,13 @@ pub fn editTarget(noalias manager: *PackageManager, noalias updates: []UpdateReq
 }
 
 pub fn exactWithin(wanted: []const u8, entry: []const u8) bool {
+        if ((strings.trim(entry, strings.whitespace_chars).len == 0)) {
+            return false;
+        }
         const q1 = (blk_catch_29: { break :blk_catch_29 ((Semver.Query.parse(bun.default_allocator, wanted, SlicedString.init(wanted, wanted))) catch |__ce_29| { _ = &__ce_29; return false; }); });
         const version = ((q1.getExactVersion()) orelse { return false; });
         const q2 = (blk_catch_30: { break :blk_catch_30 ((Semver.Query.parse(bun.default_allocator, entry, SlicedString.init(entry, entry))) catch |__ce_30| { _ = &__ce_30; return false; }); });
-        return ((!q2.isEmpty()) and q2.satisfies(version, entry, wanted));
+        return q2.satisfies(version, entry, wanted);
 }
 
 pub fn alphabetizeAppended(allocator: Allocator, root: *const Expr, adds: []const Add, appended: []const usize) void {
@@ -999,7 +1004,7 @@ if (std.mem.eql(u8, entry, wanted)) {
                             add.outcome = Outcome{ .moved = entry };
                         } else {
                             if ((!quiet)) {
-                                _ = (blk_catch_31: { break :blk_catch_31 ((replaced.append(Replaced{ .idx = i, .entry = entry })) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 bun.outOfMemory(); }); });
+                                if (replaced.append(Replaced{ .idx = i, .entry = entry })) |_| {} else |__ce_31| { _ = &__ce_31; _ = bun.outOfMemory(); }
                             }
                             add.outcome = .seeded;
                         }
@@ -1011,7 +1016,7 @@ add.outcome = .reused;
 }
                 } else {
                     _ = setProperty(allocator, entries, (if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name), estring(allocator, add.candidate.literal()));
-                    _ = (blk_catch_32: { break :blk_catch_32 ((appended.append(i)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 bun.outOfMemory(); }); });
+                    if (appended.append(i)) |_| {} else |__ce_32| { _ = &__ce_32; _ = bun.outOfMemory(); }
                     add.outcome = .seeded;
                 }
             }
@@ -1048,7 +1053,7 @@ pub fn otherUsersOf(manager: *PackageManager, add_index: usize, root_package_jso
             if (existingSlot(allocator, root_package_json, (if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name))) |slot| {
                 _ = &slot;
                 if (referencesFlagGroup(slot, add.group)) {
-                    _ = (blk_catch_33: { break :blk_catch_33 ((users.append(root_label)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 bun.outOfMemory(); }); });
+                    if (users.append(root_label)) |_| {} else |__ce_33| { _ = &__ce_33; _ = bun.outOfMemory(); }
                 }
             }
         }
@@ -1070,7 +1075,7 @@ pub fn otherUsersOf(manager: *PackageManager, add_index: usize, root_package_jso
             if (existingSlot(allocator, (&pj), (if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name))) |slot| {
                 _ = &slot;
                 if (referencesFlagGroup(slot, add.group)) {
-                    _ = (blk_catch_34: { break :blk_catch_34 ((users.append((if (@typeInfo(@TypeOf(member)) == .@"enum" or @typeInfo(@TypeOf(member)) == .@"union") @tagName(member) else member.name))) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 bun.outOfMemory(); }); });
+                    if (users.append((if (@typeInfo(@TypeOf(member)) == .@"enum" or @typeInfo(@TypeOf(member)) == .@"union") @tagName(member) else member.name))) |_| {} else |__ce_34| { _ = &__ce_34; _ = bun.outOfMemory(); }
                 }
             }
         }
@@ -1179,7 +1184,7 @@ const entries = (entriesObject(allocator, root_package_json, add.group, (if (@ty
                     }
                 }
             } else {
-                _ = (blk_catch_35: { break :blk_catch_35 ((appended.append(i)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 bun.outOfMemory(); }); });
+                if (appended.append(i)) |_| {} else |__ce_35| { _ = &__ce_35; _ = bun.outOfMemory(); }
             }
             _ = setProperty(allocator, entries, (if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name), estring(allocator, lit));
             changed = true;
@@ -1200,7 +1205,7 @@ literal = entry;
 if ((pkg_id == invalid_package_id)) {
                 continue;
             }
-            const seed = ((lockfile.catalogs.get(lockfile, Semver.String.from(add.group), Semver.String.from((if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name)))) orelse continue);
+            const seed = ((lockfile.catalogs.getBySlice(lockfile, add.group, (if (@typeInfo(@TypeOf(add)) == .@"enum" or @typeInfo(@TypeOf(add)) == .@"union") @tagName(add) else add.name))) orelse continue);
             if ((seed.version.tag != .dist_tag)) {
                 continue;
             }
@@ -1208,9 +1213,9 @@ if ((pkg_id == invalid_package_id)) {
             _ = &lit_buf;
             const w = lit_buf.writer();
             if (std.mem.startsWith(u8, seed.version.literal.slice(buf), "npm:")) {
-                _ = (blk_catch_36: { break :blk_catch_36 ((w.print("npm:{s}@", .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag) else (if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag.name).slice(buf) })) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 bun.outOfMemory(); }); });
+                if (w.print("npm:{s}@", .{ (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag) else (if (@typeInfo(@TypeOf(seed.version)) == .@"enum") @intFromEnum(seed.version) else seed.version.value).dist_tag.name).slice(buf) })) |_| {} else |__ce_36| { _ = &__ce_36; _ = bun.outOfMemory(); }
             }
-            _ = (blk_catch_37: { break :blk_catch_37 ((w.print("{s}{f}", .{ (if (exact) "" else "^"), (if (@typeInfo(@TypeOf(resolutions[@as(usize, @intCast(pkg_id))])) == .@"enum") @intFromEnum(resolutions[@as(usize, @intCast(pkg_id))]) else resolutions[@as(usize, @intCast(pkg_id))].value).npm.version.fmt(buf) })) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 bun.outOfMemory(); }); });
+            if (w.print("{s}{f}", .{ (if (exact) "" else "^"), (if (@typeInfo(@TypeOf(resolutions[@as(usize, @intCast(pkg_id))])) == .@"enum") @intFromEnum(resolutions[@as(usize, @intCast(pkg_id))]) else resolutions[@as(usize, @intCast(pkg_id))].value).npm.version.fmt(buf) })) |_| {} else |__ce_37| { _ = &__ce_37; _ = bun.outOfMemory(); }
             literal = (blk_catch_38: { break :blk_catch_38 ((lit_buf.toOwnedSlice()) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 bun.outOfMemory(); }); });
 },
 }

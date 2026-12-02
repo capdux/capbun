@@ -1414,7 +1414,7 @@ pub fn CallbackTask(comptime Result: type) type {
 };
 }
 
-extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 
@@ -1438,7 +1438,7 @@ pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?Mod
             if (strings.hasPrefix(slice, "0o")) {
                 slice = slice[2..];
             }
-            const parsed = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseInt(Mode, slice, 8)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 null; }); });
+            const parsed = ((std.fmt.parseInt(Mode, slice, 8)) catch null);
             if ((parsed == null)) {
                 var formatter: bun.jsc.ConsoleObject.Formatter = .{ .globalThis = ctx };
                 _ = &formatter;

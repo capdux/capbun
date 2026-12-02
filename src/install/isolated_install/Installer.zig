@@ -277,6 +277,18 @@ pub const TaskStep = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const Relink = enum(u8) {
+    off,
+    pending,
+    unchanged,
+    changed_optional,
+    changed,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         val: T,
@@ -463,13 +475,16 @@ pub const TopTask = struct {
     task: ThreadPool.Task,
     next: ?*TopTask,
     result: TaskResult,
+    relink: Relink = .off,
+    newly_trusted: bool = false,
+    blocked_scripts: u8 = 0,
 
 pub fn nextStep(self: *TopTask, comptime current_step: Step) Step {
             const next_step: Step = (switch ((comptime current_step)) {
 .link_package => .symlink_dependencies,
 .symlink_dependencies => .check_if_blocked,
 .check_if_blocked => .symlink_dependency_binaries,
-.symlink_dependency_binaries => .run_preinstall,
+.symlink_dependency_binaries => (if (((self.relink == .off) or self.newly_trusted)) .run_preinstall else .done),
 .run_preinstall => .binaries,
 .binaries => .@"run (post)install && (pre/post)prepare",
 .@"run (post)install && (pre/post)prepare" => .done,
@@ -477,6 +492,46 @@ pub fn nextStep(self: *TopTask, comptime current_step: Step) Step {
 });
             _ = self.installer.store.entries.items(.step)[@as(usize, @intCast(self.entry_id.get()))].store(next_step, .release);
             return next_step;
+    }
+
+pub fn countBlockedScripts(installer: *Installer, entry_id: Store.Entry.Id, which: TopWhich) u8 {
+            const lockfile = installer.lockfile;
+            const manager = installer.manager;
+            const node_id = installer.store.entries.items(.node_id)[@as(usize, @intCast(entry_id.get()))];
+            const pkg_id = installer.store.nodes.items(.pkg_id)[@as(usize, @intCast(node_id.get()))];
+            const dep_id = installer.store.nodes.items(.dep_id)[@as(usize, @intCast(node_id.get()))];
+            const pkgs = lockfile.packages.slice();
+            if ((!pkgs.items(.@"meta")[@as(usize, @intCast(pkg_id))].hasInstallScript())) {
+                return 0;
+            }
+            var pkg_scripts: Package.Scripts = pkgs.items(.scripts)[@as(usize, @intCast(pkg_id))];
+            _ = &pkg_scripts;
+            const string_buf = lockfile.buffers.string_bytes.items;
+            const dep_name = (if (@typeInfo(@TypeOf(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"enum" or @typeInfo(@TypeOf(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"union") @tagName(lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]) else lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].name).slice(string_buf);
+            const pkg_res = pkgs.items(.resolution)[@as(usize, @intCast(pkg_id))];
+            var pkg_cwd = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
+            _ = &pkg_cwd;
+            var __pkg_cwd_moved = false; _ = &__pkg_cwd_moved;
+            defer if (!__pkg_cwd_moved) { __pkg_cwd_moved = true; const __T = @TypeOf(pkg_cwd); if (@typeInfo(__T) == .optional) { if (pkg_cwd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { pkg_cwd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = pkg_cwd; _drop_val.__cp_deinit(); } };
+            _ = installer.appendRealStorePath((&pkg_cwd.val), entry_id, which);
+            var log = DeinitGuard(bun.logger.Log){ .val = bun.logger.Log.init(bun.default_allocator) };
+            _ = &log;
+            var __log_moved = false; _ = &__log_moved;
+            defer if (!__log_moved) { __log_moved = true; const __T = @TypeOf(log); if (@typeInfo(__T) == .optional) { if (log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = log; _drop_val.__cp_deinit(); } };
+            const list = (blk_catch_0: { break :blk_catch_0 ((pkg_scripts.getList((&log.val), lockfile, (&pkg_cwd.val), dep_name, (&pkg_res))) catch |e| { _ = &e; if ((manager.options.log_level != .silent)) {
+                _ = Output.errGeneric("failed to fill lifecycle scripts for <b>{s}<r>: {s}", .{ dep_name, @errorName(e) });
+                _ = Output.flush();
+            }
+            return 0; }); });
+            if (list) |l| {
+                _ = &l;
+                if (manager.options.log_level.isVerbose()) {
+                    _ = Output.prettyErrorln("Blocked {d} scripts for: {s}@{f}", .{ l.total, dep_name, pkg_res.fmt(string_buf, .posix) });
+                    _ = Output.flush();
+                }
+                return l.total;
+            }
+            return 0;
     }
 
 pub fn run(self: *TopTask) OOM!Yield {
@@ -689,7 +744,7 @@ _ = unreachable;
                     var __staging_moved = false; _ = &__staging_moved;
                     defer if (!__staging_moved) { __staging_moved = true; const __T = @TypeOf(staging); if (@typeInfo(__T) == .optional) { if (staging) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { staging.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = staging; _drop_val.__cp_deinit(); } };
                     _ = installer.appendGlobalStoreEntryPath((&staging.val), self.entry_id, .staging);
-                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_1| { _ = &__ce_1;  }
                 }
                 var cached_package_dir = OptCloseGuard{ .fd = null };
                 _ = &cached_package_dir;
@@ -826,7 +881,10 @@ if (PackageManager.verbose_install) {
                 }
 },
 .symlink_dependencies => {
-const link_strategy: Symlinker.Strategy = (if (((pkg_res.tag == .root) or (pkg_res.tag == .workspace))) .expect_existing else .expect_missing);
+const relinking = (self.relink != .off);
+                const link_strategy: Symlinker.Strategy = (if (((relinking or (pkg_res.tag == .root)) or (pkg_res.tag == .workspace))) .expect_existing else .expect_missing);
+                var changed: Relink = .unchanged;
+                _ = &changed;
                 for (cp_iter_slice(entry_dependencies[@as(usize, @intCast(self.entry_id.get()))].slice())) |dep| {
                     _ = &dep;
                     const dep_node_id = entry_node_ids[@as(usize, @intCast(dep.entry_id.get()))];
@@ -835,16 +893,32 @@ const link_strategy: Symlinker.Strategy = (if (((pkg_res.tag == .root) or (pkg_r
                         continue;
                     }
                     switch (installer.linkSingleDependency(self.entry_id, pkg_id, dep_id, (&pkg_res), dep, link_strategy)) {
-.result => {
-
+.result => |written| {
+if (written) {
+                        const behavior = lockfile.buffers.dependencies.items[@as(usize, @intCast(dep.dep_id))].behavior;
+                        if ((!(behavior.isOptional() or behavior.isOptionalPeer()))) {
+                            changed = .changed;
+                        } else {
+                            if ((changed == .unchanged)) {
+                                changed = .changed_optional;
+                            }
+                        }
+                    }
 },
 .err => |err| {
 return Yield.failure(.{ .symlink_dependencies = err });
 },
 }
                 }
-                if (installer.entryUsesGlobalStore(self.entry_id)) {
-                    switch (installer.linkProjectToGlobalStore(self.entry_id)) {
+                if (relinking) {
+                    self.relink = changed;
+                    if (((changed == .unchanged) and (!self.newly_trusted))) {
+                        _ = entry_steps[@as(usize, @intCast(self.entry_id.get()))].store(.done, .release);
+                        return TaskYield.done;
+                    }
+                } else {
+                    if (installer.entryUsesGlobalStore(self.entry_id)) {
+                        switch (installer.linkProjectToGlobalStore(self.entry_id)) {
 .result => {
 
 },
@@ -852,6 +926,7 @@ return Yield.failure(.{ .symlink_dependencies = err });
 return Yield.failure(.{ .symlink_dependencies = err });
 },
 }
+                    }
                 }
                 current_step_val = self.nextStep(.symlink_dependencies);
                 continue;
@@ -868,7 +943,10 @@ var parent_dedupe = DeinitGuard(EntryDedupeMap){ .val = .init(bun.default_alloca
                 continue;
 },
 .symlink_dependency_binaries => {
-switch (installer.linkSymlinkDependencies(self.entry_id, pkg_id, dep_id, (&pkg_res))) {
+if ((self.relink != .off)) {
+                    if (installer.removePlantedLinksIn(self.entry_id, Installer.storePathLen())) |_| {} else |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }
+                }
+                switch (installer.linkSymlinkDependencies(self.entry_id, pkg_id, dep_id, (&pkg_res))) {
 .result => {
 
 },
@@ -896,11 +974,7 @@ if ((!entry_hoisted[@as(usize, @intCast(self.entry_id.get()))])) {
                 continue;
 },
 .run_preinstall => {
-if (((!installer.manager.options.do.run_scripts) or (self.entry_id == .root))) {
-                    current_step_val = self.nextStep(.run_preinstall);
-                    continue;
-                }
-                if (installer.entryUsesGlobalStore(self.entry_id)) {
+if ((self.entry_id == .root)) {
                     current_step_val = self.nextStep(.run_preinstall);
                     continue;
                 }
@@ -918,73 +992,56 @@ if (((!installer.manager.options.do.run_scripts) or (self.entry_id == .root))) {
 };
                 const is_trusted = trusted_pair[0];
                 const is_trusted_through_update_request = trusted_pair[1];
+                if (((pkg_res.tag != .workspace) and (!is_trusted))) {
+                    self.blocked_scripts = TopTask.countBlockedScripts(installer, self.entry_id, .staging);
+                    current_step_val = self.nextStep(.run_preinstall);
+                    continue;
+                }
+                if (((!installer.manager.options.do.run_scripts) or installer.entryUsesGlobalStore(self.entry_id))) {
+                    current_step_val = self.nextStep(.run_preinstall);
+                    continue;
+                }
                 var pkg_cwd = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
                 _ = &pkg_cwd;
                 var __pkg_cwd_moved = false; _ = &__pkg_cwd_moved;
                 defer if (!__pkg_cwd_moved) { __pkg_cwd_moved = true; const __T = @TypeOf(pkg_cwd); if (@typeInfo(__T) == .optional) { if (pkg_cwd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { pkg_cwd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = pkg_cwd; _drop_val.__cp_deinit(); } };
                 _ = installer.appendStorePath((&pkg_cwd.val), self.entry_id);
-                if (((pkg_res.tag != .root) and ((pkg_res.tag == .workspace) or is_trusted))) {
-                    _ = enqueue_lifecycle_scripts: {
-                    var pkg_scripts: Package.Scripts = pkg_script_lists[@as(usize, @intCast(pkg_id))];
-                    _ = &pkg_scripts;
-                    if ((is_trusted and manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((pkg_res.tag == .npm)) (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version else null), .version_buf = lockfile.buffers.string_bytes.items }, installer.lockfile.buffers.resolutions.items, pkg_metas, manager.options.cpu, manager.options.os, null))) {
-                        break :enqueue_lifecycle_scripts;
-                    }
-                    var log = DeinitGuard(bun.logger.Log){ .val = bun.logger.Log.init(bun.default_allocator) };
-                    _ = &log;
-                    var __log_moved = false; _ = &__log_moved;
-                    defer if (!__log_moved) { __log_moved = true; const __T = @TypeOf(log); if (@typeInfo(__T) == .optional) { if (log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = log; _drop_val.__cp_deinit(); } };
-                    const scripts_list = (blk_catch_2: { break :blk_catch_2 ((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf), (&pkg_res))) catch |e| { _ = &e; return Yield.failure(.{ .run_scripts = e }); }); });
-                    if (scripts_list) |list| {
-                        _ = &list;
-                        const clone = bun.create(bun.default_allocator, Package.Scripts.List, list);
-                        entry_scripts[cp_cast_int(usize, self.entry_id.get())] = clone;
-                        if (is_trusted_through_update_request) {
-                            const trusted_dep_to_add = try installer.manager.allocator.dupe(u8, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf));
-                            _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
-                            var _mutex_guard = MutexUnlockGuard{ .mutex = (&installer.trusted_dependencies_mutex) };
-                            _ = &_mutex_guard;
-                            var ___mutex_guard_moved = false; _ = &___mutex_guard_moved;
-                            defer if (!___mutex_guard_moved) { ___mutex_guard_moved = true; const __T = @TypeOf(_mutex_guard); if (@typeInfo(__T) == .optional) { if (_mutex_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _mutex_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _mutex_guard; _drop_val.__cp_deinit(); } };
-                            _ = try installer.manager.trusted_deps_to_add_to_package_json.append(installer.manager.allocator, trusted_dep_to_add);
-                            if ((installer.lockfile.trusted_dependencies == null)) {
-                                installer.lockfile.trusted_dependencies = .{};
-                            }
-                            const td = (&installer.lockfile.trusted_dependencies.?);
-                            _ = try td.put(installer.manager.allocator, truncated_dep_name_hash, undefined);
-                        }
-                        if ((list.first_index != 0)) {
-                            current_step_val = self.nextStep(.run_preinstall);
-                            continue;
-                        }
-                        return .{ .run_scripts = clone };
-                    }
-};
-                } else {
-                    if ((((pkg_res.tag == .symlink) and (!is_trusted)) and pkg_metas[@as(usize, @intCast(pkg_id))].hasInstallScript())) {
-                        var pkg_scripts: Package.Scripts = pkg_script_lists[@as(usize, @intCast(pkg_id))];
-                        _ = &pkg_scripts;
-                        var log = DeinitGuard(bun.logger.Log){ .val = bun.logger.Log.init(bun.default_allocator) };
-                        _ = &log;
-                        var __log_moved = false; _ = &__log_moved;
-                        defer if (!__log_moved) { __log_moved = true; const __T = @TypeOf(log); if (@typeInfo(__T) == .optional) { if (log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = log; _drop_val.__cp_deinit(); } };
-                        if (((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf), (&pkg_res))) catch null)) |list| {
-                            _ = &list;
-                            if ((list.total > 0)) {
-                                _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
-                                var _mutex_guard = MutexUnlockGuard{ .mutex = (&installer.trusted_dependencies_mutex) };
-                                _ = &_mutex_guard;
-                                var ___mutex_guard_moved = false; _ = &___mutex_guard_moved;
-                                defer if (!___mutex_guard_moved) { ___mutex_guard_moved = true; const __T = @TypeOf(_mutex_guard); if (@typeInfo(__T) == .optional) { if (_mutex_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _mutex_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _mutex_guard; _drop_val.__cp_deinit(); } };
-                                const entry = bun.handleOom(installer.summary.packages_with_blocked_scripts.getOrPut(installer.manager.allocator, truncated_dep_name_hash));
-                                if ((!entry.found_existing)) {
-                                    entry.value_ptr.* = 0;
-                                }
-                                entry.value_ptr.* = (entry.value_ptr.* + list.total);
-                            }
-                        }
-                    }
+                _ = enqueue_lifecycle_scripts: {
+                var pkg_scripts: Package.Scripts = pkg_script_lists[@as(usize, @intCast(pkg_id))];
+                _ = &pkg_scripts;
+                if ((is_trusted and manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((pkg_res.tag == .npm)) (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version else null), .version_buf = lockfile.buffers.string_bytes.items }, installer.lockfile.buffers.resolutions.items, pkg_metas, manager.options.cpu, manager.options.os, null))) {
+                    break :enqueue_lifecycle_scripts;
                 }
+                var log = DeinitGuard(bun.logger.Log){ .val = bun.logger.Log.init(bun.default_allocator) };
+                _ = &log;
+                var __log_moved = false; _ = &__log_moved;
+                defer if (!__log_moved) { __log_moved = true; const __T = @TypeOf(log); if (@typeInfo(__T) == .optional) { if (log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = log; _drop_val.__cp_deinit(); } };
+                const scripts_list = (blk_catch_4: { break :blk_catch_4 ((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf), (&pkg_res))) catch |e| { _ = &e; return Yield.failure(.{ .run_scripts = e }); }); });
+                if (scripts_list) |list| {
+                    _ = &list;
+                    const clone = bun.create(bun.default_allocator, Package.Scripts.List, list);
+                    entry_scripts[cp_cast_int(usize, self.entry_id.get())] = clone;
+                    if (is_trusted_through_update_request) {
+                        const trusted_dep_to_add = try installer.manager.allocator.dupe(u8, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else dep.name).slice(string_buf));
+                        _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
+                        var _mutex_guard = MutexUnlockGuard{ .mutex = (&installer.trusted_dependencies_mutex) };
+                        _ = &_mutex_guard;
+                        var ___mutex_guard_moved = false; _ = &___mutex_guard_moved;
+                        defer if (!___mutex_guard_moved) { ___mutex_guard_moved = true; const __T = @TypeOf(_mutex_guard); if (@typeInfo(__T) == .optional) { if (_mutex_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _mutex_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _mutex_guard; _drop_val.__cp_deinit(); } };
+                        _ = try installer.manager.trusted_deps_to_add_to_package_json.append(installer.manager.allocator, trusted_dep_to_add);
+                        if ((installer.lockfile.trusted_dependencies == null)) {
+                            installer.lockfile.trusted_dependencies = .{};
+                        }
+                        const td = (&installer.lockfile.trusted_dependencies.?);
+                        _ = try td.put(installer.manager.allocator, truncated_dep_name_hash, undefined);
+                    }
+                    if ((list.first_index != 0)) {
+                        current_step_val = self.nextStep(.run_preinstall);
+                        continue;
+                    }
+                    return .{ .run_scripts = clone };
+                }
+};
                 current_step_val = self.nextStep(.run_preinstall);
                 continue;
 },
@@ -1121,7 +1178,7 @@ _ = bun.debugAssert(false);
 
 pub fn callback(task: *ThreadPool.Task) void {
             const self_task: *TopTask = @fieldParentPtr("task", task);
-            const res = (blk_catch_4: { break :blk_catch_4 ((self_task.run()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            const res = (blk_catch_5: { break :blk_catch_5 ((self_task.run()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             }
             unreachable; }); });
@@ -1190,6 +1247,26 @@ pub const Installer = struct {
 
 pub fn deinit(self: *Installer) void {
             _ = self.trusted_dependencies_from_update_requests.deinit(self.lockfile.allocator);
+    }
+
+pub fn isNewlyTrusted(self: *Installer, entry_id: Store.Entry.Id) bool {
+            const node_id = self.store.entries.items(.node_id)[@as(usize, @intCast(entry_id.get()))];
+            const dep_id = self.store.nodes.items(.dep_id)[@as(usize, @intCast(node_id.get()))];
+            if ((dep_id == invalid_dependency_id)) {
+                return false;
+            }
+            const dep = self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+            const truncated: TruncatedPackageNameHash = @truncate(dep.name_hash);
+            return (self.trusted_dependencies_from_update_requests.contains(truncated) or self.manager.summary.added_trusted_dependencies.contains(truncated));
+    }
+
+pub fn startRelinkTask(self: *Installer, entry_id: Store.Entry.Id) void {
+            const newly_trusted = self.isNewlyTrusted(entry_id);
+            const task: *Task = (&self.tasks[@as(usize, @intCast(entry_id.get()))]);
+            task.relink = .pending;
+            task.newly_trusted = newly_trusted;
+            _ = self.store.entries.items(.step)[@as(usize, @intCast(entry_id.get()))].store(.symlink_dependencies, .monotonic);
+            _ = self.startTask(entry_id);
     }
 
 pub fn startTask(self: *Installer, entry_id: Store.Entry.Id) void {
@@ -1319,7 +1396,7 @@ _ = Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}
 },
 .patching => |patch_log| {
 _ = Output.errGeneric("failed to patch package: {s}@{f}", .{ pkg_name.slice(string_buf), pkg_res.fmt(string_buf, .auto) });
-            if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
+            if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
 },
 .binaries => |bin_err| {
 _ = Output.err(bin_err, "failed to link binaries for package: {s}@{f}", .{ pkg_name.slice(string_buf), pkg_res.fmt(string_buf, .auto) });
@@ -1338,7 +1415,7 @@ else => {
                 var __staging_moved = false; _ = &__staging_moved;
                 defer if (!__staging_moved) { __staging_moved = true; const __T = @TypeOf(staging); if (@typeInfo(__T) == .optional) { if (staging) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { staging.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = staging; _drop_val.__cp_deinit(); } };
                 _ = self.appendGlobalStoreEntryPath((&staging.val), entry_id, .staging);
-                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_7| { _ = &__ce_7;  }
             }
             switch (pkg_res.tag) {
 .uninitialized, .single_file_module, .root, .workspace, .symlink => {
@@ -1410,6 +1487,7 @@ pub fn onTaskComplete(self: *Installer, entry_id: Store.Entry.Id, state: OnTaskC
                 _ = bun.Progress.Node.completeOne(p_node);
             }
             const nodes = self.store.nodes.slice();
+            const relink = self.tasks[@as(usize, @intCast(entry_id.get()))].relink;
             const state_pair = state: {
             if ((entry_id == .root)) {
                 break :state .{ .root, .skipped };
@@ -1420,7 +1498,7 @@ pub fn onTaskComplete(self: *Installer, entry_id: Store.Entry.Id, state: OnTaskC
                 break :state .{ .root, .skipped };
             }
             const dep = self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
-            if (dep.behavior.isWorkspace()) {
+            if ((((relink == .unchanged) or (relink == .changed_optional)) or dep.behavior.isWorkspace())) {
                 break :state .{ node_id, .skipped };
             }
             break :state .{ node_id, state };
@@ -1444,6 +1522,17 @@ self.summary.fail = (self.summary.fail + 1);
             const is_duplicate = self.installed.isSet(pkg_id);
             self.summary.success = (self.summary.success + @intFromBool((!is_duplicate)));
             _ = self.installed.set(pkg_id);
+            const blocked_scripts = self.tasks[@as(usize, @intCast(entry_id.get()))].blocked_scripts;
+            if (((blocked_scripts > 0) and (!is_duplicate))) {
+                const dep_id = nodes.items(.dep_id)[@as(usize, @intCast(node_id.get()))];
+                const dep = self.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+                const truncated: TruncatedPackageNameHash = @truncate(dep.name_hash);
+                const entry = bun.handleOom(self.summary.packages_with_blocked_scripts.getOrPut(self.manager.allocator, truncated));
+                if ((!entry.found_existing)) {
+                    entry.value_ptr.* = 0;
+                }
+                entry.value_ptr.* = (entry.value_ptr.* + blocked_scripts);
+            }
     }
 
 pub fn resumeUnblockedTasks(self: *Installer) void {
@@ -1572,7 +1661,78 @@ const manager = self.manager;
             return null;
     }
 
-pub fn linkSingleDependency(self: *Installer, entry_id: Store.Entry.Id, pkg_id: PackageID, dep_id: DependencyID, pkg_res: *const Resolution, dep: anytype, link_strategy: Symlinker.Strategy) sys.Maybe(void) {
+pub fn storePathLen() usize {
+            var store_dir = DeinitGuard(PathAuto){ .val = .initTopLevelDir() };
+            _ = &store_dir;
+            var __store_dir_moved = false; _ = &__store_dir_moved;
+            defer if (!__store_dir_moved) { __store_dir_moved = true; const __T = @TypeOf(store_dir); if (@typeInfo(__T) == .optional) { if (store_dir) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { store_dir.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = store_dir; _drop_val.__cp_deinit(); } };
+            _ = store_dir.val.append("node_modules/.bun");
+            return store_dir.val.slice().len;
+    }
+
+pub fn removePlantedLinks(self: Installer, path: []const u8, real_len_in: usize) !void {
+        _ = self;
+            const separators: []const u8 = (if (comptime Environment.isWindows) "/\\" else "/");
+            var real_len = real_len_in;
+            _ = &real_len;
+            while ((real_len < path.len)) {
+                const rest = path[(real_len + 1)..];
+                const sep_idx = ((std.mem.indexOfAny(u8, rest, separators)) orelse (rest.len));
+                real_len = (real_len + (1 + sep_idx));
+                var buf: bun.PathBuffer = undefined;
+                _ = &buf;
+                const sub = path[0..real_len];
+                _ = @memcpy(buf[0..sub.len], sub);
+                buf[cp_cast_int(usize, sub.len)] = 0;
+                const zpath: [:0]const u8 = buf[0..sub.len :0];
+                switch (sys.lstat(zpath)) {
+.result => |st| {
+if (std.posix.S.ISLNK(@as(u32, @intCast(st.mode)))) {
+                    if ((sys.unlink(zpath) == .err)) {
+                        if (comptime Environment.isWindows) {
+                            if (sys.rmdir(zpath).unwrap()) |_| {} else |__ce_8| { _ = &__ce_8; return error.SystemError; }
+                        } else {
+                            return error.SystemError;
+                        }
+                    }
+                }
+},
+.err => |err| {
+const errno = err.getErrno();
+                if (((errno != .NOENT) and (errno != .NOTDIR))) {
+                    return error.SystemError;
+                }
+},
+}
+            }
+    }
+
+pub fn removePlantedLinksIn(self: *Installer, entry_id: Store.Entry.Id, real_len: usize) !void {
+            if (self.is_new_bun_modules) {
+                return;
+            }
+            var bin = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
+            _ = &bin;
+            var __bin_moved = false; _ = &__bin_moved;
+            defer if (!__bin_moved) { __bin_moved = true; const __T = @TypeOf(bin); if (@typeInfo(__T) == .optional) { if (bin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { bin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = bin; _drop_val.__cp_deinit(); } };
+            _ = self.appendRealStoreNodeModulesPath((&bin.val), entry_id, .final);
+            const nm_len = bin.val.slice().len;
+            _ = bin.val.append(".bin");
+            _ = try self.removePlantedLinks(bin.val.slice(), real_len);
+            var pkg = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
+            _ = &pkg;
+            var __pkg_moved = false; _ = &__pkg_moved;
+            defer if (!__pkg_moved) { __pkg_moved = true; const __T = @TypeOf(pkg); if (@typeInfo(__T) == .optional) { if (pkg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { pkg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = pkg; _drop_val.__cp_deinit(); } };
+            _ = self.appendStorePath((&pkg.val), entry_id);
+            const pkg_slice = pkg.val.slice();
+            const node_id = self.store.entries.items(.node_id)[@as(usize, @intCast(entry_id.get()))];
+            const pkg_id = self.store.nodes.items(.pkg_id)[@as(usize, @intCast(node_id.get()))];
+            const pkg_res = self.lockfile.packages.items(.resolution)[@as(usize, @intCast(pkg_id))];
+            const target_slice = (if (pkg_res.canEnqueueInstallTask()) ((pkg.val.dirname()) orelse ("")) else pkg_slice);
+            _ = try self.removePlantedLinks(target_slice, nm_len);
+    }
+
+pub fn linkSingleDependency(self: *Installer, entry_id: Store.Entry.Id, pkg_id: PackageID, dep_id: DependencyID, pkg_res: *const Resolution, dep: anytype, link_strategy: Symlinker.Strategy) sys.Maybe(bool) {
             const string_buf = self.lockfile.buffers.string_bytes.items;
             const dependencies = self.lockfile.buffers.dependencies.items;
             const pkgs = self.lockfile.packages.slice();
@@ -1605,7 +1765,7 @@ pub fn linkSingleDependency(self: *Installer, entry_id: Store.Entry.Id, pkg_id: 
             const dep_pkg_id = self.store.nodes.items(.pkg_id)[@as(usize, @intCast(dep_node_id.get()))];
             if ((pkgs.items(.resolution)[@as(usize, @intCast(dep_pkg_id))].tag == .symlink)) {
                 if ((!((sys.directoryExistsAt(FD.cwd(), dep_store_path.val.sliceZ()).asValue()) orelse (false)))) {
-                    return .success;
+                    return .{ .result = false };
                 }
             }
             var target = DeinitGuard(RelPathAuto){ .val = target: {
@@ -1781,7 +1941,7 @@ return .success;
 },
 .err => |err| {
 if ((!self.isRenameCollision(err))) {
-                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 return .initErr(err);
             }
             if (self.manager.options.enable.force_install) {
@@ -1793,22 +1953,22 @@ if ((!self.isRenameCollision(err))) {
                 _ = old.val.appendFmt("{f}.old-{x}", .{ Store.Entry.fmtGlobalStorePath(entry_id, self.store, self.lockfile), bun.fastRandom() });
                 if (sys.renameat(FD.cwd(), final.val.sliceZ(), FD.cwd(), old.val.sliceZ()).asErr()) |swap_err| {
                     _ = &swap_err;
-                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_8| { _ = &__ce_8;  }
+                    if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
                     return .initErr(swap_err);
                 }
                 switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
 .result => {
-if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_9| { _ = &__ce_9;  }
+if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 return .success;
 },
 .err => |publish_err| {
-if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
-                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
+if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (FD.cwd().deleteTree(old.val.slice())) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 return (if (self.isRenameCollision(publish_err)) .success else .initErr(publish_err));
 },
 }
             }
-            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (FD.cwd().deleteTree(staging.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
             return .success;
 },
 }
@@ -1847,7 +2007,7 @@ switch (err.getErrno()) {
 .NOENT => {
 if (dest.val.dirname()) |parent| {
                 _ = &parent;
-                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_15| { _ = &__ce_15;  }
             }
 },
 .EXIST => {
@@ -1861,7 +2021,7 @@ const is_symlink = (if (comptime Environment.isWindows) (if (sys.getFileAttribut
                     _ = sys.unlink(dest.val.sliceZ());
                 }
             } else {
-                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                if (FD.cwd().deleteTree(dest.val.slice())) |_| {} else |__ce_16| { _ = &__ce_16;  }
             }
 },
 else => {
@@ -2057,5 +2217,5 @@ pub fn doSymlinkGlobalStore(d: [:0]const u8, t: [:0]const u8) sys.Maybe(void) {
 
 pub fn needsCopy(hardlink_err: bun.sys.Error) bool {
         const errno_val = hardlink_err.getErrno();
-        return ((hardlink_err.syscall == .link) and (((errno_val == .XDEV) or (errno_val == .ACCES)) or (errno_val == .PERM)));
+        return ((hardlink_err.syscall == .link) and ((((errno_val == .XDEV) or (errno_val == .ACCES)) or (errno_val == .PERM)) or (errno_val == .OPNOTSUPP)));
 }

@@ -449,6 +449,11 @@ export class FetchTasklet {
             _.result.certificate_info = null;
         }
 
+        if (dns_hostname := _.result.dns_hostname) {
+            default_allocator.free(dns_hostname);
+            _.result.dns_hostname = null;
+        }
+
         _.request_headers.entries.deinit(allocator);
         _.request_headers.buf.deinit(allocator);
         _.request_headers = Headers{ .allocator = undefined };
@@ -940,6 +945,23 @@ export class FetchTasklet {
         }
 
         const fail_err = _.result.fail.?;
+        if (fail_err == error.DNSResolveFailed) {
+            if (dns_err := bun.c_ares.Error.initEAI(_.result.dns_error)) {
+                const hostname_slice = _.result.dns_hostname ?? "";
+                const code_full = bun.c_ares.Error.code(dns_err);
+                const dns_code_str = code_full[4..];
+                const fetch_dns_error = jsc.SystemError{
+                    .errno = @intFromEnum(dns_err),
+                    .code = BunString.static(dns_code_str),
+                    .message = handleOom(BunString.createFormat("getaddrinfo {s} {s}", .{ dns_code_str, hostname_slice })),
+                    .syscall = BunString.static("getaddrinfo"),
+                    .hostname = BunString.cloneUTF8(hostname_slice),
+                    .path = path,
+                };
+                return .{ .SystemTypeError = fetch_dns_error };
+            }
+        }
+
         const code_str: [:0]const u8 = if (fail_err == error.ConnectionClosed)
             "ECONNRESET"
         else if (fail_err == error.ConnectionRefused)
@@ -1540,9 +1562,18 @@ export class FetchTasklet {
 
         const prev_metadata = task.result.metadata;
         const prev_cert_info = task.result.certificate_info;
+        const prev_dns_hostname = task.result.dns_hostname;
         const prev_can_stream = task.result.can_stream;
         task.result = result;
         task.result.can_stream = task.result.can_stream || prev_can_stream;
+
+        if (task.result.dns_hostname == null) {
+            if (dns_hostname := prev_dns_hostname) {
+                task.result.dns_hostname = dns_hostname;
+            }
+        } else if (prev_dns_hostname != null) {
+            default_allocator.free(prev_dns_hostname.?);
+        }
 
         if (task.result.certificate_info == null) {
             if (cert_info := prev_cert_info) {

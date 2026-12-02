@@ -2796,10 +2796,10 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                 }
             }
             const position: ?ReadPosition = (if ((position_int >= 0)) position_int else null);
-            const pinned = (if (arguments.will_be_async) (blk: {
+            const pinned = (if (arguments.will_be_async) ((blk: {
             break :blk JSC__JSValue__pinArrayBuffer(buffer_value);
 
-}) else false);
+}) == 1) else false);
             if (pinned) {
                 if (Buffer.fromJS(ctx, buffer_value)) |b| {
                     _ = &b;
@@ -6631,7 +6631,7 @@ const linux = std.os.linux;
 const posix = std.posix;
 const system = std.posix.system;
 
-extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 

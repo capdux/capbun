@@ -73,6 +73,7 @@ pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) 
 pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
+pub const package_json_write_back = @import("./package_json_write_back.zig");
 pub const security_scanner = @import("./security_scanner.zig");
 pub const hoisted_install = @import("../hoisted_install.zig");
 pub const isolated_install = @import("../isolated_install.zig");
@@ -604,7 +605,7 @@ loaded_package_count = manager.lockfile.packages.len;
                         const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
                         if (std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) |_| {
                             manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dependency_i)] = invalid_package_id;
-                            _ = (blk_catch_0: { break :blk_catch_0 ((manager.enqueueDependencyWithMain(@as(u32, @intCast(dependency_i)), (&dependency), invalid_package_id, false)) catch |e| { _ = &e; break :blk_catch_0 addDependencyError(manager, (&dependency), e); }); });
+                            if (manager.enqueueDependencyWithMain(@as(u32, @intCast(dependency_i)), (&dependency), invalid_package_id, false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dependency), e); }
                         }
                     }
                 }
@@ -622,7 +623,7 @@ loaded_package_count = manager.lockfile.packages.len;
                             continue;
                         }
                         manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = invalid_package_id;
-                        _ = (blk_catch_1: { break :blk_catch_1 ((manager.enqueueDependencyWithMain(dep_id, (&dep), invalid_package_id, false)) catch |e| { _ = &e; break :blk_catch_1 addDependencyError(manager, (&dep), e); }); });
+                        if (manager.enqueueDependencyWithMain(dep_id, (&dep), invalid_package_id, false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dep), e); }
                     }
                 }
             }
@@ -638,7 +639,7 @@ loaded_package_count = manager.lockfile.packages.len;
                         if ((mapping[@as(usize, @intCast(counter_i))] == invalid_package_id)) {
                             const dependency_i = (@as(u32, @intCast(counter_i)) + off);
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
-                            _ = (blk_catch_2: { break :blk_catch_2 ((manager.enqueueDependencyWithMain(dependency_i, (&dependency), manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_i))], false)) catch |e| { _ = &e; break :blk_catch_2 addDependencyError(manager, (&dependency), e); }); });
+                            if (manager.enqueueDependencyWithMain(dependency_i, (&dependency), manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_i))], false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dependency), e); }
                         }
                     }
                 }
@@ -779,6 +780,7 @@ else => {
                 }
             }
             _ = manager.verifyResolutions(log_level);
+            _ = try package_json_write_back.editAfterResolve(manager);
             if ((manager.options.security_scanner != null)) {
                 const is_subcommand_to_run_scanner = ((((manager.subcommand == .add) or (manager.subcommand == .update)) or (manager.subcommand == .install)) or (manager.subcommand == .remove));
                 if (is_subcommand_to_run_scanner) {
@@ -869,7 +871,7 @@ else => {
                                     inline for (0..entries.len) |i| {
                                         if (entries[@as(usize, @intCast(i))]) |entry| {
                                             _ = &entry;
-                                            _ = (blk_catch_4: { break :blk_catch_4 ((@field(manager.lockfile.scripts, Lockfile.Scripts.names[@as(usize, @intCast(i))]).append(manager.lockfile.allocator, entry)) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+                                            if (@field(manager.lockfile.scripts, Lockfile.Scripts.names[@as(usize, @intCast(i))]).append(manager.lockfile.allocator, entry)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                                         }
                                     }
                                 }
@@ -883,7 +885,7 @@ else => {
                                 inline for (0..entries.len) |i| {
                                     if (entries[@as(usize, @intCast(i))]) |entry| {
                                         _ = &entry;
-                                        _ = (blk_catch_5: { break :blk_catch_5 ((@field(manager.lockfile.scripts, Lockfile.Scripts.names[@as(usize, @intCast(i))]).append(manager.lockfile.allocator, entry)) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+                                        if (@field(manager.lockfile.scripts, Lockfile.Scripts.names[@as(usize, @intCast(i))]).append(manager.lockfile.allocator, entry)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                                     }
                                 }
                             }
@@ -1143,9 +1145,9 @@ pub fn addDependencyError(manager: *PackageManager, dependency: *const Dependenc
         const fmt_str: []const u8 = "error occurred while resolving {f}";
         const path_arg = bun.fmt.fmtPath(u8, lockfile.str((&dependency.realname())), .{ .path_sep = (if ((dependency.version.tag == .folder)) .@"auto" else .@"any") });
         if ((dependency.behavior.isOptional() or dependency.behavior.isPeer())) {
-            _ = ((manager.log.addWarningWithNote(null, .{}, manager.allocator, @errorName(e), fmt_str, .{ path_arg })) catch unreachable);
+            _ = (manager.log.addWarningWithNote(null, .{}, manager.allocator, @errorName(e), fmt_str, .{ path_arg })) catch unreachable;
         } else {
-            _ = ((manager.log.addZigErrorWithNote(manager.allocator, e, fmt_str, .{ path_arg })) catch unreachable);
+            _ = (manager.log.addZigErrorWithNote(manager.allocator, e, fmt_str, .{ path_arg })) catch unreachable;
         }
 }
 
@@ -1161,13 +1163,13 @@ pub fn isDone(closure: *@This()) bool {
             _ = &mgr;
             while (true) {
                 if (comptime check_peers) {
-                    _ = (blk_catch_0: { break :blk_catch_0 ((mgr.processPeerDependencyList()) catch |e| { _ = &e; closure.err = e;
-                    return true; }); });
+                    if (mgr.processPeerDependencyList()) |_| {} else |e| { _ = &e; closure.err = e;
+                    return true; }
                 }
                 _ = mgr.drainDependencyList();
                 const _pkg_mgr_ptr_sample: *PackageManager = undefined;
-                _ = (blk_catch_1: { break :blk_catch_1 ((mgr.runTasks(@TypeOf(_pkg_mgr_ptr_sample), mgr, .{ .onExtract = .{}, .onResolve = .{}, .onPackageManifestError = .{}, .onPackageDownloadError = .{}, .progress_bar = true }, check_peers, mgr.options.log_level)) catch |e| { _ = &e; closure.err = e;
-                return true; }); });
+                if (mgr.runTasks(@TypeOf(_pkg_mgr_ptr_sample), mgr, .{ .onExtract = .{}, .onResolve = .{}, .onPackageManifestError = .{}, .onPackageDownloadError = .{}, .progress_bar = true }, check_peers, mgr.options.log_level)) |_| {} else |e| { _ = &e; closure.err = e;
+                return true; }
                 if (comptime check_peers) {
                     if ((mgr.peer_dependencies.readableLength() > 0)) {
                         continue;

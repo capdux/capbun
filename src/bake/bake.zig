@@ -510,14 +510,16 @@ pub fn addReactInstallCommandNote(log: *bun.logger.Log) !void {
             _ = try log.addMsg(.{ .kind = .note, .data = try bun.logger.rangeData(null, bun.logger.Range.none, (("Install the built in react integration with \"" ++ react_install_command) ++ "\"")).cloneLineText(log.clone_line_text, log.msgs.allocator) });
     }
 
-pub fn resolve(self: Framework, server: *bun.resolver.Resolver, client: *bun.resolver.Resolver, arena: Allocator) !Framework {
-            var clone = self;
+pub fn resolve(self: *const Framework, server: *bun.resolver.Resolver, client: *bun.resolver.Resolver, arena: Allocator) !Framework {
+            var clone: Framework = self.*;
             _ = &clone;
             var had_errors: bool = false;
             _ = &had_errors;
-            if (clone.react_fast_refresh) |*react_fast_refresh| {
-                _ = &react_fast_refresh;
-                _ = self.resolveHelper(client, (&(react_fast_refresh.*).import_source), (&had_errors), "react refresh runtime");
+            if ((clone.react_fast_refresh != null)) {
+                var rfr = clone.react_fast_refresh.?;
+                _ = &rfr;
+                _ = self.resolveHelper(client, (&rfr.import_source), (&had_errors), "react refresh runtime");
+                clone.react_fast_refresh = rfr;
             }
             if (clone.server_components) |*sc| {
                 _ = &sc;
@@ -642,10 +644,10 @@ pub fn initTranspilerWithOptions(self: *Framework, arena: std.mem.Allocator, log
                 out.options.env.behavior = bundler_options.env;
                 out.options.env.prefix = ((bundler_options.env_prefix) orelse (""));
             }
+            out.options.jsx.development = (mode == .development);
             out.resolver.opts = out.options;
             _ = out.configureLinker();
             _ = try out.configureDefines();
-            out.options.jsx.development = (mode == .development);
             _ = try addImportMetaDefines(arena, out.options.define, mode, (switch (renderer) {
 .client => .client,
 .server, .ssr => .server,

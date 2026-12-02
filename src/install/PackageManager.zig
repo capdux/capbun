@@ -139,6 +139,11 @@ else => true,
     }
 };
 
+pub const RetryQueue = struct {
+    announced: bool = false,
+    announced_asked: u16 = 0,
+};
+
 pub fn CloseGuard(comptime T: type) type {
     return struct {
         ptr: ?*T = null,
@@ -260,6 +265,7 @@ async_network_task_queue: AsyncNetworkTaskQueue = .{},
 network_tarball_batch: ThreadPool.Batch = .{},
 network_resolve_batch: ThreadPool.Batch = .{},
 network_task_fifo: NetworkQueue = undefined,
+retry_queue: RetryQueue = .{},
 patch_apply_batch: ThreadPool.Batch = .{},
 patch_calc_hash_batch: ThreadPool.Batch = .{},
 patch_task_fifo: PatchTaskFifo = PatchTaskFifo.init(),

@@ -351,11 +351,12 @@ pub fn onTimeout(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
         }
 
 pub fn onConnectError(ptr: AnyPtr, socket: SocketHandler(ssl), _: c_int) void {
+                const dns_error = socket.dnsError();
                 const tagged = HTTPContext(ssl).getTagged(ptr);
                 _ = HTTPContext(ssl).markTaggedSocketAsDead(socket, tagged);
                 if (tagged.get(bun.http)) |client| {
                     _ = &client;
-                    _ = client.onConnectError();
+                    _ = client.onConnectError(dns_error);
                 } else {
                     _ = bun.http.unregisterAbortTrackerForSocket(ssl, socket);
                 }

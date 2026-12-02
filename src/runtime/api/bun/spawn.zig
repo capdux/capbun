@@ -175,6 +175,8 @@ pub const BunSpawnAttr = struct {
     flags: u16 = 0,
     reset_signals: bool = false,
     linux_pdeathsig: i32 = 0,
+    uid: ?u32 = null,
+    gid: ?u32 = null,
 
 pub fn init() !BunSpawnAttr {
             return .{};
@@ -444,6 +446,10 @@ pub const PosixBunSpawnRequest = extern struct {
     actions: BunSpawnActionsList = .{},
     pty_slave_fd: i32 = -1,
     linux_pdeathsig: i32 = 0,
+    uid: u32 = 0,
+    gid: u32 = 0,
+    set_uid: bool = false,
+    set_gid: bool = false,
 
 pub extern "c" fn posix_spawn_bun(pid: *c_int, path: [*:0]const u8, request: *const PosixBunSpawnRequest, argv: [*:null]OptCStr, envp: [*:null]OptCStr) callconv(.c) isize;
 
@@ -481,12 +487,18 @@ pub fn spawnZ(path: [*:0]const u8, actions: ?Actions, attr: ?Attr, argv: [*:null
             _ = &new_process_group;
             var linux_pdeathsig: i32 = 0;
             _ = &linux_pdeathsig;
+            var uid: ?u32 = null;
+            _ = &uid;
+            var gid: ?u32 = null;
+            _ = &gid;
             if (attr) |a| {
                 _ = &a;
                 pty_slave_fd = a.pty_slave_fd;
                 detached = a.detached;
                 new_process_group = a.new_process_group;
                 linux_pdeathsig = a.linux_pdeathsig;
+                uid = a.uid;
+                gid = a.gid;
             }
             var act_ptr: ?[*]const BunSpawnAction = null;
             _ = &act_ptr;
@@ -500,9 +512,9 @@ pub fn spawnZ(path: [*:0]const u8, actions: ?Actions, attr: ?Attr, argv: [*:null
                 act_len = act.actions.items.len;
                 chdir_buf = act.chdir_buf;
             }
-            const use_bun_spawn = ((Environment.isLinux or Environment.isFreeBSD) or (Environment.isMac and (pty_slave_fd >= 0)));
+            const use_bun_spawn = ((Environment.isLinux or Environment.isFreeBSD) or (Environment.isMac and (((pty_slave_fd >= 0) or (uid != null)) or (gid != null))));
             if (use_bun_spawn) {
-                return PosixBunSpawnRequest.spawn(path, .{ .chdir_buf = chdir_buf, .detached = detached, .new_process_group = new_process_group, .actions = .{ .ptr = act_ptr, .len = act_len }, .pty_slave_fd = pty_slave_fd, .linux_pdeathsig = linux_pdeathsig }, argv, envp);
+                return PosixBunSpawnRequest.spawn(path, .{ .chdir_buf = chdir_buf, .detached = detached, .new_process_group = new_process_group, .actions = .{ .ptr = act_ptr, .len = act_len }, .pty_slave_fd = pty_slave_fd, .linux_pdeathsig = linux_pdeathsig, .uid = ((uid) orelse (0)), .gid = ((gid) orelse (0)), .set_uid = (uid != null), .set_gid = (gid != null) }, argv, envp);
             }
             if (comptime Environment.isMac) {
                 var posix_actions = (blk_catch_0: { break :blk_catch_0 ((PosixActions.init()) catch |__ce_0| { _ = &__ce_0; return PidMaybe{ .@"err" = .{ .errno = @intFromEnum(std.c.E.NOMEM), .syscall = .posix_spawn } }; }); });
@@ -531,10 +543,10 @@ pub fn spawnZ(path: [*:0]const u8, actions: ?Actions, attr: ?Attr, argv: [*:null
                         flags = (flags | bun.c.POSIX_SPAWN_SETPGROUP);
                     }
                     if ((flags != 0)) {
-                        _ = (blk_catch_2: { break :blk_catch_2 ((posix_attr.set(flags)) catch |__ce_2| { _ = &__ce_2;  }); });
+                        if (posix_attr.set(flags)) |_| {} else |__ce_2| { _ = &__ce_2;  }
                     }
                     if (a.reset_signals) {
-                        _ = (blk_catch_3: { break :blk_catch_3 ((posix_attr.resetSignals()) catch |__ce_3| { _ = &__ce_3;  }); });
+                        if (posix_attr.resetSignals()) |_| {} else |__ce_3| { _ = &__ce_3;  }
                     }
                 }
                 if (actions) |act| {
@@ -543,22 +555,22 @@ pub fn spawnZ(path: [*:0]const u8, actions: ?Actions, attr: ?Attr, argv: [*:null
                         _ = &action;
                         switch (action.kind) {
 .close => {
-_ = (blk_catch_4: { break :blk_catch_4 ((posix_actions.close(bun.FD.fromNative(action.fds[0]))) catch |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
+if (posix_actions.close(bun.FD.fromNative(action.fds[0]))) |_| {} else |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
                             _ = bun.sys.syslog("posix_spawn_file_actions_addclose({d}) failed: {s}", .{ action.fds[0], @errorName(e) });
                         }
-                        return spawnActionError(e, path); }); });
+                        return spawnActionError(e, path); }
 },
 .dup2 => {
-_ = (blk_catch_5: { break :blk_catch_5 ((posix_actions.dup2(bun.FD.fromNative(action.fds[0]), bun.FD.fromNative(action.fds[1]))) catch |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
+if (posix_actions.dup2(bun.FD.fromNative(action.fds[0]), bun.FD.fromNative(action.fds[1]))) |_| {} else |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
                             _ = bun.sys.syslog("posix_spawn_file_actions_adddup2({d}, {d}) failed: {s}", .{ action.fds[0], action.fds[1], @errorName(e) });
                         }
-                        return spawnActionError(e, path); }); });
+                        return spawnActionError(e, path); }
 },
 .open => {
-_ = (blk_catch_6: { break :blk_catch_6 ((posix_actions.openZ(bun.FD.fromNative(action.fds[0]), action.path.?, (if (comptime @typeInfo(@TypeOf(action.flags)) == .@"enum") cp_cast_int(i32, @intFromEnum(action.flags)) else cp_cast_int(i32, action.flags)), (if (comptime @typeInfo(@TypeOf(action.mode)) == .@"enum") cp_cast_int(i32, @intFromEnum(action.mode)) else cp_cast_int(i32, action.mode)))) catch |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
+if (posix_actions.openZ(bun.FD.fromNative(action.fds[0]), action.path.?, (if (comptime @typeInfo(@TypeOf(action.flags)) == .@"enum") cp_cast_int(i32, @intFromEnum(action.flags)) else cp_cast_int(i32, action.flags)), (if (comptime @typeInfo(@TypeOf(action.mode)) == .@"enum") cp_cast_int(i32, @intFromEnum(action.mode)) else cp_cast_int(i32, action.mode)))) |_| {} else |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
                             _ = bun.sys.syslog("posix_spawn_file_actions_addopen({d}, {s}, {d}, {d}) failed: {s}", .{ action.fds[0], action.path.?, action.flags, action.mode, @errorName(e) });
                         }
-                        return spawnActionError(e, path); }); });
+                        return spawnActionError(e, path); }
 },
 .none => {
 
@@ -567,10 +579,10 @@ _ = (blk_catch_6: { break :blk_catch_6 ((posix_actions.openZ(bun.FD.fromNative(a
                     }
                     if (act.chdir_buf) |chdir_path| {
                         _ = &chdir_path;
-                        _ = (blk_catch_7: { break :blk_catch_7 ((posix_actions.chdir(bun.span(chdir_path))) catch |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
+                        if (posix_actions.chdir(bun.span(chdir_path))) |_| {} else |e| { _ = &e; if (comptime bun.Environment.allow_assert) {
                             _ = bun.sys.syslog("posix_spawn_file_actions_addchdir({s}) failed: {s}", .{ chdir_path, @errorName(e) });
                         }
-                        return spawnActionError(e, path); }); });
+                        return spawnActionError(e, path); }
                     }
                 }
                 var pid: pid_t = undefined;

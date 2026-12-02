@@ -269,7 +269,7 @@ pub fn editUpdateNoArgs(manager: *PackageManager, current_package_json: *Expr, o
                                     alias_at_index = at_index;
                                 }
                             }
-                            const key_str = ((try key.asStringCloned(allocator)) orelse (unreachable));
+                            const key_str = ((try key.asStringCloned(allocator)) orelse unreachable);
                             const entry = bun.handleOom(manager.updating_packages.getOrPut(allocator, key_str));
                             if (entry.found_existing) {
                                 continue;
@@ -775,4 +775,10 @@ else => try allocator.dupe(u8, (request.*).version.literal.slice((request.*).ver
 });
             }
         }
+}
+
+pub fn editCatalogsAfterUpdate(manager: *PackageManager, root_package_json: *Expr) !bool {
+        _ = &root_package_json;
+        _ = manager.updating_catalogs.clearRetainingCapacity();
+        return false;
 }

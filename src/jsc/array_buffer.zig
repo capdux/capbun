@@ -274,7 +274,7 @@ pub fn isDetached(self: ArrayBuffer) bool {
             return (self.ptr == null);
     }
 
-pub fn pin(self: ArrayBuffer) bool {
+pub fn pin(self: ArrayBuffer) u8 {
             return (blk: {
             break :blk JSC__JSValue__pinArrayBuffer(self.value);
 
@@ -650,7 +650,7 @@ const jsc = bun.jsc;
 pub const BinaryType = ArrayBufferBinaryType;
 pub const TypedArrayType = ArrayBufferTypedArrayType;
 
-extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) bool;
+extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
 

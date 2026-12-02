@@ -24,6 +24,28 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-02 Batches 548R–567A 新增转绿（`1.4.5-release`，累计 `1,775` 绿 + `349` 冻结 = `2,124 / 2,339 (90.8%)`，剩余 `215`）**：
+  - `test/cli/run/multi-run.test.ts` (132 pass, 0 fail, `release` 0.88s)
+  - `test/cli/install/bun-run.test.ts` (319 pass, 5 skip, 0 fail, `release` 0.69s)
+  - `test/js/bun/sourcemap/internal-sourcemap-roundtrip.test.ts` (23 pass, 0 fail, `release` + `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1` 0.54s)
+  - `test/js/bun/test/expect/huge-failure-message.test.ts` (1 pass, 0 fail, `release` 8.85s)
+  - `test/cli/install/bun-install-hardlink-fallback.test.ts` (10 pass, 0 fail, `release` 0.36s)
+  - `test/js/node/watch/fs.watch.test.ts` (48 pass, 7 skip, 0 fail, `release` 2.36s)
+  - `test/js/web/streams/sync-pull-fast-path.test.ts` (7 pass, 0 fail, `release` 0.42s)
+  - `test/js/bun/shell/shell-pipe-read-fault.test.ts` (9 pass, 3 skip, 0 fail, `release` 0.32s)
+  - `test/bundler/bun-build-compile-sourcemap.test.ts` (9 pass, 0 fail, `release` 6.82s)
+  - `test/cli/run/run-propagate-sigkill.test.ts` (6 pass, 0 fail, `release` 0.32s)
+  - `test/js/web/fetch/client-fetch.test.ts` (34 pass, 2 todo, 0 fail, `release` 0.60s)
+  - `test/bundler/bun-build-compile-wasm.test.ts` (1 pass, 0 fail, `release` 2.98s)
+  - `test/cli/run/cpu-prof.test.ts` (13 pass, 0 fail, `release` 0.51s)
+  - `test/cli/install/isolated-relink.test.ts` (6 pass, 1 skip, 0 fail, `release` 0.27s)
+  - `test/js/bun/dns/dns-prefetch.test.ts` (4 pass, 0 fail, `release` 0.19s)
+  - `test/js/valkey/valkey-tls-verify.test.ts` (15 pass, 0 fail, `release` 0.22s)
+  - `test/cli/install/install-fd-leak.test.ts` (4 pass, 0 fail, `release` 0.86s)
+  - `test/cli/install/bun-pm-scan.test.ts` (19 pass, 0 fail, `release` 1.33s)
+  - `test/cli/install/bunx-directories-bin.test.ts` (4 pass, 0 fail, `release` 0.20s)
+  - `test/cli/install/bun-install-stalled-tls.test.ts` (5 pass, 0 fail, `release` 8.20s)
+
 - **2026-12-02 Batches 442R–547A 新增转绿与冻结（`1.4.5-debug` + `1.4.5-release` 去超时收割，累计 `1,755` 绿 + `349` 冻结 = `2,104 / 2,339 (90.0%)`，剩余 `235`）**：
   - `test/js/web/websocket/websocket-blob.test.ts` (12 pass, 0 fail, `release` 0.20s)
   - `test/js/bun/http/fetch-file-upload.test.ts` (11 pass, 0 fail, `release` 1.15s)

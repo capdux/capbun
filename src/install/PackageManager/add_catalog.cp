@@ -463,7 +463,7 @@ fn existingSlot(allocator: Allocator, package_json: *const Expr, name: []const u
 }
 
 fn catalogGroupOf(reference: []const u8): []const u8 {
-    return strings.trim(reference["catalog:".len..], &strings.whitespace_chars);
+    return strings.trim(reference["catalog:".len..], strings.whitespace_chars);
 }
 
 fn referencesFlagGroup(slot: []const u8, flag: []const u8): bool {
@@ -471,9 +471,10 @@ fn referencesFlagGroup(slot: []const u8, flag: []const u8): bool {
 }
 
 fn findAdd(adds: []Add, name_hash: PackageNameHash, group: []const u8): (*Add)? {
-    for (*add of adds) {
-        if (add.name_hash == name_hash && sameCatalogName(add.group, group)) {
-            return add;
+    let i: usize = 0;
+    while (i < adds.len) : (i += 1) {
+        if (adds[i].name_hash == name_hash && sameCatalogName(adds[i].group, group)) {
+            return &adds[i];
         }
     }
     return null;
@@ -567,9 +568,11 @@ fn recordAdd(
     }
 }
 
+type UpdateRequestSlice = []UpdateRequest;
+
 fn dropAlreadyCataloged(
     allocator: Allocator,
-    updates: *[]UpdateRequest,
+    updates: *UpdateRequestSlice,
     package_json: *const Expr,
     root_entries: []const RootEntry,
     flag: []const u8,
@@ -720,7 +723,7 @@ struct Captured {
 
 pub fn editTarget(
     manager: *PackageManager,
-    updates: *[]UpdateRequest,
+    updates: *UpdateRequestSlice,
     package_json: *Expr,
     dependency_list: []const u8,
     options: EditOptions,
@@ -761,7 +764,7 @@ pub fn editTarget(
             const decision = settleResolvedPositional(
                 allocator,
                 &manager.catalog_add,
-                request,
+                &request,
                 manager.lockfile,
                 package_json,
                 dependency_list,
@@ -796,15 +799,15 @@ pub fn editTarget(
         } else {
             if (ref_val := existing_ref) {
                 if (flag != null) {
-                    * = recordAdd(allocator, &manager.catalog_add, request, catalogGroupOf(ref_val), null, label, quiet);
+                    * = recordAdd(allocator, &manager.catalog_add, &request, catalogGroupOf(ref_val), null, label, quiet);
                     literal = ref_val;
-                } else if (!hasExplicitVersion(request)) {
+                } else if (!hasExplicitVersion(&request)) {
                     literal = ref_val;
                 } else {
                     continue;
                 }
             } else if (f := flag) {
-                const decision = recordAdd(allocator, &manager.catalog_add, request, f, existing, label, quiet);
+                const decision = recordAdd(allocator, &manager.catalog_add, &request, f, existing, label, quiet);
                 if (decision == .convert) {
                     literal = flag_literal.?;
                 } else {
@@ -834,10 +837,11 @@ pub fn editTarget(
 }
 
 fn exactWithin(wanted: []const u8, entry: []const u8): bool {
+    if (strings.trim(entry, strings.whitespace_chars).len == 0) return false;
     const q1 = Semver.Query.parse(bun.default_allocator, wanted, SlicedString.init(wanted, wanted)) catch return false;
     const version = q1.getExactVersion() ?? return false;
     const q2 = Semver.Query.parse(bun.default_allocator, entry, SlicedString.init(entry, entry)) catch return false;
-    return !q2.isEmpty() && q2.satisfies(version, entry, wanted);
+    return q2.satisfies(version, entry, wanted);
 }
 
 fn alphabetizeAppended(allocator: Allocator, root: *const Expr, adds: []const Add, appended: []const usize) {
@@ -1061,7 +1065,7 @@ pub fn editRootAfterInstall(manager: *const PackageManager, root_package_json: *
             },
             .seeded => {
                 if (pkg_id == invalid_package_id) continue;
-                const seed = lockfile.catalogs.get(lockfile, Semver.String.from(add.group), Semver.String.from(add.name)) ?? continue;
+                const seed = lockfile.catalogs.getBySlice(lockfile, add.group, add.name) ?? continue;
                 if (seed.version.tag != .dist_tag) continue;
                 let lit_buf = std.array_list.Managed(u8).init(allocator);
                 const w = lit_buf.writer();

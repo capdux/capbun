@@ -837,7 +837,9 @@ pub fn hasFinished(self: *Cmd) bool {
 }
 
 pub fn onExit(self: *Cmd, exit_code: ExitCode) void {
-        self.exit_code = exit_code;
+        if ((self.exit_code == null)) {
+            self.exit_code = exit_code;
+        }
         const has_finished = self.hasFinished();
         _ = log("cmd exit code={d} has_finished={} ({x})", .{ exit_code, has_finished, (blk: {
         break :blk @intFromPtr(self);

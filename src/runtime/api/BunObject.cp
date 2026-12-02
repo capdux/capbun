@@ -1331,6 +1331,15 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.
                     if (route_list_object != .zero) {
                         ServerType.js.routeListSetCached(obj, globalObject, route_list_object);
                     }
+                    if (server.config.onRequest != .zero) {
+                        ServerType.js.onRequestSetCached(obj, globalObject, server.config.onRequest);
+                    }
+                    if (server.config.onError != .zero) {
+                        ServerType.js.onErrorSetCached(obj, globalObject, server.config.onError);
+                    }
+                    if (server.config.onNodeHTTPRequest != .zero) {
+                        ServerType.js.onNodeHTTPRequestSetCached(obj, globalObject, server.config.onNodeHTTPRequest);
+                    }
                     server.js_value.setStrong(obj, globalObject);
 
                     if (config.allow_hot) {

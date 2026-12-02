@@ -308,11 +308,7 @@ const IncomingMessagePrototype = {
     this.emit("prefinish");
   },
   _destroy: function IncomingMessage_destroy(err, cb) {
-    const shouldEmitAborted =
-      !this[abortedSymbol] &&
-      (!this.readableEnded ||
-        !this.complete ||
-        Boolean(this.socket?._httpMessage && !this.socket._httpMessage.writableFinished));
+    const shouldEmitAborted = !this[abortedSymbol] && (!this.readableEnded || !this.complete);
 
     if (shouldEmitAborted) {
       this[abortedSymbol] = true;

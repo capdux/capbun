@@ -60,7 +60,7 @@ void JSNodeHTTPServerSocket::clearSocketData(bool upgraded, us_socket_t* socket)
 void JSNodeHTTPServerSocket::close()
 {
     if (socket) {
-        us_socket_close(socket, 0, nullptr);
+        us_socket_close(socket, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
     }
 }
 

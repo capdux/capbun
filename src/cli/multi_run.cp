@@ -455,6 +455,45 @@ pub struct FilteredPackage {
     PATH: []const u8,
 }
 
+pub struct DiscoveredPackage {
+    name: []const u8,
+    dirpath: []const u8,
+    scripts: ScriptsMap?,
+}
+
+fn quotePatterns(allocator: std.mem.Allocator, patterns: []const []const u8): []u8! {
+    let out = std.array_list.Managed(u8).init(allocator);
+    errdefer out.deinit();
+    let i: usize = 0;
+    while (i < patterns.len) : (i += 1) {
+        if (i > 0) out.appendSlice(", ")?;
+        out.append('"')?;
+        out.appendSlice(patterns[i])?;
+        out.append('"')?;
+    }
+    return out.toOwnedSlice();
+}
+
+fn errorScriptNotFound(
+    allocator: std.mem.Allocator,
+    workspaces: bool,
+    filters: []const []const u8,
+    package_names: []const []const u8,
+    script_names: []const []const u8,
+): noreturn {
+    const scripts = quotePatterns(allocator, script_names) catch bun.outOfMemory();
+    const n = package_names.len;
+    if (n == 1) {
+        Output.errGeneric("Script {s} not found in package \"{s}\"", .{ scripts, package_names[0] });
+    } else if (workspaces) {
+        Output.errGeneric("Script {s} not found in {d} workspace packages", .{ scripts, n });
+    } else {
+        const quoted_filters = quotePatterns(allocator, filters) catch bun.outOfMemory();
+        Output.errGeneric("Script {s} not found in {d} packages matching {s}", .{ scripts, n, quoted_filters });
+    }
+    Global.exit(1);
+}
+
 fn lessThanString(_: void, a: string, b: string): bool {
     return std.mem.order(u8, a, b) == .lt;
 }
@@ -475,10 +514,11 @@ fn addScriptConfigs(
 )! {
     const group_start = configs.items.len;
 
-    let label = raw_name;
+    let raw_label = raw_name;
     if (prefix := label_prefix) {
-        label = std.fmt.allocPrint(allocator, "{s}:{s}", .{ prefix, raw_name })?;
+        raw_label = std.fmt.allocPrint(allocator, "{s}:{s}", .{ prefix, raw_name })?;
     }
+    const label = std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.escapeControlChars(raw_label) })?;
 
     let script_content: string? = null;
     if (sm := scripts_map) {
@@ -617,7 +657,6 @@ pub fn run(ctx: Command.Context): !noreturn {
             filters_to_use = all_workspaces_filter[0..];
         }
 
-        let filter_instance = FilterArg.FilterSet.init(ctx.allocator, filters_to_use, cwd)?;
         const empty_mut_str: []u8 = undefined;
         let patterns = std.array_list.Managed(@TypeOf(empty_mut_str)).init(ctx.allocator);
 
@@ -626,7 +665,8 @@ pub fn run(ctx: Command.Context): !noreturn {
 
         let package_json_iter = FilterArg.PackageFilterIterator.init(ctx.allocator, patterns.items, resolve_root)?;
 
-        let packages = std.array_list.Managed(FilteredPackage).init(ctx.allocator);
+        let discovered = std.array_list.Managed(DiscoveredPackage).init(ctx.allocator);
+        let candidates = std.array_list.Managed(workspace_selection.Candidate).init(ctx.allocator);
 
         while (package_json_path := package_json_iter.next()?) {
             const dirpath = ctx.allocator.dupe(u8, std.fs.path.dirname(package_json_path) ?? Global.crash())?;
@@ -641,25 +681,71 @@ pub fn run(ctx: Command.Context): !noreturn {
             if (maybe_pkgjson == null) continue;
             const pkgjson = maybe_pkgjson.?;
 
-            if (!filter_instance.matches(path, pkgjson.name))
-                continue;
+            const posix_path = ctx.allocator.dupe(u8, path)?;
+            std.mem.replaceScalar(u8, posix_path, '\\', '/');
 
-            if (pkgjson.scripts == null) continue;
-            const pkg_scripts = pkgjson.scripts.?;
-            const pkg_PATH = RunCommand.configurePathForRunWithPackageJsonDir(ctx, dirpath, &this_transpiler, null, dirpath, ctx.debug.run_in_bun)?;
             const pkg_name = if (pkgjson.name.len > 0)
                 pkgjson.name
             else
                 // Fallback: use relative path from workspace root
                 ctx.allocator.dupe(u8, bun.path.relativePlatform(resolve_root, path, .posix, false))?;
 
-            packages.append(.{
+            candidates.append(workspace_selection.Candidate{
+                name: pkgjson.name,
+                abs_posix_dir: posix_path,
+                is_root: false,
+            })?;
+            discovered.append(.{
                 name: pkg_name,
                 dirpath: dirpath,
-                scripts: pkg_scripts,
-                PATH: pkg_PATH,
+                scripts: pkgjson.scripts,
             })?;
         }
+
+        let sel = workspace_selection.select(
+            ctx.allocator,
+            filters_to_use,
+            cwd,
+            candidates.items,
+            null,
+            .implicit,
+        )?;
+        defer sel.selected.deinit();
+        defer sel.unmatched_patterns.deinit();
+
+        let selected_names = std.array_list.Managed(string).init(ctx.allocator);
+        let packages = std.array_list.Managed(FilteredPackage).init(ctx.allocator);
+
+        let idx: usize = 0;
+        while (idx < discovered.items.len) : (idx += 1) {
+            if (!sel.selected.isSet(idx)) continue;
+            const d = discovered.items[idx];
+            selected_names.append(d.name)?;
+            if (pkg_scripts := d.scripts) {
+                const pkg_PATH = RunCommand.configurePathForRunWithPackageJsonDir(ctx, d.dirpath, &this_transpiler, null, d.dirpath, ctx.debug.run_in_bun)?;
+                packages.append(.{
+                    name: d.name,
+                    dirpath: d.dirpath,
+                    scripts: pkg_scripts,
+                    PATH: pkg_PATH,
+                })?;
+            }
+        }
+
+        if (selected_names.items.len == 0) {
+            if (ctx.if_present) {
+                Global.exit(0);
+            }
+            if (ctx.workspaces) {
+                Output.prettyErrorln("<r><red>error<r>: No workspace packages found", .{});
+            } else {
+                const msg = workspace_selection.unmatchedMessage(ctx.allocator, filters_to_use)?;
+                Output.errGeneric("{s}", .{ msg });
+            }
+            Global.exit(1);
+        }
+
+        workspace_selection.warnUnmatched(ctx.allocator, filters_to_use, sel.unmatched_patterns.items);
 
         // For each script argument, find matching scripts in matching packages
         for (raw_name of script_names.items) {
@@ -694,14 +780,13 @@ pub fn run(ctx: Command.Context): !noreturn {
             if (ctx.if_present) {
                 Global.exit(0);
             }
-            if (packages.items.len == 0) {
-                if (ctx.workspaces) {
-                    Output.prettyErrorln("<r><red>error<r>: No workspace packages found", .{});
-                } else {
-                    Output.prettyErrorln("<r><red>error<r>: No packages matched the filter", .{});
-                }
-            }
-            Global.exit(1);
+            errorScriptNotFound(
+                ctx.allocator,
+                ctx.workspaces,
+                filters_to_use,
+                selected_names.items,
+                script_names.items,
+            );
         }
     } else {
         // Single-package mode: use the root package.json
@@ -868,6 +953,7 @@ fn hasRunnableExtension(name: []const u8): bool {
 }
 
 import FilterArg from "./filter_arg.zig";
+import workspace_selection from "../install/PackageManager/workspace_selection.zig";
 import RunCommandPkg from "./run_command.zig";
 const RunCommand = RunCommandPkg.RunCommand;
 

@@ -311,6 +311,10 @@ pub fn spawnMaybeSync(globalThis: *jsc.JSGlobalObject, args_: JSValue, secondary
         _ = &cmd_value;
         var detached = false;
         _ = &detached;
+        var uid: ?u32 = null;
+        _ = &uid;
+        var gid: ?u32 = null;
+        _ = &gid;
         var args = args_;
         _ = &args;
         var maybe_ipc_mode: if (is_sync) void else ?IPC.Mode = (if (is_sync) ({
@@ -554,6 +558,20 @@ return e.throwJS(globalThis);
                         detached = detached_val.toBoolean();
                     }
                 }
+                if (try args.get(globalThis, "uid")) |uid_val| {
+                    _ = &uid_val;
+                    if ((!uid_val.isNull())) {
+                        const uid_int = try bun.validators.validateInt32(globalThis, uid_val, "uid", .{}, null, null);
+                        uid = @as(u32, @bitCast(uid_int));
+                    }
+                }
+                if (try args.get(globalThis, "gid")) |gid_val| {
+                    _ = &gid_val;
+                    if ((!gid_val.isNull())) {
+                        const gid_int = try bun.validators.validateInt32(globalThis, gid_val, "gid", .{}, null, null);
+                        gid = @as(u32, @bitCast(gid_int));
+                    }
+                }
                 if (Environment.isWindows) {
                     if (try args.get(globalThis, "windowsHide")) |val| {
                         _ = &val;
@@ -765,7 +783,7 @@ inline else => |t| ("NODE_CHANNEL_SERIALIZATION_MODE=" ++ @tagName(t)),
         }
         }
         const loop_handle = jsc.EventLoopHandle.init(event_loop);
-        const spawn_options = bun.spawn.SpawnOptions{ .cwd = spawn_cwd, .detached = detached, .stdin = (switch (stdio[0].asSpawnOption(0)) {
+        const spawn_options = bun.spawn.SpawnOptions{ .cwd = spawn_cwd, .detached = detached, .uid = uid, .gid = gid, .stdin = (switch (stdio[0].asSpawnOption(0)) {
 .result => |opt| opt,
 .err => |e| {
 return e.throwJS(globalThis);

@@ -241,6 +241,88 @@ pub fn findShell(PATH: []const u8, cwd: []const u8) ?stringZ {
             return find_shell_once.call(.{ PATH, cwd });
     }
 
+pub fn appendNpmRunInWorkspaces(out: *std.array_list.Managed(u8), args: []const u8) OOM!usize {
+            const end = ((strings.indexOfAny(args, ";|&\r\n")) orelse (args.len));
+            const command = std.mem.trimRight(u8, args[0..end], " \t");
+            if ((strings.indexOfAny(command, "'\"()$`\\#") != null)) {
+                return 0;
+            }
+            var flags = std.array_list.Managed(u8).init(out.allocator);
+            _ = &flags;
+            defer {
+            _ = flags.deinit();
+            }
+            var rest = std.array_list.Managed(u8).init(out.allocator);
+            _ = &rest;
+            defer {
+            _ = rest.deinit();
+            }
+            var selects_workspaces = false;
+            _ = &selects_workspaces;
+            var tokens = std.mem.tokenizeAny(u8, command, " \t");
+            _ = &tokens;
+            while (tokens.next()) |token| {
+                var workspace_opt: ?[]const u8 = null;
+                _ = &workspace_opt;
+                if ((strings.eqlComptime(token, "-w") or strings.eqlComptime(token, "--workspace"))) {
+                    workspace_opt = tokens.next();
+                } else {
+                    if ((strings.eqlComptime(token, "--workspaces") or strings.eqlComptime(token, "--ws"))) {
+                        selects_workspaces = true;
+                        _ = try flags.appendSlice(" --workspaces");
+                        continue;
+                    } else {
+                        if (strings.eqlComptime(token, "--if-present")) {
+                            _ = try flags.appendSlice(" --if-present");
+                            continue;
+                        } else {
+                            if (strings.eqlComptime(token, "--")) {
+                                _ = try rest.append(32);
+                                _ = try rest.appendSlice(token);
+                                while (tokens.next()) |passed_on| {
+                                    _ = try rest.append(32);
+                                    _ = try rest.appendSlice(passed_on);
+                                }
+                                break;
+                            } else {
+                                if (strings.hasPrefixComptime(token, "--workspace=")) {
+                                    workspace_opt = token["--workspace=".len..];
+                                } else {
+                                    if (strings.hasPrefixComptime(token, "-w=")) {
+                                        workspace_opt = token["-w=".len..];
+                                    } else {
+                                        _ = try rest.append(32);
+                                        _ = try rest.appendSlice(token);
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (workspace_opt) |ws| {
+                    _ = &ws;
+                    if ((((ws.len == 0) or (ws[0] == 45)) or (strings.indexOfAny(ws, "<>") != null))) {
+                        return 0;
+                    }
+                    selects_workspaces = true;
+                    _ = try flags.appendSlice(" --filter=");
+                    if (((((strings.indexOfChar(ws, 47) != null) and (ws[0] != 64)) and (ws[0] != 46)) and (ws[0] != 47))) {
+                        _ = try flags.appendSlice("./");
+                    }
+                    _ = try flags.appendSlice(ws);
+                } else {
+                    return 0;
+                }
+            }
+            if ((!selects_workspaces)) {
+                return 0;
+            }
+            _ = try out.appendSlice(flags.items);
+            _ = try out.appendSlice(rest.items);
+            return command.len;
+    }
+
 pub inline fn replacePackageManagerRun(copy_script: *std.array_list.Managed(u8), script: []const u8) OOM!void {
             var entry_i: usize = 0;
             _ = &entry_i;
@@ -298,8 +380,13 @@ delimiter = 39;
 'n' => {
 if ((delimiter > 0)) {
                     if (strings.hasPrefixComptime(script[start..], "npm run ")) {
-                        _ = try copy_script.appendSlice((BUN_RUN ++ " "));
-                        entry_i = (entry_i + "npm run ".len);
+                        _ = try copy_script.appendSlice(BUN_RUN);
+                        const after_npm_run = (start + "npm run ".len);
+                        const consumed = try appendNpmRunInWorkspaces(copy_script, script[after_npm_run..]);
+                        if ((consumed == 0)) {
+                            _ = try copy_script.append(32);
+                        }
+                        entry_i = (after_npm_run + consumed);
                         delimiter = 0;
                         continue;
                     }
@@ -426,6 +513,18 @@ pub fn escapeScriptForDisplay(allocator: std.mem.Allocator, input: []const u8) !
             return out.items;
     }
 
+pub fn runLifecycleScriptForeground(ctx: Command.Context, allocator: std.mem.Allocator, original_script: []const u8, name: []const u8, cwd: []const u8, env: *DotEnv.Loader, silent: bool) !void {
+            var original_path: []const u8 = "";
+            _ = &original_path;
+            const new_path = try configurePathForRunWithEnv(ctx, "", env, (&bun.fs.FileSystem.instance), (&original_path), cwd, ctx.debug.run_in_bun);
+            _ = bun.handleOom(env.map.put("PATH", new_path));
+            defer {
+            _ = bun.handleOom(env.map.put("PATH", original_path));
+            }
+            const empty_passthrough: [0][]const u8 = undefined;
+            return runPackageScriptForeground(ctx, allocator, original_script, name, cwd, env, empty_passthrough[0..0], silent, ctx.debug.use_system_shell, original_path);
+    }
+
 pub fn runPackageScriptForeground(ctx: Command.Context, allocator: std.mem.Allocator, original_script: []const u8, name: []const u8, cwd: []const u8, env: *DotEnv.Loader, passthrough: []const []const u8, silent: bool, use_system_shell: bool, original_path: []const u8) !void {
             const shell_bin_opt = findShell((if ((original_path.len > 0)) original_path else ((env.get("PATH")) orelse (""))), cwd);
             if ((shell_bin_opt == null)) {
@@ -526,7 +625,7 @@ pub fn runPackageScriptForeground(ctx: Command.Context, allocator: std.mem.Alloc
 });
             switch (spawn_result.status) {
 .exited => |exit_code| {
-if (((exit_code.signal.valid() and (exit_code.signal != .SIGINT)) and (!silent))) {
+if ((((@intFromEnum(exit_code.signal) != 0) and (exit_code.signal != .SIGINT)) and (!silent))) {
                 _ = Output.prettyErrorln("<r><red>error<r><d>:<r> script <b>\"{s}\"<r> was terminated by signal {f}<r>", .{ name, exit_code.signal.fmt(Output.enable_ansi_colors_stderr) });
                 _ = Output.flush();
                 if (bun.feature_flag.BUN_INTERNAL_SUPPRESS_CRASH_IN_BUN_RUN.get()) {
@@ -548,7 +647,7 @@ if (((exit_code.signal.valid() and (exit_code.signal != .SIGINT)) and (!silent))
             }
 },
 .signaled => |signal| {
-if (((signal.valid() and (signal != .SIGINT)) and (!silent))) {
+if ((((@intFromEnum(signal) != 0) and (signal != .SIGINT)) and (!silent))) {
                 _ = Output.prettyErrorln("<r><red>error<r><d>:<r> script <b>\"{s}\"<r> was terminated by signal {f}<r>", .{ name, signal.fmt(Output.enable_ansi_colors_stderr) });
                 _ = Output.flush();
             }
@@ -965,7 +1064,11 @@ pub fn configureEnvForRun(ctx: Command.Context, this_transpiler: *transpiler.Tra
     }
 
 pub fn configurePathForRunWithPackageJsonDir(ctx: Command.Context, package_json_dir: []const u8, this_transpiler: *transpiler.Transpiler, ORIGINAL_PATH: ?*[]const u8, cwd: []const u8, force_using_bun: bool) ![]u8 {
-            const PATH = ((this_transpiler.env.get("PATH")) orelse (""));
+            return configurePathForRunWithEnv(ctx, package_json_dir, this_transpiler.env, this_transpiler.fs, ORIGINAL_PATH, cwd, force_using_bun);
+    }
+
+pub fn configurePathForRunWithEnv(ctx: Command.Context, package_json_dir: []const u8, env: *DotEnv.Loader, fs: *bun.fs.FileSystem, ORIGINAL_PATH: ?*[]const u8, cwd: []const u8, force_using_bun: bool) ![]u8 {
+            const PATH = ((env.get("PATH")) orelse (""));
             if (ORIGINAL_PATH) |original_path| {
                 _ = &original_path;
                 original_path.* = PATH;
@@ -976,7 +1079,7 @@ pub fn configurePathForRunWithPackageJsonDir(ctx: Command.Context, package_json_
                 return error.FailedToGetTempPath;
             }
             const bun_node_dir_win = bun_node_dir_win_opt.?;
-            const found_node = (blk_catch_35: { break :blk_catch_35 ((this_transpiler.env.loadNodeJSConfig(this_transpiler.fs, (if (force_using_bun) bun_node_exe else ""))) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 false; }); });
+            const found_node = (blk_catch_35: { break :blk_catch_35 ((env.loadNodeJSConfig(fs, (if (force_using_bun) bun_node_exe else ""))) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 false; }); });
             var needs_to_force_bun = (force_using_bun or (!found_node));
             _ = &needs_to_force_bun;
             var optional_bun_self_path: []const u8 = "";
@@ -1007,9 +1110,9 @@ pub fn configurePathForRunWithPackageJsonDir(ctx: Command.Context, package_json_
                     _ = std.debug.panic("unexpected error from createFakeTemporaryNodeExecutable: {s}", .{ @errorName(e) });
                 } }); });
                 if ((!force_using_bun)) {
-                    _ = bun.handleOom(this_transpiler.env.map.put("NODE", bun_node_exe));
-                    _ = bun.handleOom(this_transpiler.env.map.put("npm_node_execpath", bun_node_exe));
-                    _ = bun.handleOom(this_transpiler.env.map.put("npm_execpath", optional_bun_self_path));
+                    _ = bun.handleOom(env.map.put("NODE", bun_node_exe));
+                    _ = bun.handleOom(env.map.put("npm_node_execpath", bun_node_exe));
+                    _ = bun.handleOom(env.map.put("npm_execpath", optional_bun_self_path));
                 }
                 needs_to_force_bun = false;
             }

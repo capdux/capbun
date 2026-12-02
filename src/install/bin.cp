@@ -847,20 +847,11 @@ pub struct BinLinker {
 
         bun.assertWithLocation(strings.hasPrefixComptime(rel_target, ".."), @src());
 
+        let symlink_err: bun.sys.Error = undefined;
         switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
             .err syserr => {
-                if (syserr.getErrno() != .EXIST && syserr.getErrno() != .NOENT) {
-                    _.err = syserr.toZigErr();
-                    return;
-                }
-
                 // ENOENT means `.bin` hasn't been created yet. Should only happen if this isn't global
-                if (syserr.getErrno() == .NOENT) {
-                    if (global) {
-                        _.err = syserr.toZigErr();
-                        return;
-                    }
-
+                if (syserr.getErrno() == .NOENT && !global) {
                     const node_modules_path_save = _.node_modules_path.save();
                     _.node_modules_path.append(".bin");
                     bun.makePath(std.fs.cwd(), _.node_modules_path.slice()) catch {};
@@ -868,22 +859,40 @@ pub struct BinLinker {
 
                     switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
                         .err real_error => {
-                            // It was just created, no need to delete destination and symlink again
-                            _.err = real_error.toZigErr();
-                            return;
+                            symlink_err = real_error;
                         },
                         .result => { return; },
                     }
-                    bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap() catch real_err => {
-                        _.err = real_err;
-                    };
-                    return;
+                } else {
+                    symlink_err = syserr;
                 }
-
-                // beyond this error can only be `.EXIST`
-                bun.assertWithLocation(syserr.getErrno() == .EXIST, @src());
             },
             .result => { return; },
+        }
+
+        const errno_val = symlink_err.getErrno();
+        if (errno_val != .EXIST && errno_val != .PERM && errno_val != .ACCES && errno_val != .OPNOTSUPP) {
+            if (!global && errno_val == .NOENT && isBinDirWritable(abs_dest_dir)) {
+                warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
+                return;
+            }
+            _.err = symlink_err.toZigErr();
+            return;
+        }
+
+        if (errno_val == .PERM || errno_val == .ACCES || errno_val == .OPNOTSUPP) {
+            let existing_buf: bun.PathBuffer = undefined;
+            switch (bun.sys.readlink(abs_dest, &existing_buf)) {
+                .err readlink_err => {
+                    if (readlink_err.getErrno() == .NOENT && !global && isBinDirWritable(abs_dest_dir)) {
+                        warnCannotCreateSymlinks(symlink_err.name(), abs_dest_dir);
+                        return;
+                    }
+                    _.err = symlink_err.toZigErr();
+                    return;
+                },
+                .result => {},
+            }
         }
 
         // delete and try again
@@ -891,6 +900,22 @@ pub struct BinLinker {
         bun.sys.symlinkRunningExecutable(rel_target, abs_dest).unwrap() catch e => {
             _.err = e;
         };
+    }
+
+    static let warned_symlink_unsupported: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+
+    static fn isBinDirWritable(abs_dest_dir: []const u8): bool {
+        if (comptime Environment.isWindows) return false;
+        let dir_buf: bun.PathBuffer = undefined;
+        const abs_dest_dir_z = std.fmt.bufPrintZ(&dir_buf, "{s}", .{ abs_dest_dir }) catch return false;
+        return bun.sys.access(abs_dest_dir_z, std.posix.W_OK).isOk();
+    }
+
+    static fn warnCannotCreateSymlinks(err_name: []const u8, abs_dest_dir: []const u8) {
+        if (!warned_symlink_unsupported.swap(true, .acq_rel)) {
+            bun.Output.warn("{s}: cannot create symlinks in {s}, skipping bin links", .{ err_name, abs_dest_dir });
+            bun.Output.flush();
+        }
     }
 
     /// True when the native binlink optimization has redirected the link

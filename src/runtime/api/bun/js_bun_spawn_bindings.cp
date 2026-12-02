@@ -202,6 +202,8 @@ pub fn spawnMaybeSync(
     let argv = std.array_list.Managed(NullableStringZ).init(allocator);
     let cmd_value = JSValue.zero;
     let detached = false;
+    let uid: u32? = null;
+    let gid: u32? = null;
     let args = args_;
     let maybe_ipc_mode: if (is_sync) void else IPC.Mode? = if (is_sync) {} else null;
     let ipc_callback: JSValue = .zero;
@@ -424,6 +426,20 @@ pub fn spawnMaybeSync(
             if (detached_val := args.get(globalThis, "detached")?) {
                 if (detached_val.isBoolean()) {
                     detached = detached_val.toBoolean();
+                }
+            }
+
+            if (uid_val := args.get(globalThis, "uid")?) {
+                if (!uid_val.isNull()) {
+                    const uid_int = bun.validators.validateInt32(globalThis, uid_val, "uid", {}, null, null)?;
+                    uid = @as(u32, @bitCast(uid_int));
+                }
+            }
+
+            if (gid_val := args.get(globalThis, "gid")?) {
+                if (!gid_val.isNull()) {
+                    const gid_int = bun.validators.validateInt32(globalThis, gid_val, "gid", {}, null, null)?;
+                    gid = @as(u32, @bitCast(gid_int));
                 }
             }
 
@@ -677,6 +693,8 @@ pub fn spawnMaybeSync(
     const spawn_options = bun.spawn.SpawnOptions{
         cwd: spawn_cwd,
         detached: detached,
+        uid: uid,
+        gid: gid,
         stdin: switch (stdio[0].asSpawnOption(0)) {
             .result => |opt| opt,
             .err => |e| return e.throwJS(globalThis),

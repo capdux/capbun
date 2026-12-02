@@ -965,6 +965,9 @@ maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, 
                 }
             }
         }
+        if (((this_ptr.handlers.onServerName != .zero) and ssl_enabled)) {
+            _ = listen_socket.onServerName(onServerNameCallback);
+        }
         _guard_listener.armed = false;
         _guard_hostname.armed = false;
         _guard_handlers.armed = false;
@@ -976,6 +979,31 @@ maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, 
 
 pub fn constructor(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!*Listener {
         return globalObject.throw("Cannot construct Listener", .{});
+}
+
+pub fn onServerNameCallback(ls: *uws.ListenSocket, hostname: [*:0]const u8) callconv(.c) void {
+        const listener = ls.group().owner(Listener);
+        const callback = listener.handlers.onServerName;
+        if ((callback == .zero)) {
+            return;
+        }
+        const globalObject = listener.handlers.globalObject;
+        const this_value = ((listener.strong_data.get()) orelse (JSValue.js_undefined));
+        const js_name = (blk_catch_10: { break :blk_catch_10 ((bun.String.createUTF8ForJS(globalObject, std.mem.span(hostname))) catch |__ce_10| { _ = &__ce_10; return; }); });
+        const args = .{ this_value, js_name };
+        const result = (blk_catch_11: { break :blk_catch_11 ((callback.call(globalObject, this_value, (&args))) catch |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e);
+        return; }); });
+        if (result.isUndefinedOrNull()) {
+            return;
+        }
+        if (SecureContext.fromJS(result)) |sc| {
+            _ = &sc;
+            const ctx = sc.borrow();
+            _ = ls.removeServerName(hostname);
+            _ = BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
+            _ = ls.addServerName(hostname, ctx, null);
+            _ = BoringSSL.SSL_CTX_free(ctx);
+        }
 }
 
 pub fn onNamePipeCreated(comptime ssl: bool, listener: *Listener) *NewSocket(ssl) {
@@ -1129,7 +1157,7 @@ const uvfd = fd.uv();
 
 });
                     if ((bun.windows.GetFileType(osfd) == bun.windows.FILE_TYPE_PIPE)) {
-                        connection.fd = (blk_catch_11: { break :blk_catch_11 ((bun.FD.fromNative(osfd).makeLibUVOwned()) catch |__ce_11| { _ = &__ce_11; @panic("failed to allocate file descriptor"); }); });
+                        connection.fd = (blk_catch_13: { break :blk_catch_13 ((bun.FD.fromNative(osfd).makeLibUVOwned()) catch |__ce_13| { _ = &__ce_13; @panic("failed to allocate file descriptor"); }); });
                         isNamedPipe = true;
                     }
                 }
@@ -1203,11 +1231,11 @@ else => {
                     _guard_connection.armed = false;
                     _guard_ssl_ctx.armed = false;
                     const named_pipe = (switch (connection) {
-.unix => (blk_catch_12: { break :blk_catch_12 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_12| { _ = &__ce_12; _ = tls.this_value.downgrade();
+.unix => (blk_catch_14: { break :blk_catch_14 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_14| { _ = &__ce_14; _ = tls.this_value.downgrade();
                     _ = tls.poll_ref.unref(handlers.vm);
                     _ = tls.deref();
                     return promise_value; }); }),
-.fd => |fd| (blk_catch_13: { break :blk_catch_13 ((WindowsNamedPipeContext.open(globalObject, fd, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_13| { _ = &__ce_13; _ = tls.this_value.downgrade();
+.fd => |fd| (blk_catch_15: { break :blk_catch_15 ((WindowsNamedPipeContext.open(globalObject, fd, (if ((ssl != null)) (ssl.?).* else null), ctx_for_pipe, .{ .tls = tls })) catch |__ce_15| { _ = &__ce_15; _ = tls.this_value.downgrade();
                     _ = tls.poll_ref.unref(handlers.vm);
                     _ = tls.deref();
                     return promise_value; }); }),
@@ -1256,11 +1284,11 @@ else => unreachable,
                     _guard_connection.armed = false;
                     _guard_ssl_ctx.armed = false;
                     const named_pipe = (switch (connection) {
-.unix => (blk_catch_14: { break :blk_catch_14 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, null, null, .{ .tcp = tcp })) catch |__ce_14| { _ = &__ce_14; _ = tcp.this_value.downgrade();
+.unix => (blk_catch_16: { break :blk_catch_16 ((WindowsNamedPipeContext.connect(globalObject, pipe_name.?, null, null, .{ .tcp = tcp })) catch |__ce_16| { _ = &__ce_16; _ = tcp.this_value.downgrade();
                     _ = tcp.poll_ref.unref(handlers.vm);
                     _ = tcp.deref();
                     return promise_value; }); }),
-.fd => |fd| (blk_catch_15: { break :blk_catch_15 ((WindowsNamedPipeContext.open(globalObject, fd, null, null, .{ .tcp = tcp })) catch |__ce_15| { _ = &__ce_15; _ = tcp.this_value.downgrade();
+.fd => |fd| (blk_catch_17: { break :blk_catch_17 ((WindowsNamedPipeContext.open(globalObject, fd, null, null, .{ .tcp = tcp })) catch |__ce_17| { _ = &__ce_17; _ = tcp.this_value.downgrade();
                     _ = tcp.poll_ref.unref(handlers.vm);
                     _ = tcp.deref();
                     return promise_value; }); }),
@@ -1292,7 +1320,7 @@ else => unreachable,
                     return globalObject.throwValue(create_err.toJS(globalObject));
                 }
                 if (has_ecdh_curve) {
-                    if ((!(blk_catch_16: { break :blk_catch_16 ((applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
+                    if ((!(blk_catch_18: { break :blk_catch_18 ((applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
                     return e; }); }))) {
                         _ = BoringSSL.SSL_CTX_free(maybe_ctx.?);
                         return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
@@ -1372,7 +1400,7 @@ else => unreachable,
                 _ = SocketType.js.dataSetCached(this_value, globalObject, default_data);
                 socket.flags.allow_half_open = socket_config.allowHalfOpen;
                 _ = socket.poll_ref.ref(handlers.vm);
-                if (socket.doConnect(connection)) |_| {} else |__ce_17| { _ = &__ce_17; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
+                if (socket.doConnect(connection)) |_| {} else |__ce_19| { _ = &__ce_19; var connect_err: c_int = @intFromEnum(bun.sys.SystemErrno.ECONNREFUSED);
                 _ = &connect_err;
                 if (Environment.isWindows) {
                     var os_err: c_int = (if (bun.windows.WSAGetLastError()) |wsa| @intFromEnum(wsa) else 0);
@@ -1391,7 +1419,7 @@ else => unreachable,
                         connect_err = os_err;
                     }
                 }
-                if (socket.handleConnectError(connect_err)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                if (socket.handleConnectError(connect_err)) |_| {} else |__ce_20| { _ = &__ce_20;  }
                 _ = socket.deref();
                 return promise_value; }
                 return promise_value;

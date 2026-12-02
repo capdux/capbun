@@ -108,6 +108,28 @@ pub struct PackageManagerCommand {
         }
     }
 
+    pub static fn handleLoadLockfileErrorsFor(load_lockfile: Lockfile.LoadResult, pm: *PackageManager, nothing_to: []const u8) {
+        const not_silent = pm.options.log_level != .silent;
+        if (load_lockfile == .not_found) {
+            if (not_silent) {
+                if (nothing_to.len == 0) {
+                    Output.errGeneric("missing lockfile", .{});
+                } else {
+                    Output.errGeneric("missing lockfile, nothing to {s}", .{ nothing_to });
+                }
+                Output.note("run 'bun install' first", .{});
+            }
+            Global.exit(1);
+        }
+
+        if (load_lockfile == .err) {
+            if (not_silent) {
+                Output.errGeneric("Error loading lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+            }
+            Global.exit(1);
+        }
+    }
+
     static fn printHash(ctx: Command.Context, file: File)! {
         @branchHint(.cold);
 

@@ -1922,7 +1922,7 @@ pub struct internal {
 
         bun.assert(req.refcount > 0);
         req.refcount -= 1;
-        if (req.refcount == 0 && (global_cache.isNearlyFull() || !req.valid)) {
+        if (req.refcount <= 1 && (global_cache.isNearlyFull() || !req.valid)) {
             internal_log("cache --", .{});
             global_cache.remove(req);
             req.deinit();

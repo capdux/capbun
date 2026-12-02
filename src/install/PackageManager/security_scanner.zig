@@ -74,8 +74,9 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const HoistedInstall = @import("../hoisted_install.zig");
-pub const InstallWithManager = @import("./install_with_manager.zig");
 pub const IsolatedInstall = @import("../isolated_install.zig");
+pub const resolution = @import("../resolution.zig");
+pub const runTasks = @import("./runTasks.zig");
 pub const bun = @import("bun");
 pub const SecurityScannerErrorCode = enum {
     MODULE_NOT_FOUND,
@@ -313,7 +314,7 @@ pub fn findInRootDependencies(self: ScannerFinder) ?PackageID {
                     continue;
                 }
                 const dep_res = pkg_resolutions[@as(usize, @intCast(dep_pkg_id))];
-                if ((dep_res.tag != .npm)) {
+                if ((!isScannableResolution(dep_res.tag))) {
                     continue;
                 }
                 const dep_name = (if (@typeInfo(@TypeOf(self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"enum" or @typeInfo(@TypeOf(self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))])) == .@"union") @tagName(self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]) else self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].name);
@@ -399,7 +400,7 @@ pub fn collectAllPackages(self: *PackageCollector) !void {
                     continue;
                 }
                 const dep_res = pkg_resolutions[@as(usize, @intCast(dep_pkg_id))];
-                if ((dep_res.tag != .npm)) {
+                if ((!isScannableResolution(dep_res.tag))) {
                     continue;
                 }
                 const gop_1 = try self.dedupe.getOrPut(dep_pkg_id);
@@ -469,7 +470,7 @@ pub fn collectUpdatePackages(self: *PackageCollector) !void {
                         if ((update_pkg_id != req.package_id)) {
                             continue;
                         }
-                        if ((pkg_resolutions[@as(usize, @intCast(update_pkg_id))].tag != .npm)) {
+                        if ((!isScannableResolution(pkg_resolutions[@as(usize, @intCast(update_pkg_id))].tag))) {
                             continue;
                         }
                         var update_dep_id: DependencyID = invalid_dependency_id;
@@ -576,7 +577,7 @@ pub fn processQueue(self: *PackageCollector) !void {
                         continue;
                     }
                     const next_pkg_res = pkg_resolutions[@as(usize, @intCast(next_pkg_id))];
-                    if ((next_pkg_res.tag != .npm)) {
+                    if ((!isScannableResolution(next_pkg_res.tag))) {
                         continue;
                     }
                     const gop_4 = try self.dedupe.getOrPut(next_pkg_id);
@@ -628,6 +629,26 @@ pub fn buildPackageJSON(self: *const JSONBuilder) ![]const u8 {
             const pkg_resolutions = pkgs.items(.resolution);
             const string_buf = self.manager.lockfile.buffers.string_bytes.items;
             _ = try writer.writeAll("[\n");
+            var resolved: std.ArrayList(u8) = .{};
+            _ = &resolved;
+            defer {
+            _ = resolved.deinit(self.manager.allocator);
+            }
+            var version: std.ArrayList(u8) = .{};
+            _ = &version;
+            defer {
+            _ = version.deinit(self.manager.allocator);
+            }
+            var tarball: std.ArrayList(u8) = .{};
+            _ = &tarball;
+            defer {
+            _ = tarball.deinit(self.manager.allocator);
+            }
+            var requested_range: std.ArrayList(u8) = .{};
+            _ = &requested_range;
+            defer {
+            _ = requested_range.deinit(self.manager.allocator);
+            }
             var first = true;
             _ = &first;
             var iter = self.collector.package_paths.iterator();
@@ -641,12 +662,45 @@ pub fn buildPackageJSON(self: *const JSONBuilder) ![]const u8 {
                 if ((!first)) {
                     _ = try writer.writeAll(",\n");
                 }
+                _ = resolved.clearRetainingCapacity();
+                _ = version.clearRetainingCapacity();
+                _ = tarball.clearRetainingCapacity();
+                _ = requested_range.clearRetainingCapacity();
+                switch (pkg_res.tag) {
+.npm => {
+_ = try version.writer(self.manager.allocator).print("{f}", .{ (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version.fmt(string_buf) });
+                _ = try resolution.appendWithoutUrlUserinfo((&tarball), self.manager.allocator, (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.url.slice(string_buf));
+},
+else => {
+if ((pkg_res.tag == .folder)) {
+                    _ = try resolved.appendSlice(self.manager.allocator, "file:");
+                }
+                _ = try resolved.writer(self.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) });
+                _ = try resolution.appendWithoutUrlCredentials((&version), self.manager.allocator, resolved.items);
+                switch (pkg_res.tag) {
+.github => {
+const gh_url = runTasks.allocGitHubURL(self.manager, (&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github));
+                defer {
+                _ = self.manager.allocator.free(gh_url);
+                }
+                _ = try resolution.appendWithoutUrlCredentials((&tarball), self.manager.allocator, gh_url);
+},
+.local_tarball, .remote_tarball => {
+_ = try tarball.appendSlice(self.manager.allocator, version.items);
+},
+else => {
+
+},
+}
+},
+}
                 if ((dep_id == invalid_dependency_id)) {
-                    _ = try writer.print("  {{\n    \"name\": {f},\n    \"version\": \"{f}\",\n    \"requestedRange\": \"{f}\",\n    \"tarball\": {f}\n  }}", .{ bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), .{}), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version.fmt(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version.fmt(string_buf), bun.fmt.formatJSONStringUTF8((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.url.slice(string_buf), .{}) });
+                    _ = try requested_range.appendSlice(self.manager.allocator, version.items);
                 } else {
                     const dep_version = self.manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))].version;
-                    _ = try writer.print("  {{\n    \"name\": {f},\n    \"version\": \"{f}\",\n    \"requestedRange\": {f},\n    \"tarball\": {f}\n  }}", .{ bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), .{}), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version.fmt(string_buf), bun.fmt.formatJSONStringUTF8(dep_version.literal.slice(string_buf), .{}), bun.fmt.formatJSONStringUTF8((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.url.slice(string_buf), .{}) });
+                    _ = try resolution.appendWithoutUrlCredentials((&requested_range), self.manager.allocator, dep_version.literal.slice(string_buf));
                 }
+                _ = try writer.print("  {{\n    \"name\": {f},\n    \"version\": {f},\n    \"requestedRange\": {f},\n    \"tarball\": {f}\n  }}", .{ bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), .{}), bun.fmt.formatJSONStringUTF8(version.items, .{}), bun.fmt.formatJSONStringUTF8(requested_range.items, .{}), bun.fmt.formatJSONStringUTF8(tarball.items, .{}) });
                 first = false;
             }
             _ = try writer.writeAll("\n]");
@@ -1073,13 +1127,11 @@ const invalid_dependency_id = bun.install.invalid_dependency_id;
 const invalid_package_id = bun.install.invalid_package_id;
 
 pub fn doPartialInstallOfSecurityScanner(manager: *PackageManager, ctx: bun.cli.Command.Context, log_level: bun.install.PackageManager.Options.LogLevel, security_scanner_pkg_id: PackageID, original_cwd: []const u8) !void {
-        const wf_pair = try InstallWithManager.getWorkspaceFilters(manager, original_cwd);
-        const workspace_filters = wf_pair[0];
-        const install_root_dependencies = wf_pair[1];
-        var _guard_workspace_filters = FreeGuard(@TypeOf(workspace_filters[0])){ .slice = workspace_filters, .alloc = manager.allocator };
-        _ = &_guard_workspace_filters;
-        var ___guard_workspace_filters_moved = false; _ = &___guard_workspace_filters_moved;
-        defer if (!___guard_workspace_filters_moved) { ___guard_workspace_filters_moved = true; const __T = @TypeOf(_guard_workspace_filters); if (@typeInfo(__T) == .optional) { if (_guard_workspace_filters) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_workspace_filters.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_workspace_filters; _drop_val.__cp_deinit(); } };
+        _ = &original_cwd;
+        var empty_wf: [0]PackageManager.WorkspaceFilter = undefined;
+        _ = &empty_wf;
+        const workspace_filters: []const PackageManager.WorkspaceFilter = empty_wf[0..0];
+        const install_root_dependencies = true;
         if ((!manager.options.do.install_packages)) {
             return;
         }
@@ -1176,12 +1228,13 @@ pub fn printSecurityAdvisories(manager: *PackageManager, results: *const Securit
         for (cp_iter_slice(results.advisories)) |advisory| {
             _ = &advisory;
             _ = Output.print("\n", .{});
+            const package = bun.fmt.escapeControlChars(advisory.package);
             switch (advisory.level) {
 .fatal => {
-_ = Output.pretty("  <red>FATAL<r>: {s}\n", .{ advisory.package });
+_ = Output.pretty("  <red>FATAL<r>: {f}\n", .{ package });
 },
 .warn => {
-_ = Output.pretty("  <yellow>WARNING<r>: {s}\n", .{ advisory.package });
+_ = Output.pretty("  <yellow>WARNING<r>: {f}\n", .{ package });
 },
 }
             if (advisory.pkg_path) |pkg_path| {
@@ -1196,9 +1249,9 @@ _ = Output.pretty("  <yellow>WARNING<r>: {s}\n", .{ advisory.package });
                             _ = Output.pretty(" › ", .{});
                         }
                         const ancestor_name = pkg_names[@as(usize, @intCast(ancestor_id))].slice(string_buf);
-                        _ = Output.pretty("{s}", .{ ancestor_name });
+                        _ = Output.pretty("{f}", .{ bun.fmt.escapeControlChars(ancestor_name) });
                     }
-                    _ = Output.pretty(" › <red>{s}<r>\n", .{ advisory.package });
+                    _ = Output.pretty(" › <red>{f}<r>\n", .{ package });
                 } else {
                     _ = Output.pretty("    <d>(direct dependency)<r>\n", .{});
                 }
@@ -1206,13 +1259,13 @@ _ = Output.pretty("  <yellow>WARNING<r>: {s}\n", .{ advisory.package });
             if (advisory.description) |desc| {
                 _ = &desc;
                 if ((desc.len > 0)) {
-                    _ = Output.pretty("    {s}\n", .{ desc });
+                    _ = Output.pretty("    {f}\n", .{ bun.fmt.escapeControlCharsMultiline(desc) });
                 }
             }
             if (advisory.url) |url| {
                 _ = &url;
                 if ((url.len > 0)) {
-                    _ = Output.pretty("    <cyan>{s}<r>\n", .{ url });
+                    _ = Output.pretty("    <cyan>{f}<r>\n", .{ bun.fmt.escapeControlChars(url) });
                 }
             }
         }
@@ -1253,7 +1306,7 @@ pub fn promptForWarnings() bool {
         var buffered = stdin.readerStreaming((&reader_buffer));
         _ = &buffered;
         const reader = (&buffered.interface);
-        const first_byte_res = (blk_catch_1: { break :blk_catch_1 ((reader.takeByte()) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 null; }); });
+        const first_byte_res = ((reader.takeByte()) catch null);
         if ((first_byte_res == null)) {
             _ = Output.pretty("\n<red>Installation cancelled.<r>\n", .{});
             return false;
@@ -1262,14 +1315,14 @@ pub fn promptForWarnings() bool {
         const should_continue = (switch (first_byte) {
 10 => false,
 13 => blk: {
-        const next_byte = (blk_catch_2: { break :blk_catch_2 ((reader.takeByte()) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 null; }); });
+        const next_byte = ((reader.takeByte()) catch null);
         if ((next_byte == null)) {
             break :blk false;
         }
         break :blk ((next_byte.? == 10) and false);
 },
 'y', 'Y' => blk: {
-        const next_byte = (blk_catch_3: { break :blk_catch_3 ((reader.takeByte()) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 null; }); });
+        const next_byte = ((reader.takeByte()) catch null);
         if ((next_byte == null)) {
             break :blk false;
         }
@@ -1277,7 +1330,7 @@ pub fn promptForWarnings() bool {
             break :blk true;
         } else {
             if ((next_byte.? == 13)) {
-                const second_byte = (blk_catch_4: { break :blk_catch_4 ((reader.takeByte()) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 null; }); });
+                const second_byte = ((reader.takeByte()) catch null);
                 if ((second_byte == null)) {
                     break :blk false;
                 }
@@ -1287,7 +1340,7 @@ pub fn promptForWarnings() bool {
         break :blk false;
 },
 else => blk: {
-        while ((blk_catch_5: { break :blk_catch_5 ((reader.takeByte()) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 null; }); })) |b| {
+        while (((reader.takeByte()) catch null)) |b| {
             if (((b == 10) or (b == 13))) {
                 break;
             }
@@ -1301,6 +1354,10 @@ else => blk: {
         }
         _ = Output.pretty("\n<yellow>Continuing with installation...<r>\n\n", .{});
         return true;
+}
+
+pub fn isScannableResolution(tag: bun.install.Resolution.Tag) bool {
+        return (((tag != .uninitialized) and (tag != .root)) and (tag != .workspace));
 }
 
 pub fn attemptSecurityScan(manager: *PackageManager, security_scanner: []const u8, scan_all: bool, command_ctx: bun.cli.Command.Context, original_cwd: []const u8) !ScanAttemptResult {

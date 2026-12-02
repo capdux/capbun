@@ -73,6 +73,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const FilterArg = @import("./filter_arg.zig");
+pub const workspace_selection = @import("../install/PackageManager/workspace_selection.zig");
 pub const RunCommandPkg = @import("./run_command.zig");
 pub const bun = @import("bun");
 pub fn DeinitGuard(comptime T: type) type {
@@ -472,6 +473,12 @@ pub const FilteredPackage = struct {
     PATH: []const u8,
 };
 
+pub const DiscoveredPackage = struct {
+    name: []const u8,
+    dirpath: []const u8,
+    scripts: ?ScriptsMap,
+};
+
 const string = []const u8;
 const cstr = [*:0]const u8;
 const OptCstr = ?[*:0]const u8;
@@ -527,18 +534,54 @@ pub fn matchesGlob(pattern: []const u8, name: []const u8) bool {
         return true;
 }
 
+pub fn quotePatterns(allocator: std.mem.Allocator, patterns: []const []const u8) ![]u8 {
+        var out = std.array_list.Managed(u8).init(allocator);
+        _ = &out;
+        errdefer {
+        _ = out.deinit();
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < patterns.len)) : (i = (i + 1)) {
+            if ((i > 0)) {
+                _ = try out.appendSlice(", ");
+            }
+            _ = try out.append(34);
+            _ = try out.appendSlice(patterns[@as(usize, @intCast(i))]);
+            _ = try out.append(34);
+        }
+        return out.toOwnedSlice();
+}
+
+pub fn errorScriptNotFound(allocator: std.mem.Allocator, workspaces: bool, filters: []const []const u8, package_names: []const []const u8, script_names: []const []const u8) noreturn {
+        const scripts = (blk_catch_6: { break :blk_catch_6 ((quotePatterns(allocator, script_names)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 @as([]u8, bun.outOfMemory()); }); });
+        const n = package_names.len;
+        if ((n == 1)) {
+            _ = Output.errGeneric("Script {s} not found in package \"{s}\"", .{ scripts, package_names[0] });
+        } else {
+            if (workspaces) {
+                _ = Output.errGeneric("Script {s} not found in {d} workspace packages", .{ scripts, n });
+            } else {
+                const quoted_filters = (blk_catch_7: { break :blk_catch_7 ((quotePatterns(allocator, filters)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 @as([]u8, bun.outOfMemory()); }); });
+                _ = Output.errGeneric("Script {s} not found in {d} packages matching {s}", .{ scripts, n, quoted_filters });
+            }
+        }
+        _ = Global.exit(1);
+}
+
 pub fn lessThanString(_: void, a: []const u8, b: []const u8) bool {
         return (std.mem.order(u8, a, b) == .lt);
 }
 
 pub fn addScriptConfigs(configs: *std.array_list.Managed(ScriptConfig), group_infos: *std.array_list.Managed(GroupInfo), raw_name: []const u8, scripts_map: ?ScriptsMap, allocator: std.mem.Allocator, cwd: []const u8, PATH: []const u8, label_prefix: ?[]const u8) !void {
         const group_start = configs.items.len;
-        var label = raw_name;
-        _ = &label;
+        var raw_label = raw_name;
+        _ = &raw_label;
         if (label_prefix) |prefix| {
             _ = &prefix;
-            label = try std.fmt.allocPrint(allocator, "{s}:{s}", .{ prefix, raw_name });
+            raw_label = try std.fmt.allocPrint(allocator, "{s}:{s}", .{ prefix, raw_name });
         }
+        const label = try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.escapeControlChars(raw_label) });
         var script_content: ?[]const u8 = null;
         _ = &script_content;
         if (scripts_map) |sm| {
@@ -584,7 +627,7 @@ pub fn addScriptConfigs(configs: *std.array_list.Managed(ScriptConfig), group_in
         } else {
             const is_file = ((raw_name.len > 0) and ((((raw_name[0] == 46) or (raw_name[0] == 47)) or (Environment.isWindows and (raw_name[0] == 92))) or hasRunnableExtension(raw_name)));
             const command_z = (if (is_file) brk: {
-            const bun_path = (blk_catch_6: { break :blk_catch_6 ((bun.selfExePath()) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 "bun"; }); });
+            const bun_path = (blk_catch_8: { break :blk_catch_8 ((bun.selfExePath()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "bun"; }); });
             const cmd_str = try std.fmt.allocPrint(allocator, ("\"{s}\" {s}" ++ "\x00"), .{ bun_path, raw_name });
             break :brk cmd_str[0..(cmd_str.len - 1) :0];
 } else try allocator.dupeZ(u8, raw_name));
@@ -649,8 +692,6 @@ pub fn run(ctx: Command.Context) !noreturn {
             if (ctx.workspaces) {
                 filters_to_use = all_workspaces_filter[0..];
             }
-            var filter_instance = try FilterArg.FilterSet.init(ctx.allocator, filters_to_use, cwd);
-            _ = &filter_instance;
             const empty_mut_str: []u8 = undefined;
             var patterns = std.array_list.Managed(@TypeOf(empty_mut_str)).init(ctx.allocator);
             _ = &patterns;
@@ -659,8 +700,10 @@ pub fn run(ctx: Command.Context) !noreturn {
             const resolve_root = try FilterArg.getCandidatePackagePatterns(ctx.allocator, ctx.log, (&patterns), cwd, (&root_buf));
             var package_json_iter = try FilterArg.PackageFilterIterator.init(ctx.allocator, patterns.items, resolve_root);
             _ = &package_json_iter;
-            var packages = std.array_list.Managed(FilteredPackage).init(ctx.allocator);
-            _ = &packages;
+            var discovered = std.array_list.Managed(DiscoveredPackage).init(ctx.allocator);
+            _ = &discovered;
+            var candidates = std.array_list.Managed(workspace_selection.Candidate).init(ctx.allocator);
+            _ = &candidates;
             while (try package_json_iter.next()) |package_json_path| {
                 const dirpath = try ctx.allocator.dupe(u8, ((std.fs.path.dirname(package_json_path)) orelse (Global.crash())));
                 const path = bun.strings.withoutTrailingSlash(dirpath);
@@ -672,17 +715,51 @@ pub fn run(ctx: Command.Context) !noreturn {
                     continue;
                 }
                 const pkgjson = maybe_pkgjson.?;
-                if ((!filter_instance.matches(path, (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name)))) {
-                    continue;
-                }
-                if ((pkgjson.scripts == null)) {
-                    continue;
-                }
-                const pkg_scripts = pkgjson.scripts.?;
-                const pkg_PATH = try RunCommand.configurePathForRunWithPackageJsonDir(ctx, dirpath, (&this_transpiler), null, dirpath, ctx.debug.run_in_bun);
+                const posix_path = try ctx.allocator.dupe(u8, path);
+                _ = std.mem.replaceScalar(u8, posix_path, 92, 47);
                 const pkg_name = (if (((if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name).len > 0)) (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name) else try ctx.allocator.dupe(u8, bun.path.relativePlatform(resolve_root, path, .posix, false)));
-                _ = try packages.append(.{ .name = pkg_name, .dirpath = dirpath, .scripts = pkg_scripts, .PATH = pkg_PATH });
+                _ = try candidates.append(workspace_selection.Candidate{ .name = (if (@typeInfo(@TypeOf(pkgjson)) == .@"enum" or @typeInfo(@TypeOf(pkgjson)) == .@"union") @tagName(pkgjson) else pkgjson.name), .abs_posix_dir = posix_path, .is_root = false });
+                _ = try discovered.append(.{ .name = pkg_name, .dirpath = dirpath, .scripts = pkgjson.scripts });
             }
+            var sel = try workspace_selection.select(ctx.allocator, filters_to_use, cwd, candidates.items, null, .implicit);
+            _ = &sel;
+            defer {
+            _ = sel.selected.deinit();
+            }
+            defer {
+            _ = sel.unmatched_patterns.deinit();
+            }
+            var selected_names = std.array_list.Managed(string).init(ctx.allocator);
+            _ = &selected_names;
+            var packages = std.array_list.Managed(FilteredPackage).init(ctx.allocator);
+            _ = &packages;
+            var idx: usize = 0;
+            _ = &idx;
+            while ((idx < discovered.items.len)) : (idx = (idx + 1)) {
+                if ((!sel.selected.isSet(idx))) {
+                    continue;
+                }
+                const d = discovered.items[@as(usize, @intCast(idx))];
+                _ = try selected_names.append((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else d.name));
+                if (d.scripts) |pkg_scripts| {
+                    _ = &pkg_scripts;
+                    const pkg_PATH = try RunCommand.configurePathForRunWithPackageJsonDir(ctx, d.dirpath, (&this_transpiler), null, d.dirpath, ctx.debug.run_in_bun);
+                    _ = try packages.append(.{ .name = (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else d.name), .dirpath = d.dirpath, .scripts = pkg_scripts, .PATH = pkg_PATH });
+                }
+            }
+            if ((selected_names.items.len == 0)) {
+                if (ctx.if_present) {
+                    _ = Global.exit(0);
+                }
+                if (ctx.workspaces) {
+                    _ = Output.prettyErrorln("<r><red>error<r>: No workspace packages found", .{});
+                } else {
+                    const msg = try workspace_selection.unmatchedMessage(ctx.allocator, filters_to_use);
+                    _ = Output.errGeneric("{s}", .{ msg });
+                }
+                _ = Global.exit(1);
+            }
+            _ = workspace_selection.warnUnmatched(ctx.allocator, filters_to_use, sel.unmatched_patterns.items);
             for (script_names.items) |raw_name| {
                 _ = &raw_name;
                 const is_glob = (std.mem.indexOfScalar(u8, raw_name, 42) != null);
@@ -719,19 +796,12 @@ pub fn run(ctx: Command.Context) !noreturn {
                 if (ctx.if_present) {
                     _ = Global.exit(0);
                 }
-                if ((packages.items.len == 0)) {
-                    if (ctx.workspaces) {
-                        _ = Output.prettyErrorln("<r><red>error<r>: No workspace packages found", .{});
-                    } else {
-                        _ = Output.prettyErrorln("<r><red>error<r>: No packages matched the filter", .{});
-                    }
-                }
-                _ = Global.exit(1);
+                _ = errorScriptNotFound(ctx.allocator, ctx.workspaces, filters_to_use, selected_names.items, script_names.items);
             }
         } else {
             const PATH = try RunCommand.configurePathForRunWithPackageJsonDir(ctx, "", (&this_transpiler), null, cwd, ctx.debug.run_in_bun);
-            var maybe_root_dir_info = (blk_catch_8: { break :blk_catch_8 ((this_transpiler.resolver.readDirInfo(cwd)) catch |__ce_8| { _ = &__ce_8; _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
-            break :blk_catch_8 Global.exit(1); }); });
+            var maybe_root_dir_info = (blk_catch_10: { break :blk_catch_10 ((this_transpiler.resolver.readDirInfo(cwd)) catch |__ce_10| { _ = &__ce_10; _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
+            break :blk_catch_10 Global.exit(1); }); });
             _ = &maybe_root_dir_info;
             if ((maybe_root_dir_info == null)) {
                 _ = Output.prettyErrorln("<r><red>error<r>: Failed to read directory", .{});
@@ -832,7 +902,7 @@ pub fn run(ctx: Command.Context) !noreturn {
         for (cp_mut_slice(&state.handles)) |*handle| {
             _ = &handle;
             if (((handle.*).remaining_dependencies == 0)) {
-                if ((handle.*).start()) |_| {} else |__ce_9| { _ = &__ce_9; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
+                if ((handle.*).start()) |_| {} else |__ce_11| { _ = &__ce_11; _ = Output.prettyErrorln("<r><red>error<r>: Failed to start process", .{});
                 _ = Global.exit(1); }
             }
         }

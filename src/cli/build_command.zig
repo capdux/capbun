@@ -261,6 +261,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         _ = Global.exit(1);
                         return;
                     }
+                    const raw_outfile = (if (((((outfile.len == 0) or strings.eqlComptime(outfile, ".")) or strings.eqlComptime(outfile, "..")) or strings.eqlComptime(outfile, "../"))) "index" else outfile);
+                    this_transpiler.options.compile_entry_point_name = bun.path.basename(raw_outfile);
                 }
             }
             if (ctx.bundler_options.transform_only) {

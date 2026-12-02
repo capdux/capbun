@@ -145,6 +145,7 @@ onConnectError: jsc.JSValue = .zero,
 onEnd: jsc.JSValue = .zero,
 onError: jsc.JSValue = .zero,
 onHandshake: jsc.JSValue = .zero,
+onServerName: jsc.JSValue = .zero,
 binary_type: BinaryType = .Buffer,
 vm: *jsc.VirtualMachine,
 globalObject: *jsc.JSGlobalObject,
@@ -236,7 +237,7 @@ pub fn callErrorHandler(self: *Handlers, thisValue: JSValue, args: *const [2]JSV
             _ = vm.uncaughtException(globalObject, args[1], false);
             return false;
         }
-        _ = (blk_catch_0: { break :blk_catch_0 ((onError.call(globalObject, thisValue, args)) catch |e| { _ = &e; break :blk_catch_0 globalObject.reportActiveExceptionAsUnhandled(e); }); });
+        if (onError.call(globalObject, thisValue, args)) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
         return true;
 }
 
@@ -306,6 +307,7 @@ pub fn unprotect(self: *Handlers) void {
         _ = self.onEnd.unprotect();
         _ = self.onError.unprotect();
         _ = self.onHandshake.unprotect();
+        _ = self.onServerName.unprotect();
 }
 
 pub fn withAsyncContextIfNeeded(self: *Handlers, globalObject: *jsc.JSGlobalObject) void {
@@ -330,6 +332,7 @@ pub fn protect(self: *Handlers) void {
         _ = self.onEnd.protect();
         _ = self.onError.protect();
         _ = self.onHandshake.protect();
+        _ = self.onServerName.protect();
 }
 pub const Scope = HandlersScope;
 pub const SocketConfig = struct {
@@ -473,4 +476,4 @@ const strings = bun.strings;
 const uws = bun.uws;
 const Listener = bun.api.Listener;
 const jsc = bun.jsc;
-const callback_fields = .{ "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError", "onEnd", "onError", "onHandshake" };
+const callback_fields = .{ "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError", "onEnd", "onError", "onHandshake", "onServerName" };

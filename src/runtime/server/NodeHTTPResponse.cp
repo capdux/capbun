@@ -936,7 +936,13 @@ static fn onDrain(client: *NodeHTTPResponse, offset: u64, response: uws.AnyRespo
     if (client.flags.socket_closed || client.flags.request_has_completed || client.flags.upgraded) return false;
     const pinned_before = client.pending_pinned_write.remaining.len;
     if (client.drainPendingPinnedWrite(response)) {
-        return client.pending_pinned_write.remaining.len >= pinned_before;
+        if (client.pending_pinned_write.remaining.len < pinned_before) {
+            return false;
+        }
+        if (response.state().isNodeReceivedFin()) {
+            client.spillPendingPinnedWrite(client.server.globalThis());
+        }
+        return true;
     }
     response.clearOnWritable();
     response.corked(onDrainCorked, .{ client, offset });
@@ -1103,7 +1109,7 @@ fn writeOrEnd(
                 if (ab := buf_val.asArrayBuffer(globalObject)) {
                     if (ab.canBeFreedWhilePinned()) {
                         can_pin_or_hold = false;
-                    } else if (ab.pin()) {
+                    } else if (ab.pin() == 1) {
                         pinned_value = buf_val;
                     }
                 }

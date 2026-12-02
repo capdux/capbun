@@ -584,25 +584,16 @@ pub fn isFilteredDependencyOrWorkspace(
 
             // filter out disabled dependencies
             if (comptime method == .filter) {
-                if (isFilteredDependencyOrWorkspace(
-                    dep_id,
-                    parent_pkg_id,
-                    builder.workspace_filters,
-                    builder.install_root_dependencies,
-                    builder.manager,
-                    builder.lockfile,
-                )) {
-                    continue;
-                }
-
                 // unresolved packages are skipped when filtering. they already had
                 // their chance to resolve.
                 if (pkg_id == invalid_package_id) {
                     continue;
                 }
 
+                let skip_workspace_filter = false;
                 if (packages_to_install := builder.packages_to_install) {
                     if (parent_pkg_id == 0) {
+                        skip_workspace_filter = true;
                         let found = false;
                         for (package_to_install of packages_to_install) {
                             if (pkg_id == package_to_install) {
@@ -615,6 +606,17 @@ pub fn isFilteredDependencyOrWorkspace(
                             continue;
                         }
                     }
+                }
+
+                if (!skip_workspace_filter && isFilteredDependencyOrWorkspace(
+                    dep_id,
+                    parent_pkg_id,
+                    builder.workspace_filters,
+                    builder.install_root_dependencies,
+                    builder.manager,
+                    builder.lockfile,
+                )) {
+                    continue;
                 }
             }
 

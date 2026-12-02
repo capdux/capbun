@@ -152,10 +152,10 @@ pub fn doPartialInstallOfSecurityScanner(
     security_scanner_pkg_id: PackageID,
     original_cwd: []const u8,
 )! {
-    const wf_pair = InstallWithManager.getWorkspaceFilters(manager, original_cwd)?;
-    const workspace_filters = wf_pair[0];
-    const install_root_dependencies = wf_pair[1];
-    const _guard_workspace_filters = FreeGuard<@TypeOf(workspace_filters[0])>{ slice: workspace_filters, alloc: manager.allocator };
+    * = original_cwd;
+    let empty_wf: [0]PackageManager.WorkspaceFilter = undefined;
+    const workspace_filters: []const PackageManager.WorkspaceFilter = empty_wf[0..0];
+    const install_root_dependencies = true;
 
     if (!manager.options.do.install_packages) {
         return;
@@ -228,7 +228,7 @@ struct ScannerFinder {
             if (dep_pkg_id == invalid_package_id) continue;
 
             const dep_res = pkg_resolutions[dep_pkg_id];
-            if (dep_res.tag != .npm) continue;
+            if (!isScannableResolution(dep_res.tag)) continue;
 
             const dep_name = _.manager.lockfile.buffers.dependencies.items[dep_id].name;
             if (std.mem.eql(u8, dep_name.slice(string_buf), _.scanner_name)) {
@@ -322,12 +322,13 @@ pub fn printSecurityAdvisories(manager: *PackageManager, results: *const Securit
     for (advisory of results.advisories) {
         Output.print("\n", {});
 
+        const package = bun.fmt.escapeControlChars(advisory.package);
         switch (advisory.level) {
             .fatal => {
-                Output.pretty("  <red>FATAL<r>: {s}\n", .{ advisory.package});
+                Output.pretty("  <red>FATAL<r>: {f}\n", .{ package });
             },
             .warn => {
-                Output.pretty("  <yellow>WARNING<r>: {s}\n", .{ advisory.package});
+                Output.pretty("  <yellow>WARNING<r>: {f}\n", .{ package });
             },
         }
 
@@ -339,9 +340,9 @@ pub fn printSecurityAdvisories(manager: *PackageManager, results: *const Securit
                     const ancestor_id = pkg_path[idx];
                     if (idx > 0) Output.pretty(" › ", .{});
                     const ancestor_name = pkg_names[ancestor_id].slice(string_buf);
-                    Output.pretty("{s}", .{ ancestor_name });
+                    Output.pretty("{f}", .{ bun.fmt.escapeControlChars(ancestor_name) });
                 }
-                Output.pretty(" › <red>{s}<r>\n", .{ advisory.package });
+                Output.pretty(" › <red>{f}<r>\n", .{ package });
             } else {
                 Output.pretty("    <d>(direct dependency)<r>\n", {});
             }
@@ -349,12 +350,12 @@ pub fn printSecurityAdvisories(manager: *PackageManager, results: *const Securit
 
         if (desc := advisory.description) {
             if (desc.len > 0) {
-                Output.pretty("    {s}\n", .{ desc});
+                Output.pretty("    {f}\n", .{ bun.fmt.escapeControlCharsMultiline(desc) });
             }
         }
         if (url := advisory.url) {
             if (url.len > 0) {
-                Output.pretty("    <cyan>{s}<r>\n", .{ url});
+                Output.pretty("    <cyan>{f}<r>\n", .{ bun.fmt.escapeControlChars(url) });
             }
         }
     }
@@ -445,6 +446,10 @@ struct PackageCollectorQueueItem {
     dep_path: std.ArrayList(DependencyID),
 }
 
+fn isScannableResolution(tag: bun.install.Resolution.Tag): bool {
+    return tag != .uninitialized && tag != .root && tag != .workspace;
+}
+
 struct PackageCollector {
     manager: *PackageManager,
     dedupe: std.AutoArrayHashMap(PackageID, void),
@@ -491,7 +496,7 @@ struct PackageCollector {
             if (dep_pkg_id == invalid_package_id) continue;
 
             const dep_res = pkg_resolutions[dep_pkg_id];
-            if (dep_res.tag != .npm) continue;
+            if (!isScannableResolution(dep_res.tag)) continue;
 
             const gop_1 = _.dedupe.getOrPut(dep_pkg_id)?;
             if (gop_1.found_existing) continue;
@@ -556,7 +561,7 @@ struct PackageCollector {
             for (_update_pkg_id of 0..pkgs.len) {
                 const update_pkg_id: PackageID = @as(PackageID, @intCast(_update_pkg_id));
                 if (update_pkg_id != req.package_id) continue;
-                if (pkg_resolutions[update_pkg_id].tag != .npm) continue;
+                if (!isScannableResolution(pkg_resolutions[update_pkg_id].tag)) continue;
 
                 let update_dep_id: DependencyID = invalid_dependency_id;
                 let parent_pkg_id: PackageID = invalid_package_id;
@@ -642,7 +647,7 @@ struct PackageCollector {
                 if (next_pkg_id == invalid_package_id) continue;
 
                 const next_pkg_res = pkg_resolutions[next_pkg_id];
-                if (next_pkg_res.tag != .npm) continue;
+                if (!isScannableResolution(next_pkg_res.tag)) continue;
 
                 const gop_4 = _.dedupe.getOrPut(next_pkg_id)?;
                 if (gop_4.found_existing) continue;
@@ -687,6 +692,15 @@ struct JSONBuilder {
 
         writer.writeAll("[\n")?;
 
+        let resolved: std.ArrayList(u8) = {};
+        defer resolved.deinit(_.manager.allocator);
+        let version: std.ArrayList(u8) = {};
+        defer version.deinit(_.manager.allocator);
+        let tarball: std.ArrayList(u8) = {};
+        defer tarball.deinit(_.manager.allocator);
+        let requested_range: std.ArrayList(u8) = {};
+        defer requested_range.deinit(_.manager.allocator);
+
         let first = true;
         let iter = _.collector.package_paths.iterator();
         while (entry := iter.next()) {
@@ -700,28 +714,52 @@ struct JSONBuilder {
 
             if (!first) writer.writeAll(",\n")?;
 
+            resolved.clearRetainingCapacity();
+            version.clearRetainingCapacity();
+            tarball.clearRetainingCapacity();
+            requested_range.clearRetainingCapacity();
+
+            switch (pkg_res.tag) {
+                .npm => {
+                    version.writer(_.manager.allocator).print("{f}", .{ pkg_res.value.npm.version.fmt(string_buf) })?;
+                    resolution.appendWithoutUrlUserinfo(&tarball, _.manager.allocator, pkg_res.value.npm.url.slice(string_buf))?;
+                },
+                else => {
+                    if (pkg_res.tag == .folder) {
+                        resolved.appendSlice(_.manager.allocator, "file:")?;
+                    }
+                    resolved.writer(_.manager.allocator).print("{f}", .{ pkg_res.fmtURL(string_buf) })?;
+                    resolution.appendWithoutUrlCredentials(&version, _.manager.allocator, resolved.items)?;
+                    switch (pkg_res.tag) {
+                        .github => {
+                            const gh_url = runTasks.allocGitHubURL(_.manager, &pkg_res.value.github);
+                            defer _.manager.allocator.free(gh_url);
+                            resolution.appendWithoutUrlCredentials(&tarball, _.manager.allocator, gh_url)?;
+                        },
+                        .local_tarball, .remote_tarball => {
+                            tarball.appendSlice(_.manager.allocator, version.items)?;
+                        },
+                        else => {},
+                    }
+                },
+            }
+
             if (dep_id == invalid_dependency_id) {
-                writer.print(
-                    "  {{\n    \"name\": {f},\n    \"version\": \"{f}\",\n    \"requestedRange\": \"{f}\",\n    \"tarball\": {f}\n  }}",
-                    .{
-                        bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), {}),
-                        pkg_res.value.npm.version.fmt(string_buf),
-                        pkg_res.value.npm.version.fmt(string_buf),
-                        bun.fmt.formatJSONStringUTF8(pkg_res.value.npm.url.slice(string_buf), {}),
-                    },
-                )?;
+                requested_range.appendSlice(_.manager.allocator, version.items)?;
             } else {
                 const dep_version = _.manager.lockfile.buffers.dependencies.items[dep_id].version;
-                writer.print(
-                    "  {{\n    \"name\": {f},\n    \"version\": \"{f}\",\n    \"requestedRange\": {f},\n    \"tarball\": {f}\n  }}",
-                    .{
-                        bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), {}),
-                        pkg_res.value.npm.version.fmt(string_buf),
-                        bun.fmt.formatJSONStringUTF8(dep_version.literal.slice(string_buf), {}),
-                        bun.fmt.formatJSONStringUTF8(pkg_res.value.npm.url.slice(string_buf), {}),
-                    },
-                )?;
+                resolution.appendWithoutUrlCredentials(&requested_range, _.manager.allocator, dep_version.literal.slice(string_buf))?;
             }
+
+            writer.print(
+                "  {{\n    \"name\": {f},\n    \"version\": {f},\n    \"requestedRange\": {f},\n    \"tarball\": {f}\n  }}",
+                .{
+                    bun.fmt.formatJSONStringUTF8(pkg_name.slice(string_buf), {}),
+                    bun.fmt.formatJSONStringUTF8(version.items, {}),
+                    bun.fmt.formatJSONStringUTF8(requested_range.items, {}),
+                    bun.fmt.formatJSONStringUTF8(tarball.items, {}),
+                },
+            )?;
 
             first = false;
         }
@@ -1399,8 +1437,9 @@ fn parseSecurityAdvisoriesFromExpr(manager: *PackageManager, advisories_expr: bu
 }
 
 import HoistedInstall from "../hoisted_install.zig";
-import InstallWithManager from "./install_with_manager.zig";
 import IsolatedInstall from "../isolated_install.zig";
+import resolution from "../resolution.zig";
+import runTasks from "./runTasks.zig";
 
 import bun from "bun";
 const Environment = bun.Environment;

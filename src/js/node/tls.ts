@@ -991,6 +991,15 @@ function Server(options, secureConnectionListener): void {
   this._requestCert = undefined;
   this.servername = undefined;
   this.ALPNProtocols = undefined;
+  this._SNICallback = undefined;
+
+  if (options != null && typeof options === "object") {
+    const sniCallback = options.SNICallback;
+    if (sniCallback != null) {
+      validateFunction(sniCallback, "options.SNICallback");
+      this._SNICallback = sniCallback;
+    }
+  }
 
   let contexts: Map<string, typeof InternalSecureContext> | null = null;
 

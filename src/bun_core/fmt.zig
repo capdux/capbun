@@ -425,6 +425,15 @@ pub fn format(self: JSONFormatterUTF8, writer: *std.Io.Writer) !void {
     pub const Options = JSONFormatterUTF8Options;
 };
 
+pub const EscapeControlCharsFormatter = struct {
+    text: []const u8,
+    keep_line_breaks: bool,
+
+pub fn format(self: EscapeControlCharsFormatter, writer: *std.Io.Writer) !void {
+            _ = try formatEscapedControlChars(self.text, self.keep_line_breaks, writer);
+    }
+};
+
 pub const SharedTempBufferGuard = struct {
     chunk_ptr: [*]u8,
     __cp_dropped: bool = false,
@@ -1333,6 +1342,80 @@ pub fn formatJSONStringLatin1(text: []const u8) JSONFormatter {
 
 pub fn formatJSONStringUTF8(text: []const u8, opts: JSONFormatterUTF8Options) JSONFormatterUTF8 {
         return JSONFormatterUTF8{ .input = text, .opts = opts };
+}
+
+pub fn escapeControlChars(text: []const u8) EscapeControlCharsFormatter {
+        return EscapeControlCharsFormatter{ .text = text, .keep_line_breaks = false };
+}
+
+pub fn escapeControlCharsMultiline(text: []const u8) EscapeControlCharsFormatter {
+        return EscapeControlCharsFormatter{ .text = text, .keep_line_breaks = true };
+}
+
+pub fn formatEscapedControlChars(s: []const u8, keep_line_breaks: bool, writer: *std.Io.Writer) !void {
+        var start: usize = 0;
+        _ = &start;
+        var next: usize = 0;
+        _ = &next;
+        while (strings.indexOfNeedsEscapeForJavaScriptString(s[next..], 34)) |clean| {
+            const i = (next + (if (comptime @typeInfo(@TypeOf(clean)) == .@"enum") cp_cast_int(usize, @intFromEnum(clean)) else cp_cast_int(usize, clean)));
+            const byte = s[@as(usize, @intCast(i))];
+            if ((byte < 128)) {
+                next = (i + 1);
+                const pass_through = (switch (byte) {
+9, 10 => keep_line_breaks,
+13 => ((keep_line_breaks and ((i + 1) < s.len)) and (s[@as(usize, @intCast((i + 1)))] == 10)),
+0...8, 11...12, 14...31, 127 => false,
+else => true,
+});
+                if (pass_through) {
+                    continue;
+                }
+                _ = try writer.writeAll(s[start..i]);
+                switch (byte) {
+10 => {
+_ = try writer.writeAll("\\n");
+},
+13 => {
+_ = try writer.writeAll("\\r");
+},
+9 => {
+_ = try writer.writeAll("\\t");
+},
+else => {
+_ = try writer.print("\\x{x:02}", .{ byte });
+},
+}
+                start = next;
+            } else {
+                const seq_len_u3 = (blk_catch_0: { break :blk_catch_0 ((std.unicode.utf8ByteSequenceLength(byte)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
+                const seq_len: usize = (if (comptime @typeInfo(@TypeOf(seq_len_u3)) == .@"enum") cp_cast_int(usize, @intFromEnum(seq_len_u3)) else cp_cast_int(usize, seq_len_u3));
+                if (((seq_len == 0) or ((i + seq_len) > s.len))) {
+                    _ = try writer.writeAll(s[start..i]);
+                    _ = try writer.writeAll("\xef\xbf\xbd");
+                    next = (i + 1);
+                    start = next;
+                    continue;
+                }
+                const cp: u21 = (blk_catch_1: { break :blk_catch_1 ((std.unicode.utf8Decode(s[i..(i + seq_len)])) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 2097151; }); });
+                if ((cp == 2097151)) {
+                    _ = try writer.writeAll(s[start..i]);
+                    _ = try writer.writeAll("\xef\xbf\xbd");
+                    next = (i + 1);
+                    start = next;
+                    continue;
+                }
+                next = (i + seq_len);
+                const is_ctrl = ((((cp >= 128) and (cp <= 159)) or ((cp >= 8232) and (cp <= 8238))) or ((cp >= 8294) and (cp <= 8297)));
+                if ((!is_ctrl)) {
+                    continue;
+                }
+                _ = try writer.writeAll(s[start..i]);
+                _ = try writer.print("\\u{x:04}", .{ cp });
+                start = next;
+            }
+        }
+        _ = try writer.writeAll(s[start..]);
 }
 
 pub fn substituteNamed(allocator: std.mem.Allocator, template: []const u8, args: []const [2][]const u8) ![]u8 {

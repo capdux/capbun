@@ -531,11 +531,11 @@ extern "C" void bun_restore_stdio()
 }
 
 #if !OS(WINDOWS)
+extern "C" [[noreturn]] void Bun__raiseDefaultAction(int sig);
 extern "C" void onExitSignal(int sig)
 {
     bun_restore_stdio();
-    signal(sig, SIG_DFL);
-    raise(sig);
+    Bun__raiseDefaultAction(sig);
 }
 #endif
 

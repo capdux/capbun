@@ -2090,6 +2090,15 @@ const ServerType = (comptime (if (development) (if (has_ssl_config) jsc.API.Debu
         if ((route_list_object != .zero)) {
             _ = ServerType.js.routeListSetCached(obj, globalObject, route_list_object);
         }
+        if ((server.config.onRequest != .zero)) {
+            _ = ServerType.js.onRequestSetCached(obj, globalObject, server.config.onRequest);
+        }
+        if ((server.config.onError != .zero)) {
+            _ = ServerType.js.onErrorSetCached(obj, globalObject, server.config.onError);
+        }
+        if ((server.config.onNodeHTTPRequest != .zero)) {
+            _ = ServerType.js.onNodeHTTPRequestSetCached(obj, globalObject, server.config.onNodeHTTPRequest);
+        }
         _ = server.js_value.setStrong(obj, globalObject);
         if (config.allow_hot) {
             if (globalObject.bunVM().hotMap()) |hot| {

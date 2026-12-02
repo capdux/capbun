@@ -258,6 +258,7 @@ pub struct PendingValue {
 pub union(enum) BodyValueError {
     AbortReason: jsc.CommonAbortReason,
     SystemError: jsc.SystemError,
+    SystemTypeError: jsc.SystemError,
     Message: bun.String,
     /// Surfaces as a JS `TypeError`. The fetch spec maps every "network
     /// error" to TypeError, so use this for fetch-layer rejections that
@@ -280,6 +281,7 @@ pub union(enum) BodyValueError {
         const js_value = switch (_.*) {
             .AbortReason => |reason| reason.toJS(globalObject),
             .SystemError => |system_error| system_error.toErrorInstance(globalObject),
+            .SystemTypeError => |system_error| system_error.toTypeErrorInstance(globalObject),
             .Message => |message| message.toErrorInstance(globalObject),
             .TypeError => |message| message.toTypeErrorInstance(globalObject),
             // do a early return in this case we don't need to create a new Strong
@@ -302,6 +304,7 @@ pub union(enum) BodyValueError {
         let value = _.*;
         switch (_.*) {
             .SystemError => value.SystemError.ref(),
+            .SystemTypeError => value.SystemTypeError.ref(),
             .Message => value.Message.ref(),
             .TypeError => value.TypeError.ref(),
             .JSValue => |js_ref| {
@@ -318,6 +321,7 @@ pub union(enum) BodyValueError {
     pub fn deinit(*_) {
         switch (_.*) {
             .SystemError => |system_error| system_error.deref(),
+            .SystemTypeError => |system_error| system_error.deref(),
             .Message => |message| message.deref(),
             .TypeError => |message| message.deref(),
             .JSValue => _.JSValue.deinit(),

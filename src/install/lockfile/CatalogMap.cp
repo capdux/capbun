@@ -133,6 +133,26 @@ fn putEntriesFromPnpmLockfile(
         return group.?.getContext(dep_name, String.arrayHashContext(lockfile, null));
     }
 
+    fn getBySlice(lockfile: *const Lockfile, catalog_name: []const u8, dep_name: []const u8): Dependency? {
+        const dep_key = String.init(dep_name, dep_name);
+        const dep_ctx = String.ArrayHashContext{
+            arg_buf: dep_name,
+            existing_buf: lockfile.buffers.string_bytes.items,
+        };
+        if (catalog_name.len == 0) {
+            if (_.default.count() == 0) return null;
+            return _.default.getContext(dep_key, dep_ctx);
+        }
+        const cat_key = String.init(catalog_name, catalog_name);
+        const cat_ctx = String.ArrayHashContext{
+            arg_buf: catalog_name,
+            existing_buf: lockfile.buffers.string_bytes.items,
+        };
+        const group = _.groups.getContext(cat_key, cat_ctx) ?? return null;
+        if (group.count() == 0) return null;
+        return group.getContext(dep_key, dep_ctx);
+    }
+
     fn getOrPutGroup(*_, lockfile: *Lockfile, catalog_name: String): (*Map)!OOM {
         if (catalog_name.isEmpty()) {
             return &@field(_, "default");

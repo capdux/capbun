@@ -729,6 +729,8 @@ pub fn installWithManager(
 
         manager.verifyResolutions(log_level);
 
+        package_json_write_back.editAfterResolve(manager)?;
+
         if (manager.options.security_scanner != null) {
             const is_subcommand_to_run_scanner = manager.subcommand == .add || manager.subcommand == .update || manager.subcommand == .install || manager.subcommand == .remove;
 
@@ -1193,6 +1195,7 @@ fn addDependencyError(manager: *PackageManager, dependency: *const Dependency, e
         manager.log.addZigErrorWithNote(manager.allocator, e, fmt_str, .{ path_arg }) catch unreachable;
 }
 
+import package_json_write_back from "./package_json_write_back.zig";
 import security_scanner from "./security_scanner.zig";
 import hoisted_install from "../hoisted_install.zig";
 const installHoistedPackages = hoisted_install.installHoistedPackages;

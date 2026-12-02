@@ -1236,6 +1236,7 @@ pub struct TransformOptions {
     serve_public_path: ([]const u8)? = null,
     serve_hmr: bool? = null,
     serve_define: StringMap? = null,
+    serve_sourcemap: SourceMapMode? = null,
     allow_addons: bool? = null,
     unhandled_rejections: UnhandledRejections? = null,
     bunfig_path: []const u8,

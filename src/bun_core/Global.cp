@@ -165,7 +165,24 @@ pub fn raiseIgnoringPanicHandler(sig: bun.SignalCode): noreturn {
 
     // kill self
     * = std.c.raise(@intFromEnum(sig));
-    std.c.abort();
+    std.c._exit(128 +% @as(c_int, @intFromEnum(sig)));
+}
+
+@export @c fn Bun__raiseDefaultAction(sig: c_int): noreturn {
+    if (bun.Environment.os != .windows) {
+        let sa = bun.sys.Sigaction{
+            handler: { handler: std.posix.SIG.DFL },
+            mask: bun.sys.sigemptyset(),
+            flags: std.posix.SA.RESETHAND,
+        };
+        bun.sys.sigaction(@intCast(sig), &sa, null);
+        let unblock_mask = bun.sys.sigemptyset();
+        bun.sys.sigaddset(&unblock_mask, @intCast(sig));
+        std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblock_mask, null);
+    }
+
+    * = std.c.raise(sig);
+    std.c._exit(128 +% sig);
 }
 
 pub struct AllocatorConfiguration {

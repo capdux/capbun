@@ -1569,6 +1569,7 @@ pub const TransformOptions = struct {
     serve_public_path: ?[]const u8 = null,
     serve_hmr: ?bool = null,
     serve_define: ?StringMap = null,
+    serve_sourcemap: ?SourceMapMode = null,
     allow_addons: ?bool = null,
     unhandled_rejections: ?UnhandledRejections = null,
     bunfig_path: []const u8,
@@ -2392,7 +2393,7 @@ pub const NpmRegistryParser = struct {
     allocator: std.mem.Allocator,
 
 pub fn addError(self: *NpmRegistryParser, loc: bun.logger.Loc, comptime text: []const u8) !void {
-            _ = ((self.log.addError(self.source, loc, text)) catch unreachable);
+            _ = (self.log.addError(self.source, loc, text)) catch unreachable;
             return error.ParserError;
     }
 
@@ -2403,7 +2404,7 @@ pub fn expectString(self: *NpmRegistryParser, expr: js_ast.Expr) !void {
 },
 else => {
 const tag: js_ast.Expr.Tag = expr.data;
-            _ = ((self.log.addErrorFmt(self.source, expr.loc, self.allocator, "expected string but received {}", .{ tag })) catch unreachable);
+            _ = (self.log.addErrorFmt(self.source, expr.loc, self.allocator, "expected string but received {}", .{ tag })) catch unreachable;
             return error.ParserError;
 },
 }
@@ -2482,7 +2483,7 @@ pub const NpmRegistry = struct {
     token: []const u8,
     email: []const u8,
 
-pub fn dupe(self: NpmRegistry, allocator: std.mem.Allocator) NpmRegistry {
+pub fn dupe(self: *const NpmRegistry, allocator: std.mem.Allocator) NpmRegistry {
             var buf = bun.handleOom(allocator.alloc(u8, ((((self.url.len + self.username.len) + self.password.len) + self.token.len) + self.email.len)));
             _ = &buf;
             var out = NpmRegistry{ .url = "", .username = "", .password = "", .token = "", .email = "" };

@@ -539,12 +539,12 @@ pub fn chdir(path: auto, destination: auto): Maybe(void) {
     if (comptime Environment.isPosix) {
         if (comptime Type == ByteSlice || Type == ConstByteSlice) {
             return chdirOSPath(
-                &(std.posix.toPosixPath(path) catch return { err: {
-                    errno: @intFromEnum(SystemErrno.EINVAL),
+                &(std.posix.toPosixPath(path) catch e => return { err: {
+                    errno: @intFromEnum(if (e == error.NameTooLong) E.NAMETOOLONG else E.INVAL),
                     syscall: .chdir,
                 } }),
-                &(std.posix.toPosixPath(destination) catch return { err: {
-                    errno: @intFromEnum(SystemErrno.EINVAL),
+                &(std.posix.toPosixPath(destination) catch e => return { err: {
+                    errno: @intFromEnum(if (e == error.NameTooLong) E.NAMETOOLONG else E.INVAL),
                     syscall: .chdir,
                 } }),
             );
@@ -2821,7 +2821,7 @@ pub fn symlinkRunningExecutable(target: [:0]const u8, dest: [:0]const u8): Maybe
 
 pub fn symlink(target: [:0]const u8, dest: [:0]const u8): Maybe(void) {
     while (true) {
-        if (e := Maybe(void).errnoSys(syscall.symlink(target, dest), .symlink)) {
+        if (e := Maybe(void).errnoSysP(std.c.symlink(target, dest), .symlink, dest)) {
             if (e.getErrno() == .INTR) continue;
             log("symlink({s}, {s}) = {s}", .{ target, dest, @tagName(e.getErrno()) });
             return e;

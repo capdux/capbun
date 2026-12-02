@@ -129,6 +129,8 @@ pub struct BunSpawnAttr {
     flags: u16 = 0,
     reset_signals: bool = false,
     linux_pdeathsig: i32 = 0,
+    uid: u32? = null,
+    gid: u32? = null,
 
     pub static fn init(): !BunSpawnAttr {
         return {};
@@ -330,6 +332,10 @@ pub struct PosixActions {
     actions: BunSpawnActionsList = {},
     pty_slave_fd: i32 = -1,
     linux_pdeathsig: i32 = 0,
+    uid: u32 = 0,
+    gid: u32 = 0,
+    set_uid: bool = false,
+    set_gid: bool = false,
 
     pub const ActionsList = BunSpawnActionsList;
 
@@ -391,11 +397,15 @@ pub struct PosixSpawn {
         let detached = false;
         let new_process_group = false;
         let linux_pdeathsig: i32 = 0;
+        let uid: u32? = null;
+        let gid: u32? = null;
         if (a := attr) {
             pty_slave_fd = a.pty_slave_fd;
             detached = a.detached;
             new_process_group = a.new_process_group;
             linux_pdeathsig = a.linux_pdeathsig;
+            uid = a.uid;
+            gid = a.gid;
         }
 
         let act_ptr: ([*]const BunSpawnAction)? = null;
@@ -409,11 +419,10 @@ pub struct PosixSpawn {
 
         // Use posix_spawn_bun when:
         // - Linux: always (uses vfork which is fast and safe)
-        // - macOS: only for PTY spawns (pty_slave_fd >= 0) because PTY setup requires
-        //   setsid() + ioctl(TIOCSCTTY) before exec, which system posix_spawn can't do.
-        //   For non-PTY spawns on macOS, we use system posix_spawn which is safer
+        // - macOS: for PTY spawns or uid/gid spawns because system posix_spawn can't do them.
+        //   For other spawns on macOS, we use system posix_spawn which is safer
         //   (Apple's posix_spawn uses a kernel fast-path that avoids fork() entirely).
-        const use_bun_spawn = Environment.isLinux || Environment.isFreeBSD || (Environment.isMac && pty_slave_fd >= 0);
+        const use_bun_spawn = Environment.isLinux || Environment.isFreeBSD || (Environment.isMac && (pty_slave_fd >= 0 || uid != null || gid != null));
 
         if (use_bun_spawn) {
             return PosixBunSpawnRequest.spawn(
@@ -428,6 +437,10 @@ pub struct PosixSpawn {
                     },
                     pty_slave_fd: pty_slave_fd,
                     linux_pdeathsig: linux_pdeathsig,
+                    uid: uid ?? 0,
+                    gid: gid ?? 0,
+                    set_uid: uid != null,
+                    set_gid: gid != null,
                 },
                 argv,
                 envp,

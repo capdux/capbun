@@ -291,7 +291,7 @@ pub fn lt(ctx: @This(), a: Removal, b: Removal) bool {
             return (strings.order(av, bv) == .lt);
     }
 };
-            _ = (blk_catch_1: { break :blk_catch_1 ((index_sort.sortSliceUnstableBy(Removal, self.allocator, self.removals.items, Ctx{ .plan = self }, Ctx.lt)) catch |__ce_1| { _ = &__ce_1;  }); });
+            if (index_sort.sortSliceUnstableBy(Removal, self.allocator, self.removals.items, Ctx{ .plan = self }, Ctx.lt)) |_| {} else |__ce_1| { _ = &__ce_1;  }
     }
 
 pub fn printRow(self: @This(), removal: Removal) void {
@@ -883,7 +883,7 @@ _ = try planIsolated(allocator, manager, workspace_names.items, sel_ptr, (&plan)
                     _ = &removal;
                     _ = plan.printRow(removal);
                 }
-                _ = Output.pretty("<r><b>{d}<r> package{s} can be removed <d>(checked {d})<r> ", .{ n, plural(n), checked });
+                _ = Output.pretty("<r><b>{d}<r> package{s} can be removed <d>(checked {d} installed package{s})<r> ", .{ n, plural(n), checked, plural(checked) });
                 _ = printElapsed();
                 _ = printApplyHint();
             }
@@ -898,7 +898,7 @@ _ = try planIsolated(allocator, manager, workspace_names.items, sel_ptr, (&plan)
             if ((failed > 0)) {
                 _ = Output.pretty(", <red>{d} failed<r>", .{ failed });
             }
-            _ = Output.pretty(" <d>(checked {d})<r> ", .{ checked });
+            _ = Output.pretty(" <d>(checked {d} installed package{s})<r> ", .{ checked, plural(checked) });
             _ = printElapsed();
         }
         if ((failed > 0)) {
@@ -1014,10 +1014,10 @@ var to_lockfile: Lockfile = undefined;
         _ = &to_root;
         var resolver: void = undefined;
         _ = &resolver;
-        _ = (blk_catch_3: { break :blk_catch_3 ((Lockfile.Package.parseWithJSON((&to_root), (&to_lockfile), manager, manager.allocator, log, (&entry.source), entry.root, void, (&resolver), Features.main)) catch |e| { _ = &e; if ((!quiet)) {
+        if (Lockfile.Package.parseWithJSON((&to_root), (&to_lockfile), manager, manager.allocator, log, (&entry.source), entry.root, void, (&resolver), Features.main)) |_| {} else |e| { _ = &e; if ((!quiet)) {
             _ = printLogErrors(log);
         }
-        return e; }); });
+        return e; }
         var mapping = try manager.allocator.alloc(PackageID, to_root.dependencies.len);
         _ = &mapping;
         defer {
@@ -1056,7 +1056,7 @@ if ((!quiet)) {
 
 pub fn printLogErrors(log: *logger.Log) void {
         if (log.hasErrors()) {
-            _ = (blk_catch_5: { break :blk_catch_5 ((log.print(Output.errorWriter())) catch |__ce_5| { _ = &__ce_5;  }); });
+            if (log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
         }
 }
 
@@ -1159,7 +1159,7 @@ pub fn selectImporters(allocator: Allocator, manager: *const PackageManager, ori
 }
 
 pub fn hoistFiltered(manager: *PackageManager) void {
-        _ = (blk_catch_6: { break :blk_catch_6 ((Lockfile.hoist(manager.lockfile, manager.log, .filter, manager, true, &.{}, null)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 Global.crash(); }); });
+        if (Lockfile.hoist(manager.lockfile, manager.log, .filter, manager, true, &.{}, null)) |_| {} else |__ce_6| { _ = &__ce_6; _ = Global.crash(); }
 }
 
 pub fn readFileFromDir(allocator: Allocator, dir: FD, name: []const u8) ![]u8 {
@@ -1214,7 +1214,7 @@ pub fn withoutBuild(version: []const u8) []const u8 {
 pub fn planHoisted(allocator: Allocator, manager: *PackageManager, workspace_names: []const []u8, selection: ?*const Selection, plan: *Plan) !void {
         const root_protected: []const []u8 = (if (selection) |sel| sel.protected_aliases.items else &.{});
         if ((manager.lockfile.packages.len == 0)) {
-            if ((blk_catch_12: { break :blk_catch_12 ((bun.sys.openatA(FD.cwd(), ROOT_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 null; }); })) |dir_fd| {
+            if (((bun.sys.openatA(FD.cwd(), ROOT_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |dir_fd| {
                 _ = &dir_fd;
                 const Ctx = struct {
     ws: []const []u8,
@@ -1403,7 +1403,7 @@ return true;
             _ = try scanFolder(allocator, dir_fd, folder_path, false, FolderKeep{ .expected = expected, .ws = workspace_names, .prot = protected, .hoisted = (&hoisted), .parent = parent, .folder_path = folder_path }, FolderKeep.keep, plan);
         }
         if ((!visited.isSet(0))) {
-            if ((blk_catch_13: { break :blk_catch_13 ((bun.sys.openatA(FD.cwd(), ROOT_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 null; }); })) |dir_fd| {
+            if (((bun.sys.openatA(FD.cwd(), ROOT_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |dir_fd| {
                 _ = &dir_fd;
                 const Ctx = struct {
     ws: []const []u8,
@@ -1432,7 +1432,7 @@ pub fn keep(ctx: @This(), entry: Entry) bool {
                     continue;
                 }
             }
-            if ((blk_catch_14: { break :blk_catch_14 ((bun.sys.openatA(FD.cwd(), folder_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 null; }); })) |dir_fd| {
+            if (((bun.sys.openatA(FD.cwd(), folder_path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |dir_fd| {
                 _ = &dir_fd;
                 const WsKeep = struct {
     ws: []const []u8,
@@ -1514,7 +1514,7 @@ pub fn openTreeFolder(allocator: Allocator, lockfile: *const Lockfile, tree_id: 
         var id = tree_id;
         _ = &id;
         while (((id != 0) and (id < trees.len))) {
-            _ = (blk_catch_15: { break :blk_catch_15 ((chain.append(id)) catch |__ce_15| { _ = &__ce_15; return null; }); });
+            if (chain.append(id)) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
             id = trees[@as(usize, @intCast(id))].parent;
         }
         var dir = (blk_catch_16: { break :blk_catch_16 ((bun.sys.openatA(FD.cwd(), ROOT_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_16| { _ = &__ce_16; return null; }); });
@@ -1560,7 +1560,7 @@ pub fn workspaceNodeModules(allocator: Allocator, lockfile: *const Lockfile, pkg
         if ((p.len == 0)) {
             return null;
         }
-        return (blk_catch_18: { break :blk_catch_18 ((join(allocator, p, "node_modules")) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 null; }); });
+        return ((join(allocator, p, "node_modules")) catch null);
 }
 
 pub fn descend(dir: FD, alias: []const u8) ?FD {
@@ -1599,7 +1599,7 @@ pub fn openRealSubdir(dir: FD, name: []const u8) ?FD {
         if ((lstatKind(dir, name) != .directory)) {
             return null;
         }
-        return (blk_catch_19: { break :blk_catch_19 ((bun.sys.openatA(dir, name, ((bun.O.RDONLY | bun.O.DIRECTORY) | bun.O.NOFOLLOW), 0).unwrap()) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 null; }); });
+        return ((bun.sys.openatA(dir, name, ((bun.O.RDONLY | bun.O.DIRECTORY) | bun.O.NOFOLLOW), 0).unwrap()) catch null);
 }
 
 pub fn zname(buf: *bun.PathBuffer, name: []const u8) [:0]const u8 {
@@ -1637,7 +1637,7 @@ pub fn readEntries(allocator: Allocator, dir: FD) ![]DirEntry {
         }
         var iter = bun.iterateDir(dir);
         _ = &iter;
-        while ((blk_catch_21: { break :blk_catch_21 ((iter.next().unwrap()) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 null; }); })) |entry_opt| {
+        while (((iter.next().unwrap()) catch null)) |entry_opt| {
             const name = (if (@typeInfo(@TypeOf(entry_opt)) == .@"enum" or @typeInfo(@TypeOf(entry_opt)) == .@"union") @tagName(entry_opt) else entry_opt.name).slice();
             if (((name.len > 0) and (name[0] == 46))) {
                 continue;
@@ -1912,7 +1912,7 @@ pub fn planIsolated(allocator: Allocator, manager: *PackageManager, workspace_na
             _ = removed_store.deinit();
         }
         }
-        if ((blk_catch_25: { break :blk_catch_25 ((bun.sys.openatA(FD.cwd(), STORE_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 null; }); })) |store_fd| {
+        if (((bun.sys.openatA(FD.cwd(), STORE_DIR, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |store_fd| {
             _ = &store_fd;
             const store_idx = try plan.pushFolder(STORE_DIR, .store);
             const entries = try readEntries(allocator, store_fd);
@@ -2007,12 +2007,12 @@ pub fn keep(ctx: @This(), entry: Entry) bool {
     }
 };
             const folder_idx = plan.folders.items.len;
-            _ = (blk_catch_27: { break :blk_catch_27 ((scanFolder(allocator, dir_fd, folder_path, store_touched, IsoKeep{ .allocator = allocator, .direct = direct.items, .ws = workspace_names, .manager = manager, .removed_store = removed_store.items }, IsoKeep.keep, plan)) catch |e| { _ = &e; for (direct.items) |s| {
+            if (scanFolder(allocator, dir_fd, folder_path, store_touched, IsoKeep{ .allocator = allocator, .direct = direct.items, .ws = workspace_names, .manager = manager, .removed_store = removed_store.items }, IsoKeep.keep, plan)) |_| {} else |e| { _ = &e; for (direct.items) |s| {
                 _ = &s;
                 _ = allocator.free(s);
             }
             _ = direct.deinit();
-            return e; }); });
+            return e; }
             plan.folders.items[@as(usize, @intCast(folder_idx))].direct = direct;
         }
 }
@@ -2060,7 +2060,7 @@ pub fn storeLinkTarget(allocator: Allocator, dir: FD, name: []const u8) ?[]u8 {
                 if (it.next()) |next| {
                     _ = &next;
                     if ((strings.indexOfChar(next, 64) != null)) {
-                        return (blk_catch_29: { break :blk_catch_29 ((allocator.dupe(u8, next)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 null; }); });
+                        return ((allocator.dupe(u8, next)) catch null);
                     }
                 }
                 return null;
@@ -2111,7 +2111,7 @@ if ((e.getErrno() != .NOENT)) {
 },
 }
             } else {
-                _ = (blk_catch_32: { break :blk_catch_32 ((dir.deleteTree((if (@typeInfo(@TypeOf(removal)) == .@"enum" or @typeInfo(@TypeOf(removal)) == .@"union") @tagName(removal) else removal.name))) catch |e| { _ = &e; if ((e != error.FileNotFound)) {
+                if (dir.deleteTree((if (@typeInfo(@TypeOf(removal)) == .@"enum" or @typeInfo(@TypeOf(removal)) == .@"union") @tagName(removal) else removal.name))) |_| {} else |e| { _ = &e; if ((e != error.FileNotFound)) {
                     const p = (blk_catch_33: { break :blk_catch_33 ((plan.path(removal)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 ""; }); });
                     defer {
                     if ((p.len > 0)) {
@@ -2121,7 +2121,7 @@ if ((e.getErrno() != .NOENT)) {
                     _ = Output.errGeneric("failed to remove {s}: {s}", .{ p, @errorName(e) });
                     failed = (failed + 1);
                     continue;
-                } }); });
+                } }
             }
             if ((!quiet)) {
                 _ = plan.printRow(removal);
@@ -2194,9 +2194,9 @@ pub fn unlinkLinks(allocator: Allocator, dir: FD, ctx: anytype, comptime should_
                             continue;
                         }
                         _ = alias.clearRetainingCapacity();
-                        _ = (blk_catch_37: { break :blk_catch_37 ((alias.appendSlice((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name))) catch |__ce_37| { _ = &__ce_37; continue; }); });
-                        _ = (blk_catch_38: { break :blk_catch_38 ((alias.append(47)) catch |__ce_38| { _ = &__ce_38; continue; }); });
-                        _ = (blk_catch_39: { break :blk_catch_39 ((alias.appendSlice((if (@typeInfo(@TypeOf(inner)) == .@"enum" or @typeInfo(@TypeOf(inner)) == .@"union") @tagName(inner) else inner.name))) catch |__ce_39| { _ = &__ce_39; continue; }); });
+                        if (alias.appendSlice((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name))) |_| {} else |__ce_37| { _ = &__ce_37; continue; }
+                        if (alias.append(47)) |_| {} else |__ce_38| { _ = &__ce_38; continue; }
+                        if (alias.appendSlice((if (@typeInfo(@TypeOf(inner)) == .@"enum" or @typeInfo(@TypeOf(inner)) == .@"union") @tagName(inner) else inner.name))) |_| {} else |__ce_39| { _ = &__ce_39; continue; }
                         if (should_unlink(ctx, scope_dir, alias.items, (if (@typeInfo(@TypeOf(inner)) == .@"enum" or @typeInfo(@TypeOf(inner)) == .@"union") @tagName(inner) else inner.name))) {
                             if ((removeLink(scope_dir, (if (@typeInfo(@TypeOf(inner)) == .@"enum" or @typeInfo(@TypeOf(inner)) == .@"union") @tagName(inner) else inner.name)) == .result)) {
                                 unlinked = true;
@@ -2235,10 +2235,10 @@ pub fn pruneBins(allocator: Allocator, dir: FD) void {
         }
         var iter = bun.iterateDir(bin);
         _ = &iter;
-        while ((blk_catch_40: { break :blk_catch_40 ((iter.next().unwrap()) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 null; }); })) |entry_opt| {
+        while (((iter.next().unwrap()) catch null)) |entry_opt| {
             const name = (if (@typeInfo(@TypeOf(entry_opt)) == .@"enum" or @typeInfo(@TypeOf(entry_opt)) == .@"union") @tagName(entry_opt) else entry_opt.name).slice();
             if (((entryKind(bin, name, entry_opt.kind) == .sym_link) and isDangling(bin, name))) {
-                _ = (blk_catch_42: { break :blk_catch_42 ((dangling.append((blk_catch_41: { break :blk_catch_41 ((allocator.dupe(u8, name)) catch |__ce_41| { _ = &__ce_41; continue; }); }))) catch |__ce_42| { _ = &__ce_42; continue; }); });
+                if (dangling.append((blk_catch_41: { break :blk_catch_41 ((allocator.dupe(u8, name)) catch |__ce_41| { _ = &__ce_41; continue; }); }))) |_| {} else |__ce_42| { _ = &__ce_42; continue; }
             }
         }
         for (dangling.items) |name| {
@@ -2282,7 +2282,7 @@ pub fn check(ctx: void, d: FD, alias: []const u8, name: []const u8) bool {
 if ((layout == .isolated)) {
                 if (folder.direct) |direct| {
                     _ = &direct;
-                    if ((blk_catch_43: { break :blk_catch_43 ((bun.sys.openatA(FD.cwd(), folder.path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 null; }); })) |dir_fd| {
+                    if (((bun.sys.openatA(FD.cwd(), folder.path, (bun.O.RDONLY | bun.O.DIRECTORY), 0).unwrap()) catch null)) |dir_fd| {
                         _ = &dir_fd;
                         defer {
                         _ = dir_fd.close();

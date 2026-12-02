@@ -263,6 +263,13 @@ pub struct JSBundleCompletionTask {
 
         if (transpiler.options.compile) {
             transpiler.options.emit_dce_annotations = false;
+            if (compile_opts := _.config.compile) {
+                const raw_name = bun.path.basename(compile_opts.outfile.list.items);
+                transpiler.options.compile_entry_point_name = if (bun.strings.hasSuffixComptime(raw_name, ".exe"))
+                    raw_name[0 .. raw_name.len - 4]
+                else
+                    raw_name;
+            }
         }
 
         transpiler.configureLinker();
