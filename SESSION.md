@@ -1484,3 +1484,4 @@
 
 - **[2026-12-02 19:33] Batches 584R–591A 阶段里程碑提交（+2 绿，总计 1,784 绿 + 349 冻结 = 2,133 / 2,339 = 91.2%，剩余 206）**：验证 `sqlite-sql.test.ts`（358 pass, 0 fail，补齐 `MI_STAT: 2` 后全绿）与 `fetch-redirect.test.ts`（30 pass, 0 fail）全绿；`bun-remove.test.ts` 收敛至 32/37（仅剩 5 项），`node-http-uaf.test.ts` 8 pass, 1 skip, 0 fail。同步更新四线文档并原子提交推送。
 - 2026-12-02 Batch 598R–600A: util/{inspect-error,randomUUIDv5,stripANSI} 转绿 (VirtualMachine.cp printErrorlikeObject, Crypto.cp Bun__randomUUIDv5_, ANSIHelpers.h/stripANSI.cpp, Compression/DecompressionStream + BunBuiltinNames.h onErroring)；3h 审计固化 GEMINI.md 第14条；清理测试孤儿 fixture 进程。
+- 2026-12-06 Batch 605A: bun-remove.test.ts (37/37) 与 sql/{adapter-env-var-precedence,sql-handles-servers} 转绿 (PackageInstall.cp .folder 走 verifyTransitiveSymlinkedFolder+openDir, Package.cp DiffSummary.workspace_remove + BunJSON/deps_count, prune.cp unlinkDroppedDependencies)；累计 2139/2339 (91.4%)，剩余 200。

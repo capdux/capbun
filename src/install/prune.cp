@@ -2007,7 +2007,7 @@ pub fn removeCollapsedCopies(manager: *PackageManager, before: *const Lockfile) 
 /// The isolated linker only visits the names in the new lockfile, so this removes the symlink of
 /// each dependency that was dropped from a `package.json`.
 pub fn unlinkDroppedDependencies(manager: *PackageManager, before: *const Lockfile) {
-    if (manager.summary.remove == 0) return;
+    if (manager.summary.remove == 0 && manager.summary.workspace_remove == 0) return;
     const allocator = manager.allocator;
     const after = manager.lockfile;
     const after_deps = after.buffers.dependencies.items;

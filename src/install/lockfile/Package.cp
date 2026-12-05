@@ -58,6 +58,7 @@ pub fn PackageAlphabetizer(comptime Res: type): type {
 pub struct DiffSummary {
     add: u32 = 0,
     remove: u32 = 0,
+    workspace_remove: u32 = 0,
     update: u32 = 0,
     overrides_changed: bool = false,
     catalogs_changed: bool = false,
@@ -72,6 +73,7 @@ pub struct DiffSummary {
     inline fn sum(*_, that: DiffSummary) {
         _.add += that.add;
         _.remove += that.remove;
+        _.workspace_remove += that.workspace_remove;
         _.update += that.update;
     }
 
@@ -707,6 +709,7 @@ pub struct PackageDiff<PackageType> {
                             }
                         }
 
+                        summary.workspace_remove += diff.remove + diff.workspace_remove;
                         break :update_mapping !diff.hasDiffs();
                     };
 
@@ -1291,7 +1294,7 @@ pub fn Package(comptime SemverIntType: type): type {
             comptime features: Features,
         )! {
             initializeStore();
-            const json = JSON.parsePackageJSONUTF8(source, log, allocator) catch e => {
+            const json = BunJSON.parsePackageJSONUTF8(source, log, allocator) catch e => {
                 log.print(Output.errorWriter()) catch {};
                 Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), source.path.prettyDir() });
                 Global.crash();
@@ -1328,6 +1331,8 @@ pub fn Package(comptime SemverIntType: type): type {
             key_loc: logger.Loc,
             value_loc: logger.Loc,
         ): !Dependency? {
+            const deps_count = dependencies_count;
+            * = deps_count;
             const external_version = brk: {
                 if (comptime Environment.isWindows) {
                     switch (tag ?? Dependency.Version.Tag.infer(version)) {
@@ -2407,7 +2412,7 @@ fn nameRangeOnDisk(allocator: Allocator, source: *const logger.Source): logger.R
     let temp_log = logger.Log.init(allocator);
     defer temp_log.deinit();
     initializeStore();
-    const json = JSON.parsePackageJSONUTF8(source, &temp_log, allocator) catch return logger.Range.None;
+    const json = BunJSON.parsePackageJSONUTF8(source, &temp_log, allocator) catch return logger.Range.None;
     if (name_expr := json.get("name")) {
         return source.rangeOfString(name_expr.loc);
     }
@@ -2424,7 +2429,7 @@ import bun from "bun";
 const ArrayIdentityContext = bun.ArrayIdentityContext;
 const Environment = bun.Environment;
 const Global = bun.Global;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const Output = bun.Output;
 const PackageJSON = bun.PackageJSON;
 const Path = bun.path;

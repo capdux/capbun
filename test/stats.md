@@ -27,6 +27,10 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-06 Batch 605A 新增转绿（`release` 实测，累计 `1,790` 绿 + `349` 冻结 = `2,139 / 2,339 (91.4%)`，剩余 `200`）**：
+  - `test/cli/install/bun-remove.test.ts` (37 pass, 0 fail, 0.33s)
+  - `test/js/sql/adapter-env-var-precedence.test.ts` (260 pass, 0 fail)
+  - `test/js/sql/sql-handles-servers.test.ts` (9 pass, 0 fail)
 - **2026-12-02 Batches 598R–600A 转绿（`release` 实测）**：
   - `test/js/bun/util/inspect-error.test.js` (45 pass, 0 fail)
   - `test/js/bun/util/randomUUIDv5.test.ts` (42 pass, 0 fail)

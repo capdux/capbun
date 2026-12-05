@@ -810,10 +810,7 @@ pub struct PackageInstall {
                 .git => _.verifyGitResolution(&resolution.value.git, root_node_modules_dir),
                 .github => _.verifyGitResolution(&resolution.value.github, root_node_modules_dir),
                 .root => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
-                .folder => if (_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id) || _.lockfile.isFolderTreeId(_.node_modules.tree_id))
-                    _.verifyFolder(root_node_modules_dir)
-                else
-                    _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
+                .folder => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
                 else => _.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
             };
 
@@ -828,7 +825,16 @@ pub struct PackageInstall {
     // Only check for destination directory in node_modules. We can't use package.json because
     // it might not exist
     fn verifyTransitiveSymlinkedFolder(*_, root_node_modules_dir: std.fs.Dir): bool {
-        return _.node_modules.directoryExistsAt(root_node_modules_dir, _.destination_dir_subpath);
+        if (_.node_modules.path.items.len == 0) {
+            let dest = bun.openDir(root_node_modules_dir, _.destination_dir_subpath) catch return false;
+            const _guard_dest = CloseGuard<@TypeOf(&dest)>{ ptr: &dest };
+            return true;
+        }
+        let destination_dir = _.node_modules.openDir(root_node_modules_dir) catch return false;
+        const _guard_dest_root = DirIfNotCwdGuard{ dir: &destination_dir };
+        let dest = bun.openDir(destination_dir, _.destination_dir_subpath) catch return false;
+        const _guard_dest = CloseGuard<@TypeOf(&dest)>{ ptr: &dest };
+        return true;
     }
 
     fn verifyFolder(*_, root_node_modules_dir: std.fs.Dir): bool {
@@ -912,7 +918,7 @@ pub struct PackageInstall {
 
         initializeStore();
 
-        let package_json_checker = JSON.PackageJSONVersionChecker.init(
+        let package_json_checker = BunJSON.PackageJSONVersionChecker.init(
             _.allocator,
             source,
             &log,
@@ -1636,7 +1642,7 @@ import WinBinLinkingShim from "./windows-shim/BinLinkingShim.zig";
 import bun from "bun";
 const Environment = bun.Environment;
 const Global = bun.Global;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const MutableString = bun.MutableString;
 const Output = bun.Output;
 const Path = bun.path;
