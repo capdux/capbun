@@ -1669,12 +1669,12 @@ pub fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std
                 return false;
             }
             if ((se.kind == .directory)) {
-                var src_sub = (blk_catch_67: { break :blk_catch_67 ((src.openDir((if (@typeInfo(@TypeOf(se)) == .@"enum" or @typeInfo(@TypeOf(se)) == .@"union") @tagName(se) else se.name), std.fs.Dir.OpenOptions{  })) catch |__ce_67| { _ = &__ce_67; return false; }); });
+                var src_sub = (blk_catch_67: { break :blk_catch_67 ((src.openDir((if (@typeInfo(@TypeOf(se)) == .@"enum" or @typeInfo(@TypeOf(se)) == .@"union") @tagName(se) else se.name), std.fs.Dir.OpenOptions{ .iterate = true })) catch |__ce_67| { _ = &__ce_67; return false; }); });
                 _ = &src_sub;
                 defer {
                 _ = src_sub.close();
                 }
-                var dest_sub = (blk_catch_68: { break :blk_catch_68 ((dest.openDir((if (@typeInfo(@TypeOf(de)) == .@"enum" or @typeInfo(@TypeOf(de)) == .@"union") @tagName(de) else de.name), std.fs.Dir.OpenOptions{  })) catch |__ce_68| { _ = &__ce_68; return false; }); });
+                var dest_sub = (blk_catch_68: { break :blk_catch_68 ((dest.openDir((if (@typeInfo(@TypeOf(de)) == .@"enum" or @typeInfo(@TypeOf(de)) == .@"union") @tagName(de) else de.name), std.fs.Dir.OpenOptions{ .iterate = true })) catch |__ce_68| { _ = &__ce_68; return false; }); });
                 _ = &dest_sub;
                 defer {
                 _ = dest_sub.close();

@@ -31,7 +31,7 @@ const VirtualMachine = jsc.VirtualMachine;
 
     static fn init(
         globalThis: *JSGlobalObject,
-        id: i32,
+        id: u64,
         callback: JSValue,
         arguments: JSValue,
     ): JSValue {

@@ -1625,9 +1625,9 @@ fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.
             return false;
         }
         if (se.kind == .directory) {
-            let src_sub = src.openDir(se.name, std.fs.Dir.OpenOptions{}) catch return false;
+            let src_sub = src.openDir(se.name, std.fs.Dir.OpenOptions{ .iterate = true }) catch return false;
             defer src_sub.close();
-            let dest_sub = dest.openDir(de.name, std.fs.Dir.OpenOptions{}) catch return false;
+            let dest_sub = dest.openDir(de.name, std.fs.Dir.OpenOptions{ .iterate = true }) catch return false;
             defer dest_sub.close();
             if (!isHardlinkedCopy(allocator, src_sub, dest_sub)) return false;
         }

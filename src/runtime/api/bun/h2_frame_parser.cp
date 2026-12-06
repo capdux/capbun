@@ -1024,6 +1024,7 @@ struct Stream {
     remoteWindowSize: u64,
     // remote used window size for the stream
     remoteUsedWindowSize: u64 = 0,
+    reading_paused: bool = false,
     signal: (*SignalRef)? = null,
 
     // when we have backpressure we queue the data e round robin the Streams
@@ -1311,6 +1312,7 @@ struct Stream {
         }
         // unsafe to ask GC to run if we are already inside GC
         if (!finalizing) {
+            client.pending_engine_stream_closes.append(client.allocator, _.id) catch {};
             jsc.VirtualMachine.get().eventLoop().processGCTimer();
         }
     }
@@ -1441,6 +1443,8 @@ pub struct H2FrameParser {
     maxSessionInvalidFrames: u32 = 1000,
     streamResetBurst: u32 = 1000,
     streamResetRate: u32 = 33,
+    strictFieldWhitespaceValidation: bool = true,
+    goaway_sent: bool = false,
 
     /// Encodes a single header into the ArrayList, growing if needed.
     /// Returns the number of bytes written, or error on failure.
@@ -1640,6 +1644,7 @@ pub struct H2FrameParser {
     }
 
     fn sendGoAway(*_, streamIdentifier: u32, rstCode: ErrorCode, debug_data: []const u8, lastStreamID: u32, emitError: bool) {
+        _.goaway_sent = true;
         log("HTTP_FRAME_GOAWAY {} code {} debug_data {s} emitError {}", .{ streamIdentifier, rstCode, debug_data, emitError });
         let buffer: [FRAME_PLUS_8]u8 = undefined;
         @memset(&buffer, 0);
@@ -2694,7 +2699,7 @@ pub struct H2FrameParser {
 
             // if is not ACK send response
             if (isNotACK) {
-                if (_.getSessionMemoryUsage() > _.maxSessionMemory) {
+                if (_.isOverSessionMemoryLimit()) {
                     _.sendGoAway(frame.streamIdentifier, ErrorCode.ENHANCE_YOUR_CALM, "ENHANCE_YOUR_CALM", _.lastStreamID, true);
                     return content.end;
                 }
@@ -3074,7 +3079,7 @@ pub struct H2FrameParser {
         if (stream := _.streams.get(streamIdentifier)) return stream;
         if (frameType != @intFromEnum(FrameType.HTTP_FRAME_HEADERS) || !_.isServer) return null;
         if ((streamIdentifier & 1) == 0) return null;
-        if (_.getSessionMemoryUsage() > _.maxSessionMemory) {
+        if (_.isOverSessionMemoryLimit()) {
             _.sendGoAway(streamIdentifier, ErrorCode.ENHANCE_YOUR_CALM, "ENHANCE_YOUR_CALM", _.lastStreamID, true);
             return null;
         }
@@ -3863,10 +3868,18 @@ pub struct H2FrameParser {
         return JSValue.true;
     }
 
+    // get memory usage in bytes
+    fn getSessionMemoryUsageBytes(*_): usize {
+        return _.writeBuffer.len + _.queuedDataSize + _.streams.count() * @sizeOf(Stream);
+    }
+
+    fn isOverSessionMemoryLimit(*_): bool {
+        return _.getSessionMemoryUsageBytes() > @as(usize, _.maxSessionMemory) * 1024 * 1024;
+    }
+
     // get memory usage in MB
     fn getSessionMemoryUsage(*_): usize {
-        const stream_count = _.streams.count();
-        return (_.writeBuffer.len + _.queuedDataSize + stream_count * @sizeOf(Stream)) / 1024 / 1024;
+        return _.getSessionMemoryUsageBytes() / 1024 / 1024;
     }
 
     // get memory in bytes
@@ -4514,6 +4527,9 @@ pub struct H2FrameParser {
         if (args_list.len < 1) {
             return globalObject.throw("Expected error argument", {});
         }
+        if (!args_list.ptr[0].isNumber()) {
+            return globalObject.throw("Expected errorCode to be a number", {});
+        }
 
         let it = StreamResumableIterator.init(_);
         while (*stream := it.next()) {
@@ -4874,7 +4890,7 @@ pub struct H2FrameParser {
         }
 
         // too much memory being use
-        if (_.getSessionMemoryUsage() > _.maxSessionMemory) {
+        if (_.isOverSessionMemoryLimit()) {
             stream.state = .CLOSED;
             stream.rstCode = @intFromEnum(ErrorCode.ENHANCE_YOUR_CALM);
             _.rejectedStreams += 1;
@@ -5288,6 +5304,11 @@ pub struct H2FrameParser {
                         }
                     }
                 }
+                if (strict := settings_js.get(globalObject, "strictFieldWhitespaceValidation")?) {
+                    if (strict.isBoolean()) {
+                        parser.strictFieldWhitespaceValidation = strict.asBoolean();
+                    }
+                }
             }
         }
         let is_server = false;
@@ -5394,6 +5415,7 @@ pub struct H2FrameParser {
             eng.max_invalid_frames = _.maxSessionInvalidFrames;
             eng.reset_burst = _.streamResetBurst;
             eng.reset_rate = _.streamResetRate;
+            eng.strict_field_whitespace = _.strictFieldWhitespaceValidation;
             if (_.pending_recv_window_growth > 0) {
                 eng.recv_window.grow(_.pending_recv_window_growth);
                 _.pending_recv_window_growth = 0;
@@ -5414,6 +5436,10 @@ pub struct H2FrameParser {
             _.pending_stream_send_consumed.shrinkRetainingCapacity(write_idx);
             for (id of _.pending_engine_stream_closes.items) {
                 eng.closeStream(id);
+                if (entry := _.streams.fetchRemove(id)) {
+                    entry.value.freeResources(_, true);
+                    bun.destroy(entry.value);
+                }
             }
             _.pending_engine_stream_closes.clearRetainingCapacity();
         }
@@ -5476,7 +5502,7 @@ pub struct H2FrameParser {
         return .Queued;
     }
 
-    fn sinkOnError(*_, code: u32, _last: u32, debug: []const u8) {
+    fn sinkOnError(*_, code: i32, _last: u32, debug: []const u8) {
         * = _last;
         const chunk = _.handlers.binary_type.toJS(debug, _.globalThis) catch JSValue.js_undefined;
         if (code != 0) {
@@ -5545,6 +5571,51 @@ pub struct H2FrameParser {
 
     fn sinkIsLocalStream(stream_id: u32): bool {
         return _.streams.contains(stream_id);
+    }
+
+    fn sinkGoAwaySent(): bool {
+        return _.goaway_sent;
+    }
+
+    fn sinkCanOpenStream(*_): bool {
+        return !_.isOverSessionMemoryLimit();
+    }
+
+    fn sinkHighestStartedStreamId(): u32 {
+        return _.lastStreamID;
+    }
+
+    fn sinkIsStreamReading(stream_id: u32): bool {
+        if (stream := _.streams.get(stream_id)) {
+            return !stream.reading_paused && stream.state != .CLOSED;
+        }
+        return true;
+    }
+
+    pub fn setStreamReading(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        jsc.markBinding(@src());
+        * = globalObject;
+        const args = callframe.arguments_old(2);
+        if (args.len < 2) return JSValue.js_undefined;
+        const stream_arg = args.ptr[0];
+        const reading_arg = args.ptr[1];
+        if (!stream_arg.isNumber()) return JSValue.js_undefined;
+        const stream_id = stream_arg.toU32();
+        const reading = reading_arg.toBoolean();
+        if (stream := _.streams.get(stream_id)) {
+            stream.reading_paused = !reading;
+        } else {
+            return JSValue.js_undefined;
+        }
+        if (reading) {
+            if (!_.engine_busy) {
+                if (*eng := _.engine) {
+                    eng.replenishStream(_, stream_id);
+                }
+            }
+            * = _.flush();
+        }
+        return JSValue.js_undefined;
     }
 
     fn sinkOnPushPromise(*_, _parent_id: u32, promised_id: u32) {
@@ -5773,7 +5844,8 @@ pub struct H2FrameParser {
                 const name_slice = header_name.toUTF8(bun.default_allocator);
                 defer name_slice.deinit();
                 const validated_name = toValidHeaderName(name_slice.slice(), &name_buf) catch {
-                    return globalObject.throwInvalidArguments("The arguments Header name is invalid", {});
+                    const exception = globalObject.toTypeError(.INVALID_HTTP_TOKEN, "The arguments Header name is invalid. Received \"{s}\"", .{name_slice.slice()});
+                    return globalObject.throwValue(exception);
                 };
                 const js_val = iter.value;
                 if (js_val.isEmptyOrUndefinedOrNull()) continue;

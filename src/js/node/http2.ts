@@ -2097,6 +2097,7 @@ enum StreamState {
   // The native side fully closed and freed the stream (state 7 delivered): there is
   // nothing left to send on the wire for it.
   NativeClosed = 1 << 6, // 1000000 = 64
+  ResetScheduled = 1 << 7,
 }
 function markWritableDone(stream: Http2Stream) {
   const _final = stream[bunHTTP2StreamFinal];
@@ -2133,7 +2134,7 @@ function markStreamClosed(stream: Http2Stream) {
 function rstNextTick(id: number, rstCode: number) {
   const session = this as Http2Session;
   const parser = session[bunHTTP2Native];
-  if (!parser || session.destroyed || !id || !parser.getStreamContext(id)) return;
+  if (!parser || session.destroyed || !id) return;
   try {
     parser.rstStream(id, rstCode);
   } catch (err: any) {
@@ -2378,6 +2379,7 @@ class Http2Stream extends Duplex {
       this.rstCode = code;
       markStreamClosed(this);
       if (this.writableFinished || code) {
+        this[bunHTTP2StreamStatus] |= StreamState.ResetScheduled;
         setImmediate(rstNextTick.bind(session, this.#id, code));
       } else {
         this.once("finish", rstNextTick.bind(session, this.#id, code));
@@ -2455,6 +2457,7 @@ class Http2Stream extends Duplex {
       !this[kNeverAnnounced] &&
       // A cleanly closed stream the native side already freed has nothing to send:
       // the deferred rstStream would be a guaranteed no-op host call per request.
+      (this[bunHTTP2StreamStatus] & StreamState.ResetScheduled) === 0 &&
       (rstCode !== 0 || (this[bunHTTP2StreamStatus] & StreamState.NativeClosed) === 0)
     ) {
       setImmediate(rstNextTick.bind(session, this.#id, rstCode));
@@ -4977,8 +4980,6 @@ class ClientHttp2Session extends Http2Session {
     } else if (typeof error === "number") {
       code = error;
       error = code !== constants.NGHTTP2_NO_ERROR ? $ERR_HTTP2_SESSION_ERROR(code) : undefined;
-    } else if (code !== undefined && typeof code !== "number") {
-      throw new TypeError("Expected errorCode to be a number");
     }
     cancelPendingPings(this.#pingCallbacks);
     this.#pingCallbacks = null;

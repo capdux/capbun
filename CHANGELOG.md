@@ -2718,3 +2718,4 @@
 - 2026-12-06 复测转绿: test/js/web/fetch/blob-oom.test.ts (16/16, 7 skip, BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1)；累计 2147/2339 (91.8%)，剩余 192。
 - 2026-12-06 Batches 617R-626A: node-tls-raw-end (4/4) 与 process-stdio (19/19) 转绿 (IdentifierEventListenerMap::containsActive 修复全局 POSIX 信号派发, tls.ts self.end())；fetch-abort-stream-body 72/76 (仅剩 1 fail)；dt-unknown-readdir 4/6；bad-workspace 42/44；css 消除 panic；累计 2149/2339 (91.9%)，剩余 190。
 - 2026-12-06 Batches 627R-629A: bad-workspace.test.ts (44/44, 3 skip) 转绿 (GlobWalker.cp:549 path_buf[0..root_path.len :0])；h2-conformance 104->114/122 (Cluster C/D1/D2/E)；fmt/picohttp/NetworkTask 脱敏；累计 2150/2339 (91.9%)，剩余 189。
+- 2026-12-06 Batches 630R-637A: h2-conformance (122/122), dt-unknown-readdir (6/6), fetch-abort-stream-body (73/73, 3 skip), highlighter (37/37) 四连转绿；setTimeout 37/38 (Timer u64 IDs)；wrapAnsi 245/251 (ANSIHelpers/wrapAnsi 同步)；累计 2154/2339 (92.1%)，剩余 185。

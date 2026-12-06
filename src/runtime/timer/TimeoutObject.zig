@@ -55,7 +55,7 @@ ref_count: RefCount = .init(),
 event_loop_timer: EventLoopTimer = .{ .next = .epoch, .tag = .TimeoutObject },
 internals: TimerObjectInternals,
 
-pub fn init(globalThis: *JSGlobalObject, id: i32, kind: Kind, interval: u31, callback: JSValue, arguments: JSValue) JSValue {
+pub fn init(globalThis: *JSGlobalObject, id: u64, kind: Kind, interval: u31, callback: JSValue, arguments: JSValue) JSValue {
         const timeout = bun.new(Self, .{ .ref_count = .init(), .internals = undefined });
         const js_value = timeout.toJS(globalThis);
         defer {

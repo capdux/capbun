@@ -72,7 +72,7 @@ pub struct InspectorDispatchGuard {
 
 export class TimerObjectInternals {
     /// Identifier for this timer that is exposed to JavaScript (by `+timer`)
-    id: i32 = -1;
+    id: u64 = 0;
     interval: u31 = 0;
     this_value: jsc.JSRef = .empty();
     flags: TimerObjectFlags = .{};
@@ -334,7 +334,7 @@ export class TimerObjectInternals {
         *_,
         timer: JSValue,
         global: *JSGlobalObject,
-        id: i32,
+        id: u64,
         kind: Kind,
         interval: u31,
         callback: JSValue,
@@ -384,7 +384,7 @@ export class TimerObjectInternals {
     pub fn doRefresh(*_, globalObject: *jsc.JSGlobalObject, this_value: JSValue): JSValue {
         assert(_.flags.kind != .setImmediate);
 
-        if (_.id == -1 || _.flags.kind == .setImmediate || _.flags.has_cleared_timer) {
+        if (_.id == 0 || _.flags.kind == .setImmediate || _.flags.has_cleared_timer) {
             return this_value;
         }
 
@@ -463,7 +463,7 @@ export class TimerObjectInternals {
     }
 
     pub fn rescheduleWithIdleStart(*_, vm: *VirtualMachine, idle_start_ms: f64) {
-        if (_.flags.kind == .setImmediate || _.id == -1 || _.getDestroyed()) {
+        if (_.flags.kind == .setImmediate || _.id == 0 || _.getDestroyed()) {
             return;
         }
         const start_ms = std.math.lossyCast(i64, @floor(idle_start_ms));

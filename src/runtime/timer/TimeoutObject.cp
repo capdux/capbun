@@ -31,7 +31,7 @@ const JSValue = jsc.JSValue;
 
     static fn init(
         globalThis: *JSGlobalObject,
-        id: i32,
+        id: u64,
         kind: Kind,
         interval: u31,
         callback: JSValue,

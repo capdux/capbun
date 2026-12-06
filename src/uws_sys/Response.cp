@@ -191,6 +191,10 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
             uws_res_end_without_body(ssl_flag, _.downcast(), close_connection);
         }
 
+        fn forceClose(*_) {
+            _.downcastSocket().close(.failure);
+        }
+
         fn endSendFile(*_, write_offset: u64, close_connection: bool) {
             uws_res_end_sendfile(ssl_flag, _.downcast(), write_offset, close_connection);
         }
@@ -678,8 +682,8 @@ export enum AnyResponse {
 
     fn forceClose() {
         switch (_) {
-            .TCP(r) => r.endWithoutBody(true),
-            .SSL(r) => r.endWithoutBody(true),
+            .TCP(r) => r.downcastSocket().close(.failure),
+            .SSL(r) => r.downcastSocket().close(.failure),
             .H3(r) => r.forceClose(),
         }
     }

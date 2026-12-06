@@ -155,7 +155,7 @@ pub struct PublishCommand {
 
                 const pkg_info_res = package_info: {
                     const source = &logger.Source.initPathString("package.json", package_json_contents);
-                    const json = JSON.parsePackageJSONUTF8(source, manager.log, ctx.allocator) catch e => {
+                    const json = BunJSON.parsePackageJSONUTF8(source, manager.log, ctx.allocator) catch e => {
                         if (e == error.OutOfMemory) {
                             return error.OutOfMemory;
                         } else {
@@ -539,7 +539,7 @@ pub struct PublishCommand {
         // Parse the response to check if this specific version exists
         const source = logger.Source.initPathString("???", response_buf.list.items);
         let log = logger.Log.init(allocator);
-        const json = JSON.parseUTF8(&source, &log, allocator) catch return false;
+        const json = BunJSON.parseUTF8(&source, &log, allocator) catch return false;
 
         // Check if the version exists in the versions object
         if (versions := json.get("versions")) {
@@ -777,7 +777,7 @@ pub struct PublishCommand {
     ): GetOTPError![]const u8 {
         const res_source = logger.Source.initPathString("???", response_buf.list.items);
 
-        let parse_result = JSON.parseUTF8(&res_source, ctx.manager.log, ctx.allocator) catch e => res_json: {
+        let parse_result = BunJSON.parseUTF8(&res_source, ctx.manager.log, ctx.allocator) catch e => res_json: {
             if (e == error.OutOfMemory) return error.OutOfMemory;
             break :res_json null;
         };
@@ -924,7 +924,7 @@ pub struct PublishCommand {
                     200 => {
                         // login successful
                         const otp_done_source = logger.Source.initPathString("???", response_buf.list.items);
-                        const otp_done_json = JSON.parseUTF8(&otp_done_source, ctx.manager.log, ctx.allocator) catch e => {
+                        const otp_done_json = BunJSON.parseUTF8(&otp_done_source, ctx.manager.log, ctx.allocator) catch e => {
                             if (e == error.OutOfMemory) {
                                 return error.OutOfMemory;
                             } else {
@@ -1144,7 +1144,7 @@ pub struct PublishCommand {
         const workspace_dir_guard = CloseGuard<std.fs.Dir>{ ptr: &workspace_dir };
 
         let iter = bun.DirIterator.iterate(bun.FD.fromStdDir(workspace_dir), .@"u8");
-        while (entry := iter.next().unwrap() catch null) {
+        while (entry := nextDirEntry(&iter)) {
             if (entry.kind == .directory) continue;
             const name = entry.name.slice();
             if (!isReadmeFilename(name)) continue;
@@ -1332,7 +1332,7 @@ pub struct PublishCommand {
                     const dir_guard = CloseGuard<@TypeOf(dir)>{ ptr: if (close_dir) &dir else null };
 
                     let iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-                    while (entry := iter.next().unwrap() catch null) {
+                    while (entry := nextDirEntry(&iter)) {
                         const name_and_subpath_res = name_and_subpath: {
                             const name = entry.name.slice();
                             const join = std.fmt.allocPrintSentinel(allocator, "{s}{s}{s}", .{
@@ -1621,10 +1621,26 @@ type stringZ = [:0]const u8;
 import Open from "./open.zig";
 
 import bun from "bun";
+const DirIterator = bun.DirIterator;
 const DotEnv = bun.DotEnv;
 const Environment = bun.Environment;
+
+/// Calls `lstat` on file systems that don't report an entry's kind (FUSE, NFS, XFS with `ftype=0`),
+/// so a symlink is still reported as a symlink.
+fn nextDirEntry(iter: *DirIterator.WrappedIterator): DirIterator.IteratorResult? {
+    let entry = (iter.next().unwrap() catch return null) ?? return null;
+    if (comptime !Environment.isWindows) {
+        if (entry.kind == .unknown) {
+            switch (bun.sys.lstatat(iter.iter.dir, entry.name.sliceAssumeZ())) {
+                .result => |stat| entry.kind = bun.sys.kindFromMode(stat.mode),
+                .err => {},
+            }
+        }
+    }
+    return entry;
+}
 const Global = bun.Global;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const MutableString = bun.MutableString;
 const OOM = bun.OOM;
 const Output = bun.Output;

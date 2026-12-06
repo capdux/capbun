@@ -28,6 +28,7 @@ pub const Stream = struct {
     recv_host: bool = false,
     content_length: u64? = null,
     recv_body_bytes: u64 = 0,
+    opened_after_goaway: bool = false,
 
     static fn init(initial_send: u32, initial_recv: u32): Stream {
         return Stream{
@@ -78,6 +79,12 @@ const DataDecision = union(enum) {
     rst: ErrorCode,
     deliver: u32,
 };
+
+enum BlockDisposition {
+    Deliver,
+    StreamClosed,
+    Refused,
+}
 
 /// RFC 9113 §8.2.1: HTTP/2 field names must be non-empty, lowercase ASCII token chars
 /// (or start with ':' for pseudo-headers, followed by lowercase token chars).
@@ -194,7 +201,7 @@ pub struct Connection {
     header_flags: u8 = 0,
     header_target: u32 = 0,
     header_push_parent: u32 = 0,
-    header_stream_closed: bool = false,
+    header_disposition: BlockDisposition = .Deliver,
 
     enc_buf: std.ArrayListUnmanaged(u8) = .{},
     replenish_buf: std.ArrayListUnmanaged(ReplenishItem) = .{},
@@ -274,7 +281,7 @@ pub struct Connection {
         _.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
     }
 
-    fn sendGoAway(*_, sink: auto, code: ErrorCode, debug: []const u8) {
+    fn localConnectionError(*_, sink: auto, code: ErrorCode, lib_code: i32, debug: []const u8) {
         _.going_away = true;
         let payload = ByteList{};
         defer payload.deinit(_.allocator);
@@ -295,7 +302,11 @@ pub struct Connection {
             std.mem.writeInt(u32, prefix[4..8], code.asU32(), .big);
             _.writeFrame(sink, .GoAway, 0, 0, &prefix);
         }
-        sink.sinkOnError(code.asU32(), _.last_stream_id, debug);
+        sink.sinkOnError(lib_code, _.last_stream_id, debug);
+    }
+
+    fn sendGoAway(*_, sink: auto, code: ErrorCode, debug: []const u8) {
+        _.localConnectionError(sink, code, wire.lib_error.PROTO, debug);
     }
 
     fn sendWindowUpdate(*_, sink: auto, stream_id: u32, increment: u32) {
@@ -395,7 +406,7 @@ pub struct Connection {
         _.replenish_buf.clearRetainingCapacity();
         let it = _.streams.iterator();
         while (entry := it.next()) {
-            if (entry.value_ptr.state != .Closed && entry.value_ptr.recv_window.needsUpdate()) {
+            if (entry.value_ptr.state != .Closed && entry.value_ptr.recv_window.needsUpdate() && sink.sinkIsStreamReading(entry.key_ptr.*)) {
                 const inc = entry.value_ptr.recv_window.takeUpdate();
                 if (inc > 0) {
                     _.replenish_buf.append(_.allocator, ReplenishItem{ id: entry.key_ptr.*, inc: inc }) catch {};
@@ -415,6 +426,18 @@ pub struct Connection {
         }
         for (id of _.evict_buf.items) {
             * = _.streams.remove(id);
+        }
+    }
+
+    fn replenishStream(*_, sink: auto, stream_id: u32) {
+        let inc: u32 = 0;
+        if (s := _.streams.getPtr(stream_id)) {
+            if (s.state != .Closed && s.recv_window.needsUpdate() && sink.sinkIsStreamReading(stream_id)) {
+                inc = s.recv_window.takeUpdate();
+            }
+        }
+        if (inc > 0) {
+            _.sendWindowUpdate(sink, stream_id, inc);
         }
     }
 
@@ -555,7 +578,7 @@ pub struct Connection {
             _.reset_last_sec = now;
         }
         if (_.reset_tokens == 0) {
-            _.sendGoAway(sink, .EnhanceYourCalm, "too many stream resets");
+            _.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many stream resets");
             return true;
         }
         _.reset_tokens -= 1;
@@ -564,7 +587,7 @@ pub struct Connection {
 
     fn chargeServerReset(*_, sink: auto): bool {
         if (_.made_you_reset_tokens == 0) {
-            _.sendGoAway(sink, .EnhanceYourCalm, "too many stream resets");
+            _.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many stream resets");
             return true;
         }
         _.made_you_reset_tokens -= 1;
@@ -644,6 +667,27 @@ pub struct Connection {
             _.sendGoAway(sink, .ProtocolError, "invalid stream id for HEADERS");
             return true;
         }
+        const refused = is_new && _.is_server && !sink.sinkCanOpenStream();
+        if (refused) {
+            if (hdr.stream_id > _.last_stream_id) {
+                _.last_stream_id = hdr.stream_id;
+            }
+            _.header_block.clearRetainingCapacity();
+            _.header_block.appendSlice(_.allocator, payload[off..end]) catch {
+                _.sendGoAway(sink, .InternalError, "out of memory");
+                return true;
+            };
+            _.header_end_stream = end_stream;
+            _.header_flags = hdr.flags;
+            _.header_target = hdr.stream_id;
+            _.header_push_parent = 0;
+            _.header_disposition = .Refused;
+            if (!end_headers) {
+                _.continuation_stream = hdr.stream_id;
+                return false;
+            }
+            return _.finishHeaderBlock(sink);
+        }
 
         const gop = _.streams.getOrPut(_.allocator, hdr.stream_id) catch {
             _.sendGoAway(sink, .InternalError, "out of memory");
@@ -651,17 +695,18 @@ pub struct Connection {
         };
         if (!gop.found_existing) {
             gop.value_ptr.* = Stream.init(send_init, recv_init);
+            gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
         }
         const cur_state = gop.value_ptr.state;
         const ev: stream.Event = if (end_stream) .RecvHeadersEndStream else .RecvHeaders;
-        let stream_closed = false;
+        let disposition: BlockDisposition = .Deliver;
         let next_opt: State? = null;
         if (ns := stream.transition(cur_state, ev) catch |e| {
             if (e == error.Protocol) {
                 _.sendGoAway(sink, .ProtocolError, "HEADERS in invalid stream state");
                 return true;
             }
-            stream_closed = true;
+            disposition = .StreamClosed;
             null
         }) {
             next_opt = ns;
@@ -686,7 +731,7 @@ pub struct Connection {
         _.header_flags = hdr.flags;
         _.header_target = hdr.stream_id;
         _.header_push_parent = 0;
-        _.header_stream_closed = stream_closed;
+        _.header_disposition = disposition;
         if (!end_headers) {
             _.continuation_stream = hdr.stream_id;
             return false;
@@ -718,8 +763,8 @@ pub struct Connection {
             sink.sinkOnPushPromise(push_parent, target);
         }
         const block = _.header_block.items;
-        const stream_closed = _.header_stream_closed;
-        _.header_stream_closed = false;
+        const disposition = _.header_disposition;
+        _.header_disposition = .Deliver;
 
         let off: usize = 0;
         let fatal = false;
@@ -756,7 +801,7 @@ pub struct Connection {
                 rejected = true;
                 continue;
             }
-            if (stream_closed) {
+            if (disposition != .Deliver) {
                 continue;
             }
             if (!malformed) {
@@ -896,12 +941,18 @@ pub struct Connection {
         _.header_block.clearRetainingCapacity();
         if (fatal) return true;
 
-        if (stream_closed) {
+        if (disposition == .StreamClosed) {
             _.sendRstStream(sink, target, .StreamClosed);
             if (s := _.streams.getPtr(target)) {
                 s.state = .Closed;
             }
             sink.sinkOnStreamReset(target, ErrorCode.StreamClosed.asU32());
+            return false;
+        }
+        if (disposition == .Refused) {
+            _.sendRstStream(sink, target, .EnhanceYourCalm);
+            sink.sinkOnStreamReset(target, ErrorCode.EnhanceYourCalm.asU32());
+            sink.sinkOnStreamRejected(target);
             return false;
         }
         if (malformed && !rejected) {
@@ -960,35 +1011,39 @@ pub struct Connection {
             _.streams.put(_.allocator, hdr.stream_id, s) catch {};
         }
 
-        const recv_limit = @as(i64, @max(_.acked_local_initial_window, _.local_settings.initial_window_size));
         let discard = false;
-        if (st := _.streams.getPtr(hdr.stream_id)) {
-            if (!stream.canReceiveData(st.state)) {
-                _.sendRstStream(sink, hdr.stream_id, .StreamClosed);
-                st.state = .Closed;
-                sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.StreamClosed.asU32());
-                discard = true;
-            } else {
-                st.recv_window.onData(@as(i64, hdr.length));
-                if (st.recv_window.isOverflowedWith(recv_limit)) {
-                    _.sendRstStream(sink, hdr.stream_id, .FlowControlError);
+        if (_.isClosedStream(sink, hdr.stream_id)) {
+            discard = true;
+        } else {
+            const recv_limit = @as(i64, @max(_.acked_local_initial_window, _.local_settings.initial_window_size));
+            if (st := _.streams.getPtr(hdr.stream_id)) {
+                if (!stream.canReceiveData(st.state)) {
+                    _.sendRstStream(sink, hdr.stream_id, .StreamClosed);
                     st.state = .Closed;
-                    sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.FlowControlError.asU32());
+                    sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.StreamClosed.asU32());
                     discard = true;
                 } else {
-                    st.recv_body_bytes +|= @as(u64, data_total);
-                    if (st.bodyExceedsContentLength()) {
-                        _.sendRstStream(sink, hdr.stream_id, .ProtocolError);
+                    st.recv_window.onData(@as(i64, hdr.length));
+                    if (st.recv_window.isOverflowedWith(recv_limit)) {
+                        _.sendRstStream(sink, hdr.stream_id, .FlowControlError);
                         st.state = .Closed;
-                        sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
+                        sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.FlowControlError.asU32());
                         discard = true;
+                    } else {
+                        st.recv_body_bytes +|= @as(u64, data_total);
+                        if (st.bodyExceedsContentLength()) {
+                            _.sendRstStream(sink, hdr.stream_id, .ProtocolError);
+                            st.state = .Closed;
+                            sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
+                            discard = true;
+                        }
                     }
                 }
+            } else {
+                _.sendRstStream(sink, hdr.stream_id, .StreamClosed);
+                sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.StreamClosed.asU32());
+                discard = true;
             }
-        } else {
-            _.sendRstStream(sink, hdr.stream_id, .StreamClosed);
-            sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.StreamClosed.asU32());
-            discard = true;
         }
 
         const body_avail = payload_avail[off..];
@@ -1069,6 +1124,8 @@ pub struct Connection {
             _.streams.put(_.allocator, hdr.stream_id, s) catch {};
         }
 
+        if (_.isClosedStream(sink, hdr.stream_id)) return false;
+
         const recv_limit = @as(i64, @max(_.acked_local_initial_window, _.local_settings.initial_window_size));
         let decision: DataDecision = DataDecision{ deliver: 0 };
         if (s := _.streams.getPtr(hdr.stream_id)) {
@@ -1126,13 +1183,23 @@ pub struct Connection {
         return false;
     }
 
+    fn hasExisted(*_, sink: auto, stream_id: u32): bool {
+        return stream_id <= _.last_stream_id || stream_id <= sink.sinkHighestStartedStreamId();
+    }
+
+    fn isClosedStream(*_, sink: auto, stream_id: u32): bool {
+        if (s := _.streams.get(stream_id)) return s.state == .Closed;
+        return !sink.sinkIsLocalStream(stream_id) && _.hasExisted(sink, stream_id);
+    }
+
     fn handleRstStream(*_, sink: auto, hdr: FrameHeader, payload: []const u8): bool {
         const code_raw = std.mem.readInt(u32, payload[0..4], .big);
         let on_idle = true;
         let was_live = false;
         if (s := _.streams.getPtr(hdr.stream_id)) {
             if (s.state != .Idle) {
-                was_live = s.state != .Closed;
+                const exempt = sink.sinkGoAwaySent() && !s.opened_after_goaway;
+                was_live = s.state != .Closed && !exempt;
                 s.state = .Closed;
                 on_idle = false;
             }
@@ -1145,7 +1212,7 @@ pub struct Connection {
             _.streams.put(_.allocator, hdr.stream_id, s) catch {};
             on_idle = false;
         }
-        if (on_idle && hdr.stream_id <= _.last_stream_id) {
+        if (on_idle && _.hasExisted(sink, hdr.stream_id)) {
             return false;
         }
         if (on_idle) {
@@ -1216,7 +1283,7 @@ pub struct Connection {
         _.header_flags = 0;
         _.header_target = promised;
         _.header_push_parent = hdr.stream_id;
-        _.header_stream_closed = false;
+        _.header_disposition = .Deliver;
         if (!end_headers) {
             _.continuation_stream = hdr.stream_id;
             return false;
@@ -1291,6 +1358,7 @@ pub struct Connection {
         const gop = _.streams.getOrPut(_.allocator, stream_id) catch return;
         if (!gop.found_existing) {
             gop.value_ptr.* = Stream.init(send_init, recv_init);
+            gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
         }
         const ev: stream.Event = if (end_stream) .SendHeadersEndStream else .SendHeaders;
         if (next := stream.transition(gop.value_ptr.state, ev) catch null) {
@@ -1384,6 +1452,7 @@ pub struct Connection {
         const gop = _.streams.getOrPut(_.allocator, promised_id) catch return;
         if (!gop.found_existing) {
             gop.value_ptr.* = Stream.init(send_init, recv_init);
+            gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
         }
         gop.value_ptr.state = .ReservedLocal;
         if (promised_id > _.last_stream_id) {

@@ -55,7 +55,7 @@ ref_count: RefCount = .init(),
 event_loop_timer: EventLoopTimer = .{ .next = .epoch, .tag = .ImmediateObject },
 internals: TimerObjectInternals,
 
-pub fn init(globalThis: *JSGlobalObject, id: i32, callback: JSValue, arguments: JSValue) JSValue {
+pub fn init(globalThis: *JSGlobalObject, id: u64, callback: JSValue, arguments: JSValue) JSValue {
         const immediate = bun.new(Self, .{ .ref_count = .init(), .internals = undefined });
         const js_value = immediate.toJS(globalThis);
         defer {

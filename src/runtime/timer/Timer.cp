@@ -45,7 +45,7 @@ pub struct DerefGuard<T> {
 }
 
 struct EventLoopTimerPtrHolder { p: *EventLoopTimer }
-pub const TimeoutMap = std.AutoArrayHashMapUnmanaged(i32, @TypeOf(@as(EventLoopTimerPtrHolder, undefined).p));
+pub const TimeoutMap = std.AutoArrayHashMapUnmanaged(u64, @TypeOf(@as(EventLoopTimerPtrHolder, undefined).p));
 pub const TimerHeap = heap.Intrusive(EventLoopTimer, void, EventLoopTimer.less);
 
 pub enum Kind_Big: u32 {
@@ -66,14 +66,16 @@ pub enum Kind: u2 {
     }
 }
 
+pub const max_timer_id: u64 = 9007199254740991;
+
 // this is sized to be the same as one pointer
 @extern
 pub struct ID {
-    id: i32,
+    id: u64,
     kind: Kind.Big = .setTimeout,
 
     pub inline fn asyncID(_: ID): u64 {
-        return @bitCast(_);
+        return _.id | (@as(u64, @intFromEnum(_.kind)) << 62);
     }
 
     pub fn repeats(_: ID): bool {
@@ -107,7 +109,7 @@ enum CountdownOverflowBehavior: u8 {
 }
 
 export class All {
-    last_id: i32 = 1;
+    last_id: u64 = 1;
     thread_id: std.Thread.Id = undefined;
     timers: TimerHeap = .{ .context = std.mem.zeroes(void) };
     wtf_timers: TimerHeap = .{ .context = std.mem.zeroes(void) };
@@ -353,9 +355,16 @@ export class All {
         }
     }
 
-    @c static fn getNextID(): i32 {
-        VirtualMachine.get().timer.last_id = VirtualMachine.get().timer.last_id +% 1;
-        return VirtualMachine.get().timer.last_id;
+    fn nextId(*_: *All): u64 {
+        const id = _.last_id;
+        _.last_id = if (id >= max_timer_id) 1 else id + 1;
+        return id;
+    }
+
+    @c static fn getNextID(): u64 {
+        const vm = VirtualMachine.get();
+        vm.timer.last_id = if (vm.timer.last_id >= max_timer_id) 1 else vm.timer.last_id + 1;
+        return vm.timer.last_id;
     }
 
     fn isDateTimerActive(_: *const All): bool {
@@ -538,8 +547,7 @@ export class All {
         jsc.markBinding(@src());
         bun.debugAssert(promise != .zero && countdown != .zero);
         const vm = global.bunVM();
-        const id = vm.timer.last_id;
-        vm.timer.last_id = vm.timer.last_id + 1;
+        const id = vm.timer.nextId();
 
         const countdown_int = vm.timer.jsValueToCountdown(global, countdown, .clamp, true)?;
         const wrapped_promise = promise.withAsyncContextIfNeeded(global);
@@ -554,8 +562,7 @@ export class All {
         jsc.markBinding(@src());
         bun.debugAssert(callback != .zero && arguments != .zero);
         const vm = global.bunVM();
-        const id = vm.timer.last_id;
-        vm.timer.last_id +%= 1;
+        const id = vm.timer.nextId();
 
         const wrapped_callback = callback.withAsyncContextIfNeeded(global);
         return ImmediateObject.init(global, id, wrapped_callback, arguments);
@@ -570,8 +577,7 @@ export class All {
         jsc.markBinding(@src());
         bun.debugAssert(callback != .zero && arguments != .zero && countdown != .zero);
         const vm = global.bunVM();
-        const id = vm.timer.last_id;
-        vm.timer.last_id +%= 1;
+        const id = vm.timer.nextId();
 
         const wrapped_callback = callback.withAsyncContextIfNeeded(global);
         const countdown_int = global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true)?;
@@ -587,15 +593,14 @@ export class All {
         jsc.markBinding(@src());
         bun.debugAssert(callback != .zero && arguments != .zero && countdown != .zero);
         const vm = global.bunVM();
-        const id = vm.timer.last_id;
-        vm.timer.last_id +%= 1;
+        const id = vm.timer.nextId();
 
         const wrapped_callback = callback.withAsyncContextIfNeeded(global);
         const countdown_int = global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true)?;
         return TimeoutObject.init(global, id, .setInterval, countdown_int, wrapped_callback, arguments);
     }
 
-    fn removeTimerById(*_: *All, id: i32): (*TimeoutObject)? {
+    fn removeTimerById(*_: *All, id: u64): (*TimeoutObject)? {
         if (entry := _.maps.setTimeout.fetchSwapRemove(id)) {
             bun.assert(entry.value.tag == .TimeoutObject);
             return @fieldParentPtr("event_loop_timer", entry.value);
@@ -610,8 +615,11 @@ export class All {
         const vm = globalThis.bunVM();
 
         if (timer_id_value.isInt32()) {
-            if (t := vm.timer.removeTimerById(timer_id_value.asInt32())) {
-                t.internals.cancel(vm);
+            const int_id = timer_id_value.asInt32();
+            if (int_id >= 1) {
+                if (t := vm.timer.removeTimerById(@intCast(int_id))) {
+                    t.internals.cancel(vm);
+                }
             }
             return;
         }
@@ -619,12 +627,14 @@ export class All {
         if (timer_id_value.isNumber()) {
             const num = timer_id_value.asNumber();
             if (std.math.isFinite(num) && @trunc(num) == num &&
-                num >= @as(f64, @floatFromInt(std.math.minInt(i32))) &&
-                num <= @as(f64, @floatFromInt(std.math.maxInt(i32))))
+                num >= 1.0 &&
+                num <= @as(f64, @floatFromInt(max_timer_id)))
             {
-                const id: i32 = @intFromFloat(num);
-                if (t := vm.timer.removeTimerById(id)) {
-                    t.internals.cancel(vm);
+                const id: u64 = @intFromFloat(num);
+                if (@as(f64, @floatFromInt(id)) == num) {
+                    if (t := vm.timer.removeTimerById(id)) {
+                        t.internals.cancel(vm);
+                    }
                 }
             }
             return;
@@ -633,7 +643,7 @@ export class All {
         if (timer_id_value.isStringLiteral()) {
             const str_guard = DerefGuard<bun.String>{ val: timer_id_value.toBunString(globalThis)? };
             const str = str_guard.val;
-            let accumulator: i32 = 0;
+            let accumulator: u64 = 0;
             let valid = true;
             switch (str.encoding()) {
                 .latin1 => {
@@ -642,8 +652,9 @@ export class All {
                     for (c of slice) {
                         if (c < '0' || c > '9') { valid = false; break; }
                         if (i == 0 && c == '0') { valid = false; break; }
-                        accumulator = std.math.mul(i32, 10, accumulator) catch { valid = false; break; };
-                        accumulator = std.math.add(i32, accumulator, c - '0') catch { valid = false; break; };
+                        accumulator = std.math.mul(u64, 10, accumulator) catch { valid = false; break; };
+                        accumulator = std.math.add(u64, accumulator, @as(u64, @intCast(c - '0'))) catch { valid = false; break; };
+                        if (accumulator > max_timer_id) { valid = false; break; }
                         i += 1;
                     }
                 },
@@ -653,8 +664,9 @@ export class All {
                     for (c of slice) {
                         if (c < '0' || c > '9') { valid = false; break; }
                         if (i == 0 && c == '0') { valid = false; break; }
-                        accumulator = std.math.mul(i32, 10, accumulator) catch { valid = false; break; };
-                        accumulator = std.math.add(i32, accumulator, c - '0') catch { valid = false; break; };
+                        accumulator = std.math.mul(u64, 10, accumulator) catch { valid = false; break; };
+                        accumulator = std.math.add(u64, accumulator, @as(u64, @intCast(c - '0'))) catch { valid = false; break; };
+                        if (accumulator > max_timer_id) { valid = false; break; }
                         i += 1;
                     }
                 },
@@ -664,13 +676,14 @@ export class All {
                     for (c of slice) {
                         if (c < '0' || c > '9') { valid = false; break; }
                         if (i == 0 && c == '0') { valid = false; break; }
-                        accumulator = std.math.mul(i32, 10, accumulator) catch { valid = false; break; };
-                        accumulator = std.math.add(i32, accumulator, @as(i32, @intCast(c - '0'))) catch { valid = false; break; };
+                        accumulator = std.math.mul(u64, 10, accumulator) catch { valid = false; break; };
+                        accumulator = std.math.add(u64, accumulator, @as(u64, @intCast(c - '0'))) catch { valid = false; break; };
+                        if (accumulator > max_timer_id) { valid = false; break; }
                         i += 1;
                     }
                 },
             }
-            if (valid) {
+            if (valid && accumulator >= 1) {
                 if (t := vm.timer.removeTimerById(accumulator)) {
                     t.internals.cancel(vm);
                 }
@@ -742,8 +755,8 @@ pub struct internal_bindings {
         const id = id_val.coerceToInt64(globalThis)?;
         const vm = globalThis.bunVM();
         const current = vm.timer.last_id;
-        if (id < current || id > std.math.maxInt(i32)) {
-            return globalThis.throwRangeError(id, { field_name: "id", min: current, max: std.math.maxInt(i32) });
+        if (id < 0 || @as(u64, @intCast(id)) < current || id > max_timer_id) {
+            return globalThis.throwRangeError(id, { field_name: "id", min: @as(i64, @intCast(current)), max: @as(i64, @intCast(max_timer_id)) });
         }
         vm.timer.last_id = @intCast(id);
         return JSValue.js_undefined;

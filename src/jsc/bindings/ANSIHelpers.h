@@ -40,7 +40,9 @@ static auto exactEscapeMatch(std::conditional_t<sizeof(SIMDType) == 1, simde_uin
         return SIMD::equal<u'\x1b', u'\x90', u'\x98', u'\x9b', u'\x9c', u'\x9d', u'\x9e', u'\x9f'>(chunk);
 }
 
-// Find the first escape character in a string using SIMD
+// Find the first escape character in a string. An "escape character" is 0x1B,
+// 0x90, 0x98, 0x9B, 0x9C, 0x9D, 0x9E or 0x9F — matching isEscapeCharacter plus
+// 0x9C (C1 ST).
 template<typename Char>
 static const Char* findEscapeCharacter(const Char* start, const Char* end)
 {
@@ -121,9 +123,11 @@ static const Char* findEscapeCharacter(const Char* start, const Char* end)
     return nullptr;
 }
 
-// SIMD scan for first byte in the inclusive range [Lo, Hi]. Returns nullptr if
-// not found. Used to find CSI terminators (any byte in 0x40-0x7E, the "final
-// byte" range from ECMA-48). Wrapping subtract + unsigned compare:
+// SIMD scan for first byte in the inclusive range [Lo, Hi] or equal to any of
+// `Also`. Returns nullptr if not found. Used to find the byte that ends a CSI:
+// the final byte (any byte in 0x40-0x7E, ECMA-48) or an aborting
+// ESC/CAN/SUB/ST.
+// Wrapping subtract + unsigned compare:
 //   c in [Lo, Hi]  <=>  (c - Lo) <= (Hi - Lo) unsigned
 template<uint8_t Lo, uint8_t Hi, uint8_t... Also, typename Char>
 ALWAYS_INLINE static const Char* scanForByteInRange(const Char* start, const Char* end)
@@ -157,8 +161,8 @@ ALWAYS_INLINE static const Char* scanForByteInRange(const Char* start, const Cha
 }
 
 // SIMD scan for first byte equal to any of `Targets`. Returns nullptr if not
-// found. Used to find OSC terminators (0x07/0x9C/ESC) and ST sequence
-// terminators (0x9C/ESC).
+// found. Used to find OSC terminators (0x07/0x9C/ESC), ST sequence
+// terminators (0x9C/ESC) and the CAN/SUB bytes that abort a payload.
 template<uint8_t... Targets, typename Char>
 ALWAYS_INLINE static const Char* scanForAnyByte(const Char* start, const Char* end)
 {
@@ -188,13 +192,26 @@ ALWAYS_INLINE static const Char* scanForAnyByte(const Char* start, const Char* e
 }
 
 // Consume an ANSI escape sequence that starts at `start`. Returns a pointer to
-// the first byte immediately following the escape sequence.
+// the first byte immediately following the escape sequence. Returns `start`
+// unchanged when there is no sequence there (the broad SIMD mask in
+// findEscapeCharacter also stops on C1 bytes that introduce nothing).
 //
 // If the ANSI escape sequence is immediately followed by another escape
 // sequence, this function will consume that one as well, and so on.
-template<typename Char>
+//
+// An in-progress sequence is aborted the way the VT500/xterm state machine
+// aborts it: ESC re-introduces a new sequence, and CAN (0x18), SUB (0x1A) and
+// the C1 ST (0x9C) return to ground with the byte itself consumed (zero-width).
+//
+// `Utf8` selects UTF-8 code-unit semantics: a C1 codepoint is the two-byte form
+// 0xC2 0x9x, so C1 introducers and the C1 ST are matched as that pair (a bare
+// byte in 0x80-0x9F is a continuation byte, never a control), and an nF
+// intermediate skips a whole codepoint. Latin-1 and UTF-16 inputs use the
+// default, where one code unit is one codepoint.
+template<bool Utf8 = false, typename Char>
 static const Char* consumeANSI(const Char* start, const Char* end)
 {
+    static_assert(!Utf8 || sizeof(Char) == 1);
     enum class State {
         start,
         gotEsc,
@@ -228,6 +245,25 @@ static const Char* consumeANSI(const Char* start, const Char* end)
             case 0x9f: // application program command
                 state = State::needSt;
                 break;
+            case 0xc2: {
+                // UTF-8: the C1 introducers encode as 0xC2 0x9x.
+                if constexpr (Utf8) {
+                    if (it + 1 == end)
+                        return it;
+                    const auto next = static_cast<uint8_t>(*(it + 1));
+                    if (next == 0x9b)
+                        state = State::inCsi;
+                    else if (next == 0x9d)
+                        state = State::inOsc;
+                    else if (next == 0x90 || next == 0x98 || next == 0x9e || next == 0x9f)
+                        state = State::needSt;
+                    else
+                        return it;
+                    ++it;
+                    break;
+                }
+                return it;
+            }
             default:
                 return it;
             }
@@ -281,8 +317,8 @@ static const Char* consumeANSI(const Char* start, const Char* end)
                     break;
                 }
                 // C1 ST aborts the sequence to ground; the code unit is
-                // consumed.
-                if (c == static_cast<Char>(0x9c)) {
+                // consumed. (In UTF-8 a bare 0x9c is a continuation byte.)
+                if (!Utf8 && c == static_cast<Char>(0x9c)) {
                     state = State::start;
                     break;
                 }
@@ -296,18 +332,37 @@ static const Char* consumeANSI(const Char* start, const Char* end)
                 state = State::gotEsc;
                 break;
             }
+            if constexpr (Utf8) {
+                // Skip the whole codepoint, not just its lead byte.
+                while (it + 1 != end && (static_cast<uint8_t>(*(it + 1)) & 0xC0) == 0x80)
+                    ++it;
+            }
             state = State::start;
             break;
 
         case State::inCsi: {
             // ECMA-48, 5th ed. §5.4 d) — final byte is in [0x40, 0x7E]; ESC,
-            // CAN, SUB and the C1 ST abort the sequence instead.
-            // Bulk SIMD scan for the ending byte instead of stepping byte-by-byte;
-            // CSI parameters can be 1-15+ bytes (e.g. \x1b[1;31;48;2;255;0;0m).
-            const auto* term = scanForByteInRange<0x40, 0x7e, 0x1b, 0x18, 0x1a, 0x9c>(it, end);
+            // CAN, SUB and the C1 ST (0xC2 0x9C in UTF-8) abort the sequence
+            // instead. Bulk SIMD scan for the ending byte instead of stepping
+            // byte-by-byte; CSI parameters can be 1-15+ bytes
+            // (e.g. \x1b[1;31;48;2;255;0;0m).
+            const Char* term;
+            if constexpr (Utf8)
+                term = scanForByteInRange<0x40, 0x7e, 0x1b, 0x18, 0x1a, 0xc2>(it, end);
+            else
+                term = scanForByteInRange<0x40, 0x7e, 0x1b, 0x18, 0x1a, 0x9c>(it, end);
             if (!term)
                 return end;
             it = term; // ++it on next loop iteration steps past this byte
+            if constexpr (Utf8) {
+                if (*term == static_cast<Char>(0xc2)) {
+                    if (it + 1 == end)
+                        return end;
+                    ++it; // second byte of the two-byte codepoint
+                    if (static_cast<uint8_t>(*it) != 0x9c)
+                        break; // ordinary payload codepoint, keep scanning
+                }
+            }
             state = *term == static_cast<Char>(0x1b) ? State::gotEsc : State::start;
             break;
         }
@@ -315,19 +370,31 @@ static const Char* consumeANSI(const Char* start, const Char* end)
         case State::inOsc:
         case State::needSt: {
             // OSC payload ends at BEL (0x07); OSC and the control strings end at
-            // ST — C1 0x9c or ESC \ — and CAN/SUB abort them to ground.
+            // ST — C1 0x9c or ESC \ (0xC2 0x9C in UTF-8, where a bare 0x9c is a
+            // continuation byte) — and CAN/SUB abort them to ground.
             // Everything else inside is opaque payload (filenames, titles,
             // hyperlinks), so SIMD-scan for those bytes.
             const bool osc = state == State::inOsc;
-            const auto* term = osc
-                ? scanForAnyByte<0x07, 0x9c, 0x1b, 0x18, 0x1a>(it, end)
-                : scanForAnyByte<0x1b, 0x9c, 0x18, 0x1a>(it, end);
+            const Char* term;
+            if constexpr (Utf8)
+                term = osc ? scanForAnyByte<0x07, 0x1b, 0xc2, 0x18, 0x1a>(it, end) : scanForAnyByte<0x1b, 0xc2, 0x18, 0x1a>(it, end);
+            else
+                term = osc ? scanForAnyByte<0x07, 0x9c, 0x1b, 0x18, 0x1a>(it, end) : scanForAnyByte<0x1b, 0x9c, 0x18, 0x1a>(it, end);
             if (!term)
                 return end;
             it = term;
             if (*term == static_cast<Char>(0x1b)) {
                 state = osc ? State::inOscGotEsc : State::needStGotEsc;
                 break;
+            }
+            if constexpr (Utf8) {
+                if (*term == static_cast<Char>(0xc2)) {
+                    if (it + 1 == end)
+                        return end;
+                    ++it; // second byte of the two-byte codepoint
+                    if (static_cast<uint8_t>(*it) != 0x9c)
+                        break; // ordinary payload character, keep scanning
+                }
             }
             state = State::start;
             break;
@@ -494,8 +561,8 @@ static inline uint32_t sgrCloseCode(uint32_t openCode)
         return 54; // framed, encircled
     case 53:
         return 55; // overline
-    case 58:
-        return 59; // underline color
+    case 58: // 256/truecolor underline color introducer
+        return 59;
     case 73:
     case 74:
         return 75; // superscript, subscript

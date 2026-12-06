@@ -76,6 +76,26 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) return val << shift;
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) return val >> shift;
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -164,11 +184,11 @@ pub const EventLoopTimerPtrHolder = struct {
 };
 
 pub const ID = extern struct {
-    id: i32,
+    id: u64,
     kind: Kind.Big = .setTimeout,
 
 pub inline fn asyncID(self: ID) u64 {
-            return @bitCast(self);
+            return (self.id | cp_shl((if (comptime @typeInfo(@TypeOf(@intFromEnum(self.kind))) == .@"enum") cp_cast_int(u64, @intFromEnum(@intFromEnum(self.kind))) else cp_cast_int(u64, @intFromEnum(self.kind))), 62));
     }
 
 pub fn repeats(self: ID) bool {
@@ -191,7 +211,7 @@ pub inline fn get(self: *Maps, kind: Kind) *TimeoutMap {
 };
 
 pub const All = struct {
-    last_id: i32 = 1,
+    last_id: u64 = 1,
     thread_id: std.Thread.Id = undefined,
     timers: TimerHeap = .{ .context = std.mem.zeroes(void) },
     wtf_timers: TimerHeap = .{ .context = std.mem.zeroes(void) },
@@ -489,9 +509,16 @@ pub fn incrementTimerRef(self: *All, delta: i32) void {
             }
     }
 
-pub fn getNextID() callconv(.c) i32 {
-            VirtualMachine.get().timer.last_id = (VirtualMachine.get().timer.last_id +% 1);
-            return VirtualMachine.get().timer.last_id;
+pub fn nextId(self: *All) u64 {
+            const id = self.last_id;
+            self.last_id = (if ((id >= max_timer_id)) 1 else (id + 1));
+            return id;
+    }
+
+pub fn getNextID() callconv(.c) u64 {
+            const vm = VirtualMachine.get();
+            vm.timer.last_id = (if ((vm.timer.last_id >= max_timer_id)) 1 else (vm.timer.last_id + 1));
+            return vm.timer.last_id;
     }
 
 pub fn isDateTimerActive(self: *const All) bool {
@@ -660,8 +687,7 @@ pub fn sleep(global: *JSGlobalObject, promise: JSValue, countdown: JSValue) JSEr
             _ = jsc.markBinding(@src());
             _ = bun.debugAssert(((promise != .zero) and (countdown != .zero)));
             const vm = global.bunVM();
-            const id = vm.timer.last_id;
-            vm.timer.last_id = (vm.timer.last_id + 1);
+            const id = vm.timer.nextId();
             const countdown_int = try vm.timer.jsValueToCountdown(global, countdown, .clamp, true);
             const wrapped_promise = promise.withAsyncContextIfNeeded(global);
             return TimeoutObject.init(global, id, .setTimeout, countdown_int, wrapped_promise, .js_undefined);
@@ -671,8 +697,7 @@ pub fn setImmediate(global: *JSGlobalObject, callback: JSValue, arguments: JSVal
             _ = jsc.markBinding(@src());
             _ = bun.debugAssert(((callback != .zero) and (arguments != .zero)));
             const vm = global.bunVM();
-            const id = vm.timer.last_id;
-            vm.timer.last_id = (vm.timer.last_id +% 1);
+            const id = vm.timer.nextId();
             const wrapped_callback = callback.withAsyncContextIfNeeded(global);
             return ImmediateObject.init(global, id, wrapped_callback, arguments);
     }
@@ -681,8 +706,7 @@ pub fn setTimeout(global: *JSGlobalObject, callback: JSValue, arguments: JSValue
             _ = jsc.markBinding(@src());
             _ = bun.debugAssert((((callback != .zero) and (arguments != .zero)) and (countdown != .zero)));
             const vm = global.bunVM();
-            const id = vm.timer.last_id;
-            vm.timer.last_id = (vm.timer.last_id +% 1);
+            const id = vm.timer.nextId();
             const wrapped_callback = callback.withAsyncContextIfNeeded(global);
             const countdown_int = try global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true);
             return TimeoutObject.init(global, id, .setTimeout, countdown_int, wrapped_callback, arguments);
@@ -692,14 +716,13 @@ pub fn setInterval(global: *JSGlobalObject, callback: JSValue, arguments: JSValu
             _ = jsc.markBinding(@src());
             _ = bun.debugAssert((((callback != .zero) and (arguments != .zero)) and (countdown != .zero)));
             const vm = global.bunVM();
-            const id = vm.timer.last_id;
-            vm.timer.last_id = (vm.timer.last_id +% 1);
+            const id = vm.timer.nextId();
             const wrapped_callback = callback.withAsyncContextIfNeeded(global);
             const countdown_int = try global.bunVM().timer.jsValueToCountdown(global, countdown, .one_ms, true);
             return TimeoutObject.init(global, id, .setInterval, countdown_int, wrapped_callback, arguments);
     }
 
-pub fn removeTimerById(self: *All, id: i32) ?*TimeoutObject {
+pub fn removeTimerById(self: *All, id: u64) ?*TimeoutObject {
             if (self.maps.setTimeout.fetchSwapRemove(id)) |entry| {
                 _ = &entry;
                 _ = bun.assert(((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).tag == .TimeoutObject));
@@ -719,19 +742,24 @@ pub fn clearTimer(timer_id_value: JSValue, globalThis: *JSGlobalObject, kind: Ki
             _ = jsc.markBinding(@src());
             const vm = globalThis.bunVM();
             if (timer_id_value.isInt32()) {
-                if (vm.timer.removeTimerById(timer_id_value.asInt32())) |t| {
-                    _ = &t;
-                    _ = t.internals.cancel(vm);
+                const int_id = timer_id_value.asInt32();
+                if ((int_id >= 1)) {
+                    if (vm.timer.removeTimerById(@intCast(int_id))) |t| {
+                        _ = &t;
+                        _ = t.internals.cancel(vm);
+                    }
                 }
                 return;
             }
             if (timer_id_value.isNumber()) {
                 const num = timer_id_value.asNumber();
-                if ((((std.math.isFinite(num) and (@trunc(num) == num)) and (num >= @as(f64, @floatFromInt(std.math.minInt(i32))))) and (num <= @as(f64, @floatFromInt(std.math.maxInt(i32)))))) {
-                    const id: i32 = @intFromFloat(num);
-                    if (vm.timer.removeTimerById(id)) |t| {
-                        _ = &t;
-                        _ = t.internals.cancel(vm);
+                if ((((std.math.isFinite(num) and (@trunc(num) == num)) and (num >= 1.0)) and (num <= @as(f64, @floatFromInt(max_timer_id))))) {
+                    const id: u64 = @intFromFloat(num);
+                    if ((@as(f64, @floatFromInt(id)) == num)) {
+                        if (vm.timer.removeTimerById(id)) |t| {
+                            _ = &t;
+                            _ = t.internals.cancel(vm);
+                        }
                     }
                 }
                 return;
@@ -742,7 +770,7 @@ pub fn clearTimer(timer_id_value: JSValue, globalThis: *JSGlobalObject, kind: Ki
                 var __str_guard_moved = false; _ = &__str_guard_moved;
                 defer if (!__str_guard_moved) { __str_guard_moved = true; const __T = @TypeOf(str_guard); if (@typeInfo(__T) == .optional) { if (str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str_guard; _drop_val.__cp_deinit(); } };
                 const str = str_guard.val;
-                var accumulator: i32 = 0;
+                var accumulator: u64 = 0;
                 _ = &accumulator;
                 var valid = true;
                 _ = &valid;
@@ -761,10 +789,14 @@ const slice = str.latin1();
                         valid = false;
                         break;
                     }
-                    accumulator = (blk_catch_2: { break :blk_catch_2 ((std.math.mul(i32, 10, accumulator)) catch |__ce_2| { _ = &__ce_2; valid = false;
+                    accumulator = (blk_catch_2: { break :blk_catch_2 ((std.math.mul(u64, 10, accumulator)) catch |__ce_2| { _ = &__ce_2; valid = false;
                     break; }); });
-                    accumulator = (blk_catch_3: { break :blk_catch_3 ((std.math.add(i32, accumulator, (c - 48))) catch |__ce_3| { _ = &__ce_3; valid = false;
+                    accumulator = (blk_catch_3: { break :blk_catch_3 ((std.math.add(u64, accumulator, @as(u64, @intCast((c - 48))))) catch |__ce_3| { _ = &__ce_3; valid = false;
                     break; }); });
+                    if ((accumulator > max_timer_id)) {
+                        valid = false;
+                        break;
+                    }
                     i = (i + 1);
                 }
 },
@@ -782,10 +814,14 @@ const slice = str.utf8();
                         valid = false;
                         break;
                     }
-                    accumulator = (blk_catch_4: { break :blk_catch_4 ((std.math.mul(i32, 10, accumulator)) catch |__ce_4| { _ = &__ce_4; valid = false;
+                    accumulator = (blk_catch_4: { break :blk_catch_4 ((std.math.mul(u64, 10, accumulator)) catch |__ce_4| { _ = &__ce_4; valid = false;
                     break; }); });
-                    accumulator = (blk_catch_5: { break :blk_catch_5 ((std.math.add(i32, accumulator, (c - 48))) catch |__ce_5| { _ = &__ce_5; valid = false;
+                    accumulator = (blk_catch_5: { break :blk_catch_5 ((std.math.add(u64, accumulator, @as(u64, @intCast((c - 48))))) catch |__ce_5| { _ = &__ce_5; valid = false;
                     break; }); });
+                    if ((accumulator > max_timer_id)) {
+                        valid = false;
+                        break;
+                    }
                     i = (i + 1);
                 }
 },
@@ -803,15 +839,19 @@ const slice = str.utf16();
                         valid = false;
                         break;
                     }
-                    accumulator = (blk_catch_6: { break :blk_catch_6 ((std.math.mul(i32, 10, accumulator)) catch |__ce_6| { _ = &__ce_6; valid = false;
+                    accumulator = (blk_catch_6: { break :blk_catch_6 ((std.math.mul(u64, 10, accumulator)) catch |__ce_6| { _ = &__ce_6; valid = false;
                     break; }); });
-                    accumulator = (blk_catch_7: { break :blk_catch_7 ((std.math.add(i32, accumulator, @as(i32, @intCast((c - 48))))) catch |__ce_7| { _ = &__ce_7; valid = false;
+                    accumulator = (blk_catch_7: { break :blk_catch_7 ((std.math.add(u64, accumulator, @as(u64, @intCast((c - 48))))) catch |__ce_7| { _ = &__ce_7; valid = false;
                     break; }); });
+                    if ((accumulator > max_timer_id)) {
+                        valid = false;
+                        break;
+                    }
                     i = (i + 1);
                 }
 },
 }
-                if (valid) {
+                if ((valid and (accumulator >= 1))) {
                     if (vm.timer.removeTimerById(accumulator)) |t| {
                         _ = &t;
                         _ = t.internals.cancel(vm);
@@ -872,8 +912,8 @@ pub fn setNextTimerId(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame
             const id = try id_val.coerceToInt64(globalThis);
             const vm = globalThis.bunVM();
             const current = vm.timer.last_id;
-            if (((id < current) or (id > std.math.maxInt(i32)))) {
-                return globalThis.throwRangeError(id, .{ .field_name = "id", .min = current, .max = std.math.maxInt(i32) });
+            if ((((id < 0) or (@as(u64, @intCast(id)) < current)) or (id > max_timer_id))) {
+                return globalThis.throwRangeError(id, .{ .field_name = "id", .min = @as(i64, @intCast(current)), .max = @as(i64, @intCast(max_timer_id)) });
             }
             vm.timer.last_id = @intCast(id);
             return JSValue.js_undefined;
@@ -899,8 +939,9 @@ pub const TimerObjectInternals = _TimerObjectInternals;
 pub const WTFTimer = _WTFTimer;
 pub const DateHeaderTimer = _DateHeaderTimer;
 pub const EventLoopDelayMonitor = _EventLoopDelayMonitor;
-pub const TimeoutMap = std.AutoArrayHashMapUnmanaged(i32, @TypeOf(@as(EventLoopTimerPtrHolder, undefined).p));
+pub const TimeoutMap = std.AutoArrayHashMapUnmanaged(u64, @TypeOf(@as(EventLoopTimerPtrHolder, undefined).p));
 pub const TimerHeap = heap.Intrusive(EventLoopTimer, void, EventLoopTimer.less);
+pub const max_timer_id: u64 = 9007199254740991;
 
 pub export fn Bun__internal_drainTimers(vm: *VirtualMachine) callconv(.c) void {
         _ = All.drainTimers((&vm.timer), vm);
