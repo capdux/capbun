@@ -309,6 +309,11 @@ pub fn tryLockNative(self: ReadableStream, globalObject: *JSGlobalObject) bool {
         return ReadableStream__tryLockNative(self.value, globalObject);
 }
 
+pub fn getStoredError(self: ReadableStream, globalObject: *JSGlobalObject) JSValue {
+        _ = jsc.markBinding(@src());
+        return ReadableStream__getStoredError(self.value, globalObject);
+}
+
 pub fn fromJS(value: JSValue, globalThis: *JSGlobalObject) bun.JSError!?ReadableStream {
         _ = jsc.markBinding(@src());
         _ = value.ensureStillAlive();
@@ -671,6 +676,8 @@ extern "c" fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObje
 extern "c" fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) void;
 
 extern "c" fn ReadableStream__tryLockNative(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) bool;
+
+extern "c" fn ReadableStream__getStoredError(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) JSValue;
 
 extern "c" fn ReadableStream__fromBlob(globalObject: *JSGlobalObject, store: *anyopaque, offset: usize, length: usize) callconv(.c) jsc.JSValue;
 

@@ -223,6 +223,7 @@ pub fn __cp_deinit(self: *EndpointInner) void {
 };
 
 pub const QuicEndpoint = struct {
+    vtable: *const ffi.NqVtable,
     event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     nq_driver: ffi.NqDriver = .{},
     nq_registered: bool = false,
@@ -261,7 +262,10 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
                 }
             }
             const inner = bun.@"new"(EndpointInner, .{ .vtable = ffi.NqVtable{ .owner = null, .on_new_conn = session.onNewConn, .on_hsk_done = session.onHskDone, .on_hsk_confirmed = session.onHskConfirmed, .on_goaway_received = session.onGoawayReceived, .on_conn_closed = session.onConnClosed, .on_conncloseframe = session.onConncloseframe, .on_new_token = session.onNewToken, .on_sess_resume = session.onSessResume, .on_new_stream = stream.onNewStream, .on_stream_read = stream.onStreamRead, .on_stream_write = stream.onStreamWrite, .on_stream_close = stream.onStreamClose, .on_stream_reset = stream.onStreamReset, .on_dg_write = session.onDgWrite, .on_datagram = session.onDatagram, .on_datagram_status = session.onDatagramStatus, .on_early_data_failed = session.onEarlyDataFailed, .on_path_switch = session.onPathSwitch, .on_origin = session.onOrigin, .get_ssl_ctx = getSslCtx, .get_client_ssl_ctx = getClientSslCtx, .lookup_cert = lookupCert, .packets_out = packetsOut, .on_mini_conn_failed = onMiniConnFailed }, .bind_config = BindConfig.initDefault() });
-            const ep = bun.@"new"(QuicEndpoint, .{ .local_addr = session.StoredAddr.zero(), .global = global, .inner = inner });
+            const ep = bun.@"new"(QuicEndpoint, .{ .vtable = (blk: {
+            break :blk (&inner.vtable);
+
+}), .local_addr = session.StoredAddr.zero(), .global = global, .inner = inner });
             ep.inner.vtable.owner = (blk: {
             break :blk @as(*anyopaque, @ptrCast(@alignCast(ep)));
 

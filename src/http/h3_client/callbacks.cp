@@ -166,7 +166,9 @@ export fn register(qctx: *quic.Context) {
             };
             return;
         }
-        encode.drainSendBody(stream, s);
+        encode.drainSendBody(stream, s) catch (e) {
+            stream.session.fail(stream, e);
+        };
     }
 }
 

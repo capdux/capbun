@@ -226,9 +226,12 @@ export function readableStreamToArrayBuffer(stream: ReadableStream<ArrayBuffer>)
   }
 
   if ($isPromise(result)) {
-    const completedResult = Bun.peek(result);
-    if (completedResult !== result) {
-      result = completedResult;
+    const status = Bun.peek.status(result);
+    if (status === "rejected") {
+      return result;
+    }
+    if (status === "fulfilled") {
+      result = Bun.peek(result);
     } else {
       return result.then(toArrayBuffer);
     }
@@ -324,9 +327,12 @@ export function readableStreamToBytes(stream: ReadableStream<ArrayBuffer>): Prom
   }
 
   if ($isPromise(result)) {
-    const completedResult = Bun.peek(result);
-    if (completedResult !== result) {
-      result = completedResult;
+    const status = Bun.peek.status(result);
+    if (status === "rejected") {
+      return result;
+    }
+    if (status === "fulfilled") {
+      result = Bun.peek(result);
     } else {
       return result.then(toBytes);
     }
@@ -357,16 +363,22 @@ export function readableStreamToJSON(stream: ReadableStream): unknown {
   }
 
   let text = Bun.readableStreamToText(stream);
-  const peeked = Bun.peek(text);
-  if (peeked !== text) {
-    try {
-      return $createFulfilledPromise(globalThis.JSON.parse(peeked));
-    } catch (e) {
-      return Promise.$reject(e);
+  if ($isPromise(text)) {
+    const status = Bun.peek.status(text);
+    if (status === "rejected") {
+      return text;
+    }
+    if (status === "fulfilled") {
+      text = Bun.peek(text);
+    } else {
+      return text.then(globalThis.JSON.parse);
     }
   }
-
-  return text.then(globalThis.JSON.parse);
+  try {
+    return $createFulfilledPromise(globalThis.JSON.parse(text));
+  } catch (e) {
+    return Promise.$reject(e);
+  }
 }
 
 $linkTimeConstant;

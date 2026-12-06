@@ -37,6 +37,7 @@ const HttpAsyncHTTP = bun.http.AsyncHTTP;
 const HttpHTTPClientResult = bun.http.HTTPClientResult;
 const HttpThreadSafeStreamBuffer = bun.http.ThreadSafeStreamBuffer;
 const SSLConfig = api.server.ServerConfig.SSLConfig;
+const HTTPStatusText = api.server.HTTPStatusText;
 
 const FetchRedirect = bun.http.FetchRedirect;
 const Headers = bun.http.Headers;
@@ -977,6 +978,7 @@ export class FetchTasklet {
                 error.TooManyRedirects => BunString.static("TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.ConnectionRefused => BunString.static("ECONNREFUSED: Unable to connect. Is the computer able to access the url?"),
                 error.RedirectURLInvalid => BunString.static("Redirect URL in Location header is invalid."),
+                error.ERR_HTTP_CONTENT_LENGTH_MISMATCH => BunString.static("Request body does not match Content-Length"),
 
                 error.UNABLE_TO_GET_ISSUER_CERT => BunString.static("unable to get issuer certificate"),
                 error.UNABLE_TO_GET_CRL => BunString.static("unable to get certificate CRL"),
@@ -1164,20 +1166,49 @@ export class FetchTasklet {
         return response;
     }
 
+    fn responseBodyIsNull(*_, status_code: u16): bool {
+        const is_head = if (h := _.http) h.method == .HEAD else false;
+        return (HTTPStatusText.isNullBody(status_code) && status_code != 101) || is_head;
+    }
+
+    fn nullBodyValue(*_): Body.Value {
+        if (_.scheduled_response_buffer.list.capacity > 0) {
+            _.scheduled_response_buffer.deinit();
+            _.scheduled_response_buffer = .{
+                .allocator = default_allocator,
+                .list = .{
+                    .items = &.{},
+                    .capacity = 0,
+                },
+            };
+        }
+        if (_.result.has_more) {
+            _.ignoreRemainingResponseBody(false);
+        }
+        return Body.Value.Null;
+    }
+
     fn toResponse(*_): Response {
         log("toResponse", .{});
         assert(_.metadata != null);
         const metadata = _.metadata.?;
         const http_response = metadata.response;
-        _.is_waiting_body = _.result.has_more;
+        const status_code = @as(u16, @truncate(http_response.status_code));
+        let body_value: Body.Value = undefined;
+        if (_.responseBodyIsNull(status_code)) {
+            body_value = _.nullBodyValue();
+        } else {
+            _.is_waiting_body = _.result.has_more;
+            body_value = _.toBodyValue();
+        }
         return Response.init(
             .{
                 .headers = FetchHeaders.createFromPicoHeaders(http_response.headers),
-                .status_code = @as(u16, @truncate(http_response.status_code)),
+                .status_code = status_code,
                 .status_text = BunString.createAtomIfPossible(http_response.status),
             },
             Body{
-                .value = _.toBodyValue(),
+                .value = body_value,
             },
             BunString.createAtomIfPossible(metadata.url),
             _.result.redirected,

@@ -644,7 +644,7 @@ pub struct PackCommand {
             const dir = dir_guard.dir; const dir_subpath = dir_info[1]; const dir_depth = dir_info[2];
 
             let dir_iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-            next_entry: while (entry := dir_iter.next().unwrap() catch null) {
+            next_entry: while (entry := nextDirEntry(&dir_iter)) {
                 if (entry.kind != .file && entry.kind != .directory) continue;
 
                 const entry_name = entry.name.slice();
@@ -811,7 +811,7 @@ pub struct PackCommand {
             }
 
             let iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-            next_entry: while (entry := iter.next().unwrap() catch null) {
+            next_entry: while (entry := nextDirEntry(&iter)) {
                 if (entry.kind != .file && entry.kind != .directory) continue;
 
                 const entry_name = entry.name.slice();
@@ -933,7 +933,7 @@ pub struct PackCommand {
         let additional_bundled_deps_guard = DirInfoListGuard{ allocator: ctx.allocator };
 
         let iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-        while (entry := iter.next().unwrap() catch null) {
+        while (entry := nextDirEntry(&iter)) {
             if (entry.kind != .directory) continue;
 
             const _entry_name = entry.name.slice();
@@ -1061,7 +1061,7 @@ pub struct PackCommand {
             const dir = dir_guard.dir; const dir_subpath = dir_info[1]; const dir_depth = dir_info[2];
 
             let iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-            while (entry := iter.next().unwrap() catch null) {
+            while (entry := nextDirEntry(&iter)) {
                 if (entry.kind != .file && entry.kind != .directory) continue;
 
                 const entry_name = entry.name.slice();
@@ -1076,7 +1076,7 @@ pub struct PackCommand {
                             Global.crash();
                         });
 
-                        const json = JSON.parsePackageJSONUTF8(source, ctx.manager.log, ctx.allocator) catch
+                        const json = BunJSON.parsePackageJSONUTF8(source, ctx.manager.log, ctx.allocator) catch
                             break :root_depth;
 
                         // for each dependency in `dependencies` find the closest node_modules folder
@@ -1254,7 +1254,7 @@ pub struct PackCommand {
             }
 
             let dir_iter = bun.DirIterator.iterate(bun.FD.fromStdDir(dir), .@"u8");
-            next_entry: while (entry := dir_iter.next().unwrap() catch null) {
+            next_entry: while (entry := nextDirEntry(&dir_iter)) {
                 if (entry.kind != .file && entry.kind != .directory) continue;
 
                 const entry_name = entry.name.slice();
@@ -3227,10 +3227,25 @@ const Archive = libarchive.Archive;
 
 import bun from "bun";
 const DirIterator = bun.DirIterator;
+
+/// Calls `lstat` on file systems that don't report an entry's kind (FUSE, NFS, XFS with `ftype=0`),
+/// so a symlink is still reported as a symlink.
+fn nextDirEntry(iter: *DirIterator.WrappedIterator): DirIterator.IteratorResult? {
+    let entry = (iter.next().unwrap() catch return null) ?? return null;
+    if (comptime !Environment.isWindows) {
+        if (entry.kind == .unknown) {
+            switch (bun.sys.lstatat(iter.iter.dir, entry.name.sliceAssumeZ())) {
+                .result => |stat| entry.kind = bun.sys.kindFromMode(stat.mode),
+                .err => {},
+            }
+        }
+    }
+    return entry;
+}
 const Environment = bun.Environment;
 const FD = bun.FD;
 const Global = bun.Global;
-const JSON = bun.json;
+const BunJSON = bun.json;
 const OOM = bun.OOM;
 const Output = bun.Output;
 const PathBuffer = bun.PathBuffer;

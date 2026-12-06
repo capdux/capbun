@@ -80,13 +80,17 @@ export @root struct ClientSession {
         }
     }
 
-    fn streamBodyByHttpId(async_http_id: u32, ended: bool) {
+    fn streamBodyByHttpId(*_, async_http_id: u32, ended: bool) {
         for (stream of _.pending.items) {
             if (client := stream.client) {
                 if (client.async_http_id != async_http_id) continue;
                 if (client.state.original_request_body != .stream) return;
                 client.state.original_request_body.stream.ended = ended;
-                if (qs := stream.qstream) encode.drainSendBody(stream, qs);
+                if (qs := stream.qstream) {
+                    encode.drainSendBody(stream, qs) catch (e) {
+                        _.fail(stream, e);
+                    };
+                }
                 return;
             }
         }

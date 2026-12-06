@@ -7,6 +7,7 @@ pub const Socket = SocketMod.Socket;
 @c {
     fn us_quic_stream_socket(s: *Stream): (*Socket)?;
     fn us_quic_stream_shutdown(s: *Stream);
+    fn us_quic_stream_flush(s: *Stream);
     fn us_quic_stream_close(s: *Stream);
     fn us_quic_stream_reset(s: *Stream);
     fn us_quic_stream_header_count(s: *Stream): c_uint;
@@ -32,6 +33,7 @@ pub const Socket = SocketMod.Socket;
 
     pub const socket = us_quic_stream_socket;
     pub const shutdown = us_quic_stream_shutdown;
+    pub const flush = us_quic_stream_flush;
     pub const close = us_quic_stream_close;
     pub const reset = us_quic_stream_reset;
     pub const headerCount = us_quic_stream_header_count;

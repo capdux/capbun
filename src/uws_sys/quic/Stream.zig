@@ -28,6 +28,7 @@ pub fn ext(self: *Stream, comptime T: type) *?*T {
     }
     pub const socket = us_quic_stream_socket;
     pub const shutdown = us_quic_stream_shutdown;
+    pub const flush = us_quic_stream_flush;
     pub const close = us_quic_stream_close;
     pub const reset = us_quic_stream_reset;
     pub const headerCount = us_quic_stream_header_count;
@@ -40,6 +41,8 @@ pub const Socket = SocketMod.Socket;
 extern "c" fn us_quic_stream_socket(s: *Stream) callconv(.c) ?*Socket;
 
 extern "c" fn us_quic_stream_shutdown(s: *Stream) callconv(.c) void;
+
+extern "c" fn us_quic_stream_flush(s: *Stream) callconv(.c) void;
 
 extern "c" fn us_quic_stream_close(s: *Stream) callconv(.c) void;
 

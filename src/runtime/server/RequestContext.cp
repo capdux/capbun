@@ -2163,6 +2163,31 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             },
 
                             .Bytes bs => {
+                                if (_.resp == null) {
+                                    // we don't have a response, so we can discard the stream
+                                    stream.done(globalThis);
+                                    _.response_body_readable_stream_ref.deinit();
+                                    return;
+                                }
+                                if (pending_err := bs.pending_err) {
+                                    let e = pending_err;
+                                    const js_err: JSValue = brk_err: {
+                                        if (e == .AbortReason) {
+                                            const stored_err = stream.getStoredError(globalThis);
+                                            if (!stored_err.isUndefined()) {
+                                                break :brk_err stored_err;
+                                            }
+                                        }
+                                        const js_res = e.toJSWeak(globalThis);
+                                        break :brk_err js_res[0];
+                                    };
+                                    js_err.ensureStillAlive();
+                                    bs.clearPendingErr();
+                                    stream.done(globalThis);
+                                    _.response_body_readable_stream_ref.deinit();
+                                    _.runErrorHandler(js_err);
+                                    return;
+                                }
                                 if (!stream.tryLockNative(globalThis)) {
                                     if (resp := _.resp) {
                                         let pair = StreamPair{ .stream = stream, .this = &_.* };
@@ -2172,24 +2197,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 }
                                 assert(bs.pipe.ctx == null);
                                 assert(_.byte_stream == null);
-                                if (_.resp == null) {
-                                    // we don't have a response, so we can discard the stream
-                                    stream.done(globalThis);
-                                    _.response_body_readable_stream_ref.deinit();
-                                    return;
-                                }
                                 const resp = _.resp.?;
-                                if (pending_err := bs.pending_err) {
-                                    let e = pending_err;
-                                    const js_res = e.toJSWeak(globalThis);
-                                    const js_err = js_res[0];
-                                    js_err.ensureStillAlive();
-                                    bs.clearPendingErr();
-                                    stream.done(globalThis);
-                                    _.response_body_readable_stream_ref.deinit();
-                                    _.runErrorHandler(js_err);
-                                    return;
-                                }
                                 // If we've received the complete body by the time this function is called
                                 // we can avoid streaming it and just send it all at once.
                                 if (bs.has_received_last_chunk) {

@@ -8,6 +8,9 @@ const {
   validateString,
   validateBoolean,
   validateNumber,
+  validateInt32,
+  validateUint32,
+  validatePort,
 } = require("internal/validators");
 
 const errorCodes = {
@@ -95,6 +98,11 @@ function getDefaultResultOrder() {
   return defaultResultOrder();
 }
 
+function stripZoneId(host) {
+  const pct = host.indexOf("%");
+  return pct === -1 ? host : host.slice(0, pct);
+}
+
 function setServersOn(servers, object) {
   validateArray(servers, "servers");
 
@@ -105,7 +113,7 @@ function setServersOn(servers, object) {
     let ipVersion = isIP(server);
 
     if (ipVersion !== 0) {
-      triples.push([ipVersion, server, IANA_DNS_PORT]);
+      triples.push([ipVersion, ipVersion === 6 ? stripZoneId(server) : server, IANA_DNS_PORT]);
       return;
     }
 
@@ -116,7 +124,7 @@ function setServersOn(servers, object) {
       ipVersion = isIP(match[1]);
       if (ipVersion !== 0) {
         const port = parseInt(addrSplitRE[Symbol.replace](server, "$2")) || IANA_DNS_PORT;
-        triples.push([ipVersion, match[1], port]);
+        triples.push([ipVersion, stripZoneId(match[1]), port]);
         return;
       }
     }
@@ -143,11 +151,11 @@ function setServersOn(servers, object) {
 }
 
 function validateFlagsOption(options) {
-  if (options.flags === undefined) {
+  if (options.flags == null) {
     return;
   }
 
-  validateNumber(options.flags);
+  validateNumber(options.flags, "options.flags");
 
   if ((options.flags & ~(dns.ALL | dns.ADDRCONFIG | dns.V4MAPPED)) != 0) {
     throw $ERR_INVALID_ARG_VALUE("hints", options.flags, "is invalid");
@@ -177,14 +185,14 @@ function validateFamilyOption(options) {
 }
 
 function validateAllOption(options) {
-  if (options.all !== undefined) {
-    validateBoolean(options.all);
+  if (options.all != null) {
+    validateBoolean(options.all, "options.all");
   }
 }
 
 function validateVerbatimOption(options) {
-  if (options.verbatim !== undefined) {
-    validateBoolean(options.verbatim);
+  if (options.verbatim != null) {
+    validateBoolean(options.verbatim, "options.verbatim");
   }
 }
 
@@ -211,9 +219,9 @@ function validateResolve(hostname, callback) {
 }
 
 function validateLocalAddresses(first, second) {
-  validateString(first);
+  validateString(first, "ipv4");
   if (typeof second !== "undefined") {
-    validateString(second);
+    validateString(second, "ipv6");
   }
 }
 
@@ -283,6 +291,10 @@ function lookup(hostname, options, callback) {
   options = translateLookupOptions(options);
   validateLookupOptions(options);
 
+  if (hostname && hostname.includes("\0")) {
+    throw $ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes");
+  }
+
   if (!hostname) {
     invalidHostname(hostname);
     if (options.all) {
@@ -332,13 +344,16 @@ function lookupService(address, port, callback) {
     throw $ERR_MISSING_ARGS("address", "port", "callback");
   }
 
+  if (isIP(address) === 0) {
+    throw $ERR_INVALID_ARG_VALUE("address", address);
+  }
+  validatePort(port, "port");
+
   if (typeof callback !== "function") {
     throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
   }
 
-  validateString(address);
-
-  dns.lookupService(address, port).then(
+  dns.lookupService(address, +port).then(
     results => {
       callback(null, ...results);
     },
@@ -349,32 +364,18 @@ function lookupService(address, port, callback) {
 }
 
 function validateResolverOptions(options) {
-  if (options === undefined) {
-    return;
-  }
-
-  for (const key of ["timeout", "tries"]) {
-    if (key in options) {
-      if (typeof options[key] !== "number") {
-        throw $ERR_INVALID_ARG_TYPE(key, "number", options[key]);
-      }
-    }
-  }
-
-  if ("timeout" in options) {
-    const timeout = options.timeout;
-    if ((timeout < 0 && timeout != -1) || Math.floor(timeout) != timeout || timeout >= 2 ** 31) {
-      throw $ERR_OUT_OF_RANGE("timeout", "Invalid timeout", timeout);
-    }
-  }
+  const { timeout = -1, tries = 4, maxTimeout = 0 } = { ...options };
+  validateInt32(timeout, "options.timeout", -1);
+  validateInt32(tries, "options.tries", 1);
+  validateUint32(maxTimeout, "options.maxTimeout");
+  return { timeout, tries, maxTimeout };
 }
 
 class Resolver {
   #resolver;
 
   constructor(options) {
-    validateResolverOptions(options);
-    this.#resolver = this._handle = newResolver(options);
+    this.#resolver = this._handle = newResolver(validateResolverOptions(options));
   }
 
   cancel() {
@@ -420,7 +421,7 @@ class Resolver {
   }
 
   resolve4(hostname, options, callback) {
-    if (typeof options == "function") {
+    if (arguments.length <= 2) {
       callback = options;
       options = null;
     }
@@ -440,7 +441,7 @@ class Resolver {
   }
 
   resolve6(hostname, options, callback) {
-    if (typeof options == "function") {
+    if (arguments.length <= 2) {
       callback = options;
       options = null;
     }
@@ -460,6 +461,7 @@ class Resolver {
   }
 
   resolveAny(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -475,6 +477,7 @@ class Resolver {
   }
 
   resolveCname(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -490,6 +493,7 @@ class Resolver {
   }
 
   resolveMx(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -505,6 +509,7 @@ class Resolver {
   }
 
   resolveNaptr(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -520,6 +525,7 @@ class Resolver {
   }
 
   resolveNs(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -535,6 +541,7 @@ class Resolver {
   }
 
   resolvePtr(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -550,6 +557,7 @@ class Resolver {
   }
 
   resolveSrv(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     validateResolve(hostname, callback);
 
     Resolver.#getResolver(this)
@@ -565,6 +573,7 @@ class Resolver {
   }
 
   resolveCaa(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     if (typeof callback !== "function") {
       throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
     }
@@ -582,6 +591,7 @@ class Resolver {
   }
 
   resolveTxt(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     if (typeof callback !== "function") {
       throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
     }
@@ -598,6 +608,7 @@ class Resolver {
       );
   }
   resolveSoa(hostname, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     if (typeof callback !== "function") {
       throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
     }
@@ -615,6 +626,7 @@ class Resolver {
   }
 
   reverse(ip, callback) {
+    callback = arguments.length > 2 ? arguments[2] : callback;
     if (typeof callback !== "function") {
       throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
     }
@@ -728,6 +740,10 @@ const promises = {
     options = translateLookupOptions(options);
     validateLookupOptions(options);
 
+    if (hostname && hostname.includes("\0")) {
+      throw $ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes");
+    }
+
     if (!hostname) {
       invalidHostname(hostname);
       return Promise.$resolve(
@@ -757,10 +773,13 @@ const promises = {
       throw $ERR_MISSING_ARGS("address", "port");
     }
 
-    validateString(address);
+    if (isIP(address) === 0) {
+      throw $ERR_INVALID_ARG_VALUE("address", address);
+    }
+    validatePort(port, "port");
 
     try {
-      return translateErrorCode(dns.lookupService(address, port)).then(([hostname, service]) => ({
+      return translateErrorCode(dns.lookupService(address, +port)).then(([hostname, service]) => ({
         hostname,
         service,
       }));
@@ -838,8 +857,7 @@ const promises = {
     #resolver;
 
     constructor(options) {
-      validateResolverOptions(options);
-      this.#resolver = this._handle = newResolver(options);
+      this.#resolver = this._handle = newResolver(validateResolverOptions(options));
     }
 
     cancel() {

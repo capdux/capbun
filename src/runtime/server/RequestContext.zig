@@ -2240,7 +2240,33 @@ if (self.resp) |resp| {
                 return;
 },
 .Bytes => |bs| {
-if ((!stream.tryLockNative(globalThis))) {
+if ((self.resp == null)) {
+                    _ = stream.done(globalThis);
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    return;
+                }
+                if (bs.pending_err) |pending_err| {
+                    _ = &pending_err;
+                    var e = pending_err;
+                    _ = &e;
+                    const js_err: JSValue = brk_err: {
+                    if ((e == .AbortReason)) {
+                        const stored_err = stream.getStoredError(globalThis);
+                        if ((!stored_err.isUndefined())) {
+                            break :brk_err stored_err;
+                        }
+                    }
+                    const js_res = e.toJSWeak(globalThis);
+                    break :brk_err js_res[0];
+};
+                    _ = js_err.ensureStillAlive();
+                    _ = bs.clearPendingErr();
+                    _ = stream.done(globalThis);
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    _ = self.runErrorHandler(js_err);
+                    return;
+                }
+                if ((!stream.tryLockNative(globalThis))) {
                     if (self.resp) |resp| {
                         _ = &resp;
                         var pair = StreamPair{ .stream = stream, .this = (&self.*) };
@@ -2251,25 +2277,7 @@ if ((!stream.tryLockNative(globalThis))) {
                 }
                 _ = assert((bs.pipe.ctx == null));
                 _ = assert((self.byte_stream == null));
-                if ((self.resp == null)) {
-                    _ = stream.done(globalThis);
-                    _ = self.response_body_readable_stream_ref.deinit();
-                    return;
-                }
                 const resp = self.resp.?;
-                if (bs.pending_err) |pending_err| {
-                    _ = &pending_err;
-                    var e = pending_err;
-                    _ = &e;
-                    const js_res = e.toJSWeak(globalThis);
-                    const js_err = js_res[0];
-                    _ = js_err.ensureStillAlive();
-                    _ = bs.clearPendingErr();
-                    _ = stream.done(globalThis);
-                    _ = self.response_body_readable_stream_ref.deinit();
-                    _ = self.runErrorHandler(js_err);
-                    return;
-                }
                 if (bs.has_received_last_chunk) {
                     var byte_list = bs.drain();
                     _ = &byte_list;

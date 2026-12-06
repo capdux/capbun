@@ -1626,6 +1626,24 @@ pub fn installIsolatedPackages(
                 },
                 .folder => {
                     // folders are always hardlinked to keep them up-to-date
+                    if (!is_new_bun_modules && !manager.options.enable.force_install) {
+                        let store_path: AutoAbsPath_ = .initTopLevelDir();
+                        const _store_path_guard = AutoAbsPathGuard_{ path: &store_path };
+                        installer.appendRealStorePath(&store_path, entry_id, .final);
+                        const folder = pkg_res.value.folder.slice(string_buf);
+                        if (src_dir := std.fs.cwd().openDir(folder, .{ .iterate = true }) catch null) {
+                            let src = src_dir;
+                            defer src.close();
+                            if (dest_dir := std.fs.cwd().openDir(store_path.slice(), .{ .iterate = true }) catch null) {
+                                let dest = dest_dir;
+                                defer dest.close();
+                                if (PackageInstall.isLinkedFolder(manager.allocator, src, dest)) {
+                                    installer.startRelinkTask(entry_id);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
                     installer.startTask(entry_id);
                     continue;
                 },

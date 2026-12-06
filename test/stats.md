@@ -27,6 +27,10 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-06 Batches 617R–626A 新增转绿（`release` 实测，累计 `1,800` 绿 + `349` 冻结 = `2,149 / 2,339 (91.9%)`，剩余 `190`）**：
+  - `test/js/node/tls/node-tls-raw-end.test.ts` (4 pass, 0 fail, 0.14s)
+  - `test/js/node/process/process-stdio.test.ts` (19 pass, 0 fail, 2.49s)
+  - 进展（未全绿）：`fetch-abort-stream-body.test.ts` 69->72 pass（仅剩 `Bun.serve` 1 fail）；`dt-unknown-readdir.test.ts` 1->4 pass；`bad-workspace.test.ts` 41->42 pass（仅剩 2 fail）；`css.test.ts` 消除 panic（1260 pass / 55 fail）
 - **2026-12-06 内测特性复测转绿（`release` 实测，累计 `1,798` 绿 + `349` 冻结 = `2,147 / 2,339 (91.8%)`，剩余 `192`）**：
   - `test/js/web/fetch/blob-oom.test.ts` (16 pass, 7 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.23s)
 - **2026-12-06 Batches 614R & 618A 新增转绿（`release` 实测，累计 `1,797` 绿 + `349` 冻结 = `2,146 / 2,339 (91.7%)`，剩余 `193`）**：

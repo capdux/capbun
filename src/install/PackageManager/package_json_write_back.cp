@@ -11,6 +11,7 @@ import workspace_manifests from "./workspace_manifests.zig";
 
 const Allocator = std.mem.Allocator;
 const Global = bun.Global;
+const Output = bun.Output;
 const strings = bun.strings;
 const File = bun.sys.File;
 const PackageID = install.PackageID;
@@ -294,7 +295,10 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
     let scratch = workspace_manifests.ScratchManifests.init(allocator);
     defer scratch.deinit();
 
-    scratch.parseRoot(manager)?;
+    scratch.parseRoot(manager) catch (e) {
+        scratch.log.print(Output.errorWriter()) catch {};
+        return e;
+    };
     let parsed_pkgs = allocator.alloc(Lockfile.Package?, edited.len)?;
     defer allocator.free(parsed_pkgs);
     @memset(parsed_pkgs, null);
@@ -304,7 +308,10 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)! {
         if (edited[i].target.name_hash == null) {
             parsed_pkgs[i] = scratch.root;
         } else {
-            parsed_pkgs[i] = scratch.parseMember(manager, &edited[i].target)?;
+            parsed_pkgs[i] = scratch.parseMember(manager, &edited[i].target) catch (e) {
+                scratch.log.print(Output.errorWriter()) catch {};
+                return e;
+            };
         }
     }
 

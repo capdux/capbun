@@ -463,6 +463,19 @@ extern "C" bool ReadableStream__tryLockNative(JSC::EncodedJSValue possibleReadab
     return true;
 }
 
+extern "C" JSC::EncodedJSValue ReadableStream__getStoredError(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
+{
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    if (!readableStream) [[unlikely]]
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    auto& vm = globalObject->vm();
+    auto& builtinNames = WebCore::clientData(vm)->builtinNames();
+    auto storedError = readableStream->getDirect(vm, builtinNames.storedErrorPrivateName());
+    if (storedError.isEmpty())
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    return JSC::JSValue::encode(storedError);
+}
+
 extern "C" void ReadableStream__detach(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
 {
     auto value = JSC::JSValue::decode(possibleReadableStream);

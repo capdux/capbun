@@ -844,7 +844,11 @@ pub struct PackageInstall {
         const _guard_dest = CloseGuard<@TypeOf(&dest)>{ ptr: &dest };
         let src = bun.openDir(_.cache_dir, _.cache_dir_subpath) catch return false;
         const _guard_src = CloseGuard<@TypeOf(&src)>{ ptr: &src };
-        return isLinkedFolder(_.allocator, src, dest);
+        return PackageInstall.isLinkedFolder(_.allocator, src, dest);
+    }
+
+    pub static fn isLinkedFolder(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir): bool {
+        return isLinkedFolderImpl(allocator, src, dest);
     }
 
     fn getInstalledPackageJsonSource(
@@ -1573,20 +1577,30 @@ fn listFolderEntries(allocator: std.mem.Allocator, dir: std.fs.Dir): ([]FolderEn
         if (strings.eqlComptime(name, ".") || strings.eqlComptime(name, "..") || strings.eqlComptime(name, "node_modules")) {
             continue;
         }
+        let kind = entry_opt.kind;
+        if (comptime !Environment.isWindows) {
+            if (kind == .unknown) {
+                if (name.len >= zbuf.len) return null;
+                @memcpy(zbuf[0..name.len], name);
+                zbuf[name.len] = 0;
+                const st = Syscall.lstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap() catch return null;
+                kind = Syscall.kindFromMode(st.mode);
+            }
+        }
         let ino: u64 = 0;
-        if (entry_opt.kind == .file) {
+        if (kind == .file) {
             if (name.len >= zbuf.len) return null;
             @memcpy(zbuf[0..name.len], name);
             zbuf[name.len] = 0;
             const st = Syscall.fstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap() catch return null;
             ino = if (comptime Environment.isWindows) @as(u64, @intCast(st.st_ino)) else @as(u64, @intCast(st.ino));
-        } else if (entry_opt.kind == .directory) {
+        } else if (kind == .directory) {
             ino = 0;
         } else {
             continue;
         }
         const duped = allocator.dupe(u8, name) catch return null;
-        list.append(FolderEntry{ name: duped, kind: entry_opt.kind, ino: ino }) catch {
+        list.append(FolderEntry{ name: duped, kind: kind, ino: ino }) catch {
             allocator.free(duped);
             return null;
         };
@@ -1621,7 +1635,7 @@ fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.
     return true;
 }
 
-fn isLinkedFolder(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir): bool {
+fn isLinkedFolderImpl(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir): bool {
     const dest_stat = Syscall.fstat(.fromStdDir(dest)).unwrap() catch return false;
     const src_stat = Syscall.fstat(.fromStdDir(src)).unwrap() catch return false;
     const same_dev_diff_ino = if (comptime Environment.isWindows)

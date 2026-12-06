@@ -20,6 +20,8 @@ export @root struct Stream {
     status_code: u16 = 0,
 
     pending_body: string = "",
+    declared_content_length: usize? = null,
+    streamed_body_written: usize = 0,
     request_body_done: bool = false,
     is_streaming_body: bool = false,
     headers_delivered: bool = false,
@@ -34,6 +36,9 @@ export @root struct Stream {
 
     fn abort() {
         if (qs := _.qstream) {
+            if (!_.request_body_done) {
+                qs.reset();
+            }
             qs.close();
         }
     }

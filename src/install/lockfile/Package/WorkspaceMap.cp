@@ -179,10 +179,11 @@ fn addGlobError(
 ): anyerror {
     let path_buf: bun.PathBuffer = undefined;
     const err_path = e.path;
-    const failed_path = if (err_path.len > 0)
-        Path.joinAbsStringBuf(cwd, &path_buf, &[err_path], .auto)
+    const raw_failed_path = if (err_path.len > 0)
+        if (std.fs.path.isAbsolute(err_path)) err_path else Path.joinAbsStringBuf(cwd, &path_buf, &[err_path], .auto)
     else
         cwd;
+    const failed_path = if (raw_failed_path.len > 1) strings.withoutTrailingSlash(raw_failed_path) else raw_failed_path;
     log.addErrorFmt(
         source,
         loc,
@@ -421,6 +422,8 @@ pub fn processNamesArray(
                 const glob_joined_len = glob_joined_opt.?.len;
                 filepath_buf[glob_joined_len] = 0;
                 const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
+                // skip root package.json
+                if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), source.path.name.dir, true)) continue;
                 const abs_workspace_dir_path: string = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
 
                 const workspace_entry = processWorkspaceName(
@@ -463,6 +466,7 @@ pub fn processNamesArray(
                     .auto,
                     true,
                 );
+                if (workspace_path.len == 0) continue;
                 if (comptime Environment.isWindows) {
                     unsafe { Path.dangerouslyConvertPathToPosixInPlace(u8, @constCast(workspace_path)); }
                 }

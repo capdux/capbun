@@ -14,6 +14,14 @@ IdentifierEventListenerMap::IdentifierEventListenerMap() = default;
 
 bool IdentifierEventListenerMap::containsActive(const JSC::Identifier& eventType) const
 {
+    auto* listeners = find(eventType);
+    if (!listeners)
+        return false;
+
+    for (auto& eventListener : *listeners) {
+        if (!eventListener->wasRemoved())
+            return true;
+    }
     return false;
 }
 

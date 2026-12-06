@@ -696,6 +696,9 @@ function TLSSocket(socket?, options?) {
                 if (!self.destroyed) {
                   if (!self.allowHalfOpen && !self.writableFinished) {
                     self.once("finish", () => !self.destroyed && self.destroy());
+                    if (!self.writableEnded) {
+                      self.end();
+                    }
                   } else {
                     self.destroy();
                   }

@@ -232,7 +232,7 @@ pub fn onStreamWritable(s: *quic.Stream) callconv(.c) void {
                 if (encode.writeRequest(stream.session, stream, s)) |_| {} else |e| { _ = &e; _ = stream.session.fail(stream, e); }
                 return;
             }
-            _ = encode.drainSendBody(stream, s);
+            if (encode.drainSendBody(stream, s)) |_| {} else |e| { _ = &e; _ = stream.session.fail(stream, e); }
         }
 }
 

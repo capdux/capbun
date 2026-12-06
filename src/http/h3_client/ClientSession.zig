@@ -130,7 +130,7 @@ pub fn enqueue(self: *ClientSession, client: *HTTPClient) void {
         }
 }
 
-pub fn streamBodyByHttpId(self: ClientSession, async_http_id: u32, ended: bool) void {
+pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool) void {
         for (self.pending.items) |stream| {
             _ = &stream;
             if (stream.client) |client| {
@@ -144,7 +144,7 @@ pub fn streamBodyByHttpId(self: ClientSession, async_http_id: u32, ended: bool) 
                 client.state.original_request_body.stream.ended = ended;
                 if (stream.qstream) |qs| {
                     _ = &qs;
-                    _ = encode.drainSendBody(stream, qs);
+                    if (encode.drainSendBody(stream, qs)) |_| {} else |e| { _ = &e; _ = self.fail(stream, e); }
                 }
                 return;
             }
@@ -246,7 +246,7 @@ pub fn deliver(self: *ClientSession, stream: *Stream, done: bool) void {
         }
         if (((stream.status_code != 0) and (!stream.headers_delivered))) {
             stream.headers_delivered = true;
-            var result = (blk_catch_0: { break :blk_catch_0 ((ClientSession.applyHeaders(stream, client)) catch |e| { _ = &e; return self.fail(stream, e); }); });
+            var result = (blk_catch_1: { break :blk_catch_1 ((ClientSession.applyHeaders(stream, client)) catch |e| { _ = &e; return self.fail(stream, e); }); });
             _ = &result;
             if (client.state.flags.is_redirect_pending) {
                 _ = self.detach(stream);
@@ -285,7 +285,7 @@ pub fn deliver(self: *ClientSession, stream: *Stream, done: bool) void {
             if (done) {
                 client.state.flags.received_last_chunk = true;
             }
-            const report = (blk_catch_1: { break :blk_catch_1 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
+            const report = (blk_catch_2: { break :blk_catch_2 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
             return self.fail(stream, e); }); });
             _ = stream.body_buffer.clearRetainingCapacity();
             if (done) {

@@ -586,7 +586,11 @@ pub fn verifyFolder(self: *PackageInstall, root_node_modules_dir: std.fs.Dir) bo
             _ = &_guard_src;
             var ___guard_src_moved = false; _ = &___guard_src_moved;
             defer if (!___guard_src_moved) { ___guard_src_moved = true; const __T = @TypeOf(_guard_src); if (@typeInfo(__T) == .optional) { if (_guard_src) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_src.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_src; _drop_val.__cp_deinit(); } };
-            return isLinkedFolder(self.allocator, src, dest);
+            return PackageInstall.isLinkedFolder(self.allocator, src, dest);
+    }
+
+pub fn isLinkedFolder(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir) bool {
+            return isLinkedFolderImpl(allocator, src, dest);
     }
 
 pub fn getInstalledPackageJsonSource(self: *PackageInstall, root_node_modules_dir: std.fs.Dir, mutable: *MutableString, resolution_tag: Resolution.Tag) ?logger.Source {
@@ -1605,25 +1609,38 @@ pub fn listFolderEntries(allocator: std.mem.Allocator, dir: std.fs.Dir) ?[]Folde
             if (((strings.eqlComptime(name, ".") or strings.eqlComptime(name, "..")) or strings.eqlComptime(name, "node_modules"))) {
                 continue;
             }
+            var kind = entry_opt.kind;
+            _ = &kind;
+            if (comptime (!Environment.isWindows)) {
+                if ((kind == .unknown)) {
+                    if ((name.len >= zbuf.len)) {
+                        return null;
+                    }
+                    _ = @memcpy(zbuf[0..name.len], name);
+                    zbuf[cp_cast_int(usize, name.len)] = 0;
+                    const st = (blk_catch_62: { break :blk_catch_62 ((Syscall.lstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap()) catch |__ce_62| { _ = &__ce_62; return null; }); });
+                    kind = Syscall.kindFromMode(st.mode);
+                }
+            }
             var ino: u64 = 0;
             _ = &ino;
-            if ((entry_opt.kind == .file)) {
+            if ((kind == .file)) {
                 if ((name.len >= zbuf.len)) {
                     return null;
                 }
                 _ = @memcpy(zbuf[0..name.len], name);
                 zbuf[cp_cast_int(usize, name.len)] = 0;
-                const st = (blk_catch_62: { break :blk_catch_62 ((Syscall.fstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap()) catch |__ce_62| { _ = &__ce_62; return null; }); });
+                const st = (blk_catch_63: { break :blk_catch_63 ((Syscall.fstatat(.fromStdDir(dir), zbuf[0..name.len :0]).unwrap()) catch |__ce_63| { _ = &__ce_63; return null; }); });
                 ino = (if (comptime Environment.isWindows) @as(u64, @intCast(st.st_ino)) else @as(u64, @intCast(st.ino)));
             } else {
-                if ((entry_opt.kind == .directory)) {
+                if ((kind == .directory)) {
                     ino = 0;
                 } else {
                     continue;
                 }
             }
-            const duped = (blk_catch_63: { break :blk_catch_63 ((allocator.dupe(u8, name)) catch |__ce_63| { _ = &__ce_63; return null; }); });
-            if (list.append(FolderEntry{ .name = duped, .kind = entry_opt.kind, .ino = ino })) |_| {} else |__ce_64| { _ = &__ce_64; _ = allocator.free(duped);
+            const duped = (blk_catch_64: { break :blk_catch_64 ((allocator.dupe(u8, name)) catch |__ce_64| { _ = &__ce_64; return null; }); });
+            if (list.append(FolderEntry{ .name = duped, .kind = kind, .ino = ino })) |_| {} else |__ce_65| { _ = &__ce_65; _ = allocator.free(duped);
             return null; }
         }
         const empty_ctx: void = undefined;
@@ -1652,12 +1669,12 @@ pub fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std
                 return false;
             }
             if ((se.kind == .directory)) {
-                var src_sub = (blk_catch_66: { break :blk_catch_66 ((src.openDir((if (@typeInfo(@TypeOf(se)) == .@"enum" or @typeInfo(@TypeOf(se)) == .@"union") @tagName(se) else se.name), std.fs.Dir.OpenOptions{  })) catch |__ce_66| { _ = &__ce_66; return false; }); });
+                var src_sub = (blk_catch_67: { break :blk_catch_67 ((src.openDir((if (@typeInfo(@TypeOf(se)) == .@"enum" or @typeInfo(@TypeOf(se)) == .@"union") @tagName(se) else se.name), std.fs.Dir.OpenOptions{  })) catch |__ce_67| { _ = &__ce_67; return false; }); });
                 _ = &src_sub;
                 defer {
                 _ = src_sub.close();
                 }
-                var dest_sub = (blk_catch_67: { break :blk_catch_67 ((dest.openDir((if (@typeInfo(@TypeOf(de)) == .@"enum" or @typeInfo(@TypeOf(de)) == .@"union") @tagName(de) else de.name), std.fs.Dir.OpenOptions{  })) catch |__ce_67| { _ = &__ce_67; return false; }); });
+                var dest_sub = (blk_catch_68: { break :blk_catch_68 ((dest.openDir((if (@typeInfo(@TypeOf(de)) == .@"enum" or @typeInfo(@TypeOf(de)) == .@"union") @tagName(de) else de.name), std.fs.Dir.OpenOptions{  })) catch |__ce_68| { _ = &__ce_68; return false; }); });
                 _ = &dest_sub;
                 defer {
                 _ = dest_sub.close();
@@ -1670,9 +1687,9 @@ pub fn isHardlinkedCopy(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std
         return true;
 }
 
-pub fn isLinkedFolder(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir) bool {
-        const dest_stat = (blk_catch_68: { break :blk_catch_68 ((Syscall.fstat(.fromStdDir(dest)).unwrap()) catch |__ce_68| { _ = &__ce_68; return false; }); });
-        const src_stat = (blk_catch_69: { break :blk_catch_69 ((Syscall.fstat(.fromStdDir(src)).unwrap()) catch |__ce_69| { _ = &__ce_69; return false; }); });
+pub fn isLinkedFolderImpl(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.fs.Dir) bool {
+        const dest_stat = (blk_catch_69: { break :blk_catch_69 ((Syscall.fstat(.fromStdDir(dest)).unwrap()) catch |__ce_69| { _ = &__ce_69; return false; }); });
+        const src_stat = (blk_catch_70: { break :blk_catch_70 ((Syscall.fstat(.fromStdDir(src)).unwrap()) catch |__ce_70| { _ = &__ce_70; return false; }); });
         const same_dev_diff_ino = (if (comptime Environment.isWindows) ((dest_stat.st_dev == src_stat.st_dev) and (dest_stat.st_ino != src_stat.st_ino)) else ((dest_stat.dev == src_stat.dev) and (dest_stat.ino != src_stat.ino)));
         if ((!same_dev_diff_ino)) {
             return false;

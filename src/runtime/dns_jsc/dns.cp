@@ -3457,6 +3457,18 @@ pub struct Resolver {
         if (c_ares.getSockaddr(addr_s, port, unsafe { @ptrCast(&sa) }) != 0) {
             return globalThis.throwInvalidArgumentValue("address", addr_value);
         }
+        if (sa.family == std.posix.AF.INET6) {
+            const in6: *const std.posix.sockaddr.in6 = unsafe { @ptrCast(@alignCast(&sa)) };
+            const v4_mapped_prefix: [12]u8 = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff ];
+            if (std.mem.eql(u8, in6.addr[0..12], &v4_mapped_prefix)) {
+                const v4_bytes: [4]u8 = in6.addr[12..16].*;
+                sa = std.mem.zeroes(std.posix.sockaddr.storage);
+                let in4: *std.posix.sockaddr.in = unsafe { @ptrCast(@alignCast(&sa)) };
+                in4.family = std.posix.AF.INET;
+                in4.port = std.mem.nativeToBig(u16, port);
+                @memcpy(std.mem.asBytes(&in4.addr), &v4_bytes);
+            }
+        }
 
         let vm = globalThis.bunVM();
         let resolver = vm.rareData().globalDNSResolver(vm);

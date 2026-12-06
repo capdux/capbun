@@ -480,9 +480,9 @@ pub union(enum) CssColor {
             .current_color, .rgba, .float, .system => return ColorFallbackKind{},
             .lab lab => brk: {
                 const lv = unsafe { lab.* };
-                if (lv == .lab || lv == .lch && targets.shouldCompileSame(.lab_colors))
+                if ((lv == .lab || lv == .lch) && targets.shouldCompileSame(.lab_colors))
                     break :brk ColorFallbackKind.andBelow(.{ .lab = true });
-                if (lv == .oklab || lv == .oklch && targets.shouldCompileSame(.oklab_colors))
+                if ((lv == .oklab || lv == .oklch) && targets.shouldCompileSame(.oklab_colors))
                     break :brk ColorFallbackKind.andBelow(.{ .oklab = true });
                 return ColorFallbackKind{};
             },

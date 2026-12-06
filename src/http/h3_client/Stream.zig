@@ -18,6 +18,8 @@ decoded_headers: std.ArrayListUnmanaged(bun.picohttp.Header) = .{},
 body_buffer: std.ArrayListUnmanaged(u8) = .{},
 status_code: u16 = 0,
 pending_body: []const u8 = "",
+declared_content_length: ?usize = null,
+streamed_body_written: usize = 0,
 request_body_done: bool = false,
 is_streaming_body: bool = false,
 headers_delivered: bool = false,
@@ -33,6 +35,9 @@ pub fn deinit(self: *Stream) void {
 pub fn abort(self: Stream) void {
         if (self.qstream) |qs| {
             _ = &qs;
+            if ((!self.request_body_done)) {
+                _ = qs.reset();
+            }
             _ = qs.close();
         }
 }

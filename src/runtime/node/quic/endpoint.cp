@@ -285,6 +285,8 @@ pub struct QuicEndpoint {
     pub const fromJS = js.fromJS;
     pub const fromJSDirect = js.fromJSDirect;
 
+    /// MUST stay the first field — node_quic_shim.c reads `*(us_nq_vtable**)ctx`.
+    vtable: *const ffi.NqVtable,
     event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     nq_driver: ffi.NqDriver = .{},
     nq_registered: bool = false,
@@ -354,6 +356,7 @@ pub struct QuicEndpoint {
             .bind_config = BindConfig.initDefault(),
         });
         const ep = bun.@"new"(QuicEndpoint, .{
+            .vtable = unsafe { &inner.vtable },
             .local_addr = session.StoredAddr.zero(),
             .global = global,
             .inner = inner,
