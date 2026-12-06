@@ -27,6 +27,8 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-06 内测特性复测转绿（`release` 实测，累计 `1,798` 绿 + `349` 冻结 = `2,147 / 2,339 (91.8%)`，剩余 `192`）**：
+  - `test/js/web/fetch/blob-oom.test.ts` (16 pass, 7 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.23s)
 - **2026-12-06 Batches 614R & 618A 新增转绿（`release` 实测，累计 `1,797` 绿 + `349` 冻结 = `2,146 / 2,339 (91.7%)`，剩余 `193`）**：
   - `test/js/bun/util/bun-stdin-slice.test.ts` (9 pass, 0 fail, 0.59s)
   - `test/js/node/http/node-http-upgrade-body.test.ts` (11 pass, 2 skip, 0 fail, 0.80s)
