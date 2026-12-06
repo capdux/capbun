@@ -2163,6 +2163,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             },
 
                             .Bytes bs => {
+                                if (!stream.tryLockNative(globalThis)) {
+                                    if (resp := _.resp) {
+                                        let pair = StreamPair{ .stream = stream, .this = &_.* };
+                                        resp.runCorkedWithType(&pair, doRenderStream);
+                                    }
+                                    return;
+                                }
                                 assert(bs.pipe.ctx == null);
                                 assert(_.byte_stream == null);
                                 if (_.resp == null) {

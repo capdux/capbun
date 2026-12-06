@@ -729,14 +729,12 @@ fn MakeJSReadableStreamSource(
             static fn processResult(this_jsvalue: jsc.JSValue, globalThis: *JSGlobalObject, flags: JSValue, result: streams.Result): bun.JSError!jsc.JSValue {
                 switch (result) {
                     .err => |e| {
-                        if (e == .Error) {
-                            return globalThis.throwValue(e.Error.toJS(globalThis)?);
-                        } else {
-                            const js_err = e.JSValue;
-                            js_err.ensureStillAlive();
-                            js_err.unprotect();
-                            return globalThis.throwValue(js_err);
-                        }
+                        let err_mut = e;
+                        const pair = err_mut.toJSWeak(globalThis);
+                        const js_err = pair[0];
+                        js_err.ensureStillAlive();
+                        if (pair[1] == .Strong) js_err.unprotect();
+                        return globalThis.throwValue(js_err);
                     },
                     .pending => {
                         const out = result.toJS(globalThis)?;

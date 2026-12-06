@@ -429,7 +429,7 @@ export class ReadFile {
         if (_.errno != null)
             return _.onFinish();
 
-        if (_.size == 0 && isRegularFile(_.file_store.mode)) {
+        if (_.max_length == 0 || (_.size == 0 && isRegularFile(_.file_store.mode))) {
             _.buffer = .{};
             _.byte_store = ByteStore.init(_.buffer.items, default_allocator);
             _.onFinish();
@@ -676,7 +676,7 @@ export class ReadFileUV {
             }
         }
 
-        if (self_uv.size == 0 && self_uv.is_regular_file) {
+        if (self_uv.max_length == 0 || (self_uv.size == 0 && self_uv.is_regular_file)) {
             self_uv.byte_store = ByteStore.init(self_uv.buffer.items, default_allocator);
             self_uv.onFinish();
             return;

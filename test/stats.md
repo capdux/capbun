@@ -27,6 +27,10 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-06 Batches 614R & 618A 新增转绿（`release` 实测，累计 `1,797` 绿 + `349` 冻结 = `2,146 / 2,339 (91.7%)`，剩余 `193`）**：
+  - `test/js/bun/util/bun-stdin-slice.test.ts` (9 pass, 0 fail, 0.59s)
+  - `test/js/node/http/node-http-upgrade-body.test.ts` (11 pass, 2 skip, 0 fail, 0.80s)
+  - 进展（未全绿）：`fetch-abort-stream-body.test.ts` 67->69 pass（`HTMLRewriter`/`Readable.fromWeb`/`.blob()` 转绿，仅剩 4 fail）
 - **2026-12-06 Batches 613R–616A 新增转绿（`release` 实测，累计 `1,795` 绿 + `349` 冻结 = `2,144 / 2,339 (91.7%)`，剩余 `195`）**：
   - `test/js/node/fs/fs-oom.test.ts` (13 pass, 2 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 6.60s)
   - 进展（未全绿）：`headers.test.ts` 141 pass / 2 fail（`lowercaseHeaderNameSIMD` 全过 + `has()` 引号修复）；`setTimeout.test.js` `warnInvalidCountdown` 异常传播通过

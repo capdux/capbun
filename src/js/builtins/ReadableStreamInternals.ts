@@ -2569,8 +2569,14 @@ export function lazyLoadStream(stream, autoAllocateChunkSize) {
 }
 
 export function readableStreamIntoArray(stream) {
-  var reader = stream.getReader();
-  var manyResult = reader.readMany();
+  var reader;
+  var manyResult;
+  try {
+    reader = stream.getReader();
+    manyResult = reader.readMany();
+  } catch (e) {
+    return Promise.$reject(e);
+  }
 
   async function processManyResult(result) {
     let { done, value } = result;

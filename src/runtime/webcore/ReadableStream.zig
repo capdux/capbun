@@ -727,14 +727,15 @@ pub fn isClosed(src: *ReadableStreamSourceType, globalObject: *jsc.JSGlobalObjec
 pub fn processResult(this_jsvalue: jsc.JSValue, globalThis: *JSGlobalObject, flags: JSValue, result: streams.Result) bun.JSError!jsc.JSValue {
             switch (result) {
 .err => |e| {
-if ((e == .Error)) {
-                return globalThis.throwValue(try e.Error.toJS(globalThis));
-            } else {
-                const js_err = e.JSValue;
-                _ = js_err.ensureStillAlive();
+var err_mut = e;
+            _ = &err_mut;
+            const pair = err_mut.toJSWeak(globalThis);
+            const js_err = pair[0];
+            _ = js_err.ensureStillAlive();
+            if ((pair[1] == .Strong)) {
                 _ = js_err.unprotect();
-                return globalThis.throwValue(js_err);
             }
+            return globalThis.throwValue(js_err);
 },
 .pending => {
 const out = try result.toJS(globalThis);

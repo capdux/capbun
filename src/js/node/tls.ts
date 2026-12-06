@@ -743,6 +743,9 @@ function TLSSocket(socket?, options?) {
               self.authorized = false;
             }
             self.emit("secure", self);
+            if (self.isPaused() && !self._readableState.reading && !self.destroyed) {
+              s.pause();
+            }
           },
           error(s, error) {
             const self = s.data?.self;
