@@ -346,13 +346,13 @@ pub fn expandPositionals(manager: *PackageManager, original_cwd: string, groups:
     for (arg of args) {
         if (selecting) {
             if (hasVersionSuffix(arg)) {
-                Output.errGeneric("a version cannot be combined with --dev, --prod or --no-optional: {s}", .{arg});
+                Output.errGeneric("a version cannot be combined with --dev, --prod, --no-optional or --depth 0: {f}", .{bun.fmt.forTerminal(arg)});
                 Global.exit(1);
             }
             bun.handleOom(patterns.append(Pattern.parse(arg)));
         } else if (isPattern(arg)) {
             if (hasVersionSuffix(arg)) {
-                Output.errGeneric("a version cannot be combined with a pattern: {s}", .{arg});
+                Output.errGeneric("a version cannot be combined with a pattern: {f}", .{bun.fmt.forTerminal(arg)});
                 Global.exit(1);
             }
             bun.handleOom(patterns.append(Pattern.parse(arg)));

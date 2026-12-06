@@ -247,6 +247,7 @@ const jsc = @import("bun").jsc;
 const Method = @import("../../../http_types/Method.zig").Method;
 const URL = @import("../../../url/url.zig").URL;
 pub const X509 = @import("../../api/bun/x509.zig");
+pub const FetchSessionMod = @import("./FetchSession.zig");
 pub const ProgressHolder = struct {
     held: jsc.Strong.Optional,
     promise: jsc.Strong.Optional,
@@ -303,6 +304,9 @@ pub const FetchTaskletOptions = struct {
     force_http3: bool = false,
     force_http1: bool = false,
     compress: ?bun.http.compress_body.CompressOption = null,
+    pool: bun.http.PoolOptions = .{},
+    bypass_pool: bool = false,
+    fetch_session: ?SessionHold = null,
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -628,6 +632,7 @@ pub const FetchTasklet = struct {
     has_schedule_callback: AtomicValue(bool) = AtomicValue(bool).init(false),
     abort_reason: jsc.Strong.Optional = .empty,
     check_server_identity: jsc.Strong.Optional = .empty,
+    fetch_session: ?SessionHold = null,
     reject_unauthorized: bool = true,
     upgraded_connection: bool = false,
     hostname: ?[]u8 = null,
@@ -638,7 +643,7 @@ pub const FetchTasklet = struct {
     tracker: jsc.Debugger.AsyncTaskTracker,
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1),
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.vm_handle = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.vm_handle = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.signal = null; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
 
 pub fn ref(self: *FetchTasklet) void {
             const count = self.ref_count.fetchAdd(1, .monotonic);
@@ -748,9 +753,19 @@ pub fn clearData(self: *FetchTasklet, skip_jsc: bool) void {
                 _ = self.request_body.detach();
                 _ = self.abort_reason.deinit();
                 _ = self.check_server_identity.deinit();
+                if (self.fetch_session) |*hold| {
+                    _ = &hold;
+                    _ = (hold.*).deinit();
+                    self.fetch_session = null;
+                }
                 _ = self.clearAbortSignal();
                 _ = self.clearSink();
             } else {
+                if (self.fetch_session) |*hold| {
+                    _ = &hold;
+                    _ = (hold.*).deinitWithoutJSC();
+                    self.fetch_session = null;
+                }
                 if ((self.request_body != .ReadableStream)) {
                     _ = self.request_body.detach();
                 }
@@ -1410,7 +1425,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             errdefer {
             _ = allocator.destroy(fetch_tasklet);
             }
-            fetch_tasklet.* = .{ .mutex = .{}, .scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .response_buffer = MutableString{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .http = try allocator.create(HttpAsyncHTTP), .javascript_vm = jsc_vm, .request_body = fetch_options.body, .global_this = globalThis, .promise = promise, .request_headers = fetch_options.headers, .url_proxy_buffer = fetch_options.url_proxy_buffer, .signal = fetch_options.signal, .hostname = fetch_options.hostname, .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm), .check_server_identity = fetch_options.check_server_identity, .reject_unauthorized = fetch_options.reject_unauthorized, .upgraded_connection = fetch_options.upgraded_connection };
+            fetch_tasklet.* = .{ .mutex = .{}, .scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .response_buffer = MutableString{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }, .http = try allocator.create(HttpAsyncHTTP), .javascript_vm = jsc_vm, .request_body = fetch_options.body, .global_this = globalThis, .promise = promise, .request_headers = fetch_options.headers, .url_proxy_buffer = fetch_options.url_proxy_buffer, .signal = fetch_options.signal, .hostname = fetch_options.hostname, .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm), .check_server_identity = fetch_options.check_server_identity, .fetch_session = fetch_options.fetch_session, .reject_unauthorized = fetch_options.reject_unauthorized, .upgraded_connection = fetch_options.upgraded_connection };
             errdefer {
             if (fetch_tasklet.http) |h| {
                 _ = &h;
@@ -1430,12 +1445,12 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             if (fetch_options.proxy) |proxy_opt| {
                 _ = &proxy_opt;
                 if ((!proxy_opt.isEmpty())) {
-                    if ((!jsc_vm.transpiler.env.isNoProxy(url.hostname, url.host))) {
+                    if ((fetch_options.bypass_pool or (!jsc_vm.transpiler.env.isNoProxy(url.hostname, url.host)))) {
                         proxy = proxy_opt;
                     }
                 }
             } else {
-                if ((fetch_options.unix_socket_path.length() == 0)) {
+                if (((!fetch_options.bypass_pool) and (fetch_options.unix_socket_path.length() == 0))) {
                     if (jsc_vm.transpiler.env.getHttpProxyFor(url)) |env_proxy| {
                         _ = &env_proxy;
                         if ((env_proxy.href.len > 0)) {
@@ -1458,7 +1473,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             } else {
                 fetch_tasklet.signals.cert_errors = null;
             }
-            (fetch_tasklet.http.?).* = HttpAsyncHTTP.init(default_allocator, fetch_options.method, url, fetch_options.headers.entries, fetch_options.headers.buf.items, (&fetch_tasklet.response_buffer), fetch_tasklet.request_body.slice(), HttpHTTPClientResult.Callback.New(*FetchTasklet, FetchTasklet.callback).init(fetch_tasklet), fetch_options.redirect_type, .{ .http_proxy = proxy, .proxy_headers = fetch_options.proxy_headers, .hostname = fetch_options.hostname, .signals = fetch_tasklet.signals, .unix_socket_path = fetch_options.unix_socket_path, .disable_timeout = fetch_options.disable_timeout, .disable_keepalive = fetch_options.disable_keepalive, .disable_decompression = fetch_options.disable_decompression, .reject_unauthorized = fetch_options.reject_unauthorized, .verbose = fetch_options.verbose, .tls_props = fetch_options.ssl_config, .compress = fetch_options.compress });
+            (fetch_tasklet.http.?).* = HttpAsyncHTTP.init(default_allocator, fetch_options.method, url, fetch_options.headers.entries, fetch_options.headers.buf.items, (&fetch_tasklet.response_buffer), fetch_tasklet.request_body.slice(), HttpHTTPClientResult.Callback.New(*FetchTasklet, FetchTasklet.callback).init(fetch_tasklet), fetch_options.redirect_type, .{ .http_proxy = proxy, .proxy_headers = fetch_options.proxy_headers, .hostname = fetch_options.hostname, .signals = fetch_tasklet.signals, .unix_socket_path = fetch_options.unix_socket_path, .disable_timeout = fetch_options.disable_timeout, .disable_keepalive = fetch_options.disable_keepalive, .disable_decompression = fetch_options.disable_decompression, .reject_unauthorized = fetch_options.reject_unauthorized, .verbose = fetch_options.verbose, .tls_props = fetch_options.ssl_config, .compress = fetch_options.compress, .pool = fetch_options.pool, .bypass_pool = fetch_options.bypass_pool });
             const isStream = (fetch_tasklet.request_body == .ReadableStream);
             fetch_tasklet.http.?.client.flags.is_streaming_request_body = isStream;
             fetch_tasklet.http.?.client.flags.force_http2 = fetch_options.force_http2;
@@ -1760,6 +1775,7 @@ const fmt = std.fmt;
 const BunString = String;
 const AtomicValue = Value;
 const ZigURL = URL;
+const SessionHold = FetchSessionMod.SessionHold;
 const FetchHeaders = webcore.FetchHeaders;
 const HttpAsyncHTTP = bun.http.AsyncHTTP;
 const HttpHTTPClientResult = bun.http.HTTPClientResult;

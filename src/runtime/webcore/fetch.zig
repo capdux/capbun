@@ -44,6 +44,9 @@ comptime {
     const f = jsc.toJSHostFn(Bun__fetch_);
     _ = &f;
     _ = @export((&f), .{ .name = "Bun__fetch" });
+    const sf = jsc.toJSHostFn(Bun__Fetch__sessionFetch_);
+    _ = &sf;
+    _ = @export((&sf), .{ .name = "Bun__Fetch__sessionFetch" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -103,6 +106,7 @@ const Method = @import("../../http_types/Method.zig").Method;
 const DataURL = @import("../../resolver/data_url.zig").DataURL;
 pub const FetchTaskletMod = @import("./fetch/FetchTasklet.zig");
 pub const fetch_compress_body = @import("./fetch/compress_body.zig");
+pub const FetchSessionMod = @import("./fetch/FetchSession.zig");
 const ServerConfig = @import("../server/ServerConfig.zig").ServerConfig;
 pub const UrlMod = @import("../../url/url.zig");
 pub const URLType = enum {
@@ -287,6 +291,8 @@ const Body = webcore.Body;
 const Request = webcore.Request;
 const Response = webcore.Response;
 pub const FetchTasklet = FetchTaskletMod.FetchTasklet;
+const FetchSession = FetchSessionMod.FetchSession;
+const SessionHold = FetchSessionMod.SessionHold;
 const PercentEncoding = UrlMod.PercentEncoding;
 const PosixToWinNormalizer = bun.path.PosixToWinNormalizer;
 const s3 = bun.S3;
@@ -369,11 +375,16 @@ pub fn Bun__fetchPreconnect_(globalObject: *JSGlobalObject, callframe: *CallFram
 }
 
 pub fn Bun__fetch_(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue {
-        return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe));
+        return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe, null));
+}
+
+pub fn Bun__Fetch__sessionFetch_(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue {
+        const bound_session = FetchSession.fromJS(callframe.this());
+        return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe, bound_session));
 }
 
 pub fn nodeHttpClient(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue {
-        return rejectOnException(globalThis, fetchImpl(true, globalThis, callframe));
+        return rejectOnException(globalThis, fetchImpl(true, globalThis, callframe, null));
 }
 
 pub fn rejectOnException(globalThis: *JSGlobalObject, result: JSError!JSValue) JSError!JSValue {
@@ -401,7 +412,7 @@ pub fn rejectOnException(globalThis: *JSGlobalObject, result: JSError!JSValue) J
         return val;
 }
 
-pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue {
+pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, callframe: *CallFrame, bound_session: ?*FetchSession) JSError!JSValue {
         var arguments = callframe.arguments_old(2);
         _ = &arguments;
         analytics.Features.fetch = (analytics.Features.fetch + 1);
@@ -503,6 +514,31 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             _ = &opts;
             if ((opts.isObject() or (opts.jsType() == .DOMWrapper))) {
                 options_object = opts;
+            }
+        }
+        var session_hold: ?SessionHold = null;
+        _ = &session_hold;
+        defer {
+        {
+            if (session_hold) |*hold| {
+                _ = &hold;
+                _ = (hold.*).deinit();
+            }
+        }
+        }
+        if (options_object) |opts| {
+            _ = &opts;
+            if (try opts.get(globalThis, "session")) |session_val| {
+                _ = &session_val;
+                if ((!session_val.isUndefined())) {
+                    session_hold = try SessionHold.fromJS(globalThis, session_val);
+                }
+            }
+        }
+        if ((session_hold == null)) {
+            if (bound_session) |bs| {
+                _ = &bs;
+                session_hold = SessionHold.fromSession(globalThis, bs);
             }
         }
         var request: ?*Request = null;
@@ -641,6 +677,13 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if (globalThis.hasException()) {
             return JSValue.zero;
         }
+        if (session_hold) |hold| {
+            _ = &hold;
+            if (hold.rejectUnauthorized()) |ru| {
+                _ = &ru;
+                reject_unauthorized = ru;
+            }
+        }
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
             if ((obj == JSValue.zero)) {
@@ -685,6 +728,24 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             return JSValue.zero;
         }
         if ((ssl_config == null)) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                if (hold.sslConfig()) |sc| {
+                    _ = &sc;
+                    ssl_config = sc;
+                }
+            }
+        }
+        if ((check_server_identity == JSValue.zero)) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                if (hold.checkServerIdentity()) |csi| {
+                    _ = &csi;
+                    check_server_identity = csi;
+                }
+            }
+        }
+        if ((ssl_config == null)) {
             if (vm.rareData().tlsDefaultCiphers()) |default_ciphers| {
                 _ = &default_ciphers;
                 ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{ .ssl_ciphers = bun.handleOom(bun.default_allocator.dupeZ(u8, default_ciphers)).ptr, .is_using_default_ciphers = false, .requires_custom_request_ctx = true, .reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized()) });
@@ -726,6 +787,15 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
+        }
+        if ((unix_socket_path.length() == 0)) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                const s_unix = hold.unix();
+                if ((s_unix.len > 0)) {
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, s_unix)));
+                }
+            }
         }
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
@@ -800,6 +870,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if (globalThis.hasException()) {
             return JSValue.zero;
         }
+        var has_explicit_keepalive = false;
+        _ = &has_explicit_keepalive;
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
             if ((obj == JSValue.zero)) {
@@ -809,10 +881,12 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &keepalive_value;
                 if (keepalive_value.isBoolean()) {
                     disable_keepalive = (!keepalive_value.asBoolean());
+                    has_explicit_keepalive = true;
                     break;
                 } else {
                     if (keepalive_value.isNumber()) {
                         disable_keepalive = (keepalive_value.to(i32) == 0);
+                        has_explicit_keepalive = true;
                         break;
                     }
                 }
@@ -823,6 +897,12 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
+        }
+        if ((!has_explicit_keepalive)) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                disable_keepalive = (!hold.keepAlive());
+            }
         }
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
@@ -852,6 +932,10 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &proxy_headers;
         var __proxy_headers_moved = false; _ = &__proxy_headers_moved;
         defer if (!__proxy_headers_moved) { __proxy_headers_moved = true; const __T = @TypeOf(proxy_headers); if (@typeInfo(__T) == .optional) { if (proxy_headers) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { proxy_headers.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = proxy_headers; _drop_val.__cp_deinit(); } };
+        var has_explicit_proxy = false;
+        _ = &has_explicit_proxy;
+        var bypass_pool = false;
+        _ = &bypass_pool;
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
             if ((obj == JSValue.zero)) {
@@ -859,7 +943,16 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             }
             if (try obj.get(globalThis, "proxy")) |proxy_arg| {
                 _ = &proxy_arg;
+                if (proxy_arg.isBoolean()) {
+                    if ((!proxy_arg.asBoolean())) {
+                        has_explicit_proxy = true;
+                        bypass_pool = true;
+                        break;
+                    }
+                    return globalThis.throwInvalidArgumentTypeValue2("proxy", "a string, a URL, an object with a \"url\", or false", proxy_arg);
+                }
                 if ((proxy_arg.isString() and (try proxy_arg.getLength(globalThis) > 0))) {
+                    has_explicit_proxy = true;
                     var href = DerefGuard(String){ .val = try jsc.URL.hrefFromJS(proxy_arg, globalThis) };
                     _ = &href;
                     var __href_moved = false; _ = &__href_moved;
@@ -889,6 +982,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                         _ = &proxy_url_arg;
                         if ((!proxy_url_arg.isUndefinedOrNull())) {
                             if ((proxy_url_arg.isString() and (try proxy_url_arg.getLength(globalThis) > 0))) {
+                                has_explicit_proxy = true;
                                 var href = DerefGuard(String){ .val = try jsc.URL.hrefFromJS(proxy_url_arg, globalThis) };
                                 _ = &href;
                                 var __href_moved = false; _ = &__href_moved;
@@ -945,6 +1039,44 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
+        }
+        if ((!has_explicit_proxy)) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                if (hold.proxy()) |sp| {
+                    _ = &sp;
+                    switch (sp) {
+.Direct => {
+bypass_pool = true;
+},
+.Explicit => |exp| {
+const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, exp.href });
+                    url = ZigURL.parse(buffer[0..url.href.len]);
+                    if (url.isFile()) {
+                        url_type = URLType.file;
+                    } else {
+                        if (url.isBlob()) {
+                            url_type = URLType.blob;
+                        }
+                    }
+                    proxy = ZigURL.parse(buffer[url.href.len..]);
+                    _ = allocator.free(url_proxy_buffer);
+                    url_proxy_buffer = buffer;
+                    if (exp.headers) |exp_h| {
+                        _ = &exp_h;
+                        var cloned = Headers{ .allocator = allocator };
+                        _ = &cloned;
+                        cloned.entries = bun.handleOom(exp_h.entries.clone(allocator));
+                        cloned.buf = bun.handleOom(exp_h.buf.clone(allocator));
+                        proxy_headers.val = cloned;
+                    }
+                    if ((!exp.respect_no_proxy)) {
+                        bypass_pool = true;
+                    }
+},
+}
+                }
+            }
         }
         var has_explicit_signal = false;
         _ = &has_explicit_signal;
@@ -1466,7 +1598,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         break :brk 0;
 };
-        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if (Environment.isDebug) {
             if (body.store()) |store| {
                 _ = &store;
@@ -1490,6 +1622,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         hostname = null;
         range = null;
         unix_socket_path = ZigString.Slice.empty;
+        session_hold = null;
         return promise_val;
 }
 

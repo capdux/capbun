@@ -19,6 +19,9 @@ import { DataURL } from "../../resolver/data_url.zig";
 import FetchTaskletMod from "./fetch/FetchTasklet.zig";
 pub const FetchTasklet = FetchTaskletMod.FetchTasklet;
 import * as fetch_compress_body from "./fetch/compress_body.cp";
+import * as FetchSessionMod from "./fetch/FetchSession.cp";
+const FetchSession = FetchSessionMod.FetchSession;
+const SessionHold = FetchSessionMod.SessionHold;
 import { ServerConfig } from "../server/ServerConfig.zig";
 import UrlMod from "../../url/url.zig";
 const PercentEncoding = UrlMod.PercentEncoding;
@@ -275,20 +278,30 @@ export class StringOrURL {
 comptime {
     const f = jsc.toJSHostFn(Bun__fetch_);
     @export(&f, .{ name: "Bun__fetch" });
+    const sf = jsc.toJSHostFn(Bun__Fetch__sessionFetch_);
+    @export(&sf, .{ name: "Bun__Fetch__sessionFetch" });
 }
 
 pub fn Bun__fetch_(
     globalThis: *JSGlobalObject,
     callframe: *CallFrame,
 ): JSError!JSValue {
-    return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe));
+    return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe, null));
+}
+
+pub fn Bun__Fetch__sessionFetch_(
+    globalThis: *JSGlobalObject,
+    callframe: *CallFrame,
+): JSError!JSValue {
+    const bound_session = FetchSession.fromJS(callframe.this());
+    return rejectOnException(globalThis, fetchImpl(false, globalThis, callframe, bound_session));
 }
 
 pub fn nodeHttpClient(
     globalThis: *JSGlobalObject,
     callframe: *CallFrame,
 ): JSError!JSValue {
-    return rejectOnException(globalThis, fetchImpl(true, globalThis, callframe));
+    return rejectOnException(globalThis, fetchImpl(true, globalThis, callframe, null));
 }
 
 /// WHATWG fetch step 3: an exception thrown while processing `input`/`init`
@@ -320,6 +333,7 @@ fn fetchImpl(
     @comptime allow_get_body: bool,
     globalThis: *JSGlobalObject,
     callframe: *CallFrame,
+    bound_session: (*FetchSession)?,
 ): JSError!JSValue {
     let arguments = callframe.arguments_old(2);
     analytics.Features.fetch += 1;
@@ -383,6 +397,25 @@ fn fetchImpl(
     if (opts := args.nextEat()) {
         if (opts.isObject() || opts.jsType() == .DOMWrapper) {
             options_object = opts;
+        }
+    }
+
+    let session_hold: SessionHold? = null;
+    defer {
+        if (*hold := session_hold) {
+            hold.deinit();
+        }
+    }
+    if (opts := options_object) {
+        if (session_val := opts.get(globalThis, "session")?) {
+            if (!session_val.isUndefined()) {
+                session_hold = SessionHold.fromJS(globalThis, session_val)?;
+            }
+        }
+    }
+    if (session_hold == null) {
+        if (bs := bound_session) {
+            session_hold = SessionHold.fromSession(globalThis, bs);
         }
     }
 
@@ -491,6 +524,12 @@ fn fetchImpl(
     }
     if (globalThis.hasException()) return JSValue.zero;
 
+    if (hold := session_hold) {
+        if (ru := hold.rejectUnauthorized()) {
+            reject_unauthorized = ru;
+        }
+    }
+
     // tls: TLSConfig
     for (obj of decompress_objs) {
         if (obj == JSValue.zero) continue;
@@ -523,6 +562,20 @@ fn fetchImpl(
         }
     }
     if (globalThis.hasException()) return JSValue.zero;
+    if (ssl_config == null) {
+        if (hold := session_hold) {
+            if (sc := hold.sslConfig()) {
+                ssl_config = sc;
+            }
+        }
+    }
+    if (check_server_identity == JSValue.zero) {
+        if (hold := session_hold) {
+            if (csi := hold.checkServerIdentity()) {
+                check_server_identity = csi;
+            }
+        }
+    }
     if (ssl_config == null) {
         if (default_ciphers := vm.rareData().tlsDefaultCiphers()) {
             ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(ServerConfig.SSLConfig{
@@ -560,6 +613,14 @@ fn fetchImpl(
         if (globalThis.hasException()) return JSValue.zero;
     }
     if (globalThis.hasException()) return JSValue.zero;
+    if (unix_socket_path.length() == 0) {
+        if (hold := session_hold) {
+            const s_unix = hold.unix();
+            if (s_unix.len > 0) {
+                unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, s_unix)));
+            }
+        }
+    }
 
     // protocol: "http2" | "h2" | "http3" | "h3" | "http1.1" | "h1" | undefined
     for (obj of decompress_objs) {
@@ -614,20 +675,28 @@ fn fetchImpl(
     if (globalThis.hasException()) return JSValue.zero;
 
     // keepalive: boolean | undefined
+    let has_explicit_keepalive = false;
     for (obj of decompress_objs) {
         if (obj == JSValue.zero) continue;
         if (keepalive_value := obj.get(globalThis, "keepalive")?) {
             if (keepalive_value.isBoolean()) {
                 disable_keepalive = !keepalive_value.asBoolean();
+                has_explicit_keepalive = true;
                 break;
             } else if (keepalive_value.isNumber()) {
                 disable_keepalive = keepalive_value.to(i32) == 0;
+                has_explicit_keepalive = true;
                 break;
             }
         }
         if (globalThis.hasException()) return JSValue.zero;
     }
     if (globalThis.hasException()) return JSValue.zero;
+    if (!has_explicit_keepalive) {
+        if (hold := session_hold) {
+            disable_keepalive = !hold.keepAlive();
+        }
+    }
 
     // verbose: boolean | "curl" | undefined
     for (obj of decompress_objs) {
@@ -647,12 +716,23 @@ fn fetchImpl(
         if (globalThis.hasException()) return JSValue.zero;
     }
 
-    // proxy: string | { url: string, headers?: Headers } | undefined
+    // proxy: string | { url: string, headers?: Headers } | false | undefined
     let proxy_headers = OptDeinitGuard<Headers>{ val: null };
+    let has_explicit_proxy = false;
+    let bypass_pool = false;
     for (obj of decompress_objs) {
         if (obj == JSValue.zero) continue;
         if (proxy_arg := obj.get(globalThis, "proxy")?) {
+            if (proxy_arg.isBoolean()) {
+                if (!proxy_arg.asBoolean()) {
+                    has_explicit_proxy = true;
+                    bypass_pool = true;
+                    break;
+                }
+                return globalThis.throwInvalidArgumentTypeValue2("proxy", "a string, a URL, an object with a \"url\", or false", proxy_arg);
+            }
             if (proxy_arg.isString() && proxy_arg.getLength(globalThis)? > 0) {
+                has_explicit_proxy = true;
                 let href = DerefGuard<String>{ val: jsc.URL.hrefFromJS(proxy_arg, globalThis)? };
                 if (href.val.tag == .Dead) {
                     let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
@@ -674,6 +754,7 @@ fn fetchImpl(
                 if (proxy_url_arg := proxy_arg.get(globalThis, "url")?) {
                     if (!proxy_url_arg.isUndefinedOrNull()) {
                         if (proxy_url_arg.isString() && proxy_url_arg.getLength(globalThis)? > 0) {
+                            has_explicit_proxy = true;
                             let href = DerefGuard<String>{ val: jsc.URL.hrefFromJS(proxy_url_arg, globalThis)? };
                             if (href.val.tag == .Dead) {
                                 let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
@@ -712,6 +793,38 @@ fn fetchImpl(
         if (globalThis.hasException()) return JSValue.zero;
     }
     if (globalThis.hasException()) return JSValue.zero;
+    if (!has_explicit_proxy) {
+        if (hold := session_hold) {
+            if (sp := hold.proxy()) {
+                switch (sp) {
+                    .Direct => {
+                        bypass_pool = true;
+                    },
+                    .Explicit exp => {
+                        const buffer = std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, exp.href })?;
+                        url = ZigURL.parse(buffer[0..url.href.len]);
+                        if (url.isFile()) {
+                            url_type = URLType.file;
+                        } else if (url.isBlob()) {
+                            url_type = URLType.blob;
+                        }
+                        proxy = ZigURL.parse(buffer[url.href.len..]);
+                        allocator.free(url_proxy_buffer);
+                        url_proxy_buffer = buffer;
+                        if (exp_h := exp.headers) {
+                            let cloned = Headers{ .allocator = allocator };
+                            cloned.entries = bun.handleOom(exp_h.entries.clone(allocator));
+                            cloned.buf = bun.handleOom(exp_h.buf.clone(allocator));
+                            proxy_headers.val = cloned;
+                        }
+                        if (!exp.respect_no_proxy) {
+                            bypass_pool = true;
+                        }
+                    },
+                }
+            }
+        }
+    }
 
     // signal
     let has_explicit_signal = false;
@@ -1278,6 +1391,9 @@ fn fetchImpl(
             .compress = compress,
             .check_server_identity = if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis),
             .unix_socket_path = unix_socket_path,
+            .pool = if (hold := session_hold) hold.pool() else .{},
+            .bypass_pool = bypass_pool,
+            .fetch_session = session_hold,
         },
         promise,
     ) catch e => bun.handleOom(e);
@@ -1305,6 +1421,7 @@ fn fetchImpl(
     hostname = null;
     range = null;
     unix_socket_path = ZigString.Slice.empty;
+    session_hold = null;
 
     return promise_val;
 }

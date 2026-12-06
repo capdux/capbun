@@ -436,10 +436,10 @@ pub fn printImpl(
             }
 
             writer.print(
-                comptime Output.prettyFmt(" <r><b>{s}<r><d>@<b>{f}<r>\n", enable_ansi_colors),
+                comptime Output.prettyFmt(" <r><b>{f}<r><d>@<b>{f}<r>\n", enable_ansi_colors),
                 .{
-                    package_name,
-                    resolved[package_id].fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(package_name),
+                    bun.fmt.forTerminal(resolved[package_id].fmt(string_buf, .auto)),
                 },
             )?;
         }
@@ -465,17 +465,17 @@ pub fn printImpl(
         printed_installed_update_request = true;
 
         {
-            const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r>", enable_ansi_colors);
-            writer.print(fmt, .{package_name})?;
+            const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors);
+            writer.print(fmt, .{bun.fmt.forTerminal(package_name)})?;
         }
         if (dependency.version.tag == .npm && dependency.version.value.npm.is_alias) {
             const npm_name = sliceFn(&dependency.version.value.npm.name, string_buf);
-            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors);
-            writer.print(fmt, .{npm_name})?;
+            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors);
+            writer.print(fmt, .{bun.fmt.forTerminal(npm_name)})?;
         } else if (dependency.version.tag == .dist_tag && !dependency.version.value.dist_tag.name.eql(dependency.name, string_buf, string_buf)) {
             const npm_name = sliceFn(&dependency.version.value.dist_tag.name, string_buf);
-            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors);
-            writer.print(fmt, .{npm_name})?;
+            const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors);
+            writer.print(fmt, .{bun.fmt.forTerminal(npm_name)})?;
         }
 
         switch (bin.tag) {
@@ -485,7 +485,7 @@ pub fn printImpl(
                 writer.print(
                     fmt,
                     .{
-                        resolved[package_id].fmt(string_buf, .posix),
+                        bun.fmt.forTerminal(resolved[package_id].fmt(string_buf, .posix)),
                     },
                 )?;
             },
@@ -503,7 +503,7 @@ pub fn printImpl(
                     writer.print(
                         fmt,
                         .{
-                            resolved[package_id].fmt(string_buf, .posix),
+                            bun.fmt.forTerminal(resolved[package_id].fmt(string_buf, .posix)),
                         },
                     )?;
                 }

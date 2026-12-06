@@ -15,13 +15,20 @@ pub const Socket = SocketMod.Socket;
     fn us_quic_stream_headers_too_large(s: *Stream): c_int;
     fn us_quic_stream_ext(s: *Stream): *!;
     fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: c_uint): c_int;
+    fn us_quic_stream_want_read(s: *Stream, want: c_int);
     fn us_quic_stream_want_write(s: *Stream, want: c_int);
+    fn us_quic_stream_reset_code(s: *Stream): u64;
+    fn us_quic_stream_refused_by_goaway(s: *Stream): c_int;
     fn us_quic_stream_send_headers(s: *Stream, h: [*]const Header, n: c_uint, end_stream: c_int): c_int;
 }
 
 @opaque pub struct Stream {
     fn write(*_, data: []const u8): i32 {
         return us_quic_stream_write(_, data.ptr, @intCast(data.len));
+    }
+
+    fn wantRead(*_, want: bool) {
+        us_quic_stream_want_read(_, @intFromBool(want));
     }
 
     fn wantWrite(*_, want: bool) {
@@ -39,6 +46,12 @@ pub const Socket = SocketMod.Socket;
     pub const reset = us_quic_stream_reset;
     pub const headerCount = us_quic_stream_header_count;
     pub const header = us_quic_stream_header;
+
+    pub const resetCode = us_quic_stream_reset_code;
+
+    fn refusedByGoaway(*_): bool {
+        return us_quic_stream_refused_by_goaway(_) != 0;
+    }
 
     fn headersTooLarge(*_): bool {
         return us_quic_stream_headers_too_large(_) != 0;

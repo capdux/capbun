@@ -201,6 +201,18 @@ pub struct _Callback {
 
 pub const PeerVerification = HTTPContextMod.PeerVerification;
 
+pub struct PoolOptions {
+    id: u64 = 0,
+    idle_timeout_seconds: u32 = 0,
+    max_idle_sockets: u16 = 0,
+}
+
+pub enum PoolBypass: u2 {
+    off = 0,
+    not_this_hop = 1,
+    this_hop = 2,
+}
+
 @packed(u32)
 pub struct Flags {
     disable_timeout: bool = false,
@@ -222,7 +234,8 @@ pub struct Flags {
     force_http3: bool = false,
     h3_retried: bool = false,
     is_waiting_cert_verification: bool = false,
-    _: u10 = 0,
+    pool_bypass: PoolBypass = .off,
+    _: u8 = 0,
 }
 
 pub const SOCKET_FLAGS: u32 = if (bun.Environment.isLinux)
@@ -862,6 +875,7 @@ export @root @value struct HTTPClient {
     compress: CompressBodyMod.CompressOption? = null,
     compressed_request_body: std.ArrayListUnmanaged(u8) = .{},
     compressed_body_len: usize = 0,
+    pool: PoolOptions = .{},
 
     fn deinit(*_) {
         if (_.redirect.len > 0) {
@@ -918,9 +932,17 @@ export @root @value struct HTTPClient {
         return _.flags.reused_socket_verification.max(_.socketVerification());
     }
 
+    fn bypassesPool(): bool {
+        return _.flags.pool_bypass == .this_hop;
+    }
+
+    pub fn holdsOffReceiving(): bool {
+        return false;
+    }
+
     fn isKeepAlivePossible(): bool {
         @if (bun.FeatureFlags.enable_keepalive) {
-            if (_.state.flags.allow_keepalive && !_.flags.disable_keepalive) return true;
+            if (_.state.flags.allow_keepalive && !_.flags.disable_keepalive && !_.bypassesPool()) return true;
         }
         return false;
     }
@@ -1401,7 +1423,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 }
             }
 
-            if (!override_connection_header && !_.flags.disable_keepalive) {
+            if (!override_connection_header && !_.flags.disable_keepalive && !_.bypassesPool()) {
                 request_headers_buf[header_count] = connection_header;
                 header_count += 1;
             }
@@ -1469,6 +1491,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             assert(_.state.response_message_buffer.list.capacity == 0);
             _.state = InternalState.init(body, body_out_str);
+            if (_.flags.pool_bypass != .off) {
+                _.flags.pool_bypass = if (_.isHTTPS()) .this_hop else .not_this_hop;
+            }
 
             if (_.isHTTPS()) {
                 _.start_(true);
@@ -1598,7 +1623,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             _.unregisterAbortTracker();
             const verification = _.pooledSocketVerification();
             const ctx = _.getSslCtx(is_ssl);
-            ctx.releaseSocket(
+            ctx.releaseSocketWithPool(
                 socket,
                 _.flags.did_have_handshaking_error && !_.flags.reject_unauthorized,
                 verification,
@@ -1611,6 +1636,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 0,
                 null,
                 _.unix_socket_path.slice(),
+                _.pool,
             );
 
             _.state.reset(_.allocator);
@@ -2446,7 +2472,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     const tunnel = _.proxy_tunnel;
                     _.proxy_tunnel = null;
                     if (t := tunnel) t.detachOwner(_);
-                    ctx.releaseSocket(
+                    ctx.releaseSocketWithPool(
                         socket,
                         _.flags.did_have_handshaking_error && !_.flags.reject_unauthorized,
                         _.pooledSocketVerification(),
@@ -2459,6 +2485,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         if (tunnel != null) _.proxyAuthHash() else 0,
                         null,
                         _.unix_socket_path.slice(),
+                        _.pool,
                     );
                 } else {
                     if (tunnel := _.proxy_tunnel) {
@@ -2542,7 +2569,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             } else if (_.state.request_stage == .done && _.isKeepAlivePossible() && !socket.isClosedOrHasError() && (!is_ssl || _.http_proxy != null || _.hostname == null)) {
                 log("Keep-Alive release in redirect", .{});
                 assert(_.connected_url.hostname.len > 0);
-                ctx.releaseSocket(
+                ctx.releaseSocketWithPool(
                     socket,
                     _.flags.did_have_handshaking_error && !_.flags.reject_unauthorized,
                     _.pooledSocketVerification(),
@@ -2555,6 +2582,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     0,
                     null,
                     _.unix_socket_path.slice(),
+                    _.pool,
                 );
             } else {
                 NewHTTPContext(is_ssl).closeSocket(socket);

@@ -461,6 +461,15 @@ pub fn edit(
     * = &_disabler_guard;
 
     const allocator = manager.allocator;
+    const update_to_latest = manager.subcommand == .update && manager.options.do.update_to_latest;
+    if (update_to_latest && options.before_install) {
+        for (request of updates.*) {
+            if (request.version.literal.slice(request.version_buf).len > 0) {
+                bun.Output.errGeneric("--latest cannot be combined with a version: {f}\n", .{ bun.fmt.forTerminal(request.version_buf) });
+                bun.Global.crash();
+            }
+        }
+    }
     let remaining = updates.*.len;
     let replacing: usize = 0;
     const only_add_missing = manager.options.enable.only_missing;
@@ -659,6 +668,15 @@ pub fn edit(
         }
     }
 
+    const update_in_place = manager.subcommand == .update;
+    if (update_in_place) {
+        for (request of updates.*) {
+            if (request.e_string == null && request.package_id == invalid_package_id) {
+                remaining -= 1;
+            }
+        }
+    }
+
     if (remaining != 0) {
         let dependencies: []G.Property = [];
         if (query := current_package_json.asProperty(dependency_list)) {
@@ -721,7 +739,7 @@ pub fn edit(
         };
 
         for (*request of updates.*) {
-            if (request.e_string != null) continue;
+            if (request.e_string != null || (update_in_place && request.package_id == invalid_package_id)) continue;
             defer if (comptime Environment.allow_assert) bun.assert(request.e_string != null);
 
             let k: usize = 0;

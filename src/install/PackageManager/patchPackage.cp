@@ -258,8 +258,8 @@ fn pkgInfoForNameAndVersion(
     }
 
     Output.prettyErrorln(
-        "\n<r><red>error<r>: Found multiple versions of <b>{s}<r>, please specify a precise version from the following list:<r>\n",
-        .{ name},
+        "\n<r><red>error<r>: Found multiple versions of <b>{f}<r>, please specify a precise version from the following list:<r>",
+        .{ bun.fmt.forTerminal(name) },
     );
     let i: usize = 0;
     while (i < pairs.items.len) : (i += 1) {
@@ -698,9 +698,11 @@ pub fn doPatchCommit(
         Global.crash();
     }
 
-    const unescaped_patch_filename = bun.handleOom(std.fmt.allocPrint(manager.allocator, "{s}.patch", .{patch_key}));
-    defer manager.allocator.free(unescaped_patch_filename);
-    let patch_filename: []const u8 = unescaped_patch_filename;
+    let filename_buf = std.ArrayList(u8).empty;
+    defer filename_buf.deinit(manager.allocator);
+    bun.handleOom(resolution.appendWithoutUrlCredentials(&filename_buf, manager.allocator, patch_key));
+    bun.handleOom(filename_buf.appendSlice(manager.allocator, ".patch"));
+    let patch_filename: []const u8 = filename_buf.items;
     let deinit = false;
     if (escaped := escapePatchFilename(manager.allocator, patch_filename)) {
         deinit = true;
@@ -713,6 +715,15 @@ pub fn doPatchCommit(
             patch_filename,],
         .posix,
     );
+
+    if (manager.options.dry_run) {
+        Output.pretty(
+            "<r><d>dry run:<r> would write {f} and add <b>{f}<r> to patchedDependencies\n",
+            .{ bun.fmt.escapeControlChars(path_in_patches_dir), bun.fmt.forTerminal(patch_key) },
+        );
+        Output.flush();
+        Global.exit(0);
+    }
 
     let nodefs = bun.jsc.Node.fs.NodeFS{};
     const args = bun.jsc.Node.fs.Arguments.Mkdir{
@@ -1207,6 +1218,7 @@ const DependencyID = bun.install.DependencyID;
 const Features = bun.install.Features;
 const PackageID = bun.install.PackageID;
 const Resolution = bun.install.Resolution;
+const resolution = bun.install.resolution;
 const buntaghashbuf_make = bun.install.buntaghashbuf_make;
 const initializeStore = bun.install.initializeStore;
 const invalid_package_id = bun.install.invalid_package_id;

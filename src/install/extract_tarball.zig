@@ -346,7 +346,7 @@ pub fn extract(self: ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !I
             _ = zlib_pool.data.list.clearRetainingCapacity();
             var zlib_entry = try Zlib.ZlibReaderArrayList.init(tgz_bytes, (&zlib_pool.data.list), default_allocator);
             _ = &zlib_entry;
-            if (zlib_entry.readAll(true)) |_| {} else |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "{s} decompressing \"{s}\" to \"{f}\"", .{ @errorName(e), name, bun.fmt.fmtPath(u8, tmpname, .{}) })) catch unreachable;
+            if (zlib_entry.readAll(true)) |_| {} else |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "{s} decompressing \"{f}\" to \"{f}\"", .{ @errorName(e), bun.fmt.forTerminal(name), bun.fmt.fmtPath(u8, tmpname, .{}) })) catch unreachable;
             return error.InstallFailed; }
         }
         if (PackageManager.verbose_install) {

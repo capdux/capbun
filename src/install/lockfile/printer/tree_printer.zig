@@ -447,7 +447,7 @@ else => {
                         }
                     }
                 }
-                _ = try writer.print((comptime Output.prettyFmt(" <r><b>{s}<r><d>@<b>{f}<r>\n", enable_ansi_colors)), .{ package_name, resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .auto) });
+                _ = try writer.print((comptime Output.prettyFmt(" <r><b>{f}<r><d>@<b>{f}<r>\n", enable_ansi_colors)), .{ bun.fmt.forTerminal(package_name), bun.fmt.forTerminal(resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .auto)) });
             }
         }
         if (had_printed_new_install) {
@@ -473,31 +473,31 @@ else => {
             const package_name = sliceFn((&name), string_buf);
             printed_installed_update_request = true;
             {
-                const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{s}<r>", enable_ansi_colors));
-                _ = try writer.print(fmt, .{ package_name });
+                const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ bun.fmt.forTerminal(package_name) });
             }
             if (((dependency.version.tag == .npm) and (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)) {
                 const npm_name = sliceFn((&(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm) else (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.name)), string_buf);
-                const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors));
-                _ = try writer.print(fmt, .{ npm_name });
+                const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors));
+                _ = try writer.print(fmt, .{ bun.fmt.forTerminal(npm_name) });
             } else {
                 if (((dependency.version.tag == .dist_tag) and (!(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag) else (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag.name).eql((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name), string_buf, string_buf)))) {
                     const npm_name = sliceFn((&(if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag) else (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).dist_tag.name)), string_buf);
-                    const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{s}<r>", enable_ansi_colors));
-                    _ = try writer.print(fmt, .{ npm_name });
+                    const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors));
+                    _ = try writer.print(fmt, .{ bun.fmt.forTerminal(npm_name) });
                 }
             }
             switch (bin.tag) {
 .none, .dir => {
 const fmt = (comptime Output.prettyFmt("<d>@{f}<r>\n", enable_ansi_colors));
-            _ = try writer.print(fmt, .{ resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
+            _ = try writer.print(fmt, .{ bun.fmt.forTerminal(resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix)) });
 },
 .map, .file, .named_file => {
 var iterator = Bin.NamesIterator{ .bin = bin, .package_name = name, .string_buffer = string_buf, .extern_string_buf = printer.lockfile.buffers.extern_strings.items };
             _ = &iterator;
             {
                 const fmt = (comptime Output.prettyFmt("<d>@{f}<r> with binaries:\n", enable_ansi_colors));
-                _ = try writer.print(fmt, .{ resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix) });
+                _ = try writer.print(fmt, .{ bun.fmt.forTerminal(resolved[@as(usize, @intCast(package_id))].fmt(string_buf, .posix)) });
             }
             {
                 const fmt = (comptime Output.prettyFmt("<r> <d>- <r><b>{s}<r>\n", enable_ansi_colors));

@@ -304,8 +304,8 @@ struct DirnameReader {
                     null,
                     logger.Loc.Empty,
                     bun.default_allocator,
-                    "{s} decompressing \"{s}\" to \"{f}\"",
-                    .{ @errorName(e), name, bun.fmt.fmtPath(u8, tmpname, .{}) },
+                    "{s} decompressing \"{f}\" to \"{f}\"",
+                    .{ @errorName(e), bun.fmt.forTerminal(name), bun.fmt.fmtPath(u8, tmpname, .{}) },
                 ) catch unreachable;
                 return error.InstallFailed;
             };

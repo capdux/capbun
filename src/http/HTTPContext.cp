@@ -52,6 +52,8 @@ pub struct _PooledSocket<const ssl: bool> {
     proxy_auth_hash: u64 = 0,
     h2_session: (*bun.http.H2.ClientSession)? = null,
     park_seq: u64 = 0,
+    pool_id: u64 = 0,
+    idle_timeout_seconds: u32 = 0,
 
     fn isTunnel(): bool {
         return _.proxy_tunnel != null;
@@ -71,6 +73,8 @@ pub struct _PooledUnixSocket<const ssl: bool> {
     ssl_config: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null,
     owner: *HTTPContext(ssl),
     park_seq: u64 = 0,
+    pool_id: u64 = 0,
+    idle_timeout_seconds: u32 = 0,
 }
 
 pub struct _ExistingSocket<const ssl: bool> {
@@ -471,6 +475,7 @@ export class HTTPContext<const ssl: bool> {
         target_port: u16,
         proxy_auth_hash: u64,
         want_h2: bun.BoringSSL.c.SSL.AlpnOffer,
+        pool_id: u64,
     ): ExistingSocket? {
         if (hostname.len > MAX_KEEPALIVE_HOSTNAME)
             return null;
@@ -480,6 +485,10 @@ export class HTTPContext<const ssl: bool> {
         while (pending_socket_index := iter.next()) {
             let socket = _.pending_sockets.at(@as(u16, @intCast(pending_socket_index)));
             if (socket.port != port) {
+                continue;
+            }
+
+            if (socket.pool_id != pool_id) {
                 continue;
             }
 
@@ -559,10 +568,14 @@ export class HTTPContext<const ssl: bool> {
         target_hostname: []const u8,
         target_port: u16,
         ssl_config: (*bun.api.server.ServerConfig.SSLConfig)?,
+        pool_id: u64,
     ): ExistingSocket? {
         let iter = _.pending_unix_sockets.used.iterator(.{ .kind = .set });
         while (pending_socket_index := iter.next()) {
             let socket = _.pending_unix_sockets.at(@as(u16, @intCast(pending_socket_index)));
+            if (socket.pool_id != pool_id) {
+                continue;
+            }
             if (!std.mem.eql(u8, socket.unix_path, unix_path)) {
                 continue;
             }
@@ -627,6 +640,7 @@ export class HTTPContext<const ssl: bool> {
                 client.url.hostname,
                 client.url.getPortAuto(),
                 bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props),
+                client.pool.id,
             )) {
                 const sock = found.socket;
                 if (ctx := sock.ext(AnyPtrPtr)) {
@@ -696,6 +710,7 @@ export class HTTPContext<const ssl: bool> {
                 target_port,
                 proxy_auth_hash,
                 if (ssl) client.alpnOffer() else .h1,
+                client.pool.id,
             )) {
                 const sock = found.socket;
                 if (ctx := sock.ext(AnyPtrPtr)) {
@@ -864,6 +879,32 @@ export class HTTPContext<const ssl: bool> {
         return _.secure.?;
     }
 
+    static fn armIdleTimeout(socket: HTTPSocket, idle_timeout_seconds: u32) {
+        socket.timeout(0);
+        if (idle_timeout_seconds == 0) {
+            socket.setTimeoutMinutes(5);
+        } else {
+            socket.timeout(@intCast(idle_timeout_seconds));
+        }
+    }
+
+    pub fn closeIdleSockets(*_, pool_id: u64) {
+        let iter = _.pending_sockets.used.iterator(.{ .kind = .set });
+        while (idx := iter.next()) {
+            const entry = _.pending_sockets.at(@as(u16, @intCast(idx)));
+            if (entry.pool_id == pool_id) {
+                @This().closeSocket(entry.http_socket);
+            }
+        }
+        let uiter = _.pending_unix_sockets.used.iterator(.{ .kind = .set });
+        while (uidx := uiter.next()) {
+            const uentry = _.pending_unix_sockets.at(@as(u16, @intCast(uidx)));
+            if (uentry.pool_id == pool_id) {
+                @This().closeSocket(uentry.http_socket);
+            }
+        }
+    }
+
     pub fn releaseSocket(
         *_,
         socket: HTTPSocket,
@@ -879,6 +920,39 @@ export class HTTPContext<const ssl: bool> {
         h2_session: (*bun.http.H2.ClientSession)?,
         unix_path: []const u8,
     ) {
+        _.releaseSocketWithPool(
+            socket,
+            did_have_handshaking_error_while_reject_unauthorized_is_false,
+            verification,
+            hostname,
+            port,
+            ssl_config,
+            tunnel,
+            target_hostname,
+            target_port,
+            proxy_auth_hash,
+            h2_session,
+            unix_path,
+            .{},
+        );
+    }
+
+    pub fn releaseSocketWithPool(
+        *_,
+        socket: HTTPSocket,
+        did_have_handshaking_error_while_reject_unauthorized_is_false: bool,
+        verification: PeerVerification,
+        hostname: []const u8,
+        port: u16,
+        ssl_config: bun.api.server.ServerConfig.SSLConfig.SharedPtr?,
+        tunnel: (*ProxyTunnel)?,
+        target_hostname: []const u8,
+        target_port: u16,
+        proxy_auth_hash: u64,
+        h2_session: (*bun.http.H2.ClientSession)?,
+        unix_path: []const u8,
+        pool: bun.http.PoolOptions,
+    ) {
         if (bun.Environment.allow_assert) {
             bun.assert(!socket.isClosed());
             bun.assert(!socket.isShutdown());
@@ -887,6 +961,22 @@ export class HTTPContext<const ssl: bool> {
 
         if (unix_path.len > 0) {
             if (!socket.isClosedOrHasError() && socket.isEstablished()) {
+                if (pool.max_idle_sockets > 0) {
+                    let same_oldest: (*PooledUnixSocket)? = null;
+                    let same_count: usize = 0;
+                    let siter = _.pending_unix_sockets.used.iterator(.{ .kind = .set });
+                    while (sidx := siter.next()) {
+                        const sentry = _.pending_unix_sockets.at(@intCast(sidx));
+                        if (sentry.pool_id != pool.id) continue;
+                        same_count += 1;
+                        if (same_oldest == null || sentry.park_seq < same_oldest.?.park_seq) {
+                            same_oldest = sentry;
+                        }
+                    }
+                    if (same_count >= pool.max_idle_sockets && same_oldest != null) {
+                        @This().closeSocket(same_oldest.?.http_socket);
+                    }
+                }
                 let slot = _.pending_unix_sockets.get();
                 if (slot == null) {
                     let oldest: (*PooledUnixSocket)? = null;
@@ -919,9 +1009,7 @@ export class HTTPContext<const ssl: bool> {
                     if (ctx := socket.ext(AnyPtrPtr)) {
                         ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                     }
-                    socket.flush();
-                    socket.timeout(0);
-                    socket.setTimeoutMinutes(5);
+                    @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
 
                     _.park_seq +%= 1;
                     pending.http_socket = socket;
@@ -936,6 +1024,8 @@ export class HTTPContext<const ssl: bool> {
                     pending.ssl_config = if (ssl_config != null) ssl_config.?.clone() else null;
                     pending.owner = _;
                     pending.park_seq = _.park_seq;
+                    pending.pool_id = pool.id;
+                    pending.idle_timeout_seconds = pool.idle_timeout_seconds;
                     return;
                 }
             }
@@ -950,6 +1040,22 @@ export class HTTPContext<const ssl: bool> {
             !socket.isClosedOrHasError() &&
             socket.isEstablished())
         {
+            if (pool.max_idle_sockets > 0) {
+                let same_oldest: (*PooledSocket)? = null;
+                let same_count: usize = 0;
+                let siter = _.pending_sockets.used.iterator(.{ .kind = .set });
+                while (sidx := siter.next()) {
+                    const sentry = _.pending_sockets.at(@intCast(sidx));
+                    if (sentry.pool_id != pool.id) continue;
+                    same_count += 1;
+                    if (same_oldest == null || sentry.park_seq < same_oldest.?.park_seq) {
+                        same_oldest = sentry;
+                    }
+                }
+                if (same_count >= pool.max_idle_sockets && same_oldest != null) {
+                    @This().closeSocket(same_oldest.?.http_socket);
+                }
+            }
             let slot = _.pending_sockets.get();
             if (slot == null) {
                 let oldest: (*PooledSocket)? = null;
@@ -970,8 +1076,7 @@ export class HTTPContext<const ssl: bool> {
                     ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                 }
                 socket.flush();
-                socket.timeout(0);
-                socket.setTimeoutMinutes(5);
+                @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
 
                 _.park_seq +%= 1;
                 pending.http_socket = socket;
@@ -992,6 +1097,8 @@ export class HTTPContext<const ssl: bool> {
                     "";
                 pending.target_port = target_port;
                 pending.h2_session = h2_session;
+                pending.pool_id = pool.id;
+                pending.idle_timeout_seconds = pool.idle_timeout_seconds;
                 return;
             }
         }

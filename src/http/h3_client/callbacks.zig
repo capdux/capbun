@@ -225,6 +225,22 @@ pub fn onStreamData(s: *quic.Stream, data: [*]u8, len: u32, fin: i32) callconv(.
                 }
             }
             _ = stream.session.deliver(stream, (fin != 0));
+            if ((fin != 0)) {
+                return;
+            }
+            if ((s.ext(Stream)).*) |st| {
+                _ = &st;
+                if (st.read_paused) {
+                    return;
+                }
+                if (st.client) |cl| {
+                    _ = &cl;
+                    if (cl.holdsOffReceiving()) {
+                        st.read_paused = true;
+                        _ = s.wantRead(false);
+                    }
+                }
+            }
         }
 }
 
@@ -233,6 +249,7 @@ pub fn onStreamWritable(s: *quic.Stream) callconv(.c) void {
             _ = &stream;
             if (stream.pending_request_write) {
                 stream.pending_request_write = false;
+                stream.headers_sent = true;
                 if (encode.writeRequest(stream.session, stream, s)) |_| {} else |e| { _ = &e; _ = stream.session.fail(stream, e); }
                 return;
             }
@@ -245,6 +262,7 @@ pub fn onStreamClose(s: *quic.Stream) callconv(.c) void {
             _ = &stream;
             (s.ext(Stream)).* = null;
             stream.qstream = null;
+            stream.peer_rejected = ((s.resetCode() == 267) or s.refusedByGoaway());
             _ = stream.session.deliver(stream, true);
         }
 }

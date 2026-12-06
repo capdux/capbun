@@ -268,7 +268,7 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, hoist_root_id: Tr
                 continue;
             }
             if ((!Dependency.isSafeInstallFolderName(dep_name))) {
-                _ = builder.maybeReportError("Invalid dependency name \"{f}\"", .{ bun.fmt.forTerminal((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).fmt(builder.buf())) });
+                _ = builder.maybeReportError("invalid dependency name \"{f}\"", .{ bun.fmt.forTerminal((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).fmt(builder.buf())) });
                 continue;
             }
             const hoisted: HoistDependencyResult = hoisted: {
@@ -417,7 +417,7 @@ pub fn hoistDependency(self: Tree, comptime as_defined: bool, hoist_root_id: Id,
                     }
                 }
                 if ((as_defined and (!dep.behavior.isPeer()))) {
-                    _ = builder.maybeReportError("Package \"{f}@{f}\" has a dependency loop\n  Resolution: \"{f}@{f}\"\n  Dependency: \"{f}@{f}\"", .{ builder.packageName(package_id), builder.packageVersion(package_id), builder.packageName(res_id), builder.packageVersion(res_id), (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).fmt(builder.buf()), dependency.version.literal.fmt(builder.buf()) });
+                    _ = builder.maybeReportError("Package \"{f}@{f}\" has a dependency loop\n  Resolution: \"{f}@{f}\"\n  Dependency: \"{f}@{f}\"", .{ bun.fmt.forTerminal(builder.packageName(package_id)), bun.fmt.forTerminal(builder.packageVersion(package_id)), bun.fmt.forTerminal(builder.packageName(res_id)), bun.fmt.forTerminal(builder.packageVersion(res_id)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).fmt(builder.buf())), bun.fmt.forTerminal(dependency.version.literal.fmt(builder.buf())) });
                     return error.DependencyLoop;
                 }
                 return .dependency_loop;

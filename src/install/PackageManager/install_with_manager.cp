@@ -1399,20 +1399,20 @@ fn reportUnknownOrOutOfScopeUpdates(
     while (i < manager.update_requests.len) : (i += 1) {
         if (!out_of_scope.isSet(i)) continue;
         const name = manager.update_requests[i].getName();
-        Output.errGeneric("\"{s}\" is not a dependency of {s}", .{ name, of_what });
-        Output.prettyErrorln("    <cyan>bun update -r {s}<r>", .{name});
+        Output.errGeneric("\"{f}\" is not a dependency of {s}", .{ bun.fmt.forTerminal(name), of_what });
+        Output.prettyErrorln("    <cyan>bun update -r {f}<r>", .{bun.fmt.forTerminal(name)});
         let reaching = workspacesReachingRequest(manager, &scope, i);
         defer reaching.deinit();
         for (workspace of reaching.items) {
-            Output.prettyErrorln("    <cyan>bun update --filter {s} {s}<r>", .{ workspace, name });
+            Output.prettyErrorln("    <cyan>bun update --filter {s} {f}<r>", .{ workspace, bun.fmt.forTerminal(name) });
         }
     }
     i = 0;
     while (i < manager.update_requests.len) : (i += 1) {
         if (!unknown.isSet(i)) continue;
         const name = manager.update_requests[i].getName();
-        Output.errGeneric("\"{s}\" is not in {s}", .{ name, lockfile_name });
-        Output.prettyErrorln("    <cyan>bun add {s}<r>", .{name});
+        Output.errGeneric("\"{f}\" is not in {s}", .{ bun.fmt.forTerminal(name), lockfile_name });
+        Output.prettyErrorln("    <cyan>bun add {f}<r>", .{bun.fmt.forTerminal(name)});
     }
     Output.flush();
     Global.exit(1);

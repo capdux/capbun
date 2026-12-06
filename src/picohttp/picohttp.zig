@@ -110,15 +110,15 @@ pub fn isMultiline(self: Header) bool {
 pub fn format(self: Header, writer: *std.Io.Writer) !void {
             if (Output.enable_ansi_colors_stderr) {
                 if (self.isMultiline()) {
-                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}", true)), .{ self.value });
+                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{f}", true)), .{ bun.fmt.forTerminal(self.value) });
                 } else {
-                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{s}", true)), .{ self.name, self.value });
+                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{f}", true)), .{ self.name, bun.fmt.forTerminal(self.value) });
                 }
             } else {
                 if (self.isMultiline()) {
-                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}", false)), .{ self.value });
+                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{f}", false)), .{ bun.fmt.forTerminal(self.value) });
                 } else {
-                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{s}", false)), .{ self.name, self.value });
+                    _ = try writer.print(comptime (Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{f}", false)), .{ self.name, bun.fmt.forTerminal(self.value) });
                 }
             }
     }

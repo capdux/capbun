@@ -158,6 +158,16 @@ export fn register(qctx: *quic.Context) {
             }
         }
         stream.session.deliver(stream, fin != 0);
+        if (fin != 0) return;
+        if (st := s.ext(Stream).*) {
+            if (st.read_paused) return;
+            if (cl := st.client) {
+                if (cl.holdsOffReceiving()) {
+                    st.read_paused = true;
+                    s.wantRead(false);
+                }
+            }
+        }
     }
 }
 
@@ -165,6 +175,7 @@ export fn register(qctx: *quic.Context) {
     if (stream := s.ext(Stream).*) {
         if (stream.pending_request_write) {
             stream.pending_request_write = false;
+            stream.headers_sent = true;
             encode.writeRequest(stream.session, stream, s) catch (e) {
                 stream.session.fail(stream, e);
             };
@@ -180,6 +191,7 @@ export fn register(qctx: *quic.Context) {
     if (stream := s.ext(Stream).*) {
         s.ext(Stream).* = null;
         stream.qstream = null;
+        stream.peer_rejected = s.resetCode() == 0x10B || s.refusedByGoaway();
         stream.session.deliver(stream, true);
     }
 }

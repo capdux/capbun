@@ -1507,3 +1507,4 @@
 - [用户提问] "还有多少测试文件没有完成通过" -> [主智能体回应] 截至 Batches 671R-673A（`728414551cb`），全仓 2,339 个测试文件中已完成 2,166 个（92.6%，含 1,817 全绿 + 349 冻结），尚未通过 173 个；Batches 674R/675R 并行定位中。
 - 2026-12-06 Batches 674R-676A: quic-stream (13/13), socket-dns-error (29/29), postgres-binary-array-bounds (7/7) 三连转绿；fetch-http3-client 64->69/82 (仅余 Bun.FetchSession 13 项)；累计 2169/2339 (92.7%)，剩余 170。
 - 2026-06 Batches 677R-679A: socket-retention.test.ts (7/7, 1 skip) 转绿 (UpgradedDuplex 非拥有影子缓存)；redacted-config-logs 61->66/98 (fmt.cp password + ini.cp endsWith)；quic-sni peerMaxIdleTimeout 5n 转绿 (endpoint.cp)；累计 2170/2339 (92.8%)，剩余 169。
+- 2026-12-06 Batches 680A-685A: fetch-http3-client 69->77/82 (Bun.FetchSession + HTTPContext/HTTPThread pool_id + h3_client GOAWAY/重放)；redacted-config-logs 66->85/98 (git userinfo/patch/picohttp/tree_printer/resolution/update/pm_view/audit/Tree)；进度维持 2170/2339 (92.8%)。

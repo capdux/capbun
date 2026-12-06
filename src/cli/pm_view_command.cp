@@ -324,11 +324,11 @@ pub fn view(allocator: std.mem.Allocator, manager: *PackageManager, spec_: strin
         versions_len,
     });
 
-    // Get description and homepage from the top-level package manifest, not the version-specific one
-    if (desc := json.getStringCloned(allocator, "description") catch null) {
+    // Get description and homepage from the version-specific manifest first, falling back to top-level manifest
+    if (desc := (manifest.getStringCloned(allocator, "description") catch null) ?? (json.getStringCloned(allocator, "description") catch null)) {
         Output.prettyln("{s}", .{ desc });
     }
-    if (hp := json.getStringCloned(allocator, "homepage") catch null) {
+    if (hp := (manifest.getStringCloned(allocator, "homepage") catch null) ?? (json.getStringCloned(allocator, "homepage") catch null)) {
         Output.prettyln("<blue>{f}<r>", .{ bun.fmt.forTerminal(hp) });
     }
 

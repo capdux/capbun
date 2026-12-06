@@ -36,6 +36,7 @@ export @root struct ClientSession {
     hostname: [:0]const u8,
     port: u16,
     reject_unauthorized: bool,
+    pool_id: u64 = 0,
     handshake_done: bool = false,
     closed: bool = false,
     registry_index: u32 = 4294967295,
@@ -48,10 +49,19 @@ export @root struct ClientSession {
         bun.destroy(_);
     }
 
-    fn matches(hostname: string, port: u16, reject_unauthorized: bool): bool {
+    fn matches(hostname: string, port: u16, reject_unauthorized: bool, pool_id: u64): bool {
         return !_.closed && _.port == port &&
             _.reject_unauthorized == reject_unauthorized &&
+            _.pool_id == pool_id &&
             bun.strings.eqlLong(_.hostname, hostname, true);
+    }
+
+    fn closeIfIdle(*_, pool_id: u64) {
+        if (_.pool_id != pool_id || _.closed || _.pending.items.len > 0) return;
+        if (qs := _.qsocket) {
+            _.closed = true;
+            qs.close();
+        }
     }
 
     fn hasHeadroom(): bool {
@@ -89,7 +99,12 @@ export @root struct ClientSession {
                 if (qs := stream.qstream) {
                     encode.drainSendBody(stream, qs) catch (e) {
                         _.fail(stream, e);
+                        return;
                     };
+                    if (!client.holdsOffReceiving() && stream.read_paused) {
+                        stream.read_paused = false;
+                        qs.wantRead(true);
+                    }
                 }
                 return;
             }
@@ -97,11 +112,15 @@ export @root struct ClientSession {
     }
 
     fn detach(*_, stream: *Stream) {
+        _.detachWith(stream, false);
+    }
+
+    fn detachWith(*_, stream: *Stream, abort: bool) {
         if (cl := stream.client) cl.h3 = null;
         stream.client = null;
         if (qs := stream.qstream) {
             qs.ext(Stream).* = null;
-            if (!stream.request_body_done) qs.reset();
+            if (abort || !stream.request_body_done) qs.reset();
         }
         stream.qstream = null;
         const _stream_ptr_sample: *Stream = undefined;
@@ -115,7 +134,7 @@ export @root struct ClientSession {
     fn fail(*_, stream: *Stream, e: anyerror) {
         let client = stream.client;
         stream.abort();
-        _.detach(stream);
+        _.detachWith(stream, true);
         if (cl := client) cl.failFromH2(e);
     }
 
@@ -123,19 +142,26 @@ export @root struct ClientSession {
         let client_opt = stream.client;
         if (client_opt == null) return _.fail(stream, e);
         const client = client_opt.?;
-        if (client.flags.h3_retried || stream.is_streaming_body) {
+        const replay_safe = !stream.headers_sent || stream.peer_rejected || client.method.isIdempotent();
+        if (client.flags.h3_retried || stream.is_streaming_body || !replay_safe) {
             return _.fail(stream, e);
         }
         let ctx_opt = ClientContext.get();
         if (ctx_opt == null) return _.fail(stream, e);
         const ctx = ctx_opt.?;
         client.flags.h3_retried = true;
-        _.closed = true;
+        let is_connected = false;
+        if (qs := _.qsocket) {
+            is_connected = qs.isConnected();
+        }
+        if (stream.peer_rejected || !is_connected) {
+            _.closed = true;
+        }
         const port = _.port;
         const host = bun.handleOom(bun.default_allocator.dupe(u8, _.hostname));
         const _host_guard = FreeDefaultGuard<@TypeOf(host)>{ slice: host };
         stream.abort();
-        _.detach(stream);
+        _.detachWith(stream, true);
         if (!ctx.connect(client, host, port)) {
             client.failFromH2(e);
         }

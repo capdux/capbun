@@ -81,6 +81,7 @@ qsocket: ?*quic.Socket = null,
 hostname: [:0]const u8,
 port: u16,
 reject_unauthorized: bool,
+pool_id: u64 = 0,
 handshake_done: bool = false,
 closed: bool = false,
 registry_index: u32 = 4294967295,
@@ -93,8 +94,19 @@ pub fn deinit(self: *ClientSession) void {
         _ = bun.destroy(self);
 }
 
-pub fn matches(self: ClientSession, hostname: []const u8, port: u16, reject_unauthorized: bool) bool {
-        return ((((!self.closed) and (self.port == port)) and (self.reject_unauthorized == reject_unauthorized)) and bun.strings.eqlLong(self.hostname, hostname, true));
+pub fn matches(self: ClientSession, hostname: []const u8, port: u16, reject_unauthorized: bool, pool_id: u64) bool {
+        return (((((!self.closed) and (self.port == port)) and (self.reject_unauthorized == reject_unauthorized)) and (self.pool_id == pool_id)) and bun.strings.eqlLong(self.hostname, hostname, true));
+}
+
+pub fn closeIfIdle(self: *ClientSession, pool_id: u64) void {
+        if ((((self.pool_id != pool_id) or self.closed) or (self.pending.items.len > 0))) {
+            return;
+        }
+        if (self.qsocket) |qs| {
+            _ = &qs;
+            self.closed = true;
+            _ = qs.close();
+        }
 }
 
 pub fn hasHeadroom(self: ClientSession) bool {
@@ -144,7 +156,12 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
                 client.state.original_request_body.stream.ended = ended;
                 if (stream.qstream) |qs| {
                     _ = &qs;
-                    if (encode.drainSendBody(stream, qs)) |_| {} else |e| { _ = &e; _ = self.fail(stream, e); }
+                    if (encode.drainSendBody(stream, qs)) |_| {} else |e| { _ = &e; _ = self.fail(stream, e);
+                    return; }
+                    if (((!client.holdsOffReceiving()) and stream.read_paused)) {
+                        stream.read_paused = false;
+                        _ = qs.wantRead(true);
+                    }
                 }
                 return;
             }
@@ -152,6 +169,10 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
 }
 
 pub fn detach(self: *ClientSession, stream: *Stream) void {
+        _ = self.detachWith(stream, false);
+}
+
+pub fn detachWith(self: *ClientSession, stream: *Stream, abort: bool) void {
         if (stream.client) |cl| {
             _ = &cl;
             cl.h3 = null;
@@ -160,7 +181,7 @@ pub fn detach(self: *ClientSession, stream: *Stream) void {
         if (stream.qstream) |qs| {
             _ = &qs;
             (qs.ext(Stream)).* = null;
-            if ((!stream.request_body_done)) {
+            if ((abort or (!stream.request_body_done))) {
                 _ = qs.reset();
             }
         }
@@ -178,7 +199,7 @@ pub fn fail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         var client = stream.client;
         _ = &client;
         _ = stream.abort();
-        _ = self.detach(stream);
+        _ = self.detachWith(stream, true);
         if (client) |cl| {
             _ = &cl;
             _ = cl.failFromH2(e);
@@ -192,7 +213,8 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
             return self.fail(stream, e);
         }
         const client = client_opt.?;
-        if ((client.flags.h3_retried or stream.is_streaming_body)) {
+        const replay_safe = (((!stream.headers_sent) or stream.peer_rejected) or client.method.isIdempotent());
+        if (((client.flags.h3_retried or stream.is_streaming_body) or (!replay_safe))) {
             return self.fail(stream, e);
         }
         var ctx_opt = ClientContext.get();
@@ -202,7 +224,15 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         }
         const ctx = ctx_opt.?;
         client.flags.h3_retried = true;
-        self.closed = true;
+        var is_connected = false;
+        _ = &is_connected;
+        if (self.qsocket) |qs| {
+            _ = &qs;
+            is_connected = qs.isConnected();
+        }
+        if ((stream.peer_rejected or (!is_connected))) {
+            self.closed = true;
+        }
         const port = self.port;
         const host = bun.handleOom(bun.default_allocator.dupe(u8, self.hostname));
         var _host_guard = FreeDefaultGuard(@TypeOf(host)){ .slice = host };
@@ -210,7 +240,7 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         var ___host_guard_moved = false; _ = &___host_guard_moved;
         defer if (!___host_guard_moved) { ___host_guard_moved = true; const __T = @TypeOf(_host_guard); if (@typeInfo(__T) == .optional) { if (_host_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _host_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _host_guard; _drop_val.__cp_deinit(); } };
         _ = stream.abort();
-        _ = self.detach(stream);
+        _ = self.detachWith(stream, true);
         if ((!ctx.connect(client, host, port))) {
             _ = client.failFromH2(e);
         }

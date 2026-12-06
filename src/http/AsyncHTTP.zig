@@ -63,6 +63,7 @@ const HTTPThread = @import("./HTTPThread.zig").HTTPThread;
 const Encoding = @import("../http_types/Encoding.zig").Encoding;
 const HTTPClient = @import("./http.zig").HTTPClient;
 const HTTPClientResult = @import("./http.zig").HTTPClientResult;
+const PoolOptions = @import("./http.zig").PoolOptions;
 const FetchRedirect = @import("../http_types/FetchRedirect.zig").FetchRedirect;
 pub const State = enum(u32) {
     pending = 0,
@@ -116,6 +117,8 @@ pub const Options = struct {
     reject_unauthorized: ?bool = null,
     tls_props: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
     compress: ?bun.http.compress_body.CompressOption = null,
+    pool: PoolOptions = .{},
+    bypass_pool: bool = false,
 };
 
 pub const Preconnect = struct {
@@ -281,6 +284,10 @@ pub fn init(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bun.UR
             async_http.client.tls_props = val;
         }
         async_http.client.compress = options.compress;
+        async_http.client.pool = options.pool;
+        if (options.bypass_pool) {
+            async_http.client.flags.pool_bypass = .not_this_hop;
+        }
         if (options.http_proxy) |proxy| {
             _ = &proxy;
             if ((proxy.username.len > 0)) {

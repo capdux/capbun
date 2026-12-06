@@ -12,12 +12,20 @@ pub fn write(self: *Stream, data: []const u8) i32 {
             return us_quic_stream_write(self, data.ptr, @intCast(data.len));
     }
 
+pub fn wantRead(self: *Stream, want: bool) void {
+            _ = us_quic_stream_want_read(self, @intFromBool(want));
+    }
+
 pub fn wantWrite(self: *Stream, want: bool) void {
             _ = us_quic_stream_want_write(self, @intFromBool(want));
     }
 
 pub fn sendHeaders(self: *Stream, headers: anytype, end_stream: bool) i32 {
             return us_quic_stream_send_headers(self, headers.ptr, @intCast(headers.len), @intFromBool(end_stream));
+    }
+
+pub fn refusedByGoaway(self: *Stream) bool {
+            return (us_quic_stream_refused_by_goaway(self) != 0);
     }
 
 pub fn headersTooLarge(self: *Stream) bool {
@@ -37,6 +45,7 @@ pub fn ext(self: *Stream, comptime T: type) *?*T {
     pub const reset = us_quic_stream_reset;
     pub const headerCount = us_quic_stream_header_count;
     pub const header = us_quic_stream_header;
+    pub const resetCode = us_quic_stream_reset_code;
 };
 
 pub const Header = HeaderMod.Header;
@@ -62,6 +71,12 @@ extern "c" fn us_quic_stream_ext(s: *Stream) callconv(.c) *anyopaque;
 
 extern "c" fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: c_uint) callconv(.c) c_int;
 
+extern "c" fn us_quic_stream_want_read(s: *Stream, want: c_int) callconv(.c) void;
+
 extern "c" fn us_quic_stream_want_write(s: *Stream, want: c_int) callconv(.c) void;
+
+extern "c" fn us_quic_stream_reset_code(s: *Stream) callconv(.c) u64;
+
+extern "c" fn us_quic_stream_refused_by_goaway(s: *Stream) callconv(.c) c_int;
 
 extern "c" fn us_quic_stream_send_headers(s: *Stream, h: [*]const Header, n: c_uint, end_stream: c_int) callconv(.c) c_int;

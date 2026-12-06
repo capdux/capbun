@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -106,6 +108,8 @@ pub fn _PooledSocket(comptime ssl: bool) type {
         proxy_auth_hash: u64 = 0,
         h2_session: ?*bun.http.H2.ClientSession = null,
         park_seq: u64 = 0,
+        pool_id: u64 = 0,
+        idle_timeout_seconds: u32 = 0,
 
 pub fn isTunnel(self: @This()) bool {
                 return (self.proxy_tunnel != null);
@@ -128,6 +132,8 @@ pub fn _PooledUnixSocket(comptime ssl: bool) type {
         ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
         owner: *HTTPContext(ssl),
         park_seq: u64 = 0,
+        pool_id: u64 = 0,
+        idle_timeout_seconds: u32 = 0,
     };
 }
 
@@ -507,7 +513,7 @@ pub fn tagAsH2(socket: HTTPSocket, session: *bun.http.H2.ClientSession) void {
                 }
         }
 
-pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, want_tunnel: bool, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, want_h2: bun.BoringSSL.c.SSL.AlpnOffer) ?ExistingSocket {
+pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, want_tunnel: bool, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, want_h2: bun.BoringSSL.c.SSL.AlpnOffer, pool_id: u64) ?ExistingSocket {
                 if ((hostname.len > MAX_KEEPALIVE_HOSTNAME)) {
                     return null;
                 }
@@ -517,6 +523,9 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                     var socket = self.pending_sockets.at(@as(u16, @intCast(pending_socket_index)));
                     _ = &socket;
                     if ((socket.port != port)) {
+                        continue;
+                    }
+                    if ((socket.pool_id != pool_id)) {
                         continue;
                     }
                     if ((bun.api.server.ServerConfig.SSLConfig.rawPtr(socket.ssl_config) != ssl_config)) {
@@ -586,12 +595,15 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                 return null;
         }
 
-pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_path: []const u8, target_hostname: []const u8, target_port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig) ?ExistingSocket {
+pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_path: []const u8, target_hostname: []const u8, target_port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, pool_id: u64) ?ExistingSocket {
                 var iter = self.pending_unix_sockets.used.iterator(.{ .kind = .set });
                 _ = &iter;
                 while (iter.next()) |pending_socket_index| {
                     var socket = self.pending_unix_sockets.at(@as(u16, @intCast(pending_socket_index)));
                     _ = &socket;
+                    if ((socket.pool_id != pool_id)) {
+                        continue;
+                    }
                     if ((!std.mem.eql(u8, socket.unix_path, unix_path))) {
                         continue;
                     }
@@ -655,7 +667,7 @@ pub fn existingUnixSocket(self: *@This(), verification: PeerVerification, unix_p
 pub fn connectSocket(self: *@This(), client: *bun.http, socket_path: []const u8) !?HTTPSocket {
                 client.connected_url = (if ((client.http_proxy != null)) client.http_proxy.? else client.url);
                 if (client.isKeepAlivePossible()) {
-                    if (self.existingUnixSocket(client.socketVerification(), socket_path, client.url.hostname, client.url.getPortAuto(), bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props))) |found| {
+                    if (self.existingUnixSocket(client.socketVerification(), socket_path, client.url.hostname, client.url.getPortAuto(), bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.pool.id)) |found| {
                         _ = &found;
                         const sock = found.socket;
                         if (sock.ext(AnyPtrPtr)) |ctx| {
@@ -704,7 +716,7 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                     const target_hostname: []const u8 = (if (want_tunnel) client.url.hostname else "");
                     const target_port: u16 = (if (want_tunnel) client.url.getPortAuto() else 0);
                     const proxy_auth_hash: u64 = (if ((want_tunnel or ssl)) client.proxyAuthHash() else 0);
-                    if (self.existingSocket(client.socketVerification(), hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), want_tunnel, target_hostname, target_port, proxy_auth_hash, (if (ssl) client.alpnOffer() else .h1))) |found| {
+                    if (self.existingSocket(client.socketVerification(), hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), want_tunnel, target_hostname, target_port, proxy_auth_hash, (if (ssl) client.alpnOffer() else .h1), client.pool.id)) |found| {
                         _ = &found;
                         const sock = found.socket;
                         if (sock.ext(AnyPtrPtr)) |ctx| {
@@ -884,7 +896,39 @@ pub fn sslCtx(self: *@This()) *bun.BoringSSL.c.SSL_CTX {
                 return self.secure.?;
         }
 
+pub fn armIdleTimeout(socket: HTTPSocket, idle_timeout_seconds: u32) void {
+                _ = socket.timeout(0);
+                if ((idle_timeout_seconds == 0)) {
+                    _ = socket.setTimeoutMinutes(5);
+                } else {
+                    _ = socket.timeout(@intCast(idle_timeout_seconds));
+                }
+        }
+
+pub fn closeIdleSockets(self: *@This(), pool_id: u64) void {
+                var iter = self.pending_sockets.used.iterator(.{ .kind = .set });
+                _ = &iter;
+                while (iter.next()) |idx| {
+                    const entry = self.pending_sockets.at(@as(u16, @intCast(idx)));
+                    if ((entry.pool_id == pool_id)) {
+                        _ = @This().closeSocket(entry.http_socket);
+                    }
+                }
+                var uiter = self.pending_unix_sockets.used.iterator(.{ .kind = .set });
+                _ = &uiter;
+                while (uiter.next()) |uidx| {
+                    const uentry = self.pending_unix_sockets.at(@as(u16, @intCast(uidx)));
+                    if ((uentry.pool_id == pool_id)) {
+                        _ = @This().closeSocket(uentry.http_socket);
+                    }
+                }
+        }
+
 pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_error_while_reject_unauthorized_is_false: bool, verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr, tunnel: ?*ProxyTunnel, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, h2_session: ?*bun.http.H2.ClientSession, unix_path: []const u8) void {
+                _ = self.releaseSocketWithPool(socket, did_have_handshaking_error_while_reject_unauthorized_is_false, verification, hostname, port, ssl_config, tunnel, target_hostname, target_port, proxy_auth_hash, h2_session, unix_path, .{});
+        }
+
+pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handshaking_error_while_reject_unauthorized_is_false: bool, verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr, tunnel: ?*ProxyTunnel, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, h2_session: ?*bun.http.H2.ClientSession, unix_path: []const u8, pool: bun.http.PoolOptions) void {
                 if (bun.Environment.allow_assert) {
                     _ = bun.assert((!socket.isClosed()));
                     _ = bun.assert((!socket.isShutdown()));
@@ -892,6 +936,27 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                 }
                 if ((unix_path.len > 0)) {
                     if (((!socket.isClosedOrHasError()) and socket.isEstablished())) {
+                        if ((pool.max_idle_sockets > 0)) {
+                            var same_oldest: ?*PooledUnixSocket = null;
+                            _ = &same_oldest;
+                            var same_count: usize = 0;
+                            _ = &same_count;
+                            var siter = self.pending_unix_sockets.used.iterator(.{ .kind = .set });
+                            _ = &siter;
+                            while (siter.next()) |sidx| {
+                                const sentry = self.pending_unix_sockets.at(@intCast(sidx));
+                                if ((sentry.pool_id != pool.id)) {
+                                    continue;
+                                }
+                                same_count = (same_count + 1);
+                                if (((same_oldest == null) or (sentry.park_seq < same_oldest.?.park_seq))) {
+                                    same_oldest = sentry;
+                                }
+                            }
+                            if (((same_count >= pool.max_idle_sockets) and (same_oldest != null))) {
+                                _ = @This().closeSocket(same_oldest.?.http_socket);
+                            }
+                        }
                         var slot = self.pending_unix_sockets.get();
                         _ = &slot;
                         if ((slot == null)) {
@@ -934,9 +999,7 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                                 _ = &ctx;
                                 ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                             }
-                            _ = socket.flush();
-                            _ = socket.timeout(0);
-                            _ = socket.setTimeoutMinutes(5);
+                            _ = @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
                             self.park_seq = (self.park_seq +% 1);
                             pending.http_socket = socket;
                             pending.unix_path = bun.handleOom(bun.default_allocator.dupe(u8, unix_path));
@@ -947,6 +1010,8 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                             pending.ssl_config = (if ((ssl_config != null)) ssl_config.?.clone() else null);
                             pending.owner = self;
                             pending.park_seq = self.park_seq;
+                            pending.pool_id = pool.id;
+                            pending.idle_timeout_seconds = pool.idle_timeout_seconds;
                             return;
                         }
                     }
@@ -956,6 +1021,27 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                 _ = bun.assert((hostname.len > 0));
                 _ = bun.assert((port > 0));
                 if ((((hostname.len <= MAX_KEEPALIVE_HOSTNAME) and (!socket.isClosedOrHasError())) and socket.isEstablished())) {
+                    if ((pool.max_idle_sockets > 0)) {
+                        var same_oldest: ?*PooledSocket = null;
+                        _ = &same_oldest;
+                        var same_count: usize = 0;
+                        _ = &same_count;
+                        var siter = self.pending_sockets.used.iterator(.{ .kind = .set });
+                        _ = &siter;
+                        while (siter.next()) |sidx| {
+                            const sentry = self.pending_sockets.at(@intCast(sidx));
+                            if ((sentry.pool_id != pool.id)) {
+                                continue;
+                            }
+                            same_count = (same_count + 1);
+                            if (((same_oldest == null) or (sentry.park_seq < same_oldest.?.park_seq))) {
+                                same_oldest = sentry;
+                            }
+                        }
+                        if (((same_count >= pool.max_idle_sockets) and (same_oldest != null))) {
+                            _ = @This().closeSocket(same_oldest.?.http_socket);
+                        }
+                    }
                     var slot = self.pending_sockets.get();
                     _ = &slot;
                     if ((slot == null)) {
@@ -981,8 +1067,7 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                             ctx.* = bun.cast(AnyPtrPtr, ActiveSocket.init(pending).ptr());
                         }
                         _ = socket.flush();
-                        _ = socket.timeout(0);
-                        _ = socket.setTimeoutMinutes(5);
+                        _ = @This().armIdleTimeout(socket, pool.idle_timeout_seconds);
                         self.park_seq = (self.park_seq +% 1);
                         pending.http_socket = socket;
                         pending.did_have_handshaking_error_while_reject_unauthorized_is_false = did_have_handshaking_error_while_reject_unauthorized_is_false;
@@ -999,6 +1084,8 @@ pub fn releaseSocket(self: *@This(), socket: HTTPSocket, did_have_handshaking_er
                         pending.target_hostname = (if (((tunnel != null) and (target_hostname.len > 0))) bun.handleOom(bun.default_allocator.dupe(u8, target_hostname)) else "");
                         pending.target_port = target_port;
                         pending.h2_session = h2_session;
+                        pending.pool_id = pool.id;
+                        pending.idle_timeout_seconds = pool.idle_timeout_seconds;
                         return;
                     }
                 }

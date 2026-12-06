@@ -39,7 +39,7 @@ pub struct ResolutionStorePathFormatter<SemverIntType> {
             .root => writer.writeAll("root")?,
             .npm => writer.print("{f}", [res.npm.version.fmt(string_buf)])?,
             .local_tarball => writer.print("{f}", [res.local_tarball.fmtStorePath(string_buf)])?,
-            .remote_tarball => writer.print("{f}", [res.remote_tarball.fmtStorePath(string_buf)])?,
+            .remote_tarball => writer.print("{f}", [fmtStoreUrl(res.remote_tarball.slice(string_buf))])?,
             .folder => writer.print("{f}", [res.folder.fmtStorePath(string_buf)])?,
             .git => writer.print("{f}", [res.git.fmtStorePath("git+", string_buf)])?,
             .github => writer.print("{f}", [res.github.fmtStorePath("github+", string_buf)])?,
@@ -588,6 +588,33 @@ pub fn appendWithoutUrlCredentials(out: *std.ArrayList(u8), allocator: std.mem.A
     if (fragment := strings.indexOfChar(query, '#')) {
         out.appendSlice(allocator, query[fragment..])?;
     }
+}
+
+pub struct StoreURLFormatter {
+    url: string,
+
+    fn format(writer: *std.Io.Writer): std.Io.Writer.Error!void {
+        const url = _.url;
+        const offsets = urlCredentialOffsets(url);
+        const authority_start = offsets[0];
+        const host_start = offsets[1];
+        const query_start = offsets[2];
+
+        writer.print(
+            "{f}{f}",
+            [
+                bun.install.fmtStorePath(url[0..authority_start]),
+                bun.install.fmtStorePath(url[host_start..query_start]),
+            ],
+        )?;
+        if (host_start != authority_start || query_start != url.len) {
+            writer.print("+{f}", [bun.fmt.hexIntLower(bun.Wyhash11.hash(0, url))])?;
+        }
+    }
+}
+
+pub fn fmtStoreUrl(url: string): StoreURLFormatter {
+    return StoreURLFormatter{ url: url };
 }
 
 pub fn appendWithoutUrlUserinfo(out: *std.ArrayList(u8), allocator: std.mem.Allocator, url: string)! {

@@ -10,6 +10,12 @@ pub fn status(self: *Socket, buf: []u8) i32 {
             return us_quic_socket_status(self, buf.ptr, @intCast(buf.len));
     }
 
+pub fn isConnected(self: *Socket) bool {
+            var empty: [0]u8 = .{};
+            _ = &empty;
+            return (self.status(empty[0..0]) == 1);
+    }
+
 pub fn ext(self: *Socket, comptime T: type) *?*T {
             return (blk: {
             break :blk @ptrCast(@alignCast(us_quic_socket_ext(self)));

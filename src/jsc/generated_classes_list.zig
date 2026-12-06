@@ -48,6 +48,7 @@ pub const Classes = struct {
     pub const NodeJSFS = node.fs.Binding;
     pub const Request = webcore.Request;
     pub const Response = webcore.Response;
+    pub const FetchSession = webcore.FetchSession;
     pub const MD4 = api.Bun.Crypto.MD4;
     pub const MD5 = api.Bun.Crypto.MD5;
     pub const SHA1 = api.Bun.Crypto.SHA1;

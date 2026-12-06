@@ -504,6 +504,18 @@ _ = unreachable;
             var ___resolve_guard_moved = false; _ = &___resolve_guard_moved;
             defer if (!___resolve_guard_moved) { ___resolve_guard_moved = true; const __T = @TypeOf(_resolve_guard); if (@typeInfo(__T) == .optional) { if (_resolve_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _resolve_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _resolve_guard; _drop_val.__cp_deinit(); } };
             _ = manager.decrementPendingTasks();
+            if (task.git_clone_output) |clone_output| {
+                _ = &clone_output;
+                defer {
+                {
+                    _ = manager.allocator.free(clone_output);
+                    task.git_clone_output = null;
+                }
+                }
+                if ((clone_output.len > 0)) {
+                    if (Output.errorWriter().print("{f}", .{ bun.fmt.redacted(bun.fmt.escapeControlCharsMultiline(clone_output)) })) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                }
+            }
             if ((task.log.msgs.items.len > 0)) {
                 _ = try task.log.print(Output.errorWriter());
                 if ((task.log.errors > 0)) {
@@ -886,7 +898,7 @@ pub fn doFlushDependencyQueue(client: *PackageManager) void {
             const end = (dependencies_list.off + dependencies_list.len);
             while ((i < end)) : (i = (i + 1)) {
                 const dependency = lockfile.buffers.dependencies.items[@as(usize, @intCast(i))];
-                if (client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                if (client.enqueueDependencyWithMain(i, (&dependency), lockfile.buffers.resolutions.items[@as(usize, @intCast(i))], false)) |_| {} else |__ce_21| { _ = &__ce_21;  }
             }
         }
         _ = client.flushNetworkQueue();
@@ -992,7 +1004,7 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
         }
         network_task.* = .{ .task_id = task_id, .callback = undefined, .allocator = client.allocator, .package_manager = client, .apply_patch_task = apply_patch_task };
         const scope = client.scopeForPackageName(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))));
-        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_22: { break :blk_catch_22 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_22 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = client.getCacheDirectory(), .temp_dir = client.getTemporaryDirectory().handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_23: { break :blk_catch_23 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_23 bun.handleOom(oom_err); }); }) }), scope, authorization);
+        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_23: { break :blk_catch_23 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_23 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = client.getCacheDirectory(), .temp_dir = client.getTemporaryDirectory().handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_24: { break :blk_catch_24 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_24 bun.handleOom(oom_err); }); }) }), scope, authorization);
         if (ExtractTarball.usesStreamingExtraction()) {
             const extract_task = client.createExtractTaskForStreaming((&network_task.callback.extract), network_task);
             network_task.streaming_extract_task = extract_task;

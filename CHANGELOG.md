@@ -2749,3 +2749,7 @@
 - `src/bun_core/fmt.cp` (`.zig`): `HighlighterRedactedKeyword` 增加 `password`。
 - `src/ini/ini.cp` (`.zig`): `ConfigIterator.next` 使用 `bun.strings.endsWith(key, name_with_eq)` 精确匹配末尾键名。
 - `src/runtime/node/quic/endpoint.cp` (`.zig`): `applyEngineSettings` 设置 `DEFAULT_MAX_IDLE_TIMEOUT_SECS = 10`，`connect` 复用引擎时调用 `lsquic_engine_set_idle_timeout_ms` 并同步 `client_local_tp.max_idle_timeout`。
+
+## 2026-12-06 Batches 680A–685A (`fetch-http3-client` 77/82, `redacted-config-logs` 85/98)
+- `Bun.FetchSession`: 新增 `src/runtime/webcore/fetch_session.classes.ts`、`src/runtime/webcore/fetch/FetchSession.cp` (`.zig`)；接入 `webcore.cp`、`generated_classes_list.cp`、`BunObject.cp`/`cpp`/`+exports.h`、`fetch.cp`、`FetchTasklet.cp`；`http.cp`/`AsyncHTTP.cp`/`HTTPContext.cp`/`HTTPThread.cp` 新增 `PoolOptions` 与 `schedulePoolClose`；`quic.{h,c}`/`uws_sys/quic/{Stream,Socket}.cp`/`h3_client/{Stream,ClientSession,ClientContext,callbacks}.cp` 补齐 `pool_id`、GOAWAY 与幂等重放。
+- `redacted-config-logs`: 更新 `repository.cp`、`PackageManagerTask.cp`、`runTasks.cp`、`patchPackage.cp`、`picohttp.cp`、`tree_printer.cp`、`extract_tarball.cp`、`resolution.cp`、`update_scope.cp`、`CommandLineArguments.cp`、`PackageJSONEditor.cp`、`install_with_manager.cp`、`pm_view_command.cp`、`audit_command.cp`、`Tree.cp`。

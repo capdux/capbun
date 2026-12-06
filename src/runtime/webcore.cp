@@ -24,6 +24,8 @@ pub import AutoFlusher from "../event_loop/AutoFlusher.zig";
 import EncodingLabelMod from "./webcore/EncodingLabel.zig";
 pub const EncodingLabel = EncodingLabelMod.EncodingLabel;
 pub import Fetch from "./webcore/fetch.zig";
+import FetchSessionMod from "./webcore/fetch/FetchSession.cp";
+pub const FetchSession = FetchSessionMod.FetchSession;
 pub import Response from "./webcore/Response.zig";
 pub import BakeResponse from "./webcore/BakeResponse.zig";
 pub import TextDecoder from "./webcore/TextDecoder.zig";
@@ -94,7 +96,7 @@ pub struct Pipe {
 
     static fn Wrap(comptime Type: type, comptime function: anytype): type {
         return struct {
-            pub fn pipe(ptr: *void, stream: streams.Result, allocator: std.mem.Allocator) {
+            pub static fn pipe(ptr: *void, stream: streams.Result, allocator: std.mem.Allocator) {
                 unsafe {
                     function(
                         @ptrCast(@alignCast(ptr)),
@@ -104,7 +106,7 @@ pub struct Pipe {
                 }
             }
 
-            pub fn init(ptr: *Type): Pipe {
+            pub static fn init(ptr: *Type): Pipe {
                 return Pipe{
                     ctx: unsafe { @ptrCast(ptr) },
                     onPipe: pipe,

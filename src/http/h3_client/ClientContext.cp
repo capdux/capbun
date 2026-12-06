@@ -42,8 +42,9 @@ export @root struct ClientContext {
 
     fn connect(*_, client: *bun.http.HTTPClient, hostname: string, port: u16): bool {
         const reject = client.flags.reject_unauthorized;
+        const pool_id = client.pool.id;
         for (s of _.sessions.items) {
-            if (s.matches(hostname, port, reject) && s.hasHeadroom()) {
+            if (s.matches(hostname, port, reject, pool_id) && s.hasHeadroom()) {
                 s.enqueue(client);
                 return true;
             }
@@ -55,6 +56,7 @@ export @root struct ClientContext {
             hostname: host_z,
             port: port,
             reject_unauthorized: reject,
+            pool_id: pool_id,
         });
         * = bun.http.H3.live_sessions.fetchAdd(1, .monotonic);
         session.registry_index = @intCast(_.sessions.items.len);
@@ -107,6 +109,14 @@ export @root struct ClientContext {
         if (this_inst := instance) {
             for (s of this_inst.sessions.items) {
                 s.streamBodyByHttpId(async_http_id, ended);
+            }
+        }
+    }
+
+    static fn closeIdleSessions(pool_id: u64) {
+        if (this_inst := instance) {
+            for (s of this_inst.sessions.items) {
+                s.closeIfIdle(pool_id);
             }
         }
     }

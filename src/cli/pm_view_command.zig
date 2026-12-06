@@ -330,11 +330,11 @@ const str = result;
             dep_count = deps.data.e_object.properties.len;
         }
         _ = Output.prettyln("<b><blue><u>{s}<r><d>@<r><blue><b><u>{s}<r> <d>|<r> <cyan>{s}<r> <d>|<r> deps<d>:<r> {d} <d>|<r> versions<d>:<r> {d}", .{ pkg_name, pkg_version, license, dep_count, versions_len });
-        if (((json.getStringCloned(allocator, "description")) catch null)) |desc| {
+        if (((((manifest.getStringCloned(allocator, "description")) catch null)) orelse (((json.getStringCloned(allocator, "description")) catch null)))) |desc| {
             _ = &desc;
             _ = Output.prettyln("{s}", .{ desc });
         }
-        if (((json.getStringCloned(allocator, "homepage")) catch null)) |hp| {
+        if (((((manifest.getStringCloned(allocator, "homepage")) catch null)) orelse (((json.getStringCloned(allocator, "homepage")) catch null)))) |hp| {
             _ = &hp;
             _ = Output.prettyln("<blue>{f}<r>", .{ bun.fmt.forTerminal(hp) });
         }

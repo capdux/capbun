@@ -198,8 +198,71 @@ pub fn __cp_deinit(self: *PackagesListGuard) void {
     }
 };
 
-pub const PackagesForAuditResult = struct {
+pub const AuditGroup = struct {
+    scope: *const bun.install.Npm.Registry.Scope,
+    is_default: bool,
+    packages_list: std.array_list.Managed(AuditPackageEntry),
+};
+
+pub const AuditGroupsGuard = struct {
+    allocator: std.mem.Allocator,
+    groups: *std.array_list.Managed(AuditGroup),
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *AuditGroupsGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            {
+                for (self.groups.items) |*group| {
+                    _ = &group;
+                    for ((group.*).packages_list.items) |item| {
+                        _ = &item;
+                        _ = self.allocator.free((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else item.name));
+                        for (item.versions.items) |version| {
+                            _ = &version;
+                            _ = self.allocator.free(version);
+                        }
+                        _ = item.versions.deinit();
+                    }
+                    _ = (group.*).packages_list.deinit();
+                }
+                _ = self.groups.deinit();
+            }
+    }
+};
+
+pub const AuditRequestItem = struct {
+    scope: *const bun.install.Npm.Registry.Scope,
+    is_default: bool,
     audit_body: []u8,
+    package_names: std.array_list.Managed(string),
+};
+
+pub const AuditRequestsGuard = struct {
+    allocator: std.mem.Allocator,
+    list: *std.array_list.Managed(AuditRequestItem),
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *AuditRequestsGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            {
+                for (self.list.items) |*item| {
+                    _ = &item;
+                    _ = self.allocator.free((item.*).audit_body);
+                    for ((item.*).package_names.items) |pkg_name| {
+                        _ = &pkg_name;
+                        _ = self.allocator.free(pkg_name);
+                    }
+                    _ = (item.*).package_names.deinit();
+                }
+                _ = self.list.deinit();
+            }
+    }
+};
+
+pub const PackagesForAuditResult = struct {
+    requests: std.array_list.Managed(AuditRequestItem),
     skipped_packages: std.array_list.Managed(string),
 };
 
@@ -257,10 +320,13 @@ pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, au
             _ = audit_fix.exitUnlessLockfileWritable(pm);
             var packages_result = try collectPackagesForAudit(ctx.allocator, pm, audit_prod_only);
             _ = &packages_result;
-            var _guard_audit_body = FreeGuard(u8){ .allocator = ctx.allocator, .slice = packages_result.audit_body };
-            _ = &_guard_audit_body;
-            var ___guard_audit_body_moved = false; _ = &___guard_audit_body_moved;
-            defer if (!___guard_audit_body_moved) { ___guard_audit_body_moved = true; const __T = @TypeOf(_guard_audit_body); if (@typeInfo(__T) == .optional) { if (_guard_audit_body) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_audit_body.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_audit_body; _drop_val.__cp_deinit(); } };
+            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk: {
+            break :blk (&packages_result.requests);
+
+}) };
+            _ = &_guard_requests;
+            var ___guard_requests_moved = false; _ = &___guard_requests_moved;
+            defer if (!___guard_requests_moved) { ___guard_requests_moved = true; const __T = @TypeOf(_guard_requests); if (@typeInfo(__T) == .optional) { if (_guard_requests) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_requests.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_requests; _drop_val.__cp_deinit(); } };
             var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk: {
             break :blk (&packages_result.skipped_packages);
 
@@ -273,8 +339,12 @@ pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, au
             defer {
             _ = advisories.deinit();
             }
-            if ((!std.mem.eql(u8, packages_result.audit_body, "{}"))) {
-                const response_text = try sendAuditRequest(ctx.allocator, pm, packages_result.audit_body);
+            if ((packages_result.requests.items.len > 0)) {
+                const response_text = try sendAuditRequests(ctx.allocator, pm, packages_result.requests.items, ((!json_output) and (pm.options.log_level != .silent)));
+                var _guard_resp_text = FreeGuard(u8){ .allocator = ctx.allocator, .slice = response_text };
+                _ = &_guard_resp_text;
+                var ___guard_resp_text_moved = false; _ = &___guard_resp_text_moved;
+                defer if (!___guard_resp_text_moved) { ___guard_resp_text_moved = true; const __T = @TypeOf(_guard_resp_text); if (@typeInfo(__T) == .optional) { if (_guard_resp_text) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_resp_text.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_resp_text; _drop_val.__cp_deinit(); } };
                 if ((response_text.len > 0)) {
                     const source = (&logger.Source.initPathString("audit-response.json", response_text));
                     const root = (blk_catch_2: { break :blk_catch_2 ((bun.json.parse(source, ctx.log, ctx.allocator, true)) catch |__ce_2| { _ = &__ce_2; _ = Output.prettyErrorln("<red>error<r>: audit request failed to parse json. Is the registry down?", .{});
@@ -362,10 +432,13 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
             defer if (!___guard_dep_tree_moved) { ___guard_dep_tree_moved = true; const __T = @TypeOf(_guard_dep_tree); if (@typeInfo(__T) == .optional) { if (_guard_dep_tree) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dep_tree.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dep_tree; _drop_val.__cp_deinit(); } };
             var packages_result = try collectPackagesForAudit(ctx.allocator, pm, audit_prod_only);
             _ = &packages_result;
-            var _guard_audit_body = FreeGuard(u8){ .allocator = ctx.allocator, .slice = packages_result.audit_body };
-            _ = &_guard_audit_body;
-            var ___guard_audit_body_moved = false; _ = &___guard_audit_body_moved;
-            defer if (!___guard_audit_body_moved) { ___guard_audit_body_moved = true; const __T = @TypeOf(_guard_audit_body); if (@typeInfo(__T) == .optional) { if (_guard_audit_body) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_audit_body.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_audit_body; _drop_val.__cp_deinit(); } };
+            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk: {
+            break :blk (&packages_result.requests);
+
+}) };
+            _ = &_guard_requests;
+            var ___guard_requests_moved = false; _ = &___guard_requests_moved;
+            defer if (!___guard_requests_moved) { ___guard_requests_moved = true; const __T = @TypeOf(_guard_requests); if (@typeInfo(__T) == .optional) { if (_guard_requests) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_requests.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_requests; _drop_val.__cp_deinit(); } };
             var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk: {
             break :blk (&packages_result.skipped_packages);
 
@@ -373,7 +446,7 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
             _ = &_guard_skipped;
             var ___guard_skipped_moved = false; _ = &___guard_skipped_moved;
             defer if (!___guard_skipped_moved) { ___guard_skipped_moved = true; const __T = @TypeOf(_guard_skipped); if (@typeInfo(__T) == .optional) { if (_guard_skipped) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_skipped.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_skipped; _drop_val.__cp_deinit(); } };
-            const response_text = try sendAuditRequest(ctx.allocator, pm, packages_result.audit_body);
+            const response_text = try sendAuditRequests(ctx.allocator, pm, packages_result.requests.items, ((!json_output) and (pm.options.log_level != .silent)));
             var _guard_resp_text = FreeGuard(u8){ .allocator = ctx.allocator, .slice = response_text };
             _ = &_guard_resp_text;
             var ___guard_resp_text_moved = false; _ = &___guard_resp_text_moved;
@@ -555,15 +628,16 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
         const pkg_resolutions = packages.items(.resolution);
         const buf = pm.lockfile.buffers.string_bytes.items;
         const root_id = pm.root_package_id.get(pm.lockfile, pm.workspace_name_hash);
-        var packages_list = std.array_list.Managed(AuditPackageEntry).init(allocator);
-        _ = &packages_list;
-        var _guard_packages_list = PackagesListGuard{ .allocator = allocator, .list = (blk: {
-        break :blk (&packages_list);
+        var groups = std.array_list.Managed(AuditGroup).init(allocator);
+        _ = &groups;
+        var _guard_groups = AuditGroupsGuard{ .allocator = allocator, .groups = (blk: {
+        break :blk (&groups);
 
 }) };
-        _ = &_guard_packages_list;
-        var ___guard_packages_list_moved = false; _ = &___guard_packages_list_moved;
-        defer if (!___guard_packages_list_moved) { ___guard_packages_list_moved = true; const __T = @TypeOf(_guard_packages_list); if (@typeInfo(__T) == .optional) { if (_guard_packages_list) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_packages_list.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_packages_list; _drop_val.__cp_deinit(); } };
+        _ = &_guard_groups;
+        var ___guard_groups_moved = false; _ = &___guard_groups_moved;
+        defer if (!___guard_groups_moved) { ___guard_groups_moved = true; const __T = @TypeOf(_guard_groups); if (@typeInfo(__T) == .optional) { if (_guard_groups) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_groups.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_groups; _drop_val.__cp_deinit(); } };
+        _ = try groups.append(AuditGroup{ .scope = (&pm.options.scope), .is_default = true, .packages_list = std.array_list.Managed(AuditPackageEntry).init(allocator) });
         var skipped_packages = std.array_list.Managed(string).init(allocator);
         _ = &skipped_packages;
         var prod_packages: ?bun.StringHashMap(void) = null;
@@ -601,10 +675,23 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
                 }
             }
             const package_scope = pm.scopeForPackageName(name_slice);
-            if ((package_scope.url_hash != pm.options.scope.url_hash)) {
-                _ = try skipped_packages.append(try allocator.dupe(u8, name_slice));
-                continue;
+            var group_idx: ?usize = null;
+            _ = &group_idx;
+            var g_i: usize = 0;
+            _ = &g_i;
+            for (groups.items) |g| {
+                _ = &g;
+                if ((g.scope.url_hash == package_scope.url_hash)) {
+                    group_idx = g_i;
+                    break;
+                }
+                g_i = (g_i + 1);
             }
+            if ((group_idx == null)) {
+                _ = try groups.append(AuditGroup{ .scope = package_scope, .is_default = false, .packages_list = std.array_list.Managed(AuditPackageEntry).init(allocator) });
+                group_idx = (groups.items.len - 1);
+            }
+            const packages_list = (&groups.items[@as(usize, @intCast(group_idx.?))].packages_list);
             const ver_str = try std.fmt.allocPrint(allocator, "{f}", .{ (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version.fmt(buf) });
             var found_idx: ?usize = null;
             _ = &found_idx;
@@ -638,44 +725,157 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
                 _ = allocator.free(ver_str);
             }
         }
-        var body = try MutableString.init(allocator, 1024);
-        _ = &body;
-        defer {
-        _ = body.deinit();
-        }
-        if (body.appendChar(123)) |_| {} else |__ce_8| { _ = &__ce_8;  }
-        var pkg_i: usize = 0;
-        _ = &pkg_i;
-        for (packages_list.items) |package| {
-            _ = &package;
-            if ((pkg_i > 0)) {
-                if (body.appendChar(44)) |_| {} else |__ce_9| { _ = &__ce_9;  }
+        var requests = std.array_list.Managed(AuditRequestItem).init(allocator);
+        _ = &requests;
+        var g_idx: usize = 0;
+        _ = &g_idx;
+        for (groups.items) |group| {
+            _ = &group;
+            if (((g_idx > 0) and (group.packages_list.items.len == 0))) {
+                g_idx = (g_idx + 1);
+                continue;
             }
-            pkg_i = (pkg_i + 1);
-            if (body.appendChar(34)) |_| {} else |__ce_10| { _ = &__ce_10;  }
-            if (body.appendSlice((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))) |_| {} else |__ce_11| { _ = &__ce_11;  }
-            if (body.appendChar(34)) |_| {} else |__ce_12| { _ = &__ce_12;  }
-            if (body.appendChar(58)) |_| {} else |__ce_13| { _ = &__ce_13;  }
-            if (body.appendChar(91)) |_| {} else |__ce_14| { _ = &__ce_14;  }
-            var ver_i: usize = 0;
-            _ = &ver_i;
-            for (package.versions.items) |version| {
-                _ = &version;
-                if ((ver_i > 0)) {
-                    if (body.appendChar(44)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            g_idx = (g_idx + 1);
+            var body = try MutableString.init(allocator, 1024);
+            _ = &body;
+            defer {
+            _ = body.deinit();
+            }
+            if (body.appendChar(123)) |_| {} else |__ce_8| { _ = &__ce_8;  }
+            var pkg_names_out = std.array_list.Managed(string).init(allocator);
+            _ = &pkg_names_out;
+            var pkg_i: usize = 0;
+            _ = &pkg_i;
+            for (group.packages_list.items) |package| {
+                _ = &package;
+                _ = try pkg_names_out.append(try allocator.dupe(u8, (if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name)));
+                if ((pkg_i > 0)) {
+                    if (body.appendChar(44)) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 }
-                ver_i = (ver_i + 1);
-                if (body.appendChar(34)) |_| {} else |__ce_16| { _ = &__ce_16;  }
-                if (body.appendSlice(version)) |_| {} else |__ce_17| { _ = &__ce_17;  }
-                if (body.appendChar(34)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                pkg_i = (pkg_i + 1);
+                if (body.appendChar(34)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (body.appendSlice((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                if (body.appendChar(34)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (body.appendChar(58)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (body.appendChar(91)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                var ver_i: usize = 0;
+                _ = &ver_i;
+                for (package.versions.items) |version| {
+                    _ = &version;
+                    if ((ver_i > 0)) {
+                        if (body.appendChar(44)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                    }
+                    ver_i = (ver_i + 1);
+                    if (body.appendChar(34)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                    if (body.appendSlice(version)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                    if (body.appendChar(34)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                }
+                if (body.appendChar(93)) |_| {} else |__ce_19| { _ = &__ce_19;  }
             }
-            if (body.appendChar(93)) |_| {} else |__ce_19| { _ = &__ce_19;  }
+            if (body.appendChar(125)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+            _ = try requests.append(AuditRequestItem{ .scope = group.scope, .is_default = group.is_default, .audit_body = try allocator.dupe(u8, body.slice()), .package_names = pkg_names_out });
         }
-        if (body.appendChar(125)) |_| {} else |__ce_20| { _ = &__ce_20;  }
-        return PackagesForAuditResult{ .audit_body = try allocator.dupe(u8, body.slice()), .skipped_packages = skipped_packages };
+        return PackagesForAuditResult{ .requests = requests, .skipped_packages = skipped_packages };
 }
 
-pub fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body: []const u8) bun.OOM![]u8 {
+pub fn isEmptyBulkBody(body: []const u8) bool {
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        if ((((trimmed.len < 2) or (trimmed[0] != 123)) or (trimmed[@as(usize, @intCast((trimmed.len - 1)))] != 125))) {
+            return false;
+        }
+        const inner = std.mem.trim(u8, trimmed[1..(trimmed.len - 1)], " \t\r\n");
+        return (inner.len == 0);
+}
+
+pub fn mergeBulkBodies(allocator: std.mem.Allocator, bodies: []const []u8) bun.OOM![]u8 {
+        var non_empty = std.array_list.Managed([]const u8).init(allocator);
+        _ = &non_empty;
+        defer {
+        _ = non_empty.deinit();
+        }
+        for (cp_iter_slice(bodies)) |body| {
+            _ = &body;
+            if ((!isEmptyBulkBody(body))) {
+                _ = try non_empty.append(body);
+            }
+        }
+        if ((non_empty.items.len == 0)) {
+            if ((bodies.len > 0)) {
+                return try allocator.dupe(u8, bodies[0]);
+            }
+            return try allocator.dupe(u8, "{}");
+        }
+        if ((non_empty.items.len == 1)) {
+            return try allocator.dupe(u8, non_empty.items[0]);
+        }
+        var merged = try MutableString.init(allocator, 1024);
+        _ = &merged;
+        defer {
+        _ = merged.deinit();
+        }
+        if (merged.appendChar(123)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+        var idx: usize = 0;
+        _ = &idx;
+        for (non_empty.items) |body| {
+            _ = &body;
+            const trimmed = std.mem.trim(u8, body, " \t\r\n");
+            const inner = (if ((((trimmed.len >= 2) and (trimmed[0] == 123)) and (trimmed[@as(usize, @intCast((trimmed.len - 1)))] == 125))) trimmed[1..(trimmed.len - 1)] else trimmed);
+            if ((idx > 0)) {
+                if (merged.appendChar(44)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+            }
+            idx = (idx + 1);
+            if (merged.appendSlice(inner)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+        }
+        if (merged.appendChar(125)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+        return try allocator.dupe(u8, merged.slice());
+}
+
+pub fn sendAuditRequests(allocator: std.mem.Allocator, pm: *PackageManager, requests: []const AuditRequestItem, warn: bool) bun.OOM![]u8 {
+        var bodies = std.array_list.Managed([]u8).init(allocator);
+        _ = &bodies;
+        defer {
+        {
+            for (bodies.items) |b| {
+                _ = &b;
+                _ = allocator.free(b);
+            }
+            _ = bodies.deinit();
+        }
+        }
+        var unaudited = std.array_list.Managed(bun.install.audit_fix.UnauditedRegistry).init(allocator);
+        _ = &unaudited;
+        defer {
+        {
+            for (unaudited.items) |*u| {
+                _ = &u;
+                _ = allocator.free((u.*).registry);
+                _ = allocator.free((u.*).reason);
+                for ((u.*).packages.items) |p| {
+                    _ = &p;
+                    _ = allocator.free(p);
+                }
+                _ = (u.*).packages.deinit();
+            }
+            _ = unaudited.deinit();
+        }
+        }
+        for (cp_iter_slice(requests)) |req_item| {
+            _ = &req_item;
+            if (((!req_item.is_default) and isEmptyBulkBody(req_item.audit_body))) {
+                continue;
+            }
+            if (try sendAuditRequestForScope(allocator, pm, req_item.scope, req_item.is_default, req_item.audit_body, (&unaudited), req_item.package_names.items)) |resp| {
+                _ = &resp;
+                _ = try bodies.append(resp);
+            }
+        }
+        if ((warn and (unaudited.items.len > 0))) {
+            _ = bun.install.audit_fix.printUnaudited(allocator, unaudited.items);
+        }
+        return mergeBulkBodies(allocator, bodies.items);
+}
+
+pub fn sendAuditRequestForScope(allocator: std.mem.Allocator, pm: *PackageManager, scope: *const bun.install.Npm.Registry.Scope, is_default: bool, body: []const u8, unaudited: *std.array_list.Managed(bun.install.audit_fix.UnauditedRegistry), package_names: []const []const u8) bun.OOM!?[]u8 {
         _ = libdeflate.load();
         const compressor_opt = libdeflate.Compressor.alloc(6);
         if ((compressor_opt == null)) {
@@ -703,27 +903,27 @@ pub fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body:
         _ = headers.count("accept", "application/json");
         _ = headers.count("content-type", "application/json");
         _ = headers.count("content-encoding", "gzip");
-        if ((pm.options.scope.token.len > 0)) {
+        if ((scope.token.len > 0)) {
             _ = headers.count("authorization", "");
-            headers.content.cap = (headers.content.cap + ("Bearer ".len + pm.options.scope.token.len));
+            headers.content.cap = (headers.content.cap + ("Bearer ".len + scope.token.len));
         } else {
-            if ((pm.options.scope.auth.len > 0)) {
+            if ((scope.auth.len > 0)) {
                 _ = headers.count("authorization", "");
-                headers.content.cap = (headers.content.cap + ("Basic ".len + pm.options.scope.auth.len));
+                headers.content.cap = (headers.content.cap + ("Basic ".len + scope.auth.len));
             }
         }
         _ = try headers.allocate(allocator);
         _ = headers.append("accept", "application/json");
         _ = headers.append("content-type", "application/json");
         _ = headers.append("content-encoding", "gzip");
-        if ((pm.options.scope.token.len > 0)) {
-            _ = headers.appendFmt("authorization", "Bearer {s}", .{ pm.options.scope.token });
+        if ((scope.token.len > 0)) {
+            _ = headers.appendFmt("authorization", "Bearer {s}", .{ scope.token });
         } else {
-            if ((pm.options.scope.auth.len > 0)) {
-                _ = headers.appendFmt("authorization", "Basic {s}", .{ pm.options.scope.auth });
+            if ((scope.auth.len > 0)) {
+                _ = headers.appendFmt("authorization", "Basic {s}", .{ scope.auth });
             }
         }
-        const url_str = try std.fmt.allocPrint(allocator, "{s}/-/npm/v1/security/advisories/bulk", .{ strings.withoutTrailingSlash(pm.options.scope.url.href) });
+        const url_str = try std.fmt.allocPrint(allocator, "{s}/-/npm/v1/security/advisories/bulk", .{ strings.withoutTrailingSlash(scope.url.href) });
         var _guard_url_str = FreeGuard(u8){ .allocator = allocator, .slice = url_str };
         _ = &_guard_url_str;
         var ___guard_url_str_moved = false; _ = &___guard_url_str_moved;
@@ -737,11 +937,31 @@ pub fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body:
         }
         var req = http.AsyncHTTP.initSync(allocator, .POST, url, headers.entries, (if (headers.content.ptr) |p| p[0..headers.content.len] else ""), (&response_buf), final_compressed_body, http_proxy, null, .follow);
         _ = &req;
-        const res = (blk_catch_21: { break :blk_catch_21 ((req.sendSync()) catch |e| { _ = &e; _ = Output.err(e, "audit request failed", .{});
-        break :blk_catch_21 Global.crash(); }); });
+        const res = (blk_catch_25: { break :blk_catch_25 ((req.sendSync()) catch |e| { _ = &e; if (((e == error.UnsupportedProtocol) or is_default)) {
+            _ = Output.errGeneric("POST {f} - {s}", .{ bun.fmt.redactedNpmUrl(url_str), @errorName(e) });
+            _ = Global.exit(1);
+        }
+        var pkgs = std.array_list.Managed([]const u8).init(allocator);
+        _ = &pkgs;
+        for (cp_iter_slice(package_names)) |p| {
+            _ = &p;
+            _ = try pkgs.append(try allocator.dupe(u8, p));
+        }
+        _ = try unaudited.append(bun.install.audit_fix.UnauditedRegistry{ .registry = try allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href)), .packages = pkgs, .reason = try allocator.dupe(u8, @errorName(e)) });
+        return null; }); });
         if ((res.status_code >= 400)) {
-            _ = Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
-            _ = Global.crash();
+            if (is_default) {
+                _ = Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
+                _ = Global.crash();
+            }
+            var pkgs = std.array_list.Managed([]const u8).init(allocator);
+            _ = &pkgs;
+            for (cp_iter_slice(package_names)) |p| {
+                _ = &p;
+                _ = try pkgs.append(try allocator.dupe(u8, p));
+            }
+            _ = try unaudited.append(bun.install.audit_fix.UnauditedRegistry{ .registry = try allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href)), .packages = pkgs, .reason = try std.fmt.allocPrint(allocator, "{d}", .{ res.status_code }) });
+            return null;
         }
         return try allocator.dupe(u8, response_buf.slice());
 }
@@ -978,8 +1198,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
         _ = &_guard_log;
         var ___guard_log_moved = false; _ = &___guard_log_moved;
         defer if (!___guard_log_moved) { ___guard_log_moved = true; const __T = @TypeOf(_guard_log); if (@typeInfo(__T) == .optional) { if (_guard_log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_log; _drop_val.__cp_deinit(); } };
-        const expr = (blk_catch_22: { break :blk_catch_22 ((bun.json.parse(source, (&log), allocator, true)) catch |__ce_22| { _ = &__ce_22; if (Output.writer().writeAll(response_text)) |_| {} else |__ce_23| { _ = &__ce_23;  }
-        if (Output.writer().writeByte(10)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+        const expr = (blk_catch_26: { break :blk_catch_26 ((bun.json.parse(source, (&log), allocator, true)) catch |__ce_26| { _ = &__ce_26; if (Output.writer().writeAll(response_text)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+        if (Output.writer().writeByte(10)) |_| {} else |__ce_28| { _ = &__ce_28;  }
         return 1; }); });
         if (((expr.data == .e_object) and (expr.data.e_object.properties.len == 0))) {
             _ = Output.prettyln("<green>No vulnerabilities found<r>", .{});
@@ -1175,8 +1395,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
                 return 1;
             }
         } else {
-            if (Output.writer().writeAll(response_text)) |_| {} else |__ce_25| { _ = &__ce_25;  }
-            if (Output.writer().writeByte(10)) |_| {} else |__ce_26| { _ = &__ce_26;  }
+            if (Output.writer().writeAll(response_text)) |_| {} else |__ce_29| { _ = &__ce_29;  }
+            if (Output.writer().writeByte(10)) |_| {} else |__ce_30| { _ = &__ce_30;  }
         }
         return 0;
 }

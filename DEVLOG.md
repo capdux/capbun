@@ -2122,3 +2122,7 @@
 ## 2026-12-06 Batches 677R–679A 技术要点
 1. **`UpgradedDuplex` 80 个多余 `Strong` 句柄**：`JSTLSSocket` `internalFields` 已由 GC 追踪回调，原 `UpgradedDuplex` 仍持 4 份 `Strong.Optional` 导致 20 次 `tls.connect` 泄漏 80 个强引用；改为非拥有 `JSValue` 影子缓存后 `socket-retention` 全绿。
 2. **`.npmrc` 键名后缀误匹配**：`ini.cp` `lastIndexOf(":_auth")` 误匹配 `:_authtoken` 与 `:_auth_`，改用 `endsWith` 后未识别键正常落入 `ignoring unknown .npmrc option` 警告。
+
+## 2026-12-06 Batches 680A–685A 技术要点
+1. **`Bun.FetchSession` 连接池隔离**：通过原子递增 `pool.id`（默认 `0`）隔离 TCP/TLS/H3 连接池，`SessionHold` 持有 `FetchSession` 直到 `FetchTasklet.clearData` 完成，`close()`/`@@dispose`/析构触发 `HTTPThread.schedulePoolClose` 异步清理空闲连接。
+2. **安装器与审计脱敏收口**：`resolution.cp` 补齐 `StoreURLFormatter` 对 `.bun/<key>` 隐去凭据；`repository.cp` + `PackageManagerTask.cp` + `runTasks.cp` 汇总 git clone stderr 并经 `redacted(escapeControlCharsMultiline(...))` 统一脱敏；`audit_command.cp` 按 scope 分组路由到对应 registry。

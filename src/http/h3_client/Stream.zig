@@ -23,6 +23,9 @@ streamed_body_written: usize = 0,
 request_body_done: bool = false,
 is_streaming_body: bool = false,
 headers_delivered: bool = false,
+headers_sent: bool = false,
+read_paused: bool = false,
+peer_rejected: bool = false,
 pending_request_write: bool = false,
 
 pub fn deinit(self: *Stream) void {

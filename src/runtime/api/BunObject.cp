@@ -250,6 +250,7 @@ pub struct BunObject {
     pub const ValkeyClient = toJSLazyPropertyCallback(Bun.getValkeyClientConstructor);
     pub const valkey = toJSLazyPropertyCallback(Bun.getValkeyDefaultClient);
     pub const Terminal = toJSLazyPropertyCallback(Bun.getTerminalConstructor);
+    pub const FetchSession = toJSLazyPropertyCallback(Bun.getFetchSessionConstructor);
     // --- Lazy property callbacks ---
 
     // --- Getters ---
@@ -331,6 +332,7 @@ pub struct BunObject {
         @export(&@field(BunObject, "ValkeyClient"), { name: lazyPropertyCallbackName("ValkeyClient") });
         @export(&@field(BunObject, "valkey"), { name: lazyPropertyCallbackName("valkey") });
         @export(&@field(BunObject, "Terminal"), { name: lazyPropertyCallbackName("Terminal") });
+        @export(&@field(BunObject, "FetchSession"), { name: lazyPropertyCallbackName("FetchSession") });
         // --- Lazy property callbacks ---
 
         // --- Callbacks ---
@@ -1670,6 +1672,10 @@ pub fn getValkeyClientConstructor(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObj
 
 pub fn getTerminalConstructor(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSValue {
     return api.Terminal.js.getConstructor(globalThis);
+}
+
+pub fn getFetchSessionConstructor(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSValue {
+    return WebCore.FetchSession.js.getConstructor(globalThis);
 }
 
 pub fn getEmbeddedFiles(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): bun.JSError!jsc.JSValue {

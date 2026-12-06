@@ -134,8 +134,58 @@ pub struct PackagesListGuard {
     }
 }
 
-pub struct PackagesForAuditResult {
+pub struct AuditGroup {
+    scope: *const bun.install.Npm.Registry.Scope,
+    is_default: bool,
+    packages_list: std.array_list.Managed(AuditPackageEntry),
+}
+
+pub struct AuditGroupsGuard {
+    allocator: std.mem.Allocator,
+    groups: *std.array_list.Managed(AuditGroup)!,
+    ~init() {
+        unsafe {
+            for (*group of _.groups.items) {
+                for (item of group.packages_list.items) {
+                    _.allocator.free(item.name);
+                    for (version of item.versions.items) {
+                        _.allocator.free(version);
+                    }
+                    item.versions.deinit();
+                }
+                group.packages_list.deinit();
+            }
+            _.groups.deinit();
+        }
+    }
+}
+
+pub struct AuditRequestItem {
+    scope: *const bun.install.Npm.Registry.Scope,
+    is_default: bool,
     audit_body: []u8,
+    package_names: std.array_list.Managed(string),
+}
+
+pub struct AuditRequestsGuard {
+    allocator: std.mem.Allocator,
+    list: *std.array_list.Managed(AuditRequestItem)!,
+    ~init() {
+        unsafe {
+            for (*item of _.list.items) {
+                _.allocator.free(item.audit_body);
+                for (pkg_name of item.package_names.items) {
+                    _.allocator.free(pkg_name);
+                }
+                item.package_names.deinit();
+            }
+            _.list.deinit();
+        }
+    }
+}
+
+pub struct PackagesForAuditResult {
+    requests: std.array_list.Managed(AuditRequestItem),
     skipped_packages: std.array_list.Managed(string),
 }
 
@@ -190,14 +240,15 @@ pub struct AuditCommand {
         audit_fix.exitUnlessLockfileWritable(pm);
 
         let packages_result = collectPackagesForAudit(ctx.allocator, pm, audit_prod_only)?;
-        const _guard_audit_body = FreeGuard<u8>{ allocator: ctx.allocator, slice: packages_result.audit_body };
+        const _guard_requests = AuditRequestsGuard{ allocator: ctx.allocator, list: unsafe { &packages_result.requests } };
         const _guard_skipped = SkippedPackagesGuard{ allocator: ctx.allocator, list: unsafe { &packages_result.skipped_packages } };
 
         let advisories = std.array_list.Managed(audit_fix.Advisory).init(ctx.allocator);
         defer advisories.deinit();
 
-        if (!std.mem.eql(u8, packages_result.audit_body, "{}")) {
-            const response_text = sendAuditRequest(ctx.allocator, pm, packages_result.audit_body)?;
+        if (packages_result.requests.items.len > 0) {
+            const response_text = sendAuditRequests(ctx.allocator, pm, packages_result.requests.items, !json_output && pm.options.log_level != .silent)?;
+            const _guard_resp_text = FreeGuard<u8>{ allocator: ctx.allocator, slice: response_text };
             if (response_text.len > 0) {
                 const source = &logger.Source.initPathString("audit-response.json", response_text);
                 const root = bun.json.parse(source, ctx.log, ctx.allocator, true) catch {
@@ -267,10 +318,10 @@ pub struct AuditCommand {
         const _guard_dep_tree = DeinitGuard<@TypeOf(dependency_tree)>{ ptr: unsafe { &dependency_tree } };
 
         let packages_result = collectPackagesForAudit(ctx.allocator, pm, audit_prod_only)?;
-        const _guard_audit_body = FreeGuard<u8>{ allocator: ctx.allocator, slice: packages_result.audit_body };
+        const _guard_requests = AuditRequestsGuard{ allocator: ctx.allocator, list: unsafe { &packages_result.requests } };
         const _guard_skipped = SkippedPackagesGuard{ allocator: ctx.allocator, list: unsafe { &packages_result.skipped_packages } };
 
-        const response_text = sendAuditRequest(ctx.allocator, pm, packages_result.audit_body)?;
+        const response_text = sendAuditRequests(ctx.allocator, pm, packages_result.requests.items, !json_output && pm.options.log_level != .silent)?;
         const _guard_resp_text = FreeGuard<u8>{ allocator: ctx.allocator, slice: response_text };
 
         if (json_output) {
@@ -430,8 +481,13 @@ fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager, pr
     const buf = pm.lockfile.buffers.string_bytes.items;
     const root_id = pm.root_package_id.get(pm.lockfile, pm.workspace_name_hash);
 
-    let packages_list = std.array_list.Managed(AuditPackageEntry).init(allocator);
-    const _guard_packages_list = PackagesListGuard{ allocator: allocator, list: unsafe { &packages_list } };
+    let groups = std.array_list.Managed(AuditGroup).init(allocator);
+    const _guard_groups = AuditGroupsGuard{ allocator: allocator, groups: unsafe { &groups } };
+    groups.append(AuditGroup{
+        scope: &pm.options.scope,
+        is_default: true,
+        packages_list: std.array_list.Managed(AuditPackageEntry).init(allocator),
+    })?;
 
     let skipped_packages = std.array_list.Managed(string).init(allocator);
 
@@ -459,11 +515,25 @@ fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager, pr
         }
 
         const package_scope = pm.scopeForPackageName(name_slice);
-        if (package_scope.url_hash != pm.options.scope.url_hash) {
-            skipped_packages.append(allocator.dupe(u8, name_slice)?)?;
-            continue;
+        let group_idx: usize? = null;
+        let g_i: usize = 0;
+        for (g of groups.items) {
+            if (g.scope.url_hash == package_scope.url_hash) {
+                group_idx = g_i;
+                break;
+            }
+            g_i += 1;
+        }
+        if (group_idx == null) {
+            groups.append(AuditGroup{
+                scope: package_scope,
+                is_default: false,
+                packages_list: std.array_list.Managed(AuditPackageEntry).init(allocator),
+            })?;
+            group_idx = groups.items.len - 1;
         }
 
+        const packages_list = &groups.items[group_idx.?].packages_list;
         const ver_str = std.fmt.allocPrint(allocator, "{f}", .{ res.value.npm.version.fmt(buf) })?;
 
         let found_idx: usize? = null;
@@ -501,38 +571,136 @@ fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager, pr
         }
     }
 
-    let body = MutableString.init(allocator, 1024)?;
-    defer body.deinit();
-    body.appendChar('{') catch {};
-
-    let pkg_i: usize = 0;
-    for (package of packages_list.items) {
-        if (pkg_i > 0) body.appendChar(',') catch {};
-        pkg_i += 1;
-        body.appendChar('"') catch {};
-        body.appendSlice(package.name) catch {};
-        body.appendChar('"') catch {};
-        body.appendChar(':') catch {};
-        body.appendChar('[') catch {};
-        let ver_i: usize = 0;
-        for (version of package.versions.items) {
-            if (ver_i > 0) body.appendChar(',') catch {};
-            ver_i += 1;
-            body.appendChar('"') catch {};
-            body.appendSlice(version) catch {};
-            body.appendChar('"') catch {};
+    let requests = std.array_list.Managed(AuditRequestItem).init(allocator);
+    let g_idx: usize = 0;
+    for (group of groups.items) {
+        if (g_idx > 0 && group.packages_list.items.len == 0) {
+            g_idx += 1;
+            continue;
         }
-        body.appendChar(']') catch {};
+        g_idx += 1;
+
+        let body = MutableString.init(allocator, 1024)?;
+        defer body.deinit();
+        body.appendChar('{') catch {};
+
+        let pkg_names_out = std.array_list.Managed(string).init(allocator);
+        let pkg_i: usize = 0;
+        for (package of group.packages_list.items) {
+            pkg_names_out.append(allocator.dupe(u8, package.name)?)?;
+            if (pkg_i > 0) body.appendChar(',') catch {};
+            pkg_i += 1;
+            body.appendChar('"') catch {};
+            body.appendSlice(package.name) catch {};
+            body.appendChar('"') catch {};
+            body.appendChar(':') catch {};
+            body.appendChar('[') catch {};
+            let ver_i: usize = 0;
+            for (version of package.versions.items) {
+                if (ver_i > 0) body.appendChar(',') catch {};
+                ver_i += 1;
+                body.appendChar('"') catch {};
+                body.appendSlice(version) catch {};
+                body.appendChar('"') catch {};
+            }
+            body.appendChar(']') catch {};
+        }
+        body.appendChar('}') catch {};
+
+        requests.append(AuditRequestItem{
+            scope: group.scope,
+            is_default: group.is_default,
+            audit_body: allocator.dupe(u8, body.slice())?,
+            package_names: pkg_names_out,
+        })?;
     }
-    body.appendChar('}') catch {};
 
     return PackagesForAuditResult{
-        audit_body: allocator.dupe(u8, body.slice())?,
+        requests: requests,
         skipped_packages: skipped_packages,
     };
 }
 
-fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body: []const u8): bun.OOM![]u8 {
+fn isEmptyBulkBody(body: []const u8): bool {
+    const trimmed = std.mem.trim(u8, body, " \t\r\n");
+    if (trimmed.len < 2 || trimmed[0] != '{' || trimmed[trimmed.len - 1] != '}') return false;
+    const inner = std.mem.trim(u8, trimmed[1 .. trimmed.len - 1], " \t\r\n");
+    return inner.len == 0;
+}
+
+fn mergeBulkBodies(allocator: std.mem.Allocator, bodies: []const []u8): bun.OOM![]u8 {
+    let non_empty = std.array_list.Managed([]const u8).init(allocator);
+    defer non_empty.deinit();
+    for (body of bodies) {
+        if (!isEmptyBulkBody(body)) {
+            non_empty.append(body)?;
+        }
+    }
+    if (non_empty.items.len == 0) {
+        if (bodies.len > 0) return allocator.dupe(u8, bodies[0])?;
+        return allocator.dupe(u8, "{}")?;
+    }
+    if (non_empty.items.len == 1) {
+        return allocator.dupe(u8, non_empty.items[0])?;
+    }
+    let merged = MutableString.init(allocator, 1024)?;
+    defer merged.deinit();
+    merged.appendChar('{') catch {};
+    let idx: usize = 0;
+    for (body of non_empty.items) {
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        const inner = if (trimmed.len >= 2 && trimmed[0] == '{' && trimmed[trimmed.len - 1] == '}')
+            trimmed[1 .. trimmed.len - 1]
+        else
+            trimmed;
+        if (idx > 0) merged.appendChar(',') catch {};
+        idx += 1;
+        merged.appendSlice(inner) catch {};
+    }
+    merged.appendChar('}') catch {};
+    return allocator.dupe(u8, merged.slice())?;
+}
+
+fn sendAuditRequests(allocator: std.mem.Allocator, pm: *PackageManager, requests: []const AuditRequestItem, warn: bool): bun.OOM![]u8 {
+    let bodies = std.array_list.Managed([]u8).init(allocator);
+    defer {
+        for (b of bodies.items) allocator.free(b);
+        bodies.deinit();
+    }
+    let unaudited = std.array_list.Managed(bun.install.audit_fix.UnauditedRegistry).init(allocator);
+    defer {
+        for (*u of unaudited.items) {
+            allocator.free(u.registry);
+            allocator.free(u.reason);
+            for (p of u.packages.items) allocator.free(p);
+            u.packages.deinit();
+        }
+        unaudited.deinit();
+    }
+
+    for (req_item of requests) {
+        if (!req_item.is_default && isEmptyBulkBody(req_item.audit_body)) continue;
+        if (resp := sendAuditRequestForScope(allocator, pm, req_item.scope, req_item.is_default, req_item.audit_body, &unaudited, req_item.package_names.items)?) {
+            bodies.append(resp)?;
+        }
+    }
+
+    if (warn && unaudited.items.len > 0) {
+        bun.install.audit_fix.printUnaudited(allocator, unaudited.items);
+    }
+
+    return mergeBulkBodies(allocator, bodies.items);
+}
+
+fn sendAuditRequestForScope(
+    allocator: std.mem.Allocator,
+    pm: *PackageManager,
+    scope: *const bun.install.Npm.Registry.Scope,
+    is_default: bool,
+    body: []const u8,
+    unaudited: *std.array_list.Managed(bun.install.audit_fix.UnauditedRegistry),
+    package_names: []const string,
+): bun.OOM!([]u8)? {
     libdeflate.load();
     const compressor_opt = libdeflate.Compressor.alloc(6);
     if (compressor_opt == null) return error.OutOfMemory;
@@ -550,24 +718,24 @@ fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body: []c
     headers.count("accept", "application/json");
     headers.count("content-type", "application/json");
     headers.count("content-encoding", "gzip");
-    if (pm.options.scope.token.len > 0) {
+    if (scope.token.len > 0) {
         headers.count("authorization", "");
-        headers.content.cap += "Bearer ".len + pm.options.scope.token.len;
-    } else if (pm.options.scope.auth.len > 0) {
+        headers.content.cap += "Bearer ".len + scope.token.len;
+    } else if (scope.auth.len > 0) {
         headers.count("authorization", "");
-        headers.content.cap += "Basic ".len + pm.options.scope.auth.len;
+        headers.content.cap += "Basic ".len + scope.auth.len;
     }
     headers.allocate(allocator)?;
     headers.append("accept", "application/json");
     headers.append("content-type", "application/json");
     headers.append("content-encoding", "gzip");
-    if (pm.options.scope.token.len > 0) {
-        headers.appendFmt("authorization", "Bearer {s}", .{ pm.options.scope.token });
-    } else if (pm.options.scope.auth.len > 0) {
-        headers.appendFmt("authorization", "Basic {s}", .{ pm.options.scope.auth });
+    if (scope.token.len > 0) {
+        headers.appendFmt("authorization", "Bearer {s}", .{ scope.token });
+    } else if (scope.auth.len > 0) {
+        headers.appendFmt("authorization", "Basic {s}", .{ scope.auth });
     }
 
-    const url_str = std.fmt.allocPrint(allocator, "{s}/-/npm/v1/security/advisories/bulk", .{ strings.withoutTrailingSlash(pm.options.scope.url.href) })?;
+    const url_str = std.fmt.allocPrint(allocator, "{s}/-/npm/v1/security/advisories/bulk", .{ strings.withoutTrailingSlash(scope.url.href) })?;
     const _guard_url_str = FreeGuard<u8>{ allocator: allocator, slice: url_str };
     const url = URL.parse(url_str);
 
@@ -588,13 +756,37 @@ fn sendAuditRequest(allocator: std.mem.Allocator, pm: *PackageManager, body: []c
         .follow,
     );
     const res = req.sendSync() catch e => {
-        Output.err(e, "audit request failed", .{});
-        Global.crash();
+        if (e == error.UnsupportedProtocol || is_default) {
+            Output.errGeneric("POST {f} - {s}", .{ bun.fmt.redactedNpmUrl(url_str), @errorName(e) });
+            Global.exit(1);
+        }
+        let pkgs = std.array_list.Managed([]const u8).init(allocator);
+        for (p of package_names) {
+            pkgs.append(allocator.dupe(u8, p)?)?;
+        }
+        unaudited.append(bun.install.audit_fix.UnauditedRegistry{
+            registry: allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href))?,
+            packages: pkgs,
+            reason: allocator.dupe(u8, @errorName(e))?,
+        })?;
+        return null;
     };
 
     if (res.status_code >= 400) {
-        Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
-        Global.crash();
+        if (is_default) {
+            Output.prettyErrorln("<red>error<r>: audit request failed (status {d})", .{ res.status_code });
+            Global.crash();
+        }
+        let pkgs = std.array_list.Managed([]const u8).init(allocator);
+        for (p of package_names) {
+            pkgs.append(allocator.dupe(u8, p)?)?;
+        }
+        unaudited.append(bun.install.audit_fix.UnauditedRegistry{
+            registry: allocator.dupe(u8, strings.withoutTrailingSlash(scope.url.href))?,
+            packages: pkgs,
+            reason: std.fmt.allocPrint(allocator, "{d}", .{ res.status_code })?,
+        })?;
+        return null;
     }
 
     return allocator.dupe(u8, response_buf.slice())?;

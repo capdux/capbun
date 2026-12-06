@@ -159,6 +159,9 @@ export struct InitOpts {
 pub type SslCtxKey = *!;
 pub let custom_ssl_context_map = std.AutoArrayHashMap(SslCtxKey, SslContextCacheEntry).init(bun.default_allocator);
 pub let init_once = bun.once(initOnce);
+let pool_closes: std.ArrayListUnmanaged(u64) = {};
+let pool_closes_lock: bun.Mutex = {};
+let has_pool_closes = std.atomic.Value(bool).init(false);
 
 export @root @value struct HTTPThread {
     loop: *bun.jsc.MiniEventLoop,
@@ -569,7 +572,26 @@ export @root @value struct HTTPThread {
         }
     }
 
+    fn drainQueuedPoolCloses(*_) {
+        while (has_pool_closes.load(.monotonic) && has_pool_closes.swap(false, .acquire)) {
+            pool_closes_lock.lock();
+            let queued = pool_closes;
+            pool_closes = {};
+            pool_closes_lock.unlock();
+            const _pc_guard = DeinitWithAllocGuard<@TypeOf(queued)>{ ptr: &queued, alloc: bun.default_allocator };
+            for (pool_id of queued.items) {
+                _.http_context.closeIdleSockets(pool_id);
+                _.https_context.closeIdleSockets(pool_id);
+                for (entry of custom_ssl_context_map.values()) {
+                    entry.ctx.closeIdleSockets(pool_id);
+                }
+                bun.http.H3.ClientContext.closeIdleSessions(pool_id);
+            }
+        }
+    }
+
     fn drainEvents(*_) {
+        _.drainQueuedPoolCloses();
         _.drainQueuedHTTPResponseBodyDrains();
         _.drainQueuedWrites();
         _.drainQueuedShutdowns();
@@ -741,6 +763,16 @@ export @root @value struct HTTPThread {
         if (_.has_awoken.load(.monotonic)) {
             _.loop.loop.wakeup();
         }
+    }
+
+    pub static fn schedulePoolClose(pool_id: u64) {
+        {
+            pool_closes_lock.lock();
+            const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &pool_closes_lock } };
+            bun.handleOom(pool_closes.append(bun.default_allocator, pool_id));
+        }
+        has_pool_closes.store(true, .release);
+        bun.http.http_thread.wakeup();
     }
 
     fn wakeup(*_) {

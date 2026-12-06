@@ -65,15 +65,15 @@ export struct Header {
     pub fn format(writer: *std.Io.Writer): ! {
         if (Output.enable_ansi_colors_stderr) {
             if (_.isMultiline()) {
-                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}", true)), [_.value])?;
+                writer.print(@comptime(Output.prettyFmt("<r><cyan>{f}", true)), [bun.fmt.forTerminal(_.value)])?;
             } else {
-                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{s}", true)), [_.name, _.value])?;
+                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{f}", true)), [_.name, bun.fmt.forTerminal(_.value)])?;
             }
         } else {
             if (_.isMultiline()) {
-                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}", false)), [_.value])?;
+                writer.print(@comptime(Output.prettyFmt("<r><cyan>{f}", false)), [bun.fmt.forTerminal(_.value)])?;
             } else {
-                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{s}", false)), [_.name, _.value])?;
+                writer.print(@comptime(Output.prettyFmt("<r><cyan>{s}<r><d>: <r>{f}", false)), [_.name, bun.fmt.forTerminal(_.value)])?;
             }
         }
     }

@@ -32,6 +32,8 @@ const AtomicValue = Value;
 const ZigURL = URL;
 
 import X509 from "../../api/bun/x509.zig";
+import * as FetchSessionMod from "./FetchSession.cp";
+const SessionHold = FetchSessionMod.SessionHold;
 const FetchHeaders = webcore.FetchHeaders;
 const HttpAsyncHTTP = bun.http.AsyncHTTP;
 const HttpHTTPClientResult = bun.http.HTTPClientResult;
@@ -108,6 +110,9 @@ pub struct FetchTaskletOptions {
     force_http3: bool = false,
     force_http1: bool = false,
     compress: bun.http.compress_body.CompressOption? = null,
+    pool: bun.http.PoolOptions = .{},
+    bypass_pool: bool = false,
+    fetch_session: SessionHold? = null,
 }
 
 struct DeinitGuard<T> {
@@ -359,6 +364,7 @@ export class FetchTasklet {
     abort_reason: jsc.Strong.Optional = .empty;
 
     check_server_identity: jsc.Strong.Optional = .empty;
+    fetch_session: SessionHold? = null;
     reject_unauthorized: bool = true;
     upgraded_connection: bool = false;
     hostname: ([]u8)? = null;
@@ -485,10 +491,20 @@ export class FetchTasklet {
 
             _.abort_reason.deinit();
             _.check_server_identity.deinit();
+            if (*hold := _.fetch_session) {
+                hold.deinit();
+                _.fetch_session = null;
+            }
             _.clearAbortSignal();
             _.clearSink();
-        } else if (_.request_body != .ReadableStream) {
-            _.request_body.detach();
+        } else {
+            if (*hold := _.fetch_session) {
+                hold.deinitWithoutJSC();
+                _.fetch_session = null;
+            }
+            if (_.request_body != .ReadableStream) {
+                _.request_body.detach();
+            }
         }
 
         if (*h := _.vm_handle) {
@@ -1313,6 +1329,7 @@ export class FetchTasklet {
             .hostname = fetch_options.hostname,
             .tracker = jsc.Debugger.AsyncTaskTracker.init(jsc_vm),
             .check_server_identity = fetch_options.check_server_identity,
+            .fetch_session = fetch_options.fetch_session,
             .reject_unauthorized = fetch_options.reject_unauthorized,
             .upgraded_connection = fetch_options.upgraded_connection,
         };
@@ -1329,11 +1346,11 @@ export class FetchTasklet {
         let proxy: ZigURL? = null;
         if (proxy_opt := fetch_options.proxy) {
             if (!proxy_opt.isEmpty()) {
-                if (!jsc_vm.transpiler.env.isNoProxy(url.hostname, url.host)) {
+                if (fetch_options.bypass_pool || !jsc_vm.transpiler.env.isNoProxy(url.hostname, url.host)) {
                     proxy = proxy_opt;
                 }
             }
-        } else if (fetch_options.unix_socket_path.length() == 0) {
+        } else if (!fetch_options.bypass_pool && fetch_options.unix_socket_path.length() == 0) {
             if (env_proxy := jsc_vm.transpiler.env.getHttpProxyFor(url)) {
                 if (env_proxy.href.len > 0) {
                     const old_url_len = url.href.len;
@@ -1382,6 +1399,8 @@ export class FetchTasklet {
                 .verbose = fetch_options.verbose,
                 .tls_props = fetch_options.ssl_config,
                 .compress = fetch_options.compress,
+                .pool = fetch_options.pool,
+                .bypass_pool = fetch_options.bypass_pool,
             },
         );
 

@@ -56,6 +56,9 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 680A–685A 进展（`release` 实测，累计维持 `2,170 / 2,339 (92.8%)`，剩余 `169`）**：
+  - `test/js/web/fetch/fetch-http3-client.test.ts` 69->77 pass / 5 fail（落地 `Bun.FetchSession`、`PoolOptions`、`HTTPContext`/`HTTPThread` `pool_id` 隔离、`h3_client` GOAWAY 与幂等重放规则）
+  - `test/cli/install/redacted-config-logs.test.ts` 66->85 pass / 13 fail（`repository`/`PackageManagerTask`/`runTasks`/`patchPackage`/`picohttp`/`tree_printer`/`extract_tarball`/`resolution`/`update_scope`/`CommandLineArguments`/`PackageJSONEditor`/`install_with_manager`/`pm_view_command`/`audit_command`/`Tree`）
 - **2026-12-06 Batches 677R–679A 新增转绿（`release` 实测，累计 `1,821` 绿 + `349` 冻结 = `2,170 / 2,339 (92.8%)`，剩余 `169`）**：
   - `test/js/bun/net/socket-retention.test.ts` (7 pass, 1 skip, 0 fail, `release` 0.82s; `UpgradedDuplex.cp` 以非拥有 `JSValue` 影子缓存替代 `Strong.Optional`)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 61->66 pass / 32 fail（`fmt.cp` `HighlighterRedactedKeyword` 增加 `password` + `ini.cp` `endsWith` 精确键名匹配）；`quic-sni.test.ts` `peerMaxIdleTimeout: 5n` 转绿（`endpoint.cp` `lsquic_engine_set_idle_timeout_ms` + `DEFAULT_MAX_IDLE_TIMEOUT_SECS = 10`）

@@ -25,6 +25,9 @@ export @root struct Stream {
     request_body_done: bool = false,
     is_streaming_body: bool = false,
     headers_delivered: bool = false,
+    headers_sent: bool = false,
+    read_paused: bool = false,
+    peer_rejected: bool = false,
     pending_request_write: bool = false,
 
     fn deinit(*_) {

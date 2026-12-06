@@ -89,6 +89,8 @@ pub const install_params: []const ParamType = &(shared_params ++ [
 ]);
 
 pub const update_params: []const ParamType = &(shared_params_no_prod ++ [
+    clap.parseParam("-d, --dev                             Update only devDependencies") catch unreachable,
+    clap.parseParam("-D, --development") catch unreachable,
     clap.parseParam("-p, --production                      Only update dependencies and optionalDependencies (alias: --prod)") catch unreachable,
     clap.parseParam("--latest                              Update packages to their latest versions") catch unreachable,
     clap.parseParam("-i, --interactive                     Show an interactive list of outdated packages to select for update") catch unreachable,
@@ -1150,6 +1152,8 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.exact = args.flag("--exact");
         cli.analyze = args.flag("--analyze");
         cli.only_missing = args.flag("--only-missing");
+    } else if (comptime subcommand == .update) {
+        cli.development = args.flag("--development") || args.flag("--dev");
     }
 
     if (concurrency := args.option("--concurrent-scripts")) {

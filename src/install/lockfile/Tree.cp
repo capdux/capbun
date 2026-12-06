@@ -626,7 +626,7 @@ pub fn isFilteredDependencyOrWorkspace(
                 continue;
             }
             if (!Dependency.isSafeInstallFolderName(dep_name)) {
-                builder.maybeReportError("Invalid dependency name \"{f}\"", .{bun.fmt.forTerminal(dependency.name.fmt(builder.buf()))});
+                builder.maybeReportError("invalid dependency name \"{f}\"", .{bun.fmt.forTerminal(dependency.name.fmt(builder.buf()))});
                 continue;
             }
 
@@ -846,12 +846,12 @@ pub fn isFilteredDependencyOrWorkspace(
 
             if (as_defined && !dep.behavior.isPeer()) {
                 builder.maybeReportError("Package \"{f}@{f}\" has a dependency loop\n  Resolution: \"{f}@{f}\"\n  Dependency: \"{f}@{f}\"", .{
-                    builder.packageName(package_id),
-                    builder.packageVersion(package_id),
-                    builder.packageName(res_id),
-                    builder.packageVersion(res_id),
-                    dependency.name.fmt(builder.buf()),
-                    dependency.version.literal.fmt(builder.buf()),
+                    bun.fmt.forTerminal(builder.packageName(package_id)),
+                    bun.fmt.forTerminal(builder.packageVersion(package_id)),
+                    bun.fmt.forTerminal(builder.packageName(res_id)),
+                    bun.fmt.forTerminal(builder.packageVersion(res_id)),
+                    bun.fmt.forTerminal(dependency.name.fmt(builder.buf())),
+                    bun.fmt.forTerminal(dependency.version.literal.fmt(builder.buf())),
                 });
                 return err.DependencyLoop;
             }

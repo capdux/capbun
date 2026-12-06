@@ -148,6 +148,16 @@ pub const ShouldContinue = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const PoolBypass = enum(u2) {
+    off = 0,
+    not_this_hop = 1,
+    this_hop = 2,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const PendingH2Resolution = union(enum) {
     h2: *H2.ClientSession,
     h1,
@@ -257,6 +267,12 @@ pub fn wrapped_callback(ptr: HttpCallbackCtx, async_http: *AsyncHTTP, result: HT
     pub const ReleaseAtShutdownFn = _ReleaseAtShutdownFn;
 };
 
+pub const PoolOptions = struct {
+    id: u64 = 0,
+    idle_timeout_seconds: u32 = 0,
+    max_idle_sockets: u16 = 0,
+};
+
 pub const Flags = packed struct(u32) {
     disable_timeout: bool = false,
     disable_keepalive: bool = false,
@@ -277,7 +293,8 @@ pub const Flags = packed struct(u32) {
     force_http3: bool = false,
     h3_retried: bool = false,
     is_waiting_cert_verification: bool = false,
-    _: u10 = 0,
+    pool_bypass: PoolBypass = .off,
+    _: u8 = 0,
 };
 
 pub const ThreadlocalAsyncHTTP = struct {
@@ -323,6 +340,7 @@ unix_socket_path: bun.jsc.ZigString.Slice = bun.jsc.ZigString.Slice.empty,
 compress: ?CompressBodyMod.CompressOption = null,
 compressed_request_body: std.ArrayListUnmanaged(u8) = .{},
 compressed_body_len: usize = 0,
+pool: PoolOptions = .{},
 
 pub fn deinit(self: *HTTPClient) void {
         if ((self.redirect.len > 0)) {
@@ -391,9 +409,18 @@ pub fn pooledSocketVerification(self: HTTPClient) PeerVerification {
         return self.flags.reused_socket_verification.max(self.socketVerification());
 }
 
+pub fn bypassesPool(self: HTTPClient) bool {
+        return (self.flags.pool_bypass == .this_hop);
+}
+
+pub fn holdsOffReceiving(self: HTTPClient) bool {
+    _ = self;
+        return false;
+}
+
 pub fn isKeepAlivePossible(self: HTTPClient) bool {
         if (comptime bun.FeatureFlags.enable_keepalive) {
-            if ((self.state.flags.allow_keepalive and (!self.flags.disable_keepalive))) {
+            if (((self.state.flags.allow_keepalive and (!self.flags.disable_keepalive)) and (!self.bypassesPool()))) {
                 return true;
             }
         }
@@ -907,7 +934,7 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
                 header_count = (header_count + 1);
             }
         }
-        if (((!override_connection_header) and (!self.flags.disable_keepalive))) {
+        if ((((!override_connection_header) and (!self.flags.disable_keepalive)) and (!self.bypassesPool()))) {
             request_headers_buf[cp_cast_int(usize, header_count)] = connection_header;
             header_count = (header_count + 1);
         }
@@ -957,6 +984,9 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
         _ = body_out_str.reset();
         _ = assert((self.state.response_message_buffer.list.capacity == 0));
         self.state = InternalState.init(body, body_out_str);
+        if ((self.flags.pool_bypass != .off)) {
+            self.flags.pool_bypass = (if (self.isHTTPS()) .this_hop else .not_this_hop);
+        }
         if (self.isHTTPS()) {
             _ = self.start_(true);
         } else {
@@ -1050,7 +1080,7 @@ pub fn onPreconnect(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCon
         _ = self.unregisterAbortTracker();
         const verification = self.pooledSocketVerification();
         const ctx = self.getSslCtx(is_ssl);
-        _ = ctx.releaseSocket(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), verification, self.url.hostname, self.url.getPortAuto(), self.tls_props, null, "", 0, 0, null, self.unix_socket_path.slice());
+        _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), verification, self.url.hostname, self.url.getPortAuto(), self.tls_props, null, "", 0, 0, null, self.unix_socket_path.slice(), self.pool);
         _ = self.state.reset(self.allocator);
         self.state.response_stage = .done;
         self.state.request_stage = .done;
@@ -1803,7 +1833,7 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
                     _ = &t;
                     _ = t.detachOwner(self);
                 }
-                _ = ctx.releaseSocket(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, tunnel, (if ((tunnel != null)) self.url.hostname else ""), (if ((tunnel != null)) self.url.getPortAuto() else 0), (if ((tunnel != null)) self.proxyAuthHash() else 0), null, self.unix_socket_path.slice());
+                _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, tunnel, (if ((tunnel != null)) self.url.hostname else ""), (if ((tunnel != null)) self.url.getPortAuto() else 0), (if ((tunnel != null)) self.proxyAuthHash() else 0), null, self.unix_socket_path.slice(), self.pool);
             } else {
                 if (self.proxy_tunnel) |tunnel| {
                     _ = &tunnel;
@@ -1875,7 +1905,7 @@ pub fn doRedirect(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext
             if (((((self.state.request_stage == .done) and self.isKeepAlivePossible()) and (!socket.isClosedOrHasError())) and (((!is_ssl) or (self.http_proxy != null)) or (self.hostname == null)))) {
                 _ = log("Keep-Alive release in redirect", .{});
                 _ = assert((self.connected_url.hostname.len > 0));
-                _ = ctx.releaseSocket(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, null, "", 0, 0, null, self.unix_socket_path.slice());
+                _ = ctx.releaseSocketWithPool(socket, (self.flags.did_have_handshaking_error and (!self.flags.reject_unauthorized)), self.pooledSocketVerification(), self.connected_url.hostname, self.connected_url.getPortAuto(), self.tls_props, null, "", 0, 0, null, self.unix_socket_path.slice(), self.pool);
             } else {
                 _ = NewHTTPContext(is_ssl).closeSocket(socket);
             }

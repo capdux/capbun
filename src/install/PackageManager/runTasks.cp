@@ -630,6 +630,16 @@ pub fn runTasks(
         const _resolve_guard = PutBackGuard<@TypeOf(manager.preallocated_resolve_tasks), @TypeOf(task.*)>{ pool: &manager.preallocated_resolve_tasks, item: task };
         manager.decrementPendingTasks();
 
+        if (clone_output := task.git_clone_output) {
+            defer {
+                manager.allocator.free(clone_output);
+                task.git_clone_output = null;
+            }
+            if (clone_output.len > 0) {
+                Output.errorWriter().print("{f}", .{ bun.fmt.redacted(bun.fmt.escapeControlCharsMultiline(clone_output)) }) catch {};
+            }
+        }
+
         if (task.log.msgs.items.len > 0) {
             task.log.print(Output.errorWriter())?;
             if (task.log.errors > 0) {

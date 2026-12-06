@@ -8,7 +8,7 @@ pub const PercentEncoding = url_mod.PercentEncoding;
 import { Headers } from "./Headers.cp";
 import { HTTPThread } from "./HTTPThread.cp";
 import { Encoding } from "../http_types/Encoding.cp";
-import { HTTPClient, HTTPClientResult } from "./http.cp";
+import { HTTPClient, HTTPClientResult, PoolOptions } from "./http.cp";
 import { FetchRedirect } from "../http_types/FetchRedirect.cp";
 
 type MutableString = bun.MutableString;
@@ -50,6 +50,8 @@ export struct Options {
     reject_unauthorized: bool? = null,
     tls_props: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null,
     compress: bun.http.compress_body.CompressOption? = null,
+    pool: PoolOptions = .{},
+    bypass_pool: bool = false,
 }
 
 pub const Channel8 = bun.threading.Channel(HTTPClientResult, { Static: 8 });
@@ -295,6 +297,10 @@ export @root @value struct AsyncHTTP {
             async_http.client.tls_props = val;
         }
         async_http.client.compress = options.compress;
+        async_http.client.pool = options.pool;
+        if (options.bypass_pool) {
+            async_http.client.flags.pool_bypass = .not_this_hop;
+        }
 
         if (proxy := options.http_proxy) {
             if (proxy.username.len > 0) {

@@ -258,6 +258,7 @@ const DependencyID = bun.install.DependencyID;
 const Features = bun.install.Features;
 const PackageID = bun.install.PackageID;
 const Resolution = bun.install.Resolution;
+const resolution = bun.install.resolution;
 const buntaghashbuf_make = bun.install.buntaghashbuf_make;
 const initializeStore = bun.install.initializeStore;
 const invalid_package_id = bun.install.invalid_package_id;
@@ -285,9 +286,9 @@ pub fn nodeModulesFolderForDependencyID(iterator: *Lockfile.Tree.Iterator(.node_
         return null;
 }
 
-pub fn printResolutionLabel(label: *std.array_list.Managed(u8), resolution: *const Resolution, strbuf: []const u8) []const u8 {
+pub fn printResolutionLabel(label: *std.array_list.Managed(u8), _p_resolution: *const Resolution, strbuf: []const u8) []const u8 {
         _ = label.clearRetainingCapacity();
-        _ = bun.handleOom(label.writer().print("{f}", .{ resolution.fmt(strbuf, .posix) }));
+        _ = bun.handleOom(label.writer().print("{f}", .{ _p_resolution.fmt(strbuf, .posix) }));
         return label.items;
 }
 
@@ -398,7 +399,7 @@ pub fn pkgInfoForNameAndVersion(lockfile: *Lockfile, iterator: *Lockfile.Tree.It
             const folder = folder_opt.?;
             return .{ pkg_id, folder };
         }
-        _ = Output.prettyErrorln("\n<r><red>error<r>: Found multiple versions of <b>{s}<r>, please specify a precise version from the following list:<r>\n", .{ name });
+        _ = Output.prettyErrorln("\n<r><red>error<r>: Found multiple versions of <b>{f}<r>, please specify a precise version from the following list:<r>", .{ bun.fmt.forTerminal(name) });
         var i: usize = 0;
         _ = &i;
         while ((i < pairs.items.len)) : (i = (i + 1)) {
@@ -782,11 +783,14 @@ _ = Output.prettyError("<r><red>error<r> migrating lockfile:<r> {s}\n<r>", .{ @e
             _ = Output.err(e, "failed to write patch to temp file", .{});
             _ = Global.crash();
         }
-        const unescaped_patch_filename = bun.handleOom(std.fmt.allocPrint(manager.allocator, "{s}.patch", .{ patch_key }));
+        var filename_buf = std.ArrayList(u8).empty;
+        _ = &filename_buf;
         defer {
-        _ = manager.allocator.free(unescaped_patch_filename);
+        _ = filename_buf.deinit(manager.allocator);
         }
-        var patch_filename: []const u8 = unescaped_patch_filename;
+        _ = bun.handleOom(resolution.appendWithoutUrlCredentials((&filename_buf), manager.allocator, patch_key));
+        _ = bun.handleOom(filename_buf.appendSlice(manager.allocator, ".patch"));
+        var patch_filename: []const u8 = filename_buf.items;
         _ = &patch_filename;
         var deinit = false;
         _ = &deinit;
@@ -800,6 +804,11 @@ _ = Output.prettyError("<r><red>error<r> migrating lockfile:<r> {s}\n<r>", .{ @e
         var ___guard_patch_fn_moved = false; _ = &___guard_patch_fn_moved;
         defer if (!___guard_patch_fn_moved) { ___guard_patch_fn_moved = true; const __T = @TypeOf(_guard_patch_fn); if (@typeInfo(__T) == .optional) { if (_guard_patch_fn) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_patch_fn.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_patch_fn; _drop_val.__cp_deinit(); } };
         const path_in_patches_dir = bun.path.joinZ((&.{ manager.options.patch_features.commit.patches_dir, patch_filename }), .posix);
+        if (manager.options.dry_run) {
+            _ = Output.pretty("<r><d>dry run:<r> would write {f} and add <b>{f}<r> to patchedDependencies\n", .{ bun.fmt.escapeControlChars(path_in_patches_dir), bun.fmt.forTerminal(patch_key) });
+            _ = Output.flush();
+            _ = Global.exit(0);
+        }
         var nodefs = bun.jsc.Node.fs.NodeFS{  };
         _ = &nodefs;
         const args = bun.jsc.Node.fs.Arguments.Mkdir{ .path = .{ .string = bun.PathString.init(manager.options.patch_features.commit.patches_dir) } };

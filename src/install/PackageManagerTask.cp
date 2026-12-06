@@ -182,6 +182,7 @@ fn readAndExtract(
     @"err": anyerror? = null,
     package_manager: *PackageManager,
     apply_patch_task: (*PatchTask)? = null,
+    git_clone_output: string? = null,
     next: (*PackageManagerTask)? = null,
 
     static fn callback(task: *ThreadPool.Task) {
@@ -292,7 +293,12 @@ fn readAndExtract(
                 const url = task_ptr.request.git_clone.url.slice();
                 let attempt: u8 = 1;
                 let dir_opt: (std.fs.Dir)? = null;
+                let last_err: anyerror? = null;
+                let clone_output = std.array_list.Managed(u8).init(manager.allocator);
+                defer clone_output.deinit();
+
                 if (https := Repository.tryHTTPS(url)) {
+                    bun.handleOom(clone_output.writer().print("git clone {f}\n", .{ bun.fmt.forTerminal(https) }));
                     dir_opt = Repository.download(
                         manager.allocator,
                         task_ptr.request.git_clone.env,
@@ -302,25 +308,16 @@ fn readAndExtract(
                         name,
                         https,
                         attempt,
+                        &clone_output,
                     ) catch e => {
-                        // Exit early if git checked and could
-                        // not find the repository, skip ssh
-                        if (e == error.RepositoryNotFound) {
-                            task_ptr.@"err" = e;
-                            task_ptr.status = Status.fail;
-                            task_ptr.data = { git_clone: bun.invalid_fd };
-                            return;
-                        }
-
-                        task_ptr.@"err" = e;
-                        task_ptr.status = Status.fail;
-                        task_ptr.data = { git_clone: bun.invalid_fd };
+                        last_err = e;
                         attempt += 1;
                         null
                     };
                 }
                 if (dir_opt == null) {
                     if (ssh := Repository.trySSH(url)) {
+                        bun.handleOom(clone_output.writer().print("git clone {f}\n", .{ bun.fmt.forTerminal(ssh) }));
                         dir_opt = Repository.download(
                             manager.allocator,
                             task_ptr.request.git_clone.env,
@@ -330,16 +327,16 @@ fn readAndExtract(
                             name,
                             ssh,
                             attempt,
+                            &clone_output,
                         ) catch e => {
-                            task_ptr.@"err" = e;
-                            task_ptr.status = Status.fail;
-                            task_ptr.data = { git_clone: bun.invalid_fd };
-                            return;
+                            last_err = e;
+                            null
                         };
-                    } else if (task_ptr.status != Status.fail) {
+                    } else if (last_err == null) {
                         // Neither matcher recognized the URL (`file://`,
                         // `git://`, ...); clone with the URL as written
                         // instead of finishing with zeroed task data.
+                        bun.handleOom(clone_output.writer().print("git clone {f}\n", .{ bun.fmt.forTerminal(url) }));
                         dir_opt = Repository.download(
                             manager.allocator,
                             task_ptr.request.git_clone.env,
@@ -349,21 +346,31 @@ fn readAndExtract(
                             name,
                             url,
                             attempt,
+                            &clone_output,
                         ) catch e => {
-                            task_ptr.@"err" = e;
-                            task_ptr.status = Status.fail;
-                            task_ptr.data = { git_clone: bun.invalid_fd };
-                            return;
+                            last_err = e;
+                            null
                         };
-                    } else {
-                        return;
                     }
                 }
 
-                const dir = dir_opt.?;
-                task_ptr.@"err" = null;
-                task_ptr.data = { git_clone: bun.FD.fromStdDir(dir) };
-                task_ptr.status = Status.success;
+                if (dir := dir_opt) {
+                    task_ptr.@"err" = null;
+                    task_ptr.data = { git_clone: bun.FD.fromStdDir(dir) };
+                    task_ptr.status = Status.success;
+                } else {
+                    task_ptr.@"err" = last_err ?? error.InstallFailed;
+                    task_ptr.status = Status.fail;
+                    task_ptr.data = { git_clone: bun.invalid_fd };
+                    task_ptr.git_clone_output = bun.handleOom(clone_output.toOwnedSlice());
+                    task_ptr.log.addErrorFmt(
+                        null,
+                        logger.Loc.Empty,
+                        manager.allocator,
+                        "\"git clone\" for \"{f}\" failed",
+                        .{ bun.fmt.forTerminal(name) },
+                    ) catch unreachable;
+                }
             },
             .git_checkout => {
                 const git_checkout = &task_ptr.request.git_checkout;

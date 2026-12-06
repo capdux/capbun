@@ -399,6 +399,7 @@ pub struct TopFormatter {
         allocator: std.mem.Allocator,
         _env: DotEnv.Map,
         argv: []const string,
+        stderr_out: (*std.array_list.Managed(u8))?,
     ): string! {
         let env = _env;
         let std_map = env.stdEnvMap(allocator)?;
@@ -417,9 +418,27 @@ pub struct TopFormatter {
                 env_map: std_map.get(),
             })?;
 
+        let keep_stdout = false;
+        defer {
+            if (!keep_stdout) allocator.free(result.stdout);
+            allocator.free(result.stderr);
+        }
+
+        if (out := stderr_out) {
+            if (result.stderr.len > 0) {
+                bun.handleOom(out.appendSlice(result.stderr));
+                if (result.stderr[result.stderr.len - 1] != '\n') {
+                    bun.handleOom(out.append('\n'));
+                }
+            }
+        }
+
         switch (result.term) {
             .Exited sig => {
-                if (sig == 0) return result.stdout;
+                if (sig == 0) {
+                    keep_stdout = true;
+                    return result.stdout;
+                }
                 if (
                 // remote: The page could not be found <-- for non git
                 // remote: Repository not found. <-- for git
@@ -549,6 +568,7 @@ pub struct TopFormatter {
         name: string,
         url: string,
         attempt: u8,
+        stderr_out: (*std.array_list.Managed(u8))?,
     ): std.fs.Dir! {
         bun.analytics.Features.git_dependencies += 1;
         const hex = bun.fmt.hexIntLower(task_id.get());
@@ -563,14 +583,14 @@ pub struct TopFormatter {
                 allocator,
                 env,
                 &fetch_argv,
+                stderr_out,
             ) catch e => {
-                const err_args = .{ name };
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
                     allocator,
-                    "\"git fetch\" for \"{s}\" failed",
-                    err_args,
+                    "\"git fetch\" for \"{f}\" failed",
+                    .{ bun.fmt.forTerminal(name) },
                 ) catch unreachable;
                 return e;
             };
@@ -593,8 +613,8 @@ pub struct TopFormatter {
                 target,
             ];
 
-            * = exec(allocator, env, &clone_argv) catch e => {
-                if (e == error.RepositoryNotFound || e == error.InstallFailed || attempt > 1) {
+            * = exec(allocator, env, &clone_argv, stderr_out) catch e => {
+                if (stderr_out == null && attempt > 1) {
                     log.addErrorFmt(
                         null,
                         logger.Loc.Empty,
@@ -632,13 +652,14 @@ pub struct TopFormatter {
             allocator,
             Repository.shared_env.get(allocator, env),
             if (committish.len > 0) &argv_with_commit else &argv_no_commit,
+            null,
         ) catch e => {
             log.addErrorFmt(
                 null,
                 logger.Loc.Empty,
                 allocator,
-                "no commit matching \"{s}\" found for \"{s}\" (but repository exists)",
-                .{ committish, name },
+                "no commit matching \"{f}\" found for \"{f}\" (but repository exists)",
+                .{ bun.fmt.escapeControlChars(committish), bun.fmt.forTerminal(name) },
             ) catch unreachable;
             return e;
         }, " \t\r\n");
@@ -703,7 +724,7 @@ pub struct TopFormatter {
                 target,
             ];
 
-            * = exec(allocator, env, &clone_argv) catch e => {
+            * = exec(allocator, env, &clone_argv, null) catch e => {
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
@@ -718,7 +739,7 @@ pub struct TopFormatter {
             const folder = Path.joinAbsString(PackageManager.get().cache_directory_path, &folder_parts, .auto);
             const checkout_argv: [6]string = [ "git", "-C", folder, "checkout", "--quiet", resolved ];
 
-            * = exec(allocator, env, &checkout_argv) catch e => {
+            * = exec(allocator, env, &checkout_argv, null) catch e => {
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
