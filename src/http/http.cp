@@ -393,7 +393,7 @@ fn printRequest(protocol: Protocol, request: bun.picohttp.Request, url: string, 
     if (bun.Output.enable_ansi_colors_stderr) {
         prefix = bun.Output.prettyFmt("<r><d>[fetch]<r> ", true);
     }
-    bun.Output.errorWriter().print("{s}> {s} {s} {s}\n", [prefix, ver, request_.method, request_.path]) catch {};
+    bun.Output.errorWriter().print("{s}> {s} {s} {f}\n", [prefix, ver, request_.method, bun.fmt.redactedNpmUrl(url)]) catch {};
     for (header in request_.headers) {
         bun.Output.errorWriter().print("{s}> {f}\n", [prefix, header]) catch {};
     }

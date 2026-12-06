@@ -472,7 +472,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             continue;
                                                                         }
                                                                         const name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(dependency_id))]) else dependencies[@as(usize, @intCast(dependency_id))].name).slice(string_bytes);
-                                                                        const resolution = resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto);
+                                                                        const resolution = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto));
                                                                         if ((index < (sorted_dependencies.len - 1))) {
                                                                             _ = Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
                                                                         } else {
@@ -615,7 +615,7 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
                         }
                     }
                 }
-                const directory_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ resolutions[@as(usize, @intCast(id))].fmt(string_bytes, .auto) });
+                const directory_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ bun.fmt.forTerminal(resolutions[@as(usize, @intCast(id))].fmt(string_bytes, .auto)) });
                 if (std.mem.indexOf(u8, path, "node_modules")) |j| {
                     _ = &j;
                     _ = Output.prettyln("{s}<d>@{s}<r>", .{ path[0..(j - 1)], directory_version });
@@ -695,7 +695,7 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             }
             var resolution_buf: [512]u8 = undefined;
             _ = &resolution_buf;
-            const package_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto) });
+            const package_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto)) });
             _ = Output.prettyln("{s}<d>@{s}<r>", .{ package_name, package_version });
         }
 }

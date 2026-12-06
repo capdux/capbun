@@ -73,7 +73,7 @@ public:
             return nullptr;
         }
 
-        return us_socket_close((us_socket_t *) this, 0, nullptr);
+        return Super::close();
     }
 
     enum SendStatus : int {

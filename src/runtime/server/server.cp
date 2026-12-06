@@ -2698,6 +2698,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 break :request_body_length null;
             };
 
+            if (comptime !Ctx.is_h3) {
+                // Earlier responses of this read leave before JavaScript runs (the 413 above runs none).
+                resp.sendCorked();
+                resp.sendWhenComplete();
+            }
+
             _.onPendingRequest();
 
             if (comptime Environment.isDebug) {
@@ -2867,6 +2873,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 resp.endWithoutBody(true);
                 return;
             }
+            resp.sendCorked();
+            resp.sendWhenComplete();
             _.pending_requests += 1;
             req.setYield(false);
             let ctx = bun.handleOom(_.request_pool_allocator.tryGet());

@@ -230,6 +230,48 @@ pub fn redactedNpmUrl(str: string): RedactedNpmUrlFormatter {
     };
 }
 
+pub fn Redacted(comptime T: type): type {
+    return struct {
+        value: T;
+
+        pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
+            const is_str = comptime (T == string || T == []u8 || T == [:0]const u8 || T == [:0]u8 || (@typeInfo(T) == .pointer && @typeInfo(@typeInfo(T).pointer.child) == .array && @typeInfo(@typeInfo(T).pointer.child).array.child == u8));
+            const text: string = if (comptime is_str)
+                _.value
+            else
+                std.fmt.allocPrint(bun.default_allocator, "{f}", [_.value]) catch return error.WriteFailed;
+            defer if (comptime !is_str) bun.default_allocator.free(text);
+
+            if (strings.indexOf(text, "://") == null) {
+                writer.writeAll(text)?;
+                return;
+            }
+            const formatter = redactedNpmUrl(text);
+            formatter.format(writer)?;
+        }
+    };
+}
+
+pub fn redacted(value: auto): Redacted(@TypeOf(value)) {
+    return { value: value };
+}
+
+pub fn ForTerminal(comptime T: type): type {
+    return struct {
+        value: T;
+
+        pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
+            const text = std.fmt.allocPrint(bun.default_allocator, "{f}", [redacted(_.value)]) catch return error.WriteFailed;
+            defer bun.default_allocator.free(text);
+            formatEscapedControlChars(text, false, writer)?;
+        }
+    };
+}
+
+pub fn forTerminal(value: auto): ForTerminal(@TypeOf(value)) {
+    return { value: value };
+}
+
 pub struct RedactedSourceFormatter {
     text: string;
 

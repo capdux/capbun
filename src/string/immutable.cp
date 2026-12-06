@@ -380,6 +380,7 @@ pub fn startsWithSecret(str: string): TextRange? {
     if (auth_token := startsWithRedactedItem(str, "_authToken")) return auth_token;
     if (email := startsWithRedactedItem(str, "email")) return email;
     if (password := startsWithRedactedItem(str, "_password")) return password;
+    if (password := startsWithRedactedItem(str, "password")) return password;
     if (token := startsWithRedactedItem(str, "token")) return token;
 
     if (startsWithUUID(str)) return TextRange{ offset: 0, len: 36 };

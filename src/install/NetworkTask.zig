@@ -228,26 +228,31 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
         defer if (!__tmp_guard_moved) { __tmp_guard_moved = true; const __T = @TypeOf(tmp_guard); if (@typeInfo(__T) == .optional) { if (tmp_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { tmp_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = tmp_guard; _drop_val.__cp_deinit(); } };
         const tmp = tmp_guard.val;
         if ((tmp.tag == .Dead)) {
-            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", .{ bun.fmt.QuotedFormatter{ .text = base_url }, bun.fmt.QuotedFormatter{ .text = name } });
+            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", .{ bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = base_url }), bun.fmt.QuotedFormatter{ .text = name } });
             return error.InvalidURL;
         }
         if ((!(tmp.hasPrefixComptime("https://") or tmp.hasPrefixComptime("http://")))) {
-            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", .{ tmp });
+            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", .{ bun.fmt.redacted(tmp) });
             return error.InvalidURL;
         }
-        var tmp_utf8 = tmp.toUTF8(stack_alloc);
-        _ = &tmp_utf8;
-        defer {
-        _ = tmp_utf8.deinit();
+        const url_bytes = try tmp.toOwnedSlice(allocator);
+        {
+            const joined = URL.parse(url_bytes);
+            const registry = URL.parse(base_url);
+            var registry_dir_end: usize = 0;
+            _ = &registry_dir_end;
+            if (strings.lastIndexOfChar(registry.pathname, 47)) |idx| {
+                _ = &idx;
+                registry_dir_end = (idx + 1);
+            }
+            const registry_dir = registry.pathname[0..registry_dir_end];
+            if (((((!strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.protocol, registry.protocol)) or (!strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.hostname, registry.hostname))) or (joined.getPortAuto() != registry.getPortAuto())) or (!strings.hasPrefix(joined.pathname, registry_dir)))) {
+                _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "invalid package name {f}: manifest URL {f} is not on registry {f}", .{ bun.fmt.QuotedFormatter{ .text = name }, bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = url_bytes }), bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = scope.url.href }) });
+                _ = allocator.free(url_bytes);
+                return error.InvalidURL;
+            }
         }
-        const tmp_slice = tmp_utf8.slice();
-        const scheme_end = ((strings.indexOf(base_url, "://")) orelse (0));
-        const matches_base = (((tmp_slice.len >= base_url.len) and strings.eqlCaseInsensitiveASCIIIgnoreLength(tmp_slice[0..scheme_end], base_url[0..scheme_end])) and strings.eqlLong(tmp_slice[scheme_end..base_url.len], base_url[scheme_end..], true));
-        if ((!matches_base)) {
-            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "manifest URL \"{f}\" is not on registry \"{s}\"", .{ tmp, scope.url.href });
-            return error.InvalidURL;
-        }
-        break :blk try tmp.toOwnedSlice(allocator);
+        break :blk url_bytes;
 };
         var url_authorization: ?[]const u8 = try stripUrlUserinfoAuth(allocator, (&self.url_buf));
         _ = &url_authorization;
@@ -370,7 +375,7 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
             self.url_buf = tarball_url;
         }
         if ((!(strings.hasPrefixComptime(self.url_buf, "https://") or strings.hasPrefixComptime(self.url_buf, "http://")))) {
-            _ = try self.package_manager.log.addErrorFmt(null, .{}, allocator, "Expected tarball URL to start with https:// or http://, got {f} while fetching package {f}", .{ bun.fmt.QuotedFormatter{ .text = self.url_buf }, bun.fmt.QuotedFormatter{ .text = (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else tarball.name).slice() } });
+            _ = try self.package_manager.log.addErrorFmt(null, .{}, allocator, "Expected tarball URL to start with https:// or http://, got {f} while fetching package {f}", .{ bun.fmt.forTerminal(bun.fmt.QuotedFormatter{ .text = self.url_buf }), bun.fmt.QuotedFormatter{ .text = (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else tarball.name).slice() } });
             return error.InvalidURL;
         }
         var url_authorization: ?[]const u8 = try stripUrlUserinfoAuth(allocator, (&self.url_buf));

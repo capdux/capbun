@@ -1,6 +1,7 @@
 import std from "std";
 import bun from "bun";
 import { sourceMapModeFromJS } from "../bundler_jsc/source_map_mode_jsc.zig";
+import { PercentEncoding } from "../url/url.cp";
 
 const root = @This();
 const OOM = bun.OOM;
@@ -2088,14 +2089,63 @@ pub struct NpmRegistryParser {
 }
 
 pub struct NpmRegistry {
-    url: []const u8,
-    username: []const u8,
-    password: []const u8,
-    token: []const u8,
-    email: []const u8,
+    url: []const u8 = "",
+    username: []const u8 = "",
+    password: []const u8 = "",
+    token: []const u8 = "",
+    email: []const u8 = "",
+    auth: []const u8 = "",
+
+    pub fn hasCredentials(): bool {
+        return _.token.len > 0 || _.auth.len > 0 || _.username.len > 0 || _.password.len > 0;
+    }
+
+    pub static fn fromUrl(allocator: std.mem.Allocator, str: []const u8): NpmRegistry ! OOM {
+        const url = bun.URL.parse(str);
+        let registry = NpmRegistry{};
+
+        if (url.username.len > 0 && url.password.len > 0) {
+            registry.username = PercentEncoding.decodeAlloc(allocator, url.username) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => url.username,
+            };
+            registry.password = PercentEncoding.decodeAlloc(allocator, url.password) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => url.password,
+            };
+        } else if (url.username.len > 0) {
+            const username = PercentEncoding.decodeAlloc(allocator, url.username) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => url.username,
+            };
+            if (bun.strings.containsAny(username, "\r\n\x00")) {
+                registry.username = username;
+            } else {
+                const user = std.fmt.allocPrint(allocator, "{s}:", .{username})?;
+                let auth_buf = allocator.alloc(u8, bun.base64.encodeLen(user))?;
+                const len = bun.base64.encode(auth_buf, user);
+                registry.auth = auth_buf[0..len];
+            }
+        } else if (url.password.len > 0) {
+            registry.token = PercentEncoding.decodeAlloc(allocator, url.password) catch |e| switch (e) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => url.password,
+            };
+        } else {
+            registry.url = url.href;
+            return registry;
+        }
+
+        if (url.pathname.len > 1) {
+            registry.url = std.fmt.allocPrint(allocator, "{s}://{f}/{s}/", .{ url.displayProtocol(), url.displayHost(), std.mem.trim(u8, url.pathname, "/") })?;
+        } else {
+            registry.url = std.fmt.allocPrint(allocator, "{s}://{f}/", .{ url.displayProtocol(), url.displayHost() })?;
+        }
+        return registry;
+    }
 
     pub fn dupe(allocator: std.mem.Allocator): NpmRegistry {
-        let buf = bun.handleOom(allocator.alloc(u8, _.url.len + _.username.len + _.password.len + _.token.len + _.email.len));
+        let buf = bun.handleOom(allocator.alloc(u8, _.url.len + _.username.len + _.password.len + _.token.len + _.email.len + _.auth.len));
 
         let out = NpmRegistry{
             url: "",
@@ -2103,6 +2153,7 @@ pub struct NpmRegistry {
             password: "",
             token: "",
             email: "",
+            auth: "",
         };
 
         let i: usize = 0;
@@ -2123,6 +2174,7 @@ pub struct NpmRegistry {
         out.password = reader.readValue(ConstBytes)?;
         out.token = reader.readValue(ConstBytes)?;
         out.email = reader.readValue(ConstBytes)?;
+        out.auth = reader.readValue(ConstBytes)?;
         return out;
     }
 
@@ -2132,6 +2184,7 @@ pub struct NpmRegistry {
         writer.writeValue(@typeOf(_.password), _.password)?;
         writer.writeValue(@typeOf(_.token), _.token)?;
         writer.writeValue(@typeOf(_.email), _.email)?;
+        writer.writeValue(@typeOf(_.auth), _.auth)?;
     }
 
     pub const Parser = NpmRegistryParser;

@@ -335,29 +335,48 @@ pub const ForTarballError = OOM || error{
             const tmp = tmp_guard.val;
 
             if (tmp.tag == .Dead) {
-                logUrlError(_.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", [ bun.fmt.QuotedFormatter{ text: base_url }, bun.fmt.QuotedFormatter{ text: name } ]);
+                logUrlError(_.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", [ bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: base_url }), bun.fmt.QuotedFormatter{ text: name } ]);
                 return error.InvalidURL;
             }
 
             if (!(tmp.hasPrefixComptime("https://") || tmp.hasPrefixComptime("http://"))) {
-                logUrlError(_.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", [ tmp ]);
+                logUrlError(_.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", [ bun.fmt.redacted(tmp) ]);
                 return error.InvalidURL;
             }
 
-            let tmp_utf8 = tmp.toUTF8(stack_alloc);
-            defer tmp_utf8.deinit();
-            const tmp_slice = tmp_utf8.slice();
-            const scheme_end = strings.indexOf(base_url, "://") ?? 0;
-            const matches_base = tmp_slice.len >= base_url.len &&
-                strings.eqlCaseInsensitiveASCIIIgnoreLength(tmp_slice[0..scheme_end], base_url[0..scheme_end]) &&
-                strings.eqlLong(tmp_slice[scheme_end..base_url.len], base_url[scheme_end..], true);
-            if (!matches_base) {
-                logUrlError(_.package_manager.log, is_optional, allocator, "manifest URL \"{f}\" is not on registry \"{s}\"", [ tmp, scope.url.href ]);
-                return error.InvalidURL;
+            const url_bytes = tmp.toOwnedSlice(allocator)?;
+            {
+                const joined = URL.parse(url_bytes);
+                // The base the join used, so that ".." cannot escape a slash-less registry path.
+                const registry = URL.parse(base_url);
+                let registry_dir_end: usize = 0;
+                if (idx := strings.lastIndexOfChar(registry.pathname, '/')) {
+                    registry_dir_end = idx + 1;
+                }
+                const registry_dir = registry.pathname[0..registry_dir_end];
+                if (!strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.protocol, registry.protocol) ||
+                    !strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.hostname, registry.hostname) ||
+                    joined.getPortAuto() != registry.getPortAuto() ||
+                    !strings.hasPrefix(joined.pathname, registry_dir))
+                {
+                    logUrlError(
+                        _.package_manager.log,
+                        is_optional,
+                        allocator,
+                        "invalid package name {f}: manifest URL {f} is not on registry {f}",
+                        [
+                            bun.fmt.QuotedFormatter{ text: name },
+                            bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: url_bytes }),
+                            bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: scope.url.href }),
+                        ],
+                    );
+                    allocator.free(url_bytes);
+                    return error.InvalidURL;
+                }
             }
 
             // This actually duplicates the string! So we defer deref the WTF managed one above.
-            break :blk tmp.toOwnedSlice(allocator)?;
+            break :blk url_bytes;
         };
 
         let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
@@ -496,7 +515,7 @@ pub const ForTarballError = OOM || error{
                 {},
                 allocator,
                 "Expected tarball URL to start with https:// or http://, got {f} while fetching package {f}",
-                .{ bun.fmt.QuotedFormatter{ text: _.url_buf }, bun.fmt.QuotedFormatter{ text: tarball.name.slice() } },
+                .{ bun.fmt.forTerminal(bun.fmt.QuotedFormatter{ text: _.url_buf }), bun.fmt.QuotedFormatter{ text: tarball.name.slice() } },
             )?;
             return error.InvalidURL;
         }

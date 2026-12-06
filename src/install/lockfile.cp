@@ -2405,7 +2405,11 @@ pub static fn generateMetaHash(client: *Lockfile, print_name_version_string: boo
     if (print_name_version_string) {
         Output.flush();
         Output.disableBuffering();
-        Output.writer().writeAll(alphabetized_name_version_string) catch unreachable;
+        if (PackageManager.verbose_install) {
+            Output.writer().print("{f}", [bun.fmt.redacted(alphabetized_name_version_string)]) catch unreachable;
+        } else {
+            Output.writer().writeAll(alphabetized_name_version_string) catch unreachable;
+        }
         Output.enableBuffering();
     }
 

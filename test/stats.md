@@ -44,6 +44,9 @@
   - `test/js/bun/util/error-message-string-length-limit.test.ts` (2 pass, 0 fail)
   - `test/js/valkey/valkey-gc.test.ts` (17 pass, 8 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`)
   - 进展（未全绿）：`serve.test.ts` `sends the completed response before a graceful stop() closes the idle connection` 转绿（3.53ms）
+- **2026-12-06 Batches 647A–649A 新增转绿（`release` 实测，累计 `1,812` 绿 + `349` 冻结 = `2,161 / 2,339 (92.4%)`，剩余 `178`）**：
+  - `test/cli/run/autoinstall-cached-manifest.test.ts` (4 pass, 0 fail, `TMPDIR=/tmp`, 0.48s)
+  - 进展（未全绿）：`serve.test.ts` Group D `requests pipelined in one read` 6/6 全绿（0.22s）；`redacted-config-logs.test.ts` 17->34 pass
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

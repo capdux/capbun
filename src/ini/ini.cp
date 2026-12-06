@@ -785,24 +785,19 @@ pub struct Parser {
             log: *bun.logger.Log,
             source: *const bun.logger.Source,
         ): ([]const u8)?!OOM {
+            * = log;
+            * = source;
             if (_.optname.isBase64Encoded()) {
                 if (_.value.len == 0) return "";
-                const len = bun.base64.decodeLen(_.value);
-                let slice = allocator.alloc(u8, len)?;
-                const result = bun.base64.decode(slice[0..], _.value);
-                if (result.status != .success) {
-                    log.addErrorFmtOpts(
-                        allocator,
-                        "{s} is not valid base64",
-                        .{@tagName(_.optname)},
-                        .{
-                            .source = source,
-                            .loc = _.loc,
-                        },
-                    )?;
-                    return null;
+                // The bytes it would skip include CR, LF and NUL that `Scope.fromAPI` refuses,
+                // so leave them in for that check.
+                if (bun.strings.containsAny(_.value, "\r\n\x00")) {
+                    return allocator.dupe(u8, _.value)?;
                 }
-                return allocator.dupe(u8, slice[0..result.count])?;
+                const len = bun.base64.decodeLenientLen(_.value.len);
+                let slice = allocator.alloc(u8, len)?;
+                const count = bun.base64.decodeLenient(slice[0..], _.value, false);
+                return slice[0..count];
             }
             return allocator.dupe(u8, _.value)?;
         }
@@ -870,6 +865,22 @@ pub struct Parser {
                                         };
                                     }
                                 }
+                                return .none;
+                            }
+                        }
+
+                        if (colon := std.mem.lastIndexOfScalar(u8, key, ':')) {
+                            if (colon > 2 && key[colon - 1] == '/') {
+                                const word = key[colon + 1 ..];
+                                if (!bun.strings.containsChar(word, '/') && foldsToCredentialOption(word)) {
+                                    _.log.addWarningFmt(
+                                        null,
+                                        Loc.Empty,
+                                        _.allocator,
+                                        "ignoring unknown .npmrc option {s}",
+                                        .{word},
+                                    ) catch {};
+                                }
                             }
                         }
                     }
@@ -878,6 +889,24 @@ pub struct Parser {
 
             return .none;
         }
+    }
+
+    fn foldsToCredentialOption(word: []const u8): bool {
+        const names: [4][]const u8 = .{ "authtoken", "auth", "username", "password" };
+        let buf: [32]u8 = undefined;
+        let len: usize = 0;
+        for (c of word) {
+            if (c == '_' || c == '-') continue;
+            if (len >= buf.len) return false;
+            buf[len] = std.ascii.toLower(c);
+            len += 1;
+        }
+        if (len == 0) return false;
+        const folded = buf[0..len];
+        for (name of names) {
+            if (std.mem.eql(u8, folded, name)) return true;
+        }
+        return false;
     }
 
     const NodeLinkerMap = bun.ComptimeStringMap(bun.install.PackageManager.Options.NodeLinker, .{
@@ -947,12 +976,44 @@ pub struct Parser {
         }
     }
 
+pub enum NpmrcDiagnostics {
+    print,
+    discard,
+}
+
 struct _Internal {
+    static fn reportLog(log: *bun.logger.Log, npmrc_path: [:0]const u8, diagnostics: NpmrcDiagnostics) {
+        if (diagnostics == .discard) {
+            log.reset();
+            return;
+        }
+        if (log.hasErrors()) {
+            if (log.errors == 1)
+                Output.warn("Encountered an error while reading <b>{s}<r>:\n\n", .{npmrc_path})
+            else
+                Output.warn("Encountered errors while reading <b>{s}<r>:\n\n", .{npmrc_path});
+            Output.flush();
+        }
+        log.print(Output.errorWriter()) catch {};
+        log.reset();
+    }
+
     static fn loadNpmrcConfig(
         allocator: std.mem.Allocator,
         install: *bun.schema.api.BunInstall,
         env: *bun.DotEnv.Loader,
         auto_loaded: bool,
+        npmrc_paths: []const [:0]const u8,
+    ) {
+        _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths);
+    }
+
+    static fn loadNpmrcConfigWithDiagnostics(
+        allocator: std.mem.Allocator,
+        install: *bun.schema.api.BunInstall,
+        env: *bun.DotEnv.Loader,
+        auto_loaded: bool,
+        diagnostics: NpmrcDiagnostics,
         npmrc_paths: []const [:0]const u8,
     ) {
         let log = bun.logger.Log.init(allocator);
@@ -975,14 +1036,7 @@ struct _Internal {
             _Internal.loadNpmrc(allocator, install, env, npmrc_path, &log, source, &configs) catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
             };
-            if (log.hasErrors()) {
-                if (log.errors == 1)
-                    Output.warn("Encountered an error while reading <b>{s}<r>:\n\n", .{npmrc_path})
-                else
-                    Output.warn("Encountered errors while reading <b>{s}<r>:\n\n", .{npmrc_path});
-                Output.flush();
-            }
-            log.print(Output.errorWriter()) catch {};
+            _Internal.reportLog(&log, npmrc_path, diagnostics);
         }
     }
 
@@ -1402,7 +1456,7 @@ struct _Internal {
     ): OOM!void {
         if (conf_item.value.len == 0) {
             log.addErrorOpts(
-                "invalid _auth value, expected base64 encoded \"<username>:<password>\", received an empty string",
+                "ignoring empty _auth value",
                 .{
                     .source = source,
                     .loc = conf_item.loc,
@@ -1411,56 +1465,12 @@ struct _Internal {
             )?;
             return;
         }
-        const decode_len = bun.base64.decodeLen(conf_item.value);
-        const decoded = allocator.alloc(u8, decode_len)?;
-        const result = bun.base64.decode(decoded[0..], conf_item.value);
-        if (!result.isSuccessful()) {
-            const _g_dec = FreeGuard<u8>{ ptr: decoded, alloc: allocator };
-            log.addErrorOpts(
-                "invalid _auth value, expected valid base64",
-                .{
-                    .source = source,
-                    .loc = conf_item.loc,
-                    .redact_sensitive_information = true,
-                },
-            )?;
-            return;
-        }
-        const user_pass = decoded[0..result.count];
-        const colon_idx_opt = std.mem.indexOfScalar(u8, user_pass, ':');
-        if (colon_idx_opt == null) {
-            const _g_up = FreeGuard<u8>{ ptr: user_pass, alloc: allocator };
-            log.addErrorOpts(
-                "invalid _auth value, expected base64 encoded \"<username>:<password>\"",
-                .{
-                    .source = source,
-                    .loc = conf_item.loc,
-                    .redact_sensitive_information = true,
-                },
-            )?;
-            return;
-        }
-        const colon_idx = colon_idx_opt.?;
-        const username = user_pass[0..colon_idx];
-        if (colon_idx + 1 >= user_pass.len) {
-            const _g_up = FreeGuard<u8>{ ptr: user_pass, alloc: allocator };
-            log.addErrorOpts(
-                "invalid _auth value, expected base64 encoded \"<username>:<password>\"",
-                .{
-                    .source = source,
-                    .loc = conf_item.loc,
-                    .redact_sensitive_information = true,
-                },
-            )?;
-            return;
-        }
-        const password = user_pass[colon_idx + 1 ..];
-        v.username = username;
-        v.password = password;
+        v.auth = allocator.dupe(u8, conf_item.value)?;
         return;
     }
 }
 
 pub const loadNpmrcConfig = _Internal.loadNpmrcConfig;
+pub const loadNpmrcConfigWithDiagnostics = _Internal.loadNpmrcConfigWithDiagnostics;
 pub const loadNpmrc = _Internal.loadNpmrc;
 const @"handle _auth" = _Internal.@"handle _auth";

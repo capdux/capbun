@@ -756,6 +756,10 @@ extern "c" fn uws_res_get_remote_address_info(res: *uws_res, dest: *[*]const u8,
 
 extern "c" fn uws_res_uncork(ssl: i32, res: *uws_res) callconv(.c) void;
 
+extern "c" fn uws_res_send_corked(ssl: i32, res: *uws_res) callconv(.c) void;
+
+extern "c" fn uws_res_send_when_complete(ssl: i32, res: *uws_res) callconv(.c) void;
+
 extern "c" fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8, length: usize, close_conn: bool) callconv(.c) void;
 
 extern "c" fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool) callconv(.c) void;
@@ -882,6 +886,14 @@ pub fn prepareForSendfile(self: *@This()) void {
 
 pub fn uncork(self: *@This()) void {
             _ = uws_res_uncork(ssl_flag, self.downcast());
+    }
+
+pub fn sendCorked(self: *@This()) void {
+            _ = uws_res_send_corked(ssl_flag, self.downcast());
+    }
+
+pub fn sendWhenComplete(self: *@This()) void {
+            _ = uws_res_send_when_complete(ssl_flag, self.downcast());
     }
 
 pub fn pause(self: *@This()) void {

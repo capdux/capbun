@@ -395,10 +395,12 @@ pub fn enqueueDependencyToRoot(
         };
     }
 
-    let resolution_id = mgr.lockfile.buffers.resolutions.items[dep_id];
-    if (resolution_id == invalid_package_id) {
-        mgr.drainDependencyList();
+    // With a manifest from the disk cache, the dependency is resolved immediately and only the
+    // tarball is queued.
+    mgr.drainDependencyList();
 
+    let resolution_id = mgr.lockfile.buffers.resolutions.items[dep_id];
+    if (resolution_id == invalid_package_id || mgr.pendingTaskCount() > 0) {
         if (mgr.options.log_level.showProgress()) {
             mgr.startProgressBarIfNone();
         }

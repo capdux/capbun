@@ -3375,6 +3375,10 @@ pub fn prepareJsRequestContextFor(self: *@This(), comptime Ctx: type, req: *Ctx.
             }
             break :request_body_length null;
 };
+            if (comptime (!Ctx.is_h3)) {
+                _ = resp.sendCorked();
+                _ = resp.sendWhenComplete();
+            }
             _ = self.onPendingRequest();
             if (comptime Environment.isDebug) {
                 _ = self.vm.eventLoop().debug.enter();
@@ -3502,6 +3506,8 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
                 _ = resp.endWithoutBody(true);
                 return;
             }
+            _ = resp.sendCorked();
+            _ = resp.sendWhenComplete();
             self.pending_requests = (self.pending_requests + 1);
             _ = req.setYield(false);
             var ctx = bun.handleOom(self.request_pool_allocator.tryGet());

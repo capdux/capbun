@@ -70,6 +70,8 @@ export @opaque struct uws_res {}
     fn uws_res_is_connect_request(ssl: i32, res: *uws_res): bool;
     fn uws_res_get_remote_address_info(res: *uws_res, dest: *[*]const u8!, port: *i32, is_ipv6: *bool): usize;
     fn uws_res_uncork(ssl: i32, res: *uws_res);
+    fn uws_res_send_corked(ssl: i32, res: *uws_res);
+    fn uws_res_send_when_complete(ssl: i32, res: *uws_res);
     fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8!, length: usize, close_conn: bool);
     fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool);
     fn uws_res_is_corked(ssl: i32, res: *uws_res): bool;
@@ -161,6 +163,14 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
 
         fn uncork(*_) {
             uws_res_uncork(ssl_flag, _.downcast());
+        }
+
+        fn sendCorked(*_) {
+            uws_res_send_corked(ssl_flag, _.downcast());
+        }
+
+        fn sendWhenComplete(*_) {
+            uws_res_send_when_complete(ssl_flag, _.downcast());
         }
 
         fn pause(*_) {

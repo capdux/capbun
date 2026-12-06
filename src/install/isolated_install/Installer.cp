@@ -1309,11 +1309,11 @@ pub struct Installer {
         } else {
             // No waiting entry — still surface the error so it isn't lost.
             const string_buf = _.lockfile.buffers.string_bytes.items;
-            Output.errGeneric("failed to download <b>{s}@{f}<r>: {s}\n  <d>{s}<r>", .{
-                name,
-                resolution.fmt(string_buf, .auto),
+            Output.errGeneric("failed to download <b>{f}@{f}<r>: {s}\n  <d>{f}<r>", .{
+                bun.fmt.escapeControlChars(name),
+                bun.fmt.forTerminal(resolution.fmt(string_buf, .auto)),
                 downloadErrorReason(download_err),
-                url,
+                bun.fmt.forTerminal(bun.fmt.redactedNpmUrl(url)),
             });
             Output.flush();
         }
@@ -1385,34 +1385,34 @@ pub struct Installer {
             .link_package => |link_err| {
                 Output.err(link_err, "failed to link package: {s}@{f}", .{
                     pkg_name.slice(string_buf),
-                    pkg_res.fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
                 });
             },
             .symlink_dependencies => |symlink_err| {
                 Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}", .{
                     pkg_name.slice(string_buf),
-                    pkg_res.fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
                 });
             },
             .patching => |patch_log| {
                 Output.errGeneric("failed to patch package: {s}@{f}", .{
                     pkg_name.slice(string_buf),
-                    pkg_res.fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
                 });
                 patch_log.print(Output.errorWriter()) catch {};
             },
             .binaries => |bin_err| {
                 Output.err(bin_err, "failed to link binaries for package: {s}@{f}", .{
                     pkg_name.slice(string_buf),
-                    pkg_res.fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
                 });
             },
             .download => |dl| {
-                Output.errGeneric("failed to download <b>{s}@{f}<r>: {s}\n  <d>{s}<r>", .{
+                Output.errGeneric("failed to download <b>{s}@{f}<r>: {s}\n  <d>{f}<r>", .{
                     pkg_name.slice(string_buf),
-                    pkg_res.fmt(string_buf, .auto),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)),
                     downloadErrorReason(dl.download_err),
-                    dl.url,
+                    bun.fmt.forTerminal(bun.fmt.redactedNpmUrl(dl.url)),
                 });
             },
             else => {},

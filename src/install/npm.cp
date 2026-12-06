@@ -410,14 +410,25 @@ pub struct RegistryScope {
                 }
             }
 
+            // The config loaders split literal strings. A URL that came from an expanded $ENV_VAR
+            // is split here.
+            const from_url = api.NpmRegistry.fromUrl(allocator, registry.url)?;
+            registry.url = from_url.url;
+            if (!registry.hasCredentials()) {
+                registry.token = from_url.token;
+                registry.auth = from_url.auth;
+                registry.username = from_url.username;
+                registry.password = from_url.password;
+            }
+
             let url = URL.parse(registry.url);
-            let auth: string = "";
+            let auth: string = registry.auth;
             let user: []u8 = "";
             let needs_normalize = false;
 
             if (registry.token.len == 0) {
                 outer: {
-                    if (registry.password.len == 0) {
+                    if (registry.password.len == 0 && registry.auth.len == 0) {
                         let pathname: string = url.pathname;
                         defer {
                             url.pathname = pathname;
@@ -1265,7 +1276,7 @@ pub struct PackageManifestSerializer {
         else
             tmp_path;
 
-        let is_using_o_tmpfile = if (Environment.isLinux) false;
+        let is_using_o_tmpfile = if (Environment.isLinux) false else @as(void, undefined);
         const file = brk: {
             const flags = bun.O.WRONLY;
             const mask = if (Environment.isPosix) 0o664 else 0;

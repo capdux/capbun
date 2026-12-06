@@ -14,7 +14,6 @@ const pkg_json_file_str: []const u8 = "package.json";
 const DynamicBitSet = bun.bit_set.DynamicBitSet;
 const Global = bun.Global;
 const Output = bun.Output;
-const JSON = bun.json;
 const logger = bun.logger;
 const strings = bun.strings;
 const Semver = bun.Semver;
@@ -473,7 +472,7 @@ fn readPackageInfo(allocator: Allocator, path: []const u8, dir: []const u8, log:
 
     install.initializeStore();
     const source = logger.Source.initPathString(path, contents);
-    const json = JSON.parsePackageJSONUTF8(*source, log, allocator) catch {
+    const json = bun.json.parsePackageJSONUTF8(*source, log, allocator) catch {
         return PackageInfo{
             allocator: allocator,
             license: allocator.dupe(u8, UNKNOWN_LICENSE)?,
@@ -825,7 +824,7 @@ fn printText(allocator: Allocator, entries: []const Entry, long: bool, checked: 
             const entry = entries[i];
             const last = i + 1 == end;
             const branch: []const u8 = if (last) "└──" else "├──";
-            Output.pretty("<d>{s}<r> {s}<d>@{s}<r>", .{ branch, entry.name, entry.version });
+            Output.pretty("<d>{s}<r> {s}<d>@{f}<r>", .{ branch, entry.name, bun.fmt.forTerminal(entry.version) });
             if (entry.dev_only) {
                 Output.pretty(" <d>(dev)<r>", .{});
             }
@@ -914,7 +913,9 @@ fn printJson(allocator: Allocator, entries: []const Entry)! {
             let ki: usize = 0;
             while (ki < kept.items.len) : (ki += 1) {
                 if (ki > 0) out.appendSlice(", ")?;
-                jsonString(w, entries[kept.items[ki]].version)?;
+                const version = std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.redacted(entries[kept.items[ki]].version) })?;
+                defer allocator.free(version);
+                jsonString(w, version)?;
             }
             out.appendSlice("],\n      \"paths\": [")?;
             ki = 0;

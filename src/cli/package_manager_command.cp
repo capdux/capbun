@@ -444,7 +444,7 @@ pub struct PackageManagerCommand {
                     const package_id = lockfile.buffers.resolutions.items[dependency_id];
                     if (package_id >= lockfile.packages.len) continue;
                     const name = dependencies[dependency_id].name.slice(string_bytes);
-                    const resolution = resolutions[package_id].fmt(string_bytes, .auto);
+                    const resolution = bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto));
 
                     if (index < sorted_dependencies.len - 1) {
                         Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
@@ -572,7 +572,7 @@ fn printNodeModulesFolderStructure(
                     }
                 }
             }
-            const directory_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ resolutions[id].fmt(string_bytes, .auto) })?;
+            const directory_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ bun.fmt.forTerminal(resolutions[id].fmt(string_bytes, .auto)) })?;
             if (j := std.mem.indexOf(u8, path, "node_modules")) {
                 Output.prettyln("{s}<d>@{s}<r>", .{ path[0 .. j - 1], directory_version });
             } else {
@@ -655,7 +655,7 @@ fn printNodeModulesFolderStructure(
         }
 
         let resolution_buf: [512]u8 = undefined;
-        const package_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ resolutions[package_id].fmt(string_bytes, .auto) })?;
+        const package_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto)) })?;
         Output.prettyln("{s}<d>@{s}<r>", .{ package_name, package_version });
     }
 }

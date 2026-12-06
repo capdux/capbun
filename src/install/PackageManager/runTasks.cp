@@ -316,16 +316,16 @@ pub fn runTasks(
                             null,
                             logger.Loc.Empty,
                             manager.allocator,
-                            "<r><red><b>GET<r><red> {s}<d> - {d}<r>",
-                            .{ metadata.url, response.status_code },
+                            "<r><red><b>GET<r><red> {f}<d> - {d}<r>",
+                            .{ bun.fmt.forTerminal(metadata.url), response.status_code },
                         ) catch oom_err => bun.handleOom(oom_err);
                     } else {
                         manager.log.addWarningFmt(
                             null,
                             logger.Loc.Empty,
                             manager.allocator,
-                            "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>",
-                            .{ metadata.url, response.status_code },
+                            "<r><yellow><b>GET<r><yellow> {f}<d> - {d}<r>",
+                            .{ bun.fmt.forTerminal(metadata.url), response.status_code },
                         ) catch oom_err => bun.handleOom(oom_err);
                     }
                     failUpdateRequests(manager, task.task_id, name.slice(), null);
@@ -575,9 +575,9 @@ pub fn runTasks(
                             null,
                             logger.Loc.Empty,
                             manager.allocator,
-                            "<r><red><b>GET<r><red> {s}<d> - {d}<r>",
+                            "<r><red><b>GET<r><red> {f}<d> - {d}<r>",
                             .{
-                                metadata.url,
+                                bun.fmt.forTerminal(metadata.url),
                                 response.status_code,
                             },
                         ) catch oom_err => bun.handleOom(oom_err);
@@ -586,9 +586,9 @@ pub fn runTasks(
                             null,
                             logger.Loc.Empty,
                             manager.allocator,
-                            "<r><yellow><b>GET<r><yellow> {s}<d> - {d}<r>",
+                            "<r><yellow><b>GET<r><yellow> {f}<d> - {d}<r>",
                             .{
-                                metadata.url,
+                                bun.fmt.forTerminal(metadata.url),
                                 response.status_code,
                             },
                         ) catch oom_err => bun.handleOom(oom_err);

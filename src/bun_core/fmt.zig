@@ -1372,6 +1372,50 @@ pub fn redactedNpmUrl(str: []const u8) RedactedNpmUrlFormatter {
         return RedactedNpmUrlFormatter{ .url = str };
 }
 
+pub fn Redacted(comptime T: type) type {
+        return struct {
+    value: T,
+
+pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const is_str = (comptime (((((T == string) or (T == []u8)) or (T == [:0]const u8)) or (T == [:0]u8)) or (((@typeInfo(T) == .pointer) and (@typeInfo(@typeInfo(T).pointer.child) == .array)) and (@typeInfo(@typeInfo(T).pointer.child).array.child == u8))));
+            const text: []const u8 = (if (comptime is_str) self.value else (blk_catch_0: { break :blk_catch_0 ((std.fmt.allocPrint(bun.default_allocator, "{f}", .{ self.value })) catch |__ce_0| { _ = &__ce_0; return error.WriteFailed; }); }));
+            defer {
+            if (comptime (!is_str)) {
+                _ = bun.default_allocator.free(text);
+            }
+            }
+            if ((strings.indexOf(text, "://") == null)) {
+                _ = try writer.writeAll(text);
+                return;
+            }
+            const formatter = redactedNpmUrl(text);
+            _ = try formatter.format(writer);
+    }
+};
+}
+
+pub fn redacted(value: anytype) Redacted(@TypeOf(value)) {
+        return .{ .value = value };
+}
+
+pub fn ForTerminal(comptime T: type) type {
+        return struct {
+    value: T,
+
+pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const text = (blk_catch_0: { break :blk_catch_0 ((std.fmt.allocPrint(bun.default_allocator, "{f}", .{ redacted(self.value) })) catch |__ce_0| { _ = &__ce_0; return error.WriteFailed; }); });
+            defer {
+            _ = bun.default_allocator.free(text);
+            }
+            _ = try formatEscapedControlChars(text, false, writer);
+    }
+};
+}
+
+pub fn forTerminal(value: anytype) ForTerminal(@TypeOf(value)) {
+        return .{ .value = value };
+}
+
 pub fn redactedSource(str: []const u8) RedactedSourceFormatter {
         return RedactedSourceFormatter{ .text = str };
 }

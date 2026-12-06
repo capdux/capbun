@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -109,6 +111,15 @@ pub fn isBase64Encoded(self: _ConfigOpt) bool {
 else => false,
 });
     }
+};
+
+pub const NpmrcDiagnostics = enum {
+    print,
+    discard,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -870,19 +881,20 @@ pub fn dupe(self: *const _ConfigItem, allocator: Allocator) OOM!?_ConfigItem {
     }
 
 pub fn dupeValueDecoded(self: *const _ConfigItem, allocator: Allocator, log: *bun.logger.Log, source: *const bun.logger.Source) OOM!?[]const u8 {
+            _ = &log;
+            _ = &source;
             if (self.optname.isBase64Encoded()) {
                 if ((self.value.len == 0)) {
                     return "";
                 }
-                const len = bun.base64.decodeLen(self.value);
+                if (bun.strings.containsAny(self.value, "\r\n\x00")) {
+                    return try allocator.dupe(u8, self.value);
+                }
+                const len = bun.base64.decodeLenientLen(self.value.len);
                 var slice = try allocator.alloc(u8, len);
                 _ = &slice;
-                const result = bun.base64.decode(slice[0..], self.value);
-                if ((result.status != .success)) {
-                    _ = try log.addErrorFmtOpts(allocator, "{s} is not valid base64", .{ @tagName(self.optname) }, .{ .source = source, .loc = self.loc });
-                    return null;
-                }
-                return try allocator.dupe(u8, slice[0..result.count]);
+                const count = bun.base64.decodeLenient(slice[0..], self.value, false);
+                return slice[0..count];
             }
             return try allocator.dupe(u8, self.value);
     }
@@ -951,6 +963,16 @@ pub fn next(self: *ConfigIterator) ?Option(Item) {
                                         return .{ .some = Item{ .registry_url = url_part, .value = value, .optname = (std.meta.stringToEnum(Item.Opt, name)).?, .loc = prop.key.?.loc } };
                                     }
                                 }
+                                return .none;
+                            }
+                        }
+                        if (std.mem.lastIndexOfScalar(u8, key, 58)) |colon| {
+                            _ = &colon;
+                            if (((colon > 2) and (key[@as(usize, @intCast((colon - 1)))] == 47))) {
+                                const word = key[(colon + 1)..];
+                                if (((!bun.strings.containsChar(word, 47)) and foldsToCredentialOption(word))) {
+                                    if (self.log.addWarningFmt(null, Loc.Empty, self.allocator, "ignoring unknown .npmrc option {s}", .{ word })) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                                }
                             }
                         }
                     }
@@ -1014,7 +1036,28 @@ pub fn next(self: *ScopeIterator) OOM!?Option(Item) {
 
 pub const _Internal = struct {
 
+pub fn reportLog(log: *bun.logger.Log, npmrc_path: [:0]const u8, diagnostics: NpmrcDiagnostics) void {
+            if ((diagnostics == .discard)) {
+                _ = log.reset();
+                return;
+            }
+            if (log.hasErrors()) {
+                if ((log.errors == 1)) {
+                    _ = Output.warn("Encountered an error while reading <b>{s}<r>:\n\n", .{ npmrc_path });
+                } else {
+                    _ = Output.warn("Encountered errors while reading <b>{s}<r>:\n\n", .{ npmrc_path });
+                }
+                _ = Output.flush();
+            }
+            if (log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
+            _ = log.reset();
+    }
+
 pub fn loadNpmrcConfig(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, auto_loaded: bool, npmrc_paths: []const [:0]const u8) void {
+            _ = _Internal.loadNpmrcConfigWithDiagnostics(allocator, install, env, auto_loaded, .print, npmrc_paths);
+    }
+
+pub fn loadNpmrcConfigWithDiagnostics(allocator: std.mem.Allocator, install: *bun.schema.api.BunInstall, env: *bun.DotEnv.Loader, auto_loaded: bool, diagnostics: NpmrcDiagnostics, npmrc_paths: []const [:0]const u8) void {
             var log = bun.logger.Log.init(allocator);
             _ = &log;
             var _g_log = DeinitGuard(bun.logger.Log){ .ptr = (blk: {
@@ -1035,11 +1078,11 @@ pub fn loadNpmrcConfig(allocator: std.mem.Allocator, install: *bun.schema.api.Bu
             defer if (!___g_configs_moved) { ___g_configs_moved = true; const __T = @TypeOf(_g_configs); if (@typeInfo(__T) == .optional) { if (_g_configs) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_configs.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_configs; _drop_val.__cp_deinit(); } };
             for (cp_iter_slice(npmrc_paths)) |npmrc_path| {
                 _ = &npmrc_path;
-                const source = (&(blk_catch_4: { break :blk_catch_4 ((bun.sys.File.toSource(npmrc_path, allocator, .{ .convert_bom = true }).unwrap()) catch |e| { _ = &e; if (auto_loaded) {
+                const source = (&(blk_catch_6: { break :blk_catch_6 ((bun.sys.File.toSource(npmrc_path, allocator, .{ .convert_bom = true }).unwrap()) catch |e| { _ = &e; if (auto_loaded) {
                     continue;
                 }
                 _ = Output.err(e, "failed to read .npmrc: \"{s}\"", .{ npmrc_path });
-                break :blk_catch_4 Global.crash(); }); }));
+                break :blk_catch_6 Global.crash(); }); }));
                 var _g_source = FreeGuard(u8){ .ptr = source.contents, .alloc = allocator };
                 _ = &_g_source;
                 var ___g_source_moved = false; _ = &___g_source_moved;
@@ -1047,15 +1090,7 @@ pub fn loadNpmrcConfig(allocator: std.mem.Allocator, install: *bun.schema.api.Bu
                 if (_Internal.loadNpmrc(allocator, install, env, npmrc_path, (&log), source, (&configs))) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } }
-                if (log.hasErrors()) {
-                    if ((log.errors == 1)) {
-                        _ = Output.warn("Encountered an error while reading <b>{s}<r>:\n\n", .{ npmrc_path });
-                    } else {
-                        _ = Output.warn("Encountered errors while reading <b>{s}<r>:\n\n", .{ npmrc_path });
-                    }
-                    _ = Output.flush();
-                }
-                if (log.print(Output.errorWriter())) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                _ = _Internal.reportLog((&log), npmrc_path, diagnostics);
             }
     }
 
@@ -1273,7 +1308,7 @@ else => {
             }
             if (out.get("public-hoist-pattern")) |public_hoist_pattern_expr| {
                 _ = &public_hoist_pattern_expr;
-                install.public_hoist_pattern = (blk_catch_7: { break :blk_catch_7 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, log, source)) catch |e| { _ = &e; break :blk_catch_7 blk: {
+                install.public_hoist_pattern = (blk_catch_8: { break :blk_catch_8 ((bun.install.PnpmMatcher.fromExpr(allocator, public_hoist_pattern_expr, log, source)) catch |e| { _ = &e; break :blk_catch_8 blk: {
                 if ((e == error.OutOfMemory)) {
                     return error.OutOfMemory;
                 }
@@ -1283,7 +1318,7 @@ else => {
             }
             if (out.get("hoist-pattern")) |hoist_pattern_expr| {
                 _ = &hoist_pattern_expr;
-                install.hoist_pattern = (blk_catch_8: { break :blk_catch_8 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, log, source)) catch |e| { _ = &e; break :blk_catch_8 blk: {
+                install.hoist_pattern = (blk_catch_9: { break :blk_catch_9 ((bun.install.PnpmMatcher.fromExpr(allocator, hoist_pattern_expr, log, source)) catch |e| { _ = &e; break :blk_catch_9 blk: {
                 if ((e == error.OutOfMemory)) {
                     return error.OutOfMemory;
                 }
@@ -1491,43 +1526,10 @@ _ = unreachable;
 
 pub fn @"handle _auth"(allocator: Allocator, v: *bun.schema.api.NpmRegistry, conf_item: *const ConfigIterator.Item, log: *bun.logger.Log, source: *const bun.logger.Source) OOM!void {
             if (((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value).len == 0)) {
-                _ = try log.addErrorOpts("invalid _auth value, expected base64 encoded \"<username>:<password>\", received an empty string", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
+                _ = try log.addErrorOpts("ignoring empty _auth value", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
                 return;
             }
-            const decode_len = bun.base64.decodeLen((if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
-            const decoded = try allocator.alloc(u8, decode_len);
-            const result = bun.base64.decode(decoded[0..], (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
-            if ((!result.isSuccessful())) {
-                var _g_dec = FreeGuard(u8){ .ptr = decoded, .alloc = allocator };
-                _ = &_g_dec;
-                var ___g_dec_moved = false; _ = &___g_dec_moved;
-                defer if (!___g_dec_moved) { ___g_dec_moved = true; const __T = @TypeOf(_g_dec); if (@typeInfo(__T) == .optional) { if (_g_dec) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_dec.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_dec; _drop_val.__cp_deinit(); } };
-                _ = try log.addErrorOpts("invalid _auth value, expected valid base64", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
-                return;
-            }
-            const user_pass = decoded[0..result.count];
-            const colon_idx_opt = std.mem.indexOfScalar(u8, user_pass, 58);
-            if ((colon_idx_opt == null)) {
-                var _g_up = FreeGuard(u8){ .ptr = user_pass, .alloc = allocator };
-                _ = &_g_up;
-                var ___g_up_moved = false; _ = &___g_up_moved;
-                defer if (!___g_up_moved) { ___g_up_moved = true; const __T = @TypeOf(_g_up); if (@typeInfo(__T) == .optional) { if (_g_up) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_up.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_up; _drop_val.__cp_deinit(); } };
-                _ = try log.addErrorOpts("invalid _auth value, expected base64 encoded \"<username>:<password>\"", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
-                return;
-            }
-            const colon_idx = colon_idx_opt.?;
-            const username = user_pass[0..colon_idx];
-            if (((colon_idx + 1) >= user_pass.len)) {
-                var _g_up = FreeGuard(u8){ .ptr = user_pass, .alloc = allocator };
-                _ = &_g_up;
-                var ___g_up_moved = false; _ = &___g_up_moved;
-                defer if (!___g_up_moved) { ___g_up_moved = true; const __T = @TypeOf(_g_up); if (@typeInfo(__T) == .optional) { if (_g_up) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_up.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_up; _drop_val.__cp_deinit(); } };
-                _ = try log.addErrorOpts("invalid _auth value, expected base64 encoded \"<username>:<password>\"", .{ .source = source, .loc = conf_item.loc, .redact_sensitive_information = true });
-                return;
-            }
-            const password = user_pass[(colon_idx + 1)..];
-            v.username = username;
-            v.password = password;
+            v.auth = try allocator.dupe(u8, (if (@typeInfo(@TypeOf(conf_item)) == .@"enum") @intFromEnum(conf_item) else conf_item.value));
             return;
     }
 };
@@ -1547,6 +1549,7 @@ const Rope = js_ast.E.Object.Rope;
 pub const IniTestingAPIs = ini_jsc.IniTestingAPIs;
 const NodeLinkerMap = bun.ComptimeStringMap(bun.install.PackageManager.Options.NodeLinker, .{ .{ "pnpm", .isolated }, .{ "node-modules", .hoisted }, .{ "isolated", .isolated }, .{ "hoisted", .hoisted } });
 pub const loadNpmrcConfig = _Internal.loadNpmrcConfig;
+pub const loadNpmrcConfigWithDiagnostics = _Internal.loadNpmrcConfigWithDiagnostics;
 pub const loadNpmrc = _Internal.loadNpmrc;
 const @"handle _auth" = _Internal.@"handle _auth";
 
@@ -1562,4 +1565,34 @@ pub fn get(self: @This()) ?T {
 });
     }
 };
+}
+
+pub fn foldsToCredentialOption(word: []const u8) bool {
+        const names: [4][]const u8 = .{ "authtoken", "auth", "username", "password" };
+        var buf: [32]u8 = undefined;
+        _ = &buf;
+        var len: usize = 0;
+        _ = &len;
+        for (cp_iter_slice(word)) |c| {
+            _ = &c;
+            if (((c == 95) or (c == 45))) {
+                continue;
+            }
+            if ((len >= buf.len)) {
+                return false;
+            }
+            buf[cp_cast_int(usize, len)] = std.ascii.toLower(c);
+            len = (len + 1);
+        }
+        if ((len == 0)) {
+            return false;
+        }
+        const folded = buf[0..len];
+        for (cp_iter_slice(names)) |name| {
+            _ = &name;
+            if (std.mem.eql(u8, folded, name)) {
+                return true;
+            }
+        }
+        return false;
 }

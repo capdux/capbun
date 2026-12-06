@@ -836,7 +836,7 @@ fn registryGet(
     req.client.flags.reject_unauthorized = pm.tlsRejectUnauthorized();
     const res = req.sendSync() catch e => {
         Status.clear();
-        Output.err(e, "GET {s} failed", .{ url.href });
+        Output.err(e, "GET {f} failed", .{ bun.fmt.forTerminal(bun.fmt.redactedNpmUrl(url.href)) });
         Global.exit(1);
     };
     if (res.status_code >= 400) {

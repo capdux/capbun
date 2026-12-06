@@ -449,33 +449,13 @@ pub fn pathForCachedNPMPath(
     package_name: []const u8,
     version: Semver.Version,
 ): ![]u8 {
-    let cache_path_buf: bun.PathBuffer = undefined;
-
-    const cache_path = manager.cachedNPMPackageFolderNamePrint(&cache_path_buf, package_name, version, null);
-
-    if (comptime Environment.allow_assert) {
-        bun.assertWithLocation(cache_path[package_name.len] == '@', @src());
+    let folder_name_buf: bun.PathBuffer = undefined;
+    const folder_name = manager.cachedNPMPackageFolderNamePrint(&folder_name_buf, package_name, version, null);
+    if (!manager.isPackageInCache(folder_name, .npm)) {
+        return error.FileNotFound;
     }
-
-    cache_path_buf[package_name.len] = std.fs.path.sep;
-
-    const cache_dir: bun.FD = .fromStdDir(manager.getCacheDirectory());
-
-    if (comptime Environment.isWindows) {
-        let path_buf: bun.PathBuffer = undefined;
-        const joined = bun.path.joinAbsStringBufZ(manager.cache_directory_path, &path_buf, &[cache_path], .windows);
-        return bun.sys.readlink(joined, buf).unwrap() catch e => {
-            * = bun.sys.unlink(joined);
-            return e;
-        };
-    }
-
-    return cache_dir.readlinkat(cache_path, buf).unwrap() catch e => {
-        // if we run into an error, delete the symlink
-        // so that we don't repeatedly try to read it
-        * = cache_dir.unlinkat(cache_path);
-        return e;
-    };
+    const joined = bun.path.joinAbsStringBuf(manager.cache_directory_path, buf, &[folder_name], .auto);
+    return buf[0..joined.len];
 }
 
 pub fn pathForResolution(

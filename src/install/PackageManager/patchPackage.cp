@@ -158,7 +158,13 @@ fn pkgInfoForNameAndVersion(
         const pkg = lockfile.packages.get(pkg_id);
         if (v := version) {
             const label = printResolutionLabel(&resolution_label, &pkg.resolution, strbuf);
-            if (std.mem.eql(u8, label, v)) {
+            let is_match = std.mem.eql(u8, label, v);
+            if (!is_match) {
+                const redacted_label = bun.handleOom(std.fmt.allocPrint(lockfile.allocator, "{f}", .{ bun.fmt.redacted(label) }));
+                defer lockfile.allocator.free(redacted_label);
+                is_match = std.mem.eql(u8, redacted_label, v);
+            }
+            if (is_match) {
                 bun.handleOom(pairs.append(.{ @as(DependencyID, @truncate(dep_idx)), pkg_id }));
             }
         } else {
@@ -167,7 +173,7 @@ fn pkgInfoForNameAndVersion(
     }
 
     if (pairs.items.len == 0) {
-        Output.prettyErrorln("\n<r><red>error<r>: package <b>{s}<r> not found<r>", .{ pkg_maybe_version_to_patch});
+        Output.prettyErrorln("\n<r><red>error<r>: package <b>{f}<r> not found<r>", .{ bun.fmt.forTerminal(pkg_maybe_version_to_patch) });
         Global.crash();
         return;
     }
@@ -179,8 +185,8 @@ fn pkgInfoForNameAndVersion(
             const folder_opt = nodeModulesFolderForDependencyID(iterator, dep_id)?;
             if (folder_opt == null) {
                 Output.prettyError(
-                    "<r><red>error<r>: could not find the folder for <b>{s}<r> in node_modules<r>\n<r>",
-                    .{ pkg_maybe_version_to_patch },
+                    "<r><red>error<r>: could not find the folder for <b>{f}<r> in node_modules<r>\n<r>",
+                    .{ bun.fmt.forTerminal(pkg_maybe_version_to_patch) },
                 );
                 Global.crash();
             }
@@ -195,8 +201,8 @@ fn pkgInfoForNameAndVersion(
         const folder_opt = nodeModulesFolderForDependencyIDs(iterator, pairs.items)?;
         if (folder_opt == null) {
             Output.prettyError(
-                "<r><red>error<r>: could not find the folder for <b>{s}<r> in node_modules<r>\n<r>",
-                .{ pkg_maybe_version_to_patch },
+                "<r><red>error<r>: could not find the folder for <b>{f}<r> in node_modules<r>\n<r>",
+                .{ bun.fmt.forTerminal(pkg_maybe_version_to_patch) },
             );
             Global.crash();
         }
@@ -212,8 +218,8 @@ fn pkgInfoForNameAndVersion(
         const folder_opt = nodeModulesFolderForDependencyID(iterator, dep_id)?;
         if (folder_opt == null) {
             Output.prettyError(
-                "<r><red>error<r>: could not find the folder for <b>{s}<r> in node_modules<r>\n<r>",
-                .{ pkg_maybe_version_to_patch },
+                "<r><red>error<r>: could not find the folder for <b>{f}<r> in node_modules<r>\n<r>",
+                .{ bun.fmt.forTerminal(pkg_maybe_version_to_patch) },
             );
             Global.crash();
         }
@@ -242,8 +248,8 @@ fn pkgInfoForNameAndVersion(
         const folder_opt = nodeModulesFolderForDependencyIDs(iterator, pairs.items)?;
         if (folder_opt == null) {
             Output.prettyError(
-                "<r><red>error<r>: could not find the folder for <b>{s}<r> in node_modules<r>\n<r>",
-                .{ pkg_maybe_version_to_patch },
+                "<r><red>error<r>: could not find the folder for <b>{f}<r> in node_modules<r>\n<r>",
+                .{ bun.fmt.forTerminal(pkg_maybe_version_to_patch) },
             );
             Global.crash();
         }
@@ -263,7 +269,7 @@ fn pkgInfoForNameAndVersion(
 
         const pkg = lockfile.packages.get(pkgid);
 
-        Output.prettyError("  {s}@<blue>{f}<r>\n", .{ pkg.name.slice(strbuf), pkg.resolution.fmt(strbuf, .posix) });
+        Output.prettyError("  {s}@<blue>{f}<r>\n", .{ pkg.name.slice(strbuf), bun.fmt.forTerminal(pkg.resolution.fmt(strbuf, .posix)) });
 
         if (i + 1 < pairs.items.len) {
             let j: usize = i + 1;
@@ -381,7 +387,7 @@ pub fn doPatchCommit(
             const _guard_pkg_json = FreeGuard<[]const u8>{ allocator: manager.allocator, slice: package_json_source.contents };
 
             initializeStore();
-            const json = JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator) catch e => {
+            const json = bun.json.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator) catch e => {
                 manager.log.print(Output.errorWriter()) catch {};
                 Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), package_json_source.path.prettyDir() });
                 Global.crash();
@@ -846,7 +852,7 @@ pub fn preparePatch(manager: *PackageManager)! {
             const _guard_pkg_json = FreeGuard<[]const u8>{ allocator: manager.allocator, slice: package_json_source.contents };
 
             initializeStore();
-            const json = JSON.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator) catch e => {
+            const json = bun.json.parsePackageJSONUTF8(package_json_source, manager.log, manager.allocator) catch e => {
                 manager.log.print(Output.errorWriter()) catch {};
                 Output.prettyErrorln("<r><red>{s}<r> parsing package.json in <b>\"{s}\"<r>", .{ @errorName(e), package_json_source.path.prettyDir() });
                 Global.crash();
@@ -1182,7 +1188,6 @@ import bun from "bun";
 const Environment = bun.Environment;
 const FD = bun.FD;
 const Global = bun.Global;
-const JSON = bun.json;
 const Output = bun.Output;
 const default_allocator = bun.default_allocator;
 const jsc = bun.jsc;
