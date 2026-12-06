@@ -32,11 +32,46 @@
 #include "config.h"
 #include "HTTPHeaderMap.h"
 
+#include "StringSizeLimit.h"
+#include "VectorSizeLimit.h"
 #include <utility>
 #include <wtf/CrossThreadCopier.h>
 #include <wtf/text/StringView.h>
 
+extern "C" size_t highway_index_of_first_ascii_upper(const uint8_t* input, size_t len);
+extern "C" void highway_lower_ascii(const uint8_t* src, size_t len, uint8_t* dst);
+extern "C" size_t highway_index_of_first_ascii_upper16(const uint16_t* input, size_t len);
+extern "C" void highway_lower_ascii16(const uint16_t* src, size_t len, uint16_t* dst);
+
 namespace WebCore {
+
+String lowercaseHeaderName(const String& name)
+{
+    if (name.isEmpty())
+        return name;
+
+    if (name.is8Bit()) {
+        auto span = name.span8();
+        size_t length = span.size();
+        if (highway_index_of_first_ascii_upper(reinterpret_cast<const uint8_t*>(span.data()), length) == length)
+            return name;
+
+        std::span<Latin1Character> data;
+        String result = String::createUninitialized(static_cast<unsigned>(length), data);
+        highway_lower_ascii(reinterpret_cast<const uint8_t*>(span.data()), length, reinterpret_cast<uint8_t*>(data.data()));
+        return result;
+    }
+
+    auto span = name.span16();
+    size_t length = span.size();
+    if (highway_index_of_first_ascii_upper16(reinterpret_cast<const uint16_t*>(span.data()), length) == length)
+        return name;
+
+    std::span<char16_t> data;
+    String result = String::createUninitialized(static_cast<unsigned>(length), data);
+    highway_lower_ascii16(reinterpret_cast<const uint16_t*>(span.data()), length, reinterpret_cast<uint16_t*>(data.data()));
+    return result;
+}
 
 HTTPHeaderMap::HTTPHeaderMap()
 {
@@ -226,27 +261,41 @@ bool HTTPHeaderMap::removeUncommonHeader(const StringView name)
     });
 }
 
+std::optional<String> HTTPHeaderMap::tryJoinSetCookieHeaders() const
+{
+    unsigned count = m_setCookieHeaders.size();
+    switch (count) {
+    case 0:
+        return String();
+    case 1:
+        return m_setCookieHeaders[0];
+    default:
+        break;
+    }
+
+    uint64_t length = 2 * static_cast<uint64_t>(count - 1);
+    for (const auto& header : m_setCookieHeaders)
+        length += header.length();
+    if (Bun::exceedsStringLimit(length)) [[unlikely]]
+        return std::nullopt;
+
+    StringBuilder builder { OverflowPolicy::RecordOverflow };
+    builder.reserveCapacity(static_cast<unsigned>(length));
+    builder.append(m_setCookieHeaders[0]);
+    for (unsigned i = 1; i < count; ++i) {
+        builder.append(", "_s);
+        builder.append(m_setCookieHeaders[i]);
+    }
+    if (builder.hasOverflowed()) [[unlikely]]
+        return std::nullopt;
+    return builder.toString();
+}
+
 String HTTPHeaderMap::get(HTTPHeaderName name) const
 {
-    if (name == HTTPHeaderName::SetCookie) {
-        unsigned count = m_setCookieHeaders.size();
-        switch (count) {
-        case 0:
-            return String();
-        case 1:
-            return m_setCookieHeaders[0];
-        default: {
-            StringBuilder builder;
-            builder.reserveCapacity(m_setCookieHeaders[0].length() * count + (count - 1));
-            builder.append(m_setCookieHeaders[0]);
-            for (unsigned i = 1; i < count; ++i) {
-                builder.append(", "_s);
-                builder.append(m_setCookieHeaders[i]);
-            }
-            return builder.toString();
-        }
-        }
-    }
+    // If the joined value exceeds the max string length, treat the header as absent. FetchHeaders::get() throws instead.
+    if (name == HTTPHeaderName::SetCookie)
+        return tryJoinSetCookieHeaders().value_or(String());
 
     auto index = m_commonHeaders.findIf([&](auto& header) {
         return header.key == name;
@@ -329,6 +378,11 @@ bool HTTPHeaderMap::remove(HTTPHeaderName name)
     return m_commonHeaders.removeFirstMatching([&](auto& header) {
         return header.key == name;
     });
+}
+
+bool HTTPHeaderMap::tryAddSetCookie(const String& value)
+{
+    return m_setCookieHeaders.size() < Bun::maxVectorSize<String>() && m_setCookieHeaders.tryAppend(value);
 }
 
 void HTTPHeaderMap::add(HTTPHeaderName name, const String& value)

@@ -32,6 +32,8 @@
 
 namespace WebCore {
 
+String lowercaseHeaderName(const String&);
+
 // FIXME: Not every header fits into a map. Notably, multiple Set-Cookie header fields are needed to set multiple cookies.
 
 class HTTPHeaderMap {
@@ -207,8 +209,12 @@ public:
 #endif
 
     WEBCORE_EXPORT String get(HTTPHeaderName) const;
+    // Returns the Set-Cookie values joined with ", ", or nullopt if the result exceeds the max string length.
+    WEBCORE_EXPORT std::optional<String> tryJoinSetCookieHeaders() const;
     void set(HTTPHeaderName, const String &value);
     void add(HTTPHeaderName, const String &value);
+    // Returns false if the list of Set-Cookie values can't grow.
+    bool tryAddSetCookie(const String& value);
     bool addIfNotPresent(HTTPHeaderName, const String &);
     WEBCORE_EXPORT bool contains(HTTPHeaderName) const;
     WEBCORE_EXPORT bool remove(HTTPHeaderName);

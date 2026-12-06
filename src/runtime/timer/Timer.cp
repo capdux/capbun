@@ -308,7 +308,9 @@ export class All {
                 }
 
                 _.uv_idle.start(struct {
-                    static fn cb(_: *uv.uv_idle_t) {}
+                    static fn cb(idle: *uv.uv_idle_t) {
+                        * = idle;
+                    }
                 }.cb);
             } else {
                 vm.uwsLoop().ref();
@@ -455,7 +457,7 @@ export class All {
         }
     }
 
-    fn warnInvalidCountdown(*_, globalThis: *JSGlobalObject, countdown: f64, warning_type: TimeoutWarning) {
+    fn warnInvalidCountdown(*_, globalThis: *JSGlobalObject, countdown: f64, warning_type: TimeoutWarning): JSError!void {
         let warning_string: bun.String = blk: {
             switch (warning_type) {
                 .TimeoutOverflowWarning => {
@@ -485,22 +487,14 @@ export class All {
             }
         };
         let warning_type_string = bun.String.createAtomIfPossible(@tagName(warning_type));
-        const warning_js = warning_string.transferToJS(globalThis) catch {
-            * = globalThis.clearExceptionExceptTermination();
-            return;
-        };
-        const warning_type_js = warning_type_string.transferToJS(globalThis) catch {
-            * = globalThis.clearExceptionExceptTermination();
-            return;
-        };
+        const warning_js = warning_string.transferToJS(globalThis)?;
+        const warning_type_js = warning_type_string.transferToJS(globalThis)?;
         globalThis.emitWarning(
             warning_js,
             warning_type_js,
             .js_undefined,
             .js_undefined,
-        ) catch {
-            * = globalThis.clearExceptionExceptTermination();
-        };
+        )?;
     }
 
     fn jsValueToCountdown(
@@ -517,13 +511,13 @@ export class All {
                 if (!(countdown_double >= 1 && countdown_double <= std.math.maxInt(u31))) {
                     if (warn) {
                         if (countdown_double > std.math.maxInt(u31)) {
-                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutOverflowWarning);
+                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutOverflowWarning)?;
                         } else if (countdown_double < 0 && !_.warned_negative_number) {
                             _.warned_negative_number = true;
-                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutNegativeWarning);
+                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutNegativeWarning)?;
                         } else if (!countdown.isUndefined() && countdown.isNumber() && std.math.isNan(countdown_double) && !_.warned_not_number) {
                             _.warned_not_number = true;
-                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutNaNWarning);
+                            _.warnInvalidCountdown(globalThis, countdown_double, .TimeoutNaNWarning)?;
                         }
                     }
                     break :blk 1;
@@ -737,6 +731,22 @@ pub struct internal_bindings {
         * = callFrame;
         const now = timespec.now(.allow_mocked_time).ms();
         return JSValue.jsNumberFromInt64(now);
+    }
+
+    static fn setNextTimerId(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!JSValue {
+        const arguments = callFrame.argumentsAsArray(1);
+        const id_val = arguments[0];
+        if (id_val.isUndefined()) {
+            return JSValue.js_undefined;
+        }
+        const id = id_val.coerceToInt64(globalThis)?;
+        const vm = globalThis.bunVM();
+        const current = vm.timer.last_id;
+        if (id < current || id > std.math.maxInt(i32)) {
+            return globalThis.throwRangeError(id, { field_name: "id", min: current, max: std.math.maxInt(i32) });
+        }
+        vm.timer.last_id = @intCast(id);
+        return JSValue.js_undefined;
     }
 }
 

@@ -31,6 +31,7 @@
 #include "HTTPHeaderNames.h"
 
 #include "HTTPParsers.h"
+#include "StringSizeLimit.h"
 #include "wtf/DebugHeap.h"
 
 namespace WebCore {
@@ -68,7 +69,8 @@ static ExceptionOr<bool> canWriteHeader(const String& name, const String& value,
 static ExceptionOr<void> appendToHeaderMap(const String& name, const String& value, HTTPHeaderMap& headers, FetchHeaders::Guard guard)
 {
     String normalizedValue = value.trim(isHTTPSpace);
-    String combinedValue = normalizedValue;
+    String combinedTemp;
+    const String* valueToSet = &normalizedValue;
     HTTPHeaderName headerName;
     if (findHTTPHeaderName(name, headerName)) {
         auto index = headers.indexOf(headerName);
@@ -77,14 +79,17 @@ static ExceptionOr<void> appendToHeaderMap(const String& name, const String& val
             if (index.isValid()) {
                 auto existing = headers.getIndex(index);
                 if (headerName == HTTPHeaderName::Cookie) {
-                    combinedValue = makeString(existing, "; "_s, normalizedValue);
+                    combinedTemp = tryMakeString(existing, "; "_s, normalizedValue);
                 } else {
-                    combinedValue = makeString(existing, ", "_s, normalizedValue);
+                    combinedTemp = tryMakeString(existing, ", "_s, normalizedValue);
                 }
+                if (combinedTemp.isNull() || Bun::exceedsStringLimit(combinedTemp.length())) [[unlikely]]
+                    return Exception { OutOfMemoryError };
+                valueToSet = &combinedTemp;
             }
         }
 
-        auto canWriteResult = canWriteHeader(headerName, normalizedValue, combinedValue, guard);
+        auto canWriteResult = canWriteHeader(headerName, normalizedValue, *valueToSet, guard);
 
         if (canWriteResult.hasException())
             return canWriteResult.releaseException();
@@ -92,26 +97,29 @@ static ExceptionOr<void> appendToHeaderMap(const String& name, const String& val
             return {};
 
         if (headerName != HTTPHeaderName::SetCookie) {
-            if (!headers.setIndex(index, combinedValue))
-                headers.set(headerName, combinedValue);
-        } else {
-            headers.add(headerName, normalizedValue);
+            if (!headers.setIndex(index, *valueToSet))
+                headers.set(headerName, *valueToSet);
+        } else if (!headers.tryAddSetCookie(normalizedValue)) [[unlikely]] {
+            return Exception { OutOfMemoryError };
         }
 
         return {};
     }
     auto index = headers.indexOf(name);
     if (index.isValid()) {
-        combinedValue = makeString(headers.getIndex(index), ", "_s, normalizedValue);
+        combinedTemp = tryMakeString(headers.getIndex(index), ", "_s, normalizedValue);
+        if (combinedTemp.isNull() || Bun::exceedsStringLimit(combinedTemp.length())) [[unlikely]]
+            return Exception { OutOfMemoryError };
+        valueToSet = &combinedTemp;
     }
-    auto canWriteResult = canWriteHeader(name, normalizedValue, combinedValue, guard);
+    auto canWriteResult = canWriteHeader(name, normalizedValue, *valueToSet, guard);
     if (canWriteResult.hasException())
         return canWriteResult.releaseException();
     if (!canWriteResult.releaseReturnValue())
         return {};
 
-    if (!headers.setIndex(index, combinedValue))
-        headers.set(name, combinedValue);
+    if (!headers.setIndex(index, *valueToSet))
+        headers.set(name, *valueToSet);
 
     // if (guard == FetchHeaders::Guard::RequestNoCors)
     //     removePrivilegedNoCORSRequestHeaders(headers);
@@ -232,6 +240,17 @@ size_t FetchHeaders::memoryCost() const
 
 ExceptionOr<String> FetchHeaders::get(const StringView name) const
 {
+    HTTPHeaderName headerName;
+    if (findHTTPHeaderName(name, headerName)) {
+        if (headerName == HTTPHeaderName::SetCookie) {
+            auto joined = m_headers.tryJoinSetCookieHeaders();
+            if (!joined) [[unlikely]]
+                return Exception { OutOfMemoryError };
+            return WTF::move(*joined);
+        }
+        return m_headers.get(headerName);
+    }
+
     auto result = m_headers.get(name);
     if (result.isEmpty()) {
         if (!isValidHTTPToken(name))
@@ -246,7 +265,7 @@ ExceptionOr<bool> FetchHeaders::has(const StringView name) const
     bool has = m_headers.contains(name);
     if (!has) {
         if (!isValidHTTPToken(name))
-            return Exception { TypeError, makeString("Invalid header name: '"_s, name, '"') };
+            return Exception { TypeError, makeString("Invalid header name: '"_s, name, "'"_s) };
     }
     return has;
 }

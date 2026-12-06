@@ -224,6 +224,10 @@ export const arrayBufferViewHasBuffer = $newCppFunction(
 
 export const timerInternals = {
   timerClockMs: $newZigFunction("runtime/timer/Timer.zig", "internal_bindings.timerClockMs", 0),
+  // Sets the id of this thread's next timer. The counter can only move forward.
+  setNextTimerId: $newZigFunction("runtime/timer/Timer.zig", "internal_bindings.setNextTimerId", 1) as (
+    id: number,
+  ) => void,
 };
 
 export const decodeURIComponentSIMD = $newCppFunction(
@@ -347,6 +351,12 @@ export const dnsGetaddrinfoError: (code: string, hostname: string) => Error = $n
   "runtime/dns_jsc/dns.zig",
   "TestingAPIs.dnsGetaddrinfoError",
   2,
+);
+
+export const lowercaseHeaderNameSIMD: (name: string) => string = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_lowercaseHeaderNameSIMD",
+  1,
 );
 
 export const exposedInternals = {

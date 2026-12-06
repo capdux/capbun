@@ -369,6 +369,9 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         ping_received: bool = false,
         pong_received: bool = false,
         close_received: bool = false,
+        close_sent: bool = false,
+        close_code: u16 = 1000,
+        close_reason: bun.String = bun.String.empty,
         close_frame_buffering: bool = false,
 
         receive_frame: usize = 0,
@@ -427,6 +430,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             _.ping_received = false;
             _.pong_received = false;
             _.ping_len = 0;
+            _.close_sent = false;
+            _.close_code = 1000;
+            _.close_reason.deref();
+            _.close_reason = bun.String.empty;
             _.close_frame_buffering = false;
             _.receive_pending_chunk_len = 0;
             _.receiving_compressed = false;
@@ -1103,30 +1110,39 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             return true;
         }
 
-        fn sendBuffer(*_, out_buf: []const u8): bool {
-            bun.assert(out_buf.len > 0);
-            let wrote: usize = 0;
-            if (tunnel := _.proxy_tunnel) {
-                wrote = tunnel.write(out_buf) catch {
-                    _.terminate(ErrorCode.failed_to_write);
-                    return false;
-                };
-            } else {
-                if (_.tcp.isClosed()) {
-                    return false;
+        fn sendBuffer(*_, initial_buf: []const u8): bool {
+            let out_buf = initial_buf;
+            while (true) {
+                bun.assert(out_buf.len > 0);
+                let wrote: usize = 0;
+                if (tunnel := _.proxy_tunnel) {
+                    wrote = tunnel.write(out_buf) catch {
+                        _.terminate(ErrorCode.failed_to_write);
+                        return false;
+                    };
+                } else {
+                    if (_.tcp.isClosed()) {
+                        return false;
+                    }
+                    const w = _.tcp.write(out_buf);
+                    if (w < 0) {
+                        _.terminate(ErrorCode.failed_to_write);
+                        return false;
+                    }
+                    wrote = @as(usize, @intCast(w));
                 }
-                const w = _.tcp.write(out_buf);
-                if (w < 0) {
-                    _.terminate(ErrorCode.failed_to_write);
-                    return false;
+                const readable = _.send_buffer.readableSlice(0);
+                if (readable.ptr == out_buf.ptr) {
+                    _.send_buffer.discard(wrote);
                 }
-                wrote = @as(usize, @intCast(w));
+                if (wrote < out_buf.len || _.send_buffer.count == 0) {
+                    return true;
+                }
+                out_buf = _.send_buffer.readableSlice(0);
+                if (out_buf.len == 0) {
+                    return true;
+                }
             }
-            const readable = _.send_buffer.readableSlice(0);
-            if (readable.ptr == out_buf.ptr) {
-                _.send_buffer.discard(wrote);
-            }
-            return true;
         }
 
         fn sendPong(*_, socket: Socket): bool {
@@ -1154,22 +1170,41 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             }
         }
 
+        fn finishClose(*_, socket: Socket) {
+            if (comptime !ssl) {
+                if (_.proxy_tunnel == null) {
+                    socket.shutdownRead();
+                }
+            }
+            let reason = _.close_reason;
+            _.close_reason = bun.String.empty;
+            const code = _.close_code;
+            _.clearData();
+            _.dispatchClose(code, &reason);
+        }
+
+        fn flushSendQueue(*_, socket: Socket) {
+            const send_buf = _.send_buffer.readableSlice(0);
+            if (send_buf.len > 0) {
+                if (!_.sendBuffer(send_buf)) return;
+            }
+            if (_.close_sent && !_.hasBackpressure()) {
+                _.finishClose(socket);
+            }
+        }
+
         fn sendCloseWithBody(*_,
             socket: Socket,
             code: u16,
             body: (*[125]u8)?,
             body_len: usize,
         ) {
+            if (_.close_sent) return;
             log("Sending close with code {d}", [code]);
             if (!_.hasTCP()) {
                 _.dispatchAbruptClose(ErrorCode.ended);
                 _.clearData();
                 return;
-            }
-            if (comptime !ssl) {
-                if (_.proxy_tunnel == null) {
-                    socket.shutdownRead();
-                }
             }
             let final_body_bytes: [136]u8 = undefined;
             let header = @as(WebsocketHeader, @bitCast(@as(u16, 0)));
@@ -1197,9 +1232,16 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             let slice = final_body_bytes[0..(8 + body_len)];
             Mask.fill(_.globalThis, mask_buf, slice[6..], slice[6..]);
 
-            if (_.enqueueEncodedBytes(socket, slice)) {
-                _.clearData();
-                _.dispatchClose(code, &reason);
+            _.close_sent = true;
+            _.close_code = code;
+            _.close_reason = reason;
+
+            if (!_.enqueueEncodedBytes(socket, slice)) {
+                return;
+            }
+
+            if (!_.hasBackpressure()) {
+                _.finishClose(socket);
             }
         }
 
@@ -1213,12 +1255,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         pub fn handleWritable(*_, socket: Socket) {
-            if (_.close_received) return;
             bun.assert(_.isSameSocket(socket));
-            const send_buf = _.send_buffer.readableSlice(0);
-            if (send_buf.len == 0)
-                return;
-            * = _.sendBuffer(send_buf);
+            _.ref();
+            const _deref_guard = DerefGuard<WebSocket>{ ptr: unsafe { @as(*WebSocket!, _) } };
+            _.flushSendQueue(socket);
         }
 
         pub fn handleTimeout(*_, _: Socket) {
@@ -1459,7 +1499,8 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             bun.handleOom(ws.receive_buffer.ensureTotalCapacity(2048));
             ws.poll_ref.ref(globalThis.bunVM());
 
-            const buffered_slice: []u8 = unsafe { buffered_data[0..buffered_data_len] };
+            const buf_len = buffered_data_len;
+            const buffered_slice: []u8 = unsafe { buffered_data[0..buf_len] };
             if (buffered_slice.len > 0) {
                 const initial_data = InitialDataHandler.@"new"({
                     adopted: ws,
@@ -1511,7 +1552,8 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             bun.handleOom(ws.receive_buffer.ensureTotalCapacity(2048));
             ws.poll_ref.ref(globalThis.bunVM());
 
-            const buffered_slice: []u8 = unsafe { buffered_data[0..buffered_data_len] };
+            const buf_len = buffered_data_len;
+            const buffered_slice: []u8 = unsafe { buffered_data[0..buf_len] };
             if (buffered_slice.len > 0) {
                 const initial_data = InitialDataHandler.@"new"({
                     adopted: ws,
@@ -1532,13 +1574,9 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         pub fn handleTunnelWritable(*_) {
-            if (_.close_received) return;
             _.ref();
             const _deref_guard = DerefGuard<WebSocket>{ ptr: unsafe { @as(*WebSocket!, _) } };
-
-            const send_buf = _.send_buffer.readableSlice(0);
-            if (send_buf.len == 0) return;
-            * = _.sendBuffer(send_buf);
+            _.flushSendQueue(_.tcp);
         }
 
         @c pub static fn finalize(ws: *WebSocket) {
