@@ -486,6 +486,10 @@ test_isolation_generation: u32 = 0,
 /// When true, listening sockets and subprocesses are tracked so they can
 /// be force-closed between test files. Set by `bun test --isolate`.
 test_isolation_enabled: bool = false,
+test_isolation_saved_cwd: ([:0]const u8)? = null,
+test_isolation_time_zone: ([]const u8)? = null,
+test_isolation_proxy_env: jsc.RareData.ProxyEnvSnapshot? = null,
+test_isolation_synthetic_allocation_limit: usize? = null,
 /// Thread-safe handle for off-thread work and ordered VM teardown.
 handle: jsc.VmHandle? = null,
 }
@@ -2506,6 +2510,18 @@ pub fn deinit(client: *VirtualMachine) {
         rare_data.deinit();
     }
     client.proxy_env_storage.deinit();
+    if (cwd := client.test_isolation_saved_cwd) {
+        bun.default_allocator.free(cwd);
+        client.test_isolation_saved_cwd = null;
+    }
+    if (tz := client.test_isolation_time_zone) {
+        bun.default_allocator.free(tz);
+        client.test_isolation_time_zone = null;
+    }
+    if (*snap := client.test_isolation_proxy_env) {
+        snap.deinit();
+        client.test_isolation_proxy_env = null;
+    }
     client.overridden_main.deinit();
     client.pending_internal_promise.deinit();
     client.entry_point.deinit();
@@ -2754,10 +2770,24 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8): !*JSIn
 
 @c {
     fn NodeModuleModule__callOverriddenRunMain(global: *JSGlobalObject, argv1: JSValue): JSValue;
+    fn Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(global: *JSGlobalObject);
+    fn Zig__GlobalObject__retireForTestIsolation(global: *JSGlobalObject);
 }
 
 @export @c fn Bun__VM__useIsolationSourceProviderCache(vm: *VirtualMachine): bool {
     return vm.useIsolationSourceProviderCache();
+}
+
+@export @c fn Bun__VM__isTestEntryPoint(vm: *VirtualMachine, key: *const bun.String): bool {
+    return vm.main.len > 0 && key.eqlUTF8(vm.main);
+}
+
+@export @c fn Bun__VM__hasGlobalsOfVitest(_: *VirtualMachine): bool {
+    return false;
+}
+
+@export @c fn Bun__VM__restoreTestTimeZone(vm: *VirtualMachine) {
+    vm.restoreTestTimeZone();
 }
 
 pub inline fn useIsolationSourceProviderCache(client: *const VirtualMachine): bool {
@@ -2894,6 +2924,97 @@ pub fn removeListeningSocketForWatchMode(client: *VirtualMachine, socket: bun.FD
     client.rareData().removeListeningSocketForWatchMode(socket);
 }
 
+fn closeTestFileSockets(client: *VirtualMachine) {
+    // Groups that must survive the per-file isolation swap: this process's
+    // own inbound IPC, the spawn-IPC pool, and the test-parallel channel.
+    let skip_spawn_ipc: (*uws.SocketGroup)? = null;
+    let skip_test_parallel_ipc: (*uws.SocketGroup)? = null;
+    if (rare := client.rare_data) {
+        skip_spawn_ipc = &rare.spawn_ipc_group;
+        skip_test_parallel_ipc = &rare.test_parallel_ipc_group;
+    }
+    let skip_process_ipc: (*uws.SocketGroup)? = null;
+    if (comptime Environment.isPosix) {
+        if (ipc := client.ipc) {
+            switch (ipc) {
+                .initialized inst => {
+                    skip_process_ipc = inst.group;
+                },
+                .waiting => {},
+            }
+        }
+    }
+    const loop = bun.uws.Loop.get();
+    let maybe_group = loop.internal_loop_data.head;
+    while (group := maybe_group) {
+        const next = group.next;
+        if (group != skip_spawn_ipc && group != skip_process_ipc && group != skip_test_parallel_ipc) {
+            group.closeAll();
+        }
+        // closeAll → on_close JS may close another group's last socket and
+        // unlink our cached `next` from the loop list. Same guard as
+        // us_loop_close_all_groups (loop.c) — restart from the head if so.
+        maybe_group = if (next != null && next.?.linked == 0)
+            loop.internal_loop_data.head
+        else
+            next;
+    }
+}
+
+pub fn setProcessCwd(client: *VirtualMachine, to: [:0]const u8) {
+    const fs = client.transpiler.fs;
+    let buf: bun.PathBuffer = undefined;
+    switch (bun.sys.chdir(fs.top_level_dir, to)) {
+        .result => {
+            const into_cwd_buf = switch (bun.sys.getcwd(&buf)) {
+                .result r => r,
+                .err => {
+                    * = bun.sys.chdir(fs.top_level_dir, fs.top_level_dir);
+                    return;
+                },
+            };
+            @memcpy(fs.top_level_dir_buf[0..into_cwd_buf.len], into_cwd_buf);
+            fs.top_level_dir_buf[into_cwd_buf.len] = 0;
+            fs.top_level_dir = fs.top_level_dir_buf[0..into_cwd_buf.len :0];
+            const len = fs.top_level_dir.len;
+            if (fs.top_level_dir_buf[len - 1] != std.fs.path.sep) {
+                fs.top_level_dir_buf[len] = std.fs.path.sep;
+                fs.top_level_dir_buf[len + 1] = 0;
+                fs.top_level_dir = fs.top_level_dir_buf[0 .. len + 1 :0];
+            }
+        },
+        .err => {},
+    }
+}
+
+pub fn restoreTestTimeZone(client: *VirtualMachine) {
+    if (tz := client.test_isolation_time_zone) {
+        let tz_str = jsc.ZigString.init(tz);
+        if (!client.global.setTimeZone(&tz_str)) {
+            let empty_str = jsc.ZigString.init("");
+            * = client.global.setTimeZone(&empty_str);
+        }
+    }
+}
+
+fn undoSyntheticAllocationLimit(client: *VirtualMachine) {
+    if (limit := client.test_isolation_synthetic_allocation_limit) {
+        synthetic_allocation_limit = limit;
+        string_allocation_limit = limit;
+    }
+}
+
+fn undoProcessEnvSideEffects(client: *VirtualMachine) {
+    client.default_tls_reject_unauthorized = null;
+    client.default_verbose_fetch = null;
+    client.restoreTestTimeZone();
+    if (*snapshot := client.test_isolation_proxy_env) {
+        client.proxy_env_storage.lock.lock();
+        defer client.proxy_env_storage.lock.unlock();
+        client.proxy_env_storage.restore(client.transpiler.env.map, unsafe { &snapshot });
+    }
+}
+
 /// `bun test --isolate`: tear down per-file OS resources, bump the generation
 /// so stale callbacks self-cancel, then create a fresh `ZigGlobalObject` on
 /// the same `JSC::VM` and point `this.global` at it. The old global is
@@ -2901,48 +3022,21 @@ pub fn removeListeningSocketForWatchMode(client: *VirtualMachine, socket: bun.FD
 pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     bun.debugAssert(client.test_isolation_enabled);
 
+    Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(client.global);
+
+    if (cwd := client.test_isolation_saved_cwd) {
+        client.test_isolation_saved_cwd = null;
+        defer bun.default_allocator.free(cwd);
+        client.setProcessCwd(cwd);
+    }
+
     client.eventLoop().drainMicrotasks() catch {};
 
     if (rare := client.rare_data) {
         rare.closeAllWatchersForIsolation();
     }
 
-    {
-        // Groups that must survive the per-file isolation swap: this process's
-        // own inbound IPC, the spawn-IPC pool, and the test-parallel channel.
-        let skip_spawn_ipc: (*uws.SocketGroup)? = null;
-        let skip_test_parallel_ipc: (*uws.SocketGroup)? = null;
-        if (rare := client.rare_data) {
-            skip_spawn_ipc = &rare.spawn_ipc_group;
-            skip_test_parallel_ipc = &rare.test_parallel_ipc_group;
-        }
-        let skip_process_ipc: (*uws.SocketGroup)? = null;
-        if (comptime Environment.isPosix) {
-            if (ipc := client.ipc) {
-                switch (ipc) {
-                    .initialized inst => {
-                        skip_process_ipc = inst.group;
-                    },
-                    .waiting => {},
-                }
-            }
-        }
-        const loop = bun.uws.Loop.get();
-        let maybe_group = loop.internal_loop_data.head;
-        while (group := maybe_group) {
-            const next = group.next;
-            if (group != skip_spawn_ipc && group != skip_process_ipc && group != skip_test_parallel_ipc) {
-                group.closeAll();
-            }
-            // closeAll → on_close JS may close another group's last socket and
-            // unlink our cached `next` from the loop list. Same guard as
-            // us_loop_close_all_groups (loop.c) — restart from the head if so.
-            maybe_group = if (next != null && next.?.linked == 0)
-                loop.internal_loop_data.head
-            else
-                next;
-        }
-    }
+    client.closeTestFileSockets();
     if (rare := client.rare_data) {
         // The context walk already closed all listening sockets properly
         // (poll stop + fd close); just discard the now-stale fd list so it
@@ -2950,12 +3044,19 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
         rare.listening_sockets_for_watch_mode_lock.lock();
         rare.listening_sockets_for_watch_mode.clearRetainingCapacity();
         rare.listening_sockets_for_watch_mode_lock.unlock();
+        rare.node_quic_callbacks.deinit();
     }
     client.eventLoop().drainMicrotasks() catch {};
 
     * = client.auto_killer.kill();
     client.auto_killer.clear();
     client.timer.event_loop_delay.disable();
+    if (client.timer.fake_timers.isActive()) {
+        client.timer.fake_timers.deactivate(client.global);
+    }
+
+    Zig__GlobalObject__retireForTestIsolation(client.global);
+    client.closeTestFileSockets();
 
     client.test_isolation_generation = client.test_isolation_generation +% 1;
 
@@ -3007,6 +3108,9 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
             if (hook.globalThis == old_global) hook.globalThis = new_global;
         }
     }
+
+    client.undoProcessEnvSideEffects();
+    client.undoSyntheticAllocationLimit();
 
     // TODO(isolate): drain HTTPThread's keepalive pool. It lives on a separate
     // thread with its own uws loop; pooled sockets are JS-invisible and bounded

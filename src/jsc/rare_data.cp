@@ -194,6 +194,52 @@ pub struct ProxyEnvStorage {
             }
         }
     }
+
+    /// Undo every `Bun__setEnvValue` since `snapshot` was captured: drop the
+    /// slot refs and put the captured values back into `map`. Caller holds
+    /// the `ProxyEnvStorage.lock`, like the setter.
+    pub fn restore(*_, map: *bun.DotEnv.Map, snapshot: *const ProxyEnvSnapshot) {
+        _.deinit();
+        let idx: usize = 0;
+        inline for (f of @typeInfo(ProxyEnvStorage).@"struct".fields) {
+            if (comptime f.type == OptRefCountedEnvValue) {
+                if (val := snapshot.entries[idx]) {
+                    bun.handleOom(map.put(f.name, val));
+                } else {
+                    * = map.remove(f.name);
+                }
+                idx += 1;
+            }
+        }
+    }
+}
+
+pub struct ProxyEnvSnapshot {
+    entries: [6]([]const u8)? = [null, null, null, null, null, null],
+
+    pub static fn capture(map: *const bun.DotEnv.Map): ProxyEnvSnapshot {
+        let snap = ProxyEnvSnapshot{};
+        let idx: usize = 0;
+        inline for (f of @typeInfo(ProxyEnvStorage).@"struct".fields) {
+            if (comptime f.type == OptRefCountedEnvValue) {
+                if (val := map.get(f.name)) {
+                    snap.entries[idx] = bun.handleOom(bun.default_allocator.dupe(u8, val));
+                }
+                idx += 1;
+            }
+        }
+        return snap;
+    }
+
+    pub fn deinit(*_) {
+        let i: usize = 0;
+        while (i < _.entries.len) : (i += 1) {
+            if (val := _.entries[i]) {
+                bun.default_allocator.free(val);
+                _.entries[i] = null;
+            }
+        }
+    }
 }
 
 pub struct AWSSignatureCache {
@@ -850,7 +896,13 @@ pub enum StdinFdType: i32 {
         return _.default_csrf_secret;
     }
 
+    pub fn releaseJSHandles(*_) {
+        _.s3_default_client.deinit();
+        _.node_quic_callbacks.deinit();
+    }
+
     pub fn deinit(*_) {
+        _.releaseJSHandles();
         if (*m := _.mime_types) {
             m.deinit();
         }

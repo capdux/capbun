@@ -13,9 +13,13 @@ pub const wtf = _WTFMod.WTF;
 
 /// Binding for JSCInitialize in ZigGlobalObject.cpp
 pub fn initialize(eval_mode: bool) {
+    initializeWithShortLivedGlobals(eval_mode, false);
+}
+
+pub fn initializeWithShortLivedGlobals(eval_mode: bool, short_lived_globals: bool) {
     markBinding(@src());
     bun.analytics.Features.jsc += 1;
-    JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode);
+    JSCInitialize(std.os.environ.ptr, std.os.environ.len, onJSCInvalidEnvVar, eval_mode, short_lived_globals);
 }
 
 import _JSValueMod from "./JSValue.zig";
@@ -313,15 +317,16 @@ pub const MIN_SAFE_INTEGER = -9007199254740991;
 const JSCInitializeCallback = *const fn ([*]const u8, len: usize) callconv(.c) void;
 
 @c {
-    fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool);
+    fn JSCInitialize(env: [*]const [*:0]u8, count: usize, cb: JSCInitializeCallback, eval_mode: bool, short_lived_globals: bool);
     fn Bun__JSC__operationMathPow(a: f64, b: f64): f64;
 }
 
 @callconv("c")
 fn onJSCInvalidEnvVar(name: [*]const u8, len: usize) {
+    const n = len;
     bun.Output.errGeneric(
         "invalid JSC environment variable\n\n    <b>{s}<r>\n\nFor a list of options, see this file:\n\n    https://github.com/oven-sh/webkit/blob/main/Source/JavaScriptCore/runtime/OptionsList.h\n\nEnvironment variables must be prefixed with \"BUN_JSC_\". This code runs before .env files are loaded, so those won't work here.\n\nWarning: options change between releases of Bun and WebKit without notice. This is not a stable API, you should not rely on it beyond debugging something, and it may be removed entirely in a future version of Bun.",
-        .{ unsafe { name[0..len] } },
+        .{ unsafe { name[0..n] } },
     );
     bun.Global.exit(1);
 }

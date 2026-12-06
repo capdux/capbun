@@ -9,6 +9,8 @@ class SourceProvider;
 
 namespace Bun {
 
+struct CodeString;
+
 // Per-VM cache mapping resolved specifier (absolute path) → Zig::SourceProvider,
 // populated only under `bun test --isolate`. Survives global swaps so a fresh
 // global's module fetch reuses an already-transpiled provider (and hits JSC's
@@ -48,12 +50,19 @@ public:
         }
     }
 
-    static Zig::SourceProvider* lookup(JSC::VM&, const WTF::String& key);
+    // A key holds only the last provider inserted for it. It's a hit only if that provider was made from the same input:
+    // the file or the same `pluginContents` and loader, with the same test globals ("bun:test" or "vitest").
+    static Zig::SourceProvider* lookup(JSC::VM&, const WTF::String& key, const CodeString* pluginContents = nullptr);
 
-    // Inserts only when isTagCacheable(provider.m_resolvedSource.tag); no-op
-    // otherwise. Asserts isNewEntry — a duplicate insert means a lookup was
-    // bypassed, which is exactly the gating bug this consolidation prevents.
-    static void insert(JSC::VM&, const WTF::String& key, Zig::SourceProvider&);
+    // No-op unless isTagCacheable(provider.m_resolvedSource.tag).
+    // Replaces any existing entry, since two in-flight fetches of a key both miss and both insert.
+    static void insert(JSC::VM&, const WTF::String& key, Zig::SourceProvider&, const CodeString* pluginContents = nullptr);
+
+    // For callers that run some time after their lookup, or without one: the
+    // answer of the transpiler's thread, which another fetch of the key may
+    // have preceded, and Module._extensions[".js"] called by a program. The
+    // provider that is cached for the key stays.
+    static void insertIfAbsent(JSC::VM&, const WTF::String& key, Zig::SourceProvider&, const CodeString* pluginContents = nullptr);
 
     static void evict(JSC::VM&, const WTF::String& key);
     static void clear(JSC::VM&);

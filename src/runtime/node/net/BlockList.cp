@@ -203,49 +203,52 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
             };
             addr_val = sa._addr;
         }
-        const address = &addr_val;
+        return jsc.JSValue.jsBoolean(_.checkSockaddr(&addr_val));
+    }
+
+    pub fn checkSockaddr(*_, address: *const sockaddr): bool {
         _.mutex.lock();
         const _guard = MutexGuard{ m: unsafe { &_.mutex } };
         for (*item of _.da_rules.items) {
             switch (item) {
                 .addr *a => {
                     const order = _compare(address, a) ?? continue;
-                    if (order.compare(.eq)) return jsc.JSValue.true;
+                    if (order.compare(.eq)) return true;
                 },
                 .range *r => {
                     const os = _compare(address, &r.start) ?? continue;
                     const oe = _compare(address, &r.end) ?? continue;
-                    if (os.compare(.gte) && oe.compare(.lte)) return jsc.JSValue.true;
+                    if (os.compare(.gte) && oe.compare(.lte)) return true;
                 },
                 .subnet *s => {
-                    if (s.network.sin.family == std.posix.AF.INET6 && s.prefix == 0) return jsc.JSValue.true;
+                    if (s.network.sin.family == std.posix.AF.INET6 && s.prefix == 0) return true;
                     if (ip_addr := address.as_v4()) {
                         if (subnet_addr := s.network.as_v4()) {
                             const v4_prefix: u8 = if (s.network.sin.family == std.posix.AF.INET6) (if (s.prefix <= 96) 0 else s.prefix - 96) else s.prefix;
-                            if (v4_prefix == 32) { if (ip_addr == subnet_addr) return jsc.JSValue.true else continue; }
-                            if (v4_prefix == 0) return jsc.JSValue.true;
+                            if (v4_prefix == 32) { if (ip_addr == subnet_addr) return true else continue; }
+                            if (v4_prefix == 0) return true;
                             const one: u32 = 1;
                             const mask_addr = ((one << @as(u5, @intCast(v4_prefix))) - 1) << @as(u5, @intCast(32 - v4_prefix));
                             const ip_net: u32 = @byteSwap(ip_addr) & mask_addr;
                             const subnet_net: u32 = @byteSwap(subnet_addr) & mask_addr;
-                            if (ip_net == subnet_net) return jsc.JSValue.true;
+                            if (ip_net == subnet_net) return true;
                         }
                     }
                     if (address.sin.family == std.posix.AF.INET6 && s.network.sin.family == std.posix.AF.INET6) {
                         const ip_addr: u128 = @bitCast(address.sin6.addr);
                         const subnet_addr: u128 = @bitCast(s.network.sin6.addr);
-                        if (s.prefix == 128) { if (ip_addr == subnet_addr) return jsc.JSValue.true else continue; }
-                        if (s.prefix == 0) return jsc.JSValue.true;
+                        if (s.prefix == 128) { if (ip_addr == subnet_addr) return true else continue; }
+                        if (s.prefix == 0) return true;
                         const one: u128 = 1;
                         const mask_addr = ((one << @as(u7, @intCast(s.prefix))) - 1) << @as(u7, @intCast(128 - s.prefix));
                         const ip_net: u128 = @byteSwap(ip_addr) & mask_addr;
                         const subnet_net: u128 = @byteSwap(subnet_addr) & mask_addr;
-                        if (ip_net == subnet_net) return jsc.JSValue.true;
+                        if (ip_net == subnet_net) return true;
                     }
                 },
             }
         }
-        return jsc.JSValue.false;
+        return false;
     }
 
     pub fn rules(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {

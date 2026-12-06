@@ -336,7 +336,7 @@ pub fn runTasks(
                 if (log_level.isVerbose()) {
                     Output.prettyError("    ", {});
                     Output.printElapsed(@as(f64, @floatFromInt(task.unsafe_http_client.elapsed)) / std.time.ns_per_ms);
-                    Output.prettyError("\n<d>Downloaded <r><green>{s}<r> versions\n", .{ name.slice() });
+                    Output.prettyError("\n<d>Downloaded <r><green>{f}<r> versions\n", .{ bun.fmt.forTerminal(name.slice()) });
                     Output.flush();
                 }
 
@@ -606,7 +606,7 @@ pub fn runTasks(
                 if (log_level.isVerbose()) {
                     Output.prettyError("    ", {});
                     Output.printElapsed(@as(f64, @floatFromInt(task.unsafe_http_client.elapsed)) / std.time.ns_per_ms);
-                    Output.prettyError("<d> Downloaded <r><green>{s}<r> tarball\n", .{ extract.name.slice() });
+                    Output.prettyError("<d> Downloaded <r><green>{f}<r> tarball\n", .{ bun.fmt.forTerminal(extract.name.slice()) });
                     Output.flush();
                 }
 

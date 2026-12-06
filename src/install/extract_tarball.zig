@@ -352,7 +352,7 @@ pub fn extract(self: ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !I
         if (PackageManager.verbose_install) {
             const decompressing_ended_at: u64 = bun.getRoughTickCount(.allow_mocked_time).ns();
             const elapsed = (decompressing_ended_at - time_started_for_verbose_logs);
-            _ = Output.prettyErrorln("[{s}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ name, tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
+            _ = Output.prettyErrorln("[{f}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ bun.fmt.forTerminal(name), tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
         }
         switch (self.resolution.tag) {
 .github => {
@@ -406,7 +406,7 @@ if (PackageManager.verbose_install) {
 }
         if (PackageManager.verbose_install) {
             const elapsed = (bun.getRoughTickCount(.allow_mocked_time).ns() - time_started_for_verbose_logs);
-            _ = Output.prettyErrorln("[{s}] Extracted to {s} ({D})<r>", .{ name, tmpname, elapsed });
+            _ = Output.prettyErrorln("[{f}] Extracted to {s} ({D})<r>", .{ bun.fmt.forTerminal(name), tmpname, elapsed });
             _ = Output.flush();
         }
         moved_to_cache = true;
@@ -451,6 +451,7 @@ else => unreachable,
             defer {
             _ = bun.default_allocator.free(json_buf_pre);
             }
+            _ = bun.install.initializeStore();
             var arena = std.heap.ArenaAllocator.init(bun.default_allocator);
             _ = &arena;
             defer {

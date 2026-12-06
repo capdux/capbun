@@ -386,7 +386,7 @@ pub fn forTarball(self: *NetworkTask, allocator: std.mem.Allocator, tarball_: *c
             self.url_buf = tarball_url;
         }
         if ((!(strings.hasPrefixComptime(self.url_buf, "https://") or strings.hasPrefixComptime(self.url_buf, "http://")))) {
-            _ = try self.package_manager.log.addErrorFmt(null, .{}, allocator, "Expected tarball URL to start with https:// or http://, got {f} while fetching package {f}", .{ bun.fmt.forTerminal(bun.fmt.QuotedFormatter{ .text = self.url_buf }), bun.fmt.QuotedFormatter{ .text = (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else tarball.name).slice() } });
+            _ = try self.package_manager.log.addErrorFmt(null, .{}, allocator, "Expected tarball URL to start with https:// or http://, got \"{f}\" while fetching package {f}", .{ bun.fmt.redactedNpmUrl(self.url_buf), bun.fmt.QuotedFormatter{ .text = (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else tarball.name).slice() } });
             return error.InvalidURL;
         }
         var url_authorization: ?[]const u8 = try stripUrlUserinfoAuth(allocator, (&self.url_buf));

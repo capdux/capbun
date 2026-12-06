@@ -391,8 +391,12 @@ pub @c struct QuicEndpoint {
                     ep.inner.block_list_js.set(global, bl_val);
                 }
             }
-            if (bl_allow := options.get(global, "blockListAllow")?) {
-                ep.block_list_allow = bl_allow.toBoolean();
+            if (bl_policy := options.get(global, "blockListPolicy")?) {
+                if (bl_policy.isString()) {
+                    let s = bl_policy.toBunString(global)?;
+                    defer s.deref();
+                    ep.block_list_allow = s.eqlComptime("allow");
+                }
             }
             if (dsr := options.get(global, "disableStatelessReset")?) {
                 ep.disable_stateless_reset = dsr.toBoolean();
@@ -864,7 +868,17 @@ pub @c struct QuicEndpoint {
         }
     }
 
-    fn teardown(*_): bool {
+    fn peerBlocked(*_, peer_sa: *const posix.sockaddr): bool {
+        const bl = _.block_list ?? return false;
+        const matched = bl.checkSockaddr(unsafe { @alignCast(@ptrCast(peer_sa)) });
+        const blocked = matched != _.block_list_allow;
+        if (blocked) {
+            _.addStat(IDX_STATS_PACKETS_BLOCKED, 1);
+        }
+        return blocked;
+    }
+
+    fn releaseNative(*_): bool {
         if (_.closed) return false;
         _.closed = true;
         _.unlinkLoopDriver();
@@ -879,11 +893,6 @@ pub @c struct QuicEndpoint {
         if (_.inner.event_loop_timer.state == .ACTIVE) {
             _.global.bunVM().timer.remove(unsafe { &_.inner.event_loop_timer });
         }
-        const sessions_copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
-        defer bun.default_allocator.free(sessions_copy);
-        for (s of sessions_copy) s.teardown(_.global);
-        _.inner.sessions.clearRetainingCapacity();
-
         if (se := _.server_engine) {
             ffi.lsquic_engine_destroy(se);
             _.server_engine = null;
@@ -896,6 +905,15 @@ pub @c struct QuicEndpoint {
             sock.close();
             _.socket = null;
         }
+        return true;
+    }
+
+    fn teardown(*_): bool {
+        if (!_.releaseNative()) return false;
+        const sessions_copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
+        defer bun.default_allocator.free(sessions_copy);
+        for (s of sessions_copy) s.teardown(_.global);
+        _.inner.sessions.clearRetainingCapacity();
         if (st := _.state) {
             st.closing = 1;
             st.bound = 0;
@@ -904,6 +922,17 @@ pub @c struct QuicEndpoint {
         }
         _.writeStat(IDX_STATS_DESTROYED_AT, quic.nowNs());
         return true;
+    }
+
+    fn detachForFinalize(*_) {
+        _.inner.sessions.clearRetainingCapacity();
+        _.inner.pending_new_sessions.clearRetainingCapacity();
+        for (*p of _.inner.provisional.items) p.~init();
+        _.inner.provisional.clearRetainingCapacity();
+        _.inner.pending_verneg.clearRetainingCapacity();
+        _.inner.vtable.owner = null;
+        _.inner.vtable.on_stream_close = stream.onStreamCloseDetached;
+        _.inner.vtable.on_conn_closed = session.onConnClosedDetached;
     }
 
     fn finishClose(*_) {
@@ -924,6 +953,9 @@ pub @c struct QuicEndpoint {
     }
 
     fn buildEngine(*_, is_server: bool, config: *const tls.TlsConfig, options: JSValue, global: *JSGlobalObject): bun.JSError!(*ffi.lsquic_engine) {
+        if (is_server && !alpnListIsUniform(config.alpn.items)) {
+            return global.ERR(.INVALID_ARG_VALUE, "options.alpn cannot mix HTTP/3 and non-HTTP/3 protocols on one endpoint; use a separate QuicEndpoint for each", .{}).throw();
+        }
         const alpn_cstr = tls.TlsContext.alpnCstr(config);
         const is_http = alpnCstrIsHttp(alpn_cstr);
         if (is_server) {
@@ -1056,6 +1088,15 @@ pub @c struct QuicEndpoint {
         if (_.client_engine == null) {
             _.client_engine = _.buildEngine(false, unsafe { &config }, options, global)?;
         } else {
+            const alpn_cstr = tls.TlsContext.alpnCstr(unsafe { &config });
+            defer bun.default_allocator.free(alpn_cstr);
+            if (alpnCstrIsHttp(alpn_cstr) != _.client_is_http) {
+                if (_.client_is_http) {
+                    return global.ERR(.INVALID_STATE, "This endpoint's client engine was created for an HTTP/3 ALPN; use a separate QuicEndpoint for a raw connection", .{}).throw();
+                } else {
+                    return global.ERR(.INVALID_STATE, "This endpoint's client engine was created for a raw ALPN; use a separate QuicEndpoint for an HTTP/3 connection", .{}).throw();
+                }
+            }
             const fresh = tls.TlsContext.init(unsafe { &config }) catch {
                 return global.throw("Failed to initialize TLS context", .{});
             };
@@ -1176,7 +1217,8 @@ pub @c struct QuicEndpoint {
     }
 
     pub fn finalize(*_) {
-        * = _.teardown();
+        _.detachForFinalize();
+        * = _.releaseNative();
         bun.destroy(_.inner);
         bun.destroy(_);
     }
@@ -1188,6 +1230,25 @@ fn alpnCstrIsHttp(alpn_cstr: []const u8): bool {
     else
         alpn_cstr;
     return s.len == 0 || std.mem.eql(u8, s, "h3") || std.mem.startsWith(u8, s, "h3-");
+}
+
+fn alpnListIsUniform(alpn: []const u8): bool {
+    let i: usize = 0;
+    let want: bool? = null;
+    while (i < alpn.len) {
+        const n: usize = alpn[i];
+        i += 1;
+        if (n == 0 || i + n > alpn.len) break;
+        const p = alpn[i .. i + n];
+        const is_http = std.mem.eql(u8, p, "h3") || std.mem.startsWith(u8, p, "h3-");
+        if (w := want) {
+            if (w != is_http) return false;
+        } else {
+            want = is_http;
+        }
+        i += n;
+    }
+    return true;
 }
 
 fn buildSniContexts(
@@ -1378,16 +1439,89 @@ fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int) cal
         const peer_sa = unsafe { peer_storage as *const posix.sockaddr };
         const pkt_payload = uws.udp.PacketBuffer.getPayload(buf, i);
         const plen = pkt_payload.len;
+        if (plen == 0) continue;
         const pptr = pkt_payload.ptr;
         const payload = unsafe { pptr[0..plen] };
         ep.addStat(IDX_STATS_PACKETS_RECEIVED, 1);
         ep.addStat(IDX_STATS_BYTES_RECEIVED, plen);
+        if (ep.peerBlocked(peer_sa)) continue;
 
-        if (se := ep.server_engine) {
-            * = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, unsafe { ep as *! }, 0);
+        let owner_engine: (*ffi.lsquic_engine)? = null;
+        if ((payload[0] & HEADER_FORM_LONG) == 0 && payload.len > 1 + SHORT_HEADER_DCID_LEN) {
+            const dcid = payload[1 .. 1 + SHORT_HEADER_DCID_LEN];
+            if (se := ep.server_engine) {
+                if (ffi.lsquic_engine_cid_in_use(se, dcid.ptr, dcid.len) != 0) owner_engine = se;
+            }
+            if (owner_engine == null) {
+                if (ce := ep.client_engine) {
+                    if (ffi.lsquic_engine_cid_in_use(ce, dcid.ptr, dcid.len) != 0) owner_engine = ce;
+                }
+            }
+            if (owner_engine == null) {
+                let found_other: (*QuicEndpoint)? = null;
+                let found_engine: (*ffi.lsquic_engine)? = null;
+                for (other of endpoint_registry.items) {
+                    if (other == ep) continue;
+                    if (se := other.server_engine) {
+                        if (ffi.lsquic_engine_cid_in_use(se, dcid.ptr, dcid.len) != 0) {
+                            found_other = other;
+                            found_engine = se;
+                            break;
+                        }
+                    }
+                    if (ce := other.client_engine) {
+                        if (ffi.lsquic_engine_cid_in_use(ce, dcid.ptr, dcid.len) != 0) {
+                            found_other = other;
+                            found_engine = ce;
+                            break;
+                        }
+                    }
+                }
+                if (other := found_other) {
+                    if (other.peerBlocked(peer_sa)) continue;
+                    * = ffi.lsquic_engine_packet_in(found_engine.?, payload.ptr, payload.len, local_sa, peer_sa, unsafe { other as *! }, 0);
+                    other.process(global);
+                    continue;
+                }
+                if (payload.len >= STATELESS_RESET_MIN_LEN) {
+                    let others: std.ArrayListUnmanaged(*QuicEndpoint) = .{};
+                    defer others.deinit(bun.default_allocator);
+                    for (other of endpoint_registry.items) {
+                        if (other != ep) {
+                            others.append(bun.default_allocator, other) catch bun.outOfMemory();
+                        }
+                    }
+                    for (other of others.items) {
+                        let still_live = false;
+                        for (live of endpoint_registry.items) {
+                            if (live == other) {
+                                still_live = true;
+                                break;
+                            }
+                        }
+                        if (!still_live) continue;
+                        if (other.peerBlocked(peer_sa)) continue;
+                        if (se := other.server_engine) {
+                            * = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, unsafe { other as *! }, 0);
+                        }
+                        if (ce := other.client_engine) {
+                            * = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, unsafe { other as *! }, 0);
+                        }
+                        other.process(global);
+                    }
+                }
+            }
         }
-        if (ce := ep.client_engine) {
-            * = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, unsafe { ep as *! }, 0);
+
+        if (oe := owner_engine) {
+            * = ffi.lsquic_engine_packet_in(oe, payload.ptr, payload.len, local_sa, peer_sa, unsafe { ep as *! }, 0);
+        } else {
+            if (se := ep.server_engine) {
+                * = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, unsafe { ep as *! }, 0);
+            }
+            if (ce := ep.client_engine) {
+                * = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, unsafe { ep as *! }, 0);
+            }
         }
     }
     ep.process(global);

@@ -616,6 +616,10 @@ has_mutated_built_in_extensions: u32 = 0,
 initial_script_execution_context_identifier: i32,
 test_isolation_generation: u32 = 0,
 test_isolation_enabled: bool = false,
+test_isolation_saved_cwd: ?[:0]const u8 = null,
+test_isolation_time_zone: ?[]const u8 = null,
+test_isolation_proxy_env: ?jsc.RareData.ProxyEnvSnapshot = null,
+test_isolation_synthetic_allocation_limit: ?usize = null,
 handle: ?jsc.VmHandle = null,
 pub const VMHolder = struct {
     pub threadlocal var vm: ?*VirtualMachine = null;
@@ -2457,6 +2461,21 @@ pub fn deinit(client: *VirtualMachine) void {
             _ = rare_data.deinit();
         }
         _ = client.proxy_env_storage.deinit();
+        if (client.test_isolation_saved_cwd) |cwd| {
+            _ = &cwd;
+            _ = bun.default_allocator.free(cwd);
+            client.test_isolation_saved_cwd = null;
+        }
+        if (client.test_isolation_time_zone) |tz| {
+            _ = &tz;
+            _ = bun.default_allocator.free(tz);
+            client.test_isolation_time_zone = null;
+        }
+        if (client.test_isolation_proxy_env) |*snap| {
+            _ = &snap;
+            _ = (snap.*).deinit();
+            client.test_isolation_proxy_env = null;
+        }
         _ = client.overridden_main.deinit();
         _ = client.pending_internal_promise.deinit();
         _ = client.entry_point.deinit();
@@ -2671,8 +2690,24 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8) !*JSInt
 
 extern "c" fn NodeModuleModule__callOverriddenRunMain(global: *JSGlobalObject, argv1: JSValue) callconv(.c) JSValue;
 
+extern "c" fn Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(global: *JSGlobalObject) callconv(.c) void;
+
+extern "c" fn Zig__GlobalObject__retireForTestIsolation(global: *JSGlobalObject) callconv(.c) void;
+
 pub export fn Bun__VM__useIsolationSourceProviderCache(vm: *VirtualMachine) callconv(.c) bool {
         return vm.useIsolationSourceProviderCache();
+}
+
+pub export fn Bun__VM__isTestEntryPoint(vm: *VirtualMachine, key: *const bun.String) callconv(.c) bool {
+        return ((vm.main.len > 0) and key.eqlUTF8(vm.main));
+}
+
+pub export fn Bun__VM__hasGlobalsOfVitest(_: *VirtualMachine) callconv(.c) bool {
+        return false;
+}
+
+pub export fn Bun__VM__restoreTestTimeZone(vm: *VirtualMachine) callconv(.c) void {
+        _ = vm.restoreTestTimeZone();
 }
 
 pub inline fn useIsolationSourceProviderCache(client: *const VirtualMachine) bool {
@@ -2800,29 +2835,22 @@ pub fn removeListeningSocketForWatchMode(client: *VirtualMachine, socket: bun.FD
         _ = client.rareData().removeListeningSocketForWatchMode(socket);
 }
 
-pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
-        _ = bun.debugAssert(client.test_isolation_enabled);
-        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_54| { _ = &__ce_54;  }
+pub fn closeTestFileSockets(client: *VirtualMachine) void {
+        var skip_spawn_ipc: ?*uws.SocketGroup = null;
+        _ = &skip_spawn_ipc;
+        var skip_test_parallel_ipc: ?*uws.SocketGroup = null;
+        _ = &skip_test_parallel_ipc;
         if (client.rare_data) |rare| {
             _ = &rare;
-            _ = rare.closeAllWatchersForIsolation();
+            skip_spawn_ipc = (&rare.spawn_ipc_group);
+            skip_test_parallel_ipc = (&rare.test_parallel_ipc_group);
         }
-        {
-            var skip_spawn_ipc: ?*uws.SocketGroup = null;
-            _ = &skip_spawn_ipc;
-            var skip_test_parallel_ipc: ?*uws.SocketGroup = null;
-            _ = &skip_test_parallel_ipc;
-            if (client.rare_data) |rare| {
-                _ = &rare;
-                skip_spawn_ipc = (&rare.spawn_ipc_group);
-                skip_test_parallel_ipc = (&rare.test_parallel_ipc_group);
-            }
-            var skip_process_ipc: ?*uws.SocketGroup = null;
-            _ = &skip_process_ipc;
-            if (comptime Environment.isPosix) {
-                if (client.ipc) |ipc| {
-                    _ = &ipc;
-                    switch (ipc) {
+        var skip_process_ipc: ?*uws.SocketGroup = null;
+        _ = &skip_process_ipc;
+        if (comptime Environment.isPosix) {
+            if (client.ipc) |ipc| {
+                _ = &ipc;
+                switch (ipc) {
 .initialized => |inst| {
 skip_process_ipc = inst.group;
 },
@@ -2830,29 +2858,122 @@ skip_process_ipc = inst.group;
 
 },
 }
-                }
-            }
-            const loop = bun.uws.Loop.get();
-            var maybe_group = loop.internal_loop_data.head;
-            _ = &maybe_group;
-            while (maybe_group) |group| {
-                const next = group.next;
-                if ((((group != skip_spawn_ipc) and (group != skip_process_ipc)) and (group != skip_test_parallel_ipc))) {
-                    _ = group.closeAll();
-                }
-                maybe_group = (if (((next != null) and (next.?.linked == 0))) loop.internal_loop_data.head else next);
             }
         }
+        const loop = bun.uws.Loop.get();
+        var maybe_group = loop.internal_loop_data.head;
+        _ = &maybe_group;
+        while (maybe_group) |group| {
+            const next = group.next;
+            if ((((group != skip_spawn_ipc) and (group != skip_process_ipc)) and (group != skip_test_parallel_ipc))) {
+                _ = group.closeAll();
+            }
+            maybe_group = (if (((next != null) and (next.?.linked == 0))) loop.internal_loop_data.head else next);
+        }
+}
+
+pub fn setProcessCwd(client: *VirtualMachine, to: [:0]const u8) void {
+        const fs = client.transpiler.fs;
+        var buf: bun.PathBuffer = undefined;
+        _ = &buf;
+        switch (bun.sys.chdir(fs.top_level_dir, to)) {
+.result => {
+const into_cwd_buf = (switch (bun.sys.getcwd((&buf))) {
+.result => |r| r,
+.err => {
+{
+            _ = bun.sys.chdir(fs.top_level_dir, fs.top_level_dir);
+            return;
+        }
+},
+});
+        _ = @memcpy(fs.top_level_dir_buf[0..into_cwd_buf.len], into_cwd_buf);
+        fs.top_level_dir_buf[cp_cast_int(usize, into_cwd_buf.len)] = 0;
+        fs.top_level_dir = fs.top_level_dir_buf[0..into_cwd_buf.len :0];
+        const len = fs.top_level_dir.len;
+        if ((fs.top_level_dir_buf[@as(usize, @intCast((len - 1)))] != std.fs.path.sep)) {
+            fs.top_level_dir_buf[cp_cast_int(usize, len)] = std.fs.path.sep;
+            fs.top_level_dir_buf[cp_cast_int(usize, (len + 1))] = 0;
+            fs.top_level_dir = fs.top_level_dir_buf[0..(len + 1) :0];
+        }
+},
+.err => {
+
+},
+}
+}
+
+pub fn restoreTestTimeZone(client: *VirtualMachine) void {
+        if (client.test_isolation_time_zone) |tz| {
+            _ = &tz;
+            var tz_str = jsc.ZigString.init(tz);
+            _ = &tz_str;
+            if ((!client.global.setTimeZone((&tz_str)))) {
+                var empty_str = jsc.ZigString.init("");
+                _ = &empty_str;
+                _ = client.global.setTimeZone((&empty_str));
+            }
+        }
+}
+
+pub fn undoSyntheticAllocationLimit(client: *VirtualMachine) void {
+        if (client.test_isolation_synthetic_allocation_limit) |limit| {
+            _ = &limit;
+            synthetic_allocation_limit = limit;
+            string_allocation_limit = limit;
+        }
+}
+
+pub fn undoProcessEnvSideEffects(client: *VirtualMachine) void {
+        client.default_tls_reject_unauthorized = null;
+        client.default_verbose_fetch = null;
+        _ = client.restoreTestTimeZone();
+        if (client.test_isolation_proxy_env) |*snapshot| {
+            _ = &snapshot;
+            _ = client.proxy_env_storage.lock.lock();
+            defer {
+            _ = client.proxy_env_storage.lock.unlock();
+            }
+            _ = client.proxy_env_storage.restore(client.transpiler.env.map, (blk: {
+            break :blk (&(snapshot.*));
+
+}));
+        }
+}
+
+pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
+        _ = bun.debugAssert(client.test_isolation_enabled);
+        _ = Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(client.global);
+        if (client.test_isolation_saved_cwd) |cwd| {
+            _ = &cwd;
+            client.test_isolation_saved_cwd = null;
+            defer {
+            _ = bun.default_allocator.free(cwd);
+            }
+            _ = client.setProcessCwd(cwd);
+        }
+        if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_54| { _ = &__ce_54;  }
+        if (client.rare_data) |rare| {
+            _ = &rare;
+            _ = rare.closeAllWatchersForIsolation();
+        }
+        _ = client.closeTestFileSockets();
         if (client.rare_data) |rare| {
             _ = &rare;
             _ = rare.listening_sockets_for_watch_mode_lock.lock();
             _ = rare.listening_sockets_for_watch_mode.clearRetainingCapacity();
             _ = rare.listening_sockets_for_watch_mode_lock.unlock();
+            _ = rare.node_quic_callbacks.deinit();
         }
         if (client.eventLoop().drainMicrotasks()) |_| {} else |__ce_55| { _ = &__ce_55;  }
         _ = client.auto_killer.kill();
         _ = client.auto_killer.clear();
         _ = client.timer.event_loop_delay.disable();
+        if (client.timer.fake_timers.isActive()) {
+            _ = client.timer.fake_timers.deactivate(client.global);
+        }
+        _ = Zig__GlobalObject__retireForTestIsolation(client.global);
+        _ = client.closeTestFileSockets();
         client.test_isolation_generation = (client.test_isolation_generation +% 1);
         _ = client.overridden_main.deinit();
         _ = client.entry_point_result.value.deinit();
@@ -2897,6 +3018,8 @@ skip_process_ipc = inst.group;
                 }
             }
         }
+        _ = client.undoProcessEnvSideEffects();
+        _ = client.undoSyntheticAllocationLimit();
 }
 
 pub fn loadMacroEntryPoint(client: *VirtualMachine, entry_path: []const u8, function_name: []const u8, specifier: []const u8, hash: i32) !*JSInternalPromise {

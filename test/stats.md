@@ -53,6 +53,9 @@
 - **2026-12-06 Batches 659A–660A 新增转绿（`release` 实测，累计 `1,814` 绿 + `349` 冻结 = `2,163 / 2,339 (92.5%)`，剩余 `176`）**：
   - `test/js/bun/css/css.test.ts` (1,315 pass, 69 skip, 3 todo, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.23s)
   - 进展（未全绿）：`serve.test.ts` `idle timeout closes a tls connection whose client never answers the close_notify` 转绿（4.01s）；`quic-sni.test.ts` `verifyPeer 'strict' and 'auto'` 转绿；`redacted-config-logs.test.ts` 41->46 pass
+- **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
+  - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
+  - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

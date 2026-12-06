@@ -1772,7 +1772,7 @@ pub struct TestCommand {
             loader.* = DotEnv.Loader.init(map, ctx.allocator);
             break :brk loader;
         };
-        bun.jsc.initialize(false);
+        bun.jsc.initializeWithShortLivedGlobals(false, ctx.test_options.isolate);
         HTTPThread.init([]);
 
         const enable_random = ctx.test_options.randomize;

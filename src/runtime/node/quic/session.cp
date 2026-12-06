@@ -269,30 +269,30 @@ pub union(SessionEventTag) SessionEvent {
     },
     closed: void,
     stream_ready: struct {
-        qs: *stream.QuicStream,
+        key: u64,
         remote: bool,
     },
-    stream_wake: *stream.QuicStream,
-    stream_drain: *stream.QuicStream,
-    stream_blocked: *stream.QuicStream,
+    stream_wake: u64,
+    stream_drain: u64,
+    stream_blocked: u64,
     stream_reset: struct {
-        qs: *stream.QuicStream,
+        key: u64,
         code: u64,
     },
     stream_stop_sending: struct {
-        qs: *stream.QuicStream,
+        key: u64,
         code: u64,
     },
-    stream_wants_trailers: *stream.QuicStream,
+    stream_wants_trailers: u64,
     stream_headers: struct {
-        qs: *stream.QuicStream,
+        key: u64,
         raw_bytes: []u8,
         kind: u32,
     },
     new_token: []u8,
     keylog: []u8,
     session_resume: []u8,
-    stream_closed: *stream.QuicStream,
+    stream_closed: u64,
     handshake_confirmed: void,
     goaway_received: void,
     datagram: struct {
@@ -405,6 +405,7 @@ pub @c struct QuicSession {
     qlog_enabled: bool = false,
     qlog_fin_sent: bool = false,
     next_datagram_id: u64 = 1,
+    next_stream_key: u64 = 1,
     ticket_delivered: bool = false,
     close_after_streams: bool = false,
     handshake_reported: bool = false,
@@ -412,6 +413,7 @@ pub @c struct QuicSession {
     close_when_bound: bool = false,
     handshake_pending_ok: bool = false,
     reject_unverified_peer: bool = true,
+    peer_cert_rejected: bool = false,
     close_reported: bool = false,
     destroyed: bool = false,
     global: *JSGlobalObject,
@@ -566,40 +568,40 @@ pub @c struct QuicSession {
         _.pushEvent(SessionEvent{ .keylog = bytes });
     }
 
-    pub fn pushStreamReady(*_, qs: *stream.QuicStream, remote: bool) {
-        _.pushEvent(SessionEvent{ .stream_ready = .{ .qs = qs, .remote = remote } });
+    pub fn pushStreamReady(*_, key: u64, remote: bool) {
+        _.pushEvent(SessionEvent{ .stream_ready = .{ .key = key, .remote = remote } });
     }
 
-    pub fn pushStreamWake(*_, qs: *stream.QuicStream) {
-        _.pushEvent(SessionEvent{ .stream_wake = qs });
+    pub fn pushStreamWake(*_, key: u64) {
+        _.pushEvent(SessionEvent{ .stream_wake = key });
     }
 
-    pub fn pushStreamDrain(*_, qs: *stream.QuicStream) {
-        _.pushEvent(SessionEvent{ .stream_drain = qs });
+    pub fn pushStreamDrain(*_, key: u64) {
+        _.pushEvent(SessionEvent{ .stream_drain = key });
     }
 
-    pub fn pushStreamBlocked(*_, qs: *stream.QuicStream) {
-        _.pushEvent(SessionEvent{ .stream_blocked = qs });
+    pub fn pushStreamBlocked(*_, key: u64) {
+        _.pushEvent(SessionEvent{ .stream_blocked = key });
     }
 
-    pub fn pushStreamReset(*_, qs: *stream.QuicStream, code: u64) {
-        _.pushEvent(SessionEvent{ .stream_reset = .{ .qs = qs, .code = code } });
+    pub fn pushStreamReset(*_, key: u64, code: u64) {
+        _.pushEvent(SessionEvent{ .stream_reset = .{ .key = key, .code = code } });
     }
 
-    pub fn pushStreamStopSending(*_, qs: *stream.QuicStream, code: u64) {
-        _.pushEvent(SessionEvent{ .stream_stop_sending = .{ .qs = qs, .code = code } });
+    pub fn pushStreamStopSending(*_, key: u64, code: u64) {
+        _.pushEvent(SessionEvent{ .stream_stop_sending = .{ .key = key, .code = code } });
     }
 
-    pub fn pushStreamWantsTrailers(*_, qs: *stream.QuicStream) {
-        _.pushEvent(SessionEvent{ .stream_wants_trailers = qs });
+    pub fn pushStreamWantsTrailers(*_, key: u64) {
+        _.pushEvent(SessionEvent{ .stream_wants_trailers = key });
     }
 
-    pub fn pushStreamHeaders(*_, qs: *stream.QuicStream, raw_bytes: []u8, kind: u32) {
-        _.pushEvent(SessionEvent{ .stream_headers = .{ .qs = qs, .raw_bytes = raw_bytes, .kind = kind } });
+    pub fn pushStreamHeaders(*_, key: u64, raw_bytes: []u8, kind: u32) {
+        _.pushEvent(SessionEvent{ .stream_headers = .{ .key = key, .raw_bytes = raw_bytes, .kind = kind } });
     }
 
-    pub fn pushStreamClosed(*_, qs: *stream.QuicStream) {
-        _.pushEvent(SessionEvent{ .stream_closed = qs });
+    pub fn pushStreamClosed(*_, key: u64) {
+        _.pushEvent(SessionEvent{ .stream_closed = key });
     }
 
     pub fn pushVersionNegotiation(*_, server_versions: []u32) {
@@ -675,37 +677,47 @@ pub @c struct QuicSession {
         _.inner.deferred_aborts.clearRetainingCapacity();
     }
 
+    fn allocStreamKey(*_): u64 {
+        const key = _.next_stream_key;
+        _.next_stream_key += 1;
+        return key;
+    }
+
     pub fn takePendingLocalStream(*_, uni: bool): (*stream.QuicStream)? {
         const q = if (uni) *_.inner.pending_local_uni else *_.inner.pending_local_bidi;
         while (q.items.len > 0) {
             const p_opt = q.orderedRemove(0);
             if (p := p_opt) {
-                if (_.liveStream(p) != null) return p;
+                if (_.liveStream(p.key) != null) return p;
             }
         }
         return null;
     }
 
-    pub fn removeStream(*_, qs: *stream.QuicStream) {
+    pub fn removeStream(*_, key: u64) {
         let i: usize = 0;
         while (i < _.inner.streams.items.len) {
-            if (_.inner.streams.items[i] == qs) {
+            if (_.inner.streams.items[i].key == key) {
                 * = _.inner.streams.swapRemove(i);
             } else {
                 i += 1;
             }
         }
         for (*slot of _.inner.pending_local_bidi.items) {
-            if (slot == qs) slot = null;
+            if (s := slot) {
+                if (s.key == key) slot = null;
+            }
         }
         for (*slot of _.inner.pending_local_uni.items) {
-            if (slot == qs) slot = null;
+            if (s := slot) {
+                if (s.key == key) slot = null;
+            }
         }
     }
 
-    fn liveStream(p: *stream.QuicStream): (*stream.QuicStream)? {
+    fn liveStream(key: u64): (*stream.QuicStream)? {
         for (s of _.inner.streams.items) {
-            if (s == p) return p;
+            if (s.key == key) return s;
         }
         return null;
     }
@@ -728,13 +740,14 @@ pub @c struct QuicSession {
             ffi.lsquic_stream_shutdown_internal(s);
             return null;
         }
-        const qs = stream.QuicStream.create(_.global, _.vtable, _, _.handle(), s) catch {
+        const key = _.allocStreamKey();
+        const qs = stream.QuicStream.create(_.global, _.vtable, _, key, _.handle(), s) catch {
             ffi.lsquic_stream_shutdown_internal(s);
             return null;
         };
         _.inner.streams.append(bun.default_allocator, qs) catch bun.outOfMemory();
         _.bumpStreamStat(ffi.lsquic_stream_id(s), false);
-        _.pushStreamReady(qs, true);
+        _.pushStreamReady(key, true);
         return unsafe { qs as *!? };
     }
 
@@ -865,8 +878,12 @@ pub @c struct QuicSession {
                 _.reportClose(global);
             },
             .stream_ready sr => {
-                const qs = _.liveStream(sr.qs) ?? return;
+                const qs = _.liveStream(sr.key) ?? return;
                 if (sr.remote && _.conn == null && qs.preResetCode() != null) {
+                    qs.suppressAnnounce();
+                    return;
+                }
+                if (sr.remote && _.peer_cert_rejected) {
                     qs.suppressAnnounce();
                     return;
                 }
@@ -935,28 +952,28 @@ pub @c struct QuicSession {
                     vm.eventLoop().runCallback(cb, global, _.handle(), unsafe { &args });
                 }
             },
-            .stream_wake qs_ptr => {
-                const qs = _.liveStream(qs_ptr) ?? return;
+            .stream_wake key => {
+                const qs = _.liveStream(key) ?? return;
                 if (w := qs.inner.wakeup.get()) {
                     vm.eventLoop().runCallback(w, global, JSValue.js_undefined, []);
                 }
             },
-            .stream_drain qs_ptr => {
-                const qs = _.liveStream(qs_ptr) ?? return;
+            .stream_drain key => {
+                const qs = _.liveStream(key) ?? return;
                 if (cb := quic.callbacksGet(global, "onStreamDrain")) {
                     vm.eventLoop().runCallback(cb, global, qs.handle(), []);
                 }
             },
-            .stream_blocked qs_ptr => {
-                const qs = _.liveStream(qs_ptr) ?? return;
+            .stream_blocked key => {
+                const qs = _.liveStream(key) ?? return;
                 if (!qs.wantsBlock()) return;
                 if (cb := quic.callbacksGet(global, "onStreamBlocked")) {
                     vm.eventLoop().runCallback(cb, global, qs.handle(), []);
                 }
             },
             .stream_reset sr => {
-                const qs = _.liveStream(sr.qs) ?? return;
-                if (!qs.wantsReset()) return;
+                const qs = _.liveStream(sr.key) ?? return;
+                if (!qs.wantsReset() || qs.isAnnounceSuppressed()) return;
                 const err_val = makeApplicationError(global, sr.code) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
                     return;
@@ -967,19 +984,19 @@ pub @c struct QuicSession {
                 }
             },
             .stream_stop_sending ss => {
-                const qs = _.liveStream(ss.qs) ?? return;
+                const qs = _.liveStream(ss.key) ?? return;
                 qs.applyPeerStopSending(ss.code);
             },
-            .stream_wants_trailers qs_ptr => {
-                const qs = _.liveStream(qs_ptr) ?? return;
+            .stream_wants_trailers key => {
+                const qs = _.liveStream(key) ?? return;
                 if (cb := quic.callbacksGet(global, "onStreamTrailers")) {
                     vm.eventLoop().runCallback(cb, global, qs.handle(), []);
                 }
             },
             .stream_headers sh => {
                 defer bun.default_allocator.free(sh.raw_bytes);
-                const qs = _.liveStream(sh.qs) ?? return;
-                if (!qs.wantsHeaders()) return;
+                const qs = _.liveStream(sh.key) ?? return;
+                if (!qs.wantsHeaders() || qs.isAnnounceSuppressed()) return;
                 let arr = JSValue.createEmptyArray(global, 0) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
                     return;
@@ -1003,21 +1020,24 @@ pub @c struct QuicSession {
                     vm.eventLoop().runCallback(cb, global, qs.handle(), unsafe { &args });
                 }
             },
-            .stream_closed qs_ptr => {
-                const qs = _.liveStream(qs_ptr) ?? return;
+            .stream_closed key => {
+                const qs = _.liveStream(key) ?? return;
                 if (qs.markCloseReported()) return;
-                const stop_code = if (qs.has_peer_stop_sending) qs.peer_stop_sending_code else 0;
-                const err_val = makeApplicationError(global, stop_code) catch |e| {
-                    global.reportUncaughtExceptionFromError(e);
+                if (qs.isAnnounceSuppressed()) {
+                    _.removeStream(key);
+                    qs.releaseCloseRoot();
+                    _.maybeFinishDeferredClose();
                     return;
-                };
+                }
+                qs.endReadSide(global);
+                const qs2 = _.liveStream(key) ?? return;
                 if (cb := quic.callbacksGet(global, "onStreamClose")) {
-                    const args: [1]JSValue = [err_val];
-                    vm.eventLoop().runCallback(cb, global, qs.handle(), unsafe { &args });
+                    const args: [1]JSValue = [ JSValue.js_undefined ];
+                    vm.eventLoop().runCallback(cb, global, qs2.handle(), unsafe { &args });
                 }
-                if (q := _.liveStream(qs_ptr)) {
-                    q.releaseCloseRoot();
-                }
+                const qs3 = _.liveStream(key) ?? return;
+                _.removeStream(key);
+                qs3.releaseCloseRoot();
                 _.maybeFinishDeferredClose();
             },
             .goaway_received => {
@@ -1028,7 +1048,7 @@ pub @c struct QuicSession {
             .datagram dg => {
                 defer bun.default_allocator.free(dg.payload);
                 _.addStat(IDX_STATS_SESSION_DATAGRAMS_RECEIVED, 1);
-                if (!_.hasListener(LISTENER_FLAG_DATAGRAM)) return;
+                if (!_.hasListener(LISTENER_FLAG_DATAGRAM) || _.peer_cert_rejected) return;
                 const buf = jsc.ArrayBuffer.createBuffer(global, dg.payload) catch |e| {
                     global.reportUncaughtExceptionFromError(e);
                     return;
@@ -1057,10 +1077,15 @@ pub @c struct QuicSession {
             },
             .early_data_failed => {
                 const code: u64 = if (st := _.state) (if (st.internal_error_code != 0) st.internal_error_code else 1) else 1;
-                const copy = bun.default_allocator.dupe(*stream.QuicStream, _.inner.streams.items) catch bun.outOfMemory();
-                defer bun.default_allocator.free(copy);
-                for (sp of copy) {
-                    if (qs := _.liveStream(sp)) qs.cancelEarlyRejected(code);
+                let keys = bun.default_allocator.alloc(u64, _.inner.streams.items.len) catch bun.outOfMemory();
+                defer bun.default_allocator.free(keys);
+                let k_idx: usize = 0;
+                for (s of _.inner.streams.items) {
+                    keys[k_idx] = s.key;
+                    k_idx += 1;
+                }
+                for (k of keys) {
+                    if (qs := _.liveStream(k)) qs.cancelEarlyRejected(code);
                 }
             },
             .datagram_ack_status das => {
@@ -1284,22 +1309,25 @@ pub @c struct QuicSession {
 
         const verify_client = if (ep := _.endpoint_ptr) ep.verifyClient() else false;
         const cert_ok = !_.is_server || !verify_client || have_peer_cert;
-        if (!cert_ok && !_.destroyed && _.conn != null) {
-            if (*prev := _.inner.self_close) prev.~init();
-            _.inner.self_close = CloseSpec{
-                .app = false,
-                .code = CRYPTO_ERROR_CERTIFICATE_REQUIRED,
-                .reason = bun.default_allocator.dupe(u8, "peer did not provide a certificate") catch bun.outOfMemory(),
-            };
-            if (c := _.conn) {
-                ffi.lsquic_conn_abort_error(
-                    c,
-                    0,
-                    @intCast(CRYPTO_ERROR_CERTIFICATE_REQUIRED),
-                    "peer did not provide a certificate",
-                );
+        if (!cert_ok) {
+            _.peer_cert_rejected = true;
+            if (!_.destroyed && _.conn != null) {
+                if (*prev := _.inner.self_close) prev.~init();
+                _.inner.self_close = CloseSpec{
+                    .app = false,
+                    .code = CRYPTO_ERROR_CERTIFICATE_REQUIRED,
+                    .reason = bun.default_allocator.dupe(u8, "peer did not provide a certificate") catch bun.outOfMemory(),
+                };
+                if (c := _.conn) {
+                    ffi.lsquic_conn_abort_error(
+                        c,
+                        0,
+                        @intCast(CRYPTO_ERROR_CERTIFICATE_REQUIRED),
+                        "peer did not provide a certificate",
+                    );
+                }
+                _.scheduleProcess();
             }
-            _.scheduleProcess();
         }
     }
 
@@ -1499,7 +1527,7 @@ pub @c struct QuicSession {
 
     pub fn applyGracefulClose(*_, app: bool, code: u64, reason: []u8) {
         const is_http = if (ep := _.endpoint_ptr) ep.isHttp(_.is_server) else false;
-        if (is_http && !app && code == 0 && _.inner.streams.items.len > 0) {
+        if (is_http && !app && code == 0 && _.hasOpenedStream()) {
             if (c := _.conn) ffi.lsquic_conn_going_away(c);
             _.close_after_streams = true;
             if (*prev := _.inner.deferred_close) prev.~init();
@@ -1546,9 +1574,16 @@ pub @c struct QuicSession {
         _.applyClose(spec.app, spec.code, spec.reason);
     }
 
+    fn hasOpenedStream(): bool {
+        for (qs of _.inner.streams.items) {
+            if (!qs.isPending()) return true;
+        }
+        return false;
+    }
+
     fn anyStreamUndelivered(): bool {
         for (qs of _.inner.streams.items) {
-            if (qs.hasUndeliveredOutbound()) return true;
+            if (!qs.isPending() && qs.hasUndeliveredOutbound()) return true;
         }
         return false;
     }
@@ -1556,7 +1591,7 @@ pub @c struct QuicSession {
     pub fn maybeFinishDeferredClose(*_) {
         if (_.inner.deferred_close == null || _.destroyed) return;
         if (_.anyStreamUndelivered()) return;
-        if (_.close_after_streams && _.inner.streams.items.len > 0) return;
+        if (_.close_after_streams && _.hasOpenedStream()) return;
         if (*dc := _.inner.deferred_close) {
             const reason = dc.reason;
             dc.reason = "";
@@ -1638,7 +1673,8 @@ pub @c struct QuicSession {
         const body = frame.argument(1);
         const uni = direction.isNumber() && direction.asNumber() == 1.0;
 
-        const qs = stream.QuicStream.create(global, _.vtable, _, frame.this(), null)?;
+        const key = _.allocStreamKey();
+        const qs = stream.QuicStream.create(global, _.vtable, _, key, frame.this(), null)?;
         if (uni) {
             _.inner.pending_local_uni.append(bun.default_allocator, qs) catch bun.outOfMemory();
         } else {
@@ -1831,6 +1867,10 @@ pub @c struct QuicSession {
     }
 
     pub fn finalize(*_) {
+        if (c := _.conn) {
+            ffi.lsquic_conn_set_ctx(c, null);
+        }
+        _.conn = null;
         bun.destroy(_.inner);
         bun.destroy(_);
     }
@@ -1902,6 +1942,7 @@ pub fn onHskDone(ctx: *!?, status: c_int) callconv(.c) {
     const c = sess.conn.?;
     sess.noteHandshakeOk(c);
     if (sess.peerVerificationRefused()) {
+        sess.peer_cert_rejected = true;
         if (*prev := sess.inner.self_close) prev.~init();
         sess.inner.self_close = CloseSpec{
             .app = false,
@@ -1931,6 +1972,11 @@ pub fn onConnClosed(ctx: *!?) callconv(.c) {
     }
     sess.conn = null;
     sess.pushEvent(SessionEvent.closed);
+}
+
+pub fn onConnClosedDetached(ctx: *!?) callconv(.c) {
+    const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
+    sess.conn = null;
 }
 
 pub fn onConncloseframe(ctx: *!?, app_error: c_int, code: u64, reason_ptr: [*:0]const u8?, reason_len: c_int) callconv(.c) {

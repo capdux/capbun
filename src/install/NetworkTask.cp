@@ -519,8 +519,8 @@ pub const ForTarballError = OOM || error{
                 null,
                 {},
                 allocator,
-                "Expected tarball URL to start with https:// or http://, got {f} while fetching package {f}",
-                .{ bun.fmt.forTerminal(bun.fmt.QuotedFormatter{ text: _.url_buf }), bun.fmt.QuotedFormatter{ text: tarball.name.slice() } },
+                "Expected tarball URL to start with https:// or http://, got \"{f}\" while fetching package {f}",
+                .{ bun.fmt.redactedNpmUrl(_.url_buf), bun.fmt.QuotedFormatter{ text: tarball.name.slice() } },
             )?;
             return error.InvalidURL;
         }

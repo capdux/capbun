@@ -314,7 +314,7 @@ struct DirnameReader {
         if (PackageManager.verbose_install) {
             const decompressing_ended_at: u64 = bun.getRoughTickCount(.allow_mocked_time).ns();
             const elapsed = decompressing_ended_at - time_started_for_verbose_logs;
-            Output.prettyErrorln("[{s}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ name, tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
+            Output.prettyErrorln("[{f}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ bun.fmt.forTerminal(name), tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
         }
 
         switch (_.resolution.tag) {
@@ -406,7 +406,7 @@ struct DirnameReader {
 
         if (PackageManager.verbose_install) {
             const elapsed = bun.getRoughTickCount(.allow_mocked_time).ns() - time_started_for_verbose_logs;
-            Output.prettyErrorln("[{s}] Extracted to {s} ({D})<r>", .{ name, tmpname, elapsed });
+            Output.prettyErrorln("[{f}] Extracted to {s} ({D})<r>", .{ bun.fmt.forTerminal(name), tmpname, elapsed });
             Output.flush();
         }
 
@@ -450,6 +450,7 @@ struct DirnameReader {
             let _pre_json_file_guard = CloseGuard<@TypeOf(json_file)>{ ptr: unsafe { &json_file } };
             defer bun.default_allocator.free(json_buf_pre);
 
+            bun.install.initializeStore();
             let arena = std.heap.ArenaAllocator.init(bun.default_allocator);
             defer arena.deinit();
             let parse_log = logger.Log.init(arena.allocator());

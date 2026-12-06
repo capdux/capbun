@@ -283,11 +283,11 @@ extern "C" void Bun__REPRL__registerFuzzilliFunctions(Zig::GlobalObject*);
 // bun_icu_default_locale.cpp
 extern "C" void Bun__ensureICUDefaultLocale();
 
-extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(const char* ptr, size_t length), bool evalMode)
+extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(const char* ptr, size_t length), bool evalMode, bool shortLivedGlobals)
 {
     static std::once_flag jsc_init_flag;
     // NOLINTBEGIN
-    std::call_once(jsc_init_flag, [evalMode, envp, envc, onCrash]() {
+    std::call_once(jsc_init_flag, [evalMode, shortLivedGlobals, envp, envc, onCrash]() {
         Bun__ensureICUDefaultLocale();
         JSC::Config::enableRestrictedOptions();
 
@@ -323,6 +323,10 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
             JSC::Options::useShadowRealm() = true;
             JSC::Options::useV8DateParser() = true;
             JSC::Options::evalMode() = evalMode;
+            // `bun test --isolate`: FTL code dies with each file's global, so only tier up code hot enough to pay that back within one file.
+            if (shortLivedGlobals) {
+                JSC::Options::thresholdForFTLOptimizeAfterWarmUp() = 1000000;
+            }
             JSC::Options::heapGrowthSteepnessFactor() = 1.0;
             JSC::Options::heapGrowthMaxIncrease() = 2.0;
             JSC::Options::useAsyncStackTrace() = true;
@@ -586,6 +590,20 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
     }
 
     return globalObject;
+}
+
+extern "C" void Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(Zig::GlobalObject* globalObject)
+{
+    if (auto* ctx = globalObject->scriptExecutionContext()) {
+        ctx->markTerminating();
+    }
+}
+
+extern "C" void Zig__GlobalObject__retireForTestIsolation(Zig::GlobalObject* globalObject)
+{
+    if (auto* ctx = globalObject->scriptExecutionContext()) {
+        ctx->markTerminating();
+    }
 }
 
 // Create a fresh Zig::GlobalObject on the *same* JSC::VM as `oldGlobal`, then unprotect

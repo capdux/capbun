@@ -56,6 +56,8 @@ public:
     bool isBytecodeCacheEnabled() const;
     void readOrGenerateByteCodeCache(JSC::VM& vm, const JSC::SourceCode& sourceCode);
     ResolvedSource m_resolvedSource;
+    // Set by IsolatedModuleCache::insert() and compared by lookup().
+    uint64_t m_madeFromHash { 0 };
     int readCache(JSC::VM& vm, const JSC::SourceCode& sourceCode);
     void freeSourceCode();
 

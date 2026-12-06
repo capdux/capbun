@@ -109,6 +109,7 @@ pub @c struct QuicStream {
 
     /// MUST stay the first field — node_quic_shim.c reads `*(us_nq_vtable**)ctx`.
     vtable: *const ffi.NqVtable,
+    key: u64 = 0,
     raw: (*ffi.lsquic_stream)? = null,
     session_ptr: (*session.QuicSession)? = null,
     state: (*StreamState)? = null,
@@ -130,6 +131,7 @@ pub @c struct QuicStream {
         global: *JSGlobalObject,
         vtable: *const ffi.NqVtable,
         sess: *session.QuicSession,
+        key: u64,
         session_handle: JSValue,
         raw: (*ffi.lsquic_stream)?,
     ): bun.JSError!(*QuicStream) {
@@ -138,6 +140,7 @@ pub @c struct QuicStream {
         });
         const qs = bun.@"new"(QuicStream, .{
             .vtable = vtable,
+            .key = key,
             .raw = raw,
             .session_ptr = sess,
             .inner = inner,
@@ -204,6 +207,8 @@ pub @c struct QuicStream {
             };
             * = ffi.lsquic_stream_set_http_prio(raw, unsafe { &p });
         }
+        const H3_INTERNAL_ERROR: u64 = 0x102;
+        let want_write = false;
         for (h of _.inner.pending_headers.items) {
             _.wrote_to_lsquic = true;
             const rv = ffi.us_nq_stream_send_headers(
@@ -213,13 +218,28 @@ pub @c struct QuicStream {
                 h.count,
                 if (h.eos) 1 else 0,
             );
-            if (rv == 0 && h.eos) {
-                if (st := _.state) {
-                    st.fin_sent = 1;
-                    st.write_ended = 1;
+            if (rv == 0) {
+                if (h.eos) {
+                    if (st := _.state) {
+                        st.fin_sent = 1;
+                        st.write_ended = 1;
+                    }
+                    * = ffi.lsquic_stream_shutdown(raw, 1);
+                } else {
+                    want_write = true;
                 }
-                * = ffi.lsquic_stream_shutdown(raw, 1);
+            } else {
+                ffi.us_nq_stream_reset(raw, H3_INTERNAL_ERROR);
+                ffi.lsquic_stream_send_stop_sending(raw, H3_INTERNAL_ERROR);
+                _.markReset(H3_INTERNAL_ERROR);
+                if (st := _.state) st.write_ended = 1;
+                _.inner.outbound_data.clearRetainingCapacity();
+                _.inner.outbound_fin_pending = false;
+                _.inner.outbound_trailers_pending = false;
+                break;
             }
+        }
+        for (h of _.inner.pending_headers.items) {
             bun.default_allocator.free(h.bytes);
         }
         _.inner.pending_headers.clearRetainingCapacity();
@@ -233,11 +253,18 @@ pub @c struct QuicStream {
             } else {
                 _.inner.outbound_fin_pending = false;
                 if (st := _.state) st.write_ended = 1;
+                * = ffi.lsquic_stream_wantread(raw, 1);
             }
+        } else {
+            * = ffi.lsquic_stream_wantread(raw, 1);
         }
-        if (_.inner.outbound_started) {
+        if (want_write || _.inner.outbound_started) {
             * = ffi.lsquic_stream_wantwrite(raw, 1);
         }
+    }
+
+    pub fn isPending(): bool {
+        return _.raw == null;
     }
 
     pub fn sessionRef(): (*session.QuicSession)? {
@@ -405,7 +432,7 @@ pub @c struct QuicStream {
         if (_.blocked_reported) return;
         _.blocked_reported = true;
         if (sp := _.session_ptr) {
-            sp.pushStreamBlocked(_);
+            sp.pushStreamBlocked(_.key);
         }
     }
 
@@ -444,7 +471,7 @@ pub @c struct QuicStream {
             } else if (_.inner.outbound_trailers_pending && !_.trailers_requested) {
                 _.trailers_requested = true;
                 if (sp := _.session_ptr) {
-                    sp.pushStreamWantsTrailers(_);
+                    sp.pushStreamWantsTrailers(_.key);
                 }
             }
             * = ffi.lsquic_stream_wantwrite(r, 0);
@@ -461,7 +488,7 @@ pub @c struct QuicStream {
         }
         if (was_full && pending < hwm) {
             if (sp := _.session_ptr) {
-                sp.pushStreamDrain(_);
+                sp.pushStreamDrain(_.key);
             }
         }
     }
@@ -472,6 +499,16 @@ pub @c struct QuicStream {
         }
         if (sp := _.session_ptr) {
             sp.scheduleProcess();
+        }
+    }
+
+    pub fn endReadSide(*_, global: *JSGlobalObject) {
+        _.inner.inbound_ended = true;
+        if (st := _.state) st.read_ended = 1;
+        if (w := _.inner.wakeup.get()) {
+            const vm = global.bunVM();
+            vm.eventLoop().runCallback(w, global, JSValue.js_undefined, []);
+            _.inner.wakeup.deinit();
         }
     }
 
@@ -486,7 +523,7 @@ pub @c struct QuicStream {
         const sp_opt = _.session_ptr;
         _.session_ptr = null;
         if (sp := sp_opt) {
-            sp.removeStream(_);
+            sp.removeStream(_.key);
         }
         _.inner.outbound_data.clearRetainingCapacity();
         for (c of _.inner.inbound_chunks.items) bun.default_allocator.free(c);
@@ -503,6 +540,10 @@ pub @c struct QuicStream {
     }
 
     pub fn finalize(*_) {
+        if (r := _.raw) {
+            ffi.lsquic_stream_set_ctx(r, null);
+        }
+        _.raw = null;
         bun.destroy(_.inner);
         bun.destroy(_);
     }
@@ -788,9 +829,7 @@ pub @c struct QuicStream {
         const header_count = header_count_val.coerceToInt32(global)?;
         let s = header_string.toBunString(global)?;
         defer s.deref();
-        const utf8 = s.toUTF8(bun.default_allocator);
-        const bytes = bun.default_allocator.dupe(u8, utf8.slice()) catch bun.outOfMemory();
-        utf8.deinit();
+        const bytes = s.encode(.latin1);
 
         const is_trailing: bool = @as(u32, @bitCast(kind_arg.coerceToInt32(global)?)) == QUIC_STREAM_HEADERS_KIND_TRAILING;
         const eos = is_trailing || ((flags.coerceToInt32(global)? & @as(i32, QUIC_STREAM_HEADERS_FLAGS_TERMINAL)) != 0);
@@ -847,7 +886,7 @@ pub fn onNewStream(_owner: *!?, s: *ffi.lsquic_stream) callconv(.c): *!? {
     if (is_local) {
         if (qs := sess.takePendingLocalStream((id & @as(u64, STREAM_ID_UNI_BIT)) != 0)) {
             qs.bindRaw(s);
-            sess.pushStreamReady(qs, false);
+            sess.pushStreamReady(qs.key, false);
             return unsafe { qs as *!? };
         }
         ffi.lsquic_stream_shutdown_internal(s);
@@ -856,15 +895,8 @@ pub fn onNewStream(_owner: *!?, s: *ffi.lsquic_stream) callconv(.c): *!? {
     return sess.onRemoteStream(s);
 }
 
-pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
-    if (ctx == null) {
-        let discard: [4096]u8 = undefined;
-        while (ffi.lsquic_stream_read(s, unsafe { &discard as *! }, discard.len) > 0) {}
-        return;
-    }
-    const qs = ffi.ctxRef(QuicStream, ctx) ?? return;
-
-    if (hset := ffi.lsquic_stream_get_hset(s)) {
+fn claimHeaderSets(qs: *QuicStream, s: *ffi.lsquic_stream): bool {
+    while (hset := ffi.lsquic_stream_get_hset(s)) {
         defer ffi.us_nq_hset_free(hset);
         let len: usize = 0;
         const p = ffi.us_nq_hset_pairs(hset, unsafe { &len });
@@ -893,7 +925,7 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
             ffi.us_nq_stream_reset(s, H3_MESSAGE_ERROR);
             ffi.lsquic_stream_send_stop_sending(s, H3_MESSAGE_ERROR);
             qs.markReset(H3_MESSAGE_ERROR);
-            return;
+            return false;
         }
         const kind: u32 = if (is_interim)
             QUIC_STREAM_HEADERS_KIND_HINTS
@@ -904,8 +936,22 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
 
         if (sp := qs.sessionRef()) {
             const copy = bun.default_allocator.dupe(u8, raw_bytes) catch bun.outOfMemory();
-            sp.pushStreamHeaders(qs, copy, kind);
+            sp.pushStreamHeaders(qs.key, copy, kind);
         }
+    }
+    return true;
+}
+
+pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
+    if (ctx == null) {
+        let discard: [4096]u8 = undefined;
+        while (ffi.lsquic_stream_read(s, unsafe { &discard as *! }, discard.len) > 0) {}
+        return;
+    }
+    const qs = ffi.ctxRef(QuicStream, ctx) ?? return;
+
+    if (!claimHeaderSets(qs, s)) {
+        return;
     }
 
     if (ffi.lsquic_stream_received_early_data(s) != 0) {
@@ -920,6 +966,9 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
             qs.pushInbound(buf[0..@intCast(n)], false);
             got_any = true;
         } else if (n == 0) {
+            if (!claimHeaderSets(qs, s)) {
+                break;
+            }
             qs.pushInbound("", true);
             * = ffi.lsquic_stream_wantread(s, 0);
             const write_done = if (st := qs.state) (st.fin_sent != 0 || st.write_ended != 0) else false;
@@ -931,11 +980,20 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
             got_any = true;
             break;
         } else {
+            if (ffi.lsquic_stream_reset_received(s) != 0) {
+                const H3_REQUEST_REJECTED: u64 = 0x10b;
+                qs.markReset(H3_REQUEST_REJECTED);
+                * = ffi.lsquic_stream_close(s);
+                if (sp := qs.sessionRef()) {
+                    sp.pushStreamReset(qs.key, H3_REQUEST_REJECTED);
+                }
+                got_any = true;
+            }
             break;
         }
     }
     if (got_any) {
-        if (sp := qs.sessionRef()) sp.pushStreamWake(qs);
+        if (sp := qs.sessionRef()) sp.pushStreamWake(qs.key);
     }
 }
 
@@ -950,8 +1008,14 @@ pub fn onStreamClose(ctx: *!?, _s: *ffi.lsquic_stream) callconv(.c) {
     const qs = ffi.ctxRef(QuicStream, ctx) ?? return;
     qs.raw = null;
     if (sp := qs.sessionRef()) {
-        sp.pushStreamClosed(qs);
+        sp.pushStreamClosed(qs.key);
     }
+}
+
+pub fn onStreamCloseDetached(ctx: *!?, _s: *ffi.lsquic_stream) callconv(.c) {
+    * = _s;
+    const qs = ffi.ctxRef(QuicStream, ctx) ?? return;
+    qs.raw = null;
 }
 
 pub fn onStreamReset(ctx: *!?, how: c_int, code: u64) callconv(.c) {
@@ -968,16 +1032,16 @@ pub fn onStreamReset(ctx: *!?, how: c_int, code: u64) callconv(.c) {
             }
         }
         if (sp := qs.sessionRef()) {
-            sp.pushStreamReset(qs, code);
-            sp.pushStreamWake(qs);
+            sp.pushStreamReset(qs.key, code);
+            sp.pushStreamWake(qs.key);
         }
     }
     if (how == 1 || how == 2) {
         qs.has_peer_stop_sending = true;
         qs.peer_stop_sending_code = code;
         if (sp := qs.sessionRef()) {
-            sp.pushStreamStopSending(qs, code);
-            sp.pushStreamWake(qs);
+            sp.pushStreamStopSending(qs.key, code);
+            sp.pushStreamWake(qs.key);
         } else {
             qs.applyPeerStopSending(code);
         }

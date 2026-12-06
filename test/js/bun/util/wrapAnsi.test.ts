@@ -949,7 +949,7 @@ describe("Bun.wrapAnsi", () => {
 
     // `cases` is the source of { name: [input, columns, options?] }. The child reports each result's length, or the
     // error. It builds the inputs with repeat(), which does not depend on the limit the child runs under.
-    async function wrapWithSyntheticLimit(cases: string, limit = 64 * 1024) {
+    async function wrapWithSyntheticLimit(cases: string) {
       await using proc = Bun.spawn({
         cmd: [
           bunExe(),
@@ -965,7 +965,7 @@ describe("Bun.wrapAnsi", () => {
           }
           console.log(JSON.stringify(results));`,
         ],
-        env: { ...bunEnv, BUN_FEATURE_FLAG_SYNTHETIC_MEMORY_LIMIT: String(limit) },
+        env: { ...bunEnv, BUN_FEATURE_FLAG_SYNTHETIC_MEMORY_LIMIT: String(64 * 1024) },
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -974,8 +974,7 @@ describe("Bun.wrapAnsi", () => {
     }
 
     test.concurrent("throws when the list of rows cannot grow", async () => {
-      const result = await wrapWithSyntheticLimit(
-        `{
+      const result = await wrapWithSyntheticLimit(`{
         rowsAtBound: ["a ".repeat(2048), 1],
         rowsPastBound: ["a ".repeat(2049), 1],
         wideRowsAtBound: ["あ ".repeat(2048), 2],
@@ -992,9 +991,7 @@ describe("Bun.wrapAnsi", () => {
         // The other two callers of wrapWord().
         wordNoWordWrap: ["a".repeat(3000), 1, { wordWrap: false }],
         wordNoWordWrapAfterText: ["a " + "b".repeat(7000), 3, { wordWrap: false }],
-      }`,
-        32 * 1024,
-      );
+      }`);
       expect(result).toEqual({
         stdout: {
           rowsAtBound: 4095,

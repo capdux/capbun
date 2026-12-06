@@ -351,7 +351,7 @@ else => error.PackageManifestHTTP5xx,
             if (log_level.isVerbose()) {
                 _ = Output.prettyError("    ", .{});
                 _ = Output.printElapsed((@as(f64, @floatFromInt(task.unsafe_http_client.elapsed)) / std.time.ns_per_ms));
-                _ = Output.prettyError("\n<d>Downloaded <r><green>{s}<r> versions\n", .{ name.slice() });
+                _ = Output.prettyError("\n<d>Downloaded <r><green>{f}<r> versions\n", .{ bun.fmt.forTerminal(name.slice()) });
                 _ = Output.flush();
             }
             if ((response.status_code == 304)) {
@@ -475,7 +475,7 @@ else => error.TarballHTTP5xx,
             if (log_level.isVerbose()) {
                 _ = Output.prettyError("    ", .{});
                 _ = Output.printElapsed((@as(f64, @floatFromInt(task.unsafe_http_client.elapsed)) / std.time.ns_per_ms));
-                _ = Output.prettyError("<d> Downloaded <r><green>{s}<r> tarball\n", .{ (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice() });
+                _ = Output.prettyError("<d> Downloaded <r><green>{f}<r> tarball\n", .{ bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice()) });
                 _ = Output.flush();
             }
             if (log_level.showProgress()) {

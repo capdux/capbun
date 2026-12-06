@@ -334,6 +334,16 @@ static OnLoadResult handleOnLoadResult(Zig::GlobalObject* globalObject, JSC::JSV
 }
 
 template<bool allowPromise>
+static JSValue fetchESMSourceCode(
+    Zig::GlobalObject* globalObject,
+    JSC::JSString* specifierJS,
+    ErrorableResolvedSource* res,
+    BunString* specifier,
+    BunString* referrer,
+    BunString* typeAttribute,
+    const CodeString* pluginContents = nullptr);
+
+template<bool allowPromise>
 static JSValue handleVirtualModuleResult(
     Zig::GlobalObject* globalObject,
     JSValue virtualModuleResult,
@@ -341,7 +351,9 @@ static JSValue handleVirtualModuleResult(
     BunString* specifier,
     BunString* referrer,
     bool wasModuleMock = false,
-    JSCommonJSModule* commonJSModule = nullptr)
+    JSCommonJSModule* commonJSModule = nullptr,
+    JSC::JSString* specifierJS = nullptr,
+    BunString* typeAttribute = nullptr)
 {
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -390,13 +402,12 @@ static JSValue handleVirtualModuleResult(
 
     switch (onLoadResult.type) {
     case OnLoadResultTypeCode: {
-        Bun__transpileVirtualModule(globalObject, specifier, referrer, &onLoadResult.value.sourceText.string, onLoadResult.value.sourceText.loader, res);
-        if (!res->success) {
-            RELEASE_AND_RETURN(scope, reject(JSValue::decode(res->result.err.value)));
+        if (commonJSModule) {
+            JSC::JSValue specVal = specifierJS ? JSC::JSValue(specifierJS) : JSC::JSValue(JSC::jsString(vm, specifier->toWTFString(BunString::ZeroCopy)));
+            RELEASE_AND_RETURN(scope, fetchCommonJSModuleNonBuiltin<false>(globalObject->bunVM(), vm, globalObject, specifier, specVal, referrer, typeAttribute, res, commonJSModule, specifier->toWTFString(BunString::ZeroCopy), BunLoaderTypeNone, scope, &onLoadResult.value.sourceText));
         }
-
-        auto provider = Zig::SourceProvider::create(globalObject, res->result.value);
-        return resolve(JSC::JSSourceCode::create(vm, JSC::SourceCode(provider)));
+        JSC::JSString* specStr = specifierJS ? specifierJS : JSC::jsString(vm, specifier->toWTFString(BunString::ZeroCopy));
+        RELEASE_AND_RETURN(scope, fetchESMSourceCode<allowPromise>(globalObject, specStr, res, specifier, referrer, typeAttribute, &onLoadResult.value.sourceText));
     }
     case OnLoadResultTypeError: {
         RELEASE_AND_RETURN(scope, reject(onLoadResult.value.error));
@@ -641,6 +652,51 @@ void evaluateCommonJSCustomExtension(
     RETURN_IF_EXCEPTION(scope, );
 }
 
+static bool hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice(JSC::VM& vm, Zig::GlobalObject* globalObject, const WTF::String& specifierWtfString)
+{
+    auto* entry = globalObject->moduleLoader()->registryEntry(JSC::Identifier::fromString(vm, specifierWtfString));
+    return entry && entry->status() >= JSC::ModuleRegistryEntry::Status::Fetched;
+}
+
+// JSCommonJSModule::evaluate(ResolvedSource&) would cache plugin contents as the file's own source, so make and cache the provider here.
+static RefPtr<JSC::SourceProvider> commonJSProviderOfPluginContents(Zig::GlobalObject* globalObject, const String& key, const BunString* typeAttribute, const CodeString* pluginContents, ResolvedSource& source)
+{
+    if (!pluginContents || globalObject->hasOverriddenModuleWrapper)
+        return nullptr;
+    auto provider = Zig::SourceProvider::create(globalObject, source, JSC::SourceProviderSourceType::Program);
+    if (Bun::IsolatedModuleCache::canUse(globalObject->vm(), globalObject->bunVM(), typeAttribute))
+        Bun::IsolatedModuleCache::insert(globalObject->vm(), key, provider.get(), pluginContents);
+    return RefPtr<JSC::SourceProvider>(WTF::move(provider));
+}
+
+static JSValue requireFromIsolatedModuleCache(Zig::GlobalObject* globalObject, JSCommonJSModule* target, const String& key, const BunString* typeAttribute, const CodeString* pluginContents)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    if (!Bun::IsolatedModuleCache::canUse(vm, globalObject->bunVM(), typeAttribute))
+        return {};
+    auto* cached = Bun::IsolatedModuleCache::lookup(vm, key, pluginContents);
+    if (!cached)
+        return {};
+    if (cached->sourceType() == JSC::SourceProviderSourceType::Program) {
+        // The wrapper override only affects CJS evaluation; if it's
+        // active, re-transpile so the override can run.
+        if (globalObject->hasOverriddenModuleWrapper)
+            return {};
+        target->evaluate(globalObject, Ref(*cached), cached->m_resolvedSource.tag == ResolvedSourceTagPackageJSONTypeModule);
+        RETURN_IF_EXCEPTION(scope, {});
+        return target;
+    }
+    JSC::VM::SynchronousModuleQueue queue;
+    queue.prev = vm.m_synchronousModuleQueue;
+    vm.m_synchronousModuleQueue = &queue;
+    globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, key), JSC::ScriptFetchParameters::Type::JavaScript, JSC::SourceCode(Ref(*cached)));
+    if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
+    vm.m_synchronousModuleQueue = queue.prev;
+    RETURN_IF_EXCEPTION(scope, {});
+    return jsNumber(-1);
+}
+
 JSValue fetchCommonJSModule(
     Zig::GlobalObject* globalObject,
     JSCommonJSModule* target,
@@ -669,7 +725,7 @@ JSValue fetchCommonJSModule(
         JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
-            JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target);
+            JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target, specifierValue.isString() ? JSC::asString(specifierValue) : nullptr, typeAttribute);
             RETURN_IF_EXCEPTION(scope, {});
 
             // If we assigned module.exports to the virtual module, we're done here.
@@ -734,7 +790,7 @@ JSValue fetchCommonJSModule(
         JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
-            JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target);
+            JSValue promiseOrCommonJSModule = handleVirtualModuleResult<true>(globalObject, virtualModuleResult, res, &specifier, referrer, wasModuleMock, target, specifierValue.isString() ? JSC::asString(specifierValue) : nullptr, typeAttribute);
             RETURN_IF_EXCEPTION(scope, {});
 
             // If we assigned module.exports to the virtual module, we're done here.
@@ -773,37 +829,14 @@ JSValue fetchCommonJSModule(
         }
     }
 
-    bool hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice = [&]() -> bool {
-        auto* entry = globalObject->moduleLoader()->registryEntry(JSC::Identifier::fromString(vm, specifierWtfString));
-        return entry && entry->status() >= JSC::ModuleRegistryEntry::Status::Fetched;
-    }();
-
-    if (hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice) {
+    if (hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice(vm, globalObject, specifierWtfString)) {
         RELEASE_AND_RETURN(scope, jsNumber(-1));
     }
 
-    if (Bun::IsolatedModuleCache::canUse(vm, bunVM, typeAttribute)) {
-        if (auto* cached = Bun::IsolatedModuleCache::lookup(vm, specifierWtfString)) {
-            if (cached->sourceType() == JSC::SourceProviderSourceType::Program) {
-                // The wrapper override only affects CJS evaluation; if it's
-                // active, fall through and re-transpile so the override can run.
-                if (!globalObject->hasOverriddenModuleWrapper) {
-                    target->evaluate(globalObject, Ref(*cached), cached->m_resolvedSource.tag == ResolvedSourceTagPackageJSONTypeModule);
-                    RETURN_IF_EXCEPTION(scope, {});
-                    RELEASE_AND_RETURN(scope, target);
-                }
-            } else {
-                JSC::VM::SynchronousModuleQueue queue;
-                queue.prev = vm.m_synchronousModuleQueue;
-                vm.m_synchronousModuleQueue = &queue;
-                globalObject->moduleLoader()->provideFetch(globalObject, JSC::Identifier::fromString(vm, specifierWtfString), JSC::ScriptFetchParameters::Type::JavaScript, JSC::SourceCode(Ref(*cached)));
-                if (!scope.exception()) JSC::JSModuleLoader::drainSynchronousModuleQueue(globalObject);
-                vm.m_synchronousModuleQueue = queue.prev;
-                RETURN_IF_EXCEPTION(scope, {});
-                RELEASE_AND_RETURN(scope, jsNumber(-1));
-            }
-        }
-    }
+    JSValue cached = requireFromIsolatedModuleCache(globalObject, target, specifierWtfString, typeAttribute, nullptr);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (cached)
+        return cached;
 
     return fetchCommonJSModuleNonBuiltin<false>(bunVM, vm, globalObject, &specifier, specifierValue, referrer, typeAttribute, res, target, specifierWtfString, BunLoaderTypeNone, scope);
 }
@@ -821,12 +854,25 @@ JSValue fetchCommonJSModuleNonBuiltin(
     JSCommonJSModule* target,
     String specifierWtfString,
     BunLoaderType forceLoaderType,
-    JSC::ThrowScope& scope)
+    JSC::ThrowScope& scope,
+    const CodeString* pluginContents)
 {
-    Bun__transpileFile(bunVM, globalObject, specifier, referrer, typeAttribute, res, false, !isExtension, forceLoaderType);
+    if (pluginContents) {
+        if (hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice(vm, globalObject, specifierWtfString))
+            RELEASE_AND_RETURN(scope, jsNumber(-1));
+        JSValue cached = requireFromIsolatedModuleCache(globalObject, target, specifierWtfString, typeAttribute, pluginContents);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (cached)
+            return cached;
+        Bun__transpileVirtualModule(globalObject, specifier, referrer, const_cast<ZigString*>(&pluginContents->string), pluginContents->loader, res);
+    } else {
+        Bun__transpileFile(bunVM, globalObject, specifier, referrer, typeAttribute, res, false, !isExtension, forceLoaderType);
+    }
     if (res->success && res->result.value.isCommonJSModule) {
         if constexpr (isExtension) {
             target->evaluateWithPotentiallyOverriddenCompile(globalObject, specifierWtfString, specifierValue, res->result.value);
+        } else if (auto provider = commonJSProviderOfPluginContents(globalObject, specifierWtfString, typeAttribute, pluginContents, res->result.value)) {
+            target->evaluate(globalObject, provider.releaseNonNull(), res->result.value.tag == ResolvedSourceTagPackageJSONTypeModule);
         } else {
             target->evaluate(globalObject, specifierWtfString, res->result.value);
         }
@@ -884,7 +930,7 @@ JSValue fetchCommonJSModuleNonBuiltin(
 
     auto&& provider = Zig::SourceProvider::create(globalObject, res->result.value);
     if (Bun::IsolatedModuleCache::canUse(vm, bunVM, typeAttribute))
-        Bun::IsolatedModuleCache::insert(vm, specifierWtfString, provider.get());
+        Bun::IsolatedModuleCache::insertIfAbsent(vm, specifierWtfString, provider.get(), pluginContents);
     // provideFetch() now drives the C++ loader pipeline (parse -> module record)
     // via internal microtasks. We're about to hand this entry to require(esm)'s
     // synchronous load path, so run those reactions through the loader's
@@ -915,7 +961,8 @@ template JSValue fetchCommonJSModuleNonBuiltin<true>(
     JSCommonJSModule* target,
     String specifierWtfString,
     BunLoaderType forceLoaderType,
-    JSC::ThrowScope& scope);
+    JSC::ThrowScope& scope,
+    const CodeString* pluginContents);
 template JSValue fetchCommonJSModuleNonBuiltin<false>(
     void* bunVM,
     JSC::VM& vm,
@@ -928,7 +975,8 @@ template JSValue fetchCommonJSModuleNonBuiltin<false>(
     JSCommonJSModule* target,
     String specifierWtfString,
     BunLoaderType forceLoaderType,
-    JSC::ThrowScope& scope);
+    JSC::ThrowScope& scope,
+    const CodeString* pluginContents);
 
 extern "C" bool isBunTest;
 
@@ -939,7 +987,8 @@ static JSValue fetchESMSourceCode(
     ErrorableResolvedSource* res,
     BunString* specifier,
     BunString* referrer,
-    BunString* typeAttribute)
+    BunString* typeAttribute,
+    const CodeString* pluginContents)
 {
     void* bunVM = globalObject->bunVM();
     auto& vm = JSC::getVM(globalObject);
@@ -966,6 +1015,8 @@ static JSValue fetchESMSourceCode(
             RELEASE_AND_RETURN(scope, rejectedInternalPromise(globalObject, exception));
         }
 
+        res->success = true;
+
         if constexpr (allowPromise) {
             auto* ret = resolvedInternalPromise(globalObject, code);
             scope.release();
@@ -979,15 +1030,15 @@ static JSValue fetchESMSourceCode(
 
     // When "bun test" is enabled, allow users to override builtin modules
     // This is important for being able to trivially mock things like the filesystem.
-    if (isBunTest) {
+    if (isBunTest && !pluginContents) {
         JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
-            RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock));
+            RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock, nullptr, specifierJS, typeAttribute));
         }
     }
 
-    if (Bun__fetchBuiltinModule(bunVM, globalObject, specifier, referrer, res)) {
+    if (!pluginContents && Bun__fetchBuiltinModule(bunVM, globalObject, specifier, referrer, res)) {
         if (!res->success) {
             throwException(scope, res->result.err, globalObject);
             auto* exception = scope.exception();
@@ -1059,17 +1110,18 @@ static JSValue fetchESMSourceCode(
     }
 
     // When "bun test" is NOT enabled, disable users from overriding builtin modules
-    if (!isBunTest) {
+    if (!isBunTest && !pluginContents) {
         JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, specifier, wasModuleMock);
         RETURN_IF_EXCEPTION(scope, {});
         if (virtualModuleResult) {
-            RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock));
+            RELEASE_AND_RETURN(scope, handleVirtualModuleResult<allowPromise>(globalObject, virtualModuleResult, res, specifier, referrer, wasModuleMock, nullptr, specifierJS, typeAttribute));
         }
     }
 
     const bool useIsolationCache = Bun::IsolatedModuleCache::canUse(vm, bunVM, typeAttribute);
     if (useIsolationCache) {
-        if (auto* cached = Bun::IsolatedModuleCache::lookup(vm, specifier->toWTFString(BunString::ZeroCopy))) {
+        if (auto* cached = Bun::IsolatedModuleCache::lookup(vm, specifier->toWTFString(BunString::ZeroCopy), pluginContents)) {
+            res->success = true;
             if (cached->sourceType() != JSC::SourceProviderSourceType::Program) {
                 RELEASE_AND_RETURN(scope, rejectOrResolve(JSC::JSSourceCode::create(vm, JSC::SourceCode(Ref(*cached)))));
             }
@@ -1094,7 +1146,9 @@ static JSValue fetchESMSourceCode(
         }
     }
 
-    if constexpr (allowPromise) {
+    if (pluginContents) {
+        Bun__transpileVirtualModule(globalObject, specifier, referrer, const_cast<ZigString*>(&pluginContents->string), pluginContents->loader, res);
+    } else if constexpr (allowPromise) {
         auto* pendingCtx = Bun__transpileFile(bunVM, globalObject, specifier, referrer, typeAttribute, res, true, false, BunLoaderTypeNone);
         if (pendingCtx) {
             return pendingCtx;
@@ -1104,7 +1158,10 @@ static JSValue fetchESMSourceCode(
     }
 
     if (res->success && res->result.value.isCommonJSModule) {
-        auto created = Bun::createCommonJSModule(globalObject, specifierJS, res->result.value);
+        auto provider = commonJSProviderOfPluginContents(globalObject, specifier->toWTFString(BunString::ZeroCopy), typeAttribute, pluginContents, res->result.value);
+        auto created = provider
+            ? Bun::createCommonJSModule(globalObject, specifierJS, provider.releaseNonNull(), res->result.value.tag == ResolvedSourceTagPackageJSONTypeModule)
+            : Bun::createCommonJSModule(globalObject, specifierJS, res->result.value);
         EXCEPTION_ASSERT(created.has_value() == !scope.exception());
         if (created.has_value()) {
             RELEASE_AND_RETURN(scope, rejectOrResolve(JSSourceCode::create(vm, WTF::move(created.value()))));
@@ -1192,7 +1249,7 @@ static JSValue fetchESMSourceCode(
 
     auto provider = Zig::SourceProvider::create(globalObject, res->result.value);
     if (useIsolationCache) {
-        Bun::IsolatedModuleCache::insert(vm, specifier->toWTFString(BunString::ZeroCopy), provider.get());
+        Bun::IsolatedModuleCache::insert(vm, specifier->toWTFString(BunString::ZeroCopy), provider.get(), pluginContents);
     }
     RELEASE_AND_RETURN(scope, rejectOrResolve(JSC::JSSourceCode::create(vm, JSC::SourceCode(WTF::move(provider)))));
 }
@@ -1255,7 +1312,7 @@ BUN_DEFINE_HOST_FUNCTION(jsFunctionOnLoadObjectResultResolve, (JSC::JSGlobalObje
 
     bool wasModuleMock = pendingModule->wasModuleMock;
 
-    JSC::JSValue result = handleVirtualModuleResult<false>(static_cast<Zig::GlobalObject*>(globalObject), objectResult, &res, &specifier, &referrer, wasModuleMock);
+    JSC::JSValue result = handleVirtualModuleResult<false>(static_cast<Zig::GlobalObject*>(globalObject), objectResult, &res, &specifier, &referrer, wasModuleMock, nullptr, specifierString.isString() ? JSC::asString(specifierString) : nullptr);
     if (!scope.exception() && !res.success) [[unlikely]] {
         throwException(globalObject, scope, result);
     }

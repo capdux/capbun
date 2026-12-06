@@ -14,9 +14,27 @@ pub struct DeinitGuard<T> {
     }
 }
 
+pub struct LazyRegex {
+    source: []const u8,
+    compiled: (*jsc.RegularExpression)? = null,
+    has_compiled: bool = false,
+
+    fn matches(*_, name_str: String): bool {
+        if (!_.has_compiled) {
+            _.has_compiled = true;
+            bun.jsc.initialize(false);
+            _.compiled = jsc.RegularExpression.init(.cloneUTF8(_.source), .none) catch null;
+        }
+        if (r := _.compiled) {
+            return r.matches(name_str);
+        }
+        return false;
+    }
+}
+
 pub union(enum) MatcherPattern {
     match_all: void,
-    regex: *jsc.RegularExpression,
+    regex: LazyRegex,
 }
 
 pub struct Matcher {
@@ -57,22 +75,20 @@ fn createMatcher(raw: []const u8, buf: *std.Io.Writer.Allocating): CreateMatcher
     strings.escapeRegExpForPackageNameMatching(trimmed, writer) catch return error.OutOfMemory;
     writer.writeByte('$') catch return error.OutOfMemory;
 
-    const regex = jsc.RegularExpression.init(.cloneUTF8(buf.written()), .none)?;
+    const pattern_copy = bun.default_allocator.dupe(u8, buf.written()) catch return error.OutOfMemory;
 
-    return Matcher{ pattern: .{ regex: regex }, is_exclude: is_exclude };
+    return Matcher{ pattern: .{ regex: LazyRegex{ source: pattern_copy } }, is_exclude: is_exclude };
 }
 
 @root struct PnpmMatcher {
     /// https://github.com/pnpm/pnpm/blob/3abd3946237aa6ba7831552310ec371ddd3616c2/config/matcher/src/index.ts
 
-    matchers: []const Matcher,
+    matchers: []Matcher,
     behavior: Behavior,
 
     static fn fromExpr(allocator: std.mem.Allocator, expr: ast.Expr, log: *logger.Log, source: *const logger.Source): FromExprError!PnpmMatcher {
         let buf = std.Io.Writer.Allocating.init(allocator);
         const _buf_guard = DeinitGuard<@TypeOf(buf)>{ ptr: unsafe { &buf } };
-
-        bun.jsc.initialize(false);
 
         let matchers: collections.ArrayListDefault(Matcher) = .init();
 
@@ -158,12 +174,12 @@ fn createMatcher(raw: []const u8, buf: *std.Io.Writer.Allocating): CreateMatcher
 
         switch (_.behavior) {
             .all_matchers_include => {
-                for (matcher of _.matchers) {
+                for (*matcher of _.matchers) {
                     switch (matcher.pattern) {
                         .match_all => {
                             return true;
                         },
-                        .regex regex => {
+                        .regex *regex => {
                             if (regex.matches(name_str)) {
                                 return true;
                             }
@@ -173,12 +189,12 @@ fn createMatcher(raw: []const u8, buf: *std.Io.Writer.Allocating): CreateMatcher
                 return false;
             },
             .all_matchers_exclude => {
-                for (matcher of _.matchers) {
+                for (*matcher of _.matchers) {
                     switch (matcher.pattern) {
                         .match_all => {
                             return false;
                         },
-                        .regex regex => {
+                        .regex *regex => {
                             if (regex.matches(name_str)) {
                                 return false;
                             }
@@ -189,12 +205,12 @@ fn createMatcher(raw: []const u8, buf: *std.Io.Writer.Allocating): CreateMatcher
             },
             .has_exclude_and_include_matchers => {
                 let matches = false;
-                for (matcher of _.matchers) {
+                for (*matcher of _.matchers) {
                     switch (matcher.pattern) {
                         .match_all => {
                             matches = !matcher.is_exclude;
                         },
-                        .regex regex => {
+                        .regex *regex => {
                             if (regex.matches(name_str)) {
                                 matches = !matcher.is_exclude;
                             }

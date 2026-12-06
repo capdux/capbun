@@ -128,7 +128,8 @@ JSValue fetchCommonJSModuleNonBuiltin(
     JSCommonJSModule* target,
     String specifierWtfString,
     BunLoaderType forceLoaderType,
-    JSC::ThrowScope& scope);
+    JSC::ThrowScope& scope,
+    const CodeString* pluginContents = nullptr);
 
 JSValue resolveAndFetchBuiltinModule(
     Zig::GlobalObject* globalObject,
