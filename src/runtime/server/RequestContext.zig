@@ -2249,6 +2249,8 @@ if ((self.resp == null)) {
                     _ = &pending_err;
                     var e = pending_err;
                     _ = &e;
+                    var needs_unprotect = false;
+                    _ = &needs_unprotect;
                     const js_err: JSValue = brk_err: {
                     if ((e == .AbortReason)) {
                         const stored_err = stream.getStoredError(globalThis);
@@ -2257,13 +2259,37 @@ if ((self.resp == null)) {
                         }
                     }
                     const js_res = e.toJSWeak(globalThis);
+                    needs_unprotect = (js_res[1] == .Strong);
                     break :brk_err js_res[0];
 };
                     _ = js_err.ensureStillAlive();
                     _ = bs.clearPendingErr();
                     _ = stream.done(globalThis);
                     _ = self.response_body_readable_stream_ref.deinit();
-                    _ = self.runErrorHandler(js_err);
+                    if (self.server) |server| {
+                        _ = &server;
+                        if ((!js_err.isEmptyOrUndefinedOrNull())) {
+                            if (comptime debug_mode) {
+                                var exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(self.allocator);
+                                _ = &exception_list;
+                                var _guard_ex = DeinitGuard(@TypeOf(&exception_list)){ .val = (&exception_list) };
+                                _ = &_guard_ex;
+                                var ___guard_ex_moved = false; _ = &___guard_ex_moved;
+                                defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
+                                _ = server.vm.runErrorHandler(js_err, (&exception_list));
+                            } else {
+                                if ((server.vm.worker != null)) {
+                                    _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                                } else {
+                                    _ = server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                                }
+                            }
+                        }
+                    }
+                    if (needs_unprotect) {
+                        _ = js_err.unprotect();
+                    }
+                    _ = self.forceClose();
                     return;
                 }
                 if ((!stream.tryLockNative(globalThis))) {

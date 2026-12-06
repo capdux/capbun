@@ -194,7 +194,7 @@ export struct Request {
         if (Output.enable_ansi_colors_stderr) {
             * = writer.write(Output.prettyFmt("<r><d>[fetch]<r> ", true))?;
         }
-        writer.print("> HTTP/1.1 {s} {s}\n", [_.method, _.path])?;
+        writer.print("> HTTP/1.1 {s} {f}\n", [_.method, bun.fmt.redactedNpmUrl(_.path)])?;
         for (header of _.headers) {
             if (Output.enable_ansi_colors_stderr) {
                 * = writer.write(Output.prettyFmt("<r><d>[fetch]<r> ", true))?;

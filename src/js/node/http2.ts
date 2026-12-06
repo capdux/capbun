@@ -2082,7 +2082,9 @@ function pushToStream(stream, data) {
     return;
   }
 
-  stream.push(data);
+  if (!stream.push(data) && data !== null) {
+    setStreamReading(stream, false);
+  }
 }
 
 enum StreamState {
@@ -2141,7 +2143,17 @@ function rstNextTick(id: number, rstCode: number) {
 function uncorkNT(stream: Http2Stream) {
   stream.uncork();
 }
-function onStreamPause() {}
+function setStreamReading(stream: Http2Stream, reading: boolean) {
+  const session = stream[bunHTTP2Session];
+  const id = stream.id;
+  if (session && id) session[bunHTTP2Native]?.setStreamReading(id, reading);
+}
+function streamOnPause(this: Http2Stream) {
+  setStreamReading(this, false);
+}
+function streamOnResume(this: Http2Stream) {
+  setStreamReading(this, true);
+}
 class Http2Stream extends Duplex {
   #id: number;
   [bunHTTP2Session]: ClientHttp2Session | ServerHttp2Session | null = null;
@@ -2162,7 +2174,8 @@ class Http2Stream extends Duplex {
     this.#id = streamId;
     this[bunHTTP2Session] = session;
     this[bunHTTP2Headers] = headers;
-    this.on("pause", onStreamPause);
+    this.on("pause", streamOnPause);
+    this.on("resume", streamOnResume);
   }
 
   get scheme() {
@@ -2520,6 +2533,15 @@ class Http2Stream extends Duplex {
 
   _read(_size) {
     // we always use the internal stream queue now
+    if (this.destroyed) {
+      this.push(null);
+      return;
+    }
+    if (!this.pending) {
+      setStreamReading(this, true);
+    } else {
+      this.once("ready", streamOnResume);
+    }
   }
 
   end(chunk, encoding, callback) {

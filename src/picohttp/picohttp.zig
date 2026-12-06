@@ -213,7 +213,7 @@ pub fn format(self: Request, writer: *std.Io.Writer) !void {
             if (Output.enable_ansi_colors_stderr) {
                 _ = try writer.write(Output.prettyFmt("<r><d>[fetch]<r> ", true));
             }
-            _ = try writer.print("> HTTP/1.1 {s} {s}\n", .{ self.method, self.path });
+            _ = try writer.print("> HTTP/1.1 {s} {f}\n", .{ self.method, bun.fmt.redactedNpmUrl(self.path) });
             for (cp_iter_slice(self.headers)) |header| {
                 _ = &header;
                 if (Output.enable_ansi_colors_stderr) {

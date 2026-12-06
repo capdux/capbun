@@ -90,6 +90,15 @@ pub enum ErrorCode: u32 {
     }
 }
 
+/// nghttp2 library error codes (negative). The embedder surfaces locally-detected connection
+/// errors to JS with one of these so node's NghttpError shape can be reproduced.
+pub const lib_error = struct {
+    /// NGHTTP2_ERR_PROTO — "Protocol error"
+    pub const PROTO: i32 = -505;
+    /// NGHTTP2_ERR_FLOODED — "Flooding was detected in this HTTP/2 session, and it must be closed"
+    pub const FLOODED: i32 = -904;
+};
+
 /// RFC 9113 §6.5.2 SETTINGS parameter registry (+ RFC 8441, RFC 9218).
 pub enum SettingId: u16 {
     HeaderTableSize = 0x1,

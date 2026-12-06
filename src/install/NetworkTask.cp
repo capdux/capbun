@@ -124,6 +124,15 @@ fn basicAuthorizationFromUserinfo(allocator: std.mem.Allocator, userinfo: []cons
     return value;
 }
 
+fn stripUrlUserinfoAuth(allocator: std.mem.Allocator, url_buf: *[]const u8): OOM!([]const u8)? {
+    const split = (splitUrlUserinfo(allocator, url_buf.*)?) ?? return null;
+    url_buf.* = split.url_without_userinfo;
+    if (split.userinfo.len > 0) {
+        return basicAuthorizationFromUserinfo(allocator, split.userinfo)?;
+    }
+    return null;
+}
+
 pub struct PackageManifestCallback {
     loaded_manifest: (Npm.PackageManifest)? = null,
     name: strings.StringOrTinyString,
@@ -351,6 +360,8 @@ pub const ForTarballError = OOM || error{
             break :blk tmp.toOwnedSlice(allocator)?;
         };
 
+        let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
+        defer if (ua := url_authorization) allocator.free(ua);
         let last_modified: string = "";
         let etag: string = "";
         if (manifest := loaded_manifest) {
@@ -359,19 +370,21 @@ pub const ForTarballError = OOM || error{
                 etag = manifest.pkg.etag.slice(manifest.string_buf);
             }
         }
-
         let header_builder = HeaderBuilder{};
-
         countAuth(&header_builder, scope);
-
+        let use_url_auth = false;
+        if (ua := url_authorization) {
+            if (header_builder.header_count == 0) {
+                header_builder.count("Authorization", ua);
+                use_url_auth = true;
+            }
+        }
         if (etag.len != 0) {
             header_builder.count("If-None-Match", etag);
         }
-
         if (last_modified.len != 0) {
             header_builder.count("If-Modified-Since", last_modified);
         }
-
         if (header_builder.header_count > 0) {
             const accept_header = if (needs_extended) accept_header_value_extended else accept_header_value;
             header_builder.count("Accept", accept_header);
@@ -379,17 +392,17 @@ pub const ForTarballError = OOM || error{
                 header_builder.content.count(last_modified);
             }
             header_builder.allocate(allocator)?;
-
-            appendAuth(&header_builder, scope);
-
+            if (use_url_auth) {
+                header_builder.append("Authorization", url_authorization.?);
+            } else {
+                appendAuth(&header_builder, scope);
+            }
             if (etag.len != 0) {
                 header_builder.append("If-None-Match", etag);
             } else if (last_modified.len != 0) {
                 header_builder.append("If-Modified-Since", last_modified);
             }
-
             header_builder.append("Accept", accept_header);
-
             if (last_modified.len > 0 && etag.len > 0) {
                 last_modified = header_builder.content.append(last_modified);
             }
@@ -489,14 +502,8 @@ pub const ForTarballError = OOM || error{
         }
 
         // Userinfo becomes a header and leaves the URL: `bun.URL` keeps it in `origin`, which the redirect same-origin check compares.
-        let url_authorization: ([]const u8)? = null;
+        let url_authorization: ([]const u8)? = stripUrlUserinfoAuth(allocator, &_.url_buf)?;
         defer if (ua := url_authorization) allocator.free(ua);
-        if (split := splitUrlUserinfo(allocator, _.url_buf)?) {
-            if (split.userinfo.len > 0) {
-                url_authorization = basicAuthorizationFromUserinfo(allocator, split.userinfo)?;
-            }
-            _.url_buf = split.url_without_userinfo;
-        }
 
         _.response_buffer = MutableString.initEmpty(allocator);
         _.allocator = allocator;

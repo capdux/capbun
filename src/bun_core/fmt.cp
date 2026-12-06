@@ -129,12 +129,82 @@ pub fn Table(
     };
 }
 
+struct UserinfoMatch {
+    offset: usize,
+    len: usize,
+}
+
+fn isUrlSchemeByte(b: u8): bool {
+    return std.ascii.isAlphanumeric(b) || b == '+' || b == '-' || b == '.';
+}
+
+fn findAuthorityUserinfo(rest_in: string): UserinfoMatch? {
+    let rest = rest_in;
+    if (end := strings.indexOfAny(rest, "/?# \t\r\n")) {
+        rest = rest[0..end];
+    }
+    const at = strings.lastIndexOfChar(rest, '@') ?? return null;
+    if (at > 0 && !strings.eqlComptime(rest[0..at], "git")) {
+        return UserinfoMatch{ offset: 0, len: at };
+    }
+    return null;
+}
+
+fn findUrlUserinfo(s: string): UserinfoMatch? {
+    if (s.len == 0 || !std.ascii.isAlphabetic(s[0])) {
+        return null;
+    }
+    let scheme_len: usize = 0;
+    while (scheme_len < s.len && isUrlSchemeByte(s[scheme_len])) : (scheme_len += 1) {}
+    if (!strings.hasPrefixComptime(s[scheme_len..], "://")) {
+        return null;
+    }
+    const scheme_end = scheme_len + "://".len;
+    const m = findAuthorityUserinfo(s[scheme_end..]) ?? return null;
+    return UserinfoMatch{ offset: scheme_end + m.offset, len: m.len };
+}
+
+fn nextUrlUserinfo(s: string, from_in: usize): UserinfoMatch? {
+    let from = from_in;
+    while (sep_rel := strings.indexOf(s[from..], "://")) {
+        const separator = from + sep_rel;
+        let scheme_len: usize = 0;
+        while (scheme_len < separator - from && isUrlSchemeByte(s[separator - 1 - scheme_len])) : (scheme_len += 1) {}
+        let not_letters: usize = 0;
+        while (not_letters < scheme_len && !std.ascii.isAlphabetic(s[separator - scheme_len + not_letters])) : (not_letters += 1) {}
+        const start = separator - scheme_len + not_letters;
+        if (m := findUrlUserinfo(s[start..])) {
+            return UserinfoMatch{ offset: start + m.offset, len: m.len };
+        }
+        from = separator + "://".len;
+    }
+    return null;
+}
+
 pub struct RedactedNpmUrlFormatter {
     url: string;
 
     pub fn format(writer: *std.Io.Writer): void ! std.Io.Writer.Error {
         let i: usize = 0;
+        let userinfo: UserinfoMatch? = if (strings.indexOf(_.url, "://") != null)
+            nextUrlUserinfo(_.url, 0)
+        else brk: {
+            const authority: usize = if (strings.hasPrefixComptime(_.url, "//")) 2 else 0;
+            if (m := findAuthorityUserinfo(_.url[authority..])) {
+                break :brk UserinfoMatch{ offset: authority + m.offset, len: m.len };
+            }
+            break :brk null;
+        };
         while (i < _.url.len) {
+            if (m := userinfo) {
+                if (i == m.offset) {
+                    writer.writeAll("***")?;
+                    i += m.len;
+                    userinfo = nextUrlUserinfo(_.url, i);
+                    continue;
+                }
+            }
+
             if (strings.startsWithUUID(_.url[i..])) {
                 writer.writeAll("***")?;
                 i += 36;
@@ -147,8 +217,6 @@ pub struct RedactedNpmUrlFormatter {
                 i += npm_secret_len;
                 continue;
             }
-
-            // TODO: redact password from `https://username:password@registry.com/`
 
             writer.writeByte(_.url[i])?;
             i += 1;

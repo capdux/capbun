@@ -2171,6 +2171,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 }
                                 if (pending_err := bs.pending_err) {
                                     let e = pending_err;
+                                    let needs_unprotect = false;
                                     const js_err: JSValue = brk_err: {
                                         if (e == .AbortReason) {
                                             const stored_err = stream.getStoredError(globalThis);
@@ -2179,13 +2180,32 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                             }
                                         }
                                         const js_res = e.toJSWeak(globalThis);
+                                        needs_unprotect = js_res[1] == .Strong;
                                         break :brk_err js_res[0];
                                     };
                                     js_err.ensureStillAlive();
                                     bs.clearPendingErr();
                                     stream.done(globalThis);
                                     _.response_body_readable_stream_ref.deinit();
-                                    _.runErrorHandler(js_err);
+                                    if (server := _.server) {
+                                        if (!js_err.isEmptyOrUndefinedOrNull()) {
+                                            if (comptime debug_mode) {
+                                                let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
+                                                const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                                                server.vm.runErrorHandler(js_err, &exception_list);
+                                            } else {
+                                                if (server.vm.worker != null) {
+                                                    jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                                                } else {
+                                                    server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (needs_unprotect) {
+                                        js_err.unprotect();
+                                    }
+                                    _.forceClose();
                                     return;
                                 }
                                 if (!stream.tryLockNative(globalThis)) {

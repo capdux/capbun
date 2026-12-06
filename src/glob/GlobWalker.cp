@@ -546,7 +546,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
             @memcpy(path_buf[0..root_path.len], root_path[0..root_path.len]);
             path_buf[root_path.len] = 0;
             const cwd_fd = switch (Accessor.open(path_buf[0..root_path.len :0])?) {
-                .err => |err| return .{ .err = _.walker.handleSysErrWithPath(err, unsafe { @ptrCast(path_buf[0 .. root_path.len + 1]) }) },
+                .err => |err| return .{ .err = _.walker.handleSysErrWithPath(err, path_buf[0..root_path.len :0]) },
                 .result => |fd| fd,
             };
 

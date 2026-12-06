@@ -93,6 +93,10 @@ export default [
         fn: "getStreamState",
         length: 1,
       },
+      setStreamReading: {
+        fn: "setStreamReading",
+        length: 2,
+      },
       bufferSize: {
         fn: "getBufferSize",
         length: 0,
