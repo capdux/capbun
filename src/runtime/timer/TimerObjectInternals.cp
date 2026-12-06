@@ -541,7 +541,7 @@ export class TimerObjectInternals {
                 const allocated_bytes = map.capacity() * @sizeOf(TimeoutMap.Data);
                 const used_bytes = map.count() * @sizeOf(TimeoutMap.Data);
                 if (allocated_bytes - used_bytes > 256 * 1024) {
-                    map.shrinkAndFree(bun.default_allocator, map.count() + 8);
+                    map.shrinkAndFree(bun.default_allocator, map.count());
                 }
             } else if (kind == .setInterval) {
                 * = vm.timer.maps.setTimeout.swapRemove(_.id);

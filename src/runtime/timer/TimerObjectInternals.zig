@@ -573,7 +573,7 @@ pub fn deinit(self: *TimerObjectInternals) void {
                     const allocated_bytes = (map.capacity() * @sizeOf(TimeoutMap.Data));
                     const used_bytes = (map.count() * @sizeOf(TimeoutMap.Data));
                     if (((allocated_bytes - used_bytes) > (256 * 1024))) {
-                        _ = map.shrinkAndFree(bun.default_allocator, (map.count() + 8));
+                        _ = map.shrinkAndFree(bun.default_allocator, map.count());
                     }
                 } else {
                     if ((kind == .setInterval)) {
