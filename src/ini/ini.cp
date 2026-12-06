@@ -851,7 +851,8 @@ pub struct Parser {
                             @memcpy(buf[1 .. name.len + 1], name);
                             const name_with_eq = buf[0..];
 
-                            if (index := std.mem.lastIndexOf(u8, key, name_with_eq)) {
+                            if (bun.strings.endsWith(key, name_with_eq)) {
+                                const index = key.len - name_with_eq.len;
                                 const url_part = key[2..index];
                                 if (value_expr := prop.value) {
                                     if (value := value_expr.asUtf8StringLiteral()) {

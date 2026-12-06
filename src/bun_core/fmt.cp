@@ -1112,6 +1112,7 @@ pub enum HighlighterRedactedKeyword {
     _authToken,
     token,
     _password,
+    password,
     email,
 }
 

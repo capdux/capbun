@@ -73,10 +73,10 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
     handlers: Handlers,
     transport_eof: bool = false,
     closed: bool = false,
-    onDataCallback: jsc.Strong.Optional = .empty,
-    onEndCallback: jsc.Strong.Optional = .empty,
-    onWritableCallback: jsc.Strong.Optional = .empty,
-    onCloseCallback: jsc.Strong.Optional = .empty,
+    onDataCallback: jsc.JSValue = .zero,
+    onEndCallback: jsc.JSValue = .zero,
+    onWritableCallback: jsc.JSValue = .zero,
+    onCloseCallback: jsc.JSValue = .zero,
     event_loop_timer: EventLoopTimer = .{
         .next = .epoch,
         .tag = .UpgradedDuplex,
@@ -327,60 +327,64 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         let array = jsc.JSValue.createEmptyArray(globalThis, 4)?;
         array.ensureStillAlive();
 
-        let dataCallback = _.onDataCallback.get() ?? jsc.host_fn.NewFunctionWithData(
-            globalThis,
-            null,
-            0,
-            onReceivedData,
-            _,
-        );
+        let dataCallback = _.onDataCallback;
+        if (dataCallback == .zero) {
+            dataCallback = jsc.host_fn.NewFunctionWithData(
+                globalThis,
+                null,
+                0,
+                onReceivedData,
+                _,
+            );
+            _.onDataCallback = dataCallback;
+        }
         dataCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(dataCallback, _);
-        if (_.onDataCallback.get() == null) {
-            _.onDataCallback = jsc.Strong.Optional.create(dataCallback, globalThis);
-        }
         array.putIndex(globalThis, 0, dataCallback)?;
 
-        let endCallback = _.onEndCallback.get() ?? jsc.host_fn.NewFunctionWithData(
-            globalThis,
-            null,
-            0,
-            onEnd,
-            _,
-        );
+        let endCallback = _.onEndCallback;
+        if (endCallback == .zero) {
+            endCallback = jsc.host_fn.NewFunctionWithData(
+                globalThis,
+                null,
+                0,
+                onEnd,
+                _,
+            );
+            _.onEndCallback = endCallback;
+        }
         endCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(endCallback, _);
-        if (_.onEndCallback.get() == null) {
-            _.onEndCallback = jsc.Strong.Optional.create(endCallback, globalThis);
-        }
         array.putIndex(globalThis, 1, endCallback)?;
 
-        let writableCallback = _.onWritableCallback.get() ?? jsc.host_fn.NewFunctionWithData(
-            globalThis,
-            null,
-            0,
-            onWritable,
-            _,
-        );
+        let writableCallback = _.onWritableCallback;
+        if (writableCallback == .zero) {
+            writableCallback = jsc.host_fn.NewFunctionWithData(
+                globalThis,
+                null,
+                0,
+                onWritable,
+                _,
+            );
+            _.onWritableCallback = writableCallback;
+        }
         writableCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(writableCallback, _);
-        if (_.onWritableCallback.get() == null) {
-            _.onWritableCallback = jsc.Strong.Optional.create(writableCallback, globalThis);
-        }
         array.putIndex(globalThis, 2, writableCallback)?;
 
-        let closeCallback = _.onCloseCallback.get() ?? jsc.host_fn.NewFunctionWithData(
-            globalThis,
-            null,
-            0,
-            onCloseJS,
-            _,
-        );
+        let closeCallback = _.onCloseCallback;
+        if (closeCallback == .zero) {
+            closeCallback = jsc.host_fn.NewFunctionWithData(
+                globalThis,
+                null,
+                0,
+                onCloseJS,
+                _,
+            );
+            _.onCloseCallback = closeCallback;
+        }
         closeCallback.ensureStillAlive();
         jsc.host_fn.setFunctionData(closeCallback, _);
-        if (_.onCloseCallback.get() == null) {
-            _.onCloseCallback = jsc.Strong.Optional.create(closeCallback, globalThis);
-        }
         array.putIndex(globalThis, 3, closeCallback)?;
 
         return array;
@@ -518,21 +522,21 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
             _.wrapper = null;
         }
 
-        if (cb := _.onDataCallback.get()) {
-            jsc.host_fn.setFunctionData(cb, null);
-            _.onDataCallback.deinit();
+        if (_.onDataCallback != .zero) {
+            jsc.host_fn.setFunctionData(_.onDataCallback, null);
+            _.onDataCallback = .zero;
         }
-        if (cb := _.onEndCallback.get()) {
-            jsc.host_fn.setFunctionData(cb, null);
-            _.onEndCallback.deinit();
+        if (_.onEndCallback != .zero) {
+            jsc.host_fn.setFunctionData(_.onEndCallback, null);
+            _.onEndCallback = .zero;
         }
-        if (cb := _.onWritableCallback.get()) {
-            jsc.host_fn.setFunctionData(cb, null);
-            _.onWritableCallback.deinit();
+        if (_.onWritableCallback != .zero) {
+            jsc.host_fn.setFunctionData(_.onWritableCallback, null);
+            _.onWritableCallback = .zero;
         }
-        if (cb := _.onCloseCallback.get()) {
-            jsc.host_fn.setFunctionData(cb, null);
-            _.onCloseCallback.deinit();
+        if (_.onCloseCallback != .zero) {
+            jsc.host_fn.setFunctionData(_.onCloseCallback, null);
+            _.onCloseCallback = .zero;
         }
 
         let ssl_error = _.ssl_error;

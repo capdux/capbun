@@ -953,8 +953,8 @@ pub fn next(self: *ConfigIterator) ?Option(Item) {
                             buf[cp_cast_int(usize, 0)] = 58;
                             _ = @memcpy(buf[1..(name.len + 1)], name);
                             const name_with_eq = buf[0..];
-                            if (std.mem.lastIndexOf(u8, key, name_with_eq)) |index| {
-                                _ = &index;
+                            if (bun.strings.endsWith(key, name_with_eq)) {
+                                const index = (key.len - name_with_eq.len);
                                 const url_part = key[2..index];
                                 if ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) |value_expr| {
                                     _ = &value_expr;

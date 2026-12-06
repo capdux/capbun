@@ -56,6 +56,9 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 677R–679A 新增转绿（`release` 实测，累计 `1,821` 绿 + `349` 冻结 = `2,170 / 2,339 (92.8%)`，剩余 `169`）**：
+  - `test/js/bun/net/socket-retention.test.ts` (7 pass, 1 skip, 0 fail, `release` 0.82s; `UpgradedDuplex.cp` 以非拥有 `JSValue` 影子缓存替代 `Strong.Optional`)
+  - 进展（未全绿）：`redacted-config-logs.test.ts` 61->66 pass / 32 fail（`fmt.cp` `HighlighterRedactedKeyword` 增加 `password` + `ini.cp` `endsWith` 精确键名匹配）；`quic-sni.test.ts` `peerMaxIdleTimeout: 5n` 转绿（`endpoint.cp` `lsquic_engine_set_idle_timeout_ms` + `DEFAULT_MAX_IDLE_TIMEOUT_SECS = 10`）
 - **2026-12-06 Batches 674R–676A 新增转绿（`release` 实测，累计 `1,820` 绿 + `349` 冻结 = `2,169 / 2,339 (92.7%)`，剩余 `170`）**：
   - `test/js/node/quic/quic-stream.test.ts` (13 pass, 0 fail, `release`; `node_quic_shim.c` `s->es_max_header_sets = 1` 修复 100/103/200 临时响应顺序)
   - `test/js/bun/net/socket-dns-error.test.ts` (29 pass, 0 fail, `release`; `socket.cp` `unwrapBracketedIPv6` 修复 `[::1]` TLS SNI 与证书主机名校验)

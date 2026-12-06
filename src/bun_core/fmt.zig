@@ -282,6 +282,7 @@ pub const HighlighterRedactedKeyword = enum {
     _authToken,
     token,
     _password,
+    password,
     email,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }

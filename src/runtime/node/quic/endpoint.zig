@@ -1268,6 +1268,19 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
                 }
                 self.inner.client_tls = fresh;
             }
+            var idle_secs: ?u64 = null;
+            _ = &idle_secs;
+            if (options.isObject()) {
+                if (try options.get(global, "transportParams")) |tp| {
+                    _ = &tp;
+                    if (tp.isObject()) {
+                        idle_secs = try readU64Opt(global, tp, "maxIdleTimeout");
+                    }
+                }
+            }
+            const idle_ms: u64 = (((idle_secs) orelse (DEFAULT_MAX_IDLE_TIMEOUT_SECS)) *| MS_PER_SEC);
+            _ = ffi.lsquic_engine_set_idle_timeout_ms(self.client_engine.?, @intCast(@min(idle_ms, std.math.maxInt(c_uint))));
+            self.client_local_tp.max_idle_timeout = idle_ms;
             var ticket_bytes: []u8 = "";
             _ = &ticket_bytes;
             defer {
@@ -1624,6 +1637,7 @@ pub fn readU64Opt(global: *JSGlobalObject, obj: JSValue, key: []const u8) bun.JS
 
 pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, options: JSValue, is_server: bool, origin_blob: []const u8, local_tp: *ffi.NqTransportParams) !void {
         const raw = settings.raw();
+        _ = ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
         if ((is_server and (origin_blob.len > 0))) {
             _ = settings.setOriginBlob(origin_blob);
         }

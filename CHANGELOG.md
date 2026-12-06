@@ -2743,3 +2743,9 @@
 - `src/jsc/bindings/bindings.cpp`: `WebCore__FetchHeaders__createFromPicoHeaders_` 保留空值响应头（`header.value.len == 0`）。
 - `packages/bun-usockets/src/quic.c`: 提取 `us_quic_deliver_hset` 并在 `us_quic_on_read` EOF 路径循环排空未认领 `hset`。
 - `src/runtime/dns_jsc/dns.cp` (`.zig`): 新增 `isLocalhostName` / `localhostResults`，在 `internal.getaddrinfo` 中对 `localhost` / `*.localhost` 快速返回 `[::1, 127.0.0.1]` 且不写入 `global_cache`。
+
+## 2026-12-06 Batches 677R–679A (`socket-retention.test.ts` 7/7, `redacted-config-logs.test.ts` 66/98, `quic-sni` `peerMaxIdleTimeout`)
+- `src/runtime/socket/UpgradedDuplex.cp` (`.zig`): 4 个回调槽由 `jsc.Strong.Optional` 改为非拥有 `jsc.JSValue = .zero` 影子缓存。
+- `src/bun_core/fmt.cp` (`.zig`): `HighlighterRedactedKeyword` 增加 `password`。
+- `src/ini/ini.cp` (`.zig`): `ConfigIterator.next` 使用 `bun.strings.endsWith(key, name_with_eq)` 精确匹配末尾键名。
+- `src/runtime/node/quic/endpoint.cp` (`.zig`): `applyEngineSettings` 设置 `DEFAULT_MAX_IDLE_TIMEOUT_SECS = 10`，`connect` 复用引擎时调用 `lsquic_engine_set_idle_timeout_ms` 并同步 `client_local_tp.max_idle_timeout`。

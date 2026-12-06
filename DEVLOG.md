@@ -2118,3 +2118,7 @@
 ## 2026-12-06 Batches 674R–676A 技术要点
 1. **`lsquic` 临时响应与 body 乱序根因**：`node_quic_shim.c` 未设置 `s->es_max_header_sets = 1`，导致客户端默认 `2` 允许 `hq_read()` 在 `200` 头块未被上层认领前继续读取后续 `DATA` 帧；设置 `es_max_header_sets = 1` 后 `100`/`103`/`200`/`hello` 严格有序，`quic-stream` 13/13 全绿。
 2. **H3 客户端 `quic.c` EOF 排空与 `localhost` 缓存**：`us_quic_on_read` 在 `r == 0` 时未排空 `lsquic_stream_get_hset` 导致 `100/103/204` 丢弃最终状态码；`dns.cp` 缺少 `localhost` 快速路径导致连接拒绝后污染缓存触发 `DNSResolutionFailed`。
+
+## 2026-12-06 Batches 677R–679A 技术要点
+1. **`UpgradedDuplex` 80 个多余 `Strong` 句柄**：`JSTLSSocket` `internalFields` 已由 GC 追踪回调，原 `UpgradedDuplex` 仍持 4 份 `Strong.Optional` 导致 20 次 `tls.connect` 泄漏 80 个强引用；改为非拥有 `JSValue` 影子缓存后 `socket-retention` 全绿。
+2. **`.npmrc` 键名后缀误匹配**：`ini.cp` `lastIndexOf(":_auth")` 误匹配 `:_authtoken` 与 `:_auth_`，改用 `endsWith` 后未识别键正常落入 `ignoring unknown .npmrc option` 警告。

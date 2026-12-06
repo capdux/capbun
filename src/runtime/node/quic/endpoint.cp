@@ -1114,6 +1114,18 @@ pub @c struct QuicEndpoint {
             _.inner.client_tls = fresh;
         }
 
+        let idle_secs: u64? = null;
+        if (options.isObject()) {
+            if (tp := options.get(global, "transportParams")?) {
+                if (tp.isObject()) {
+                    idle_secs = readU64Opt(global, tp, "maxIdleTimeout")?;
+                }
+            }
+        }
+        const idle_ms: u64 = (idle_secs ?? DEFAULT_MAX_IDLE_TIMEOUT_SECS) *| MS_PER_SEC;
+        ffi.lsquic_engine_set_idle_timeout_ms(_.client_engine.?, @intCast(@min(idle_ms, std.math.maxInt(c_uint))));
+        _.client_local_tp.max_idle_timeout = idle_ms;
+
         let ticket_bytes: []u8 = "";
         defer if (ticket_bytes.len > 0) bun.default_allocator.free(ticket_bytes);
         if (!ticket_val.isEmptyOrUndefinedOrNull()) {
@@ -1309,6 +1321,7 @@ fn applyEngineSettings(
     local_tp: *ffi.NqTransportParams,
 )! {
     const raw = settings.raw();
+    ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
     if (is_server && origin_blob.len > 0) {
         settings.setOriginBlob(origin_blob);
     }
