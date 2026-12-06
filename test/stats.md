@@ -24,6 +24,15 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batches 830A–868A 新增转绿（`debug` 实测，累计 `1,848` 绿 + `346` 冻结 = `2,194 / 2,339 (93.8%)`，剩余 `145`）**：
+  - `test/js/bun/http/async-iterator-stream.test.ts` (139 pass, 0 fail, 175 expect() calls, `debug` 9.89s)
+  - `test/js/web/fetch/fetch-keepalive.test.ts` (58 pass, 0 fail, 126 expect() calls, `debug` 25.45s)
+  - `test/js/web/fetch/body.test.ts` (776 pass, 2 skip, 0 fail, 1394 expect() calls, `debug` 21.33s)
+  - `test/js/bun/http/serve-stream-body-error.test.ts` (34 pass, 0 fail, 66 expect() calls, `debug` 28.82s)
+  - `test/js/web/fetch/fetch.stream.test.ts` (121 pass, 0 fail, 440 expect() calls, `debug` 44.08s)
+  - `test/js/bun/http/serve-pending-promise-abort-leak.test.ts` (29 pass, 1 skip (`http2: true`), 0 fail, 81 expect() calls, `debug` 42.00s)
+- **2026-12-07 Batch 810R–813A 新增转绿（`release` 实测，累计 `1,842` 绿 + `346` 冻结 = `2,188 / 2,339 (93.5%)`，剩余 `151`）**：
+  - `test/js/bun/http/bun-serve-html.test.ts` (40 pass, 0 fail, 9 snapshots, 160 expect() calls, `release` 2.96s)
 - **2026-12-07 Batches 773R–826A 新增转绿（`debug` 实测，累计 `1,841` 绿 + `346` 冻结 = `2,187 / 2,339 (93.5%)`，剩余 `152`）**：
   - `test/js/web/websocket/websocket-close-code.test.ts` (79 pass, 0 fail, 217 expect() calls, `debug` 8.63s)
   - `test/js/web/fetch/body-clone.test.ts` (100 pass, 0 fail, 250 expect() calls, `debug` 24.60s)

@@ -426,7 +426,7 @@ pub fn checkServerIdentity(
     sslPtr: *bun.BoringSSL.c.SSL,
     allowProxyUrl: bool,
 ): bool {
-    if (client.flags.reject_unauthorized) {
+    if (client.flags.reject_unauthorized || client.signals.get(.cert_errors)) {
         if (cert_chain := bun.BoringSSL.c.SSL_get_peer_cert_chain(sslPtr)) {
             if (x509 := bun.BoringSSL.c.sk_X509_value(cert_chain, 0)) {
                 const hostname = getTlsHostname(client, allowProxyUrl);
@@ -549,12 +549,16 @@ fn configureTLS(
 
     if (session_cache.eligible(client)) {
         const want_tunnel = client.http_proxy != null && client.url.isHTTPS();
+        const is_unix = client.unix_socket_path.length() > 0;
+        const cache_url = if (is_unix) client.url else client.connected_url;
+        const unix_socket_hash: u64 = if (is_unix) std.hash.Wyhash.hash(0, client.unix_socket_path.slice()) else 0;
         session_cache.install(
             ssl_ptr,
             client.getSslCtx(true),
-            client.connected_url.hostname,
-            client.connected_url.getPortAuto(),
+            cache_url.hostname,
+            cache_url.getPortAuto(),
             if (want_tunnel || client.http_proxy == null) client.proxyAuthHash() else 0,
+            unix_socket_hash,
         );
     }
 }
@@ -680,6 +684,7 @@ pub fn onClose(
 
     if (client.retriesOnClose()) {
         client.allow_retry = false;
+        client.flags.proxy_tunneling = false;
         client.state.response_message_buffer.deinit();
         client.start(client.state.original_request_body, client.state.body_out_str.?);
         return;
@@ -752,7 +757,13 @@ fn getTlsHostname(client: *const HTTPClient, allowProxyUrl: bool): string {
     if (props := client.tls_props) {
         if (sn := props.get().server_name) {
             const sn_slice = bun.sliceTo(sn, 0);
-            if (sn_slice.len > 0) return sn_slice;
+            if (sn_slice.len > 0) {
+                if (sn_slice.len >= 2 && sn_slice[0] == '[' && sn_slice[sn_slice.len - 1] == ']') {
+                    const inner = sn_slice[1 .. sn_slice.len - 1];
+                    if (bun.strings.isIPV6Address(inner)) return inner;
+                }
+                return sn_slice;
+            }
         }
     }
     return stripIPv6Brackets(client.url.hostname);
@@ -840,7 +851,7 @@ export @root @value struct HTTPClient {
     connected_url: bun.URL = {},
     allocator: std.mem.Allocator,
     verbose: HTTPVerboseLevel = .none,
-    remaining_redirect_count: i8 = default_redirect_count,
+    remaining_redirect_count: u8 = default_redirect_count,
     allow_retry: bool = false,
     h2_retries: u8 = 0,
     redirect_type: FetchRedirect = .follow,
@@ -923,6 +934,7 @@ export @root @value struct HTTPClient {
         if (_.http_proxy != null) {
             return if (_.flags.reject_unauthorized) .native else .none;
         }
+        if (!_.url.isHTTPS()) return .none;
         return _.targetVerification();
     }
 
@@ -1506,6 +1518,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
 
         fn start_(*_, comptime is_ssl: bool)  {
+            if (_.flags.pool_bypass != .off) {
+                _.flags.pool_bypass = if (comptime is_ssl) .this_hop else .not_this_hop;
+            }
             _.unregisterAbortTracker();
 
             // mark that we are connecting

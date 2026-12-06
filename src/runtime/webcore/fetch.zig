@@ -466,6 +466,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &proxy;
         var redirect_type: FetchRedirect = FetchRedirect.follow;
         _ = &redirect_type;
+        var max_redirects: ?i8 = null;
+        _ = &max_redirects;
         var signal: ?*webcore.AbortSignal = null;
         _ = &signal;
         var hostname: ?[]u8 = null;
@@ -689,6 +691,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         var has_explicit_tls = false;
         _ = &has_explicit_tls;
+        var has_per_request_check_server_identity = false;
+        _ = &has_per_request_check_server_identity;
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
             if ((obj == JSValue.zero)) {
@@ -716,6 +720,11 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                         _ = &csi;
                         if ((csi.isCell() and csi.isCallable())) {
                             check_server_identity = csi;
+                            has_per_request_check_server_identity = true;
+                        } else {
+                            if (((!csi.isNull()) and (!csi.isUndefined()))) {
+                                return globalThis.throwInvalidPropertyTypeValue("tls.checkServerIdentity", "function", csi);
+                            }
                         }
                     }
                     if (globalThis.hasException()) {
@@ -863,6 +872,34 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 _ = &red;
                 redirect_type = red;
                 break;
+            }
+        }
+        if (globalThis.hasException()) {
+            return JSValue.zero;
+        }
+        for (cp_iter_slice(decompress_objs)) |obj| {
+            _ = &obj;
+            if ((obj == JSValue.zero)) {
+                continue;
+            }
+            if (try obj.get(globalThis, "maxRedirects")) |max_red_val| {
+                _ = &max_red_val;
+                if ((!max_red_val.isUndefined())) {
+                    if ((!max_red_val.isNumber())) {
+                        const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "maxRedirects must be an integer between 0 and 127", .{});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
+                    }
+                    const num = max_red_val.asNumber();
+                    if (((((std.math.isNan(num) or std.math.isInf(num)) or (@trunc(num) != num)) or (num < 0)) or (num > 127))) {
+                        const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "maxRedirects must be an integer between 0 and 127", .{});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
+                    }
+                    max_redirects = @as(i8, @intFromFloat(num));
+                    break;
+                }
+            }
+            if (globalThis.hasException()) {
+                return JSValue.zero;
             }
         }
         if (globalThis.hasException()) {
@@ -1169,27 +1206,33 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 }
                 if ((bodyValue.* == .Locked)) {
                     const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
-                    if (req.getBodyReadableStream(globalThis)) |readable| {
+                    var found_readable: ?jsc.WebCore.ReadableStream = req.getBodyReadableStream(globalThis);
+                    _ = &found_readable;
+                    if ((found_readable == null)) {
+                        found_readable = bodyValue.Locked.readable.get(globalThis);
+                    }
+                    if (found_readable) |readable| {
                         _ = &readable;
                         if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
                             return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
                         }
-                        body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
-                        has_body = true;
-                    } else {
-                        if (bodyValue.Locked.readable.get(globalThis)) |readable| {
-                            _ = &readable;
-                            if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
-                                return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
-                            }
+                        var mut_readable = readable;
+                        _ = &mut_readable;
+                        if (mut_readable.toAnyBlob(globalThis)) |any_blob| {
+                            _ = &any_blob;
+                            _ = mut_readable.forceDetach(globalThis);
+                            body = .{ .AnyBlob = any_blob };
+                            has_body = true;
+                        }
+                        if ((!has_body)) {
                             body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
                             has_body = true;
-                        } else {
-                            const readable = try bodyValue.toReadableStream(globalThis);
-                            if ((((!readable.isEmptyOrUndefinedOrNull()) and (bodyValue.* == .Locked)) and bodyValue.Locked.readable.has())) {
-                                body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init((bodyValue.Locked.readable.get(globalThis)).?, globalThis) };
-                                has_body = true;
-                            }
+                        }
+                    } else {
+                        const readable = try bodyValue.toReadableStream(globalThis);
+                        if ((((!readable.isEmptyOrUndefinedOrNull()) and (bodyValue.* == .Locked)) and bodyValue.Locked.readable.has())) {
+                            body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init((bodyValue.Locked.readable.get(globalThis)).?, globalThis) };
+                            has_body = true;
                         }
                     }
                 }
@@ -1330,6 +1373,29 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
 .remote => unreachable,
 }))) catch |e| { _ = &e; return globalThis.throwError(e, "Failed to decode file url"); }); })];
             _ = &url_path_decoded;
+            if ((url_type == .file)) {
+                if (Environment.isWindows) {
+                    if (((((std.mem.indexOf(u8, url.path, "%2f") != null) or (std.mem.indexOf(u8, url.path, "%2F") != null)) or (std.mem.indexOf(u8, url.path, "%5c") != null)) or (std.mem.indexOf(u8, url.path, "%5C") != null))) {
+                        const err = globalThis.toTypeError(.INVALID_FILE_URL_PATH, "File URL path must not include encoded \\ or / characters", .{});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
+                    }
+                } else {
+                    if (((std.mem.indexOf(u8, url.path, "%2f") != null) or (std.mem.indexOf(u8, url.path, "%2F") != null))) {
+                        const err = globalThis.toTypeError(.INVALID_FILE_URL_PATH, "File URL path must not include encoded / characters", .{});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
+                    }
+                }
+                if ((!Environment.isWindows)) {
+                    if (((url.host.len > 0) and (!bun.strings.eqlCaseInsensitiveASCII(url.host, "localhost", true)))) {
+                        const err = globalThis.toTypeError(.INVALID_FILE_URL_HOST, "File URL host must be \"localhost\" or empty on {s}", .{ (comptime Environment.os.nameString()) });
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
+                    }
+                }
+                if ((std.mem.indexOfScalar(u8, url_path_decoded, 0) != null)) {
+                    const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received {f}", .{ bun.fmt.quote(url_path_decoded) });
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+            }
             var url_string = DerefGuard(bun.String){ .val = bun.String.empty };
             _ = &url_string;
             var __url_string_moved = false; _ = &__url_string_moved;
@@ -1413,6 +1479,47 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         if ((((headers == null) and body.hasBody()) and body.hasContentTypeFromUser())) {
             headers = try Headers.fromFetchHeaders(globalThis, null, allocator, .{ .body = body.getAnyBlob() });
         }
+        if (((url_type == .remote) and ((url.username.len > 0) or (url.password.len > 0)))) {
+            const has_auth = (if (headers) |hdrs| (hdrs.get("authorization") != null) else false);
+            if ((!has_auth)) {
+                if ((headers == null)) {
+                    headers = try Headers.fromFetchHeaders(globalThis, null, allocator, .{ .body = body.getAnyBlob() });
+                }
+                var cred_buf = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(allocator, ((url.username.len + 1) + url.password.len)));
+                _ = &cred_buf;
+                defer {
+                _ = cred_buf.deinit(allocator);
+                }
+                if ((url.username.len > 0)) {
+                    var user_writer = cred_buf.writer(allocator);
+                    _ = &user_writer;
+                    if ((((PercentEncoding.decode(@TypeOf((&user_writer)), (&user_writer), url.username)) catch null) == null)) {
+                        _ = cred_buf.clearRetainingCapacity();
+                        _ = bun.handleOom(cred_buf.appendSlice(allocator, url.username));
+                    }
+                }
+                _ = bun.handleOom(cred_buf.append(allocator, 58));
+                if ((url.password.len > 0)) {
+                    const pass_start = cred_buf.items.len;
+                    var pass_writer = cred_buf.writer(allocator);
+                    _ = &pass_writer;
+                    if ((((PercentEncoding.decode(@TypeOf((&pass_writer)), (&pass_writer), url.password)) catch null) == null)) {
+                        _ = cred_buf.shrinkRetainingCapacity(pass_start);
+                        _ = bun.handleOom(cred_buf.appendSlice(allocator, url.password));
+                    }
+                }
+                const cred = cred_buf.items;
+                const b64_len = bun.base64.encodeLen(cred);
+                var auth_val = bun.handleOom(allocator.alloc(u8, ("Basic ".len + b64_len)));
+                _ = &auth_val;
+                defer {
+                _ = allocator.free(auth_val);
+                }
+                _ = @memcpy(auth_val[0.."Basic ".len], "Basic ");
+                const written = bun.base64.encode(auth_val["Basic ".len..], cred);
+                if (headers.?.append("Authorization", auth_val[0..("Basic ".len + written)])) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+            }
+        }
         var http_body = body;
         _ = &http_body;
         if (body.isS3()) {
@@ -1446,7 +1553,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             const opened_fd = (switch (opened_fd_res) {
 .@"err" => |e| {
 {
-                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_12: { break :blk_catch_12 ((e.toJS(globalThis)) catch |__ce_12| { _ = &__ce_12; return JSValue.zero; }); })).toJS();
+                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_15: { break :blk_catch_15 ((e.toJS(globalThis)) catch |__ce_15| { _ = &__ce_15; return JSValue.zero; }); })).toJS();
                 _ = body.detach();
                 return rejected_value;
             }
@@ -1485,7 +1592,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :prepare_body (switch (res) {
 .@"err" => |e| {
 {
-                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_14: { break :blk_catch_14 ((e.toJS(globalThis)) catch |__ce_14| { _ = &__ce_14; return JSValue.zero; }); })).toJS();
+                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_17: { break :blk_catch_17 ((e.toJS(globalThis)) catch |__ce_17| { _ = &__ce_17; return JSValue.zero; }); })).toJS();
                 _ = body.detach();
                 return rejected_value;
             }
@@ -1559,7 +1666,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             if ((method == .POST)) {
                 method = .PUT;
             }
-            var result = (blk_catch_17: { break :blk_catch_17 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
+            var result = (blk_catch_20: { break :blk_catch_20 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
             _ = &result;
             defer {
             _ = result.deinit();
@@ -1617,7 +1724,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         }
         break :brk 0;
 };
-        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .max_redirects = max_redirects, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .has_per_request_check_server_identity = has_per_request_check_server_identity, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if (Environment.isDebug) {
             if (body.store()) |store| {
                 _ = &store;

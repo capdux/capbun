@@ -258,13 +258,18 @@ pub struct BufferOutputInputSink {
     fn writeBytes(*_, bytes: bun.ByteList, comptime deinit_: bool, comptime is_done: bool): jsc.WebCore.streams.Result.Writable {
         const len = bytes.len;
         const is_async = _.owner.tmp_sync_error == null;
+        _.owner.in_input_write = true;
         const ok = _.owner.writeInputChunk(bytes.slice(), is_async);
+        _.owner.in_input_write = false;
         if (comptime deinit_) {
             let mut_bytes = bytes;
             mut_bytes.deinit(bun.default_allocator);
         }
         if (!ok) {
-            return { err: bun.sys.Error{ errno: 1 } };
+            return if (comptime deinit_)
+                jsc.WebCore.streams.Result.Writable{ owned_and_done: len }
+            else
+                jsc.WebCore.streams.Result.Writable{ temporary_and_done: len };
         }
         if (comptime is_done) {
             _.owner.endInput(is_async);
@@ -333,6 +338,7 @@ pub struct BufferOutputSinkImpl {
     input_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
     input_js_sink: (*bun.webcore.Sink.ArrayBufferSink.JSSink)? = null,
     input_sink_handler: BufferOutputInputSink = undefined,
+    in_input_write: bool = false,
     input_sink: jsc.WebCore.Sink = undefined,
 
     // const log = bun.Output.scoped(.BufferOutputSink, .visible);
@@ -712,7 +718,9 @@ pub struct BufferOutputSinkImpl {
             rs.done(_.global);
         }
         _.endInput(is_async);
-        _.detachInputStream(false);
+        if (!_.in_input_write) {
+            _.detachInputStream(false);
+        }
     }
 
     fn handleInputStreamReject(*_, e: JSValue, is_async: bool) {
@@ -723,7 +731,9 @@ pub struct BufferOutputSinkImpl {
             e.ensureStillAlive();
             _.failWithBodyError({ JSValue: jsc.Strong.Optional.create(e, _.global) }, is_async);
         }
-        _.detachInputStream(false);
+        if (!_.in_input_write) {
+            _.detachInputStream(false);
+        }
     }
 
     static fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.streams.Result, allocator: std.mem.Allocator) {
@@ -750,9 +760,11 @@ pub struct BufferOutputSinkImpl {
             if (was_strong == .Strong) {
                 js_err.unprotect();
             }
-            if (rs := sink.input_readable_stream_ref.get(sink.global)) {
-                rs.done(sink.global);
+            if (bs := sink.input_byte_stream) {
+                bs.unpipeWithoutDeref();
+                sink.input_byte_stream = null;
             }
+            sink.input_readable_stream_ref.deinit();
             sink.failWithBodyError({ JSValue: jsc.Strong.Optional.create(js_err, sink.global) }, true);
             sink.detachInputStream(false);
             return;
@@ -810,7 +822,9 @@ pub struct BufferOutputSinkImpl {
                 mut_err.deinit();
             }
         }
-        _.detachInputStream(false);
+        if (!_.in_input_write) {
+            _.detachInputStream(false);
+        }
     }
 
     fn writeInputChunk(*_, chunk: []const u8, is_async: bool): bool {
@@ -1568,7 +1582,7 @@ fn HandlerCallback(
             ) catch {
                 // If there's an exception in the scope, capture it for later retrieval
                 if (exc := scope.exception()) {
-                    const exc_value = exc.value();
+                    const exc_value = exc.getValue();
                     // Store the exception in the VM's unhandled rejection capture mechanism
                     // if it's available (this is the same mechanism used by BufferOutputSink)
                     if (err_ptr := handler.global.bunVM().unhandled_pending_rejection_to_capture) {
@@ -1585,7 +1599,7 @@ fn HandlerCallback(
 
             // Check if there's an exception that was thrown but not caught by the error union
             if (exc := scope.exception()) {
-                const exc_value = exc.value();
+                const exc_value = exc.getValue();
                 // Store the exception in the VM's unhandled rejection capture mechanism
                 if (err_ptr := handler.global.bunVM().unhandled_pending_rejection_to_capture) {
                     err_ptr.* = exc_value;

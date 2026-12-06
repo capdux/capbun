@@ -195,6 +195,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         sendfile: SendfileContext = undefined,
         range: RangeRequest.Raw = .none,
+        if_range: ([]const u8)? = null,
 
         request_body_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
         request_body: (*WebCore.Body.Value.HiveRef)? = null,
@@ -299,59 +300,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.flags.has_timeout_handler = true;
                 resp.onTimeout(_, RequestContext.onTimeout);
             }
-        }
-
-        static fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) {
-            const bv = response.getBodyValue();
-            if (bv.* == .Locked) {
-                const lock = &bv.Locked;
-                if (lock.onReceiveValue != null || lock.task != null || lock.action != .none || lock.promise != null) {
-                    return;
-                }
-            }
-            if (stream := response.getBodyReadableStream(globalThis)) {
-                const is_locked_fn = jsc.WebCore.ReadableStream.isLocked;
-                if (is_locked_fn(stream, globalThis)) {
-                    return;
-                }
-                stream.value.ensureStillAlive();
-                response.detachReadableStream(globalThis);
-                stream.cancelWithReason(globalThis, jsc.JSValue.js_undefined);
-            }
-            bv.* = .Used;
-        }
-
-        static fn onDiscardResponseResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-            const arguments = callframe.arguments_old(1);
-            discardResponseBody(globalThis, arguments.ptr[0]);
-            return JSValue.js_undefined;
-        }
-
-        static fn onDiscardResponseReject(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-            * = globalThis;
-            * = callframe;
-            return JSValue.js_undefined;
-        }
-
-        static fn discardResponseBody(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) {
-            let target = val;
-            if (promise := val.asAnyPromise()) {
-                let p = promise;
-                switch (p.unwrap(globalThis.vm(), .mark_handled)) {
-                    .fulfilled => |fulfilled| {
-                        target = fulfilled;
-                    },
-                    .pending => {
-                        val.thenWithValue(globalThis, JSValue.js_undefined, onDiscardResponseResolve, onDiscardResponseReject) catch {};
-                        return;
-                    },
-                    else => { return; },
-                }
-            }
-            if (resp_opt := target.as(jsc.WebCore.Response)) {
-                cancelUnreadBody(resp_opt, globalThis);
-            }
-            target.ensureStillAlive();
         }
 
         static fn onResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -527,6 +475,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             _.request_body_buf.clearAndFree(_.allocator);
             _.response_buf_owned.clearAndFree(_.allocator);
+            if (ir := _.if_range) {
+                _.allocator.free(ir);
+                _.if_range = null;
+            }
             _.response_weakref.deref();
 
             if (body := _.request_body) {
@@ -876,6 +828,18 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
 
         fn create(*_, server: *ThisServer, req: *Req, resp: *App.Response, should_deinit_context: (*bool)?, method: bun.http.Method?) {
+            const range = RangeRequest.rawFromRequest(if (comptime http3) .{ .h3 = req } else .{ .h1 = req });
+            let final_range = range;
+            let if_range: ([]const u8)? = null;
+            if (range != .none) {
+                if (ir := req.header("if-range")) {
+                    if (ir.len == 0) {
+                        final_range = .none;
+                    } else {
+                        if_range = bun.handleOom(server.allocator.dupe(u8, ir));
+                    }
+                }
+            }
             _.* = .{
                 .allocator = server.allocator,
                 .resp = resp,
@@ -883,7 +847,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 .method = method ?? HTTP.Method.which(req.method()) ?? .GET,
                 .server = server,
                 .defer_deinit_until_callback_completes = should_deinit_context,
-                .range = RangeRequest.rawFromRequest(if (comptime http3) .{ .h3 = req } else .{ .h1 = req }),
+                .range = final_range,
+                .if_range = if_range,
             };
 
             ctxLog("create<d> ({*})<r>", .{_});
@@ -992,6 +957,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.sink = null;
                 wrapper.sink.destroy();
                 * = _.endRequestStreaming() catch {};
+                if (response := _.response_weakref.get()) {
+                    if (stream := response.getBodyReadableStream(globalThis)) {
+                        const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                        response.detachReadableStream(globalThis);
+                        stream.abort(globalThis);
+                    }
+                    const bv = response.getBodyValue();
+                    if (bv.* == .Locked) bv.* = .Used;
+                }
                 _.reclaimPromiseCell();
                 return;
             }
@@ -1036,6 +1010,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     _.flags.response_protected = false;
                 }
                 _.response_jsvalue = jsc.JSValue.zero;
+            }
+            if (response := _.response_weakref.get()) {
+                if (stream := response.getBodyReadableStream(globalThis)) {
+                    response.detachReadableStream(globalThis);
+                }
+                const bv = response.getBodyValue();
+                if (bv.* == .Locked) bv.* = .Used;
             }
             _.response_weakref.deref();
 
@@ -1255,7 +1236,36 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // RFC 9110 §14.2: Range is only defined for GET (HEAD mirrors GET's headers).
             const method_allows_range = _.method == .GET || _.method == .HEAD;
             if (is_regular && method_allows_range && !user_handles_range && is_whole_file && _.range != .none) {
-                switch (_.range.resolve(stat_size)) {
+                const if_range_ok = brk_ir: {
+                    if (ir := _.if_range) {
+                        let etag: ([]const u8)? = null;
+                        let etag_slice: jsc.ZigString.Slice = .empty;
+                        let last_modified_ms: u64? = null;
+                        if (r := _.response_weakref.get()) {
+                            if (headers := r.getInitHeaders()) {
+                                if (etag_str := headers.fastGet(.ETag)) {
+                                    etag_slice = etag_str.toSlice(_.allocator);
+                                    etag = etag_slice.slice();
+                                }
+                                if (lm_str := headers.fastGet(.LastModified)) {
+                                    let lm_bun = bun.String.init(lm_str);
+                                    defer lm_bun.deref();
+                                    if (server := _.server) {
+                                        const lm_f64 = bun.String.parseDate(&lm_bun, server.globalThis) catch std.math.nan(f64);
+                                        if (!std.math.isNan(lm_f64) && std.math.isFinite(lm_f64) && lm_f64 >= 0) {
+                                            last_modified_ms = @intFromFloat(lm_f64);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        const matched = RangeRequest.ifRangeMatches(ir, etag, last_modified_ms);
+                        etag_slice.deinit();
+                        break :brk_ir matched;
+                    }
+                    break :brk_ir true;
+                };
+                if (if_range_ok) switch (_.range.resolve(stat_size)) {
                     .none => {},
                     .satisfiable => |r| {
                         _.sendfile.offset = @intCast(r.start);
@@ -1493,6 +1503,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             req_ctx.flags.aborted = req_ctx.flags.aborted || response_stream.sink.aborted;
 
+            if (p := assignment_result.asAnyPromise()) {
+                let mut_p = p;
+                mut_p.setHandled(globalThis.vm());
+            }
+
             if (req_ctx.resp == null) {
                 discardStreamAfterAbort(req_ctx, stream, globalThis);
                 return;
@@ -1626,7 +1641,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             const _guard_stream = StreamFinishGuard<@TypeOf(stream), @TypeOf(globalThis)>{ stream: stream, globalThis: globalThis, is_cancel: true };
                             let promise_mut = promise;
                             promise_mut.setHandled(globalThis.vm());
-                            req_ctx.handleRejectStream(globalThis, promise_mut.result(globalThis.vm()));
+                            req_ctx.handleRejectStream(globalThis, promise_mut.result(globalThis.vm()), true);
                         },
                     }
                     return;
@@ -1865,7 +1880,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             const globalThis = req_ctx.server.?.globalThis;
             const bodyValue = response.getBodyValue();
-            bodyValue.toBlobIfPossible();
+            const head_readable = response.getBodyReadableStream(globalThis);
+            bodyValue.toBlobIfPossibleWithStream(head_readable, globalThis);
+            if (bodyValue.* != .Locked) {
+                if (r := head_readable) {
+                    let mut_r = r;
+                    mut_r.forceDetach(globalThis);
+                }
+            }
             const body_decides_framing = switch (bodyValue.*) {
                 .Used, .Null, .Empty, .Error => false,
                 else => true,
@@ -1986,7 +2008,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctx.drainMicrotasks();
 
             if (ctx.flags.aborted || ctx.server == null || ctx.server.?.flags.terminated) {
-                if (!req_ctx.flags.terminated) {
+                if (!req_ctx.vm.isShuttingDown()) {
                     discardResponseBody(req_ctx.globalThis, response_value);
                 }
                 return;
@@ -2208,12 +2230,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 req.promise_cell = jsc.JSValue.zero;
                 const err = args.ptr[0];
                 const _guard_req = DerefGuard<@TypeOf(req)>{ val: req };
-                req.handleRejectStream(globalThis, err);
+                req.handleRejectStream(globalThis, err, false);
             }
             return JSValue.js_undefined;
         }
 
-        static fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: JSValue) {
+        static fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: JSValue, is_sync: bool) {
             streamLog("handleRejectStream", .{});
 
             let sink_done = false;
@@ -2267,8 +2289,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             streamLog("onReject()", .{});
 
             if (!req.flags.has_written_status) {
-                req.runErrorHandler(err);
-                return;
+                req.renderMetadata();
             }
 
             if (comptime debug_mode) {
@@ -2301,8 +2322,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 }
             } else {
                 if (server := req.server) {
-                    if (!err.isEmptyOrUndefinedOrNull()) {
-                        jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
+                    if (is_sync && !req.flags.has_called_error_handler) {
+                        if (!err.isEmptyOrUndefinedOrNull()) {
+                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
+                        }
                     }
                 }
             }
@@ -2312,10 +2335,16 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         fn doRenderWithBody(*_, value: *jsc.WebCore.Body.Value, owned_readable: jsc.WebCore.ReadableStream?) {
             _.drainMicrotasks();
 
+            const globalThis = _.server.?.globalThis;
             // If a ReadableStream can trivially be converted to a Blob, do so.
             // If it's a WTFStringImpl and it cannot be used as a UTF-8 string, convert it to a Blob.
-            value.toBlobIfPossible();
-            const globalThis = _.server.?.globalThis;
+            value.toBlobIfPossibleWithStream(owned_readable, globalThis);
+            if (value.* != .Locked) {
+                if (r := owned_readable) {
+                    let mut_r = r;
+                    mut_r.forceDetach(globalThis);
+                }
+            }
             switch (value.*) {
                 .Error => |*err_ref| {
                     * = value.use();
@@ -2858,7 +2887,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     ) catch |err| server.globalThis.takeException(err);
                     const _guard_res = EnsureStillAliveGuard<@TypeOf(result)>{ val: result };
                     if (_.flags.aborted || _.server == null || _.server.?.flags.terminated) {
-                        if (!server.flags.terminated) {
+                        if (!server.vm.isShuttingDown()) {
                             discardResponseBody(server.globalThis, result);
                         }
                         return;
@@ -3135,10 +3164,18 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             const blob = _.blob;
             const bytes = blob.slice();
             if (resp := _.resp) {
+                const close = _.shouldCloseConnection();
+                if (close) {
+                    if (req := _.req) {
+                        if (request := _.request_weakref.get()) {
+                            _.toAsyncWithoutAbortHandler(req, request);
+                        }
+                    }
+                }
                 if (!resp.tryEnd(
                     bytes,
                     bytes.len,
-                    _.shouldCloseConnection(),
+                    close,
                 )) {
                     _.flags.has_marked_pending = true;
                     resp.onWritable(_, onWritableBytes);
@@ -3559,6 +3596,66 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 // Retained only for `renderMetadata` to compute Content-Range / Content-Length
 // for file-blob bodies; the actual fd/socket bookkeeping lives in
 // `FileResponseStream` now.
+fn cancelUnreadBody(response: *Response, globalThis: *jsc.JSGlobalObject) {
+    const bv = response.getBodyValue();
+    if (bv.* == .Locked) {
+        const lock = &bv.Locked;
+        if (lock.onReceiveValue != null || lock.task != null || lock.action != .none || lock.promise != null) {
+            return;
+        }
+    }
+    if (stream := response.getBodyReadableStream(globalThis)) {
+        const is_locked_fn = jsc.WebCore.ReadableStream.isLocked;
+        if (is_locked_fn(stream, globalThis)) {
+            return;
+        }
+        stream.value.ensureStillAlive();
+        response.detachReadableStream(globalThis);
+        stream.cancelWithReason(globalThis, jsc.JSValue.js_undefined);
+    }
+    bv.* = .Used;
+}
+
+fn onDiscardResponseResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const arguments = callframe.arguments_old(1);
+    discardResponseBody(globalThis, arguments.ptr[0]);
+    return JSValue.js_undefined;
+}
+
+fn onDiscardResponseReject(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    * = globalThis;
+    * = callframe;
+    return JSValue.js_undefined;
+}
+
+fn discardResponseBody(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) {
+    let target = val;
+    if (promise := val.asAnyPromise()) {
+        let p = promise;
+        switch (p.unwrap(globalThis.vm(), .mark_handled)) {
+            .fulfilled => |fulfilled| {
+                target = fulfilled;
+            },
+            .pending => {
+                val.thenWithValue(globalThis, JSValue.js_undefined, onDiscardResponseResolve, onDiscardResponseReject) catch {};
+                return;
+            },
+            else => { return; },
+        }
+    }
+    if (resp_opt := target.as(jsc.WebCore.Response)) {
+        cancelUnreadBody(resp_opt, globalThis);
+    }
+    target.ensureStillAlive();
+}
+
+comptime {
+    if (bun.Environment.export_cpp_apis) {
+        @export(&jsc.toJSHostFn(onDiscardResponseResolve), .{ .name = "Bun__HTTPRequestContext__onDiscardResponseResolve" });
+        @export(&jsc.toJSHostFn(onDiscardResponseReject), .{ .name = "Bun__HTTPRequestContext__onDiscardResponseReject" });
+    }
+}
+
 struct SendfileContext {
     remain: Blob.SizeType = 0,
     offset: Blob.SizeType = 0,

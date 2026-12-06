@@ -1579,6 +1579,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             has_handled_all_closed_promise: bool = false,
             h3_closing: bool = false,
         } = .{},
+    active_dispatch_ctx: ?*RequestContext = null,
     plugins: ?*ServePlugins = null,
     dev_server: ?*bun.bake.DevServer,
     user_routes: std.ArrayListUnmanaged(UserRoute) = .{},
@@ -2806,6 +2807,17 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                         (ws.*).handler.app = null;
                     }
                     self.flags.terminated = true;
+                    if (self.active_dispatch_ctx) |ctx| {
+                        _ = &ctx;
+                        if (ctx.req) |req| {
+                            _ = &req;
+                            if (ctx.request_weakref.get()) |request| {
+                                _ = &request;
+                                _ = ctx.toAsyncWithoutAbortHandler(req, request);
+                            }
+                            ctx.req = null;
+                        }
+                    }
                     _ = self.app.?.close();
                 }
             }
@@ -3430,6 +3442,18 @@ pub fn onUserRouteRequestFor(comptime Ctx: type, user_route: *UserRoute, req: *C
 .specific => |m| m,
 }))) orelse { return; });
             _ = &prepared;
+            if (comptime (Ctx == RequestContext)) {
+                server.active_dispatch_ctx = prepared.ctx;
+            }
+            defer {
+            {
+                if (comptime (Ctx == RequestContext)) {
+                    if ((server.active_dispatch_ctx == prepared.ctx)) {
+                        server.active_dispatch_ctx = null;
+                    }
+                }
+            }
+            }
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const callRoute = (if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute);
             const response_value = (blk_catch_23: { break :blk_catch_23 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_23 server.globalThis.takeException(err); }); });
@@ -3442,8 +3466,16 @@ pub fn handleRequest(self: *@This(), should_deinit_context: *bool, prepared: Pre
 
 pub fn handleRequestFor(self: *@This(), comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue) void {
             const ctx = prepared.ctx;
+            if (comptime (Ctx == RequestContext)) {
+                self.active_dispatch_ctx = ctx;
+            }
             defer {
             {
+                if (comptime (Ctx == RequestContext)) {
+                    if ((self.active_dispatch_ctx == ctx)) {
+                        self.active_dispatch_ctx = null;
+                    }
+                }
                 _ = prepared.request_object.request_context.detachRequest();
             }
             }
@@ -3466,9 +3498,26 @@ pub fn onRequest(self: *@This(), req: *uws.Request, resp: *App.Response) void {
     }
 
 pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ctx.Resp) void {
+            if ((!self.vm.scriptAllowed())) {
+                _ = resp.writeStatus("503 Service Unavailable");
+                _ = resp.endWithoutBody((comptime (!Ctx.is_h3)));
+                return;
+            }
             var should_deinit_context = false;
             _ = &should_deinit_context;
             const prepared = ((self.prepareJsRequestContextFor(Ctx, req, resp, (&should_deinit_context), .yes, null)) orelse { return; });
+            if (comptime (Ctx == RequestContext)) {
+                self.active_dispatch_ctx = prepared.ctx;
+            }
+            defer {
+            {
+                if (comptime (Ctx == RequestContext)) {
+                    if ((self.active_dispatch_ctx == prepared.ctx)) {
+                        self.active_dispatch_ctx = null;
+                    }
+                }
+            }
+            }
             _ = bun.assert((self.config.onRequest != .zero));
             const js_value = self.jsValueAssertAlive();
             const response_value = (blk_catch_24: { break :blk_catch_24 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_24 self.globalThis.takeException(err); }); });
@@ -3485,6 +3534,18 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
                 prepared = .{ .js_request = ((data.js_request.get()) orelse (@panic("Request was unexpectedly freed"))), .request_object = data.request, .ctx = data.ctx.tagged_pointer.as(RequestContext) };
             }
             const ctx = prepared.ctx;
+            if ((req == .stack)) {
+                self.active_dispatch_ctx = ctx;
+            }
+            defer {
+            {
+                if ((req == .stack)) {
+                    if ((self.active_dispatch_ctx == ctx)) {
+                        self.active_dispatch_ctx = null;
+                    }
+                }
+            }
+            }
             _ = bun.assert((callback != .zero));
             const args = (.{ prepared.js_request } ++ extra_args);
             const response_value = (blk_catch_25: { break :blk_catch_25 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_25 self.globalThis.takeException(err); }); });
@@ -3665,6 +3726,14 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
             _ = &should_deinit_context;
             var prepared = ((server.prepareJsRequestContext(req, resp, (&should_deinit_context), .no, method)) orelse { return; });
             _ = &prepared;
+            server.active_dispatch_ctx = prepared.ctx;
+            defer {
+            {
+                if ((server.active_dispatch_ctx == prepared.ctx)) {
+                    server.active_dispatch_ctx = null;
+                }
+            }
+            }
             prepared.ctx.upgrade_context = upgrade_ctx;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const response_value = (blk_catch_29: { break :blk_catch_29 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_29 server.globalThis.takeException(err); }); });
@@ -3710,6 +3779,14 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
             _ = &request_object;
             ctx.upgrade_context = upgrade_ctx;
             ctx.request_weakref = .initRef(request_object);
+            self.active_dispatch_ctx = ctx;
+            defer {
+            {
+                if ((self.active_dispatch_ctx == ctx)) {
+                    self.active_dispatch_ctx = null;
+                }
+            }
+            }
             var args: [2]jsc.JSValue = .{ request_object.toJS(self.globalThis), self.jsValueAssertAlive() };
             _ = &args;
             const request_value = args[0];

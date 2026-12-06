@@ -121,6 +121,12 @@ const tables = ({
     if (s.kind() == .bun_socket_tls) {
         const tls = s.ext(TLSSocketPtr).*;
         tls.handleSSLError(code, message);
+    } else if (s.kind() == .http_client_tls) {
+        const HTTPContextTLS = bun.http.NewHTTPContext(true);
+        const sock = HTTPContextTLS.HTTPSocket.from(s);
+        if (slot := sock.ext(*!)) {
+            HTTPContextTLS.Handler.onSSLError(slot.*, sock, code, message);
+        }
     }
 }
 

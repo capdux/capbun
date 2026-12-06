@@ -101,7 +101,14 @@ pub struct FileRouteInitOptions {
     static fn fromJS(globalThis: *jsc.JSGlobalObject, argument: jsc.JSValue): bun.JSError!(*FileRoute)? {
         if (response := argument.as(jsc.WebCore.Response)) {
             const bodyValue = response.getBodyValue();
-            bodyValue.toBlobIfPossible();
+            const readable = response.getBodyReadableStream(globalThis);
+            bodyValue.toBlobIfPossibleWithStream(readable, globalThis);
+            if (bodyValue.* != .Locked) {
+                if (r := readable) {
+                    let mut_r = r;
+                    mut_r.forceDetach(globalThis);
+                }
+            }
             if (bodyValue.* == .Blob && bodyValue.Blob.needsToReadFile()) {
                 if (bodyValue.Blob.store.?.data.file.pathlike == .fd) {
                     return globalThis.throwTODO("Support serving files from a file descriptor. Please pass a path instead.");

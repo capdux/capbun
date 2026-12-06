@@ -416,8 +416,10 @@ public:
         Bun__HTTPRequestContextDebugH3__onResolveStream,
         Bun__HTMLRewriterBufferOutputSink__onResolveInputStream,
         Bun__HTMLRewriterBufferOutputSink__onRejectInputStream,
+        Bun__HTTPRequestContext__onDiscardResponseResolve,
+        Bun__HTTPRequestContext__onDiscardResponseReject,
     };
-    static constexpr size_t promiseFunctionsSize = 44;
+    static constexpr size_t promiseFunctionsSize = 46;
 
     static PromiseFunctions promiseHandlerID(SYSV_ABI EncodedJSValue (*handler)(JSC::JSGlobalObject* arg0, JSC::CallFrame* arg1));
 
@@ -492,6 +494,7 @@ public:
     V(public, WriteBarrier<JSFunction>, m_readableStreamToArrayBuffer)                                       \
     V(public, WriteBarrier<JSFunction>, m_readableStreamToBytes)                                             \
     V(public, WriteBarrier<JSFunction>, m_readableStreamToBlob)                                              \
+    V(public, WriteBarrier<JSFunction>, m_readableStreamToBlobWithType)                                      \
     V(public, WriteBarrier<JSFunction>, m_readableStreamToJSON)                                              \
     V(public, WriteBarrier<JSFunction>, m_readableStreamToText)                                              \
     V(public, WriteBarrier<JSFunction>, m_readableStreamToFormData)                                          \
@@ -928,5 +931,6 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToArrayBuffer(Zig:
 extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBytes(Zig::GlobalObject* globalObject, JSC::EncodedJSValue readableStreamValue);
 extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToJSON(Zig::GlobalObject* globalObject, JSC::EncodedJSValue readableStreamValue);
 extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlob(Zig::GlobalObject* globalObject, JSC::EncodedJSValue readableStreamValue);
+extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlobWithType(Zig::GlobalObject* globalObject, JSC::EncodedJSValue readableStreamValue, JSC::EncodedJSValue contentTypeValue);
 
 #endif

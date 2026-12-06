@@ -1544,11 +1544,35 @@ pub fn onBeforeExit(client: *VirtualMachine) void {
         var dispatch = false;
         _ = &dispatch;
         while (true) {
+            if (client.worker) |worker| {
+                _ = &worker;
+                if (worker.hasRequestedTerminate()) {
+                    break;
+                }
+            }
             while (client.isEventLoopAlive()) : (dispatch = true) {
+                if (client.worker) |worker| {
+                    _ = &worker;
+                    if (worker.hasRequestedTerminate()) {
+                        break;
+                    }
+                }
                 _ = client.tick();
+                if (client.worker) |worker| {
+                    _ = &worker;
+                    if (worker.hasRequestedTerminate()) {
+                        break;
+                    }
+                }
                 _ = client.eventLoop().autoTickActive();
             }
             if (dispatch) {
+                if (client.worker) |worker| {
+                    _ = &worker;
+                    if (worker.hasRequestedTerminate()) {
+                        break;
+                    }
+                }
                 _ = client.exit_handler.dispatchOnBeforeExit();
                 dispatch = false;
                 if (client.isEventLoopAlive()) {

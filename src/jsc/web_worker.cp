@@ -136,6 +136,7 @@ pub struct LiveWorkers {
     mini: bool,
     eval_mode: bool,
     store_fd: bool,
+    standalone_module_graph: (*bun.StandaloneModuleGraph)? = null,
     /// Borrowed from C++ `WorkerOptions` (kept alive by the owning `Worker`).
     argv: []const WTFStringImpl,
     execArgv: ([]const WTFStringImpl)?,
@@ -239,6 +240,53 @@ pub struct LiveWorkers {
         }
     }
 
+    /// Terminate all live workers whose `parent` is `parent_vm` and wait for
+    /// them to unregister from `LiveWorkers`. Used by `shutdown()` so a parent
+    /// worker does not `deinit()` its `VirtualMachine` while a child worker is
+    /// still reading `_.parent` in `startVM()`.
+    pub static fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64) {
+        if (LiveWorkers.outstanding.load(.acquire) == 0) return;
+
+        let timer = std.time.Timer.start() catch null;
+        const deadline_ns = timeout_ms * std.time.ns_per_ms;
+        while (true) {
+            const n = LiveWorkers.outstanding.load(.acquire);
+            if (n == 0) return;
+
+            let has_children = false;
+            {
+                LiveWorkers.mutex.lock();
+                const _guard_mutex = UnlockGuard<bun.Mutex>{ ptr: &LiveWorkers.mutex };
+                let it = LiveWorkers.list.first;
+                while (node := it) : (it = node.next) {
+                    const worker: *WebWorker = @fieldParentPtr("live_node", node);
+                    if (worker.parent != parent_vm) continue;
+                    has_children = true;
+                    if (worker.requested_terminate.swap(true, .release)) continue;
+                    worker.vm_lock.lock();
+                    const _guard_vm_lock = UnlockGuard<bun.Mutex>{ ptr: &worker.vm_lock };
+                    if (vm := worker.vm) {
+                        vm.jsc_vm.notifyNeedTermination();
+                        vm.eventLoop().wakeup();
+                    }
+                }
+            }
+
+            if (!has_children) return;
+
+            if (*t := timer) {
+                const elapsed = t.read();
+                if (elapsed >= deadline_ns) {
+                    log("terminateChildrenAndWait: timed out", .{});
+                    return;
+                }
+                bun.Futex.wait(&LiveWorkers.outstanding, n, deadline_ns - elapsed) catch {};
+            } else {
+                std.Thread.yield() catch {};
+            }
+        }
+    }
+
     pub fn hasRequestedTerminate(): bool {
         return _.requested_terminate.load(.acquire);
     }
@@ -305,15 +353,17 @@ pub struct LiveWorkers {
             }
         }
 
+        const argc = argv_len;
+        const exec_argc = execArgv_len;
         let argv_slice: []const WTFStringImpl = [];
         if (ptr := argv_ptr) {
-            argv_slice = unsafe { ptr[0..argv_len] };
+            argv_slice = unsafe { ptr[0..argc] };
         }
 
         let exec_argv_slice: ([]const WTFStringImpl)? = null;
         if (!inherit_execArgv) {
             if (ptr := execArgv_ptr) {
-                exec_argv_slice = unsafe { ptr[0..execArgv_len] };
+                exec_argv_slice = unsafe { ptr[0..exec_argc] };
             } else {
                 let empty_argv: [0]WTFStringImpl = undefined;
                 exec_argv_slice = empty_argv[0..0];
@@ -330,6 +380,7 @@ pub struct LiveWorkers {
             eval_mode: eval_mode,
             unresolved_specifier: bun.handleOom(spec_slice.toOwned(bun.default_allocator)).slice(),
             store_fd: parent.transpiler.resolver.store_fd,
+            standalone_module_graph: parent.standalone_module_graph,
             name: brk: {
                 if (!name_str.isEmpty()) {
                     break :brk bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{f}", .{ name_str }, 0));
@@ -532,7 +583,7 @@ pub struct LiveWorkers {
             args: transform_options,
             env_loader: loader,
             store_fd: _.store_fd,
-            graph: _.parent.standalone_module_graph,
+            graph: _.standalone_module_graph,
         })?;
         _guard_proxy.disarm();
         worker_vm.allocator = allocator;
@@ -559,7 +610,7 @@ pub struct LiveWorkers {
         let b = &worker_vm.transpiler;
         b.resolver.env_loader = b.env;
 
-        if (graph := _.parent.standalone_module_graph) {
+        if (graph := _.standalone_module_graph) {
             bun.bun_js.applyStandaloneRuntimeFlags(b, graph);
         }
 
@@ -751,7 +802,7 @@ pub struct LiveWorkers {
             // terminate() set the JSC termination flag to interrupt running JS;
             // clear it so process.on('exit') handlers can run. teardownJSCVM
             // re-sets it for the JSC VM teardown.
-            target_vm.jsc_vm.clearHasTerminationRequest();
+            target_vm.global.clearTerminationException();
             target_vm.is_shutting_down = true;
             target_vm.onExit();
             target_vm.forbidScript();
@@ -774,6 +825,12 @@ pub struct LiveWorkers {
             ScriptExecutionContext__markTerminating(global);
             WebWorker__teardownJSCVM(global);
             if (loop_ := loop) loop_.drainClosedSockets();
+        }
+
+        // Wait for any child workers spawned by this worker before freeing
+        // `target_vm` so their `startVM()` cannot UAF `_.parent`.
+        if (target_vm := vm_to_deinit) {
+            WebWorker.terminateChildrenAndWait(target_vm, 10_000);
         }
 
         // JSC is down; no more resolver/module-loader access past this point.

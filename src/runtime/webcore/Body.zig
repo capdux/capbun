@@ -309,6 +309,10 @@ pub fn toAnyBlobAllowPromise(self: *PendingValue) ?AnyBlob {
     }
 
 pub fn setPromise(value: *PendingValue, globalThis: *jsc.JSGlobalObject, action: Action, owned_readable: ?jsc.WebCore.ReadableStream) bun.JSError!JSValue {
+            return setPromiseWithContentType(value, globalThis, action, owned_readable, .js_undefined);
+    }
+
+pub fn setPromiseWithContentType(value: *PendingValue, globalThis: *jsc.JSGlobalObject, action: Action, owned_readable: ?jsc.WebCore.ReadableStream, content_type: JSValue) bun.JSError!JSValue {
             value.action = action;
             if (((owned_readable) orelse (value.readable.get(globalThis)))) |readable| {
                 _ = &readable;
@@ -319,7 +323,7 @@ const promise = (switch (action) {
 .getArrayBuffer => globalThis.readableStreamToArrayBuffer((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value)),
 .getBytes => globalThis.readableStreamToBytes((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value)),
 .getText => globalThis.readableStreamToText((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value)),
-.getBlob => globalThis.readableStreamToBlob((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value)),
+.getBlob => (if ((content_type != .js_undefined)) globalThis.readableStreamToBlobWithType((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value), content_type) else globalThis.readableStreamToBlob((if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value))),
 .getFormData => |form_data| brk: {
                 var _guard_fd = DeinitPtrGuard(@TypeOf(form_data.?)){ .ptr = form_data.? };
                 _ = &_guard_fd;
@@ -525,6 +529,7 @@ pub fn toBlobIfPossibleWithStream(self: *Value, readable: ?jsc.WebCore.ReadableS
                 _ = &s;
                 if (s.toAnyBlob(globalThis)) |blob| {
                     _ = &blob;
+                    _ = s.forceDetach(globalThis);
                     self.* = (switch (blob) {
 .Blob => Value{ .Blob = blob.Blob },
 .InternalBlob => Value{ .InternalBlob = blob.InternalBlob },
@@ -582,7 +587,12 @@ pub fn toReadableStream(self: *Value, globalThis: *JSGlobalObject) bun.JSError!J
 return jsc.WebCore.ReadableStream.used(globalThis);
 },
 .Empty => {
-return jsc.WebCore.ReadableStream.empty(globalThis);
+const value = try jsc.WebCore.ReadableStream.empty(globalThis);
+            if (try jsc.WebCore.ReadableStream.fromJS(value, globalThis)) |stream| {
+                _ = &stream;
+                self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis, .size_hint = 0 } };
+            }
+            return value;
 },
 .Null => {
 return JSValue.@"null";
@@ -611,7 +621,7 @@ var locked = (blk: {
                 return (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value);
             }
             if (((locked.promise != null) or (locked.action != .none))) {
-                return jsc.WebCore.ReadableStream.used(globalThis);
+                return jsc.WebCore.ReadableStream.locked(globalThis);
             }
             var drain_result: jsc.WebCore.DrainResult = .{ .estimated_size = 0 };
             _ = &drain_result;
@@ -667,7 +677,13 @@ var err_val = self.Error;
             const stream_val = try reader.toReadableStream(globalThis);
             var stream_err = err_val.toStreamError(globalThis);
             _ = &stream_err;
-            if (reader.context.onData(.{ .err = stream_err }, bun.default_allocator)) |_| {} else |e| { _ = &e; self.* = .Used;
+            if ((stream_err == .JSValue)) {
+                _ = stream_err.JSValue.protect();
+            }
+            if (reader.context.onData(.{ .err = stream_err }, bun.default_allocator)) |_| {} else |e| { _ = &e; if ((stream_err == .JSValue)) {
+                _ = stream_err.JSValue.unprotect();
+            }
+            self.* = .Used;
             return e; }
             self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(.{ .ptr = .{ .Bytes = (&reader.context) }, .value = stream_val }, globalThis), .global = globalThis } };
             return stream_val;
@@ -733,28 +749,6 @@ pub fn fromJS(globalThis: *JSGlobalObject, value: JSValue) bun.JSError!Value {
                 if ((readable.isDisturbed(globalThis) or readable.isLocked(globalThis))) {
                     return globalThis.throwTypeError("Body object should not be disturbed or locked", .{});
                 }
-                switch (readable.ptr) {
-.Blob => |blob| {
-var mut_readable = readable;
-                _ = &mut_readable;
-                var _guard_readable = ForceDetachGuard(@TypeOf(mut_readable)){ .ptr = (&mut_readable), .global = globalThis };
-                _ = &_guard_readable;
-                var ___guard_readable_moved = false; _ = &___guard_readable_moved;
-                defer if (!___guard_readable_moved) { ___guard_readable_moved = true; const __T = @TypeOf(_guard_readable); if (@typeInfo(__T) == .optional) { if (_guard_readable) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_readable.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_readable; _drop_val.__cp_deinit(); } };
-                if (blob.toAnyBlob(globalThis)) |any_blob| {
-                    _ = &any_blob;
-                    return (switch (any_blob) {
-.Blob => Body.Value{ .Blob = any_blob.Blob },
-.InternalBlob => Body.Value{ .InternalBlob = any_blob.InternalBlob },
-.WTFStringImpl => Body.Value{ .WTFStringImpl = any_blob.WTFStringImpl },
-});
-                }
-                return Value.Empty;
-},
-else => {
-
-},
-}
                 return Body.Value.fromReadableStreamWithoutLockCheck(readable, globalThis);
             }
             return Body.Value{ .Blob = (blk_catch_2: { break :blk_catch_2 ((Blob.get(globalThis, value, true, false)) catch |e| { _ = &e; if ((!globalThis.hasException())) {
@@ -929,7 +923,10 @@ var new_blob: Blob = undefined;
             return new_blob;
 },
 else => {
-return Blob.initEmpty(undefined);
+if ((self.* == .Empty)) {
+                self.* = .Used;
+            }
+            return Blob.initEmpty(undefined);
 },
 }
     }
@@ -2060,6 +2057,19 @@ pub fn getFormData(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe
             return jsc.JSPromise.wrapValue(globalObject, js_value);
     }
 
+pub fn getContentTypeJS(this_obj: *Type, globalObject: *jsc.JSGlobalObject) bun.JSError!JSValue {
+            if (this_obj.getFetchHeaders()) |fh| {
+                _ = &fh;
+                if (fh.fastGet(.ContentType)) |ct| {
+                    _ = &ct;
+                    if ((!ct.isEmpty())) {
+                        return ct.toJS(globalObject);
+                    }
+                }
+            }
+            return .js_undefined;
+    }
+
 pub fn getBlob(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             return getBlobWithThisValue(this_obj, globalObject, callframe.this());
     }
@@ -2089,7 +2099,7 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                         }
                         _ = value.toBlobIfPossibleWithStream(readable, globalObject);
                         if ((value.* == .Locked)) {
-                            return try value.Locked.setPromise(globalObject, .getBlob, readable);
+                            return try value.Locked.setPromiseWithContentType(globalObject, .getBlob, readable, try getContentTypeJS(this_obj, globalObject));
                         }
                     }
                 }
@@ -2109,7 +2119,7 @@ pub fn getBlobWithThisValue(this_obj: *Type, globalObject: *jsc.JSGlobalObject, 
                     }
                     _ = value.toBlobIfPossible();
                     if ((value.* == .Locked)) {
-                        return try value.Locked.setPromise(globalObject, .getBlob, null);
+                        return try value.Locked.setPromiseWithContentType(globalObject, .getBlob, null, try getContentTypeJS(this_obj, globalObject));
                     }
                 }
             }

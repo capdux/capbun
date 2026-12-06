@@ -186,7 +186,7 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                         if (((client.state.request_stage != .pending) and (client.state.request_stage != .opened))) {
                             return;
                         }
-                        if (client.flags.reject_unauthorized) {
+                        if ((client.flags.reject_unauthorized or (client.signals.get(.cert_errors) and (!client.flags.did_have_handshaking_error)))) {
                             const ssl_ptr: *bun.BoringSSL.c.SSL = (blk: {
                             break :blk @ptrCast(socket.getNativeHandle());
 
@@ -197,11 +197,17 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                             if (client.flags.is_waiting_cert_verification) {
                                 return;
                             }
-                            _ = bun.http.session_cache.arm(ssl_ptr);
+                            if (client.flags.reject_unauthorized) {
+                                _ = bun.http.session_cache.arm(ssl_ptr);
+                            }
                         }
                         return client.firstCall((comptime ssl), socket);
                     } else {
                         if (client.flags.did_have_handshaking_error) {
+                            if ((handshake_error.error_no == -46)) {
+                                _ = client.closeAndFail(error.ConnectionClosed, (comptime ssl), socket);
+                                return;
+                            }
                             _ = client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), (comptime ssl), socket);
                             return;
                         }
@@ -235,6 +241,27 @@ pub fn onClose(ptr: AnyPtr, socket: SocketHandler(ssl), _: c_int, _: OptionalAny
                     return session.onClose(error.ConnectionClosed);
                 }
                 _ = bun.http.unregisterAbortTrackerForSocket(ssl, socket);
+        }
+
+pub fn onSSLError(ptr: AnyPtr, socket: SocketHandler(ssl), code: [*:0]const u8, message: [*:0]const u8) void {
+                _ = &code;
+                _ = &message;
+                const tagged = HTTPContext(ssl).getTagged(ptr);
+                if (tagged.get(bun.http)) |client| {
+                    _ = &client;
+                    if (client.retriesOnClose()) {
+                        return;
+                    }
+                    _ = client.closeAndFail(error.EPROTO, (comptime ssl), socket);
+                    return;
+                }
+                if (tagged.get(bun.http.H2.ClientSession)) |session| {
+                    _ = &session;
+                    _ = HTTPContext(ssl).terminateSocket(socket);
+                    _ = session.onClose(error.EPROTO);
+                    return;
+                }
+                _ = HTTPContext(ssl).terminateSocket(socket);
         }
 
 pub fn addMemoryBackToPool(pooled: *_PooledSocket(ssl)) void {
@@ -789,7 +816,9 @@ pub fn initWithOpts(self: *@This(), opts: *const bun.uws.SocketContext.BunSocket
 else => error.FailedToOpenSocket,
 });
                 }
-                _ = self.sslCtx().setup();
+                if ((opts.ssl_ciphers == null)) {
+                    _ = self.sslCtx().setup();
+                }
                 _ = self.group.init(bun.http.http_thread.loop.loop, null, self);
         }
 

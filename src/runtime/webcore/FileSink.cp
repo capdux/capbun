@@ -84,6 +84,7 @@ pub struct TestingAPIs {
     done: bool = false,
     started: bool = false,
     must_be_kept_alive_until_eof: bool = false,
+    has_stream_promise_ref: bool = false,
 
     pollable: bool = false,
     nonblocking: bool = false,
@@ -202,7 +203,11 @@ pub struct TestingAPIs {
         }
 
         if (status == .end_of_file) {
-            _.signal.close(null);
+            if (vm := _.event_loop_handle.bunVM()) {
+                if (vm.scriptAllowed() && !vm.is_shutting_down) {
+                    _.signal.close(null);
+                }
+            }
             _.clearKeepAliveRef();
         }
     }
@@ -238,18 +243,35 @@ pub struct TestingAPIs {
         defer event_loop.exit();
         if (_.readable_stream.has()) {
             if (global := _.event_loop_handle.globalObject()) {
-                if (stream := _.readable_stream.get(global)) {
-                    stream.done(global);
+                if (global.bunVM().scriptAllowed()) {
+                    if (stream := _.readable_stream.get(global)) {
+                        stream.done(global);
+                    }
+                } else {
+                    _.readable_stream.deinit();
                 }
+            } else {
+                _.readable_stream.deinit();
             }
         }
-        _.signal.close(null);
+        if (vm := _.event_loop_handle.bunVM()) {
+            if (vm.scriptAllowed() && !vm.is_shutting_down) {
+                _.signal.close(null);
+            }
+        }
         _.clearKeepAliveRef();
     }
 
     fn clearKeepAliveRef(*_) {
         if (_.must_be_kept_alive_until_eof) {
             _.must_be_kept_alive_until_eof = false;
+            _.deref();
+        }
+    }
+
+    fn clearStreamPromiseRef(*_) {
+        if (_.has_stream_promise_ref) {
+            _.has_stream_promise_ref = false;
             _.deref();
         }
     }
@@ -460,7 +482,20 @@ pub struct TestingAPIs {
     }
 
     fn finalize(*_) {
+        _.ref();
         _.js_sink_ref.deinit();
+        if (vm := _.event_loop_handle.bunVM()) {
+            if (!vm.scriptAllowed() || vm.is_shutting_down) {
+                _.readable_stream.deinit();
+                if (!_.done) {
+                    _.done = true;
+                    _.writer.close();
+                }
+                _.clearKeepAliveRef();
+                _.clearStreamPromiseRef();
+            }
+        }
+        _.deref();
         _.deref();
     }
 
@@ -686,6 +721,7 @@ pub struct TestingAPIs {
                 switch (promise.status()) {
                     .pending => {
                         _.writer.enableKeepingProcessAlive(_.event_loop_handle);
+                        _.has_stream_promise_ref = true;
                         _.ref();
                         promise_result.then(globalThis, _, onResolveStream, onRejectStream) catch {};
                     },
@@ -730,6 +766,7 @@ fn onResolveStream(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue 
     log("onResolveStream", .{});
     const args = callframe.arguments();
     const this_sink: *FileSink = args[args.len - 1].asPromisePtr(FileSink);
+    this_sink.has_stream_promise_ref = false;
     const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { this_sink } };
     this_sink.handleResolveStream(globalThis);
     return JSValue.js_undefined;
@@ -739,6 +776,7 @@ fn onRejectStream(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue !
     log("onRejectStream", .{});
     const args = callframe.arguments();
     const this_sink: *FileSink = args[args.len - 1].asPromisePtr(FileSink);
+    this_sink.has_stream_promise_ref = false;
     const e = args[0];
     const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { this_sink } };
     this_sink.handleRejectStream(globalThis, e);

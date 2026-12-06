@@ -323,6 +323,12 @@ export const fileSinkInternals = {
   liveCount: $newZigFunction("runtime/webcore/FileSink.zig", "TestingAPIs.fileSinkLiveCount", 0) as () => number,
 };
 
+export const byteStreamInternals = {
+  cancelOnDrain: $newZigFunction("runtime/webcore/ByteStream.zig", "TestingAPIs.cancelOnDrain", 1) as (
+    stream: ReadableStream,
+  ) => void,
+};
+
 export const emitMemoryPressure: (level: "warning" | "critical") => void = $newCppFunction(
   "InternalForTesting.cpp",
   "jsFunction_emitMemoryPressure",

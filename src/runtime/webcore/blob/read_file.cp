@@ -78,6 +78,7 @@ pub fn NewReadFileHandler(comptime Function: anytype): type {
             let blob_guard = DeinitGuard<Blob>{ val: handler.context.takeOwnership() };
             const globalThis = handler.globalThis;
             destroy(handler);
+            if (!globalThis.bunVM().scriptAllowed()) return;
             switch (maybe_bytes) {
                 .result result => {
                     const bytes = result.buf;

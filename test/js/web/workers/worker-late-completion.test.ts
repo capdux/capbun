@@ -280,7 +280,7 @@ test.concurrent.skipIf(!cc)("napi_queue_async_work fails in a finalizer during a
       "-shared",
       "-fPIC",
       ...(isMacOS ? ["-undefined", "dynamic_lookup"] : []),
-      `-I${path.resolve(import.meta.dir, "../../../../src/runtime/napi")}`,
+      `-I${path.resolve(import.meta.dir, "../../../../src/napi")}`,
       path.join(import.meta.dir, "worker-late-completion-napi-fixture.c"),
       "-o",
       addon,

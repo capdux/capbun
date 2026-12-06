@@ -6,6 +6,76 @@ extern "C" size_t Bun__stringSyntheticAllocationLimit;
 
 namespace Bun {
 
+constexpr static size_t uidnaHostnameBufferLength = 2048;
+constexpr static int allowedNameToASCIIErrors = UIDNA_ERROR_EMPTY_LABEL | UIDNA_ERROR_LABEL_TOO_LONG | UIDNA_ERROR_DOMAIN_NAME_TOO_LONG | UIDNA_ERROR_LEADING_HYPHEN | UIDNA_ERROR_TRAILING_HYPHEN | UIDNA_ERROR_HYPHEN_3_4;
+
+static int32_t uidnaNameToASCII16(WTF::String& domain, char16_t* hostnameBuffer, size_t bufferCap)
+{
+    if (domain.is8Bit())
+        domain.convertTo16Bit();
+    auto encoder = &WTF::URLParser::internationalDomainNameTranscoder();
+    UErrorCode error = U_ZERO_ERROR;
+    UIDNAInfo processingDetails = UIDNA_INFO_INITIALIZER;
+    const auto span = domain.span16();
+    int32_t numCharactersConverted = uidna_nameToASCII(encoder, span.data(), span.size(), hostnameBuffer, static_cast<int32_t>(bufferCap), &processingDetails, &error);
+    if (U_SUCCESS(error) && !(processingDetails.errors & ~allowedNameToASCIIErrors) && numCharactersConverted > 0)
+        return numCharactersConverted;
+    return -1;
+}
+
+extern "C" int32_t Bun__uidnaNameToASCII(const uint8_t* input, size_t inputLen, uint8_t* output, size_t outputCap)
+{
+    if (!input || inputLen == 0 || inputLen > uidnaHostnameBufferLength)
+        return -1;
+    auto domain = WTF::String::fromUTF8(std::span<const uint8_t>(input, inputLen));
+    if (domain.isNull() || domain.length() > uidnaHostnameBufferLength)
+        return -1;
+    if (domain.containsOnlyASCII()) {
+        if (domain.length() > outputCap)
+            return -1;
+        for (size_t i = 0; i < domain.length(); ++i)
+            output[i] = static_cast<uint8_t>(domain[i]);
+        return static_cast<int32_t>(domain.length());
+    }
+    char16_t hostnameBuffer[uidnaHostnameBufferLength];
+    int32_t numCharactersConverted = uidnaNameToASCII16(domain, hostnameBuffer, uidnaHostnameBufferLength);
+    if (numCharactersConverted <= 0 || static_cast<size_t>(numCharactersConverted) > outputCap)
+        return -1;
+    for (int32_t i = 0; i < numCharactersConverted; ++i)
+        output[i] = static_cast<uint8_t>(hostnameBuffer[i]);
+    return numCharactersConverted;
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsDomainToASCIIPure, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (callFrame->argumentCount() < 1) {
+        throwTypeError(globalObject, scope, "domainToASCII needs 1 argument"_s);
+        return {};
+    }
+
+    auto arg0 = callFrame->argument(0);
+    auto domain = arg0.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (domain.isNull() || domain.length() > uidnaHostnameBufferLength)
+        return JSC::JSValue::encode(jsEmptyString(vm));
+
+    if (domain.containsOnlyASCII()) {
+        if (arg0.isString())
+            return JSC::JSValue::encode(arg0);
+        return JSC::JSValue::encode(JSC::jsString(vm, domain));
+    }
+
+    char16_t hostnameBuffer[uidnaHostnameBufferLength];
+    int32_t numCharactersConverted = uidnaNameToASCII16(domain, hostnameBuffer, uidnaHostnameBufferLength);
+    if (numCharactersConverted > 0) {
+        return JSC::JSValue::encode(JSC::jsString(vm, WTF::String(std::span { hostnameBuffer, static_cast<unsigned int>(numCharactersConverted) })));
+    }
+    return JSC::JSValue::encode(jsEmptyString(vm));
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsDomainToASCII, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);

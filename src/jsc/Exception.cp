@@ -9,6 +9,7 @@ const JSValue = jsc.JSValue;
 @c {
     fn JSC__Exception__getStackTrace(exc: *Exception, global: *JSGlobalObject, stack: *ZigStackTrace);
     fn JSC__Exception__asJSValue(exc: *Exception): JSValue;
+    fn JSC__Exception__getValue(exc: *Exception): JSValue;
 }
 
 /// Opaque representation of a JavaScript exception
@@ -19,5 +20,9 @@ const JSValue = jsc.JSValue;
 
     fn value(*_): JSValue {
         return JSC__Exception__asJSValue(_);
+    }
+
+    pub fn getValue(*_): JSValue {
+        return JSC__Exception__getValue(_);
     }
 }

@@ -71,8 +71,10 @@ type OpaqueOpt = *!?;
     fn ReadableStreamTag__tagged(globalObject: *JSGlobalObject, possibleReadableStream: *JSValue, ptr: *OpaqueOpt): Tag;
     fn ReadableStream__isDisturbed(possibleReadableStream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__isLocked(possibleReadableStream: JSValue, globalObject: *JSGlobalObject): bool;
+    fn ReadableStream__isClosedAndEmpty(possibleReadableStream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__empty(globalObject: *JSGlobalObject): jsc.JSValue;
     fn ReadableStream__used(globalObject: *JSGlobalObject): jsc.JSValue;
+    fn ReadableStream__locked(globalObject: *JSGlobalObject): jsc.JSValue;
     fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__cancelWithReason(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
     fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
@@ -199,6 +201,12 @@ fn toAnyBlob(*_, globalThis: *jsc.JSGlobalObject): Blob.Any? {
             }
 
             return null;
+        },
+        .JavaScript => {
+            if (ReadableStream__isClosedAndEmpty(_.value, globalThis)) {
+                _.done(globalThis);
+                return { Blob: Blob.initEmpty(globalThis) };
+            }
         },
         else => {},
     }
@@ -464,6 +472,11 @@ static fn used(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
     return bun.cpp.ReadableStream__used(globalThis);
 }
 
+static fn locked(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
+    jsc.markBinding(@src());
+    return bun.cpp.ReadableStream__locked(globalThis);
+}
+
 static fn NewSource(
     comptime Context: type,
     comptime name_: []const u8,
@@ -555,6 +568,21 @@ static fn NewSource(
                 _.close_handler = null;
                 if (close == &JSReadableStreamSource.onClose) {
                     JSReadableStreamSource.onClose(_);
+                } else {
+                    close(_.close_ctx);
+                }
+            }
+        }
+
+        pub fn onError(*_, js_err: JSValue) {
+            if (_.cancelled) {
+                return;
+            }
+
+            if (close := _.close_handler) {
+                _.close_handler = null;
+                if (close == &JSReadableStreamSource.onClose) {
+                    JSReadableStreamSource.onError(_, js_err);
                 } else {
                     close(_.close_ctx);
                 }
@@ -852,6 +880,20 @@ fn MakeJSReadableStreamSource(
                         js.onCloseCallbackSetCached(src.this_jsvalue, src.globalThis, .js_undefined);
                         if (!cb.isUndefined()) {
                             src.globalThis.queueMicrotask(cb, []);
+                        }
+                    }
+                }
+            }
+
+            static fn onError(ptr: *!?, js_err: JSValue) {
+                jsc.markBinding(@src());
+                let src = bun.cast(*ReadableStreamSourceType, ptr.?);
+                if (src.this_jsvalue != .zero) {
+                    if (cb := js.onCloseCallbackGetCached(src.this_jsvalue)) {
+                        js.onCloseCallbackSetCached(src.this_jsvalue, src.globalThis, .js_undefined);
+                        if (!cb.isUndefined()) {
+                            const args: [1]JSValue = [js_err];
+                            src.globalThis.queueMicrotask(cb, &args);
                         }
                     }
                 }

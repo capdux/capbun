@@ -1527,7 +1527,11 @@ restart:
             us_dispatch_handshake(s, 0, verify_error);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
+            if (ssl_gone(s)) return NULL;
+          } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
               s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);

@@ -688,11 +688,13 @@ void JS${controllerName}::detach(JSC::JSValue reason) {
         auto callData = JSC::getCallData(onClose);
         if(callData.type != JSC::CallData::Type::None) {
             JSC::JSGlobalObject *globalObject = this->globalObject();
-            JSC::MarkedArgumentBuffer arguments;
-            arguments.append(readableStream);
-            arguments.append(reason);
-            arguments.append(JSC::jsBoolean(false));
-            call(globalObject, onClose, callData, JSC::jsUndefined(), arguments);
+            if (!globalObject->vm().hasTerminationRequest() && !globalObject->vm().hasPendingTerminationException()) {
+                JSC::MarkedArgumentBuffer arguments;
+                arguments.append(readableStream);
+                arguments.append(reason);
+                arguments.append(JSC::jsBoolean(false));
+                call(globalObject, onClose, callData, JSC::jsUndefined(), arguments);
+            }
         }
     }
 }

@@ -121,6 +121,32 @@ pub fn __cp_deinit(self: *FreeSliceGuard) void {
     }
 };
 
+pub const TestingAPIs = struct {
+
+pub fn onCancelDrainCallback(ctx: *anyopaque) void {
+            var bs: *ByteStream = (blk: {
+            break :blk @ptrCast(@alignCast(ctx));
+
+});
+            _ = &bs;
+            _ = bs.onCancel();
+    }
+
+pub fn cancelOnDrain(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSValue {
+            const arg = callframe.argument(0);
+            if (try webcore.ReadableStream.fromJS(arg, globalThis)) |readable| {
+                _ = &readable;
+                if ((readable.ptr == .Bytes)) {
+                    var bs = readable.ptr.Bytes;
+                    _ = &bs;
+                    bs.on_drained = (&onCancelDrainCallback);
+                    bs.on_drained_ctx = bs;
+                }
+            }
+            return .js_undefined;
+    }
+};
+
 pub const ByteStream = @This();
 
 buffer: std.array_list.Managed(u8) = .{ .allocator = default_allocator, .items = empty_u8_slice[0..0], .capacity = 0 },
@@ -175,8 +201,7 @@ pub fn onStart(self: *ByteStream) streams.Start {
             return .empty;
         }
         if (self.has_received_last_chunk) {
-            var buffer = self.buffer.moveToUnmanaged();
-            _ = &buffer;
+            self.offset = 0;
             return .{ .owned_and_done = ByteList.moveFromList((&self.buffer)) };
         }
         if ((self.highWaterMark == 0)) {
@@ -321,6 +346,19 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
             _ = self.buffer.clearAndFree();
             _ = self.clearPendingErr();
             self.pending_err = stream.err;
+            if ((self.parent().this_jsvalue != .zero)) {
+                var err_val = stream.err;
+                _ = &err_val;
+                const pair = err_val.toJSWeak(self.parent().globalThis);
+                var js_err = pair[0];
+                _ = &js_err;
+                if (js_err.asException(self.parent().globalThis.vm())) |ex| {
+                    _ = &ex;
+                    js_err = ex.getValue();
+                }
+                _ = js_err.ensureStillAlive();
+                _ = self.parent().onError(js_err);
+            }
             return;
         }
         _ = log("ByteStream.onData no action just append", .{});
@@ -571,6 +609,7 @@ pub const tag = webcore.ReadableStream.Tag.Bytes;
 var empty_u8_slice: [0]u8 = undefined;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
+const CallFrame = jsc.CallFrame;
 const Blob = webcore.Blob;
 const Pipe = webcore.Pipe;
 const streams = webcore.streams;

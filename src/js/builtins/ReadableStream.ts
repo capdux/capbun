@@ -61,7 +61,7 @@ export function initializeReadableStream(
   // For now, we emulate this with underlyingSource with private properties.
   if (!isLazy && (pullFn = $getByIdDirectPrivate(underlyingSource, "pull")) !== undefined) {
     const size = $getByIdDirectPrivate(strategy, "size");
-    const highWaterMark = strategy.highWaterMark;
+    const highWaterMark = $getByIdDirectPrivate(strategy, "highWaterMark") ?? strategy.highWaterMark;
     $putByIdDirectPrivate(this, "highWaterMark", highWaterMark);
     $putByIdDirectPrivate(this, "underlyingSource", undefined);
     $setupReadableStreamDefaultController(
@@ -394,6 +394,21 @@ export function readableStreamToBlob(stream: ReadableStream): Promise<Blob> {
 }
 
 $linkTimeConstant;
+export function readableStreamToBlobWithType(stream: ReadableStream, contentType?: string): Promise<Blob> {
+  if (!$isReadableStream(stream)) throw $ERR_INVALID_ARG_TYPE("stream", "ReadableStream", typeof stream);
+  if ($isReadableStreamDisturbed(stream)) return Promise.$reject($ERR_INVALID_STATE_TypeError("ReadableStream has already been used"));
+  if ($isReadableStreamLocked(stream)) return Promise.$reject($ERR_INVALID_STATE_TypeError("ReadableStream is locked"));
+
+  const promise =
+    $tryUseReadableStreamBufferedFastPath(stream, "blob") ||
+    Promise.$resolve(Bun.readableStreamToArray(stream)).then(array => new Blob(array));
+  if (contentType) {
+    return promise.then(blob => blob.slice(0, blob.size, contentType));
+  }
+  return promise;
+}
+
+$linkTimeConstant;
 export function createEmptyReadableStream() {
   var stream = new ReadableStream({
     pull() {},
@@ -403,11 +418,14 @@ export function createEmptyReadableStream() {
 }
 
 $linkTimeConstant;
-export function createUsedReadableStream() {
+export function createUsedReadableStream(closed?: boolean) {
   var stream = new ReadableStream({
-    pull() {},
+    start(c) {
+      if (closed !== false) c.close();
+    },
   } as any);
   stream.getReader();
+  stream.$disturbed = true;
   return stream;
 }
 

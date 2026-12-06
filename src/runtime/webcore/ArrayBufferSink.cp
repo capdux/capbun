@@ -168,7 +168,11 @@ const Signal = webcore.streams.Signal;
             return .{ .result = ArrayBuffer.fromBytes(empty_ab_bytes[0..0], .ArrayBuffer) };
         }
 
-        assert(_.next == null);
+        if (*next := _.next) {
+            _.done = true;
+            * = next.end(null);
+            return .{ .result = ArrayBuffer.fromBytes(empty_ab_bytes[0..0], .ArrayBuffer) };
+        }
         _.done = true;
         _.signal.close(null);
         defer _.bytes = ByteList.empty;

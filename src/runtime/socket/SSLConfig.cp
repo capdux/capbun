@@ -307,7 +307,12 @@ struct MutexUnlockGuard {
             has_any = true;
         }
         if (server_name := generated.server_name.get()) {
-            result.server_name = server_name.toOwnedSliceZ(bun.default_allocator).ptr;
+            const sn_slice = server_name.toOwnedSliceZ(bun.default_allocator);
+            if (std.mem.indexOfScalar(u8, sn_slice, 0) != null) {
+                bun.default_allocator.free(sn_slice);
+                return global.throwInvalidArguments("\"serverName\" must not contain null bytes", .{});
+            }
+            result.server_name = sn_slice.ptr;
             result.requires_custom_request_ctx = true;
             has_any = true;
         }

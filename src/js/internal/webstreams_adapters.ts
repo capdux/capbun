@@ -551,6 +551,9 @@ function newStreamReadableFromReadableStream(readableStream, options: Record<str
   if (!$inheritsReadableStream(readableStream)) {
     throw $ERR_INVALID_ARG_TYPE("readableStream", "ReadableStream", readableStream);
   }
+  if (readableStream.locked) {
+    throw $ERR_INVALID_STATE_TypeError("ReadableStream is locked");
+  }
 
   validateObject(options, "options");
   const { highWaterMark, encoding, objectMode = false, signal } = options;

@@ -188,7 +188,7 @@ JSC_DEFINE_CUSTOM_SETTER(jsTimeZoneEnvironmentVariableSetter, (JSGlobalObject * 
 }
 
 extern "C" int Bun__getTLSRejectUnauthorizedValue();
-extern "C" int Bun__setTLSRejectUnauthorizedValue(int value);
+extern "C" void Bun__setTLSRejectUnauthorizedValue(int value);
 extern "C" int Bun__getVerboseFetchValue();
 extern "C" int Bun__setVerboseFetchValue(int value);
 
@@ -341,6 +341,77 @@ JSC_DEFINE_HOST_FUNCTION(jsEditWindowsEnvVar, (JSGlobalObject * global, JSC::Cal
 }
 #endif
 
+class JSEnvironmentVariableMap final : public JSC::JSNonFinalObject {
+public:
+    using Base = JSC::JSNonFinalObject;
+    static constexpr unsigned StructureFlags = Base::StructureFlags | JSC::OverridesPut;
+
+    DECLARE_INFO;
+
+    template<typename CellType, JSC::SubspaceAccess>
+    static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
+    {
+        STATIC_ASSERT_ISO_SUBSPACE_SHARABLE(JSEnvironmentVariableMap, Base);
+        return &vm.plainObjectSpace();
+    }
+
+    static JSC::Structure* createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSValue prototype)
+    {
+        return JSC::Structure::create(vm, globalObject, prototype, JSC::TypeInfo(JSC::ObjectType, StructureFlags), info());
+    }
+
+    static JSEnvironmentVariableMap* create(JSC::VM& vm, JSC::Structure* structure)
+    {
+        JSEnvironmentVariableMap* ptr = new (NotNull, JSC::allocateCell<JSEnvironmentVariableMap>(vm)) JSEnvironmentVariableMap(vm, structure);
+        ptr->finishCreation(vm);
+        return ptr;
+    }
+
+    static bool put(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::JSValue value, JSC::PutPropertySlot& slot);
+    static bool deleteProperty(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::DeletePropertySlot& slot);
+
+private:
+    JSEnvironmentVariableMap(JSC::VM& vm, JSC::Structure* structure)
+        : Base(vm, structure)
+    {
+    }
+};
+
+const ClassInfo JSEnvironmentVariableMap::s_info = { "Object"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSEnvironmentVariableMap) };
+
+bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::JSValue value, JSC::PutPropertySlot& slot)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(cell);
+
+    if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s && !thisObject->getDirect(vm, propertyName)) {
+        bool extensible = thisObject->isExtensible(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (extensible) {
+            thisObject->putDirectCustomAccessor(
+                vm,
+                propertyName,
+                JSC::CustomGetterSetter::create(vm, jsNodeTLSRejectUnauthorizedGetter, jsNodeTLSRejectUnauthorizedSetter),
+                JSC::PropertyAttribute::CustomAccessor | 0);
+        }
+    }
+
+    RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, value, slot));
+}
+
+bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::DeletePropertySlot& slot)
+{
+    if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
+        VM& vm = globalObject->vm();
+        Bun__setTLSRejectUnauthorizedValue(-1);
+        const auto& privateName = NODE_TLS_REJECT_UNAUTHORIZED_PRIVATE_PROPERTY(vm);
+        JSC::DeletePropertySlot privateSlot;
+        Base::deleteProperty(cell, globalObject, privateName, privateSlot);
+    }
+    return Base::deleteProperty(cell, globalObject, propertyName, slot);
+}
+
 JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
 {
     VM& vm = globalObject->vm();
@@ -348,12 +419,8 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
 
     void* list;
     size_t count = Bun__getEnvCount(globalObject, &list);
-    JSC::JSObject* object = nullptr;
-    if (count < 63) {
-        object = constructEmptyObject(globalObject, globalObject->objectPrototype(), count);
-    } else {
-        object = constructEmptyObject(globalObject, globalObject->objectPrototype());
-    }
+    auto* structure = JSEnvironmentVariableMap::createStructure(vm, globalObject, globalObject->objectPrototype());
+    auto* object = JSEnvironmentVariableMap::create(vm, structure);
 
 #if OS(WINDOWS)
     JSArray* keyArray = constructEmptyArray(globalObject, nullptr, count);
@@ -509,5 +576,57 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
 #else
     return object;
 #endif
+}
+
+JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject, WTF::HashMap<WTF::String, WTF::String>&& map)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto size = map.size();
+
+    MarkedArgumentBuffer strings;
+    strings.ensureCapacity(size);
+    for (const auto& value : map.values()) {
+        strings.append(jsString(vm, value));
+    }
+
+    auto* structure = JSEnvironmentVariableMap::createStructure(vm, globalObject, globalObject->objectPrototype());
+    auto* object = JSEnvironmentVariableMap::create(vm, structure);
+
+    bool hasNodeTLSRejectUnauthorized = false;
+    String nodeTLSValue;
+    size_t i = 0;
+    for (auto k : map) {
+        JSValue val = strings.at(i++);
+        if (k.key == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
+            hasNodeTLSRejectUnauthorized = true;
+            nodeTLSValue = k.value;
+            continue;
+        }
+        // They can have environment variables with numbers as keys.
+        // So we must use putDirectMayBeIndex to handle that.
+        object->putDirectMayBeIndex(globalObject, JSC::Identifier::fromString(vm, WTF::move(k.key)), val);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    unsigned int attrs = JSC::PropertyAttribute::CustomAccessor | 0;
+    if (!hasNodeTLSRejectUnauthorized) {
+        attrs |= JSC::PropertyAttribute::DontEnum;
+    } else {
+        const auto& privateName = NODE_TLS_REJECT_UNAUTHORIZED_PRIVATE_PROPERTY(vm);
+        object->putDirect(vm, privateName, jsString(vm, nodeTLSValue), 0);
+        if (nodeTLSValue == "0"_s || nodeTLSValue == "false"_s) {
+            Bun__setTLSRejectUnauthorizedValue(0);
+        } else {
+            Bun__setTLSRejectUnauthorizedValue(1);
+        }
+    }
+    object->putDirectCustomAccessor(
+        vm,
+        Identifier::fromString(vm, "NODE_TLS_REJECT_UNAUTHORIZED"_s),
+        JSC::CustomGetterSetter::create(vm, jsNodeTLSRejectUnauthorizedGetter, jsNodeTLSRejectUnauthorizedSetter),
+        attrs);
+
+    return object;
 }
 }

@@ -16,6 +16,7 @@ const getExtraCACertificates = $newCppFunction("NodeTLS.cpp", "getExtraCACertifi
 const maybeWarnAboutExtraCACerts = $newCppFunction("NodeTLS.cpp", "loadExtraCACertificates", 0);
 const getSystemCACertificates = $newCppFunction("NodeTLS.cpp", "getSystemCACertificates", 1);
 const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeIP", 1);
+const domainToASCIIPure = $newCppFunction("NodeURL.cpp", "jsDomainToASCIIPure", 1);
 
 const getTLSDefaultCiphers = $newCppFunction("NodeTLS.cpp", "getDefaultCiphers", 0);
 const setTLSDefaultCiphers = $newCppFunction("NodeTLS.cpp", "setDefaultCiphers", 1);
@@ -260,6 +261,10 @@ function check(hostParts, pattern, wildcards) {
   // Empty strings, null, undefined, etc. never match.
   if (!pattern) return false;
 
+  if (ArrayPrototypeIncludes.$call(hostParts, "")) return false;
+  const isBadHost = s => RegExpPrototypeExec.$call(/[^a-z0-9_-]/, s) !== null;
+  if (ArrayPrototypeSome.$call(hostParts, isBadHost)) return false;
+
   const patternParts = splitHost(pattern);
 
   if (hostParts.length !== patternParts.length) return false;
@@ -362,7 +367,8 @@ function checkServerIdentity(hostname, cert) {
       if (StringPrototypeStartsWith.$call(name, "DNS:")) {
         ArrayPrototypePush.$call(dnsNames, StringPrototypeSlice.$call(name, 4));
       } else if (StringPrototypeStartsWith.$call(name, "IP Address:")) {
-        ArrayPrototypePush.$call(ips, canonicalizeIP(StringPrototypeSlice.$call(name, 11)));
+        const canon = canonicalizeIP(StringPrototypeSlice.$call(name, 11));
+        if (typeof canon === "string") ArrayPrototypePush.$call(ips, canon);
       }
     });
   }
@@ -374,10 +380,15 @@ function checkServerIdentity(hostname, cert) {
   if (net.isIP(hostname)) {
     const pct = StringPrototypeIndexOf.$call(hostname, "%");
     const addr = pct === -1 ? hostname : StringPrototypeSlice.$call(hostname, 0, pct);
-    valid = ArrayPrototypeIncludes.$call(ips, canonicalizeIP(addr));
+    const canon = canonicalizeIP(addr);
+    valid = typeof canon === "string" && ArrayPrototypeIncludes.$call(ips, canon);
     if (!valid) reason = `IP: ${hostname} is not in the cert's list: ` + ArrayPrototypeJoin.$call(ips, ", ");
   } else if (dnsNames.length > 0 || subject?.CN) {
-    const hostParts = splitHost(hostname);
+    let normalizedHost = hostname;
+    if (RegExpPrototypeExec.$call(/[^\x00-\x7F]/, normalizedHost) !== null) {
+      normalizedHost = domainToASCIIPure(normalizedHost);
+    }
+    const hostParts = splitHost(normalizedHost);
     const wildcard = pattern => check(hostParts, pattern, true);
 
     if (dnsNames.length > 0) {
@@ -419,9 +430,15 @@ function newNativeSecureContext(options, interned = false) {
   const needsDefaultCurve = (!options || options.ecdhCurve === undefined) && defaultCurve !== "auto";
   const defaultCA = defaultCACertificatesOverride;
   const needsDefaultCA = defaultCA !== undefined && (!options || !options.ca);
+  const serverName = options?.serverName;
+  const servername = options?.servername;
+  const nulIdx = typeof serverName === "string" ? StringPrototypeIndexOf.$call(serverName, "\0") : -1;
+  const nulIdxLower = typeof servername === "string" ? StringPrototypeIndexOf.$call(servername, "\0") : -1;
   if (
     needsDefaultCurve ||
     needsDefaultCA ||
+    nulIdx !== -1 ||
+    nulIdxLower !== -1 ||
     (options &&
       (!options.key || !options.cert || !options.ca || options.ALPNProtocols || typeof options.ciphers === "string"))
   ) {
@@ -431,6 +448,8 @@ function newNativeSecureContext(options, interned = false) {
       cert: options?.cert || null,
       ca: options?.ca || (needsDefaultCA ? defaultCA : null),
       ...(needsDefaultCurve ? { ecdhCurve: defaultCurve } : undefined),
+      ...(nulIdx !== -1 ? { serverName: StringPrototypeSlice.$call(serverName, 0, nulIdx) } : undefined),
+      ...(nulIdxLower !== -1 ? { servername: StringPrototypeSlice.$call(servername, 0, nulIdxLower) } : undefined),
     };
     if (typeof options.ciphers === "string") {
       const filtered = options.ciphers.split(":").filter(tlsCipherFilter).join(":");
@@ -735,8 +754,12 @@ function TLSSocket(socket?, options?) {
             self._securePending = false;
             self.secureConnecting = false;
             self._secureEstablished = !!success;
+            const origServername = self.servername;
             self.servername = s.getServername();
             self.alpnProtocol = s.alpnProtocol;
+            if (!verifyError && !self.isServer && self._rejectUnauthorized && typeof origServername === "string" && StringPrototypeIndexOf.$call(origServername, "\0") !== -1) {
+              verifyError = self[kcheckServerIdentity]?.(origServername, self.getPeerCertificate(true));
+            }
             if (self.isServer ? self._requestCert : self._requestCert || self._rejectUnauthorized) {
               if (verifyError) {
                 self.authorized = false;
@@ -951,10 +974,18 @@ TLSSocket.prototype[buntls] = function (port, host) {
   if (servername === undefined) {
     servername = host && !net.isIP(host) ? host : "";
   }
+  const sniNulIdx = typeof servername === "string" ? StringPrototypeIndexOf.$call(servername, "\0") : -1;
+  if (sniNulIdx !== -1) this.servername = servername;
+  const sniServername = sniNulIdx !== -1 ? StringPrototypeSlice.$call(servername, 0, sniNulIdx) : servername;
+  const checkServerIdentityBase = this[kcheckServerIdentity];
+  const checkServerIdentity =
+    sniNulIdx !== -1
+      ? (_hostname: string, cert: any) => checkServerIdentityBase(servername, cert)
+      : checkServerIdentityBase;
   return {
     socket: this._handle,
     ALPNProtocols: this.ALPNProtocols,
-    checkServerIdentity: this[kcheckServerIdentity],
+    checkServerIdentity,
     session: this[ksession],
     rejectUnauthorized: this._rejectUnauthorized,
     requestCert: this._requestCert,
@@ -965,7 +996,7 @@ TLSSocket.prototype[buntls] = function (port, host) {
     // Hand the native SSL_CTX wrapper to upgradeTLS so it can up_ref instead
     // of rebuilding from raw cert/key bytes.
     secureContext: ctx?.context,
-    servername,
+    servername: sniServername,
     clientRenegotiationLimit: this.clientRenegotiationLimit,
     clientRenegotiationWindow: this.clientRenegotiationWindow,
   };

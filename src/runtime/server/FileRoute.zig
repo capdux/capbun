@@ -160,7 +160,16 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, argument: jsc.JSValue) bun.JSErro
         if (argument.as(jsc.WebCore.Response)) |response| {
             _ = &response;
             const bodyValue = response.getBodyValue();
-            _ = bodyValue.toBlobIfPossible();
+            const readable = response.getBodyReadableStream(globalThis);
+            _ = bodyValue.toBlobIfPossibleWithStream(readable, globalThis);
+            if ((bodyValue.* != .Locked)) {
+                if (readable) |r| {
+                    _ = &r;
+                    var mut_r = r;
+                    _ = &mut_r;
+                    _ = mut_r.forceDetach(globalThis);
+                }
+            }
             if (((bodyValue.* == .Blob) and bodyValue.Blob.needsToReadFile())) {
                 if ((bodyValue.Blob.store.?.data.file.pathlike == .fd)) {
                     return globalThis.throwTODO("Support serving files from a file descriptor. Please pass a path instead.");

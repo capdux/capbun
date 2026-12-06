@@ -1235,6 +1235,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.onEnd = null;
             _.end_ctx = null;
             _.done = true;
+            _.requested_end = true;
             _.unregisterAutoFlusher();
             const res_opt = _.res;
             _.res = null;
@@ -1247,13 +1248,6 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.pending.deinit();
             _.signal.close(null);
             _.finalize();
-            if (res := res_opt) {
-                if (@hasDecl(UWSResponse, "forceClose")) {
-                    res.forceClose();
-                } else {
-                    * = res.endWithoutBody(true);
-                }
-            }
             return .success;
         }
 
@@ -1328,7 +1322,6 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.finalize();
             if (!_.signal.isDead()) {
                 _.signal.close(null);
-                _.signal.clear();
             }
         }
 

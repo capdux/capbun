@@ -2345,33 +2345,35 @@ pub fn moveSlice(slice: []const u8, from_slice: []const u8, to: []const u8) []co
 }
 
 pub fn isIPAddress(input: []const u8) bool {
-        var max_ip_address_buffer: [512]u8 = @as([512]u8, @splat(@as(u8, 0)));
-        _ = &max_ip_address_buffer;
-        if ((input.len >= max_ip_address_buffer.len)) {
-            return false;
+        var ok4 = true;
+        _ = &ok4;
+        if (std.net.Address.parseIp4(input, 0)) |_| {} else |__ce_2| { _ = &__ce_2; ok4 = false; }
+        if (ok4) {
+            return true;
         }
-        var sockaddr: std.posix.sockaddr = undefined;
-        _ = &sockaddr;
-        _ = @memset(std.mem.asBytes((&sockaddr)), 0);
-        _ = @memcpy(max_ip_address_buffer[0..input.len], input);
-        max_ip_address_buffer[cp_cast_int(usize, input.len)] = 0;
-        const ip_addr_str: [:0]const u8 = max_ip_address_buffer[0..input.len :0];
-        return ((bun.c_ares.ares_inet_pton(std.posix.AF.INET, ip_addr_str.ptr, (&sockaddr)) > 0) or (bun.c_ares.ares_inet_pton(std.posix.AF.INET6, ip_addr_str.ptr, (&sockaddr)) > 0));
+        return isIPV6Address(input);
 }
 
 pub fn isIPV6Address(input: []const u8) bool {
-        var max_ip_address_buffer: [512]u8 = @as([512]u8, @splat(@as(u8, 0)));
-        _ = &max_ip_address_buffer;
-        if ((input.len >= max_ip_address_buffer.len)) {
-            return false;
+        var addr = input;
+        _ = &addr;
+        if (std.mem.indexOfScalar(u8, input, 37)) |pct| {
+            _ = &pct;
+            if (((pct + 1) >= input.len)) {
+                return false;
+            }
+            const zone = input[(pct + 1)..];
+            for (cp_iter_slice(zone)) |ch| {
+                _ = &ch;
+                const is_valid = (((((((ch >= 97) and (ch <= 122)) or ((ch >= 65) and (ch <= 90))) or ((ch >= 48) and (ch <= 57))) or (ch == 46)) or (ch == 45)) or (ch == 58));
+                if ((!is_valid)) {
+                    return false;
+                }
+            }
+            addr = input[0..pct];
         }
-        var sockaddr: std.posix.sockaddr = undefined;
-        _ = &sockaddr;
-        _ = @memset(std.mem.asBytes((&sockaddr)), 0);
-        _ = @memcpy(max_ip_address_buffer[0..input.len], input);
-        max_ip_address_buffer[cp_cast_int(usize, input.len)] = 0;
-        const ip_addr_str: [:0]const u8 = max_ip_address_buffer[0..input.len :0];
-        return (bun.c_ares.ares_inet_pton(std.posix.AF.INET6, ip_addr_str.ptr, (&sockaddr)) > 0);
+        if (std.net.Address.parseIp6(addr, 0)) |_| {} else |__ce_3| { _ = &__ce_3; return false; }
+        return true;
 }
 
 pub fn leftHasAnyInRight(to_check: []const []const u8, against: []const []const u8) bool {

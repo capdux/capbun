@@ -179,6 +179,7 @@ execution_context_id: u32,
 mini: bool,
 eval_mode: bool,
 store_fd: bool,
+standalone_module_graph: ?*bun.StandaloneModuleGraph = null,
 argv: []const WTFStringImpl,
 execArgv: ?[]const WTFStringImpl,
 unresolved_specifier: []const u8,
@@ -244,6 +245,66 @@ pub fn terminateAllAndWait(timeout_ms: u64) void {
         }
 }
 
+pub fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64) void {
+        if ((LiveWorkers.outstanding.load(.acquire) == 0)) {
+            return;
+        }
+        var timer = ((std.time.Timer.start()) catch null);
+        _ = &timer;
+        const deadline_ns = (timeout_ms * std.time.ns_per_ms);
+        while (true) {
+            const n = LiveWorkers.outstanding.load(.acquire);
+            if ((n == 0)) {
+                return;
+            }
+            var has_children = false;
+            _ = &has_children;
+            {
+                _ = LiveWorkers.mutex.lock();
+                var _guard_mutex = UnlockGuard(bun.Mutex){ .ptr = (&LiveWorkers.mutex) };
+                _ = &_guard_mutex;
+                var ___guard_mutex_moved = false; _ = &___guard_mutex_moved;
+                defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; const __T = @TypeOf(_guard_mutex); if (@typeInfo(__T) == .optional) { if (_guard_mutex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_mutex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_mutex; _drop_val.__cp_deinit(); } };
+                var it = LiveWorkers.list.first;
+                _ = &it;
+                while (it) |node| : (it = node.next) {
+                    const worker: *WebWorker = @fieldParentPtr("live_node", node);
+                    if ((worker.parent != parent_vm)) {
+                        continue;
+                    }
+                    has_children = true;
+                    if (worker.requested_terminate.swap(true, .release)) {
+                        continue;
+                    }
+                    _ = worker.vm_lock.lock();
+                    var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&worker.vm_lock) };
+                    _ = &_guard_vm_lock;
+                    var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
+                    defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+                    if (worker.vm) |vm| {
+                        _ = &vm;
+                        _ = vm.jsc_vm.notifyNeedTermination();
+                        _ = vm.eventLoop().wakeup();
+                    }
+                }
+            }
+            if ((!has_children)) {
+                return;
+            }
+            if (timer) |*t| {
+                _ = &t;
+                const elapsed = (t.*).read();
+                if ((elapsed >= deadline_ns)) {
+                    _ = log("terminateChildrenAndWait: timed out", .{});
+                    return;
+                }
+                if (bun.Futex.wait((&LiveWorkers.outstanding), n, (deadline_ns - elapsed))) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            } else {
+                if (std.Thread.yield()) |_| {} else |__ce_5| { _ = &__ce_5;  }
+            }
+        }
+}
+
 pub fn hasRequestedTerminate(self: WebWorker) bool {
         return self.requested_terminate.load(.acquire);
 }
@@ -304,12 +365,14 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
                 return null;
             }
         }
+        const argc = argv_len;
+        const exec_argc = execArgv_len;
         var argv_slice: []const WTFStringImpl = &.{};
         _ = &argv_slice;
         if (argv_ptr) |ptr| {
             _ = &ptr;
             argv_slice = (blk: {
-            break :blk ptr[0..argv_len];
+            break :blk ptr[0..argc];
 
 });
         }
@@ -319,7 +382,7 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
             if (execArgv_ptr) |ptr| {
                 _ = &ptr;
                 exec_argv_slice = (blk: {
-                break :blk ptr[0..execArgv_len];
+                break :blk ptr[0..exec_argc];
 
 });
             } else {
@@ -330,7 +393,7 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
         }
         var worker = bun.handleOom(bun.default_allocator.create(WebWorker));
         _ = &worker;
-        worker.* = WebWorker{ .cpp_worker = cpp_worker, .parent = parent, .parent_context_id = parent_context_id, .execution_context_id = this_context_id, .mini = mini, .eval_mode = eval_mode, .unresolved_specifier = bun.handleOom(spec_slice.toOwned(bun.default_allocator)).slice(), .store_fd = parent.transpiler.resolver.store_fd, .name = brk: {
+        worker.* = WebWorker{ .cpp_worker = cpp_worker, .parent = parent, .parent_context_id = parent_context_id, .execution_context_id = this_context_id, .mini = mini, .eval_mode = eval_mode, .unresolved_specifier = bun.handleOom(spec_slice.toOwned(bun.default_allocator)).slice(), .store_fd = parent.transpiler.resolver.store_fd, .standalone_module_graph = parent.standalone_module_graph, .name = brk: {
         if ((!name_str.isEmpty())) {
             break :brk bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{f}", .{ name_str }, 0));
         }
@@ -340,7 +403,7 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
             _ = worker.parent_poll_ref.ref(parent);
         }
         _ = LiveWorkers.register(worker);
-        var thread = (blk_catch_3: { break :blk_catch_3 ((std.Thread.spawn(.{ .stack_size = bun.default_thread_stack_size }, WebWorker.threadMain, .{ worker })) catch |__ce_3| { _ = &__ce_3; _ = LiveWorkers.unregister(worker);
+        var thread = (blk_catch_6: { break :blk_catch_6 ((std.Thread.spawn(.{ .stack_size = bun.default_thread_stack_size }, WebWorker.threadMain, .{ worker })) catch |__ce_6| { _ = &__ce_6; _ = LiveWorkers.unregister(worker);
         _ = worker.parent_poll_ref.unref(parent);
         _ = worker.destroy();
         error_message.* = bun.String.static("Failed to spawn worker thread");
@@ -470,7 +533,7 @@ pub fn startVM(self: *WebWorker) !void {
             _ = temp_proxy_storage.deinit();
             _ = self.shutdown();
         }
-        var worker_vm = try jsc.VirtualMachine.initWorker(self, .{ .allocator = allocator, .args = transform_options, .env_loader = loader, .store_fd = self.store_fd, .graph = self.parent.standalone_module_graph });
+        var worker_vm = try jsc.VirtualMachine.initWorker(self, .{ .allocator = allocator, .args = transform_options, .env_loader = loader, .store_fd = self.store_fd, .graph = self.standalone_module_graph });
         _ = &worker_vm;
         _ = _guard_proxy.disarm();
         worker_vm.allocator = allocator;
@@ -483,7 +546,7 @@ pub fn startVM(self: *WebWorker) !void {
         var b = (&worker_vm.transpiler);
         _ = &b;
         b.resolver.env_loader = b.env;
-        if (self.parent.standalone_module_graph) |graph| {
+        if (self.standalone_module_graph) |graph| {
             _ = &graph;
             _ = bun.bun_js.applyStandaloneRuntimeFlags(b, graph);
         }
@@ -498,7 +561,7 @@ pub fn startVM(self: *WebWorker) !void {
             }
             return;
         }
-        if (b.configureDefines()) |_| {} else |__ce_6| { _ = &__ce_6; worker_vm.exit_handler.exit_code = 1;
+        if (b.configureDefines()) |_| {} else |__ce_9| { _ = &__ce_9; worker_vm.exit_handler.exit_code = 1;
         {
             _ = self.vm_lock.lock();
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
@@ -556,11 +619,11 @@ pub fn spin(self: *WebWorker) void {
             _ = self.flushLogs(vm);
             _ = self.shutdown();
         }
-        var promise = (blk_catch_7: { break :blk_catch_7 ((vm.loadEntryPointForWebWorker(path)) catch |__ce_7| { _ = &__ce_7; if ((!self.exit_called)) {
+        var promise = (blk_catch_10: { break :blk_catch_10 ((vm.loadEntryPointForWebWorker(path)) catch |__ce_10| { _ = &__ce_10; if ((!self.exit_called)) {
             vm.exit_handler.exit_code = 1;
         }
         _ = self.flushLogs(vm);
-        break :blk_catch_7 self.shutdown(); }); });
+        break :blk_catch_10 self.shutdown(); }); });
         _ = &promise;
         if ((promise.status() == .rejected)) {
             const handled = vm.uncaughtException(vm.global, promise.result(vm.jsc_vm), true);
@@ -638,7 +701,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
         _ = &globalObject;
         if (vm_to_deinit) |target_vm| {
             _ = &target_vm;
-            _ = target_vm.jsc_vm.clearHasTerminationRequest();
+            _ = target_vm.global.clearTerminationException();
             target_vm.is_shutting_down = true;
             _ = target_vm.onExit();
             _ = target_vm.forbidScript();
@@ -667,6 +730,10 @@ pub fn shutdown(self: *WebWorker) noreturn {
                 _ = &loop_;
                 _ = loop_.drainClosedSockets();
             }
+        }
+        if (vm_to_deinit) |target_vm| {
+            _ = &target_vm;
+            _ = WebWorker.terminateChildrenAndWait(target_vm, 10000);
         }
         _ = LiveWorkers.unregister(self);
         _ = WebWorker__dispatchExit(cpp_worker, exit_code);
@@ -715,11 +782,11 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
             return;
         }
         const err_pair = blk: {
-        const err_obj = (blk_catch_8: { break :blk_catch_8 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const err_obj = (blk_catch_11: { break :blk_catch_11 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         @panic("unhandled exception"); }); });
-        const str_val = (blk_catch_9: { break :blk_catch_9 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const str_val = (blk_catch_12: { break :blk_catch_12 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         @panic("unhandled exception"); }); });
@@ -752,7 +819,7 @@ pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobal
             }
         }
         error_instance = (globalObject.tryTakeException()).?; }
-        if (writer.flush()) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
+        if (writer.flush()) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
         _ = jsc.markBinding(@src());
         _ = WebWorker__dispatchError(globalObject, worker.cpp_worker, bun.String.cloneUTF8(array.written()), error_instance);
         _ = worker.setRequestedTerminate();
@@ -813,8 +880,8 @@ pub fn resolveEntryPointSpecifier(parent: *jsc.VirtualMachine, str: []const u8, 
                 return null;
             }
         }
-        var resolved_entry_point: bun.resolver.Result = (blk_catch_13: { break :blk_catch_13 ((parent.transpiler.resolveEntryPoint(str)) catch |__ce_13| { _ = &__ce_13; const out = (blk_catch_15: { break :blk_catch_15 ((blk: {
-        const out = (blk_catch_14: { break :blk_catch_14 ((logger.toJS(parent.global, bun.default_allocator, "Error resolving Worker entry point")) catch |e| { _ = &e; break :blk e; }); });
+        var resolved_entry_point: bun.resolver.Result = (blk_catch_16: { break :blk_catch_16 ((parent.transpiler.resolveEntryPoint(str)) catch |__ce_16| { _ = &__ce_16; const out = (blk_catch_18: { break :blk_catch_18 ((blk: {
+        const out = (blk_catch_17: { break :blk_catch_17 ((logger.toJS(parent.global, bun.default_allocator, "Error resolving Worker entry point")) catch |e| { _ = &e; break :blk e; }); });
         break :blk out.toBunString(parent.global);
 }) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();

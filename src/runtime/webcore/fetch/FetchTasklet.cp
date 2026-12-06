@@ -96,6 +96,7 @@ pub struct FetchTaskletOptions {
     url: ZigURL,
     verbose: http.HTTPVerboseLevel = .none,
     redirect_type: FetchRedirect = FetchRedirect.follow,
+    max_redirects: i8? = null,
     proxy: ZigURL? = null,
     proxy_headers: Headers? = null,
     url_proxy_buffer: []const u8 = "",
@@ -112,6 +113,7 @@ pub struct FetchTaskletOptions {
     compress: bun.http.compress_body.CompressOption? = null,
     pool: bun.http.PoolOptions = .{},
     bypass_pool: bool = false,
+    has_per_request_check_server_identity: bool = false,
     fetch_session: SessionHold? = null,
 }
 
@@ -274,7 +276,13 @@ pub union(enum) FetchHTTPRequestBody {
             return globalThis.ERR(.BODY_ALREADY_USED, "body already used", .{}).throw();
         }
         if (body_value == .Locked) {
-            if (body_value.Locked.readable.has()) {
+            if (readable := body_value.Locked.readable.get(globalThis)) {
+                let mut_readable = readable;
+                if (any_blob := mut_readable.toAnyBlob(globalThis)) {
+                    mut_readable.forceDetach(globalThis);
+                    body_value.Locked.readable.deinit();
+                    return FetchHTTPRequestBody{ .AnyBlob: any_blob };
+                }
                 return FetchHTTPRequestBody{ .ReadableStream = body_value.Locked.readable };
             }
             const readable = body_value.toReadableStream(globalThis)?;
@@ -586,18 +594,20 @@ export class FetchTasklet {
             if (readable := _.readable_stream_ref.get(globalThis) ?? (if (response := _.getCurrentResponse()) response.getBodyReadableStream(globalThis) else null)) {
                 js_err = err.toJS(globalThis);
                 js_err.ensureStillAlive();
-                js_err.protect();
                 if (readable.ptr == .Bytes) {
+                    js_err.protect();
                     readable.ptr.Bytes.onData(
                         .{
                             .err = .{ .JSValue = js_err },
                         },
                         default_allocator,
-                    )?;
-                    readable.@"error"(globalThis, js_err);
-                } else {
-                    readable.@"error"(globalThis, js_err);
+                    ) catch e => {
+                        js_err.unprotect();
+                        return e;
+                    };
                 }
+                _.clearStreamCancelHandler();
+                readable.@"error"(globalThis, js_err);
             }
             if (response := _.getCurrentResponse()) {
                 _guard_err.active = false;
@@ -617,7 +627,11 @@ export class FetchTasklet {
         if (readable := _.readable_stream_ref.get(globalThis)) {
             log("onBodyReceived readable_stream_ref", .{});
             if (readable.ptr == .Bytes) {
-                readable.ptr.Bytes.size_hint = _.getSizeHint();
+                const sizeHint = _.getSizeHint();
+                readable.ptr.Bytes.size_hint = sizeHint;
+                if (response := _.getCurrentResponse()) {
+                    response.setSizeHint(sizeHint);
+                }
                 const chunk = _.scheduled_response_buffer.list.items;
 
                 if (_.result.has_more) {
@@ -775,7 +789,8 @@ export class FetchTasklet {
             let cert_info_mut = certificate_info;
             const _guard_cert_info = DeinitWithAllocGuard<http.CertificateInfo>{ ptr: &cert_info_mut, allocator: default_allocator };
 
-            if (_.reject_unauthorized && !_.checkServerIdentity(cert_info_mut)) {
+            const cert_ok = _.checkServerIdentity(cert_info_mut);
+            if (_.reject_unauthorized && !cert_ok) {
                 log("onProgressUpdate: aborted due certError", .{});
                 const any_promise = promise_value.asAnyPromise().?;
                 const tracker = _.tracker;
@@ -879,22 +894,46 @@ export class FetchTasklet {
                     };
                     js_hostname.ensureStillAlive();
                     js_cert.ensureStillAlive();
-                    const check_result = check_server_identity.call(globalObject, .js_undefined, &.{ js_hostname, js_cert }) catch e => globalObject.takeException(e);
+                    let threw = false;
+                    const check_result = check_server_identity.call(globalObject, .js_undefined, &.{ js_hostname, js_cert }) catch e => {
+                        threw = true;
+                        globalObject.takeException(e)
+                    };
 
-                    if (check_result.isAnyError()) {
-                        _.is_waiting_abort = _.result.has_more;
-                        _.abort_reason.set(globalObject, check_result);
-                        _.signal_store.aborted.store(true, .monotonic);
-                        _.tracker.didCancel(_.global_this);
-
-                        if (http_ := _.http) {
-                            bun.http.http_thread.scheduleShutdown(http_);
-                        }
-                        _.result.fail = error.ERR_TLS_CERT_ALTNAME_INVALID;
-                        return false;
+                    if (!_.reject_unauthorized) {
+                        return true;
                     }
 
-                    return true;
+                    let reject_reason: JSValue = JSValue.zero;
+                    if (threw) {
+                        reject_reason = check_result;
+                    } else if (!check_result.toBoolean()) {
+                        return true;
+                    } else if (check_result.isObject() && check_result.asAnyPromise() == null) {
+                        reject_reason = check_result;
+                    } else {
+                        let ty_ok = true;
+                        let ty_str = globalObject.determineSpecificType(check_result) catch e => {
+                            ty_ok = false;
+                            reject_reason = globalObject.takeException(e);
+                            BunString.empty
+                        };
+                        if (ty_ok) {
+                            const _guard_ty_str = DerefGuard<BunString>{ ptr: unsafe { &ty_str } };
+                            reject_reason = globalObject.ERR(.INVALID_RETURN_VALUE, "Expected undefined or an Error to be returned from the \"tls.checkServerIdentity\" function but got {f}.", .{ ty_str }).toJS();
+                        }
+                    }
+
+                    _.is_waiting_abort = _.result.has_more;
+                    _.abort_reason.set(globalObject, reject_reason);
+                    _.signal_store.aborted.store(true, .monotonic);
+                    _.tracker.didCancel(_.global_this);
+
+                    if (http_ := _.http) {
+                        bun.http.http_thread.scheduleShutdown(http_);
+                    }
+                    _.result.fail = error.ERR_TLS_CERT_ALTNAME_INVALID;
+                    return false;
                 }
             }
         }
@@ -1011,6 +1050,7 @@ export class FetchTasklet {
             .code = BunString.static(code_str),
             .message = switch (fail_err) {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
+                error.EPROTO => BunString.static("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?"),
                 error.FailedToOpenSocket => BunString.static("Was there a typo in the url or port?"),
                 error.ENOSPC => BunString.static("ENOSPC: no space left on device"),
                 error.InvalidCRL => BunString.static("Invalid CRL"),
@@ -1417,7 +1457,7 @@ export class FetchTasklet {
             }
         }
 
-        if (fetch_tasklet.check_server_identity.has() && fetch_tasklet.reject_unauthorized) {
+        if (fetch_tasklet.check_server_identity.has()) {
             fetch_tasklet.signal_store.cert_errors.store(true, .monotonic);
         } else {
             fetch_tasklet.signals.cert_errors = null;
@@ -1455,6 +1495,9 @@ export class FetchTasklet {
         );
 
         const isStream = fetch_tasklet.request_body == .ReadableStream;
+        if (fetch_options.has_per_request_check_server_identity) {
+            fetch_tasklet.http.?.client.flags.pool_bypass = .not_this_hop;
+        }
         fetch_tasklet.http.?.client.flags.is_streaming_request_body = isStream;
         fetch_tasklet.http.?.client.flags.force_http2 = fetch_options.force_http2;
         fetch_tasklet.http.?.client.flags.force_http3 = fetch_options.force_http3;
@@ -1474,6 +1517,8 @@ export class FetchTasklet {
 
         if (fetch_options.redirect_type != FetchRedirect.follow) {
             fetch_tasklet.http.?.client.remaining_redirect_count = 0;
+        } else if (mr := fetch_options.max_redirects) {
+            fetch_tasklet.http.?.client.remaining_redirect_count = @as(u8, @intCast(mr)) + 1;
         }
 
         fetch_tasklet.signal_store.header_progress.store(true, .monotonic);

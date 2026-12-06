@@ -1,4 +1,6 @@
 #include "root.h"
+#include <wtf/HashMap.h>
+#include <wtf/text/WTFString.h>
 
 namespace Zig {
 class GlobalObject;
@@ -12,6 +14,7 @@ class VM;
 namespace Bun {
 
 JSC::JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject);
+JSC::JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject, WTF::HashMap<WTF::String, WTF::String>&& env);
 
 // Setting TZ must make *existing* Date instances recompute local time. JSC's DateCache
 // reset only clears shared slots; live DateInstances keep their own cached fields

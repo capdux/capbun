@@ -555,24 +555,9 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
 
             if (options.env.has_value()) {
                 HashMap<String, String> map = *std::exchange(options.env, std::nullopt);
-                auto size = map.size();
-
-                // In theory, a GC could happen before we finish putting all the properties on the object.
-                // So we use a MarkedArgumentBuffer to ensure that the strings are not collected and we immediately put them on the object.
-                MarkedArgumentBuffer strings;
-                strings.ensureCapacity(size);
-                for (const auto& value : map.values()) {
-                    strings.append(jsString(vm, value));
+                if (JSValue envVal = Bun::createEnvironmentVariablesMap(globalObject, WTF::move(map))) {
+                    globalObject->m_processEnvObject.set(vm, globalObject, envVal.getObject());
                 }
-
-                auto env = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype(), size >= JSFinalObject::maxInlineCapacity ? JSFinalObject::maxInlineCapacity : size);
-                size_t i = 0;
-                for (auto k : map) {
-                    // They can have environment variables with numbers as keys.
-                    // So we must use putDirectMayBeIndex to handle that.
-                    env->putDirectMayBeIndex(globalObject, JSC::Identifier::fromString(vm, WTF::move(k.key)), strings.at(i++));
-                }
-                globalObject->m_processEnvObject.set(vm, globalObject, env);
             }
 
             // Ensure that the TerminationException singleton is constructed. Workers need this so
@@ -3994,6 +3979,10 @@ GlobalObject::PromiseFunctions GlobalObject::promiseHandlerID(Zig::FFIFunction h
         return GlobalObject::PromiseFunctions::Bun__HTTPRequestContext__onResolve;
     } else if (handler == Bun__HTTPRequestContext__onResolveStream) {
         return GlobalObject::PromiseFunctions::Bun__HTTPRequestContext__onResolveStream;
+    } else if (handler == Bun__HTTPRequestContext__onDiscardResponseResolve) {
+        return GlobalObject::PromiseFunctions::Bun__HTTPRequestContext__onDiscardResponseResolve;
+    } else if (handler == Bun__HTTPRequestContext__onDiscardResponseReject) {
+        return GlobalObject::PromiseFunctions::Bun__HTTPRequestContext__onDiscardResponseReject;
     } else if (handler == Bun__HTTPRequestContextTLS__onReject) {
         return GlobalObject::PromiseFunctions::Bun__HTTPRequestContextTLS__onReject;
     } else if (handler == Bun__HTTPRequestContextTLS__onRejectStream) {

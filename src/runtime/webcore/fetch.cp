@@ -374,6 +374,7 @@ fn fetchImpl(
 
     let proxy: ZigURL? = null;
     let redirect_type: FetchRedirect = FetchRedirect.follow;
+    let max_redirects: i8? = null;
     let signal: (*webcore.AbortSignal)? = null;
     let hostname: ([]u8)? = null;
     let range: ([]u8)? = null;
@@ -534,6 +535,7 @@ fn fetchImpl(
 
     // tls: TLSConfig
     let has_explicit_tls = false;
+    let has_per_request_check_server_identity = false;
     for (obj of decompress_objs) {
         if (obj == JSValue.zero) continue;
         if (tls := obj.get(globalThis, "tls")?) {
@@ -552,6 +554,9 @@ fn fetchImpl(
                 if (csi := tls.get(globalThis, "checkServerIdentity")?) {
                     if (csi.isCell() && csi.isCallable()) {
                         check_server_identity = csi;
+                        has_per_request_check_server_identity = true;
+                    } else if (!csi.isNull() && !csi.isUndefined()) {
+                        return globalThis.throwInvalidPropertyTypeValue("tls.checkServerIdentity", "function", csi);
                     }
                 }
                 if (globalThis.hasException()) return JSValue.zero;
@@ -668,6 +673,28 @@ fn fetchImpl(
             redirect_type = red;
             break;
         }
+    }
+    if (globalThis.hasException()) return JSValue.zero;
+
+    // maxRedirects: number | undefined
+    for (obj of decompress_objs) {
+        if (obj == JSValue.zero) continue;
+        if (max_red_val := obj.get(globalThis, "maxRedirects")?) {
+            if (!max_red_val.isUndefined()) {
+                if (!max_red_val.isNumber()) {
+                    const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "maxRedirects must be an integer between 0 and 127", .{});
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+                const num = max_red_val.asNumber();
+                if (std.math.isNan(num) || std.math.isInf(num) || @trunc(num) != num || num < 0 || num > 127) {
+                    const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "maxRedirects must be an integer between 0 and 127", .{});
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+                max_redirects = @as(i8, @intFromFloat(num));
+                break;
+            }
+        }
+        if (globalThis.hasException()) return JSValue.zero;
     }
     if (globalThis.hasException()) return JSValue.zero;
 
@@ -892,18 +919,24 @@ fn fetchImpl(
             }
             if (bodyValue.* == .Locked) {
                 const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
-                if (readable := req.getBodyReadableStream(globalThis)) {
+                let found_readable: jsc.WebCore.ReadableStream? = req.getBodyReadableStream(globalThis);
+                if (found_readable == null) {
+                    found_readable = bodyValue.Locked.readable.get(globalThis);
+                }
+                if (readable := found_readable) {
                     if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
                         return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
                     }
-                    body = { ReadableStream: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
-                    has_body = true;
-                } else if (readable := bodyValue.Locked.readable.get(globalThis)) {
-                    if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
-                        return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
+                    let mut_readable = readable;
+                    if (any_blob := mut_readable.toAnyBlob(globalThis)) {
+                        mut_readable.forceDetach(globalThis);
+                        body = { AnyBlob: any_blob };
+                        has_body = true;
                     }
-                    body = { ReadableStream: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
-                    has_body = true;
+                    if (!has_body) {
+                        body = { ReadableStream: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
+                        has_body = true;
+                    }
                 } else {
                     const readable = bodyValue.toReadableStream(globalThis)?;
                     if (!readable.isEmptyOrUndefinedOrNull() && bodyValue.* == .Locked && bodyValue.Locked.readable.has()) {
@@ -1013,6 +1046,37 @@ fn fetchImpl(
         ) catch e => {
             return globalThis.throwError(e, "Failed to decode file url");
         }];
+        if (url_type == .file) {
+            if (Environment.isWindows) {
+                if (std.mem.indexOf(u8, url.path, "%2f") != null ||
+                    std.mem.indexOf(u8, url.path, "%2F") != null ||
+                    std.mem.indexOf(u8, url.path, "%5c") != null ||
+                    std.mem.indexOf(u8, url.path, "%5C") != null)
+                {
+                    const err = globalThis.toTypeError(.INVALID_FILE_URL_PATH, "File URL path must not include encoded \\ or / characters", .{});
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+            } else {
+                if (std.mem.indexOf(u8, url.path, "%2f") != null ||
+                    std.mem.indexOf(u8, url.path, "%2F") != null)
+                {
+                    const err = globalThis.toTypeError(.INVALID_FILE_URL_PATH, "File URL path must not include encoded / characters", .{});
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+            }
+            if (!Environment.isWindows) {
+                if (url.host.len > 0 && !bun.strings.eqlCaseInsensitiveASCII(url.host, "localhost", true)) {
+                    const err = globalThis.toTypeError(.INVALID_FILE_URL_HOST, "File URL host must be \"localhost\" or empty on {s}", .{
+                        comptime Environment.os.nameString(),
+                    });
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
+                }
+            }
+            if (std.mem.indexOfScalar(u8, url_path_decoded, 0) != null) {
+                const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received {f}", .{ bun.fmt.quote(url_path_decoded) });
+                return JSPromise.rejectedPromise(globalThis, err).toJS();
+            }
+        }
         let url_string = DerefGuard<bun.String>{ val: bun.String.empty };
         const blob_to_use = blob: {
             if (url_type == URLType.blob) {
@@ -1129,6 +1193,45 @@ fn fetchImpl(
             allocator,
             { body: body.getAnyBlob() },
         )?;
+    }
+
+    if (url_type == .remote && (url.username.len > 0 || url.password.len > 0)) {
+        const has_auth = if (hdrs := headers) hdrs.get("authorization") != null else false;
+        if (!has_auth) {
+            if (headers == null) {
+                headers = Headers.fromFetchHeaders(
+                    globalThis,
+                    null,
+                    allocator,
+                    { body: body.getAnyBlob() },
+                )?;
+            }
+            let cred_buf = bun.handleOom(std.ArrayListUnmanaged(u8).initCapacity(allocator, url.username.len + 1 + url.password.len));
+            defer cred_buf.deinit(allocator);
+            if (url.username.len > 0) {
+                let user_writer = cred_buf.writer(allocator);
+                if ((PercentEncoding.decode(@TypeOf(&user_writer), &user_writer, url.username) catch null) == null) {
+                    cred_buf.clearRetainingCapacity();
+                    bun.handleOom(cred_buf.appendSlice(allocator, url.username));
+                }
+            }
+            bun.handleOom(cred_buf.append(allocator, ':'));
+            if (url.password.len > 0) {
+                const pass_start = cred_buf.items.len;
+                let pass_writer = cred_buf.writer(allocator);
+                if ((PercentEncoding.decode(@TypeOf(&pass_writer), &pass_writer, url.password) catch null) == null) {
+                    cred_buf.shrinkRetainingCapacity(pass_start);
+                    bun.handleOom(cred_buf.appendSlice(allocator, url.password));
+                }
+            }
+            const cred = cred_buf.items;
+            const b64_len = bun.base64.encodeLen(cred);
+            let auth_val = bun.handleOom(allocator.alloc(u8, "Basic ".len + b64_len));
+            defer allocator.free(auth_val);
+            @memcpy(auth_val[0.."Basic ".len], "Basic ");
+            const written = bun.base64.encode(auth_val["Basic ".len..], cred);
+            headers.?.append("Authorization", auth_val[0 .. "Basic ".len + written]) catch e => bun.handleOom(e);
+        }
     }
 
     let http_body = body;
@@ -1390,6 +1493,7 @@ fn fetchImpl(
             .disable_decompression = disable_decompression,
             .reject_unauthorized = reject_unauthorized,
             .redirect_type = redirect_type,
+            .max_redirects = max_redirects,
             .verbose = verbose,
             .proxy = proxy,
             .proxy_headers = proxy_headers.val,
@@ -1407,6 +1511,7 @@ fn fetchImpl(
             .unix_socket_path = unix_socket_path,
             .pool = if (hold := session_hold) hold.pool() else .{},
             .bypass_pool = bypass_pool,
+            .has_per_request_check_server_identity = has_per_request_check_server_identity,
             .fetch_session = session_hold,
         },
         promise,

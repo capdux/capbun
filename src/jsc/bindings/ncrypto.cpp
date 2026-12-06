@@ -1295,29 +1295,231 @@ bool X509View::checkPublicKey(const EVPKeyPointer& pkey) const
     return X509_verify(const_cast<X509*>(cert_), pkey.get()) == 1;
 }
 
+static bool asciiCaseInsensitiveEquals(std::string_view a, std::string_view b)
+{
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        unsigned char ca = static_cast<unsigned char>(a[i]);
+        unsigned char cb = static_cast<unsigned char>(b[i]);
+        if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+        if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+        if (ca != cb) return false;
+    }
+    return true;
+}
+
+static bool containsAsciiCaseInsensitive(std::string_view haystack, std::string_view needle)
+{
+    if (needle.empty()) return true;
+    if (haystack.size() < needle.size()) return false;
+    for (size_t i = 0; i <= haystack.size() - needle.size(); ++i) {
+        if (asciiCaseInsensitiveEquals(haystack.substr(i, needle.size()), needle))
+            return true;
+    }
+    return false;
+}
+
+static bool isValidLDHChar(unsigned char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
+}
+
+static bool validStarPattern(std::string_view pattern, size_t& outStarPos, size_t& outFirstDot)
+{
+    size_t starPos = std::string_view::npos;
+    size_t firstDot = std::string_view::npos;
+    size_t dots = 0;
+    size_t labelStart = 0;
+
+    for (size_t i = 0; i <= pattern.size(); ++i) {
+        if (i == pattern.size() || pattern[i] == '.') {
+            std::string_view label = pattern.substr(labelStart, i - labelStart);
+            if (label.empty())
+                return false;
+
+            if (dots == 0) {
+                if (label.size() >= 4 && asciiCaseInsensitiveEquals(label.substr(0, 4), "xn--"))
+                    return false;
+
+                size_t localStar = label.find('*');
+                if (localStar == std::string_view::npos)
+                    return false;
+                if (label.find('*', localStar + 1) != std::string_view::npos)
+                    return false;
+                if (localStar != 0 && localStar != label.size() - 1)
+                    return false;
+
+                std::string_view literal = (localStar == 0) ? label.substr(1) : label.substr(0, localStar);
+                if (!literal.empty()) {
+                    if (localStar == 0 ? literal.back() == '-' : (literal.front() == '-' || literal.back() == '-'))
+                        return false;
+                    for (unsigned char c : literal) {
+                        if (!isValidLDHChar(c))
+                            return false;
+                    }
+                }
+                starPos = labelStart + localStar;
+            } else {
+                if (label.front() == '-' || label.back() == '-')
+                    return false;
+                for (unsigned char c : label) {
+                    if (!isValidLDHChar(c))
+                        return false;
+                }
+            }
+
+            if (i < pattern.size()) {
+                if (dots == 0)
+                    firstDot = i;
+                ++dots;
+                labelStart = i + 1;
+            }
+        }
+    }
+
+    if (dots < 2 || starPos == std::string_view::npos || firstDot == std::string_view::npos)
+        return false;
+
+    outStarPos = starPos;
+    outFirstDot = firstDot;
+    return true;
+}
+
+static bool matchX509HostPattern(std::string_view pattern, std::string_view host, int flags)
+{
+    if (pattern.empty() || host.empty()) return false;
+    if (pattern.find('\0') != std::string_view::npos) return false;
+
+    // Leading-dot subdomain matching (e.g. host ".example.com" matches pattern "sub.example.com")
+    if (host.front() == '.') {
+        if (pattern.size() <= host.size()) return false;
+        size_t prefixLen = pattern.size() - host.size();
+        if (!asciiCaseInsensitiveEquals(pattern.substr(prefixLen), host)) return false;
+        if (flags & X509CheckFlags::kSingleLabelSubdomains) {
+            if (pattern.substr(0, prefixLen).find('.') != std::string_view::npos)
+                return false;
+        }
+        return true;
+    }
+
+    if (flags & X509CheckFlags::kNoWildcards) {
+        return asciiCaseInsensitiveEquals(pattern, host);
+    }
+
+    size_t starPos = 0;
+    size_t firstDot = 0;
+    if (!validStarPattern(pattern, starPos, firstDot)) {
+        return asciiCaseInsensitiveEquals(pattern, host);
+    }
+
+    if ((flags & X509CheckFlags::kNoPartialWildcards) && firstDot != 1) {
+        return asciiCaseInsensitiveEquals(pattern, host);
+    }
+
+    std::string_view prefix = pattern.substr(0, starPos);
+    std::string_view suffix = pattern.substr(starPos + 1);
+    if (host.size() < prefix.size() + suffix.size())
+        return false;
+
+    if (!asciiCaseInsensitiveEquals(host.substr(0, prefix.size()), prefix))
+        return false;
+    if (!asciiCaseInsensitiveEquals(host.substr(host.size() - suffix.size()), suffix))
+        return false;
+
+    std::string_view matched = host.substr(prefix.size(), host.size() - prefix.size() - suffix.size());
+    if (prefix.empty() && firstDot == 1 && matched.empty())
+        return false;
+
+    if (firstDot != 1) {
+        size_t hostFirstDot = host.find('.');
+        std::string_view hostFirstLabel = (hostFirstDot == std::string_view::npos) ? host : host.substr(0, hostFirstDot);
+        if (hostFirstLabel.size() >= 4 && asciiCaseInsensitiveEquals(hostFirstLabel.substr(0, 4), "xn--"))
+            return false;
+    }
+
+    bool allowDots = firstDot == 1 && (flags & X509CheckFlags::kMultiLabelWildcards) != 0;
+    for (unsigned char c : matched) {
+        if (isValidLDHChar(c))
+            continue;
+        if (c == '.' && allowDots)
+            continue;
+        return false;
+    }
+    return true;
+}
+
 X509View::CheckMatch X509View::checkHost(const std::span<const char> host,
     int flags,
     DataPointer* peerName) const
 {
     ClearErrorOnReturn clearErrorOnReturn;
     if (cert_ == nullptr) return CheckMatch::NO_MATCH;
-    char* peername;
-    switch (X509_check_host(
-        const_cast<X509*>(cert_), host.data(), host.size(), flags, &peername)) {
-    case 0:
-        return CheckMatch::NO_MATCH;
-    case 1: {
-        if (peername != nullptr) {
-            DataPointer name(peername, strlen(peername));
-            if (peerName != nullptr) *peerName = WTF::move(name);
-        }
-        return CheckMatch::MATCH;
-    }
-    case -2:
+
+    std::string_view hostView(host.data(), host.size());
+    if (hostView.find('\0') != std::string_view::npos)
         return CheckMatch::INVALID_NAME;
-    default:
-        return CheckMatch::OPERATION_FAILED;
+    if (hostView.empty())
+        return CheckMatch::NO_MATCH;
+
+    bool hasDnsSan = false;
+    GENERAL_NAMES* names = static_cast<GENERAL_NAMES*>(
+        X509_get_ext_d2i(const_cast<X509*>(cert_), NID_subject_alt_name, nullptr, nullptr));
+    if (names != nullptr) {
+        size_t count = sk_GENERAL_NAME_num(names);
+        for (size_t i = 0; i < count; ++i) {
+            const GENERAL_NAME* gen = sk_GENERAL_NAME_value(names, i);
+            if (!gen || gen->type != GEN_DNS || !gen->d.dNSName)
+                continue;
+            hasDnsSan = true;
+            const unsigned char* data = ASN1_STRING_get0_data(gen->d.dNSName);
+            int len = ASN1_STRING_length(gen->d.dNSName);
+            if (!data || len <= 0)
+                continue;
+            std::string_view pattern(reinterpret_cast<const char*>(data), static_cast<size_t>(len));
+            if (matchX509HostPattern(pattern, hostView, flags)) {
+                if (peerName != nullptr) {
+                    *peerName = DataPointer::Copy(Buffer<const void>(pattern.data(), pattern.size()));
+                }
+                sk_GENERAL_NAME_pop_free(names, GENERAL_NAME_free);
+                return CheckMatch::MATCH;
+            }
+        }
+        sk_GENERAL_NAME_pop_free(names, GENERAL_NAME_free);
     }
+
+    if (!(flags & X509CheckFlags::kNeverCheckSubject) && (!hasDnsSan || (flags & X509CheckFlags::kAlwaysCheckSubject))) {
+        X509_NAME* subject = X509_get_subject_name(const_cast<X509*>(cert_));
+        if (subject != nullptr) {
+            int last = -1;
+            while (true) {
+                last = X509_NAME_get_index_by_NID(subject, NID_commonName, last);
+                if (last < 0)
+                    break;
+                X509_NAME_ENTRY* entry = X509_NAME_get_entry(subject, last);
+                if (!entry)
+                    continue;
+                ASN1_STRING* data = X509_NAME_ENTRY_get_data(entry);
+                if (!data)
+                    continue;
+                unsigned char* utf8 = nullptr;
+                int utf8Len = ASN1_STRING_to_UTF8(&utf8, data);
+                if (utf8Len > 0 && utf8 != nullptr) {
+                    std::string_view cn(reinterpret_cast<const char*>(utf8), static_cast<size_t>(utf8Len));
+                    bool matched = matchX509HostPattern(cn, hostView, flags);
+                    if (matched && peerName != nullptr) {
+                        *peerName = DataPointer::Copy(Buffer<const void>(cn.data(), cn.size()));
+                    }
+                    OPENSSL_free(utf8);
+                    if (matched)
+                        return CheckMatch::MATCH;
+                } else if (utf8 != nullptr) {
+                    OPENSSL_free(utf8);
+                }
+            }
+        }
+    }
+
+    return CheckMatch::NO_MATCH;
 }
 
 X509View::CheckMatch X509View::checkEmail(const std::span<const char> email,

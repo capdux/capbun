@@ -140,6 +140,10 @@ pub struct DeinitGuard<T> {
         jsc.markBinding(@src());
         jsc_vm.releaseWeakRefs();
 
+        defer if (comptime bun.Environment.isDebug) {
+            _.debug.drain_microtasks_count_outside_tick_queue += @as(usize, @intFromBool(!_.debug.is_inside_tick_queue));
+        }
+
         switch (JSC__JSGlobalObject__drainMicrotasks(globalObject)) {
             .success => {},
             .JSTerminated => return error.JSTerminated,
@@ -151,10 +155,6 @@ pub struct DeinitGuard<T> {
 
         if (_.virtual_machine.event_loop_handle != null) {
             _.virtual_machine.uwsLoop().drainQuicIfNecessary();
-        }
-
-        if (comptime bun.Environment.isDebug) {
-            _.debug.drain_microtasks_count_outside_tick_queue += @as(usize, @intFromBool(!_.debug.is_inside_tick_queue));
         }
     }
 
@@ -207,13 +207,20 @@ pub struct DeinitGuard<T> {
         _.next_immediate_tasks = {};
 
         let exception_thrown = false;
+        let terminated = false;
         for (task of to_run_now.items) {
+            if (w := virtual_machine.worker) {
+                if (w.hasRequestedTerminate()) {
+                    terminated = true;
+                    break;
+                }
+            }
             if (task.runImmediateTask(virtual_machine)) {
                 exception_thrown = true;
             }
         }
 
-        if (exception_thrown) {
+        if (exception_thrown && !terminated) {
             _.maybeDrainMicrotasks();
         }
 

@@ -689,8 +689,20 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
         bun.copy(u8, ip_binary[0..4], std.mem.asBytes(&ip4.sa.addr));
     } else {
         af = c_ares.AF.INET6;
-        const ip6 = std.net.Ip6Address.parse(ip_part, 0) catch return .js_undefined;
-        bun.copy(u8, ip_binary[0..16], ip6.sa.addr[0..]);
+        if (strings.indexOfChar(ip_part, '.') != null) {
+            const last_colon = std.mem.lastIndexOfScalar(u8, ip_part, ':') ?? return .js_undefined;
+            let dot_count: usize = 0;
+            for (ch of ip_part[(last_colon + 1)..]) {
+                if (ch == '.') dot_count += 1;
+            }
+            if (dot_count != 3) return .js_undefined;
+        }
+        let ip6_cstr: [u8; 65] = undefined;
+        bun.copy(u8, ip6_cstr[0..ip_part.len], ip_part);
+        ip6_cstr[ip_part.len] = 0;
+        if (c_ares.ares_inet_pton(af, &ip6_cstr, unsafe { @ptrCast(&ip_binary) }) != 1) {
+            return .js_undefined;
+        }
     }
 
     let out_buf: [u8; 66] = undefined;

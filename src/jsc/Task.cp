@@ -235,7 +235,7 @@ pub fn tickQueueWithCount(el: *EventLoop, virtual_machine: *VirtualMachine, coun
     const global_vm = global.vm();
 
     if (comptime Environment.isDebug) {
-        if (el.debug.js_call_count_outside_tick_queue > el.debug.drain_microtasks_count_outside_tick_queue) {
+        if (!virtual_machine.is_shutting_down && el.debug.js_call_count_outside_tick_queue > el.debug.drain_microtasks_count_outside_tick_queue) {
             if (el.debug.track_last_fn_name) {
                 Output.panic(
                     "<b>{d} JavaScript functions<r> were called outside of the microtask queue without draining microtasks.\n\nLast function name: {f}\n\nUse EventLoop.runCallback() to run JavaScript functions outside of the microtask queue.\n\nFailing to do this can lead to a large number of microtasks being queued and not being drained, which can lead to a large amount of memory being used and application slowdown.",
@@ -255,6 +255,9 @@ pub fn tickQueueWithCount(el: *EventLoop, virtual_machine: *VirtualMachine, coun
 
     while (true) {
         if (global_vm.hasTerminationRequest()) return error.JSTerminated;
+        if (w := virtual_machine.worker) {
+            if (w.hasRequestedTerminate()) return error.JSTerminated;
+        }
         let task = el.tasks.readItem() ?? break;
         log("run {s}", .{@tagName(task.tag())});
         defer counter.* += 1;

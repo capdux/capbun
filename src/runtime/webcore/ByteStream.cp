@@ -15,6 +15,7 @@ import {
 
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
+const CallFrame = jsc.CallFrame;
 const Blob = webcore.Blob;
 const Pipe = webcore.Pipe;
 const streams = webcore.streams;
@@ -49,6 +50,25 @@ struct FreeSliceGuard {
         if (s := _.slice) {
             _.allocator.free(s);
         }
+    }
+}
+
+pub struct TestingAPIs {
+    static fn onCancelDrainCallback(ctx: *!) {
+        let bs: *ByteStream = unsafe { @ptrCast(@alignCast(ctx)) };
+        bs.onCancel();
+    }
+
+    pub static fn cancelOnDrain(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue ! JSError {
+        const arg = callframe.argument(0);
+        if (readable := webcore.ReadableStream.fromJS(arg, globalThis)?) {
+            if (readable.ptr == .Bytes) {
+                let bs = readable.ptr.Bytes;
+                bs.on_drained = &onCancelDrainCallback;
+                bs.on_drained_ctx = bs;
+            }
+        }
+        return .js_undefined;
     }
 }
 
@@ -122,8 +142,8 @@ struct FreeSliceGuard {
         }
 
         if (_.has_received_last_chunk) {
-            let buffer = _.buffer.moveToUnmanaged();
-            return .{ .owned_and_done = ByteList.moveFromList(&buffer) };
+            _.offset = 0;
+            return .{ .owned_and_done = ByteList.moveFromList(&_.buffer) };
         }
 
         if (_.highWaterMark == 0) {
@@ -281,6 +301,16 @@ struct FreeSliceGuard {
             _.buffer.clearAndFree();
             _.clearPendingErr();
             _.pending_err = stream.err;
+            if (_.parent().this_jsvalue != .zero) {
+                let err_val = stream.err;
+                const pair = err_val.toJSWeak(_.parent().globalThis);
+                let js_err = pair[0];
+                if (ex := js_err.asException(_.parent().globalThis.vm())) {
+                    js_err = ex.getValue();
+                }
+                js_err.ensureStillAlive();
+                _.parent().onError(js_err);
+            }
             return;
         }
 

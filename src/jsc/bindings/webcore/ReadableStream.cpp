@@ -507,6 +507,34 @@ extern "C" bool ReadableStream__isLocked(JSC::EncodedJSValue possibleReadableStr
     return stream != nullptr && WebCore::ReadableStream::isLocked(globalObject, stream);
 }
 
+extern "C" bool ReadableStream__isClosedAndEmpty(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
+{
+    ASSERT(globalObject);
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    if (!readableStream)
+        return false;
+    if (readableStream->disturbed() || WebCore::ReadableStream::isLocked(globalObject, readableStream))
+        return false;
+
+    auto& vm = globalObject->vm();
+    auto& builtinNames = WebCore::clientData(vm)->builtinNames();
+    // $streamClosed == 1 (see src/codegen/replacements.ts)
+    auto state = readableStream->getDirect(vm, builtinNames.statePrivateName());
+    if (!state.isInt32() || state.asInt32() != 1)
+        return false;
+
+    auto controllerVal = readableStream->getDirect(vm, builtinNames.readableStreamControllerPrivateName());
+    if (auto* controller = controllerVal.getObject()) {
+        auto queueVal = controller->getDirect(vm, builtinNames.queuePrivateName());
+        if (auto* queue = queueVal.getObject()) {
+            auto sizeVal = queue->getDirect(vm, JSC::Identifier::fromString(vm, "size"_s));
+            if (!sizeVal.isNumber() || sizeVal.asNumber() != 0)
+                return false;
+        }
+    }
+    return true;
+}
+
 extern "C" int32_t ReadableStreamTag__tagged(Zig::GlobalObject* globalObject, JSC::EncodedJSValue* possibleReadableStream, void** ptr)
 {
     ASSERT(globalObject);
@@ -791,6 +819,30 @@ extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlob(Zig::Global
 
     JSC::MarkedArgumentBuffer arguments = JSC::MarkedArgumentBuffer();
     arguments.append(JSValue::decode(readableStreamValue));
+
+    auto callData = JSC::getCallData(function);
+    JSValue result = call(globalObject, function, callData, JSC::jsUndefined(), arguments);
+    RETURN_IF_EXCEPTION(throwScope, {});
+    return JSC::JSValue::encode(result);
+}
+
+extern "C" JSC::EncodedJSValue ZigGlobalObject__readableStreamToBlobWithType(Zig::GlobalObject* globalObject, JSC::EncodedJSValue readableStreamValue, JSC::EncodedJSValue contentTypeValue)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::JSFunction* function = nullptr;
+    if (auto readableStreamToBlobWithType = globalObject->m_readableStreamToBlobWithType.get()) {
+        function = readableStreamToBlobWithType;
+    } else {
+        function = JSFunction::create(vm, globalObject, static_cast<JSC::FunctionExecutable*>(readableStreamReadableStreamToBlobWithTypeCodeGenerator(vm)), globalObject);
+
+        globalObject->m_readableStreamToBlobWithType.set(vm, globalObject, function);
+    }
+
+    JSC::MarkedArgumentBuffer arguments = JSC::MarkedArgumentBuffer();
+    arguments.append(JSValue::decode(readableStreamValue));
+    arguments.append(JSValue::decode(contentTypeValue));
 
     auto callData = JSC::getCallData(function);
     JSValue result = call(globalObject, function, callData, JSC::jsUndefined(), arguments);

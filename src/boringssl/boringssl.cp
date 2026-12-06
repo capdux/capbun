@@ -48,6 +48,8 @@ struct GeneralNameStackGuard {
 import * as X509 from "../runtime/api/bun/x509.cp";
 import * as c_ares from "../cares_sys/c_ares.cp";
 
+extern fn Bun__uidnaNameToASCII(input: [*]const u8, input_len: usize, output: [*]u8, output_cap: usize): i32;
+
 let loaded = false;
 
 pub fn load() {
@@ -81,15 +83,33 @@ pub fn initClient(): SSL_Ptr {
 }
 
 pub fn canonicalizeIP(addr_str: string, outIP: *IPTextBuf): string? {
-    if (addr_str.len >= INET6_ADDRSTRLEN) return null;
-    let ip_std_text: IPTextBuf = undefined;
-    bun.copy(u8, outIP, addr_str);
-    outIP[addr_str.len] = 0;
+    const pct_idx = strings.indexOfChar(addr_str, '%');
+    if (idx := pct_idx) {
+        const zone = addr_str[(idx + 1)..];
+        if (zone.len == 0) return null;
+        for (zc of zone) {
+            if (!((zc >= 'a' && zc <= 'z') || (zc >= 'A' && zc <= 'Z') || (zc >= '0' && zc <= '9') || zc == '-' || zc == '.' || zc == ':')) return null;
+        }
+    }
+    const ip_part = if (idx := pct_idx) addr_str[0..idx] else addr_str;
+    if (ip_part.len == 0 || ip_part.len >= INET6_ADDRSTRLEN) return null;
 
+    let ip_std_text: IPTextBuf = undefined;
     let af: i32 = std.posix.AF.INET;
-    if (c_ares.ares_inet_pton(af, outIP, &ip_std_text) <= 0) {
+    const ip4_opt = if (pct_idx == null) (std.net.Ip4Address.parse(ip_part, 0) catch null) else null;
+    if (ip4 := ip4_opt) {
+        bun.copy(u8, ip_std_text[0..4], std.mem.asBytes(&ip4.sa.addr));
+    } else {
         af = std.posix.AF.INET6;
-        if (c_ares.ares_inet_pton(af, outIP, &ip_std_text) <= 0) return null;
+        if (strings.containsChar(ip_part, '.')) {
+            let dot_count: usize = 0;
+            for (ch of ip_part) { if (ch == '.') dot_count += 1; }
+            if (dot_count != 3) return null;
+        }
+        let ip6_cstr: [u8; INET6_ADDRSTRLEN] = undefined;
+        bun.copy(u8, ip6_cstr[0..ip_part.len], ip_part);
+        ip6_cstr[ip_part.len] = 0;
+        if (unsafe { c_ares.ares_inet_pton(af, &ip6_cstr, @ptrCast(&ip_std_text)) != 1 }) return null;
     }
     if (unsafe { c_ares.ares_inet_ntop(af, @ptrCast(&ip_std_text), outIP, outIP.len) == null }) return null;
     const size = bun.len(bun.cast(CStrPtr, outIP));
@@ -97,6 +117,7 @@ pub fn canonicalizeIP(addr_str: string, outIP: *IPTextBuf): string? {
 }
 
 pub fn ip2String(ip: *boring.ASN1_OCTET_STRING, outIP: *IPTextBuf): string? {
+    if (ip.data == null || (ip.length != 4 && ip.length != 16)) return null;
     let af: i32 = std.posix.AF.INET6;
     if (ip.length == 4) af = std.posix.AF.INET;
     if (unsafe { c_ares.ares_inet_ntop(af, @ptrCast(ip.data), outIP, outIP.len) == null }) return null;
@@ -104,97 +125,95 @@ pub fn ip2String(ip: *boring.ASN1_OCTET_STRING, outIP: *IPTextBuf): string? {
     return outIP[0..size];
 }
 
-fn matchDnsName(pattern: string, hostname: string): bool {
-    if (pattern.len == 0) return false;
-    if (!X509.isSafeAltName(pattern, false)) return false;
+fn unfqdn(h: string): string { return if (h.len > 0 && h[h.len - 1] == '.') h[0..(h.len - 1)] else h; }
 
-    if (pattern[0] == '*') {
-        if (pattern.len >= 2 && pattern[1] == '.') {
-            const suffix = pattern[2..];
-            if (strings.containsChar(suffix, '.') && hostname.len > suffix.len + 1) {
-                const dot_index = hostname.len - suffix.len - 1;
-                if (hostname[dot_index] == '.' && !strings.containsChar(hostname[0..dot_index], '.')) {
-                    const host_suffix = hostname[dot_index + 1..];
-                    if (strings.eqlCaseInsensitiveASCII(suffix, host_suffix, true)) return true;
-                }
-            }
-        }
+fn isValidDnsLabels(s: string, is_pattern: bool): bool {
+    if (s.len == 0 || s[0] == '.' || s[s.len - 1] == '.') return false;
+    let prev_dot = false;
+    for (ch of s) {
+        if (ch == '.') { if (prev_dot) return false; prev_dot = true; continue; }
+        prev_dot = false;
+        if (is_pattern) { if (ch < 0x21 || ch > 0x7E) return false; }
+        else if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) return false;
     }
-    return strings.eqlCaseInsensitiveASCII(pattern, hostname, true);
+    return true;
 }
 
-pub fn checkX509ServerIdentity(
-    x509: *boring.X509,
-    hostname: string,
-): bool {
-    const host_is_ip = strings.isIPAddress(hostname);
-    let has_identifier_san = false;
+fn containsXnPrefix(label: string): bool {
+    if (label.len < 4) return false;
+    let i: usize = 0;
+    while (i < label.len - 3) : (i += 1) { if (strings.eqlCaseInsensitiveASCII(label[i..(i + 4)], "xn--", true)) return true; }
+    return false;
+}
 
+fn matchDnsName(pattern_raw: string, hostname: string): bool {
+    const pattern = unfqdn(pattern_raw);
+    if (!isValidDnsLabels(pattern, true)) return false;
+    const pat_dot = strings.indexOfChar(pattern, '.');
+    const host_dot = strings.indexOfChar(hostname, '.');
+    if ((pat_dot == null) != (host_dot == null)) return false;
+    if (pat_dot == null) return strings.eqlCaseInsensitiveASCII(pattern, hostname, true);
+    const p_dot = pat_dot.?; const h_dot = host_dot.?;
+    const pat_first = pattern[0..p_dot]; const pat_rest = pattern[(p_dot + 1)..];
+    const host_first = hostname[0..h_dot]; const host_rest = hostname[(h_dot + 1)..];
+    if (!strings.eqlCaseInsensitiveASCII(pat_rest, host_rest, true)) return false;
+    const first_star = strings.indexOfChar(pat_first, '*');
+    if (first_star == null) return strings.eqlCaseInsensitiveASCII(pat_first, host_first, true);
+    const star_idx = first_star.?;
+    if (strings.indexOfChar(pat_first[(star_idx + 1)..], '*') != null) return false;
+    if (containsXnPrefix(pat_first) || !strings.containsChar(pat_rest, '.')) return false;
+    const prefix = pat_first[0..star_idx]; const suffix = pat_first[(star_idx + 1)..];
+    if (prefix.len + suffix.len > host_first.len) return false;
+    return strings.eqlCaseInsensitiveASCII(host_first[0..prefix.len], prefix, true) &&
+        strings.eqlCaseInsensitiveASCII(host_first[(host_first.len - suffix.len)..], suffix, true);
+}
+
+pub fn checkX509ServerIdentity(x509: *boring.X509, hostname: string): bool {
+    const host_unfqdn = unfqdn(hostname);
+    let host_ip_probe_buf: IPTextBuf = undefined;
+    const host_is_ip = strings.isIPAddress(host_unfqdn) || canonicalizeIP(host_unfqdn, &host_ip_probe_buf) != null;
+    let ascii_host_buf: [u8; 2048] = undefined;
+    let normalized_host = host_unfqdn;
+    if (!host_is_ip) {
+        if (!strings.isAllASCII(host_unfqdn)) {
+            const converted_len = Bun__uidnaNameToASCII(host_unfqdn.ptr, host_unfqdn.len, &ascii_host_buf, ascii_host_buf.len);
+            if (converted_len <= 0) return false;
+            normalized_host = unfqdn(ascii_host_buf[0..@intCast(converted_len)]);
+        }
+        if (!isValidDnsLabels(normalized_host, false)) return false;
+    }
+    let has_identifier_san = false;
     const index = boring.X509_get_ext_by_NID(x509, boring.NID_subject_alt_name, -1);
     if (index >= 0) {
         if (ext := boring.X509_get_ext(x509, index)) {
-            const method = boring.X509V3_EXT_get(ext);
-            if (method != boring.X509V3_EXT_get_nid(boring.NID_subject_alt_name)) {
-                return false;
-            }
-
-            if (host_is_ip) {
-                let canonicalIPBuf: IPTextBuf = undefined;
-                let certIPBuf: IPTextBuf = undefined;
-                const host_ip = canonicalizeIP(hostname, &canonicalIPBuf) ?? hostname;
-
-                if (names_ := boring.X509V3_EXT_d2i(ext)) {
-                    const names = bun.cast(GeneralNameStack, names_);
-                    const names_guard = GeneralNameStackGuard{ names: names };
-                    for (i in 0..boring.sk_GENERAL_NAME_num(names)) {
-                        const gen = boring.sk_GENERAL_NAME_value(names, i as usize);
-                        if (name := gen) {
-                            switch (name.name_type) {
-                                .GEN_DNS, .GEN_URI => {
-                                    has_identifier_san = true;
-                                },
-                                .GEN_IPADD => {
-                                    has_identifier_san = true;
-                                    if (cert_ip := ip2String(name.d.ip, &certIPBuf)) {
-                                        if (strings.eql(host_ip, cert_ip)) {
-                                            return true;
-                                        }
-                                    }
-                                },
-                                else => {},
+            if (boring.X509V3_EXT_get(ext) != boring.X509V3_EXT_get_nid(boring.NID_subject_alt_name)) return false;
+            if (names_ := boring.X509V3_EXT_d2i(ext)) {
+                const names = bun.cast(GeneralNameStack, names_);
+                const names_guard = GeneralNameStackGuard{ names: names };
+                let canonicalIPBuf: IPTextBuf = undefined; let certIPBuf: IPTextBuf = undefined;
+                const host_ip = if (host_is_ip) (canonicalizeIP(host_unfqdn, &canonicalIPBuf) ?? host_unfqdn) else "";
+                for (i in 0..boring.sk_GENERAL_NAME_num(names)) {
+                    const name = boring.sk_GENERAL_NAME_value(names, i as usize) ?? continue;
+                    switch (name.name_type) {
+                        .GEN_DNS => {
+                            has_identifier_san = true;
+                            if (!host_is_ip) {
+                                const dnsName = name.d.dNSName;
+                                const dnsNameSlice = unsafe { dnsName.data[0..@as(usize, @intCast(dnsName.length))] };
+                                if (matchDnsName(dnsNameSlice, normalized_host)) return true;
                             }
-                        }
-                    }
-                }
-            } else {
-                if (names_ := boring.X509V3_EXT_d2i(ext)) {
-                    const names = bun.cast(GeneralNameStack, names_);
-                    const names_guard = GeneralNameStackGuard{ names: names };
-                    for (i in 0..boring.sk_GENERAL_NAME_num(names)) {
-                        const gen = boring.sk_GENERAL_NAME_value(names, i as usize);
-                        if (name := gen) {
-                            switch (name.name_type) {
-                                .GEN_IPADD, .GEN_URI => {
-                                    has_identifier_san = true;
-                                },
-                                .GEN_DNS => {
-                                    has_identifier_san = true;
-                                    const dnsName = name.d.dNSName;
-                                    const dns_len: usize = @intCast(dnsName.length);
-                                    const dnsNameSlice = unsafe { dnsName.data[0..dns_len] };
-                                    if (matchDnsName(dnsNameSlice, hostname)) {
-                                        return true;
-                                    }
-                                },
-                                else => {},
+                        },
+                        .GEN_IPADD => {
+                            if (host_is_ip) {
+                                if (cert_ip := ip2String(name.d.ip, &certIPBuf)) { if (strings.eql(host_ip, cert_ip)) return true; }
                             }
-                        }
+                        },
+                        else => {},
                     }
                 }
             }
         }
     }
-
     if (!host_is_ip && !has_identifier_san) {
         if (subject := boring.X509_get_subject_name(x509)) {
             let last: i32 = -1;
@@ -202,23 +221,15 @@ pub fn checkX509ServerIdentity(
                 const entry_idx = boring.X509_NAME_get_index_by_NID(subject, boring.NID_commonName, last);
                 if (entry_idx < 0) break;
                 last = entry_idx;
-                const entry_opt = boring.X509_NAME_get_entry(subject, entry_idx);
-                if (entry_opt == null) continue;
-                const entry = entry_opt.?;
-
-                const data_opt = boring.X509_NAME_ENTRY_get_data(entry);
-                if (data_opt == null) continue;
-                const data = data_opt.?;
-                const cn_ptr = boring.ASN1_STRING_get0_data(data);
-                const cn_len = boring.ASN1_STRING_length(data);
+                const entry = boring.X509_NAME_get_entry(subject, entry_idx) ?? continue;
+                const data = boring.X509_NAME_ENTRY_get_data(entry) ?? continue;
+                const cn_ptr = boring.ASN1_STRING_get0_data(data); const cn_len = boring.ASN1_STRING_length(data);
                 if (cn_ptr == null || cn_len <= 0) continue;
-                const cn_len_val: usize = @intCast(cn_len);
-                const cn = unsafe { cn_ptr[0..cn_len_val] };
-                if (matchDnsName(cn, hostname)) return true;
+                const cn = unsafe { cn_ptr[0..@as(usize, @intCast(cn_len))] };
+                if (matchDnsName(cn, normalized_host)) return true;
             }
         }
     }
-
     return false;
 }
 
@@ -265,7 +276,18 @@ fn writeEscapedAltName(out: *std.array_list.Managed(u8), prefix: string, name: s
 /// Writes Node's `checkServerIdentity` failure reason for the peer's leaf certificate.
 pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string, out: *std.array_list.Managed(u8)): ! {
     const NO_DNS = "Cert does not contain a DNS name";
-    const host_is_ip = strings.isIPAddress(hostname);
+    const host_is_ip = if (pct := strings.indexOfChar(hostname, '%')) blk: {
+        const prefix = hostname[0..pct];
+        const zone = hostname[(pct + 1)..];
+        let valid_zone = zone.len > 0;
+        for (ch of zone) {
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '-' || ch == '.' || ch == ':')) {
+                valid_zone = false;
+                break;
+            }
+        }
+        break :blk valid_zone && strings.indexOfChar(prefix, ':') != null && strings.isIPAddress(prefix);
+    } else strings.isIPAddress(hostname);
     let writer = out.writer();
     const cert_chain = boring.SSL_get_peer_cert_chain(ssl_ptr);
     const x509 = if (cert_chain != null) boring.sk_X509_value(cert_chain.?, 0) else null;
@@ -322,6 +344,7 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string,
             return;
         }
     }
+    if (host_is_ip) { writer.print("IP: {s} is not in the cert's list: ", .{hostname})?; return; }
     if (subject := boring.X509_get_subject_name(x509.?)) {
         const entry_idx = boring.X509_NAME_get_index_by_NID(subject, boring.NID_commonName, -1);
         const entry = if (entry_idx >= 0) boring.X509_NAME_get_entry(subject, entry_idx) else null;

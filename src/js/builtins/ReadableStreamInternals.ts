@@ -580,6 +580,9 @@ export function readableStreamTeePullFunction(teeState, reader, shouldClone) {
   "use strict";
 
   const pullAlgorithm = function () {
+    if (teeState.flags & TeeStateFlags.closedOrErrored) {
+      return Promise.$resolve();
+    }
     if (teeState.flags & TeeStateFlags.reading) {
       teeState.flags |= TeeStateFlags.readAgain;
       return Promise.$resolve();
@@ -588,15 +591,25 @@ export function readableStreamTeePullFunction(teeState, reader, shouldClone) {
     $Promise.prototype.$then.$call(
       $readableStreamDefaultReaderRead(reader),
       function (result) {
+        if (teeState.flags & TeeStateFlags.closedOrErrored) {
+          teeState.flags &= ~TeeStateFlags.reading;
+          return;
+        }
         $assert($isObject(result));
         $assert(typeof result.done === "boolean");
         const { done, value } = result;
         if (done) {
           // close steps.
           teeState.flags &= ~TeeStateFlags.reading;
-          if (!(teeState.flags & TeeStateFlags.canceled1))
+          if (
+            !(teeState.flags & TeeStateFlags.canceled1) &&
+            $readableStreamDefaultControllerCanCloseOrEnqueue(teeState.branch1.$readableStreamController)
+          )
             $readableStreamDefaultControllerClose(teeState.branch1.$readableStreamController);
-          if (!(teeState.flags & TeeStateFlags.canceled2))
+          if (
+            !(teeState.flags & TeeStateFlags.canceled2) &&
+            $readableStreamDefaultControllerCanCloseOrEnqueue(teeState.branch2.$readableStreamController)
+          )
             $readableStreamDefaultControllerClose(teeState.branch2.$readableStreamController);
           if (!(teeState.flags & TeeStateFlags.canceled1) || !(teeState.flags & TeeStateFlags.canceled2))
             teeState.cancelPromiseCapability.resolve.$call();
@@ -619,14 +632,21 @@ export function readableStreamTeePullFunction(teeState, reader, shouldClone) {
             return;
           }
         }
-        if (!(teeState.flags & TeeStateFlags.canceled1))
+        if (
+          !(teeState.flags & TeeStateFlags.canceled1) &&
+          $readableStreamDefaultControllerCanCloseOrEnqueue(teeState.branch1.$readableStreamController)
+        )
           $readableStreamDefaultControllerEnqueue(teeState.branch1.$readableStreamController, chunk1);
-        if (!(teeState.flags & TeeStateFlags.canceled2))
+        if (
+          !(teeState.flags & TeeStateFlags.canceled2) &&
+          $readableStreamDefaultControllerCanCloseOrEnqueue(teeState.branch2.$readableStreamController)
+        )
           $readableStreamDefaultControllerEnqueue(teeState.branch2.$readableStreamController, chunk2);
         teeState.flags &= ~TeeStateFlags.reading;
 
         Promise.$resolve().$then(() => {
-          if (teeState.flags & TeeStateFlags.readAgain) pullAlgorithm();
+          if (!(teeState.flags & TeeStateFlags.closedOrErrored) && (teeState.flags & TeeStateFlags.readAgain))
+            pullAlgorithm();
         });
       },
       () => {
@@ -705,6 +725,9 @@ export function readDirectStream(stream, sink, underlyingSource) {
         if ($isPromise(prom)) {
           $markPromiseAsHandled(prom);
         }
+        if (prom && typeof prom.then === "function") {
+          prom.then(() => {}, () => {});
+        }
       } catch {}
     } else if (isAbort && reason !== undefined) {
       const cancelFn = underlyingSource?.cancel;
@@ -713,6 +736,9 @@ export function readDirectStream(stream, sink, underlyingSource) {
           var prom = cancelFn.$call(underlyingSource, reason);
           if ($isPromise(prom)) {
             $markPromiseAsHandled(prom);
+          }
+          if (prom && typeof prom.then === "function") {
+            prom.then(() => {}, () => {});
           }
         } catch {}
       }
@@ -725,7 +751,7 @@ export function readDirectStream(stream, sink, underlyingSource) {
       $putByIdDirectPrivate(s, "start", undefined);
       $putByIdDirectPrivate(s, "readableStreamController", null);
       s.$bunNativePtr = -1;
-      $putByIdDirectPrivate(s, "disturbed", true);
+      s.$disturbed = true;
       const isClosedPromise = s[Symbol.for("nodejs.webstream.isClosedPromise")];
       if (reason) {
         $putByIdDirectPrivate(s, "state", $streamErrored);
@@ -854,7 +880,7 @@ export function assignStreamIntoResumableSink(stream, sink) {
     }
     if (stream) {
       stream.$bunNativePtr = -1;
-      $putByIdDirectPrivate(stream, "disturbed", true);
+      stream.$disturbed = true;
     }
     sink = undefined;
     if (stream) {
@@ -979,6 +1005,9 @@ export function assignStreamIntoResumableSink(stream, sink) {
             try {
               const cancelPromise = cancelFn.$call(underlyingSource, reason);
               if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
+              if (cancelPromise && typeof cancelPromise.then === "function") {
+                cancelPromise.then(() => {}, () => {});
+              }
             } catch {}
           }
           underlyingSource = undefined;
@@ -1092,7 +1121,7 @@ export function assignStreamIntoResumableSink(stream, sink) {
   }
 }
 
-export async function readStreamIntoSink(stream: ReadableStream, sink, isNative) {
+export async function readStreamIntoSink(stream: ReadableStream, sink, isNative, releaseLock) {
   var didClose = false;
   var didThrow = false;
   var started = false;
@@ -1176,7 +1205,7 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
 
     throw e;
   } finally {
-    if (reader && !isNative) {
+    if (reader && !isNative && releaseLock !== false) {
       try {
         reader.releaseLock();
       } catch {}
@@ -1184,7 +1213,7 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
     }
     if (isNative && stream) {
       stream.$bunNativePtr = -1;
-      $putByIdDirectPrivate(stream, "disturbed", true);
+      stream.$disturbed = true;
     }
     sink = undefined;
     if (stream) {
@@ -1325,7 +1354,7 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
         },
         e => {
           controller._pulling = false;
-          return controller._handleError(e);
+          $handleDirectStreamError.$call(controller, e);
         },
       );
     }
@@ -1403,20 +1432,17 @@ export function tryUseReadableStreamBufferedFastPath(stream, method) {
     $putByIdDirectPrivate(stream, "reader", {});
 
     if (Bun.peek.status(promise) === "fulfilled") {
-      stream.$reader = undefined;
       $readableStreamCloseIfPossible(stream);
       return promise;
     }
 
     return promise
       .catch(e => {
-        stream.$reader = undefined;
         const cancelPromise = $readableStreamCancel(stream, e);
         if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
         return Promise.$reject(e);
       })
       .finally(() => {
-        stream.$reader = undefined;
         $readableStreamCloseIfPossible(stream);
       });
   }
@@ -1963,14 +1989,15 @@ export function readableStreamError(stream, error) {
 
   if (!reader) return;
 
-  $getByIdDirectPrivate(reader, "closedPromiseCapability").reject.$call(undefined, error);
-  const promise = $getByIdDirectPrivate(reader, "closedPromiseCapability").promise;
-  $markPromiseAsHandled(promise);
+  const closedPromiseCapability = $getByIdDirectPrivate(reader, "closedPromiseCapability");
+  if (closedPromiseCapability) {
+    closedPromiseCapability.reject.$call(undefined, error);
+    $markPromiseAsHandled(closedPromiseCapability.promise);
+  }
 
   if ($isReadableStreamDefaultReader(reader)) {
     $readableStreamDefaultReaderErrorReadRequests(reader, error);
-  } else {
-    $assert($isReadableStreamBYOBReader(reader));
+  } else if ($isReadableStreamBYOBReader(reader)) {
     const requests = $getByIdDirectPrivate(reader, "readIntoRequests");
     $putByIdDirectPrivate(reader, "readIntoRequests", $createFIFO());
     for (var request = requests.shift(); request; request = requests.shift()) $rejectPromise(request, error);
@@ -2342,15 +2369,20 @@ export function readableStreamFromAsyncIterator(target, fn) {
 
         if ($isPromise(promise) && $isPromiseFulfilled(promise)) {
           clearImmediate(immediateTask);
-          ({ value, done } = $getPromiseInternalField(promise, $promiseFieldReactionsOrResult));
+          const result = $getPromiseInternalField(promise, $promiseFieldReactionsOrResult);
+          if (!$isObject(result)) throw new TypeError("Iterator result is not an object");
+          ({ value, done } = result);
           $assert(!$isPromise(value), "Expected a value, not a promise");
         } else {
           immediateTask = setImmediate(() => immediateTask && controller?.flush?.(true));
-          ({ value, done } = await promise);
+          const result = await promise;
 
           if (cancelled) {
             return;
           }
+
+          if (!$isObject(result)) throw new TypeError("Iterator result is not an object");
+          ({ value, done } = result);
         }
 
         if (done) {
@@ -2374,7 +2406,11 @@ export function readableStreamFromAsyncIterator(target, fn) {
       // "iter" will be undefined if the stream was closed above.
 
       // Stream was closed before we tried writing to it.
-      if (closingError?.code === "ERR_INVALID_THIS") {
+      if (
+        closingError &&
+        (controller.write === $onReadableStreamDirectControllerClosedWrite ||
+          controller.write === $onReadableStreamDirectControllerClosed)
+      ) {
         if (!done) {
           await iter?.return?.();
         }
@@ -2383,22 +2419,28 @@ export function readableStreamFromAsyncIterator(target, fn) {
 
       if (closingError) {
         try {
-          if (shouldThrowToIter) {
-            await iter.throw?.(closingError);
+          if (shouldThrowToIter && iter) {
+            const returnResult = iter.return?.();
+            if (returnResult != null) {
+              try {
+                await returnResult;
+              } catch {}
+            }
           }
         } finally {
           iter = undefined;
-          // eslint-disable-next-line no-throw-literal
-          throw closingError;
         }
+        // eslint-disable-next-line no-throw-literal
+        throw closingError;
       } else {
         const endResult = await controller.end();
-        if (iter && !done) {
-          await iter.return?.();
+        if (iter) {
+          const thisIter = iter;
+          iter = undefined;
+          await thisIter.return?.();
         }
         return endResult;
       }
-      iter = undefined;
     }
   }
 
@@ -2471,6 +2513,23 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
       var source = controller.$underlyingSource;
       if (!$readableStreamDefaultControllerCanCloseOrEnqueue(controller)) return;
       controller.close();
+    } catch (e) {
+      globalThis.reportError(e);
+    } finally {
+      if (source?.$stream) {
+        source.$stream = undefined;
+      }
+
+      if (source) {
+        source.$data = undefined;
+      }
+    }
+  }
+
+  function callError(controller: ReadableStreamDefaultController, err: any) {
+    try {
+      var source = controller.$underlyingSource;
+      controller.error(err);
     } catch (e) {
       globalThis.reportError(e);
     } finally {
@@ -2559,7 +2618,7 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
     // @ts-ignore-next-line
     $stream: ReadableStream;
 
-    #onClose() {
+    #onClose(err?: any) {
       this.#closed = true;
       var controller = this.#controller?.deref?.();
       this.#controller = undefined;
@@ -2567,7 +2626,11 @@ export function createLazyLoadedStreamPrototype(): typeof ReadableStreamDefaultC
 
       $putByIdDirectPrivate(this, "stream", undefined);
       if (controller) {
-        $enqueueJob(callClose, controller);
+        if (err !== undefined) {
+          $enqueueJob(() => callError(controller, err), undefined);
+        } else {
+          $enqueueJob(callClose, controller);
+        }
       }
     }
 
@@ -2808,7 +2871,7 @@ export function withoutUTF8BOM(result) {
 export function readableStreamIntoText(stream: ReadableStream) {
   const highWaterMark = $getByIdDirectPrivate(stream, "highWaterMark");
   const [textStream, closer] = $createTextStream(highWaterMark);
-  const prom = $readStreamIntoSink(stream, textStream, false);
+  const prom = $readStreamIntoSink(stream, textStream, false, false);
 
   if (prom && $isPromise(prom)) {
     return Promise.$resolve(prom).$then(closer.promise).$then($withoutUTF8BOM);
@@ -2818,47 +2881,62 @@ export function readableStreamIntoText(stream: ReadableStream) {
 }
 
 export function readableStreamTextStream(stream: ReadableStream) {
+  let reader: ReadableStreamDefaultReader | undefined = stream.getReader();
+  stream.$disturbed = true;
   const decoder = new $TextDecoder("utf-8", { fatal: false, ignoreBOM: false });
-  const transformAlgorithm = chunk => {
-    let buffer;
-    try {
-      buffer = $TextDecoderDecode.$call(decoder, chunk, { stream: true });
-    } catch (e) {
-      return Promise.$reject(e);
-    }
-    if (buffer) {
-      const controller = $getByIdDirectPrivate(transform, "controller");
-      $transformStreamDefaultControllerEnqueue(controller, buffer);
-    }
-    return Promise.$resolve();
-  };
-  const flushAlgorithm = () => {
-    let buffer;
-    try {
-      buffer = $TextDecoderDecode.$call(decoder, undefined, { stream: false });
-    } catch (e) {
-      return Promise.$reject(e);
-    }
-    if (buffer) {
-      const controller = $getByIdDirectPrivate(transform, "controller");
-      $transformStreamDefaultControllerEnqueue(controller, buffer);
-    }
-    return Promise.$resolve();
-  };
-  const transform = $createTransformStream(
-    () => Promise.$resolve(),
-    transformAlgorithm,
-    flushAlgorithm,
-    1,
-    undefined,
-    1,
-    undefined,
-  );
-  const readable = $getByIdDirectPrivate(transform, "readable");
-  const writable = $getByIdDirectPrivate(transform, "internalWritable");
-  const promise = $readableStreamPipeToWritableStream(stream, writable, false, false, false, undefined);
-  $markPromiseAsHandled(promise);
-  return readable;
+  return new ReadableStream({
+    async pull(controller) {
+      while (true) {
+        const r = reader;
+        if (!r) {
+          controller.close();
+          return;
+        }
+        const { value, done } = await r.read();
+        if (done) {
+          if (reader === r) {
+            reader = undefined;
+            r.releaseLock();
+          }
+          const tail = $TextDecoderDecode.$call(decoder, undefined, { stream: false });
+          if (tail) {
+            controller.enqueue(tail);
+          }
+          controller.close();
+          return;
+        }
+        let text;
+        try {
+          text = $TextDecoderDecode.$call(decoder, value, { stream: true });
+        } catch (e) {
+          if (reader === r) {
+            reader = undefined;
+            try {
+              await r.cancel(e);
+            } finally {
+              r.releaseLock();
+            }
+          }
+          throw e;
+        }
+        if (text) {
+          controller.enqueue(text);
+          return;
+        }
+      }
+    },
+    async cancel(reason) {
+      if (reader) {
+        const r = reader;
+        reader = undefined;
+        try {
+          await r.cancel(reason);
+        } finally {
+          r.releaseLock();
+        }
+      }
+    },
+  });
 }
 
 export function readableStreamToArrayBufferDirect(

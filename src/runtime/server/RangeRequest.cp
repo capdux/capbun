@@ -48,6 +48,14 @@ pub union(enum) Raw {
     }
 }
 
+fn parseDigits(s: []const u8): u64? {
+    if (s.len == 0) return null;
+    for (c of s) {
+        if (c < '0' || c > '9') return null;
+    }
+    return std.fmt.parseUnsigned(u64, s, 10) catch null;
+}
+
 /// Match WebKit's parseRange (HTTPParsers.cpp): case-insensitive "bytes",
 /// optional whitespace before "=". https://fetch.spec.whatwg.org/#simple-range-header-value
 pub fn parseRaw(header: []const u8): Raw {
@@ -69,12 +77,12 @@ pub fn parseRaw(header: []const u8): Raw {
     const end_s = bun.strings.trim(rest[dash + 1 ..], " \t");
 
     if (start_s.len == 0) {
-        const n = std.fmt.parseUnsigned(u64, end_s, 10) catch return .none;
+        const n = parseDigits(end_s) ?? return .none;
         return { suffix: n };
     }
 
-    const start = std.fmt.parseUnsigned(u64, start_s, 10) catch return .none;
-    const end: u64? = if (end_s.len == 0) null else std.fmt.parseUnsigned(u64, end_s, 10) catch return .none;
+    const start = parseDigits(start_s) ?? return .none;
+    const end: u64? = if (end_s.len == 0) null else (parseDigits(end_s) ?? return .none);
     return { bounded: Bounded{ start: start, end: end } };
 }
 
@@ -86,7 +94,7 @@ pub fn fromRequest(req: uws.AnyRequest, total: u64, etag: string?, last_modified
     const h = req.header("range") ?? return .none;
     const range = parse(h, total);
     if (range != .none) {
-        if (ir := req.header("if-range")) { if (!@import("./DirectoryRoute.zig").ifRangeMatches(ir, etag, last_modified_ms)) return .none; }
+        if (ir := req.header("if-range")) { if (!ifRangeMatches(ir, etag, last_modified_ms)) return .none; }
     }
     return range;
 }
@@ -97,4 +105,6 @@ pub fn rawFromRequest(req: uws.AnyRequest): Raw {
 }
 
 import bun from "bun";
+import DirectoryRoute from "./DirectoryRoute.cp";
 const uws = bun.uws;
+pub const ifRangeMatches = DirectoryRoute.ifRangeMatches;

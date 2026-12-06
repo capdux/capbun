@@ -1577,6 +1577,7 @@ pub fn closeWithError(self: *@This()) bun.sys.Maybe(void) {
             self.onEnd = null;
             self.end_ctx = null;
             self.done = true;
+            self.requested_end = true;
             _ = self.unregisterAutoFlusher();
             const res_opt = self.res;
             self.res = null;
@@ -1590,14 +1591,6 @@ pub fn closeWithError(self: *@This()) bun.sys.Maybe(void) {
             _ = self.pending.deinit();
             _ = self.signal.close(null);
             _ = self.finalize();
-            if (res_opt) |res| {
-                _ = &res;
-                if (@hasDecl(UWSResponse, "forceClose")) {
-                    _ = res.forceClose();
-                } else {
-                    _ = res.endWithoutBody(true);
-                }
-            }
             return .success;
     }
 
@@ -1679,7 +1672,6 @@ pub fn abort(self: *@This()) void {
             _ = self.finalize();
             if ((!self.signal.isDead())) {
                 _ = self.signal.close(null);
-                _ = self.signal.clear();
             }
     }
 

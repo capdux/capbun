@@ -127,6 +127,7 @@ pub struct ValidateObjectOptions {
     fn ZigGlobalObject__readableStreamToJSON(global: *JSGlobalObject, stream: JSValue): JSValue;
     fn ZigGlobalObject__readableStreamToFormData(global: *JSGlobalObject, stream: JSValue, boundary: JSValue): JSValue;
     fn ZigGlobalObject__readableStreamToBlob(global: *JSGlobalObject, stream: JSValue): JSValue;
+    fn ZigGlobalObject__readableStreamToBlobWithType(global: *JSGlobalObject, stream: JSValue, content_type: JSValue): JSValue;
     fn ZigGlobalObject__makeNapiEnvForFFI(global: *JSGlobalObject): *napi.NapiEnv;
     fn JSC__JSGlobalObject__bunVM(global: *JSGlobalObject): *VM;
     fn JSC__JSGlobalObject__vm(global: *JSGlobalObject): *VM;
@@ -818,6 +819,10 @@ inline fn argsIsEmpty(comptime T: type): bool {
 
     pub fn readableStreamToBlob(*_, value: JSValue): JSValue {
         return ZigGlobalObject__readableStreamToBlob(_, value);
+    }
+
+    pub fn readableStreamToBlobWithType(*_, value: JSValue, content_type: JSValue): JSValue {
+        return ZigGlobalObject__readableStreamToBlobWithType(_, value, content_type);
     }
 
     pub fn readableStreamToFormData(*_, value: JSValue, content_type: JSValue): JSValue {

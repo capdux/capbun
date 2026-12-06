@@ -135,7 +135,7 @@ pub struct _Handler<const ssl: bool> {
                 if (client.state.request_stage != .pending && client.state.request_stage != .opened) {
                     return;
                 }
-                if (client.flags.reject_unauthorized) {
+                if (client.flags.reject_unauthorized || (client.signals.get(.cert_errors) && !client.flags.did_have_handshaking_error)) {
                     const ssl_ptr: *bun.BoringSSL.c.SSL = unsafe { @ptrCast(socket.getNativeHandle()) };
                     if (!client.checkServerIdentity(comptime ssl, socket, handshake_error, ssl_ptr, true)) {
                         return;
@@ -146,12 +146,18 @@ pub struct _Handler<const ssl: bool> {
                     // Peer chain + hostname verified: let the session sink
                     // flush its pending TLS 1.2 ticket (parked before this
                     // dispatch) and cache later TLS 1.3 tickets directly.
-                    bun.http.session_cache.arm(ssl_ptr);
+                    if (client.flags.reject_unauthorized) {
+                        bun.http.session_cache.arm(ssl_ptr);
+                    }
                 }
 
                 return client.firstCall(comptime ssl, socket);
             } else {
                 if (client.flags.did_have_handshaking_error) {
+                    if (handshake_error.error_no == -46) {
+                        client.closeAndFail(error.ConnectionClosed, comptime ssl, socket);
+                        return;
+                    }
                     client.closeAndFail(bun.BoringSSL.c.getCertErrorFromNo(handshake_error.error_no), comptime ssl, socket);
                     return;
                 }
@@ -191,6 +197,29 @@ pub struct _Handler<const ssl: bool> {
             return session.onClose(error.ConnectionClosed);
         }
         bun.http.unregisterAbortTrackerForSocket(ssl, socket);
+    }
+    static fn onSSLError(
+        ptr: AnyPtr,
+        socket: SocketHandler(ssl),
+        code: [*:0]const u8,
+        message: [*:0]const u8,
+    ) {
+        * = code;
+        * = message;
+        const tagged = HTTPContext(ssl).getTagged(ptr);
+        if (client := tagged.get(bun.http)) {
+            if (client.retriesOnClose()) {
+                return;
+            }
+            client.closeAndFail(error.EPROTO, comptime ssl, socket);
+            return;
+        }
+        if (session := tagged.get(bun.http.H2.ClientSession)) {
+            HTTPContext(ssl).terminateSocket(socket);
+            session.onClose(error.EPROTO);
+            return;
+        }
+        HTTPContext(ssl).terminateSocket(socket);
     }
 
     static fn addMemoryBackToPool(pooled: *_PooledSocket<ssl>) {
@@ -787,7 +816,9 @@ export class HTTPContext<const ssl: bool> {
                 else => error.FailedToOpenSocket,
             };
         }
-        _.sslCtx().setup();
+        if (opts.ssl_ciphers == null) {
+            _.sslCtx().setup();
+        }
         _.group.init(bun.http.http_thread.loop.loop, null, _);
     }
 

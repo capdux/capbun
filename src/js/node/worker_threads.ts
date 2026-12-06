@@ -10,7 +10,7 @@ const { throwNotImplemented, warnNotImplementedOnce } = require("internal/shared
 type WebWorkerConstructor = new (
   ...args: [...ConstructorParameters<typeof globalThis.Worker>, nodeWorker: Worker]
 ) => InstanceType<typeof globalThis.Worker>;
-const SHARE_ENV = Symbol("nodejs.worker_threads.SHARE_ENV");
+const SHARE_ENV = Symbol.for("nodejs.worker_threads.SHARE_ENV");
 
 const isMainThread = Bun.isMainThread;
 const {

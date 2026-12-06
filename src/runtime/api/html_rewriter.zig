@@ -401,14 +401,16 @@ pub fn connect(self: *BufferOutputInputSink, _: jsc.WebCore.streams.Signal) bun.
 pub fn writeBytes(self: *BufferOutputInputSink, bytes: bun.ByteList, comptime deinit_: bool, comptime is_done: bool) jsc.WebCore.streams.Result.Writable {
             const len = bytes.len;
             const is_async = (self.owner.tmp_sync_error == null);
+            self.owner.in_input_write = true;
             const ok = self.owner.writeInputChunk(bytes.slice(), is_async);
+            self.owner.in_input_write = false;
             if (comptime deinit_) {
                 var mut_bytes = bytes;
                 _ = &mut_bytes;
                 _ = mut_bytes.deinit(bun.default_allocator);
             }
             if ((!ok)) {
-                return .{ .err = bun.sys.Error{ .errno = 1 } };
+                return (if (comptime deinit_) jsc.WebCore.streams.Result.Writable{ .owned_and_done = len } else jsc.WebCore.streams.Result.Writable{ .temporary_and_done = len });
             }
             if (comptime is_done) {
                 _ = self.owner.endInput(is_async);
@@ -477,6 +479,7 @@ pub const BufferOutputSinkImpl = struct {
     input_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
     input_js_sink: ?*bun.webcore.Sink.ArrayBufferSink.JSSink = null,
     input_sink_handler: BufferOutputInputSink = undefined,
+    in_input_write: bool = false,
     input_sink: jsc.WebCore.Sink = undefined,
 
 pub fn init(context: *LOLHTMLContext, global: *JSGlobalObject, original: *Response, builder: *LOLHTML.HTMLRewriter.Builder, throw_on_sync_error: bool) bun.JSError!jsc.JSValue {
@@ -819,7 +822,9 @@ pub fn handleInputStreamResolve(self: *BufferOutputSinkImpl, is_async: bool) voi
                 _ = rs.done(self.global);
             }
             _ = self.endInput(is_async);
-            _ = self.detachInputStream(false);
+            if ((!self.in_input_write)) {
+                _ = self.detachInputStream(false);
+            }
     }
 
 pub fn handleInputStreamReject(self: *BufferOutputSinkImpl, e: JSValue, is_async: bool) void {
@@ -831,7 +836,9 @@ pub fn handleInputStreamReject(self: *BufferOutputSinkImpl, e: JSValue, is_async
                 _ = e.ensureStillAlive();
                 _ = self.failWithBodyError(.{ .JSValue = jsc.Strong.Optional.create(e, self.global) }, is_async);
             }
-            _ = self.detachInputStream(false);
+            if ((!self.in_input_write)) {
+                _ = self.detachInputStream(false);
+            }
     }
 
 pub fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.streams.Result, allocator: std.mem.Allocator) void {
@@ -865,10 +872,12 @@ pub fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.st
                 if ((was_strong == .Strong)) {
                     _ = js_err.unprotect();
                 }
-                if (sink.input_readable_stream_ref.get(sink.global)) |rs| {
-                    _ = &rs;
-                    _ = rs.done(sink.global);
+                if (sink.input_byte_stream) |bs| {
+                    _ = &bs;
+                    _ = bs.unpipeWithoutDeref();
+                    sink.input_byte_stream = null;
                 }
+                _ = sink.input_readable_stream_ref.deinit();
                 _ = sink.failWithBodyError(.{ .JSValue = jsc.Strong.Optional.create(js_err, sink.global) }, true);
                 _ = sink.detachInputStream(false);
                 return;
@@ -931,7 +940,9 @@ pub fn failWithBodyError(self: *BufferOutputSinkImpl, err: jsc.WebCore.Body.Valu
                     _ = mut_err.deinit();
                 }
             }
-            _ = self.detachInputStream(false);
+            if ((!self.in_input_write)) {
+                _ = self.detachInputStream(false);
+            }
     }
 
 pub fn writeInputChunk(self: *BufferOutputSinkImpl, chunk: []const u8, is_async: bool) bool {
@@ -2314,7 +2325,7 @@ pub fn callback(handler: *HandlerType, value: *LOLHTMLType) bool {
             defer if (!___guard_scope_moved) { ___guard_scope_moved = true; const __T = @TypeOf(_guard_scope); if (@typeInfo(__T) == .optional) { if (_guard_scope) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_scope.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_scope; _drop_val.__cp_deinit(); } };
             const result = (blk_catch_0: { break :blk_catch_0 (((@field(handler, callback_name)).?.call(handler.global, (if (comptime @hasField(HandlerType, "thisObject")) @field(handler, "thisObject") else JSValue.zero), (&.{ wrapper.toJS(handler.global) }))) catch |__ce_0| { _ = &__ce_0; if (scope.exception()) |exc| {
                 _ = &exc;
-                const exc_value = exc.value();
+                const exc_value = exc.getValue();
                 if (handler.global.bunVM().unhandled_pending_rejection_to_capture) |err_ptr| {
                     _ = &err_ptr;
                     err_ptr.* = exc_value;
@@ -2325,7 +2336,7 @@ pub fn callback(handler: *HandlerType, value: *LOLHTMLType) bool {
             return true; }); });
             if (scope.exception()) |exc| {
                 _ = &exc;
-                const exc_value = exc.value();
+                const exc_value = exc.getValue();
                 if (handler.global.bunVM().unhandled_pending_rejection_to_capture) |err_ptr| {
                     _ = &err_ptr;
                     err_ptr.* = exc_value;

@@ -99,7 +99,7 @@ export @root @value struct ProxyTunnel {
 
     static fn progressUpdateForProxySocket(client: *HTTPClient, proxy: *ProxyTunnel) {
         switch (proxy.socket) {
-            .ssl => |socket| client.progressUpdate(true, &bun.http.http_thread.https_context, socket),
+            .ssl => |socket| client.progressUpdate(true, client.getSslCtx(true), socket),
             .tcp => |socket| client.progressUpdate(false, &bun.http.http_thread.http_context, socket),
             .none => {},
         }
@@ -143,7 +143,7 @@ export @root @value struct ProxyTunnel {
                 .proxy_headers => {
                     switch (proxy.socket) {
                         .ssl => |socket| {
-                            client.handleOnDataHeaders(true, decoded_data, &bun.http.http_thread.https_context, socket);
+                            client.handleOnDataHeaders(true, decoded_data, client.getSslCtx(true), socket);
                         },
                         .tcp => |socket| {
                             client.handleOnDataHeaders(false, decoded_data, &bun.http.http_thread.http_context, socket);
@@ -256,6 +256,14 @@ export @root @value struct ProxyTunnel {
         }
     }
 
+    static fn onSSLError(client: *HTTPClient, code: [*:0]const u8, message: [*:0]const u8) {
+        * = code;
+        * = message;
+        if (proxy := client.proxy_tunnel) {
+            proxy.shutdown_err = error.EPROTO;
+        }
+    }
+
     static fn onClose(client: *HTTPClient) {
         const proxy_opt = client.proxy_tunnel;
         if (proxy := proxy_opt) {
@@ -279,6 +287,26 @@ export @root @value struct ProxyTunnel {
                     bun.http.http_thread.scheduleProxyDeref(proxy);
                     return;
                 }
+            }
+
+            if (client.retriesOnClose()) {
+                client.proxy_tunnel = null;
+                switch (proxy.socket) {
+                    .ssl => |socket| {
+                        HTTPContext(true).terminateSocket(socket);
+                    },
+                    .tcp => |socket| {
+                        HTTPContext(false).terminateSocket(socket);
+                    },
+                    .none => {},
+                }
+                proxy.detachAndDeref();
+                bun.http.http_thread.scheduleProxyDeref(proxy);
+                client.allow_retry = false;
+                client.flags.proxy_tunneling = false;
+                client.state.response_message_buffer.deinit();
+                client.start(client.state.original_request_body, client.state.body_out_str.?);
+                return;
             }
 
             const err = proxy.shutdown_err;
@@ -308,6 +336,7 @@ export @root @value struct ProxyTunnel {
             onData: ProxyTunnel.onData,
             onHandshake: ProxyTunnel.onHandshake,
             onClose: ProxyTunnel.onClose,
+            onSSLError: ProxyTunnel.onSSLError,
             write: ProxyTunnel.writeEncrypted,
             ctx: client,
         }) catch (e) {

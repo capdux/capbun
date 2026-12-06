@@ -473,7 +473,24 @@ pub struct BodyAbortListener {
     const RespVoid = void;
     fn writeFormat(*_, comptime Formatter: type, formatter: *Formatter, writer: auto, comptime enable_ansi_colors: bool): RespVoid ! anyerror {
         const Writer = @TypeOf(writer);
-        const body_len = _.#body.len();
+        let body_len = _.#body.len();
+        if (_.#body.value == .Locked) {
+            if (readable := _.getBodyReadableStream(formatter.globalThis)) {
+                switch (readable.ptr) {
+                    .Bytes bytes => {
+                        if (bytes.size_hint > 0) {
+                            body_len = bytes.size_hint;
+                        }
+                    },
+                    .File file => {
+                        if (sz := file.max_size) {
+                            body_len = @truncate(sz);
+                        }
+                    },
+                    else => {},
+                }
+            }
+        }
         if (body_len != Blob.max_size) {
             writer.print("Response ({f}) {{\n", .{bun.fmt.size(body_len, .{})})?;
         } else {
@@ -834,7 +851,7 @@ pub struct BodyAbortListener {
                 status_code: 302,
             },
             #body: Body{
-                value: .Empty,
+                value: .Null,
             },
             #url: bun.String.empty,
         };
@@ -892,7 +909,7 @@ pub struct BodyAbortListener {
                     status_code: 0,
                 },
                 #body: Body{
-                    value: .Empty,
+                    value: .Null,
                 },
             },
         );

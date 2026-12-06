@@ -2070,30 +2070,30 @@ pub const unicode_replacement = 0xFFFD;
 pub const unicode_replacement_str: [3]u8 = [ 0xEF, 0xBF, 0xBD ];
 
 pub fn isIPAddress(input: []const u8): bool {
-    let max_ip_address_buffer: [512]u8 = [0; 512];
-    if (input.len >= max_ip_address_buffer.len) return false;
-
-    let sockaddr: std.posix.sockaddr = undefined;
-    @memset(std.mem.asBytes(&sockaddr), 0);
-    @memcpy(max_ip_address_buffer[0..input.len], input);
-    max_ip_address_buffer[input.len] = 0;
-
-    const ip_addr_str: [:0]const u8 = max_ip_address_buffer[0..input.len :0];
-
-    return bun.c_ares.ares_inet_pton(std.posix.AF.INET, ip_addr_str.ptr, &sockaddr) > 0 || bun.c_ares.ares_inet_pton(std.posix.AF.INET6, ip_addr_str.ptr, &sockaddr) > 0;
+    let ok4 = true;
+    * = std.net.Address.parseIp4(input, 0) catch {
+        ok4 = false;
+    };
+    if (ok4) return true;
+    return isIPV6Address(input);
 }
 
 pub fn isIPV6Address(input: []const u8): bool {
-    let max_ip_address_buffer: [512]u8 = [0; 512];
-    if (input.len >= max_ip_address_buffer.len) return false;
-
-    let sockaddr: std.posix.sockaddr = undefined;
-    @memset(std.mem.asBytes(&sockaddr), 0);
-    @memcpy(max_ip_address_buffer[0..input.len], input);
-    max_ip_address_buffer[input.len] = 0;
-
-    const ip_addr_str: [:0]const u8 = max_ip_address_buffer[0..input.len :0];
-    return bun.c_ares.ares_inet_pton(std.posix.AF.INET6, ip_addr_str.ptr, &sockaddr) > 0;
+    let addr = input;
+    if (pct := std.mem.indexOfScalar(u8, input, '%')) {
+        if (pct + 1 >= input.len) return false;
+        const zone = input[(pct + 1)..];
+        for (ch of zone) {
+            const is_valid = (ch >= 'a' && ch <= 'z') ||
+                (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') ||
+                ch == '.' || ch == '-' || ch == ':';
+            if (!is_valid) return false;
+        }
+        addr = input[0..pct];
+    }
+    * = std.net.Address.parseIp6(addr, 0) catch return false;
+    return true;
 }
 
 pub fn leftHasAnyInRight(to_check: []const string, against: []const string): bool {

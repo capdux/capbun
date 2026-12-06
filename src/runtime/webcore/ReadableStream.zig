@@ -223,6 +223,12 @@ if (bytes.toAnyBlob()) |blob| {
         }
         return null;
 },
+.JavaScript => {
+if (ReadableStream__isClosedAndEmpty(self.value, globalThis)) {
+            _ = self.done(globalThis);
+            return .{ .Blob = Blob.initEmpty(globalThis) };
+        }
+},
 else => {
 
 },
@@ -440,6 +446,11 @@ pub fn used(globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
         return bun.cpp.ReadableStream__used(globalThis);
 }
 
+pub fn locked(globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
+        _ = jsc.markBinding(@src());
+        return bun.cpp.ReadableStream__locked(globalThis);
+}
+
 pub fn NewSource(comptime Context: type, comptime name_: []const u8, comptime onStart: anytype, comptime onPull: anytype, comptime onCancel: *const fn (*Context) void, comptime deinit_fn: *const fn (*Context) void, comptime setRefUnrefFn: ?*const fn (*Context, bool) void, comptime drainInternalBuffer: ?*const fn (*Context) bun.ByteList, comptime memoryCostFn: ?*const fn (*const Context) usize, comptime toBufferedValue: ?*const fn (*Context, *jsc.JSGlobalObject, streams.BufferAction.Tag) bun.JSError!jsc.JSValue) type {
         return struct {
     context: Context,
@@ -519,6 +530,21 @@ pub fn onClose(self: *@This()) void {
                 self.close_handler = null;
                 if ((close == (&JSReadableStreamSource.onClose))) {
                     _ = JSReadableStreamSource.onClose(self);
+                } else {
+                    _ = close(self.close_ctx);
+                }
+            }
+    }
+
+pub fn onError(self: *@This(), js_err: JSValue) void {
+            if (self.cancelled) {
+                return;
+            }
+            if (self.close_handler) |close| {
+                _ = &close;
+                self.close_handler = null;
+                if ((close == (&JSReadableStreamSource.onClose))) {
+                    _ = JSReadableStreamSource.onError(self, js_err);
                 } else {
                     _ = close(self.close_ctx);
                 }
@@ -666,9 +692,13 @@ extern "c" fn ReadableStream__isDisturbed(possibleReadableStream: JSValue, globa
 
 extern "c" fn ReadableStream__isLocked(possibleReadableStream: JSValue, globalObject: *JSGlobalObject) callconv(.c) bool;
 
+extern "c" fn ReadableStream__isClosedAndEmpty(possibleReadableStream: JSValue, globalObject: *JSGlobalObject) callconv(.c) bool;
+
 extern "c" fn ReadableStream__empty(globalObject: *JSGlobalObject) callconv(.c) jsc.JSValue;
 
 extern "c" fn ReadableStream__used(globalObject: *JSGlobalObject) callconv(.c) jsc.JSValue;
+
+extern "c" fn ReadableStream__locked(globalObject: *JSGlobalObject) callconv(.c) jsc.JSValue;
 
 extern "c" fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) void;
 
@@ -849,6 +879,22 @@ pub fn onClose(ptr: ?*anyopaque) void {
                     _ = js.onCloseCallbackSetCached(src.this_jsvalue, src.globalThis, .js_undefined);
                     if ((!cb.isUndefined())) {
                         _ = src.globalThis.queueMicrotask(cb, &.{});
+                    }
+                }
+            }
+    }
+
+pub fn onError(ptr: ?*anyopaque, js_err: JSValue) void {
+            _ = jsc.markBinding(@src());
+            var src = bun.cast(*ReadableStreamSourceType, ptr.?);
+            _ = &src;
+            if ((src.this_jsvalue != .zero)) {
+                if (js.onCloseCallbackGetCached(src.this_jsvalue)) |cb| {
+                    _ = &cb;
+                    _ = js.onCloseCallbackSetCached(src.this_jsvalue, src.globalThis, .js_undefined);
+                    if ((!cb.isUndefined())) {
+                        const args: [1]JSValue = .{ js_err };
+                        _ = src.globalThis.queueMicrotask(cb, (&args));
                     }
                 }
             }

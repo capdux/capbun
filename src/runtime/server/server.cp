@@ -782,6 +782,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             h3_closing: bool = false,
         } = .{},
 
+        active_dispatch_ctx: (*RequestContext)? = null,
+
         plugins: (*ServePlugins)? = null,
 
         dev_server: (*bun.bake.DevServer)?,
@@ -1997,6 +1999,14 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     ws.handler.app = null;
                 }
                 _.flags.terminated = true;
+                if (ctx := _.active_dispatch_ctx) {
+                    if (req := ctx.req) {
+                        if (request := ctx.request_weakref.get()) {
+                            ctx.toAsyncWithoutAbortHandler(req, request);
+                        }
+                        ctx.req = null;
+                    }
+                }
                 _.app.?.close();
             }
         }
@@ -2636,6 +2646,17 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 .specific => |m| m,
             }) ?? return;
 
+            if (comptime Ctx == RequestContext) {
+                server.active_dispatch_ctx = prepared.ctx;
+            }
+            defer {
+                if (comptime Ctx == RequestContext) {
+                    if (server.active_dispatch_ctx == prepared.ctx) {
+                        server.active_dispatch_ctx = null;
+                    }
+                }
+            }
+
             const server_request_list = js.routeListGetCached(server.jsValueAssertAlive()).?;
             const callRoute = if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute;
             const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| server.globalThis.takeException(err);
@@ -2650,7 +2671,15 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         fn handleRequestFor(*_, comptime Ctx: type, should_deinit_context: *bool, prepared: PreparedRequestFor(Ctx), req: *Ctx.Req, response_value: jsc.JSValue) {
             const ctx = prepared.ctx;
 
+            if (comptime Ctx == RequestContext) {
+                _.active_dispatch_ctx = ctx;
+            }
             defer {
+                if (comptime Ctx == RequestContext) {
+                    if (_.active_dispatch_ctx == ctx) {
+                        _.active_dispatch_ctx = null;
+                    }
+                }
                 // uWS request will not live longer than this function
                 prepared.request_object.request_context.detachRequest();
             }
@@ -2681,8 +2710,24 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         }
 
         fn onRequestFor(*_, comptime Ctx: type, req: *Ctx.Req, resp: *Ctx.Resp) {
+            if (!_.vm.scriptAllowed()) {
+                resp.writeStatus("503 Service Unavailable");
+                resp.endWithoutBody(comptime !Ctx.is_h3);
+                return;
+            }
             let should_deinit_context = false;
             const prepared = _.prepareJsRequestContextFor(Ctx, req, resp, &should_deinit_context, .yes, null) ?? return;
+
+            if (comptime Ctx == RequestContext) {
+                _.active_dispatch_ctx = prepared.ctx;
+            }
+            defer {
+                if (comptime Ctx == RequestContext) {
+                    if (_.active_dispatch_ctx == prepared.ctx) {
+                        _.active_dispatch_ctx = null;
+                    }
+                }
+            }
 
             bun.assert(_.config.onRequest != .zero);
 
@@ -2714,6 +2759,16 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 };
             }
             const ctx = prepared.ctx;
+            if (req == .stack) {
+                _.active_dispatch_ctx = ctx;
+            }
+            defer {
+                if (req == .stack) {
+                    if (_.active_dispatch_ctx == ctx) {
+                        _.active_dispatch_ctx = null;
+                    }
+                }
+            }
 
             bun.assert(callback != .zero);
             const args = .{prepared.js_request} ++ extra_args;
@@ -2966,6 +3021,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             let should_deinit_context = false;
             let prepared = server.prepareJsRequestContext(req, resp, &should_deinit_context, .no, method) ?? return;
+            server.active_dispatch_ctx = prepared.ctx;
+            defer {
+                if (server.active_dispatch_ctx == prepared.ctx) {
+                    server.active_dispatch_ctx = null;
+                }
+            }
             prepared.ctx.upgrade_context = upgrade_ctx; // set the upgrade context
             const server_request_list = js.routeListGetCached(server.jsValueAssertAlive()).?;
             const response_value = bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, &prepared.js_request, req }) catch |err| server.globalThis.takeException(err);
@@ -3016,6 +3077,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             ));
             ctx.upgrade_context = upgrade_ctx;
             ctx.request_weakref = .initRef(request_object);
+            _.active_dispatch_ctx = ctx;
+            defer {
+                if (_.active_dispatch_ctx == ctx) {
+                    _.active_dispatch_ctx = null;
+                }
+            }
             // We keep the Request object alive for the duration of the request so that we can remove the pointer to the UWS request object.
             let args: [2]jsc.JSValue = [
                 request_object.toJS(_.globalThis),

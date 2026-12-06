@@ -1271,6 +1271,15 @@ private:
     const X509* cert_ = nullptr;
 };
 
+namespace X509CheckFlags {
+inline constexpr int kAlwaysCheckSubject = 1 << 0;
+inline constexpr int kNoWildcards = 1 << 1;
+inline constexpr int kNoPartialWildcards = 1 << 2;
+inline constexpr int kMultiLabelWildcards = 1 << 3;
+inline constexpr int kNeverCheckSubject = 1 << 5;
+inline constexpr int kSingleLabelSubdomains = 1 << 6;
+} // namespace X509CheckFlags
+
 class X509Pointer final {
     WTF_MAKE_TZONE_ALLOCATED(X509Pointer);
 

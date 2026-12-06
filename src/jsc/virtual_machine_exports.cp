@@ -162,7 +162,7 @@ struct _HandledPromiseContext {
 }
 
 @export @c fn Bun__setTLSRejectUnauthorizedValue(value: i32) {
-    VirtualMachine.get().default_tls_reject_unauthorized = value != 0;
+    VirtualMachine.get().default_tls_reject_unauthorized = if (value < 0) null else value != 0;
 }
 
 @export @c fn Bun__getTLSRejectUnauthorizedValue(): i32 {

@@ -362,7 +362,11 @@ pub fn assignToStream(globalThis: *JSGlobalObject, stream: JSValue, ptr: *anyopa
 
 pub fn onClose(ptr: JSValue, reason: JSValue) void {
             _ = jsc.markBinding(@src());
-            const globalThis = jsc.VirtualMachine.get().global;
+            const vm = jsc.VirtualMachine.get();
+            if ((!vm.scriptAllowed())) {
+                return;
+            }
+            const globalThis = vm.global;
             return (blk_catch_0: { break :blk_catch_0 ((jsc.fromJSHostCallGeneric(globalThis, @src(), onCloseExtern, .{ ptr, reason })) catch |__ce_0| { _ = &__ce_0; return; }); });
     }
 

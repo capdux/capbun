@@ -377,6 +377,10 @@ fn onAborted(_: *FileResponseStream, _: AnyResponse) {
         _.detachResp();
         (_.on_abort ?? _.on_complete)(_.ctx, _.resp);
     }
+    const _read_guard = if (_.mode == .reader) brk: {
+        _.reader.pause();
+        break :brk _.takeReadRef();
+    } else OptDerefGuard(*FileResponseStream){ .val: null };
     _.finish();
 }
 
@@ -388,6 +392,10 @@ fn failWith(_: *FileResponseStream, err: bun.sys.Error) {
         _.resp.forceClose();
         _.on_error(_.ctx, _.resp, err);
     }
+    const _read_guard = if (_.mode == .reader) brk: {
+        _.reader.pause();
+        break :brk _.takeReadRef();
+    } else OptDerefGuard(*FileResponseStream){ .val: null };
     _.finish();
 }
 
@@ -412,7 +420,7 @@ fn finish(_: *FileResponseStream) {
     if (!_.state.response_done) {
         _.state.response_done = true;
         _.detachResp();
-        _.resp.endWithoutBody(_.resp.shouldCloseConnection());
+        _.resp.end("", _.resp.shouldCloseConnection());
         _.on_complete(_.ctx, _.resp);
     }
 

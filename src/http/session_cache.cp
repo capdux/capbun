@@ -21,6 +21,7 @@ struct CacheEntry {
     hostname: []u8,
     port: u16,
     proxy_auth_hash: u64,
+    unix_socket_hash: u64,
     session: (*SSL_SESSION)?,
 
     fn deinit(*_) {
@@ -52,6 +53,7 @@ pub struct SessionCache {
         hostname: []const u8,
         port: u16,
         proxy_auth_hash: u64,
+        unix_socket_hash: u64,
     ): (*SSL_SESSION)? {
         if (hostname.len > MAX_KEEPALIVE_HOSTNAME) {
             return null;
@@ -61,6 +63,7 @@ pub struct SessionCache {
             const e = _.entries.items[idx];
             if (e.port == port &&
                 e.proxy_auth_hash == proxy_auth_hash &&
+                e.unix_socket_hash == unix_socket_hash &&
                 bun.strings.eqlLong(e.hostname, hostname, true))
             {
                 let removed = _.entries.orderedRemove(idx);
@@ -79,6 +82,7 @@ pub struct SessionCache {
         hostname: []const u8,
         port: u16,
         proxy_auth_hash: u64,
+        unix_socket_hash: u64,
         session: *SSL_SESSION,
     ) {
         if (hostname.len > MAX_KEEPALIVE_HOSTNAME) {
@@ -91,6 +95,7 @@ pub struct SessionCache {
             const e = _.entries.items[idx];
             if (e.port == port &&
                 e.proxy_auth_hash == proxy_auth_hash &&
+                e.unix_socket_hash == unix_socket_hash &&
                 bun.strings.eqlLong(e.hostname, hostname, true))
             {
                 let removed = _.entries.orderedRemove(idx);
@@ -111,6 +116,7 @@ pub struct SessionCache {
             hostname: host_copy,
             port: port,
             proxy_auth_hash: proxy_auth_hash,
+            unix_socket_hash: unix_socket_hash,
             session: session,
         }) catch {
             bun.default_allocator.free(host_copy);
@@ -124,6 +130,7 @@ pub struct SessionSink {
     hostname: []u8,
     port: u16,
     proxy_auth_hash: u64,
+    unix_socket_hash: u64,
     armed: bool = false,
     pending: (*SSL_SESSION)? = null,
 
@@ -164,6 +171,7 @@ fn sinkOnNewSession(owner: *!?, session_opt: (*SSL_SESSION)?) callconv(.c) {
             sink.hostname,
             sink.port,
             sink.proxy_auth_hash,
+            sink.unix_socket_hash,
             session,
         );
     } else {
@@ -184,7 +192,6 @@ fn sinkOnFree(owner: *!?) callconv(.c) {
 pub fn eligible(client: *HTTPMod.HTTPClient): bool {
     return client.flags.reject_unauthorized &&
         !client.signals.get(.cert_errors) &&
-        client.unix_socket_path.length() == 0 &&
         !bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_FETCH_TLS_SESSION_CACHE.get();
 }
 
@@ -195,8 +202,9 @@ pub fn install(
     hostname: []const u8,
     port: u16,
     proxy_auth_hash: u64,
+    unix_socket_hash: u64,
 ) {
-    if (session := ctx.session_cache.take(hostname, port, proxy_auth_hash)) {
+    if (session := ctx.session_cache.take(hostname, port, proxy_auth_hash, unix_socket_hash)) {
         * = BoringSSL.SSL_set_session(ssl, session);
         BoringSSL.SSL_SESSION_free(session);
     }
@@ -210,6 +218,7 @@ pub fn install(
         hostname: host_copy,
         port: port,
         proxy_auth_hash: proxy_auth_hash,
+        unix_socket_hash: unix_socket_hash,
         armed: false,
         pending: null,
     };
@@ -231,6 +240,7 @@ pub fn arm(ssl_opt: (*SSL!)?) {
             sink.hostname,
             sink.port,
             sink.proxy_auth_hash,
+            sink.unix_socket_hash,
             session,
         );
     }

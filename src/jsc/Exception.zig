@@ -16,6 +16,10 @@ pub fn getStackTrace(self: *Exception, global: *JSGlobalObject, stack: *ZigStack
 pub fn value(self: *Exception) JSValue {
             return JSC__Exception__asJSValue(self);
     }
+
+pub fn getValue(self: *Exception) JSValue {
+            return JSC__Exception__getValue(self);
+    }
 };
 
 const ZigStackTrace = ZigStackTraceModule.ZigStackTrace;
@@ -26,3 +30,5 @@ const JSValue = jsc.JSValue;
 extern "c" fn JSC__Exception__getStackTrace(exc: *Exception, global: *JSGlobalObject, stack: *ZigStackTrace) callconv(.c) void;
 
 extern "c" fn JSC__Exception__asJSValue(exc: *Exception) callconv(.c) JSValue;
+
+extern "c" fn JSC__Exception__getValue(exc: *Exception) callconv(.c) JSValue;
