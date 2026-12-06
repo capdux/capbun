@@ -358,7 +358,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
 
         static fn renderMissingInvalidResponse(ctx: *RequestContext, value: jsc.JSValue) {
+            ctx.ref();
+            const _guard_ctx = DerefGuard<*RequestContext>{ val: ctx };
             const class_name = value.getClassInfoName() ?? "";
+            let inspect_error: jsc.JSValue? = null;
 
             if (server := ctx.server) {
                 const globalThis: *jsc.JSGlobalObject = server.globalThis;
@@ -374,7 +377,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         .quote_strings = true,
                     };
                     const _guard_fmt = DeinitGuard<@TypeOf(&formatter)>{ val: &formatter };
-                    Output.errGeneric("Expected a Response object, but received '{f}'", .{value.toFmt(&formatter)});
+                    let received = std.Io.Writer.Allocating.init(bun.default_allocator);
+                    const _guard_received = DeinitGuard<@TypeOf(&received)>{ val: &received };
+                    received.writer.print("{f}", .{value.toFmt(&formatter)}) catch {};
+                    if (e := globalThis.tryTakeException()) {
+                        inspect_error = e.toError() ?? e;
+                        Output.errGeneric("Expected a Response object", .{});
+                    } else {
+                        Output.errGeneric("Expected a Response object, but received '{s}'", .{received.written()});
+                    }
                 } else {
                     Output.errGeneric("Expected a Response object", .{});
                 }
@@ -384,6 +395,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     jsc.ConsoleObject.writeTrace(@TypeOf(writer), writer, globalThis);
                 }
                 Output.flush();
+            }
+            if (ctx.isAbortedOrEnded()) return;
+            if (e := inspect_error) {
+                ctx.runErrorHandler(e);
+                return;
             }
             ctx.renderMissing();
         }
@@ -704,9 +720,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (resp := _.resp) {
                 _.renderMetadata();
 
-                * = resp.write(
-                    _.response_buf_owned.items,
-                );
+                if (resp.write(_.response_buf_owned.items) != .want_more) {
+                    if (bs := _.byte_stream) {
+                        bs.pipe_paused = true;
+                        resp.onWritable(_, onWritablePipe);
+                    }
+                }
             }
             _.response_buf_owned.items.len = 0;
         }
@@ -715,6 +734,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("end", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (bs := _.byte_stream) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+            }
 
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
@@ -727,6 +752,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("endStream", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (bs := _.byte_stream) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+            }
 
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
@@ -743,6 +774,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("endWithoutBody", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (bs := _.byte_stream) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+            }
 
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
@@ -754,6 +791,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         fn forceClose(*_) {
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (bs := _.byte_stream) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+            }
                 _.detachResponse();
                 _.endRequestStreamingAndDrain();
                 if (comptime @hasDecl(App.Response, "forceClose")) {
@@ -880,6 +923,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             let vm = _.server.?.vm;
             const globalThis = _.server.?.globalThis;
             const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (bs := _.byte_stream) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+            }
             defer {
                 // This is a task in the event loop.
                 // If we called into JavaScript, we must drain the microtask queue
@@ -915,7 +964,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             //if have sink, call onAborted on sink
             if (wrapper := _.sink) {
+                any_js_calls = true;
                 wrapper.sink.abort();
+                * = _.endRequestStreaming() catch {};
+                _.reclaimPromiseCell();
                 return;
             }
 
@@ -2122,7 +2174,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             } else {
                 if (server := req.server) {
                     if (!err.isEmptyOrUndefinedOrNull()) {
-                        server.vm.onUnhandledRejection(server.vm, globalThis, err);
+                        reportUnhandledError(server.vm, globalThis, err);
                     }
                 }
             }
@@ -2414,17 +2466,98 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // we can't do buffering ourselves here or it won't work
             // uSockets will append and manage the buffer
             // so any write will buffer if the write fails
-            if (resp.write(chunk) == .want_more) {
-                if (is_done) {
-                    _.endStream(_.shouldCloseConnection());
+            const status = resp.write(chunk);
+            if (is_done) {
+                if (bs := _.byte_stream) {
+                    _.byte_stream = null;
+                    bs.unpipeWithoutDeref();
                 }
-            } else {
-                // when it's the last one, we just want to know if it's done
-                if (is_done) {
+                _.response_body_readable_stream_ref.deinit();
+                if (status == .want_more) {
+                    _.endStream(_.shouldCloseConnection());
+                } else {
+                    // when it's the last one, we just want to know if it's done
                     _.flags.has_marked_pending = true;
                     resp.onWritable(_, onWritableResponseBuffer);
                 }
+            } else if (status != .want_more) {
+                if (bs := _.byte_stream) {
+                    bs.pipe_paused = true;
+                    resp.onWritable(_, onWritablePipe);
+                }
             }
+        }
+
+        fn onWritablePipe(*_, _: u64, resp: *App.Response): bool {
+            ctxLog("onWritablePipe", .{});
+            assert(_.resp == resp);
+            if (_.isAbortedOrEnded()) {
+                return false;
+            }
+            const bs = _.byte_stream ?? return false;
+
+            let drained = bs.drain();
+            defer drained.deinit(bun.default_allocator);
+
+            let has_backpressure = false;
+            const bytes = drained.slice();
+            if (bytes.len > 0) {
+                has_backpressure = resp.write(bytes) != .want_more;
+            }
+
+            if (bs.pending_err != null) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                if (server := _.server) {
+                    const globalThis = server.globalThis;
+                    let e = bs.pending_err.?;
+                    const js_res = e.toJSWeak(globalThis);
+                    const js_err = js_res[0];
+                    bs.clearPendingErr();
+                    if (!js_err.isEmptyOrUndefinedOrNull()) {
+                        if (comptime debug_mode) {
+                            let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
+                            const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                            server.vm.runErrorHandler(js_err, &exception_list);
+                        } else {
+                            if (server.vm.worker != null) {
+                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                            } else {
+                                server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            }
+                        }
+                    }
+                    if (js_res[1] == .Strong) {
+                        js_err.unprotect();
+                    }
+                } else {
+                    bs.clearPendingErr();
+                }
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+                _.forceClose();
+                return false;
+            }
+
+            if (has_backpressure) {
+                bs.pipe_paused = true;
+                return true;
+            }
+
+            bs.pipe_paused = false;
+            bs.signalDrained();
+
+            if (bs.has_received_last_chunk) {
+                _.byte_stream = null;
+                bs.unpipeWithoutDeref();
+                _.response_body_readable_stream_ref.deinit();
+                _.deref();
+                _.endStream(_.shouldCloseConnection());
+                return false;
+            }
+
+            resp.clearOnWritable();
+            return true;
         }
 
         fn doRenderBlob(*_) {
@@ -2558,7 +2691,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                 const prev_exception_list = vm.onUnhandledRejectionExceptionList;
                 vm.onUnhandledRejectionExceptionList = &exception_list;
-                vm.onUnhandledRejection(vm, globalThis, value);
+                reportUnhandledError(vm, globalThis, value);
                 vm.onUnhandledRejectionExceptionList = prev_exception_list;
 
                 _.renderDefaultError(
@@ -2571,7 +2704,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 );
             } else {
                 if (status != 404) {
-                    vm.onUnhandledRejection(vm, globalThis, value);
+                    reportUnhandledError(vm, globalThis, value);
                 }
                 _.renderProductionError(status);
             }
@@ -3343,6 +3476,14 @@ const HTTP = bun.http;
 const MimeType = bun.http.MimeType;
 
 const jsc = bun.jsc;
+
+fn reportUnhandledError(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue) {
+    if (vm.worker != null) {
+        jsc.VirtualMachine.defaultOnUnhandledRejection(vm, global, value);
+    } else {
+        vm.onUnhandledRejection(vm, global, value);
+    }
+}
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;

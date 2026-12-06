@@ -1560,6 +1560,23 @@ return .success;
 }
     }
 
+pub fn close(self: *@This()) bun.sys.Maybe(void) {
+            _ = log("close()", .{});
+            self.done = true;
+            _ = self.unregisterAutoFlusher();
+            if (self.res) |res| {
+                _ = &res;
+                _ = res.clearOnWritable();
+            }
+            if (self.flushPromise()) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            self.pending.result = .done;
+            _ = self.pending.run();
+            _ = self.pending.deinit();
+            _ = self.signal.close(null);
+            _ = self.finalize();
+            return .success;
+    }
+
 pub fn endFromJS(self: *@This(), globalThis: *JSGlobalObject) bun.sys.Maybe(JSValue) {
             _ = log("endFromJS()", .{});
             return self.finish(globalThis, null);
@@ -1598,7 +1615,7 @@ pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sy
                 }
             }
             _ = self.markDone();
-            if (self.flushPromise()) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            if (self.flushPromise()) |_| {} else |__ce_16| { _ = &__ce_16;  }
             _ = self.signal.close(e);
             _ = self.finalize();
             return .{ .result = jsc.JSValue.jsNumber(self.wrote) };
@@ -1614,7 +1631,7 @@ pub fn abort(self: *@This()) void {
             self.res = null;
             _ = self.unregisterAutoFlusher();
             self.aborted = true;
-            if (self.flushPromise()) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            if (self.flushPromise()) |_| {} else |__ce_17| { _ = &__ce_17;  }
             self.pending.result = .done;
             _ = self.pending.run();
             _ = self.pending.deinit();

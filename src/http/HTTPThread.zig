@@ -258,10 +258,12 @@ has_pending_queued_abort: bool = false,
 queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = .{},
 queued_writes: std.ArrayListUnmanaged(WriteMessage) = .{},
 queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = .{},
+queued_receive_resumes: std.ArrayListUnmanaged(DrainMessage) = .{},
 queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = .{},
 queued_shutdowns_lock: bun.Mutex = .{},
 queued_writes_lock: bun.Mutex = .{},
 queued_response_body_drains_lock: bun.Mutex = .{},
+queued_receive_resumes_lock: bun.Mutex = .{},
 queued_cert_verified_lock: bun.Mutex = .{},
 queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = .{},
 has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
@@ -639,6 +641,47 @@ const is_tls = false;
         }
 }
 
+pub fn drainQueuedReceiveResumes(self: *HTTPThread) void {
+        while (true) {
+            _ = self.queued_receive_resumes_lock.lock();
+            var queued_receive_resumes = self.queued_receive_resumes;
+            _ = &queued_receive_resumes;
+            self.queued_receive_resumes = .{};
+            _ = self.queued_receive_resumes_lock.unlock();
+            var _qrr_guard = DeinitWithAllocGuard(@TypeOf(queued_receive_resumes)){ .ptr = (&queued_receive_resumes), .alloc = bun.default_allocator };
+            _ = &_qrr_guard;
+            var ___qrr_guard_moved = false; _ = &___qrr_guard_moved;
+            defer if (!___qrr_guard_moved) { ___qrr_guard_moved = true; const __T = @TypeOf(_qrr_guard); if (@typeInfo(__T) == .optional) { if (_qrr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _qrr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _qrr_guard; _drop_val.__cp_deinit(); } };
+            for (queued_receive_resumes.items) |resume_msg| {
+                _ = &resume_msg;
+                if (bun.http.socket_async_http_abort_tracker.get(resume_msg.async_http_id)) |socket_ptr| {
+                    _ = &socket_ptr;
+                    switch (socket_ptr) {
+.SocketTLS => |socket| {
+const is_tls = true;
+                    const tagged = HTTPContextTLS.getTaggedFromSocket(socket);
+                    if (tagged.get(bun.http)) |client| {
+                        _ = &client;
+                        _ = client.resumeReceive(is_tls, socket);
+                    }
+},
+.SocketTCP => |socket| {
+const is_tls = false;
+                    const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
+                    if (tagged.get(bun.http)) |client| {
+                        _ = &client;
+                        _ = client.resumeReceive(is_tls, socket);
+                    }
+},
+}
+                }
+            }
+            if ((queued_receive_resumes.items.len == 0)) {
+                break;
+            }
+        }
+}
+
 pub fn drainQueuedCertVerified(self: *HTTPThread) void {
         while (true) {
             _ = self.queued_cert_verified_lock.lock();
@@ -705,6 +748,7 @@ pub fn drainQueuedPoolCloses(self: *HTTPThread) void {
 pub fn drainEvents(self: *HTTPThread) void {
         _ = self.drainQueuedPoolCloses();
         _ = self.drainQueuedHTTPResponseBodyDrains();
+        _ = self.drainQueuedReceiveResumes();
         _ = self.drainQueuedWrites();
         _ = self.drainQueuedShutdowns();
         _ = self.drainQueuedCertVerified();
@@ -837,6 +881,27 @@ pub fn scheduleResponseBodyDrain(self: *HTTPThread, async_http_id: u32) void {
             var ___lock_guard_moved = false; _ = &___lock_guard_moved;
             defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
             _ = bun.handleOom(self.queued_response_body_drains.append(bun.default_allocator, .{ .async_http_id = async_http_id }));
+        }
+        if (self.has_awoken.load(.monotonic)) {
+            _ = self.loop.loop.wakeup();
+        }
+}
+
+pub fn scheduleReceiveResume(self: *HTTPThread, async_http_id: u32) void {
+        {
+            _ = self.queued_receive_resumes_lock.lock();
+            var _lock_guard = MutexUnlockGuard(bun.Mutex){ .lock = (blk: {
+            break :blk (&self.queued_receive_resumes_lock);
+
+}) };
+            _ = &_lock_guard;
+            var ___lock_guard_moved = false; _ = &___lock_guard_moved;
+            defer if (!___lock_guard_moved) { ___lock_guard_moved = true; const __T = @TypeOf(_lock_guard); if (@typeInfo(__T) == .optional) { if (_lock_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _lock_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _lock_guard; _drop_val.__cp_deinit(); } };
+            const items = self.queued_receive_resumes.items;
+            if (((items.len > 0) and (items[@as(usize, @intCast((items.len - 1)))].async_http_id == async_http_id))) {
+                return;
+            }
+            _ = bun.handleOom(self.queued_receive_resumes.append(bun.default_allocator, .{ .async_http_id = async_http_id }));
         }
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();

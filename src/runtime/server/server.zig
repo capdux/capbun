@@ -39,6 +39,7 @@ comptime {
     _ = NodeHTTPResponse.create;
     _ = @export((&jsc.host_fn.wrap4(Server__setAppFlags_)), .{ .name = "Server__setAppFlags" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnClientError_)), .{ .name = "Server__setOnClientError" });
+    _ = @export((&jsc.host_fn.wrap3(Server__setOnConnection_)), .{ .name = "Server__setOnConnection" });
     _ = @export((&jsc.host_fn.wrap3(Server__setMaxHTTPHeaderSize_)), .{ .name = "Server__setMaxHTTPHeaderSize" });
 
 }
@@ -73,6 +74,14 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+const Message = struct { __cp_no_message_sentinel: void = {} };
+fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
+pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn cp_unpack_elem(__cp_v: anytype, comptime __cp_idx: usize) CpUnpackElemType(@TypeOf(__cp_v), __cp_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_idx < __cp_m.array.len) { return cp_msg_to_val(__cp_m.array[__cp_idx]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_idx < __cp_v.array.len) { return cp_msg_to_val(__cp_v.array[__cp_idx]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_idx]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return @field(__cp_v, if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].name else __cp_s.field_names[__cp_idx]); } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{__cp_idx})); } }
+pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return __cp_s.fields[__cp_n - __cp_offset_from_end].type; } else { const __cp_n = __cp_s.field_names.len; return __cp_s.field_types[__cp_n - __cp_offset_from_end]; } } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{1})); }
+pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
+pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
+pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -1573,6 +1582,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
     dev_server: ?*bun.bake.DevServer,
     user_routes: std.ArrayListUnmanaged(UserRoute) = .{},
     on_clienterror: jsc.Strong.Optional = .empty,
+    on_connection: jsc.Strong.Optional = .empty,
     inspector_server_id: jsc.Debugger.DebuggerId = .init(0),
 
 pub fn getOrLoadPlugins(server: *ThisServer, callback: ServePlugins.Callback) ServePlugins.GetOrStartLoadResult {
@@ -2238,10 +2248,6 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
                 _ = new_config.deinit();
                 return error.JSError;
             }
-            if (((!self.config.is_node_http) and new_config.is_node_http)) {
-                _ = new_config.deinit();
-                return globalThis.throwInvalidArguments("Cannot reload a Bun.serve() server with onNodeHTTPRequest", .{});
-            }
             _ = self.onReloadFromZig((&new_config), globalThis);
             return ((self.js_value.tryGet()) orelse (.js_undefined));
     }
@@ -2828,6 +2834,7 @@ pub fn deinit(self: *@This()) void {
             }
             _ = self.config.deinit();
             _ = self.on_clienterror.deinit();
+            _ = self.on_connection.deinit();
             if (comptime has_h3) {
                 if (self.h3_app) |h3a| {
                     _ = &h3a;
@@ -3070,11 +3077,85 @@ pub fn doUnref(self: *@This(), _: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             return this_value;
     }
 
+pub fn isAllowedHostHeader(req: *uws.Request, address: *const ServerConfig.Address) bool {
+            const host_header = (if (req.header("host")) |h| h else return false);
+            if ((host_header.len == 0)) {
+                return false;
+            }
+            var host: []const u8 = host_header;
+            _ = &host;
+            if ((host_header[0] == 91)) {
+                const close_idx = (if (std.mem.indexOfScalar(u8, host_header, 93)) |idx| idx else return false);
+                if (((close_idx + 1) < host_header.len)) {
+                    if ((host_header[@as(usize, @intCast((close_idx + 1)))] != 58)) {
+                        return false;
+                    }
+                    const port_str = host_header[(close_idx + 2)..];
+                    if ((port_str.len == 0)) {
+                        return false;
+                    }
+                    for (cp_iter_slice(port_str)) |c| {
+                        _ = &c;
+                        if ((!std.ascii.isDigit(c))) {
+                            return false;
+                        }
+                    }
+                }
+                const ipv6_host = host_header[1..close_idx];
+                if ((((std.net.Ip6Address.parse(ipv6_host, 0)) catch null) != null)) {
+                    return true;
+                }
+                return false;
+            }
+            if (std.mem.indexOfScalar(u8, host_header, 58)) |colon_idx| {
+                _ = &colon_idx;
+                const port_str = host_header[(colon_idx + 1)..];
+                if ((port_str.len == 0)) {
+                    return false;
+                }
+                for (cp_iter_slice(port_str)) |c| {
+                    _ = &c;
+                    if ((!std.ascii.isDigit(c))) {
+                        return false;
+                    }
+                }
+                host = host_header[0..colon_idx];
+            }
+            if ((host.len == 0)) {
+                return false;
+            }
+            if (strings.eqlCaseInsensitiveASCII(host, "localhost", true)) {
+                return true;
+            }
+            const dot_localhost: []const u8 = ".localhost";
+            if (((host.len > dot_localhost.len) and strings.eqlCaseInsensitiveASCII(host[(host.len - dot_localhost.len)..], dot_localhost, true))) {
+                return true;
+            }
+            if ((((std.net.Ip4Address.parse(host, 0)) catch null) != null)) {
+                return true;
+            }
+            switch (address.*) {
+.tcp => |tcp| {
+if (tcp.hostname) |configured_host| {
+                _ = &configured_host;
+                const configured_slice = bun.sliceTo(configured_host, 0);
+                if (((configured_slice.len > 0) and strings.eqlCaseInsensitiveASCII(host, configured_slice, true))) {
+                    return true;
+                }
+            }
+},
+.unix => {
+
+},
+}
+            return false;
+    }
+
 pub fn onBunInfoRequest(self: *@This(), req: *uws.Request, resp: *App.Response) void {
             _ = jsc.markBinding(@src());
             if ((self.config.address != .unix)) {
                 const is_loopback = (if (resp.getRemoteSocketInfo()) |*address| (((strings.startsWith(address.ip, "127.") or strings.startsWith(address.ip, "::ffff:127.")) or strings.eqlComptime(address.ip, "::1")) or strings.eqlComptime(address.ip, "0:0:0:0:0:0:0:1")) else false);
-                if ((!is_loopback)) {
+                if (((!isAllowedHostHeader(req, (&self.config.address))) or (!is_loopback))) {
                     _ = req.setYield(true);
                     return;
                 }
@@ -3134,10 +3215,10 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
             _ = &_guard_node_http_response;
             var ___guard_node_http_response_moved = false; _ = &___guard_node_http_response_moved;
             defer if (!___guard_node_http_response_moved) { ___guard_node_http_response_moved = true; const __T = @TypeOf(_guard_node_http_response); if (@typeInfo(__T) == .optional) { if (_guard_node_http_response) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_node_http_response.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_node_http_response; _drop_val.__cp_deinit(); } };
-            const result: JSValue = (blk_catch_18: { break :blk_catch_18 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
+            const result: JSValue = (blk_catch_20: { break :blk_catch_20 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
             break :blk @intFromPtr(AnyServer.from(self).ptr.ptr());
 
-}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 globalThis.takeException(error.JSError); }); });
+}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 globalThis.takeException(error.JSError); }); });
             _guard_node_http_response.ptr = node_http_response;
             const HTTPResult = NodeHTTPResult;
             _ = &HTTPResult;
@@ -3197,7 +3278,7 @@ _ = globalThis.handleRejectedPromises();
                     }
                     node_response.promise = strong_promise;
                     strong_promise = .empty;
-                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_19| { _ = &__ce_19;  }
+                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_21| { _ = &__ce_21;  }
                     _guard_node_http_response.ptr = null;
                 }
                 break :brk .{ .pending = result };
@@ -3291,7 +3372,7 @@ pub fn onUserRouteRequestFor(comptime Ctx: type, user_route: *UserRoute, req: *C
             _ = &prepared;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const callRoute = (if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute);
-            const response_value = (blk_catch_20: { break :blk_catch_20 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_20 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_22: { break :blk_catch_22 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_22 server.globalThis.takeException(err); }); });
             _ = server.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3330,7 +3411,7 @@ pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ct
             const prepared = ((self.prepareJsRequestContextFor(Ctx, req, resp, (&should_deinit_context), .yes, null)) orelse { return; });
             _ = bun.assert((self.config.onRequest != .zero));
             const js_value = self.jsValueAssertAlive();
-            const response_value = (blk_catch_21: { break :blk_catch_21 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_21 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_23: { break :blk_catch_23 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_23 self.globalThis.takeException(err); }); });
             _ = self.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3346,7 +3427,7 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
             const ctx = prepared.ctx;
             _ = bun.assert((callback != .zero));
             const args = (.{ prepared.js_request } ++ extra_args);
-            const response_value = (blk_catch_22: { break :blk_catch_22 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_22 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_24: { break :blk_catch_24 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_24 self.globalThis.takeException(err); }); });
             defer {
             {
                 if ((req == .stack)) {
@@ -3397,7 +3478,7 @@ pub fn prepareJsRequestContextFor(self: *@This(), comptime Ctx: type, req: *Ctx.
                 const len: usize = brk: {
                 if (req.header("content-length")) |content_length| {
                     _ = &content_length;
-                    break :brk (blk_catch_23: { break :blk_catch_23 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 0; }); });
+                    break :brk (blk_catch_25: { break :blk_catch_25 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 0; }); });
                 }
                 break :brk 0;
 };
@@ -3504,7 +3585,7 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
             }
             return .{ .js_request = (switch (create_js_request) {
 .yes => request_object.toJS(self.globalThis),
-.bake => (blk_catch_25: { break :blk_catch_25 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_25 (__sw_blk_7: { const __disc_7 = err; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .OutOfMemory)) {  break :__sw_blk_7 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
+.bake => (blk_catch_27: { break :blk_catch_27 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_27 (__sw_blk_9: { const __disc_9 = err; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  break :__sw_blk_9 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
 .no => .zero,
 }), .request_object = request_object, .ctx = ctx };
     }
@@ -3518,7 +3599,7 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
             _ = &prepared;
             prepared.ctx.upgrade_context = upgrade_ctx;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
-            const response_value = (blk_catch_26: { break :blk_catch_26 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_26 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_28: { break :blk_catch_28 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_28 server.globalThis.takeException(err); }); });
             _ = server.handleRequest((&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3565,7 +3646,7 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
             _ = &args;
             const request_value = args[0];
             _ = request_value.ensureStillAlive();
-            const response_value = (blk_catch_28: { break :blk_catch_28 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_28 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_30: { break :blk_catch_30 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_30 self.globalThis.takeException(err); }); });
             defer {
             {
                 _ = request_object.request_context.detachRequest();
@@ -3630,7 +3711,7 @@ pub fn onChromeDevToolsJSONRequest(self: *@This(), req: *uws.Request, resp: *App
 };
             const hash_bytes: [16]u8 = (first_hash_segment ++ second_hash_segment);
             const uuid = bun.UUID.initWith((&hash_bytes));
-            const json_string = (blk_catch_29: { break :blk_catch_29 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_29 bun.handleOom(err); }); });
+            const json_string = (blk_catch_31: { break :blk_catch_31 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_31 bun.handleOom(err); }); });
             var _guard_json_string = FreeGuard(@TypeOf(json_string)){ .alloc = bun.default_allocator, .slice = json_string };
             _ = &_guard_json_string;
             var ___guard_json_string_moved = false; _ = &___guard_json_string_moved;
@@ -3661,13 +3742,13 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
                 _ = &_guard_old_user_routes;
                 var ___guard_old_user_routes_moved = false; _ = &___guard_old_user_routes_moved;
                 defer if (!___guard_old_user_routes_moved) { ___guard_old_user_routes_moved = true; const __T = @TypeOf(_guard_old_user_routes); if (@typeInfo(__T) == .optional) { if (_guard_old_user_routes) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_old_user_routes.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_old_user_routes; _drop_val.__cp_deinit(); } };
-                self.user_routes = (blk_catch_30: { break :blk_catch_30 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_30| { _ = &__ce_30; @panic("OOM"); }); });
-                const paths_zig = (blk_catch_31: { break :blk_catch_31 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_31| { _ = &__ce_31; @panic("OOM"); }); });
+                self.user_routes = (blk_catch_32: { break :blk_catch_32 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_32| { _ = &__ce_32; @panic("OOM"); }); });
+                const paths_zig = (blk_catch_33: { break :blk_catch_33 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_33| { _ = &__ce_33; @panic("OOM"); }); });
                 var _guard_paths_zig = FreeGuard(@TypeOf(paths_zig)){ .alloc = bun.default_allocator, .slice = paths_zig };
                 _ = &_guard_paths_zig;
                 var ___guard_paths_zig_moved = false; _ = &___guard_paths_zig_moved;
                 defer if (!___guard_paths_zig_moved) { ___guard_paths_zig_moved = true; const __T = @TypeOf(_guard_paths_zig); if (@typeInfo(__T) == .optional) { if (_guard_paths_zig) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_paths_zig.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_paths_zig; _drop_val.__cp_deinit(); } };
-                const callbacks_js = (blk_catch_32: { break :blk_catch_32 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_32| { _ = &__ce_32; @panic("OOM"); }); });
+                const callbacks_js = (blk_catch_34: { break :blk_catch_34 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_34| { _ = &__ce_34; @panic("OOM"); }); });
                 var _guard_callbacks_js = FreeGuard(@TypeOf(callbacks_js)){ .alloc = bun.default_allocator, .slice = callbacks_js };
                 _ = &_guard_callbacks_js;
                 var ___guard_callbacks_js_moved = false; _ = &___guard_callbacks_js_moved;
@@ -4034,7 +4115,7 @@ else => {
                         if (self.app.?.addServerNameWithOptions((blk: {
                         break :blk @constCast(server_name.ptr);
 
-}), ssl_options)) |_| {} else |__ce_34| { _ = &__ce_34; if ((!globalThis.hasException())) {
+}), ssl_options)) |_| {} else |__ce_36| { _ = &__ce_36; if ((!globalThis.hasException())) {
                             if ((!throwSSLErrorIfNecessary(globalThis))) {
                                 switch (globalThis.throw("Failed to add serverName: {s}", .{ server_name })) {
 else => {
@@ -4069,7 +4150,7 @@ else => {
                             if (comptime has_h3) {
                                 if (self.h3_app) |h3a| {
                                     _ = &h3a;
-                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_35| { _ = &__ce_35; if ((!globalThis.hasException())) {
+                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_37| { _ = &__ce_37; if ((!globalThis.hasException())) {
                                         switch (globalThis.throw("Failed to add serverName \"{s}\" for HTTP/3", .{ sni_servername })) {
 else => {
 
@@ -4083,7 +4164,7 @@ else => {
                             if (self.app.?.addServerNameWithOptions((blk: {
                             break :blk @constCast(sni_servername.ptr);
 
-}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_36| { _ = &__ce_36; if ((!globalThis.hasException())) {
+}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_38| { _ = &__ce_38; if ((!globalThis.hasException())) {
                                 if ((!throwSSLErrorIfNecessary(globalThis))) {
                                     switch (globalThis.throw("Failed to add serverName: {s}", .{ sni_servername })) {
 else => {
@@ -4225,18 +4306,49 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_38: { break :blk_catch_38 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_38| { _ = &__ce_38; return; }); });
+                const node_socket = (blk_catch_40: { break :blk_catch_40 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_40| { _ = &__ce_40; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_39: { break :blk_catch_39 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_39| { _ = &__ce_39; return; }); });
+                const raw_packet_value = (blk_catch_41: { break :blk_catch_41 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_41| { _ = &__ce_41; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
                 _ = loop.exit();
                 }
                 if (callback.call(self.globalThis, .js_undefined, (&.{ JSValue.jsBoolean(is_ssl), node_socket, error_code_value, raw_packet_value }))) |_| {} else |err| { _ = &err; _ = self.globalThis.reportActiveExceptionAsUnhandled(err); }
+            }
+    }
+
+pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
+            if ((opened != 1)) {
+                return;
+            }
+            const ud = ((user_data) orelse { return; });
+            const srv: *ThisServer = (blk: {
+            break :blk @ptrCast(@alignCast(ud));
+
+});
+            if (srv.flags.terminated) {
+                return;
+            }
+            if (srv.on_connection.get()) |callback| {
+                _ = &callback;
+                const is_ssl = (protocol_enum == .https);
+                const node_socket = (blk_catch_43: { break :blk_catch_43 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
+                break :blk @ptrCast(res);
+
+}), srv.globalThis })) catch |__ce_43| { _ = &__ce_43; return; }); });
+                if (node_socket.isUndefinedOrNull()) {
+                    return;
+                }
+                const loop = srv.globalThis.bunVM().eventLoop();
+                _ = loop.enter();
+                defer {
+                _ = loop.exit();
+                }
+                if (callback.call(srv.globalThis, .js_undefined, (&.{ node_socket }))) |_| {} else |e| { _ = &e; _ = srv.globalThis.reportActiveExceptionAsUnhandled(e); }
             }
     }
     pub const js = (switch (protocol_enum) {
@@ -4352,6 +4464,69 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
                             _ = srv.on_clienterror.deinit();
                             srv.on_clienterror = jsc.Strong.Optional.create(callback, globalThis);
                             _ = app.onClientError(srv, DebugHTTPSServer.onClientErrorCallback);
+                        }
+                    } else {
+                        _ = bun.debugAssert(false);
+                    }
+                }
+            }
+        }
+        return JSValue.js_undefined;
+}
+
+pub fn Server__setOnConnection_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, callback: jsc.JSValue) bun.JSError!jsc.JSValue {
+        if ((!server.isObject())) {
+            return globalThis.throw("Failed to set connection: The 'this' value is not a Server.", .{});
+        }
+        if ((!callback.isFunction())) {
+            return globalThis.throw("Failed to set connection: The provided value is not a function.", .{});
+        }
+        if (server.as(HTTPServer)) |srv| {
+            _ = &srv;
+            if (srv.app) |app| {
+                _ = &app;
+                const first = (srv.on_connection.get() == null);
+                _ = srv.on_connection.deinit();
+                srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+                if (first) {
+                    _ = app.filter(HTTPServer.onConnectionFilter, srv);
+                }
+            }
+        } else {
+            if (server.as(HTTPSServer)) |srv| {
+                _ = &srv;
+                if (srv.app) |app| {
+                    _ = &app;
+                    const first = (srv.on_connection.get() == null);
+                    _ = srv.on_connection.deinit();
+                    srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+                    if (first) {
+                        _ = app.filter(HTTPSServer.onConnectionFilter, srv);
+                    }
+                }
+            } else {
+                if (server.as(DebugHTTPServer)) |srv| {
+                    _ = &srv;
+                    if (srv.app) |app| {
+                        _ = &app;
+                        const first = (srv.on_connection.get() == null);
+                        _ = srv.on_connection.deinit();
+                        srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+                        if (first) {
+                            _ = app.filter(DebugHTTPServer.onConnectionFilter, srv);
+                        }
+                    }
+                } else {
+                    if (server.as(DebugHTTPSServer)) |srv| {
+                        _ = &srv;
+                        if (srv.app) |app| {
+                            _ = &app;
+                            const first = (srv.on_connection.get() == null);
+                            _ = srv.on_connection.deinit();
+                            srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+                            if (first) {
+                                _ = app.filter(DebugHTTPSServer.onConnectionFilter, srv);
+                            }
                         }
                     } else {
                         _ = bun.debugAssert(false);

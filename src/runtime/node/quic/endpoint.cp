@@ -1295,8 +1295,19 @@ fn buildSniContexts(
         const ctx = tls.TlsContext.init(unsafe { &config }) catch {
             return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw();
         };
-        const host_copy = bun.default_allocator.dupe(u8, host) catch bun.outOfMemory();
-        out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx }) catch bun.outOfMemory();
+        let replaced = false;
+        for (*existing of out.items) {
+            if (std.ascii.eqlIgnoreCase(existing.host, host)) {
+                existing.ctx.~init();
+                existing.ctx = ctx;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) {
+            const host_copy = bun.default_allocator.dupe(u8, host) catch bun.outOfMemory();
+            out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx }) catch bun.outOfMemory();
+        }
     }
 }
 
@@ -1322,6 +1333,7 @@ fn applyEngineSettings(
 )! {
     const raw = settings.raw();
     ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
+    ffi.us_nq_settings_set_silent_close(raw, 0);
     if (is_server && origin_blob.len > 0) {
         settings.setOriginBlob(origin_blob);
     }
@@ -1687,6 +1699,23 @@ fn lookupCert(owner: *!?, _local: *const posix.sockaddr?, sni: [*:0]const u8?) c
         const sni_slice = std.mem.span(sni_ptr);
         for (entry of ep.inner.sni_contexts.items) {
             if (std.ascii.eqlIgnoreCase(entry.host, sni_slice)) {
+                return entry.ctx.raw();
+            }
+        }
+        if (dot := std.mem.indexOfScalar(u8, sni_slice, '.')) {
+            if (dot > 0) {
+                const suffix = sni_slice[dot..];
+                for (entry of ep.inner.sni_contexts.items) {
+                    if (entry.host.len > 2 && entry.host[0] == '*' && entry.host[1] == '.' &&
+                        std.ascii.eqlIgnoreCase(entry.host[1..], suffix))
+                    {
+                        return entry.ctx.raw();
+                    }
+                }
+            }
+        }
+        for (entry of ep.inner.sni_contexts.items) {
+            if (std.mem.eql(u8, entry.host, "*")) {
                 return entry.ctx.raw();
             }
         }

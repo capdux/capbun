@@ -2364,7 +2364,14 @@ pub fn mapConnStatus(status: c_int, msg: ?[]u8, handshake_reported: bool) Mapped
             }
             return MappedConnStatus{ .error_type = 2, .code = 0, .reason = null };
         }
-        if ((((status == ffi.LSCONN_ST_RESET) or (status == ffi.LSCONN_ST_HSK_FAILURE)) or (status == ffi.LSCONN_ST_ERROR))) {
+        if ((status == ffi.LSCONN_ST_HSK_FAILURE)) {
+            if (msg) |m| {
+                _ = &m;
+                _ = bun.default_allocator.free(m);
+            }
+            return MappedConnStatus{ .error_type = 0, .code = 0, .reason = null };
+        }
+        if (((status == ffi.LSCONN_ST_RESET) or (status == ffi.LSCONN_ST_ERROR))) {
             return MappedConnStatus{ .error_type = 0, .code = 1, .reason = msg };
         }
         if (msg) |m| {
@@ -2431,6 +2438,7 @@ pub fn onConnClosed(ctx: ?*anyopaque) callconv(.c) void {
         }
         sess.conn = null;
         _ = sess.pushEvent(SessionEvent.closed);
+        _ = sess.scheduleProcess();
 }
 
 pub fn onConnClosedDetached(ctx: ?*anyopaque) callconv(.c) void {

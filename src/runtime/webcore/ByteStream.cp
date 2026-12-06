@@ -66,6 +66,7 @@ struct FreeSliceGuard {
     offset: usize = 0,
     highWaterMark: Blob.SizeType = 0,
     pipe: Pipe = .{},
+    pipe_paused: bool = false,
     size_hint: Blob.SizeType = 0,
     buffer_action: BufferAction? = null,
     pending_err: streams.Result.StreamError? = null,
@@ -76,7 +77,7 @@ struct FreeSliceGuard {
         return _.buffer.items.len -| _.offset;
     }
 
-    fn signalDrained(*_) {
+    pub fn signalDrained(*_) {
         if (cb := _.on_drained) {
             if (ctx := _.on_drained_ctx) {
                 cb(ctx);
@@ -148,6 +149,7 @@ struct FreeSliceGuard {
     pub fn unpipeWithoutDeref(*_) {
         _.pipe.ctx = null;
         _.pipe.onPipe = null;
+        _.pipe_paused = false;
     }
 
     pub fn onData(
@@ -172,9 +174,11 @@ struct FreeSliceGuard {
         assert(!_.has_received_last_chunk || stream == .err);
         _.has_received_last_chunk = stream.isDone();
 
-        if (ctx := _.pipe.ctx) {
-            _.pipe.onPipe.?(ctx, stream, allocator);
-            return;
+        if (!_.pipe_paused) {
+            if (ctx := _.pipe.ctx) {
+                _.pipe.onPipe.?(ctx, stream, allocator);
+                return;
+            }
         }
 
         const chunk = stream.slice();

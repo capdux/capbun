@@ -1610,8 +1610,21 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
             break :blk (&config);
 
 }))) catch |__ce_27| { _ = &__ce_27; return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw(); }); });
-            const host_copy = (blk_catch_28: { break :blk_catch_28 ((bun.default_allocator.dupe(u8, host)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); });
-            if (out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
+            var replaced = false;
+            _ = &replaced;
+            for (out.items) |*existing| {
+                _ = &existing;
+                if (std.ascii.eqlIgnoreCase((existing.*).host, host)) {
+                    _ = (existing.*).ctx.__cp_deinit();
+                    (existing.*).ctx = ctx;
+                    replaced = true;
+                    break;
+                }
+            }
+            if ((!replaced)) {
+                const host_copy = (blk_catch_28: { break :blk_catch_28 ((bun.default_allocator.dupe(u8, host)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 bun.outOfMemory(); }); });
+                if (out.append(bun.default_allocator, SniEntry{ .host = host_copy, .ctx = ctx })) |_| {} else |__ce_29| { _ = &__ce_29; _ = bun.outOfMemory(); }
+            }
         }
 }
 
@@ -1638,6 +1651,7 @@ pub fn readU64Opt(global: *JSGlobalObject, obj: JSValue, key: []const u8) bun.JS
 pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, options: JSValue, is_server: bool, origin_blob: []const u8, local_tp: *ffi.NqTransportParams) !void {
         const raw = settings.raw();
         _ = ffi.us_nq_settings_set_idle_timeout(raw, @intCast(DEFAULT_MAX_IDLE_TIMEOUT_SECS));
+        _ = ffi.us_nq_settings_set_silent_close(raw, 0);
         if ((is_server and (origin_blob.len > 0))) {
             _ = settings.setOriginBlob(origin_blob);
         }
@@ -2154,6 +2168,24 @@ pub fn lookupCert(owner: ?*anyopaque, _local: ?*const posix.sockaddr, sni: ?[*:0
             for (ep.inner.sni_contexts.items) |entry| {
                 _ = &entry;
                 if (std.ascii.eqlIgnoreCase(entry.host, sni_slice)) {
+                    return entry.ctx.raw();
+                }
+            }
+            if (std.mem.indexOfScalar(u8, sni_slice, 46)) |dot| {
+                _ = &dot;
+                if ((dot > 0)) {
+                    const suffix = sni_slice[dot..];
+                    for (ep.inner.sni_contexts.items) |entry| {
+                        _ = &entry;
+                        if (((((entry.host.len > 2) and (entry.host[0] == 42)) and (entry.host[1] == 46)) and std.ascii.eqlIgnoreCase(entry.host[1..], suffix))) {
+                            return entry.ctx.raw();
+                        }
+                    }
+                }
+            }
+            for (ep.inner.sni_contexts.items) |entry| {
+                _ = &entry;
+                if (std.mem.eql(u8, entry.host, "*")) {
                     return entry.ctx.raw();
                 }
             }

@@ -596,7 +596,14 @@ pub fn onResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun
     }
 
 pub fn renderMissingInvalidResponse(ctx: *RequestContext, value: jsc.JSValue) void {
+            _ = ctx.ref();
+            var _guard_ctx = DerefGuard(*RequestContext){ .val = ctx };
+            _ = &_guard_ctx;
+            var ___guard_ctx_moved = false; _ = &___guard_ctx_moved;
+            defer if (!___guard_ctx_moved) { ___guard_ctx_moved = true; const __T = @TypeOf(_guard_ctx); if (@typeInfo(__T) == .optional) { if (_guard_ctx) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ctx.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ctx; _drop_val.__cp_deinit(); } };
             const class_name = ((value.getClassInfoName()) orelse (""));
+            var inspect_error: ?jsc.JSValue = null;
+            _ = &inspect_error;
             if (ctx.server) |server| {
                 _ = &server;
                 const globalThis: *jsc.JSGlobalObject = server.globalThis;
@@ -612,7 +619,20 @@ pub fn renderMissingInvalidResponse(ctx: *RequestContext, value: jsc.JSValue) vo
                         _ = &_guard_fmt;
                         var ___guard_fmt_moved = false; _ = &___guard_fmt_moved;
                         defer if (!___guard_fmt_moved) { ___guard_fmt_moved = true; const __T = @TypeOf(_guard_fmt); if (@typeInfo(__T) == .optional) { if (_guard_fmt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fmt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fmt; _drop_val.__cp_deinit(); } };
-                        _ = Output.errGeneric("Expected a Response object, but received '{f}'", .{ value.toFmt((&formatter)) });
+                        var received = std.Io.Writer.Allocating.init(bun.default_allocator);
+                        _ = &received;
+                        var _guard_received = DeinitGuard(@TypeOf(&received)){ .val = (&received) };
+                        _ = &_guard_received;
+                        var ___guard_received_moved = false; _ = &___guard_received_moved;
+                        defer if (!___guard_received_moved) { ___guard_received_moved = true; const __T = @TypeOf(_guard_received); if (@typeInfo(__T) == .optional) { if (_guard_received) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_received.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_received; _drop_val.__cp_deinit(); } };
+                        if (received.writer.print("{f}", .{ value.toFmt((&formatter)) })) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                        if (globalThis.tryTakeException()) |e| {
+                            _ = &e;
+                            inspect_error = ((e.toError()) orelse (e));
+                            _ = Output.errGeneric("Expected a Response object", .{});
+                        } else {
+                            _ = Output.errGeneric("Expected a Response object, but received '{s}'", .{ received.written() });
+                        }
                     } else {
                         _ = Output.errGeneric("Expected a Response object", .{});
                     }
@@ -622,6 +642,14 @@ pub fn renderMissingInvalidResponse(ctx: *RequestContext, value: jsc.JSValue) vo
                     _ = jsc.ConsoleObject.writeTrace(@TypeOf(writer), writer, globalThis);
                 }
                 _ = Output.flush();
+            }
+            if (ctx.isAbortedOrEnded()) {
+                return;
+            }
+            if (inspect_error) |e| {
+                _ = &e;
+                _ = ctx.runErrorHandler(e);
+                return;
             }
             _ = ctx.renderMissing();
     }
@@ -900,7 +928,13 @@ pub fn drainResponseBufferAndMetadata(self: *@This()) void {
             if (self.resp) |resp| {
                 _ = &resp;
                 _ = self.renderMetadata();
-                _ = resp.write(self.response_buf_owned.items);
+                if ((resp.write(self.response_buf_owned.items) != .want_more)) {
+                    if (self.byte_stream) |bs| {
+                        _ = &bs;
+                        bs.pipe_paused = true;
+                        _ = resp.onWritable(self, onWritablePipe);
+                    }
+                }
             }
             self.response_buf_owned.items.len = 0;
     }
@@ -913,6 +947,13 @@ pub fn end(self: *@This(), data: []const u8, closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.byte_stream) |bs| {
+                    _ = &bs;
+                    self.byte_stream = null;
+                    _ = bs.unpipeWithoutDeref();
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    _ = self.deref();
+                }
                 _ = self.detachResponse();
                 _ = self.endRequestStreamingAndDrain();
                 _ = resp.end(data, closeConnection);
@@ -928,6 +969,13 @@ pub fn endStream(self: *@This(), closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.byte_stream) |bs| {
+                    _ = &bs;
+                    self.byte_stream = null;
+                    _ = bs.unpipeWithoutDeref();
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    _ = self.deref();
+                }
                 _ = self.detachResponse();
                 _ = self.endRequestStreamingAndDrain();
                 if (resp.state().isResponsePending()) {
@@ -945,6 +993,13 @@ pub fn endWithoutBody(self: *@This(), closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.byte_stream) |bs| {
+                    _ = &bs;
+                    self.byte_stream = null;
+                    _ = bs.unpipeWithoutDeref();
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    _ = self.deref();
+                }
                 _ = self.detachResponse();
                 _ = self.endRequestStreamingAndDrain();
                 _ = resp.endWithoutBody(closeConnection);
@@ -959,6 +1014,13 @@ pub fn forceClose(self: *@This()) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.byte_stream) |bs| {
+                    _ = &bs;
+                    self.byte_stream = null;
+                    _ = bs.unpipeWithoutDeref();
+                    _ = self.response_body_readable_stream_ref.deinit();
+                    _ = self.deref();
+                }
                 _ = self.detachResponse();
                 _ = self.endRequestStreamingAndDrain();
                 if (comptime @hasDecl(App.Response, "forceClose")) {
@@ -1077,6 +1139,13 @@ pub fn onAbort(self: *@This(), resp: *App.Response) void {
             _ = &_guard_this;
             var ___guard_this_moved = false; _ = &___guard_this_moved;
             defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+            if (self.byte_stream) |bs| {
+                _ = &bs;
+                self.byte_stream = null;
+                _ = bs.unpipeWithoutDeref();
+                _ = self.response_body_readable_stream_ref.deinit();
+                _ = self.deref();
+            }
             defer {
             {
                 if (any_js_calls) {
@@ -1113,13 +1182,16 @@ pub fn onAbort(self: *@This(), resp: *App.Response) void {
             }
             if (self.sink) |wrapper| {
                 _ = &wrapper;
+                any_js_calls = true;
                 _ = wrapper.sink.abort();
+                if (self.endRequestStreaming()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                _ = self.reclaimPromiseCell();
                 return;
             }
             if (self.isDeadRequest()) {
                 _ = self.finalizeWithoutDeinit();
             } else {
-                if ((blk_catch_1: { break :blk_catch_1 ((self.endRequestStreaming()) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 true; }); })) {
+                if ((blk_catch_3: { break :blk_catch_3 ((self.endRequestStreaming()) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 true; }); })) {
                     any_js_calls = true;
                 }
                 if (self.response_weakref.get()) |response| {
@@ -1180,7 +1252,7 @@ pub fn finalizeWithoutDeinit(self: *@This()) void {
                     _ = signal.signal(globalThis, .ConnectionClosed);
                 }
             }
-            if (self.endRequestStreaming()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+            if (self.endRequestStreaming()) |_| {} else |__ce_4| { _ = &__ce_4;  }
             if (self.byte_stream) |stream| {
                 _ = &stream;
                 _ = ctxLog("finalizeWithoutDeinit: stream != null", .{});
@@ -1290,7 +1362,7 @@ pub fn doSendfile(self: *@This(), blob: Blob) void {
 .result => |_fd| _fd,
 .err => |err| {
 {
-                const js_err = (blk_catch_3: { break :blk_catch_3 ((err.withPath(file.pathlike.path.slice()).toJS(globalThis)) catch |__ce_3| { _ = &__ce_3; return self.renderProductionError(500); }); });
+                const js_err = (blk_catch_5: { break :blk_catch_5 ((err.withPath(file.pathlike.path.slice()).toJS(globalThis)) catch |__ce_5| { _ = &__ce_5; return self.renderProductionError(500); }); });
                 return self.runErrorHandler(js_err);
             }
 },
@@ -1302,7 +1374,7 @@ pub fn doSendfile(self: *@This(), blob: Blob) void {
                 if (auto_close) {
                     _ = fd.close();
                 }
-                const js_err = (blk_catch_4: { break :blk_catch_4 ((err.withPathLike(file.pathlike).toJS(globalThis)) catch |__ce_4| { _ = &__ce_4; return self.renderProductionError(500); }); });
+                const js_err = (blk_catch_6: { break :blk_catch_6 ((err.withPathLike(file.pathlike).toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; return self.renderProductionError(500); }); });
                 return self.runErrorHandler(js_err);
             }
 },
@@ -1557,7 +1629,7 @@ _ = streamLog("promise still Pending", .{});
                     const bodyValue = (req_ctx.response_weakref.get()).?.getBodyValue();
                     bodyValue.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis } };
                     const cell = req_ctx.createPromiseCell(globalThis);
-                    if (effective_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                    if (effective_result.thenWithValue(globalThis, cell, onResolveStream, onRejectStream)) |_| {} else |__ce_9| { _ = &__ce_9;  }
 },
 .fulfilled => {
 _ = streamLog("promise Fulfilled", .{});
@@ -1669,7 +1741,7 @@ pub fn toAsyncWithoutAbortHandler(ctx: *RequestContext, req: *Req, request_objec
             if (comptime (!http3)) {
                 _ = request_object.request_context.setRequest(req);
             }
-            if (request_object.ensureURL()) |_| {} else |__ce_9| { _ = &__ce_9; request_object.url = bun.String.empty; }
+            if (request_object.ensureURL()) |_| {} else |__ce_11| { _ = &__ce_11; request_object.url = bun.String.empty; }
             if ((!request_object.hasFetchHeaders())) {
                 if (comptime (!http3)) {
                     _ = request_object.setFetchHeaders(.createFromUWS(req));
@@ -1689,7 +1761,7 @@ pub fn toAsync(ctx: *RequestContext, req: *Req, request_object: *Request) void {
 
 pub fn endRequestStreamingAndDrain(self: *@This()) void {
             _ = assert((self.server != null));
-            if ((blk_catch_10: { break :blk_catch_10 ((self.endRequestStreaming()) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 true; }); })) {
+            if ((blk_catch_12: { break :blk_catch_12 ((self.endRequestStreaming()) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 true; }); })) {
                 _ = self.server.?.vm.drainMicrotasks();
             }
     }
@@ -1847,7 +1919,7 @@ else => true,
                     if (headers.fastGet(.ContentLength)) |content_length| {
                         _ = &content_length;
                         const content_length_str = content_length.toSlice(req_ctx.server.?.allocator);
-                        const len = (blk_catch_11: { break :blk_catch_11 ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 0; }); });
+                        const len = (blk_catch_13: { break :blk_catch_13 ((std.fmt.parseInt(usize, content_length_str.slice(), 10)) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 0; }); });
                         _ = content_length_str.deinit();
                         _ = req_ctx.renderMetadata();
                         _ = App.Response.writeHeaderInt(resp, "content-length", len);
@@ -1885,7 +1957,7 @@ if (blob.isS3()) {
                 if (S3.stat(credentials, path, (blk: {
                 break :blk @ptrCast((&onS3SizeResolved));
 
-}), req_ctx, (if (env.getHttpProxy(true, null, null)) |proxy| proxy.href else null), blob.store.?.data.s3.request_payer)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+}), req_ctx, (if (env.getHttpProxy(true, null, null)) |proxy| proxy.href else null), blob.store.?.data.s3.request_payer)) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 return;
             }
             _ = req_ctx.renderMetadata();
@@ -2004,7 +2076,7 @@ else => {
                 switch (p.unwrap(vm.global.vm(), .mark_handled)) {
 .pending => {
 const cell = ctx.createPromiseCell(req_ctx.globalThis);
-                if (response_value.thenWithValue(req_ctx.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                if (response_value.thenWithValue(req_ctx.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_15| { _ = &__ce_15;  }
                 return;
 },
 .fulfilled => |fulfilled_value| {
@@ -2226,7 +2298,7 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                 if (req.server) |server| {
                     _ = &server;
                     if ((!err.isEmptyOrUndefinedOrNull())) {
-                        _ = server.vm.onUnhandledRejection(server.vm, globalThis, err);
+                        _ = reportUnhandledError(server.vm, globalThis, err);
                     }
                 }
             }
@@ -2509,16 +2581,104 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                 return;
             }
             const chunk = stream.slice();
-            if ((resp.write(chunk) == .want_more)) {
-                if (is_done) {
-                    _ = self.endStream(self.shouldCloseConnection());
+            const status = resp.write(chunk);
+            if (is_done) {
+                if (self.byte_stream) |bs| {
+                    _ = &bs;
+                    self.byte_stream = null;
+                    _ = bs.unpipeWithoutDeref();
                 }
-            } else {
-                if (is_done) {
+                _ = self.response_body_readable_stream_ref.deinit();
+                if ((status == .want_more)) {
+                    _ = self.endStream(self.shouldCloseConnection());
+                } else {
                     self.flags.has_marked_pending = true;
                     _ = resp.onWritable(self, onWritableResponseBuffer);
                 }
+            } else {
+                if ((status != .want_more)) {
+                    if (self.byte_stream) |bs| {
+                        _ = &bs;
+                        bs.pipe_paused = true;
+                        _ = resp.onWritable(self, onWritablePipe);
+                    }
+                }
             }
+    }
+
+pub fn onWritablePipe(self: *@This(), _: u64, resp: *App.Response) bool {
+            _ = ctxLog("onWritablePipe", .{});
+            _ = assert((self.resp == resp));
+            if (self.isAbortedOrEnded()) {
+                return false;
+            }
+            const bs = ((self.byte_stream) orelse { return false; });
+            var drained = bs.drain();
+            _ = &drained;
+            defer {
+            _ = drained.deinit(bun.default_allocator);
+            }
+            var has_backpressure = false;
+            _ = &has_backpressure;
+            const bytes = drained.slice();
+            if ((bytes.len > 0)) {
+                has_backpressure = (resp.write(bytes) != .want_more);
+            }
+            if ((bs.pending_err != null)) {
+                self.byte_stream = null;
+                _ = bs.unpipeWithoutDeref();
+                if (self.server) |server| {
+                    _ = &server;
+                    const globalThis = server.globalThis;
+                    var e = bs.pending_err.?;
+                    _ = &e;
+                    const js_res = e.toJSWeak(globalThis);
+                    const js_err = js_res[0];
+                    _ = bs.clearPendingErr();
+                    if ((!js_err.isEmptyOrUndefinedOrNull())) {
+                        if (comptime debug_mode) {
+                            var exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(self.allocator);
+                            _ = &exception_list;
+                            var _guard_ex = DeinitGuard(@TypeOf(&exception_list)){ .val = (&exception_list) };
+                            _ = &_guard_ex;
+                            var ___guard_ex_moved = false; _ = &___guard_ex_moved;
+                            defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
+                            _ = server.vm.runErrorHandler(js_err, (&exception_list));
+                        } else {
+                            if ((server.vm.worker != null)) {
+                                _ = jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
+                            } else {
+                                _ = server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
+                            }
+                        }
+                    }
+                    if ((js_res[1] == .Strong)) {
+                        _ = js_err.unprotect();
+                    }
+                } else {
+                    _ = bs.clearPendingErr();
+                }
+                _ = self.response_body_readable_stream_ref.deinit();
+                _ = self.deref();
+                _ = self.forceClose();
+                return false;
+            }
+            if (has_backpressure) {
+                bs.pipe_paused = true;
+                return true;
+            }
+            bs.pipe_paused = false;
+            _ = bs.signalDrained();
+            if (bs.has_received_last_chunk) {
+                self.byte_stream = null;
+                _ = bs.unpipeWithoutDeref();
+                _ = self.response_body_readable_stream_ref.deinit();
+                _ = self.deref();
+                _ = self.endStream(self.shouldCloseConnection());
+                return false;
+            }
+            _ = resp.clearOnWritable();
+            return true;
     }
 
 pub fn doRenderBlob(self: *@This()) void {
@@ -2665,12 +2825,12 @@ pub fn finishRunningErrorHandler(self: *@This(), value: jsc.JSValue, status: u16
                 defer if (!___guard_ex_moved) { ___guard_ex_moved = true; const __T = @TypeOf(_guard_ex); if (@typeInfo(__T) == .optional) { if (_guard_ex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ex; _drop_val.__cp_deinit(); } };
                 const prev_exception_list = vm.onUnhandledRejectionExceptionList;
                 vm.onUnhandledRejectionExceptionList = (&exception_list);
-                _ = vm.onUnhandledRejection(vm, globalThis, value);
+                _ = reportUnhandledError(vm, globalThis, value);
                 vm.onUnhandledRejectionExceptionList = prev_exception_list;
                 _ = self.renderDefaultError(err_alloc, vm.log, error.ExceptionOcurred, exception_list.items, "<r><red>{s}<r> - <b>{f}<r> failed", .{ @as([]const u8, @tagName(self.method)), self.ensurePathname() });
             } else {
                 if ((status != 404)) {
-                    _ = vm.onUnhandledRejection(vm, globalThis, value);
+                    _ = reportUnhandledError(vm, globalThis, value);
                 }
                 _ = self.renderProductionError(status);
             }
@@ -2683,7 +2843,7 @@ pub fn runErrorHandlerWithStatusCodeDontCheckResponded(self: *@This(), value: js
                 _ = &server;
                 if (((server.config.onError != .zero) and (!self.flags.has_called_error_handler))) {
                     self.flags.has_called_error_handler = true;
-                    const result = (blk_catch_15: { break :blk_catch_15 ((server.config.onError.call(server.globalThis, ((server.js_value.tryGet()) orelse (.js_undefined)), (&.{ value }))) catch |err| { _ = &err; break :blk_catch_15 server.globalThis.takeException(err); }); });
+                    const result = (blk_catch_17: { break :blk_catch_17 ((server.config.onError.call(server.globalThis, ((server.js_value.tryGet()) orelse (.js_undefined)), (&.{ value }))) catch |err| { _ = &err; break :blk_catch_17 server.globalThis.takeException(err); }); });
                     var _guard_res = EnsureStillAliveGuard(@TypeOf(result)){ .val = result };
                     _ = &_guard_res;
                     var ___guard_res_moved = false; _ = &___guard_res_moved;
@@ -2744,7 +2904,7 @@ pub fn processOnErrorPromise(ctx: *RequestContext, promise_js: jsc.JSValue, prom
 .pending => {
 ctx.flags.is_error_promise_pending = true;
             const cell = ctx.createPromiseCell(ctx.server.?.globalThis);
-            if (promise_js.thenWithValue(ctx.server.?.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            if (promise_js.thenWithValue(ctx.server.?.globalThis, cell, RequestContext.onResolve, RequestContext.onReject)) |_| {} else |__ce_18| { _ = &__ce_18;  }
 },
 .fulfilled => |fulfilled_value| {
 if (ctx.didUpgradeWebSocket()) {
@@ -2852,7 +3012,7 @@ pub fn renderMetadata(self: *@This()) void {
                 if (cookies.write(self.server.?.globalThis, resp_kind, (blk: {
                 break :blk @ptrCast(self.resp.?);
 
-}))) |_| {} else |__ce_17| { _ = &__ce_17; return; }
+}))) |_| {} else |__ce_19| { _ = &__ce_19; return; }
             }
             if (((needs_content_type and ((!self.blob.isDetached()) or ((if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value).ptr != (if (@typeInfo(@TypeOf(MimeType.other)) == .@"enum") @intFromEnum(MimeType.other) else MimeType.other.value).ptr))) and (std.mem.indexOfAny(u8, (if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value), "\r\n\x00") == null))) {
                 _ = resp.writeHeader("content-type", (if (@typeInfo(@TypeOf(content_type)) == .@"enum") @intFromEnum(content_type) else content_type.value));
@@ -2870,7 +3030,7 @@ pub fn renderMetadata(self: *@This()) void {
                     if ((basename.len > 0)) {
                         var filename_buf: [1024]u8 = undefined;
                         _ = &filename_buf;
-                        _ = resp.writeHeader("content-disposition", (blk_catch_18: { break :blk_catch_18 ((std.fmt.bufPrint((&filename_buf), "filename=\"{s}\"", .{ basename[0..@min(basename.len, (1024 - 32))] })) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 ""; }); }));
+                        _ = resp.writeHeader("content-disposition", (blk_catch_20: { break :blk_catch_20 ((std.fmt.bufPrint((&filename_buf), "filename=\"{s}\"", .{ basename[0..@min(basename.len, (1024 - 32))] })) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 ""; }); }));
                     }
                 }
             }
@@ -2882,7 +3042,7 @@ pub fn renderMetadata(self: *@This()) void {
             if ((needs_content_range and (!has_content_range))) {
                 var content_range_buf: [1024]u8 = undefined;
                 _ = &content_range_buf;
-                _ = resp.writeHeader("content-range", (if ((self.sendfile.total > 0)) (blk_catch_19: { break :blk_catch_19 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/{d}", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)), self.sendfile.total })) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 "bytes */*"; }); }) else (blk_catch_20: { break :blk_catch_20 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/*", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)) })) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 "bytes */*"; }); })));
+                _ = resp.writeHeader("content-range", (if ((self.sendfile.total > 0)) (blk_catch_21: { break :blk_catch_21 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/{d}", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)), self.sendfile.total })) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 "bytes */*"; }); }) else (blk_catch_22: { break :blk_catch_22 ((std.fmt.bufPrint((&content_range_buf), "bytes {d}-{d}/*", .{ self.sendfile.offset, (self.sendfile.offset + (self.sendfile.remain -| 1)) })) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 "bytes */*"; }); })));
                 if ((self.sendfile.total > 0)) {
                     _ = resp.writeHeader("accept-ranges", "bytes");
                 }
@@ -3000,7 +3160,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                 defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
                 if ((!last)) {
                     const bytes = readable.ptr.Bytes;
-                    if (bytes.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                    if (bytes.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_24| { _ = &__ce_24;  }
                     if ((bytes.buffer_action != null)) {
                         _ = self.resumeRequestBodySocket();
                     } else {
@@ -3026,7 +3186,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     const bytes = readable.ptr.Bytes;
                     bytes.on_drained = null;
                     bytes.on_drained_ctx = null;
-                    if (bytes.onData(.{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+                    if (bytes.onData(.{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(chunk) }, bun.default_allocator)) |_| {} else |__ce_25| { _ = &__ce_25;  }
                 }
                 return;
             }
@@ -3044,7 +3204,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     _ = &_guard_el;
                     var ___guard_el_moved = false; _ = &___guard_el_moved;
                     defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
-                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .Message = bun.String.static("Request body exceeded maxRequestBodySize") }, globalThis)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toErrorInstance(.{ .Message = bun.String.static("Request body exceeded maxRequestBodySize") }, globalThis)) |_| {} else |__ce_26| { _ = &__ce_26;  }
                     if (((self.resp != null) and (!resp.hasResponded()))) {
                         self.flags.has_written_status = true;
                         _ = resp.writeStatus("413 Payload Too Large");
@@ -3061,7 +3221,7 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                     const total = (bytes.items.len + chunk.len);
                     _ = getter: {
                     if (bytes.ensureTotalCapacityPrecise(self.allocator, total)) |_| {} else |err| { _ = &err; _ = self.request_body_buf.clearAndFree(self.allocator);
-                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toError(err, globalThis)) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                    if ((if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value).toError(err, globalThis)) |_| {} else |__ce_28| { _ = &__ce_28;  }
                     break :getter; }
                     const prev_len = bytes.items.len;
                     bytes.items.len = total;
@@ -3079,14 +3239,14 @@ pub fn onBufferedBodyChunk(self: *@This(), resp: *App.Response, chunk: []const u
                         _ = &_guard_el;
                         var ___guard_el_moved = false; _ = &___guard_el_moved;
                         defer if (!___guard_el_moved) { ___guard_el_moved = true; const __T = @TypeOf(_guard_el); if (@typeInfo(__T) == .optional) { if (_guard_el) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_el.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_el; _drop_val.__cp_deinit(); } };
-                        if (old.resolve((&(if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value)), globalThis, null)) |_| {} else |__ce_27| { _ = &__ce_27;  }
+                        if (old.resolve((&(if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value)), globalThis, null)) |_| {} else |__ce_29| { _ = &__ce_29;  }
                     }
                     return;
                 }
                 if ((self.request_body_buf.capacity == 0)) {
-                    if (self.request_body_buf.ensureTotalCapacityPrecise(self.allocator, @min(self.request_body_content_len, max_request_body_preallocate_length))) |_| {} else |__ce_28| { _ = &__ce_28; @panic("Out of memory while allocating request body buffer"); }
+                    if (self.request_body_buf.ensureTotalCapacityPrecise(self.allocator, @min(self.request_body_content_len, max_request_body_preallocate_length))) |_| {} else |__ce_30| { _ = &__ce_30; @panic("Out of memory while allocating request body buffer"); }
                 }
-                if (self.request_body_buf.appendSlice(self.allocator, chunk)) |_| {} else |__ce_29| { _ = &__ce_29; @panic("Out of memory while allocating request body"); }
+                if (self.request_body_buf.appendSlice(self.allocator, chunk)) |_| {} else |__ce_31| { _ = &__ce_31; @panic("Out of memory while allocating request body"); }
                 if (((!self.flags.request_body_buffer_all) and (self.request_body_buf.items.len >= request_body_high_water_mark))) {
                     _ = self.pauseRequestBodySocket();
                 }
@@ -3188,7 +3348,7 @@ pub fn onStartBuffering(self: *@This()) void {
                         old.Locked.onReceiveValue = null;
                         var new_body: WebCore.Body.Value = .Null;
                         _ = &new_body;
-                        if (old.resolve((&new_body), server.globalThis, null)) |_| {} else |__ce_30| { _ = &__ce_30;  }
+                        if (old.resolve((&new_body), server.globalThis, null)) |_| {} else |__ce_32| { _ = &__ce_32;  }
                         (if (@typeInfo(@TypeOf(body)) == .@"enum") @intFromEnum(body) else body.value) = new_body;
                     }
                 }
@@ -3309,4 +3469,12 @@ pub fn getContentType(headers: ?*WebCore.FetchHeaders, blob: *const WebCore.Blob
             }
         }
         return .{ content_type, needs_content_type, content_type_needs_free };
+}
+
+pub fn reportUnhandledError(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue) void {
+        if ((vm.worker != null)) {
+            _ = jsc.VirtualMachine.defaultOnUnhandledRejection(vm, global, value);
+        } else {
+            _ = vm.onUnhandledRejection(vm, global, value);
+        }
 }

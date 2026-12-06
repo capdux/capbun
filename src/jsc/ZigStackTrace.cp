@@ -107,7 +107,7 @@ pub struct ZigSourceLineIterator {
                 while (source := source_lines_iter.next()) {
                     let source_text = source.text;
                     const _text_guard = DeinitGuard<@TypeOf(source_text)>{ ptr: unsafe { &source_text } };
-                    const text = source_text.slice();
+                    const text = std.mem.trimRight(u8, std.mem.trim(u8, source_text.slice(), "\n"), "\t ");
                     bun.copy(
                         u8,
                         remain_buf,

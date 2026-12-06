@@ -1213,6 +1213,14 @@ struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
   return ssl_close(s, 0, NULL);
 }
 
+struct us_socket_t *us_internal_ssl_on_timeout(struct us_socket_t *s) {
+  /* close_notify was sent and we deferred the raw close waiting for the peer's reply; on timeout, close now. */
+  if (s->ssl && (SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN)) {
+    return us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+  }
+  return us_dispatch_timeout(s);
+}
+
 struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   ssl_set_loop_data(s);
   ssl_update_handshake(s);
@@ -1248,7 +1256,7 @@ struct us_socket_t *us_internal_ssl_on_data(struct us_socket_t *s, char *data, i
   loop_ssl_data->ssl_read_input_length = length;
 
   if (us_socket_is_closed(s)) return NULL;
-  if (us_internal_ssl_is_shut_down(s)) {
+  if (!s->ssl || !s_ssl(s) || s->ssl_fatal_error) {
     ssl_close(s, 0, NULL);
     return NULL;
   }
@@ -1438,22 +1446,30 @@ void *us_internal_ssl_get_native_handle(struct us_socket_t *s) {
 int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
   if (us_socket_is_closed(s) || us_internal_ssl_is_shut_down(s) || length == 0) return 0;
 
-    struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+  struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
 
   loop_ssl_data->ssl_read_input_length = 0;
   loop_ssl_data->ssl_socket = s;
 
-  int written = SSL_write(s_ssl(s), data, length);
-  if (written > 0) return written;
-
-  int err = SSL_get_error(s_ssl(s), written);
-  if (err == SSL_ERROR_WANT_READ) {
-    s->ssl_write_wants_read = 1;
-  } else if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
-    ERR_clear_error();
-    s->ssl_fatal_error = 1;
+  int total = 0;
+  int written = 1;
+  while (total < length) {
+    int remaining = length - total;
+    int chunk = remaining > 16384 ? 16384 : remaining;
+    written = SSL_write(s_ssl(s), data + total, chunk);
+    if (written <= 0) break;
+    total += written;
   }
-  return 0;
+  if (written <= 0) {
+    int err = SSL_get_error(s_ssl(s), written);
+    if (err == SSL_ERROR_WANT_READ) {
+      s->ssl_write_wants_read = 1;
+    } else if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
+      ERR_clear_error();
+      s->ssl_fatal_error = 1;
+    }
+  }
+  return total;
 }
 
 void us_internal_ssl_shutdown(struct us_socket_t *s) {

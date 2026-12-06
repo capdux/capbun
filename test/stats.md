@@ -56,6 +56,11 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 700R–721A 新增转绿（`release` 实测，累计 `1,825` 绿 + `349` 冻结 = `2,174 / 2,339 (92.9%)`，剩余 `165`）**：
+  - `test/js/node/quic/quic-sni.test.ts` (12 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.42s; `quicCertVerifyCb` 清除 `X509_V_FLAG_TRUSTED_FIRST`、`endpoint.cp` SNI 通配符/覆盖与 `us_nq_settings_set_silent_close(raw, 0)`、`tls.cp` NUL 校验、`session.cp` `LSCONN_ST_HSK_FAILURE` 与 `onConnClosed` 调度；`test/js/node/quic/` 全目录闭合)
+  - `test/js/web/websocket/websocket-unix.test.ts` (9 pass, 0 fail, 0.19s)
+  - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `TMPDIR=/tmp`)
+  - 进展（`serve.test.ts` 功能全绿）：`test/js/bun/http/serve.test.ts` **333 pass, 1 skip, 1 fail** (`3892 expect()` calls, 33.28s; 仅余 `should use correct error when using a root range port(#7187)` 为容器 `UID 0` 环境差异)，新增通过 `inspecting a non-Response`、`Worker` 缺文件继续服务、`reload()` `node:http` `connection` 事件、`/bun:info` Host 校验、`dev error page` JSON、`idle timeout` 64MiB TLS 停读与 300 零字节突发收割、`throw on pull` (2)、`half-close tryEnd tail` (3)、`tee()` 上传中止与 `bounds memory` 代理背压 (2)
 - **2026-12-06 Batches 686A–699A 新增转绿（`release` 实测，累计 `1,822` 绿 + `349` 冻结 = `2,171 / 2,339 (92.8%)`，剩余 `168`）**：
   - `test/cli/install/redacted-config-logs.test.ts` (98 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.58s; `audit_command`/`dependency`/`PackageInstaller`/`PackageManagerEnqueue`/`package_json_write_back`/`PackageManagerResolution`/`yarn`/`pnpm` `splitPnpmVersionAndMaybeName`/`npm_lock` 缺失依赖警告/`--offline`)
   - 进展（未全绿）：`test/js/bun/http/serve.test.ts` 新增 30+ 用例转绿（`response framing` 42/42、`request body backpressure` 6/6、`type: direct` 4/4、`Response(ReadableStream)`+`async generator` 背压 3/3、`Connection: close` 管线与 `Host` 校验 12/12、`Response.error()` 6/6、重复请求头合并）

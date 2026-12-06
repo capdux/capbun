@@ -852,6 +852,7 @@ export @root @value struct HTTPClient {
     progress_node: (*bun.Progress.Node)? = null,
 
     flags: Flags = {},
+    receive_paused: bool = false,
 
     state: InternalState = {},
     tls_props: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null,
@@ -2378,6 +2379,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         _.progressUpdate(is_ssl, ctx, socket);
                         return;
                     }
+                    _.maybePauseReceive(is_ssl, socket);
                 },
 
                 .body_chunk => {
@@ -2392,6 +2394,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         _.progressUpdate(is_ssl, ctx, socket);
                         return;
                     }
+                    _.maybePauseReceive(is_ssl, socket);
                 },
 
                 .fail => {},
@@ -2413,6 +2416,35 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 return;
             }
             socket.setTimeout(idle_timeout_seconds);
+        }
+
+        fn maybePauseReceive(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
+            if (_.receive_paused ||
+                _.proxy_tunnel != null ||
+                _.flags.upgrade_state == .upgraded ||
+                !_.signals.isReceivePaused() ||
+                socket.isClosed() ||
+                socket.isShutdown())
+            {
+                return;
+            }
+            _.receive_paused = true;
+            socket.setTimeout(0);
+            * = socket.pauseStream();
+            log("pause receive {}", .{_.async_http_id});
+        }
+
+        pub fn resumeReceive(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
+            if (!_.receive_paused || _.signals.isReceivePaused()) {
+                return;
+            }
+            _.receive_paused = false;
+            if (socket.isClosed()) {
+                return;
+            }
+            * = socket.resumeStream();
+            log("resume receive {}", .{_.async_http_id});
+            _.setTimeout(socket);
         }
 
         pub fn drainResponseBody(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket)  {
@@ -2502,6 +2534,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 _.state.request_stage = .done;
                 _.state.stage = .done;
                 _.flags.proxy_tunneling = false;
+                _.receive_paused = false;
                 log("done", .{});
             }
 
@@ -2509,6 +2542,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             callback.run(@fieldParentPtr("client", _), result);
             if (!is_done) {
                 out_str.list.clearRetainingCapacity();
+                _.maybePauseReceive(is_ssl, socket);
             }
 
             if (comptime print_every > 0) {

@@ -30,6 +30,7 @@ export @extern class InternalLoopData {
     closed_udp_head: *udp.Socket? = null,
     closed_head: *us_socket_t? = null,
     low_prio_head: *us_socket_t? = null,
+    low_prio_iterator: *us_socket_t? = null,
     low_prio_budget: i32 = 0,
     dns_ready_head: *ConnectingSocket,
     closed_connecting_head: *ConnectingSocket,

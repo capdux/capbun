@@ -69,6 +69,7 @@ export function privateInitializeReadableStreamDefaultController(
 }
 
 export function readableStreamDefaultControllerError(controller, error) {
+  if (!controller) return;
   const stream = $getByIdDirectPrivate(controller, "controlledReadableStream");
   if (!$isObject(stream) || $getByIdDirectPrivate(stream, "state") !== $streamReadable) return;
   $putByIdDirectPrivate(controller, "queue", $newQueue());
@@ -560,8 +561,8 @@ export function readableStreamTee(stream, shouldClone) {
   $getByIdDirectPrivate(reader, "closedPromiseCapability").promise.$then(undefined, function (e) {
     const flags = teeState.flags;
     if (flags & TeeStateFlags.closedOrErrored) return;
-    $readableStreamDefaultControllerError(branch1.$readableStreamController, e);
-    $readableStreamDefaultControllerError(branch2.$readableStreamController, e);
+    if (branch1.$readableStreamController) $readableStreamDefaultControllerError(branch1.$readableStreamController, e);
+    if (branch2.$readableStreamController) $readableStreamDefaultControllerError(branch2.$readableStreamController, e);
     teeState.flags |= TeeStateFlags.closedOrErrored;
 
     if (teeState.flags & (TeeStateFlags.canceled1 | TeeStateFlags.canceled2))

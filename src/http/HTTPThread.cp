@@ -175,11 +175,13 @@ export @root @value struct HTTPThread {
     queued_shutdowns: std.ArrayListUnmanaged(ShutdownMessage) = {},
     queued_writes: std.ArrayListUnmanaged(WriteMessage) = {},
     queued_response_body_drains: std.ArrayListUnmanaged(DrainMessage) = {},
+    queued_receive_resumes: std.ArrayListUnmanaged(DrainMessage) = {},
     queued_cert_verified: std.ArrayListUnmanaged(DrainMessage) = {},
 
     queued_shutdowns_lock: bun.Mutex = {},
     queued_writes_lock: bun.Mutex = {},
     queued_response_body_drains_lock: bun.Mutex = {},
+    queued_receive_resumes_lock: bun.Mutex = {},
     queued_cert_verified_lock: bun.Mutex = {},
 
     queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = {},
@@ -540,6 +542,40 @@ export @root @value struct HTTPThread {
         }
     }
 
+    fn drainQueuedReceiveResumes(*_) {
+        while (true) {
+            _.queued_receive_resumes_lock.lock();
+            let queued_receive_resumes = _.queued_receive_resumes;
+            _.queued_receive_resumes = {};
+            _.queued_receive_resumes_lock.unlock();
+            const _qrr_guard = DeinitWithAllocGuard<@TypeOf(queued_receive_resumes)>{ ptr: &queued_receive_resumes, alloc: bun.default_allocator };
+
+            for (resume_msg of queued_receive_resumes.items) {
+                if (socket_ptr := bun.http.socket_async_http_abort_tracker.get(resume_msg.async_http_id)) {
+                    switch (socket_ptr) {
+                        .SocketTLS(socket) => {
+                            const is_tls = true;
+                            const tagged = HTTPContextTLS.getTaggedFromSocket(socket);
+                            if (client := tagged.get(bun.http)) {
+                                client.resumeReceive(is_tls, socket);
+                            }
+                        },
+                        .SocketTCP(socket) => {
+                            const is_tls = false;
+                            const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
+                            if (client := tagged.get(bun.http)) {
+                                client.resumeReceive(is_tls, socket);
+                            }
+                        },
+                    }
+                }
+            }
+            if (queued_receive_resumes.items.len == 0) {
+                break;
+            }
+        }
+    }
+
     fn drainQueuedCertVerified(*_) {
         while (true) {
             _.queued_cert_verified_lock.lock();
@@ -593,6 +629,7 @@ export @root @value struct HTTPThread {
     fn drainEvents(*_) {
         _.drainQueuedPoolCloses();
         _.drainQueuedHTTPResponseBodyDrains();
+        _.drainQueuedReceiveResumes();
         _.drainQueuedWrites();
         _.drainQueuedShutdowns();
         _.drainQueuedCertVerified();
@@ -710,6 +747,23 @@ export @root @value struct HTTPThread {
             _.queued_response_body_drains_lock.lock();
             const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_response_body_drains_lock } };
             bun.handleOom(_.queued_response_body_drains.append(bun.default_allocator, {
+                async_http_id: async_http_id,
+            }));
+        }
+        if (_.has_awoken.load(.monotonic)) {
+            _.loop.loop.wakeup();
+        }
+    }
+
+    pub fn scheduleReceiveResume(*_, async_http_id: u32) {
+        {
+            _.queued_receive_resumes_lock.lock();
+            const _lock_guard = MutexUnlockGuard<bun.Mutex>{ lock: unsafe { &_.queued_receive_resumes_lock } };
+            const items = _.queued_receive_resumes.items;
+            if (items.len > 0 && items[items.len - 1].async_http_id == async_http_id) {
+                return;
+            }
+            bun.handleOom(_.queued_receive_resumes.append(bun.default_allocator, {
                 async_http_id: async_http_id,
             }));
         }

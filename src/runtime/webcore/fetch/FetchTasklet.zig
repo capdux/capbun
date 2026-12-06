@@ -887,6 +887,16 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                     const chunk = self.scheduled_response_buffer.list.items;
                     if (self.result.has_more) {
                         _ = try readable.ptr.Bytes.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                        if ((readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                            _ = self.signal_store.pauseReceive();
+                        } else {
+                            if (self.signal_store.unpauseReceive()) {
+                                if (self.http) |http_| {
+                                    _ = &http_;
+                                    _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                                }
+                            }
+                        }
                     } else {
                         _ = self.clearStreamCancelHandler();
                         var prev = self.readable_stream_ref;
@@ -913,7 +923,21 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                     if ((readable.ptr == .Bytes)) {
                         const chunk = self.scheduled_response_buffer.list.items;
                         if (self.result.has_more) {
+                            if ((readable.ptr.Bytes.on_drained == null)) {
+                                readable.ptr.Bytes.on_drained = (&FetchTasklet.onStreamDrainedCallback);
+                                readable.ptr.Bytes.on_drained_ctx = self;
+                            }
                             _ = try readable.ptr.Bytes.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                            if ((readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                                _ = self.signal_store.pauseReceive();
+                            } else {
+                                if (self.signal_store.unpauseReceive()) {
+                                    if (self.http) |http_| {
+                                        _ = &http_;
+                                        _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                                    }
+                                }
+                            }
                         } else {
                             _ = (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value).ensureStillAlive();
                             _ = response.detachReadableStream(globalThis);
@@ -1248,6 +1272,36 @@ pub fn onReadableStreamAvailable(ctx: *anyopaque, globalThis: *jsc.JSGlobalObjec
             var tasklet = cast(*FetchTasklet, ctx);
             _ = &tasklet;
             tasklet.readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis);
+            if ((readable.ptr == .Bytes)) {
+                readable.ptr.Bytes.on_drained = (&FetchTasklet.onStreamDrainedCallback);
+                readable.ptr.Bytes.on_drained_ctx = ctx;
+            }
+    }
+
+pub fn onStreamDrainedCallback(ctx: *anyopaque) void {
+            var tasklet = cast(*FetchTasklet, ctx);
+            _ = &tasklet;
+            if (tasklet.signal_store.aborted.load(.monotonic)) {
+                return;
+            }
+            const http_ = ((tasklet.http) orelse { return; });
+            var resume_needed = false;
+            _ = &resume_needed;
+            if (tasklet.readable_stream_ref.get(tasklet.global_this)) |readable| {
+                _ = &readable;
+                if ((readable.ptr == .Bytes)) {
+                    if ((readable.ptr.Bytes.buffer_action != null)) {
+                        resume_needed = tasklet.signal_store.receiveAll();
+                    } else {
+                        if ((readable.ptr.Bytes.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                            resume_needed = tasklet.signal_store.unpauseReceive();
+                        }
+                    }
+                }
+            }
+            if (resume_needed) {
+                _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+            }
     }
 
 pub fn onStartStreamingHTTPResponseBodyCallback(ctx: *anyopaque) jsc.WebCore.DrainResult {
@@ -1293,6 +1347,8 @@ pub fn clearStreamCancelHandler(self: *FetchTasklet) void {
                     _ = &source;
                     source.cancel_handler = null;
                     source.cancel_ctx = null;
+                    readable.ptr.Bytes.on_drained = null;
+                    readable.ptr.Bytes.on_drained_ctx = null;
                 }
             }
     }
@@ -1740,6 +1796,9 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
             } else {
                 if (success) {
                     _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
+                    if ((result.has_more and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
+                        _ = task.signal_store.pauseReceive();
+                    }
                 }
                 _ = task.response_buffer.reset();
             }

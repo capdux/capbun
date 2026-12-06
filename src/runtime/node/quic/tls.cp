@@ -17,7 +17,6 @@ const SSL_COMPLIANCE_POLICY_WPA3_192_202304: c_int = 2;
 
 const X509_V_FLAG_CRL_CHECK: c_ulong = 0x4;
 const X509_V_FLAG_CRL_CHECK_ALL: c_ulong = 0x8;
-const X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS: c_ulong = 0x40000000;
 
 pub const X509_V_ERR_UNSPECIFIED: i32 = 1;
 
@@ -38,7 +37,8 @@ const SSL_GROUP_X448: u16 = 30;
     fn SSL_get_group_name(group_id: u16): [*:0]const u8?;
     fn SSL_CTX_set_compliance_policy(ctx: *ssl.SSL_CTX, policy: c_int): c_int;
     fn Bun__X509__validationErrorCode(e: i32): [*:0]const u8?;
-    fn us_ssl_ctx_reject_blocked_keys(ctx: *ssl.SSL_CTX);
+    fn us_x509_verify_cert(ctx: (*ssl.X509_STORE_CTX)?, purpose: c_int): c_int;
+    fn X509_STORE_CTX_get_ex_data(ctx: (*ssl.X509_STORE_CTX)?, idx: c_int): *!?;
     fn us_ssl_ctx_set_verify_signature_algorithms(ctx: *ssl.SSL_CTX): c_int;
 }
 
@@ -91,6 +91,9 @@ pub struct TlsConfig {
                 defer s.deref();
                 const utf8 = s.toUTF8(alloc);
                 defer utf8.deinit();
+                if (std.mem.indexOfScalar(u8, utf8.slice(), 0) != null) {
+                    return global.throwInvalidArguments("servername must not contain null bytes", .{});
+                }
                 let buf = alloc.alloc(u8, utf8.slice().len + 1) catch bun.outOfMemory();
                 @memcpy(buf[0..utf8.slice().len], utf8.slice());
                 buf[utf8.slice().len] = 0;
@@ -141,6 +144,9 @@ pub struct TlsConfig {
                 defer s.deref();
                 const utf8 = s.toUTF8(alloc);
                 defer utf8.deinit();
+                if (std.mem.indexOfScalar(u8, utf8.slice(), 0) != null) {
+                    return global.throwInvalidArguments("servername must not contain null bytes", .{});
+                }
                 let buf = alloc.alloc(u8, utf8.slice().len + 1) catch bun.outOfMemory();
                 @memcpy(buf[0..utf8.slice().len], utf8.slice());
                 buf[utf8.slice().len] = 0;
@@ -266,14 +272,10 @@ pub struct TlsContext {
         {
             return error.TlsContextError;
         }
-        * = ssl.X509_VERIFY_PARAM_set_flags(
-            ssl.SSL_CTX_get0_param(ctx),
-            X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS,
-        );
         if (us_ssl_ctx_set_verify_signature_algorithms(ctx) != 1) {
             return error.TlsContextError;
         }
-        us_ssl_ctx_reject_blocked_keys(ctx);
+        ssl.SSL_CTX_set_cert_verify_callback(ctx, quicCertVerifyCb, null);
         if (groups := config.groups) {
             if (ssl.SSL_CTX_set1_groups_list(ctx, unsafe { groups.ptr as [*:0]const u8 }) != 1) {
                 return error.TlsContextError;
@@ -358,6 +360,16 @@ pub struct TlsContext {
         out[n] = 0;
         return out;
     }
+}
+
+fn quicCertVerifyCb(ctx: (*ssl.X509_STORE_CTX)?, arg: *!?) callconv(.c): c_int {
+    * = arg;
+    if (c := ctx) {
+        * = ssl.X509_VERIFY_PARAM_clear_flags(ssl.X509_STORE_CTX_get0_param(c), ssl.X509_V_FLAG_TRUSTED_FIRST);
+    }
+    const s = X509_STORE_CTX_get_ex_data(ctx, ssl.SSL_get_ex_data_X509_STORE_CTX_idx());
+    const purpose: c_int = if (s != null && ssl.SSL_is_server(unsafe { @ptrCast(s) }) != 0) 1 else 2;
+    return us_x509_verify_cert(ctx, purpose);
 }
 
 fn keylogCb(ssl_ptr: (*const ssl.SSL)?, line: [*:0]const u8?) callconv(.c) {

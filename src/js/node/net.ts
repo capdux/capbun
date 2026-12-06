@@ -1158,11 +1158,9 @@ Socket.prototype.connect = function connect(...args) {
     if (pauseOnConnect) {
       this.pause();
     } else {
-      if (!this.isPaused()) {
-        process.nextTick(() => {
-          if (!this.isPaused()) this.resume();
-        });
-      }
+      process.nextTick(() => {
+        if (!this.connecting && !this.isPaused()) this.read(0);
+      });
       if (fd === undefined || fd === null) {
         this.connecting = true;
       }

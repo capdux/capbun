@@ -791,6 +791,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         user_routes: std.ArrayListUnmanaged(UserRoute) = .{},
 
         on_clienterror: jsc.Strong.Optional = .empty,
+        on_connection: jsc.Strong.Optional = .empty,
 
         inspector_server_id: jsc.Debugger.DebuggerId = .init(0),
 
@@ -1465,10 +1466,6 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 new_config.deinit();
                 return error.JSError;
             }
-            if (!_.config.is_node_http && new_config.is_node_http) {
-                new_config.deinit();
-                return globalThis.throwInvalidArguments("Cannot reload a Bun.serve() server with onNodeHTTPRequest", .{});
-            }
 
             _.onReloadFromZig(&new_config, globalThis);
 
@@ -2052,6 +2049,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config.deinit();
 
             _.on_clienterror.deinit();
+            _.on_connection.deinit();
             if (comptime has_h3) {
                 if (h3a := _.h3_app) {
                     _.h3_app = null;
@@ -2310,6 +2308,63 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             return this_value;
         }
 
+        static fn isAllowedHostHeader(req: *uws.Request, address: *const ServerConfig.Address): bool {
+            const host_header = if (h := req.header("host")) h else return false;
+            if (host_header.len == 0) return false;
+
+            let host: []const u8 = host_header;
+            if (host_header[0] == '[') {
+                const close_idx = if (idx := std.mem.indexOfScalar(u8, host_header, ']')) idx else return false;
+                if (close_idx + 1 < host_header.len) {
+                    if (host_header[close_idx + 1] != ':') return false;
+                    const port_str = host_header[close_idx + 2 ..];
+                    if (port_str.len == 0) return false;
+                    for (c of port_str) {
+                        if (!std.ascii.isDigit(c)) return false;
+                    }
+                }
+                const ipv6_host = host_header[1..close_idx];
+                if ((std.net.Ip6Address.parse(ipv6_host, 0) catch null) != null) {
+                    return true;
+                }
+                return false;
+            }
+
+            if (colon_idx := std.mem.indexOfScalar(u8, host_header, ':')) {
+                const port_str = host_header[colon_idx + 1 ..];
+                if (port_str.len == 0) return false;
+                for (c of port_str) {
+                    if (!std.ascii.isDigit(c)) return false;
+                }
+                host = host_header[0..colon_idx];
+            }
+
+            if (host.len == 0) return false;
+
+            if (strings.eqlCaseInsensitiveASCII(host, "localhost", true)) {
+                return true;
+            }
+            const dot_localhost = ".localhost";
+            if (host.len > dot_localhost.len && strings.eqlCaseInsensitiveASCII(host[host.len - dot_localhost.len ..], dot_localhost, true)) {
+                return true;
+            }
+            if ((std.net.Ip4Address.parse(host, 0) catch null) != null) {
+                return true;
+            }
+            switch (address.*) {
+                .tcp tcp => {
+                    if (configured_host := tcp.hostname) {
+                        const configured_slice = bun.sliceTo(configured_host, 0);
+                        if (configured_slice.len > 0 && strings.eqlCaseInsensitiveASCII(host, configured_slice, true)) {
+                            return true;
+                        }
+                    }
+                },
+                .unix => {},
+            }
+            return false;
+        }
+
         pub fn onBunInfoRequest(*_, req: *uws.Request, resp: *App.Response) {
             jsc.markBinding(@src());
             if (_.config.address != .unix) {
@@ -2320,7 +2375,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         strings.eqlComptime(address.ip, "0:0:0:0:0:0:0:1"))
                 else
                     false;
-                if (!is_loopback) {
+                if (!isAllowedHostHeader(req, &_.config.address) || !is_loopback) {
                     req.setYield(true);
                     return;
                 }
@@ -3583,6 +3638,24 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 }
             }
         }
+
+        pub static fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: *!?) callconv(.c) {
+            if (opened != 1) return;
+            const ud = user_data ?? return;
+            const srv: *ThisServer = unsafe { @ptrCast(@alignCast(ud)) };
+            if (srv.flags.terminated) return;
+            if (callback := srv.on_connection.get()) {
+                const is_ssl = protocol_enum == .https;
+                const node_socket = bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, unsafe { @ptrCast(res) }, srv.globalThis }) catch return;
+                if (node_socket.isUndefinedOrNull()) return;
+                const loop = srv.globalThis.bunVM().eventLoop();
+                loop.enter();
+                defer loop.exit();
+                * = callback.call(srv.globalThis, .js_undefined, &.{ node_socket }) catch |e| {
+                    srv.globalThis.reportActiveExceptionAsUnhandled(e);
+                };
+            }
+        }
     };
 }
 
@@ -3909,6 +3982,57 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
     return JSValue.js_undefined;
 }
 
+pub fn Server__setOnConnection_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, callback: jsc.JSValue) : bun.JSError!jsc.JSValue {
+    if (!server.isObject()) {
+        return globalThis.throw("Failed to set connection: The 'this' value is not a Server.", .{});
+    }
+
+    if (!callback.isFunction()) {
+        return globalThis.throw("Failed to set connection: The provided value is not a function.", .{});
+    }
+
+    if (srv := server.as(HTTPServer)) {
+        if (app := srv.app) {
+            const first = srv.on_connection.get() == null;
+            srv.on_connection.deinit();
+            srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+            if (first) {
+                app.filter(HTTPServer.onConnectionFilter, srv);
+            }
+        }
+    } else if (srv := server.as(HTTPSServer)) {
+        if (app := srv.app) {
+            const first = srv.on_connection.get() == null;
+            srv.on_connection.deinit();
+            srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+            if (first) {
+                app.filter(HTTPSServer.onConnectionFilter, srv);
+            }
+        }
+    } else if (srv := server.as(DebugHTTPServer)) {
+        if (app := srv.app) {
+            const first = srv.on_connection.get() == null;
+            srv.on_connection.deinit();
+            srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+            if (first) {
+                app.filter(DebugHTTPServer.onConnectionFilter, srv);
+            }
+        }
+    } else if (srv := server.as(DebugHTTPSServer)) {
+        if (app := srv.app) {
+            const first = srv.on_connection.get() == null;
+            srv.on_connection.deinit();
+            srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
+            if (first) {
+                app.filter(DebugHTTPSServer.onConnectionFilter, srv);
+            }
+        }
+    } else {
+        bun.debugAssert(false);
+    }
+    return JSValue.js_undefined;
+}
+
 pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, require_host_header: bool, use_strict_method_validation: bool) : bun.JSError!jsc.JSValue {
     if (!server.isObject()) {
         return globalThis.throw("Failed to set requireHostHeader: The 'this' value is not a Server.", .{});
@@ -3951,6 +4075,7 @@ comptime {
     * = NodeHTTPResponse.create;
     @export(&jsc.host_fn.wrap4(Server__setAppFlags_), .{ .name = "Server__setAppFlags" });
     @export(&jsc.host_fn.wrap3(Server__setOnClientError_), .{ .name = "Server__setOnClientError" });
+    @export(&jsc.host_fn.wrap3(Server__setOnConnection_), .{ .name = "Server__setOnConnection" });
     @export(&jsc.host_fn.wrap3(Server__setMaxHTTPHeaderSize_), .{ .name = "Server__setMaxHTTPHeaderSize" });
 }
 

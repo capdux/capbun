@@ -320,6 +320,7 @@ redirect: []const u8 = "",
 prev_redirect: []const u8 = "",
 progress_node: ?*bun.Progress.Node = null,
 flags: Flags = .{},
+receive_paused: bool = false,
 state: InternalState = .{},
 tls_props: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
 custom_ssl_ctx: ?*HTTPContextTLS = null,
@@ -1738,6 +1739,7 @@ _ = self.setTimeout(socket);
             _ = self.progressUpdate(is_ssl, ctx, socket);
             return;
         }
+        _ = self.maybePauseReceive(is_ssl, socket);
 },
 .body_chunk => {
 _ = self.setTimeout(socket);
@@ -1747,6 +1749,7 @@ _ = self.setTimeout(socket);
             _ = self.progressUpdate(is_ssl, ctx, socket);
             return;
         }
+        _ = self.maybePauseReceive(is_ssl, socket);
 },
 .fail => {
 
@@ -1769,6 +1772,29 @@ pub fn setTimeout(self: HTTPClient, socket: anytype) void {
             return;
         }
         _ = socket.setTimeout(idle_timeout_seconds);
+}
+
+pub fn maybePauseReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+        if ((((((self.receive_paused or (self.proxy_tunnel != null)) or (self.flags.upgrade_state == .upgraded)) or (!self.signals.isReceivePaused())) or socket.isClosed()) or socket.isShutdown())) {
+            return;
+        }
+        self.receive_paused = true;
+        _ = socket.setTimeout(0);
+        _ = socket.pauseStream();
+        _ = log("pause receive {}", .{ self.async_http_id });
+}
+
+pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+        if (((!self.receive_paused) or self.signals.isReceivePaused())) {
+            return;
+        }
+        self.receive_paused = false;
+        if (socket.isClosed()) {
+            return;
+        }
+        _ = socket.resumeStream();
+        _ = log("resume receive {}", .{ self.async_http_id });
+        _ = self.setTimeout(socket);
 }
 
 pub fn drainResponseBody(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
@@ -1849,12 +1875,14 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
             self.state.request_stage = .done;
             self.state.stage = .done;
             self.flags.proxy_tunneling = false;
+            self.receive_paused = false;
             _ = log("done", .{});
         }
         (result.body.?).* = body;
         _ = callback.run(@fieldParentPtr("client", self), result);
         if ((!is_done)) {
             _ = out_str.list.clearRetainingCapacity();
+            _ = self.maybePauseReceive(is_ssl, socket);
         }
         if (comptime (print_every > 0)) {
             print_every_i = (print_every_i + 1);

@@ -1218,6 +1218,22 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             }
         }
 
+        pub fn close(*_): bun.sys.Maybe(void) {
+            log("close()", .{});
+            _.done = true;
+            _.unregisterAutoFlusher();
+            if (res := _.res) {
+                res.clearOnWritable();
+            }
+            _.flushPromise() catch {};
+            _.pending.result = .done;
+            _.pending.run();
+            _.pending.deinit();
+            _.signal.close(null);
+            _.finalize();
+            return .success;
+        }
+
         fn endFromJS(*_, globalThis: *JSGlobalObject): bun.sys.Maybe(JSValue) {
             log("endFromJS()", .{});
             return _.finish(globalThis, null);

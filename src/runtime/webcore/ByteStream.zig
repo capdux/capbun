@@ -132,6 +132,7 @@ pending_value: jsc.Strong.Optional = .empty,
 offset: usize = 0,
 highWaterMark: Blob.SizeType = 0,
 pipe: Pipe = .{},
+pipe_paused: bool = false,
 size_hint: Blob.SizeType = 0,
 buffer_action: ?BufferAction = null,
 pending_err: ?streams.Result.StreamError = null,
@@ -201,6 +202,7 @@ pub fn isCancelled(self: *ByteStream) bool {
 pub fn unpipeWithoutDeref(self: *ByteStream) void {
         self.pipe.ctx = null;
         self.pipe.onPipe = null;
+        self.pipe_paused = false;
 }
 
 pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allocator) JSTerminated!void {
@@ -224,10 +226,12 @@ pub fn onData(self: *ByteStream, stream: streams.Result, allocator: std.mem.Allo
         }
         _ = assert(((!self.has_received_last_chunk) or (stream == .err)));
         self.has_received_last_chunk = stream.isDone();
-        if (self.pipe.ctx) |ctx| {
-            _ = &ctx;
-            _ = self.pipe.onPipe.?(ctx, stream, allocator);
-            return;
+        if ((!self.pipe_paused)) {
+            if (self.pipe.ctx) |ctx| {
+                _ = &ctx;
+                _ = self.pipe.onPipe.?(ctx, stream, allocator);
+                return;
+            }
         }
         const chunk = stream.slice();
         if (self.buffer_action) |*action| {

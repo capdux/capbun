@@ -584,7 +584,6 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
         }
         if (!socket) {
           socket = new NodeHTTPServerSocket(server, socketHandle, !!tls);
-          socket[serverSymbol] = bunServer;
         }
 
         const http_req = new RequestClass(kHandle, url, method, headersObject, headersArray, handle, hasBody, socket);
@@ -703,6 +702,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
           : this.maxHeaderSize
         : getMaxHTTPHeaderSize(),
       onServerClientError.bind(this),
+      onServerConnection.bind(this),
     );
 
     if (this?._unref) {
@@ -763,6 +763,11 @@ enum HttpParserError {
   HTTP_PARSER_ERROR_INVALID_METHOD = 9,
   HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN = 10,
 }
+function onServerConnection(this: Server, socketHandle) {
+  if (socketHandle.duplex) return;
+  const socket = new NodeHTTPServerSocket(this, socketHandle, !!this[tlsSymbol]);
+  this.emit("connection", socket);
+}
 function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, rawPacket: ArrayBuffer) {
   const self = this as Server;
   let err;
@@ -792,8 +797,11 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
       break;
   }
   err.rawPacket = rawPacket;
-  const nodeSocket = new NodeHTTPServerSocket(self, socket, ssl);
-  self.emit("connection", nodeSocket);
+  let nodeSocket = (socket as any)?.duplex;
+  if (!nodeSocket) {
+    nodeSocket = new NodeHTTPServerSocket(self, socket, ssl);
+    self.emit("connection", nodeSocket);
+  }
   self.emit("clientError", err, nodeSocket);
   if (nodeSocket.listenerCount("error") > 0) {
     nodeSocket.emit("error", err);
@@ -823,7 +831,6 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   constructor(server: Server, handle, encrypted) {
     super();
     this.server = server;
-    this[serverSymbol] = server?.[serverSymbol];
     this[kHandle] = handle;
     this._secureEstablished = !!handle?.secureEstablished;
     handle.onclose = this.#onClose.bind(this);
@@ -900,7 +907,6 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     if (this.#closeHandled) return;
     this.#closeHandled = true;
     this[kHandle] = null;
-    this[serverSymbol] = undefined;
 
     const message = this._httpMessage;
     const req = message?.req;

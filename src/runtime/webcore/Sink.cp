@@ -529,6 +529,10 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
                 }
             }
 
+            if (comptime @hasDecl(SinkType, "close")) {
+                return inst.sink.close().toJS(globalThis) catch .zero;
+            }
+
             return inst.sink.end(null).toJS(globalThis) catch .zero;
         }
 

@@ -155,6 +155,9 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                     defer {
                     _ = utf8.deinit();
                     }
+                    if ((std.mem.indexOfScalar(u8, utf8.slice(), 0) != null)) {
+                        return global.throwInvalidArguments("servername must not contain null bytes", .{});
+                    }
                     var buf = (blk_catch_1: { break :blk_catch_1 ((alloc.alloc(u8, (utf8.slice().len + 1))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); });
                     _ = &buf;
                     _ = @memcpy(buf[0..utf8.slice().len], utf8.slice());
@@ -226,6 +229,9 @@ pub fn fromJS(global: *JSGlobalObject, tls_val: JSValue, is_server: bool) bun.JS
                     const utf8 = s.toUTF8(alloc);
                     defer {
                     _ = utf8.deinit();
+                    }
+                    if ((std.mem.indexOfScalar(u8, utf8.slice(), 0) != null)) {
+                        return global.throwInvalidArguments("servername must not contain null bytes", .{});
                     }
                     var buf = (blk_catch_3: { break :blk_catch_3 ((alloc.alloc(u8, (utf8.slice().len + 1))) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
                     _ = &buf;
@@ -302,11 +308,10 @@ pub fn init(config: *const TlsConfig) !TlsContext {
             if (((ssl.SSL_CTX_set_min_proto_version(ctx, ssl.TLS1_3_VERSION) != 1) or (ssl.SSL_CTX_set_max_proto_version(ctx, ssl.TLS1_3_VERSION) != 1))) {
                 return error.TlsContextError;
             }
-            _ = ssl.X509_VERIFY_PARAM_set_flags(ssl.SSL_CTX_get0_param(ctx), X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS);
             if ((us_ssl_ctx_set_verify_signature_algorithms(ctx) != 1)) {
                 return error.TlsContextError;
             }
-            _ = us_ssl_ctx_reject_blocked_keys(ctx);
+            _ = ssl.SSL_CTX_set_cert_verify_callback(ctx, quicCertVerifyCb, null);
             if (config.groups) |groups| {
                 _ = &groups;
                 if ((ssl.SSL_CTX_set1_groups_list(ctx, (blk: {
@@ -431,7 +436,6 @@ const SSL_COMPLIANCE_POLICY_FIPS_202205: c_int = 1;
 const SSL_COMPLIANCE_POLICY_WPA3_192_202304: c_int = 2;
 const X509_V_FLAG_CRL_CHECK: c_ulong = 4;
 const X509_V_FLAG_CRL_CHECK_ALL: c_ulong = 8;
-const X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS: c_ulong = 1073741824;
 pub const X509_V_ERR_UNSPECIFIED: i32 = 1;
 const SSL_EARLY_DATA_UNKNOWN: c_int = 0;
 const SSL_EARLY_DATA_DISABLED: c_int = 1;
@@ -454,7 +458,9 @@ extern "c" fn SSL_CTX_set_compliance_policy(ctx: *ssl.SSL_CTX, policy: c_int) ca
 
 extern "c" fn Bun__X509__validationErrorCode(e: i32) callconv(.c) ?[*:0]const u8;
 
-extern "c" fn us_ssl_ctx_reject_blocked_keys(ctx: *ssl.SSL_CTX) callconv(.c) void;
+extern "c" fn us_x509_verify_cert(ctx: ?*ssl.X509_STORE_CTX, purpose: c_int) callconv(.c) c_int;
+
+extern "c" fn X509_STORE_CTX_get_ex_data(ctx: ?*ssl.X509_STORE_CTX, idx: c_int) callconv(.c) ?*anyopaque;
 
 extern "c" fn us_ssl_ctx_set_verify_signature_algorithms(ctx: *ssl.SSL_CTX) callconv(.c) c_int;
 
@@ -541,6 +547,20 @@ pub fn earlyDataInfo(ssl_ptr: ?*ssl.SSL) EarlyDataInfo {
         const reason = SSL_get_early_data_reason(s);
         const attempted = (accepted or (((reason != SSL_EARLY_DATA_UNKNOWN) and (reason != SSL_EARLY_DATA_DISABLED)) and (reason != SSL_EARLY_DATA_NO_SESSION_OFFERED)));
         return EarlyDataInfo{ .attempted = attempted, .accepted = accepted };
+}
+
+pub fn quicCertVerifyCb(ctx: ?*ssl.X509_STORE_CTX, arg: ?*anyopaque) callconv(.c) c_int {
+        _ = &arg;
+        if (ctx) |c| {
+            _ = &c;
+            _ = ssl.X509_VERIFY_PARAM_clear_flags(ssl.X509_STORE_CTX_get0_param(c), ssl.X509_V_FLAG_TRUSTED_FIRST);
+        }
+        const s = X509_STORE_CTX_get_ex_data(ctx, ssl.SSL_get_ex_data_X509_STORE_CTX_idx());
+        const purpose: c_int = (if (((s != null) and (ssl.SSL_is_server((blk: {
+        break :blk @ptrCast((s.?));
+
+})) != 0))) 1 else 2);
+        return us_x509_verify_cert(ctx, purpose);
 }
 
 pub fn keylogCb(ssl_ptr: ?*const ssl.SSL, line: ?[*:0]const u8) callconv(.c) void {

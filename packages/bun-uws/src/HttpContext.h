@@ -194,8 +194,9 @@ private:
     static us_socket_t *onOpen(us_socket_t *s, int /*is_client*/, char * /*ip*/, int /*ip_length*/) {
         /* Init socket ext */
         new (us_socket_ext(s)) HttpResponseData<SSL>;
-          /* Any connected socket should timeout until it has a request */
+        /* Any connected socket should timeout until it has a request */
         ((HttpResponse<SSL> *) s)->resetTimeout();
+        s->flags.allow_half_open = 1;
 
         if(!SSL) {
             /* Call filter */
@@ -603,9 +604,12 @@ private:
     static us_socket_t *onEnd(us_socket_t *s) {
         auto *asyncSocket = reinterpret_cast<AsyncSocket<SSL> *>(s);
         HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext(s);
-        bool hasQueuedOutgoing = asyncSocket->getBufferedAmount() > 0
-            || httpResponseData->onWritable != nullptr;
-        if (hasQueuedOutgoing) {
+        uint32_t state = httpResponseData->state;
+        bool tryEndTail = (state & HttpResponseData<SSL>::HTTP_END_CALLED)
+            && (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING);
+        bool doneButBuffered = !(state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+            && asyncSocket->getBufferedAmount() > 0;
+        if (tryEndTail || doneButBuffered) {
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
             return s;
         }

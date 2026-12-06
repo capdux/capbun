@@ -2757,3 +2757,11 @@
 ## 2026-12-06 Batches 686A–699A (`redacted-config-logs.test.ts` 98/98, `serve.test.ts` 30+ 用例转绿)
 - `redacted-config-logs`: 更新 `AsyncHTTP.cp`、`dependency.cp`、`PackageInstaller.cp`、`PackageManagerEnqueue.cp`、`package_json_write_back.cp`、`install_with_manager.cp`、`PackageManagerResolution.cp`、`yarn.cp`、`pnpm.cp`、`migration/npm_lock.cp`、`CommandLineArguments.cp`、`PackageManagerOptions.cp`、`PackageManager.cp`、`runTasks.cp`、`audit_command.cp`。
 - `serve.test.ts`: 更新 `RequestContext.cp`、`ByteStream.cp`、`streams.cp`、`Blob.cp`、`Body.cp`、`Request.cp`、`uws_sys/Response.cp`、`ReadableStreamInternals.ts`、`packages/bun-uws/src/HttpParser.h` & `HttpContext.h`、`HTTPHeaderMap.{h,cpp}`、`bindings.cpp`。
+
+## 2026-12-06 Batches 700R–721A (`quic-sni` 12/12, `websocket-unix` 9/9, `bad-workspace` 44/44, `serve.test.ts` 333/335)
+- `serve.test.ts` / `FetchBackpressure` / `ByteStream` 原生管道背压:
+  - `src/runtime/server/RequestContext.cp` (`.zig`), `src/runtime/server/server.cp` (`.zig`), `src/jsc/ZigStackTrace.cp` (`.zig`), `src/jsc/bindings/NodeHTTP.cpp`, `src/js/node/{_http_server.ts,net.ts}`, `src/js/builtins/ReadableStreamInternals.ts`
+  - `src/runtime/webcore/{ByteStream,Sink,streams}.cp` (`.zig`), `src/runtime/webcore/fetch/FetchTasklet.cp` (`.zig`), `src/http/{Signals,HTTPThread,http}.cp` (`.zig`), `src/uws_sys/InternalLoopData.cp` (`.zig`)
+  - `packages/bun-usockets/src/{context.c,crypto/openssl.c,internal/internal.h,internal/loop_data.h,loop.c,socket.c}`, `packages/bun-uws/src/HttpContext.h`
+- `node:quic` SNI 与证书校验闭合:
+  - `src/runtime/node/quic/{endpoint,session,tls}.cp` (`.zig`)

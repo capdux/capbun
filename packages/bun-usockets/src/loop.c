@@ -216,7 +216,7 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
             if (short_ticks == s->timeout) {
                 s->timeout = 255;
-                us_dispatch_timeout(s);
+                s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
             }
             /* A timeout handler may have closed every socket and the owner may
              * have deinit'd the embedding group in response (release builds —
@@ -245,6 +245,25 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
         loop_data->iterator = group->next;
         outer_continue:;
     }
+
+    /* Low-priority sockets are parked on loop_data->low_prio_head instead of
+     * group->head_sockets, so sweep them here using low_prio_iterator. */
+    for (loop_data->low_prio_iterator = loop_data->low_prio_head; loop_data->low_prio_iterator; ) {
+        struct us_socket_t *s = loop_data->low_prio_iterator;
+        unsigned char stamp = s->group->timestamp;
+        unsigned char long_stamp = s->group->long_timestamp;
+        if (stamp == s->timeout) {
+            s->timeout = 255;
+            s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+            if (loop_data->low_prio_iterator != s) continue;
+        }
+        if (long_stamp == s->long_timeout) {
+            s->long_timeout = 255;
+            us_dispatch_long_timeout(s);
+            if (loop_data->low_prio_iterator != s) continue;
+        }
+        loop_data->low_prio_iterator = s->next;
+    }
 }
 
 /* We do not want to block the loop with tons and tons of CPU-intensive work for SSL handshakes.
@@ -260,6 +279,7 @@ void us_internal_handle_low_priority_sockets(struct us_loop_t *loop) {
 
     for (s = loop_data->low_prio_head; s && loop_data->low_prio_budget > 0; s = loop_data->low_prio_head, loop_data->low_prio_budget--) {
         /* Unlink this socket from the low-priority queue */
+        if (s == loop_data->low_prio_iterator) loop_data->low_prio_iterator = s->next;
         loop_data->low_prio_head = s->next;
         if (s->next) s->next->prev = 0;
         s->next = 0;
@@ -690,7 +710,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 }
                 if(s->flags.allow_half_open) {
                     /* We got a Error but is EOF and we allow half open so stop polling for readable and keep going*/
-                    us_poll_change(&s->p, loop, us_poll_events(&s->p) & LIBUS_SOCKET_WRITABLE);
+                    us_poll_change(&s->p, loop, LIBUS_SOCKET_WRITABLE);
                     s = s->ssl ? us_internal_ssl_on_end(s) : us_dispatch_end(s);
                 } else {
                     /* We dont allow half open just emit end and close the socket */

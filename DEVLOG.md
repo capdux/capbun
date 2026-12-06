@@ -2130,3 +2130,8 @@
 ## 2026-12-06 Batches 686A–699A 技术要点
 1. **`pnpm` / `npm` / `yarn` 迁移脱敏与 `--offline`**：`yarn.cp` 改用 `log_level.isVerbose()` 兼容非 TTY 下的 `.verbose_no_progress`；`pnpm.cp` 新增 `splitPnpmVersionAndMaybeName` 避免 URL 中的 `@` 被误拆并补齐 `PnpmLockfileUnresolvableDependency` 日志；`npm_lock.cp` 补齐缺失依赖警告；`package_json_write_back.cp` 将 `foldResolvedPositionals` 前移至 `cleanWithLogger` 之前。
 2. **`Bun.serve` 流背压与 `Connection: close` 管线**：`ByteStream.cp` 增加 `on_drained` 暂停/恢复请求体；`streams.cp` `HTTPServerWritable` 增加 `WritablePending` 并在 `ReadableStreamInternals.ts` 对 `sink.write` 与 `controller.write` 异步等待背压；`HttpParser.h` 增加 `hasConnectionClose()` RFC 9110 token 解析与 `isClosing` 截断后续管线/畸形字节。
+
+## 2026-12-06 Batches 700R–721A 技术要点
+1. **`node:quic` SNI 与零挂起收口**：`tls.cp` 通过 `SSL_CTX_set_cert_verify_callback` 在每次验证时对 `X509_STORE_CTX_get0_param` 清除默认继承的 `X509_V_FLAG_TRUSTED_FIRST`，避免 `ca` 中过期中间证书遮蔽服务端链路；`endpoint.cp` 补齐 `*.suffix`/`*` 通配符与同名覆盖并调用 `us_nq_settings_set_silent_close(raw, 0)`，使握手失败时客户端发送 `CONNECTION_CLOSE` 立即释放服务端 `ietf_mini_conn`。
+2. **`bun-usockets` / `bun-uws` TLS 半开与低优先级超时**：`openssl.c` `us_internal_ssl_write` 按 16384 字节分块、`us_internal_ssl_on_data` 不再因 `SSL_SENT_SHUTDOWN` 提前丢弃半开回包、`loop.c` 扫描 `low_prio_head` 并同步 `InternalLoopData.cp` `low_prio_iterator`；`HttpContext.h` 开启 `allow_half_open = 1` 并精化 `tryEndTail || doneButBuffered`。
+3. **原生管道与 `fetch()` 双向背压 + `node:net` 初始读模式**：`net.ts` `connect` `nextTick` 改用 `this.read(0)` 替代 `this.resume()` 防止未监听 `data` 的 socket 强行进入 flowing 模式；`FetchTasklet.callback` 与 `ByteStream` ↔ `RequestContext.onPipe` 原生管道接入高水位暂停与 `onWritablePipe` 唤醒，proxy 压测 RSS 从 ~350 MiB 降至 < 96 MiB；`ReadableStreamInternals.ts` 保护 `tee()` 已置空 controller 的错误传递。
