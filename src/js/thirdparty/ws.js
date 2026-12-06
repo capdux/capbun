@@ -467,21 +467,31 @@ class BunWebSocket extends EventEmitter {
     return this.#ws.bufferedAmount;
   }
 
+  get _ws() {
+    return this.#ws;
+  }
+
   get isPaused() {
     return this.#paused;
   }
 
   ping(data, mask, cb) {
-    if (this.#ws.readyState === 0) {
-      throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-    }
-
     if (typeof data === "function") {
       cb = data;
       data = mask = undefined;
     } else if (typeof mask === "function") {
       cb = mask;
       mask = undefined;
+    }
+
+    const readyState = this.#ws.readyState;
+    if (readyState !== ReadyState_OPEN) {
+      const err = new Error(`WebSocket is not open: readyState ${readyState} (${readyStates[readyState]})`);
+      if (typeof cb === "function") {
+        cb(err);
+        return;
+      }
+      throw err;
     }
 
     if (typeof data === "number") data = data.toString();
@@ -490,6 +500,7 @@ class BunWebSocket extends EventEmitter {
       if (data === undefined) this.#ws.ping();
       else this.#ws.ping(data);
     } catch (error) {
+      if (error instanceof RangeError) throw error;
       if (typeof cb === "function") {
         cb(error);
         return;
@@ -498,14 +509,10 @@ class BunWebSocket extends EventEmitter {
       return;
     }
 
-    if (typeof cb === "function") cb(null);
+    if (typeof cb === "function") queueMicrotask(() => cb(null));
   }
 
   pong(data, mask, cb) {
-    if (this.#ws.readyState === 0) {
-      throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-    }
-
     if (typeof data === "function") {
       cb = data;
       data = mask = undefined;
@@ -514,12 +521,23 @@ class BunWebSocket extends EventEmitter {
       mask = undefined;
     }
 
+    const readyState = this.#ws.readyState;
+    if (readyState !== ReadyState_OPEN) {
+      const err = new Error(`WebSocket is not open: readyState ${readyState} (${readyStates[readyState]})`);
+      if (typeof cb === "function") {
+        cb(err);
+        return;
+      }
+      throw err;
+    }
+
     if (typeof data === "number") data = data.toString();
 
     try {
       if (data === undefined) this.#ws.pong();
       else this.#ws.pong(data);
     } catch (error) {
+      if (error instanceof RangeError) throw error;
       if (typeof cb === "function") {
         cb(error);
         return;
@@ -528,7 +546,7 @@ class BunWebSocket extends EventEmitter {
       return;
     }
 
-    if (typeof cb === "function") cb(null);
+    if (typeof cb === "function") queueMicrotask(() => cb(null));
   }
 
   pause() {
@@ -899,16 +917,21 @@ class BunWebSocketMocked extends EventEmitter {
   }
 
   ping(data, mask, cb) {
-    if (this.#state === ReadyState_CONNECTING) {
-      throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-    }
-
     if (typeof data === "function") {
       cb = data;
       data = mask = undefined;
     } else if (typeof mask === "function") {
       cb = mask;
       mask = undefined;
+    }
+
+    if (this.#state !== ReadyState_OPEN) {
+      const err = new Error(`WebSocket is not open: readyState ${this.#state} (${readyStates[this.#state]})`);
+      if (typeof cb === "function") {
+        cb(err);
+        return;
+      }
+      throw err;
     }
 
     if (typeof data === "number") data = data.toString();
@@ -917,18 +940,15 @@ class BunWebSocketMocked extends EventEmitter {
       if (data === undefined) this.#ws.ping();
       else this.#ws.ping(data);
     } catch (error) {
+      if (error instanceof RangeError) throw error;
       if (typeof cb === "function") cb(error);
       return;
     }
 
-    if (typeof cb === "function") cb(null);
+    if (typeof cb === "function") queueMicrotask(() => cb(null));
   }
 
   pong(data, mask, cb) {
-    if (this.#state === ReadyState_CONNECTING) {
-      throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
-    }
-
     if (typeof data === "function") {
       cb = data;
       data = mask = undefined;
@@ -937,17 +957,27 @@ class BunWebSocketMocked extends EventEmitter {
       mask = undefined;
     }
 
+    if (this.#state !== ReadyState_OPEN) {
+      const err = new Error(`WebSocket is not open: readyState ${this.#state} (${readyStates[this.#state]})`);
+      if (typeof cb === "function") {
+        cb(err);
+        return;
+      }
+      throw err;
+    }
+
     if (typeof data === "number") data = data.toString();
 
     try {
       if (data === undefined) this.#ws.pong();
       else this.#ws.pong(data);
     } catch (error) {
+      if (error instanceof RangeError) throw error;
       if (typeof cb === "function") cb(error);
       return;
     }
 
-    if (typeof cb === "function") cb(null);
+    if (typeof cb === "function") queueMicrotask(() => cb(null));
   }
 
   send(data, opts, cb) {

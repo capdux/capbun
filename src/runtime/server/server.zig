@@ -1573,10 +1573,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
     listen_callback: jsc.AnyTask = undefined,
     allocator: std.mem.Allocator,
     poll_ref: Async.KeepAlive = .{},
-    flags: packed struct(u3) {
+    flags: packed struct(u4) {
             deinit_scheduled: bool = false,
             terminated: bool = false,
             has_handled_all_closed_promise: bool = false,
+            h3_closing: bool = false,
         } = .{},
     plugins: ?*ServePlugins = null,
     dev_server: ?*bun.bake.DevServer,
@@ -2094,6 +2095,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = resp.clearOnData();
             _ = resp.clearOnWritable();
             _ = resp.clearTimeout();
+            _ = upgrader.reclaimPromiseCell();
             _ = upgrader.deref();
             const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, sec_websocket_key_str.slice(), sec_websocket_protocol_str.slice(), sec_websocket_extensions_str.slice(), ctx);
             if ((upgraded_socket == null)) {
@@ -2187,6 +2189,7 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                 _ = self.user_routes.clearAndFree(bun.default_allocator);
             }
             const route_list_value = self.setRoutes();
+            _ = self.reloadDomainRoutes();
             if (new_config.had_routes_object) {
                 if (self.js_value.tryGet()) |server_js_value| {
                     _ = &server_js_value;
@@ -2203,6 +2206,43 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
             }
     }
 
+pub fn reloadDomainRoutes(self: *@This()) void {
+            if (comptime ssl_enabled) {
+                if (self.config.ssl_config) |ssl_config| {
+                    _ = &ssl_config;
+                    if (ssl_config.server_name) |server_name_ptr| {
+                        _ = &server_name_ptr;
+                        const server_name: [:0]const u8 = std.mem.span(server_name_ptr);
+                        if ((server_name.len > 0)) {
+                            _ = self.app.?.domain((blk: {
+                            break :blk @constCast(server_name.ptr);
+
+}));
+                            _ = self.setRoutes();
+                        }
+                    }
+                }
+                if (self.config.sni) |*sni| {
+                    _ = &sni;
+                    for (cp_mut_slice(&(sni.*).slice())) |*sni_ssl_config| {
+                        _ = &sni_ssl_config;
+                        if ((sni_ssl_config.*).server_name) |sni_name_ptr| {
+                            _ = &sni_name_ptr;
+                            const sni_servername: [:0]const u8 = std.mem.span(sni_name_ptr);
+                            if ((sni_servername.len > 0)) {
+                                _ = self.app.?.domain((blk: {
+                                break :blk @constCast(sni_servername.ptr);
+
+}));
+                                _ = self.setRoutes();
+                            }
+                        }
+                    }
+                }
+                _ = self.app.?.domain("");
+            }
+    }
+
 pub fn reloadStaticRoutes(self: *@This()) !bool {
             if ((self.app == null)) {
                 return false;
@@ -2216,6 +2256,7 @@ pub fn reloadStaticRoutes(self: *@This()) !bool {
                 }
             }
             const route_list_value = self.setRoutes();
+            _ = self.reloadDomainRoutes();
             if ((route_list_value != .zero)) {
                 if (self.js_value.tryGet()) |server_js_value| {
                     _ = &server_js_value;
@@ -2647,7 +2688,7 @@ pub fn hasListener(self: @This()) bool {
                 return true;
             }
             if (comptime has_h3) {
-                if ((self.h3_listener != null)) {
+                if (((self.h3_listener != null) and (!self.flags.h3_closing))) {
                     return true;
                 }
             }
@@ -2704,13 +2745,17 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             if (comptime has_h3) {
                 if (self.h3_listener) |h3l| {
                     _ = &h3l;
-                    self.h3_listener = null;
                     if ((!abrupt)) {
-                        if (self.h3_app) |h3a| {
-                            _ = &h3a;
-                            _ = h3a.close();
+                        if ((!self.flags.h3_closing)) {
+                            self.flags.h3_closing = true;
+                            if (self.h3_app) |h3a| {
+                                _ = &h3a;
+                                _ = h3a.close();
+                            }
                         }
                     } else {
+                        self.h3_listener = null;
+                        self.flags.h3_closing = true;
                         _ = h3l.close();
                     }
                 }
@@ -2967,20 +3012,25 @@ _ = error_set: {
                         error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint((&output_buf), "permission denied {s}:{d}", .{ ((tcp.hostname) orelse ("0.0.0.0")), tcp.port })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "Failed to start server"; }); })), .code = bun.String.static("EACCES"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
                         break :error_set;
                     }
+                    if ((code == bun.sys.E.NOSPC)) {
+                        const sys_err = bun.sys.Error.fromCode(code, .listen);
+                        error_instance = (blk_catch_10: { break :blk_catch_10 ((sys_err.toJS(globalThis)) catch |__ce_10| { _ = &__ce_10; return; }); });
+                        break :error_set;
+                    }
                 }
-                error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint((&output_buf), "Failed to start server. Is port {d} in use?", .{ tcp.port })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&output_buf), "Failed to start server. Is port {d} in use?", .{ tcp.port })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
 };
 },
 .unix => |unix| {
 switch (bun.sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else cp_cast_int(i32, -1)))) {
 .SUCCESS => {
-error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint((&output_buf), "Failed to listen on unix socket {f}", .{ bun.fmt.QuotedFormatter{ .text = unix } })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint((&output_buf), "Failed to listen on unix socket {f}", .{ bun.fmt.QuotedFormatter{ .text = unix } })) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
 },
 else => |e| {
 var sys_err = bun.sys.Error.fromCode(e, .listen);
                 _ = &sys_err;
                 sys_err.path = unix;
-                error_instance = (blk_catch_14: { break :blk_catch_14 ((sys_err.toJS(globalThis)) catch |__ce_14| { _ = &__ce_14; return; }); });
+                error_instance = (blk_catch_15: { break :blk_catch_15 ((sys_err.toJS(globalThis)) catch |__ce_15| { _ = &__ce_15; return; }); });
 },
 }
 },
@@ -3022,13 +3072,18 @@ pub fn onH3Listen(self: *@This(), socket: ?*uws.H3.ListenSocket) void {
             self.h3_listener = socket;
             if (socket) |s| {
                 _ = &s;
-                self.h3_alt_svc = (blk_catch_15: { break :blk_catch_15 ((std.fmt.allocPrintSentinel(bun.default_allocator, "h3=\":{d}\"; ma=86400", .{ s.getLocalPort() }, 0)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 ""; }); });
+                self.h3_alt_svc = (blk_catch_16: { break :blk_catch_16 ((std.fmt.allocPrintSentinel(bun.default_allocator, "h3=\":{d}\"; ma=86400", .{ s.getLocalPort() }, 0)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 ""; }); });
             }
     }
 
 pub fn onH3Request(self: *@This(), req: *uws.H3.Request, resp: *uws.H3.Response) void {
             if (comptime (!has_h3)) {
                 _ = unreachable;
+            }
+            const loop = self.vm.eventLoop();
+            _ = loop.enter();
+            defer {
+            _ = loop.exit();
             }
             if ((self.config.onRequest == .zero)) {
                 return onH3404(self, req, resp);
@@ -3039,6 +3094,11 @@ pub fn onH3Request(self: *@This(), req: *uws.H3.Request, resp: *uws.H3.Response)
 pub fn onH3UserRouteRequest(user_route: *UserRoute, req: *uws.H3.Request, resp: *uws.H3.Response) void {
             if (comptime (!has_h3)) {
                 _ = unreachable;
+            }
+            const loop = user_route.server.vm.eventLoop();
+            _ = loop.enter();
+            defer {
+            _ = loop.exit();
             }
             _ = onUserRouteRequestFor(H3RequestContext, user_route, req, resp);
     }
@@ -3215,10 +3275,10 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
             _ = &_guard_node_http_response;
             var ___guard_node_http_response_moved = false; _ = &___guard_node_http_response_moved;
             defer if (!___guard_node_http_response_moved) { ___guard_node_http_response_moved = true; const __T = @TypeOf(_guard_node_http_response); if (@typeInfo(__T) == .optional) { if (_guard_node_http_response) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_node_http_response.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_node_http_response; _drop_val.__cp_deinit(); } };
-            const result: JSValue = (blk_catch_20: { break :blk_catch_20 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
+            const result: JSValue = (blk_catch_21: { break :blk_catch_21 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
             break :blk @intFromPtr(AnyServer.from(self).ptr.ptr());
 
-}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 globalThis.takeException(error.JSError); }); });
+}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 globalThis.takeException(error.JSError); }); });
             _guard_node_http_response.ptr = node_http_response;
             const HTTPResult = NodeHTTPResult;
             _ = &HTTPResult;
@@ -3278,7 +3338,7 @@ _ = globalThis.handleRejectedPromises();
                     }
                     node_response.promise = strong_promise;
                     strong_promise = .empty;
-                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_22| { _ = &__ce_22;  }
                     _guard_node_http_response.ptr = null;
                 }
                 break :brk .{ .pending = result };
@@ -3372,7 +3432,7 @@ pub fn onUserRouteRequestFor(comptime Ctx: type, user_route: *UserRoute, req: *C
             _ = &prepared;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const callRoute = (if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute);
-            const response_value = (blk_catch_22: { break :blk_catch_22 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_22 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_23: { break :blk_catch_23 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_23 server.globalThis.takeException(err); }); });
             _ = server.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3411,7 +3471,7 @@ pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ct
             const prepared = ((self.prepareJsRequestContextFor(Ctx, req, resp, (&should_deinit_context), .yes, null)) orelse { return; });
             _ = bun.assert((self.config.onRequest != .zero));
             const js_value = self.jsValueAssertAlive();
-            const response_value = (blk_catch_23: { break :blk_catch_23 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_23 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_24: { break :blk_catch_24 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_24 self.globalThis.takeException(err); }); });
             _ = self.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3427,7 +3487,7 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
             const ctx = prepared.ctx;
             _ = bun.assert((callback != .zero));
             const args = (.{ prepared.js_request } ++ extra_args);
-            const response_value = (blk_catch_24: { break :blk_catch_24 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_24 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_25: { break :blk_catch_25 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_25 self.globalThis.takeException(err); }); });
             defer {
             {
                 if ((req == .stack)) {
@@ -3478,7 +3538,7 @@ pub fn prepareJsRequestContextFor(self: *@This(), comptime Ctx: type, req: *Ctx.
                 const len: usize = brk: {
                 if (req.header("content-length")) |content_length| {
                     _ = &content_length;
-                    break :brk (blk_catch_25: { break :blk_catch_25 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 0; }); });
+                    break :brk (blk_catch_26: { break :blk_catch_26 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 0; }); });
                 }
                 break :brk 0;
 };
@@ -3546,7 +3606,15 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
 };
                 if (((path.len > 0) and ((path[0] == 47) or (path[0] == 63)))) {
                     const slash_prefix = (if ((path[0] == 63)) "/" else "");
+                    var valid_host: ?[]const u8 = null;
+                    _ = &valid_host;
                     if (req.header("host")) |host| {
+                        _ = &host;
+                        if (jsc.WebCore.Request.isValidHostHeader(host)) {
+                            valid_host = host;
+                        }
+                    }
+                    if (valid_host) |host| {
                         _ = &host;
                         const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
                         request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
@@ -3576,7 +3644,7 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
             if (request_body_length) |req_len| {
                 _ = &req_len;
                 ctx.request_body_content_len = req_len;
-                ctx.flags.is_transfer_encoding = (req.header("transfer-encoding") != null);
+                ctx.flags.is_transfer_encoding = req.isTransferEncoding();
                 if ((((req_len > 0) or ctx.flags.is_transfer_encoding) or (comptime Ctx.is_h3))) {
                     (if (@typeInfo(@TypeOf(ctx.request_body.?)) == .@"enum") @intFromEnum(ctx.request_body.?) else ctx.request_body.?.value) = .{ .Locked = .{ .task = ctx, .global = self.globalThis, .onStartBuffering = Ctx.onStartBufferingCallback, .onStartStreaming = Ctx.onStartStreamingRequestBodyCallback, .onReadableStreamAvailable = Ctx.onRequestBodyReadableStreamAvailable } };
                     ctx.flags.is_waiting_for_request_body = true;
@@ -3585,7 +3653,7 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
             }
             return .{ .js_request = (switch (create_js_request) {
 .yes => request_object.toJS(self.globalThis),
-.bake => (blk_catch_27: { break :blk_catch_27 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_27 (__sw_blk_9: { const __disc_9 = err; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  break :__sw_blk_9 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
+.bake => (blk_catch_28: { break :blk_catch_28 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_28 (__sw_blk_10: { const __disc_10 = err; _ = &__disc_10; if ((!cp_has_ok_val(__disc_10) and !cp_is_null_val(__disc_10))) { const __err_v_10 = cp_unwrap_err_val(__disc_10); _ = &__err_v_10; if (cp_match_tag(__err_v_10, .OutOfMemory)) {  break :__sw_blk_10 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
 .no => .zero,
 }), .request_object = request_object, .ctx = ctx };
     }
@@ -3599,7 +3667,7 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
             _ = &prepared;
             prepared.ctx.upgrade_context = upgrade_ctx;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
-            const response_value = (blk_catch_28: { break :blk_catch_28 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_28 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_29: { break :blk_catch_29 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_29 server.globalThis.takeException(err); }); });
             _ = server.handleRequest((&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3646,7 +3714,7 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
             _ = &args;
             const request_value = args[0];
             _ = request_value.ensureStillAlive();
-            const response_value = (blk_catch_30: { break :blk_catch_30 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_30 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_31: { break :blk_catch_31 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_31 self.globalThis.takeException(err); }); });
             defer {
             {
                 _ = request_object.request_context.detachRequest();
@@ -3711,7 +3779,7 @@ pub fn onChromeDevToolsJSONRequest(self: *@This(), req: *uws.Request, resp: *App
 };
             const hash_bytes: [16]u8 = (first_hash_segment ++ second_hash_segment);
             const uuid = bun.UUID.initWith((&hash_bytes));
-            const json_string = (blk_catch_31: { break :blk_catch_31 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_31 bun.handleOom(err); }); });
+            const json_string = (blk_catch_32: { break :blk_catch_32 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_32 bun.handleOom(err); }); });
             var _guard_json_string = FreeGuard(@TypeOf(json_string)){ .alloc = bun.default_allocator, .slice = json_string };
             _ = &_guard_json_string;
             var ___guard_json_string_moved = false; _ = &___guard_json_string_moved;
@@ -3742,13 +3810,13 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
                 _ = &_guard_old_user_routes;
                 var ___guard_old_user_routes_moved = false; _ = &___guard_old_user_routes_moved;
                 defer if (!___guard_old_user_routes_moved) { ___guard_old_user_routes_moved = true; const __T = @TypeOf(_guard_old_user_routes); if (@typeInfo(__T) == .optional) { if (_guard_old_user_routes) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_old_user_routes.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_old_user_routes; _drop_val.__cp_deinit(); } };
-                self.user_routes = (blk_catch_32: { break :blk_catch_32 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_32| { _ = &__ce_32; @panic("OOM"); }); });
-                const paths_zig = (blk_catch_33: { break :blk_catch_33 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_33| { _ = &__ce_33; @panic("OOM"); }); });
+                self.user_routes = (blk_catch_33: { break :blk_catch_33 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_33| { _ = &__ce_33; @panic("OOM"); }); });
+                const paths_zig = (blk_catch_34: { break :blk_catch_34 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_34| { _ = &__ce_34; @panic("OOM"); }); });
                 var _guard_paths_zig = FreeGuard(@TypeOf(paths_zig)){ .alloc = bun.default_allocator, .slice = paths_zig };
                 _ = &_guard_paths_zig;
                 var ___guard_paths_zig_moved = false; _ = &___guard_paths_zig_moved;
                 defer if (!___guard_paths_zig_moved) { ___guard_paths_zig_moved = true; const __T = @TypeOf(_guard_paths_zig); if (@typeInfo(__T) == .optional) { if (_guard_paths_zig) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_paths_zig.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_paths_zig; _drop_val.__cp_deinit(); } };
-                const callbacks_js = (blk_catch_34: { break :blk_catch_34 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_34| { _ = &__ce_34; @panic("OOM"); }); });
+                const callbacks_js = (blk_catch_35: { break :blk_catch_35 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_35| { _ = &__ce_35; @panic("OOM"); }); });
                 var _guard_callbacks_js = FreeGuard(@TypeOf(callbacks_js)){ .alloc = bun.default_allocator, .slice = callbacks_js };
                 _ = &_guard_callbacks_js;
                 var ___guard_callbacks_js_moved = false; _ = &___guard_callbacks_js_moved;
@@ -4115,7 +4183,7 @@ else => {
                         if (self.app.?.addServerNameWithOptions((blk: {
                         break :blk @constCast(server_name.ptr);
 
-}), ssl_options)) |_| {} else |__ce_36| { _ = &__ce_36; if ((!globalThis.hasException())) {
+}), ssl_options)) |_| {} else |__ce_37| { _ = &__ce_37; if ((!globalThis.hasException())) {
                             if ((!throwSSLErrorIfNecessary(globalThis))) {
                                 switch (globalThis.throw("Failed to add serverName: {s}", .{ server_name })) {
 else => {
@@ -4150,7 +4218,7 @@ else => {
                             if (comptime has_h3) {
                                 if (self.h3_app) |h3a| {
                                     _ = &h3a;
-                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_37| { _ = &__ce_37; if ((!globalThis.hasException())) {
+                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_38| { _ = &__ce_38; if ((!globalThis.hasException())) {
                                         switch (globalThis.throw("Failed to add serverName \"{s}\" for HTTP/3", .{ sni_servername })) {
 else => {
 
@@ -4164,7 +4232,7 @@ else => {
                             if (self.app.?.addServerNameWithOptions((blk: {
                             break :blk @constCast(sni_servername.ptr);
 
-}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_38| { _ = &__ce_38; if ((!globalThis.hasException())) {
+}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_39| { _ = &__ce_39; if ((!globalThis.hasException())) {
                                 if ((!throwSSLErrorIfNecessary(globalThis))) {
                                     switch (globalThis.throw("Failed to add serverName: {s}", .{ sni_servername })) {
 else => {
@@ -4282,6 +4350,7 @@ if (comptime has_h3) {
                 if (self.h3_app) |h3a| {
                     _ = &h3a;
                     _ = bun.Output.warn("http3: true with a unix socket — HTTP/3 listener skipped", .{});
+                    _ = bun.Output.flush();
                     _ = h3a.destroy();
                     self.h3_app = null;
                 }
@@ -4306,12 +4375,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_40: { break :blk_catch_40 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_40| { _ = &__ce_40; return; }); });
+                const node_socket = (blk_catch_41: { break :blk_catch_41 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_41| { _ = &__ce_41; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_41: { break :blk_catch_41 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_41| { _ = &__ce_41; return; }); });
+                const raw_packet_value = (blk_catch_42: { break :blk_catch_42 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_42| { _ = &__ce_42; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4336,10 +4405,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_43: { break :blk_catch_43 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
+                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
                 break :blk @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_43| { _ = &__ce_43; return; }); });
+}), srv.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }

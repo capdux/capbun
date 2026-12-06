@@ -32,7 +32,12 @@ struct Http3Response {
 
     Http3Response *writeHeader(std::string_view key, std::string_view value) {
         writeStatus("200 OK");
-        appendHeader(getHttpResponseData(), key, value);
+        if (isHopByHopHeader(key)) return this;
+        Http3ResponseData *d = getHttpResponseData();
+        if (iequalsAscii(key, "date")) {
+            d->state |= Http3ResponseData::HTTP_WROTE_DATE_HEADER;
+        }
+        appendHeader(d, key, value);
         return this;
     }
 
@@ -205,11 +210,33 @@ struct Http3Response {
     }
 
 private:
+    static bool iequalsAscii(std::string_view a, std::string_view b) {
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); i++) {
+            unsigned char ca = (unsigned char) a[i];
+            unsigned char cb = (unsigned char) b[i];
+            if (ca >= 'A' && ca <= 'Z') ca += 32;
+            if (cb >= 'A' && cb <= 'Z') cb += 32;
+            if (ca != cb) return false;
+        }
+        return true;
+    }
+
+    static bool isHopByHopHeader(std::string_view key) {
+        return iequalsAscii(key, "connection") ||
+               iequalsAscii(key, "keep-alive") ||
+               iequalsAscii(key, "proxy-connection") ||
+               iequalsAscii(key, "transfer-encoding") ||
+               iequalsAscii(key, "upgrade") ||
+               iequalsAscii(key, "te");
+    }
+
     void appendHeader(Http3ResponseData *d, std::string_view name, std::string_view value) {
         d->appendHeader(name.data(), (unsigned) name.size(), value.data(), (unsigned) value.size());
     }
 
     void sendBufferedHeaders(Http3ResponseData *d, bool endStream) {
+        writeMark();
         const char *base = d->hdrBuf.span().data();
         for (auto &h : d->hdrs) {
             h.name = base + (uintptr_t) h.name;

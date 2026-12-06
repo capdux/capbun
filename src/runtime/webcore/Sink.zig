@@ -100,6 +100,7 @@ pub const _SinkStatus = enum {
 pub const FromJSResult = enum(usize) {
     detached = 0,
     cast_failed = 1,
+    aborted = 2,
     _,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
@@ -171,7 +172,10 @@ pub fn writeLatin1(comptime Ctx: type, ctx: *Ctx, input: streams.Result, comptim
     }
 
 pub fn writeUTF16(comptime Ctx: type, ctx: *Ctx, input: streams.Result, comptime writeFn: anytype) streams.Result.Writable {
-            const str: []const u16 = std.mem.bytesAsSlice(u16, input.slice());
+            const str: []const u16 = (blk: {
+            break :blk @alignCast(std.mem.bytesAsSlice(u16, input.slice()));
+
+});
             if ((stack_size >= (str.len * 2))) {
                 var buf: [stack_size]u8 = undefined;
                 _ = &buf;
@@ -440,7 +444,7 @@ pub fn detach(self: *@This(), globalThis: *JSGlobalObject) void {
 
 pub fn fromJS(value: JSValue) ?*ThisSink {
             switch (fromJSExtern(value)) {
-.detached, .cast_failed => {
+.detached, .cast_failed, .aborted => {
 return null;
 },
 else => |ptr| {
@@ -451,7 +455,7 @@ return @ptrFromInt(@intFromEnum(ptr));
 
 pub fn getThis(global: *JSGlobalObject, callframe: *const jsc.CallFrame) JSError!*ThisSink {
             return (switch (fromJSExtern(callframe.this())) {
-.detached => global.throw((("This " ++ abi_name) ++ " has already been closed. A \"direct\" ReadableStream terminates its underlying socket once `async pull()` returns."), .{}),
+.detached, .aborted => global.throw((("This " ++ abi_name) ++ " has already been closed. A \"direct\" ReadableStream terminates its underlying socket once `async pull()` returns."), .{}),
 .cast_failed => global.ERR(.INVALID_THIS, ("Expected " ++ abi_name), .{}).throw(),
 else => |ptr| @ptrFromInt(@intFromEnum(ptr)),
 });
@@ -463,6 +467,9 @@ pub fn unprotect(self: *@This()) void {
 
 pub fn write(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                return JSValue.jsNumber(0);
+            }
             const inst = try getThis(globalThis, callframe);
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (inst.sink.getPendingError()) |e| {
@@ -498,6 +505,9 @@ pub fn write(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSV
                 return globalThis.throwValue(globalThis.toTypeError(.INVALID_ARG_TYPE, "write() expects a string, ArrayBufferView, or ArrayBuffer", .{}));
             }
             const str = try arg_guard.val.toJSString(globalThis);
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                return JSValue.jsNumber(0);
+            }
             const active_inst = try getThis(globalThis, callframe);
             const view = str.view(globalThis);
             if (view.isEmpty()) {
@@ -519,6 +529,9 @@ pub fn write(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSV
 
 pub fn writeUTF8(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                return JSValue.jsNumber(0);
+            }
             const inst = try getThis(globalThis, callframe);
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (inst.sink.getPendingError()) |e| {
@@ -537,6 +550,9 @@ pub fn writeUTF8(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError
             if (globalThis.hasException()) {
                 return JSValue.zero;
             }
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                return JSValue.jsNumber(0);
+            }
             const active_inst = try getThis(globalThis, callframe);
             const view = str.view(globalThis);
             if (view.isEmpty()) {
@@ -552,7 +568,7 @@ pub fn writeUTF8(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError
             return active_inst.sink.writeLatin1(.{ .temporary = view.slice() }).toJS(globalThis);
     }
 
-pub fn close(globalThis: *JSGlobalObject, sink_ptr: ?*anyopaque) callconv(.c) JSValue {
+pub fn close(globalThis: *JSGlobalObject, sink_ptr: ?*anyopaque, reason: JSValue) callconv(.c) JSValue {
             _ = jsc.markBinding(@src());
             const sink_raw = ((sink_ptr) orelse { return .js_undefined; });
             const inst: *ThisSink = (blk: {
@@ -565,14 +581,28 @@ pub fn close(globalThis: *JSGlobalObject, sink_ptr: ?*anyopaque) callconv(.c) JS
                     return (blk_catch_2: { break :blk_catch_2 ((globalThis.vm().throwError(globalThis, e)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 .zero; }); });
                 }
             }
-            if (comptime @hasDecl(SinkType, "close")) {
-                return (blk_catch_3: { break :blk_catch_3 ((inst.sink.close().toJS(globalThis)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 .zero; }); });
+            if (reason.toBoolean()) {
+                if (comptime @hasDecl(SinkType, "closeWithError")) {
+                    return (blk_catch_3: { break :blk_catch_3 ((inst.sink.closeWithError().toJS(globalThis)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 .zero; }); });
+                }
             }
-            return (blk_catch_4: { break :blk_catch_4 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 .zero; }); });
+            if (comptime @hasDecl(SinkType, "close")) {
+                return (blk_catch_4: { break :blk_catch_4 ((inst.sink.close().toJS(globalThis)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 .zero; }); });
+            }
+            return (blk_catch_5: { break :blk_catch_5 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 .zero; }); });
     }
 
 pub fn flush(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                if (comptime @hasDecl(SinkType, "flushFromJS")) {
+                    const wait = (((callframe.argumentsCount() > 0) and callframe.argument(0).isBoolean()) and callframe.argument(0).asBoolean());
+                    if (wait) {
+                        return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0));
+                    }
+                }
+                return JSValue.jsNumber(0);
+            }
             const inst = try getThis(globalThis, callframe);
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (inst.sink.getPendingError()) |e| {
@@ -615,6 +645,9 @@ pub fn start(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSV
 
 pub fn end(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
+            if ((fromJSExtern(callframe.this()) == .aborted)) {
+                return JSValue.jsNumber(0);
+            }
             const inst = try getThis(globalThis, callframe);
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (inst.sink.getPendingError()) |e| {
@@ -644,7 +677,7 @@ pub fn endWithSink(ptr: *anyopaque, globalThis: *JSGlobalObject) callconv(jsc.co
                     return globalThis.throwValue(e);
                 }
             }
-            return (blk_catch_5: { break :blk_catch_5 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 .zero; }); });
+            return (blk_catch_6: { break :blk_catch_6 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 .zero; }); });
     }
 
 pub fn updateRef(ptr: *anyopaque, value: bool) callconv(.c) void {

@@ -120,8 +120,8 @@ public:
     static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext&, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&&);
     static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, bool rejectUnauthorized);
     // With proxy support
-    static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext&, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&&, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate);
-    static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, bool rejectUnauthorized, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate);
+    static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext&, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&&, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate, JSC::JSValue checkServerIdentity = {});
+    static ExceptionOr<Ref<WebSocket>> create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, bool rejectUnauthorized, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate, JSC::JSValue checkServerIdentity = {});
     ~WebSocket();
 
     enum State {
@@ -160,6 +160,7 @@ public:
     ExceptionOr<void> connect(const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&&);
     // Internal connect with proxy config (used by create() with proxy support)
     ExceptionOr<void> connect(const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&&, std::optional<struct ProxyConfig>&&);
+    void didStartClosingHandshake();
 
     ExceptionOr<void> send(const String& message);
     ExceptionOr<void> send(JSC::ArrayBuffer&);
@@ -193,6 +194,7 @@ public:
     const URL& url() const;
     State readyState() const;
     unsigned bufferedAmount() const;
+    unsigned liveBufferedAmount() const;
 
     String protocol() const;
     String extensions() const;
@@ -277,6 +279,21 @@ public:
         return m_rejectUnauthorized;
     }
 
+    void setCheckServerIdentity(JSC::VM& vm, JSC::JSValue value)
+    {
+        m_checkServerIdentity.set(vm, value);
+    }
+
+    JSC::JSValue checkServerIdentity() const
+    {
+        return m_checkServerIdentity.get();
+    }
+
+    void clearCheckServerIdentity()
+    {
+        m_checkServerIdentity.clear();
+    }
+
     void incPendingActivityCount()
     {
         ASSERT(m_pendingActivityCount < std::numeric_limits<size_t>::max());
@@ -317,9 +334,8 @@ private:
     void refEventTarget() final { ref(); }
     void derefEventTarget() final { deref(); }
 
-    void didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError = false, ASCIILiteral errorCode = {});
+    void didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError = false, ASCIILiteral errorCode = {}, bool isProtocolError = false);
     void didUpdateBufferedAmount(unsigned bufferedAmount);
-    void didStartClosingHandshake();
     void failConnectingWebSocket();
 
     void sendWebSocketString(const String& message, const Opcode opcode);
@@ -363,6 +379,7 @@ private:
 
     NativeCallbacks m_native;
     JSC::Strong<JSC::Unknown> m_asyncContext;
+    JSC::Strong<JSC::Unknown> m_checkServerIdentity;
     // RefPtr<PendingActivity<WebSocket>> m_pendingActivity;
 };
 

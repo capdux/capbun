@@ -263,6 +263,7 @@ pub fn shutdown(self: *@This(), fast_shutdown: bool) bool {
                     return false;
                 }
             }
+            _ = self.handleTraffic();
             return (ret == 1);
     }
 

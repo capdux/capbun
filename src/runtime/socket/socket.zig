@@ -117,6 +117,17 @@ pub fn __cp_deinit(self: *@This()) void {
     };
 }
 
+pub const SSLSessionGuard = struct {
+    ptr: *BoringSSL.SSL_SESSION,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *SSLSessionGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = BoringSSL.SSL_SESSION_free(self.ptr);
+    }
+};
+
 pub const StoredVerifyError = struct {
     code: []u8,
     reason: []u8,
@@ -639,6 +650,7 @@ pub fn deinit(self: *DuplexUpgradeContext) void {
     pub const new = bun.TrivialNew(DuplexUpgradeContext);
 };
 
+pub const SessionOpt = ?*BoringSSL.SSL_SESSION;
 const OpaquePtr = *anyopaque;
 const OpaquePtrPtr = **anyopaque;
 const OptSSLConfig = ?*jsc.API.ServerConfig.SSLConfig;
@@ -648,6 +660,8 @@ pub const Handlers = _Handlers;
 pub const SocketConfig = Handlers.SocketConfig;
 pub const Listener = _Listener;
 pub const WindowsNamedPipeContext = (if (Environment.isWindows) @import("./WindowsNamedPipeContext.zig") else void);
+pub const SessionOnNewSessionFn = *const fn(?*anyopaque, SessionOpt) callconv(.c) void;
+pub const SessionOnFreeFn = *const fn(?*anyopaque) callconv(.c) void;
 pub const TCPSocket = NewSocket(false);
 pub const TLSSocket = NewSocket(true);
 const log = Output.scoped(.Socket, .visible);
@@ -712,10 +726,12 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
         }
 }
 
-pub fn tlsTrueDefaults(vm: *jsc.VirtualMachine) jsc.API.ServerConfig.SSLConfig {
+extern "c" fn us_ssl_set_session_sink(ssl: *BoringSSL.SSL, owner: ?*anyopaque, on_new_session: ?SessionOnNewSessionFn, on_free: ?SessionOnFreeFn) callconv(.c) void;
+
+pub fn tlsTrueDefaults(vm: *jsc.VirtualMachine, is_server: bool) jsc.API.ServerConfig.SSLConfig {
         var cfg = jsc.API.ServerConfig.SSLConfig.zero;
         _ = &cfg;
-        cfg.reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized());
+        cfg.reject_unauthorized = @intFromBool((is_server or vm.getTLSRejectUnauthorized()));
         return cfg;
 }
 
@@ -1216,6 +1232,73 @@ pub fn isServer(self: @This()) bool {
             return handlers.mode.isServer();
     }
 
+pub fn onNewSessionCallback(owner: ?*anyopaque, session_opt: SessionOpt) callconv(.c) void {
+            const session = ((session_opt) orelse { return; });
+            const owner_ptr = ((owner) orelse {
+            _ = BoringSSL.SSL_SESSION_free(session);
+            return;
+});
+            var self_ptr: *This = (blk: {
+            break :blk @ptrCast(@alignCast(owner_ptr));
+
+});
+            _ = &self_ptr;
+            _ = self_ptr.handleNewSession(session);
+    }
+
+pub fn onFreeSessionSink(owner: ?*anyopaque) callconv(.c) void {
+            const owner_ptr = ((owner) orelse { return; });
+            var self_ptr: *This = (blk: {
+            break :blk @ptrCast(@alignCast(owner_ptr));
+
+});
+            _ = &self_ptr;
+            _ = self_ptr.deref();
+    }
+
+pub fn handleNewSession(self: *@This(), session: *BoringSSL.SSL_SESSION) void {
+            var _session_guard = SSLSessionGuard{ .ptr = session };
+            _ = &_session_guard;
+            var ___session_guard_moved = false; _ = &___session_guard_moved;
+            defer if (!___session_guard_moved) { ___session_guard_moved = true; const __T = @TypeOf(_session_guard); if (@typeInfo(__T) == .optional) { if (_session_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _session_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _session_guard; _drop_val.__cp_deinit(); } };
+            if ((self.flags.finalizing or self.socket.isDetached())) {
+                return;
+            }
+            const h = ((self.handlers) orelse { return; });
+            const callback = h.onSession;
+            if ((callback == .zero)) {
+                return;
+            }
+            const vm = h.vm;
+            if ((vm.scriptExecutionStatus() != .running)) {
+                return;
+            }
+            const globalObject = h.globalObject;
+            if (globalObject.hasException()) {
+                return;
+            }
+            const size = BoringSSL.i2d_SSL_SESSION(session, null);
+            if ((size <= 0)) {
+                return;
+            }
+            const buffer_size = @as(usize, @intCast(size));
+            const buffer = (blk_catch_4: { break :blk_catch_4 ((JSValue.createBufferFromLength(globalObject, buffer_size)) catch |__ce_4| { _ = &__ce_4; _ = globalObject.clearException();
+            return; }); });
+            var buffer_ptr = (blk: {
+            break :blk @as([*c]u8, @alignCast(@ptrCast((buffer.asArrayBuffer(globalObject)).?.ptr)));
+
+});
+            _ = &buffer_ptr;
+            const result_size = BoringSSL.i2d_SSL_SESSION(session, (&buffer_ptr));
+            _ = bun.assert((result_size == size));
+            const this_value = self.getThisValue(globalObject);
+            var _scope_guard = HandlersScopeGuard(This, @TypeOf(h.enter())){ .socket = self, .scope = h.enter() };
+            _ = &_scope_guard;
+            var ___scope_guard_moved = false; _ = &___scope_guard_moved;
+            defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
+            if (callback.call(globalObject, this_value, (&.{ this_value, buffer }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+    }
+
 pub fn onOpen(self: *@This(), socket: Socket) void {
             _ = log("onOpen {s} {*} {} {}", .{ (if (self.isServer()) "S" else "C"), self, self.socket.isDetached(), self.ref_count.get() });
             _ = self.ref();
@@ -1276,6 +1359,15 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                                 _ = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
                             }
                         }
+                        if (((!self.isServer()) and (!self.flags.tls_server_role))) {
+                            if (self.handlers) |h_sess| {
+                                _ = &h_sess;
+                                if ((h_sess.onSession != .zero)) {
+                                    _ = self.ref();
+                                    _ = us_ssl_set_session_sink(ssl_ptr, self, This.onNewSessionCallback, This.onFreeSessionSink);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1299,7 +1391,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
             _ = self.markActive();
-            if (h.resolvePromise(this_value)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            if (h.resolvePromise(this_value)) |_| {} else |__ce_6| { _ = &__ce_6;  }
             if (globalObject.hasException()) {
                 return;
             }
@@ -1316,7 +1408,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
-            const result = (blk_catch_5: { break :blk_catch_5 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_5 globalObject.takeException(e); }); });
+            const result = (blk_catch_7: { break :blk_catch_7 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_7 globalObject.takeException(e); }); });
             if (result.toError()) |e| {
                 _ = &e;
                 var _inactive_guard = MarkInactiveGuard(This){ .ptr = self };
@@ -1328,7 +1420,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                 } else {
                     _ = log("Already closed", .{});
                 }
-                if ((blk_catch_6: { break :blk_catch_6 ((h.rejectPromise(e)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 true; }); })) {
+                if ((blk_catch_8: { break :blk_catch_8 ((h.rejectPromise(e)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 true; }); })) {
                     return;
                 }
                 _ = h.callErrorHandler(this_value, (&.{ this_value, e }));
@@ -1522,14 +1614,14 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
             var result: jsc.JSValue = jsc.JSValue.zero;
             _ = &result;
             if (is_open) {
-                result = (blk_catch_8: { break :blk_catch_8 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_8 globalObject.takeException(e); }); });
+                result = (blk_catch_10: { break :blk_catch_10 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_10 globalObject.takeException(e); }); });
                 if ((h.mode != .server)) {
                     _ = h.onOpen.unprotect();
                     h.onOpen = .zero;
                 }
             } else {
                 const authorization_error: JSValue = (if ((ssl_error.error_no == 0)) (if ((hostname_mismatch and (!self.flags.defers_server_identity))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else JSValue.jsNull()) else try ssl_error.toJS(globalObject));
-                result = (blk_catch_9: { break :blk_catch_9 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_9 globalObject.takeException(e); }); });
+                result = (blk_catch_11: { break :blk_catch_11 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_11 globalObject.takeException(e); }); });
             }
             if (result.toError()) |err_value| {
                 _ = &err_value;
@@ -1549,7 +1641,7 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             if (self.twin) |raw| {
                 _ = &raw;
                 self.twin = null;
-                if (raw.onClose(socket, code, reason)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (raw.onClose(socket, code, reason)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             }
             var _deref_guard = DerefGuard(This){ .ptr = self };
             _ = &_deref_guard;
@@ -1608,7 +1700,7 @@ pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
             }
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            const output_value = (blk_catch_12: { break :blk_catch_12 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; _ = self.handleError(globalObject.takeError(e));
+            const output_value = (blk_catch_14: { break :blk_catch_14 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; _ = self.handleError(globalObject.takeError(e));
             return; }); });
             var _scope_guard = HandlersScopeGuard(This, @TypeOf(h.enter())){ .socket = self, .scope = h.enter() };
             _ = &_scope_guard;
@@ -1866,7 +1958,7 @@ pub fn writeOrEndBuffered(self: *@This(), globalObject: *jsc.JSGlobalObject, dat
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
             const allow_string_object = true;
-            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_16: { break :blk_catch_16 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_16| { _ = &__ce_16; return .fail; }); })) orelse {
+            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_18: { break :blk_catch_18 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_18| { _ = &__ce_18; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", data_value);
                 if ((inv_err == error.JSError)) {
@@ -1987,7 +2079,7 @@ pub fn writeOrEnd(self: *@This(), globalObject: *jsc.JSGlobalObject, args: []jsc
             }
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
-            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_17: { break :blk_catch_17 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_17| { _ = &__ce_17; return .fail; }); })) orelse {
+            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_19: { break :blk_catch_19 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_19| { _ = &__ce_19; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", args[0]);
                 if ((inv_err == error.JSError)) {
@@ -2423,6 +2515,9 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
                     _ = &t;
                     if ((!t.isBoolean())) {
                         _ssl_opts_guard.val = try jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, t);
+                        if ((is_server and (_ssl_opts_guard.val != null))) {
+                            _ = _ssl_opts_guard.val.?.applyServerDefaults();
+                        }
                     }
                 }
             } else {
@@ -2430,9 +2525,12 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
                     _ = &tls_js;
                     if ((!tls_js.isBoolean())) {
                         _ssl_opts_guard.val = try jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, tls_js);
+                        if ((is_server and (_ssl_opts_guard.val != null))) {
+                            _ = _ssl_opts_guard.val.?.applyServerDefaults();
+                        }
                     } else {
                         if (tls_js.toBoolean()) {
-                            _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get());
+                            _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get(), is_server);
                         }
                     }
                     if ((_ssl_opts_guard.val == null)) {
@@ -2712,9 +2810,12 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
             _ = &tls;
             if ((!tls.isBoolean())) {
                 _ssl_opts_guard.val = try jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, tls);
+                if ((is_server and (_ssl_opts_guard.val != null))) {
+                    _ = _ssl_opts_guard.val.?.applyServerDefaults();
+                }
             } else {
                 if (tls.toBoolean()) {
-                    _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get());
+                    _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get(), is_server);
                 }
             }
         }
@@ -2890,6 +2991,13 @@ pub fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue) ?bun.FD {
             return bun.FD.fromNative(ws_fd);
         }
         if (val.isObject()) {
+            if (((val.get(global, "_ws")) catch null)) |native_ws| {
+                _ = &native_ws;
+                const native_fd = Bun__JSWebSocket__fd(global, native_ws);
+                if ((native_fd >= 0)) {
+                    return bun.FD.fromNative(native_fd);
+                }
+            }
             if (((val.get(global, "_handle")) catch null)) |handle| {
                 _ = &handle;
                 if (handle.as(TCPSocket)) |socket| {

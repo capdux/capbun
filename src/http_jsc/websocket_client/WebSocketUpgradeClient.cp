@@ -5,6 +5,7 @@ import WebSocketProxy from "./WebSocketProxy.zig";
 import WebSocketProxyTunnel from "./WebSocketProxyTunnel.zig";
 import CppWebSocketPkg from "./CppWebSocket.zig";
 import websocket_client from "../websocket_client.zig";
+import X509 from "../../runtime/api/bun/x509.zig";
 
 const CppWebSocket = CppWebSocketPkg.CppWebSocket;
 const ErrorCode = websocket_client.ErrorCode;
@@ -26,6 +27,52 @@ const ByteList = std.ArrayListUnmanaged(u8);
 const ZigSlice = jsc.ZigString.Slice;
 
 const log = Output.scoped(.WebSocketUpgradeClient, .visible);
+
+struct StringDerefGuard {
+    ptr: *bun.String,
+    ~init() {
+        _.ptr.deref();
+    }
+}
+
+pub fn checkServerIdentityOrFallback(
+    ws: *CppWebSocket,
+    globalThis: *jsc.JSGlobalObject,
+    ssl_ptr: *BoringSSL.c.SSL,
+    hostname: []const u8,
+): bool {
+    const check_fn = ws.getCheckServerIdentity();
+    if (!check_fn.isUndefined()) {
+        check_fn.ensureStillAlive();
+        if (cert_chain := BoringSSL.c.SSL_get_peer_cert_chain(ssl_ptr)) {
+            if (x509 := BoringSSL.c.sk_X509_value(cert_chain, 0)) {
+                const js_cert = X509.toJS(x509, globalThis) catch {
+                    globalThis.clearException();
+                    return false;
+                };
+                let hostname_str = bun.String.cloneUTF8(hostname);
+                const _guard_hostname = StringDerefGuard{ ptr: &hostname_str };
+                const js_hostname = hostname_str.toJS(globalThis) catch {
+                    globalThis.clearException();
+                    return false;
+                };
+                js_hostname.ensureStillAlive();
+                js_cert.ensureStillAlive();
+                if (ws.isVMStopping()) return false;
+                const args: [2]jsc.JSValue = [ js_hostname, js_cert ];
+                const check_result = check_fn.call(globalThis, .js_undefined, args[0..]) catch e => {
+                    * = globalThis.takeException(e);
+                    return false;
+                };
+                if (ws.isVMStopping()) return false;
+                if (check_result.isAnyError()) return false;
+                return true;
+            }
+        }
+        return false;
+    }
+    return BoringSSL.checkServerIdentity(ssl_ptr, hostname);
+}
 
 const empty_u8: [0]u8 = std.mem.zeroes([0]u8);
 const empty_zig_slices: [0]ZigSlice = undefined;
@@ -283,8 +330,23 @@ fn buildConnectRequest(
     writer.print("Host: {s}:{d}\r\n", .{ target_host, target_port })?;
     writer.writeAll("Proxy-Connection: Keep-Alive\r\n")?;
 
-    if (auth := proxy_authorization) {
-        writer.print("Proxy-Authorization: {s}\r\n", .{auth})?;
+    let has_proxy_auth = false;
+    if (hdrs := proxy_headers) {
+        const slice = hdrs.entries.slice();
+        const hdr_names = slice.items(.name);
+        for (idx of 0..hdr_names.len) {
+            const name = hdrs.asStr(hdr_names[idx]);
+            if (strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true)) {
+                has_proxy_auth = true;
+                break;
+            }
+        }
+    }
+
+    if (!has_proxy_auth) {
+        if (auth := proxy_authorization) {
+            writer.print("Proxy-Authorization: {s}\r\n", .{auth})?;
+        }
     }
 
     if (hdrs := proxy_headers) {
@@ -294,9 +356,6 @@ fn buildConnectRequest(
         for (idx of 0..hdr_names.len) {
             const name_ptr = hdr_names[idx];
             const name = hdrs.asStr(name_ptr);
-            if (proxy_authorization != null && strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true)) {
-                continue;
-            }
             writer.print("{s}: {s}\r\n", .{ name, hdrs.asStr(hdr_values[idx]) })?;
         }
     }
@@ -494,6 +553,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
         ref_count: RefCount,
         tcp: Socket,
         outgoing_websocket: (*CppWebSocket)?,
+        globalThis: *jsc.JSGlobalObject,
         input_body_buf: []u8 = empty_u8[0..0],
         to_send: []const u8 = "",
         read_length: usize = 0,
@@ -645,6 +705,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 ref_count: RefCount.init(),
                 tcp: Socket{ socket: { detached: undefined } },
                 outgoing_websocket: websocket,
+                globalThis: global,
                 input_body_buf: if (using_proxy) connect_request else req_body,
                 state: .initializing,
                 proxy: proxy_state,
@@ -754,9 +815,21 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 bun.analytics.Features.WebSocket += 1;
 
                 if (comptime ssl) {
-                    const clean_host = stripIPv6Brackets(display_host_);
-                    if (clean_host.len > 0 && !isStrictIPAddress(clean_host)) {
-                        out.hostname = bun.default_allocator.dupeZ(u8, clean_host) catch "";
+                    const sni_host = brk: {
+                        if (!using_proxy) {
+                            if (cfg := ssl_config) {
+                                if (sn_ptr := cfg.server_name) {
+                                    const sn = std.mem.span(sn_ptr);
+                                    if (sn.len > 0) {
+                                        break :brk stripIPv6Brackets(sn);
+                                    }
+                                }
+                            }
+                        }
+                        break :brk stripIPv6Brackets(display_host_);
+                    };
+                    if (sni_host.len > 0 && !isStrictIPAddress(sni_host)) {
+                        out.hostname = bun.default_allocator.dupeZ(u8, sni_host) catch "";
                     }
                 }
 
@@ -819,11 +892,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 client.deref();
             }
 
-            if (comptime ssl) {
-                client.tcp.close(.normal);
-            } else {
-                client.tcp.close(.failure);
-            }
+            client.tcp.close(.normal);
         }
 
         pub fn fail(*_, code: ErrorCode) {
@@ -866,12 +935,20 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             }
         }
 
-        pub fn handleClose(*_, _: Socket, _: c_int, _: *!?) {
+        pub fn handleClose(*_, _: Socket, err_code: c_int, _: *!?) {
             log("onClose", .{});
             jsc.markBinding(@src());
             _.clearData();
             _.tcp.detach();
-            _.dispatchAbruptClose(ErrorCode.ended);
+            if (err_code != 0) {
+                if (ws := _.outgoing_websocket) {
+                    _.outgoing_websocket = null;
+                    ws.didAbruptCloseWithReason(ErrorCode.ended, "Connection ended: read ECONNRESET");
+                    _.deref();
+                }
+            } else {
+                _.dispatchAbruptClose(ErrorCode.ended);
+            }
 
             _.deref();
         }
@@ -882,6 +959,14 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
 
         pub fn terminateWithReason(*_, code: ErrorCode, msg: []const u8) {
             _.failWithReason(code, msg);
+        }
+
+        fn failWithSSLError(*_, ssl_error: uws.us_bun_verify_error_t) {
+            let msg_buf: [512]u8 = undefined;
+            const cert_err_name = @errorName(bun.BoringSSL.c.getCertErrorFromNo(ssl_error.error_no));
+            const reason_slice: []const u8 = if (r := ssl_error.reason) unsafe { r[0..bun.len(r)] } else "certificate verification failed";
+            const msg = std.fmt.bufPrint(&msg_buf, "{s}\nTLS handshake failed: {s}", .{ cert_err_name, reason_slice }) catch "TLS handshake failed";
+            _.failWithReason(ErrorCode.tls_handshake_failed, msg);
         }
 
         pub fn handleHandshake(*_, socket: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t) {
@@ -897,19 +982,29 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 if (reject_unauthorized) {
                     if (ssl_error.error_no != 0) {
                         log("TLS handshake failed: ssl_error={d}, has_custom_ctx={}", .{ ssl_error.error_no, _.secure != null });
-                        _.fail(ErrorCode.tls_handshake_failed);
+                        _.failWithSSLError(ssl_error);
                         return;
                     }
                     const ssl_ptr = unsafe { @as(*BoringSSL.c.SSL, socket.getNativeHandle()) };
                     if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
                         const hostname = unsafe { servername[0..bun.len(servername)] };
-                        if (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
-                            _.fail(ErrorCode.tls_handshake_failed);
+                        const identity_ok = if (_.proxy != null)
+                            BoringSSL.checkServerIdentity(ssl_ptr, hostname)
+                        else if (ws := _.outgoing_websocket)
+                            checkServerIdentityOrFallback(ws, _.globalThis, ssl_ptr, hostname)
+                        else
+                            BoringSSL.checkServerIdentity(ssl_ptr, hostname);
+                        if (!identity_ok) {
+                            _.failWithReason(ErrorCode.tls_handshake_failed, "ERR_TLS_CERT_ALTNAME_INVALID\nTLS handshake failed: Hostname/IP does not match certificate's altnames");
                         }
                     }
                 }
             } else {
-                _.fail(ErrorCode.tls_handshake_failed);
+                if (ssl_error.error_no != 0) {
+                    _.failWithSSLError(ssl_error);
+                } else {
+                    _.fail(ErrorCode.tls_handshake_failed);
+                }
             }
         }
 
@@ -991,6 +1086,26 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             _.handleUpgradeResponseData(data);
         }
 
+        fn parseResponse(*_, buf: []const u8, heap_headers: *([]PicoHTTP.Header)?): PicoHTTP.Response! {
+            let active_buf: []PicoHTTP.Header = if (hh := heap_headers.*) hh else &_.headers_buf;
+            while (true) {
+                const parsed = PicoHTTP.Response.parse(buf, active_buf) catch e => {
+                    if (e == error.Malformed_HTTP_Response && active_buf.len < 16384 && buf.len > active_buf.len * 3) {
+                        const new_cap = @min(active_buf.len * 2, 16384);
+                        const new_buf = bun.default_allocator.alloc(PicoHTTP.Header, new_cap) catch return error.Malformed_HTTP_Response;
+                        if (old_hh := heap_headers.*) {
+                            bun.default_allocator.free(old_hh);
+                        }
+                        heap_headers.* = new_buf;
+                        active_buf = new_buf;
+                        continue;
+                    }
+                    return e;
+                };
+                return parsed;
+            }
+        }
+
         pub fn handleUpgradeResponseData(*_, data: []const u8) {
             const MAX_RESPONSE_HEADER_BYTES: usize = 17408;
 
@@ -1000,13 +1115,26 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 body = _.body.items;
             }
 
+            let heap_headers: ([]PicoHTTP.Header)? = null;
+            defer {
+                if (hh := heap_headers) {
+                    bun.default_allocator.free(hh);
+                }
+            }
+
             let consumed: usize = 0;
             while (true) {
-                const response = PicoHTTP.Response.parse(body, &_.headers_buf) catch e => {
+                const response = _.parseResponse(body, *heap_headers) catch e => {
                     if (e == error.Malformed_HTTP_Response) {
                         _.terminate(ErrorCode.invalid_response);
                         return;
                     } else if (e == error.ShortRead) {
+                        const prefix = "HTTP/1.";
+                        const n = @min(body.len, prefix.len);
+                        if (!std.mem.eql(u8, body[0..n], prefix[0..n])) {
+                            _.terminate(ErrorCode.invalid_response);
+                            return;
+                        }
                         if (_.read_length + body.len > MAX_RESPONSE_HEADER_BYTES) {
                             _.terminate(ErrorCode.headers_too_large);
                             return;
@@ -1056,10 +1184,16 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             }
 
             const MAX_RESPONSE_HEADER_BYTES: usize = 17408;
+            let heap_headers: ([]PicoHTTP.Header)? = null;
+            defer {
+                if (hh := heap_headers) {
+                    bun.default_allocator.free(hh);
+                }
+            }
             let remain = body;
             let response: PicoHTTP.Response = undefined;
             while (true) {
-                response = PicoHTTP.Response.parse(remain, &_.headers_buf) catch e => {
+                response = _.parseResponse(remain, *heap_headers) catch e => {
                     if (e == error.Malformed_HTTP_Response) {
                         _.terminate(ErrorCode.invalid_response);
                         return;
@@ -1152,7 +1286,19 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             if (*p := _.proxy) {
                 const reject_unauthorized = if (_.outgoing_websocket != null) _.outgoing_websocket.?.rejectUnauthorized() else true;
 
-                const tunnel = WebSocketProxyTunnel.init(ssl, _, socket, p.getTargetHost(), reject_unauthorized) catch {
+                const sni_hostname = brk: {
+                    if (cfg := _.ssl_config) {
+                        if (sn_ptr := cfg.server_name) {
+                            const sn = std.mem.span(sn_ptr);
+                            if (sn.len > 0) {
+                                break :brk sn;
+                            }
+                        }
+                    }
+                    break :brk p.getTargetHost();
+                };
+
+                const tunnel = WebSocketProxyTunnel.init(ssl, _, socket, sni_hostname, reject_unauthorized) catch {
                     _.terminate(ErrorCode.proxy_tunnel_failed);
                     return;
                 };
@@ -1217,6 +1363,35 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             _.terminate(ErrorCode.ended);
         }
 
+        static fn dispatchHandshakeEvent(ws: *CppWebSocket, response: PicoHTTP.Response, body: []const u8) {
+            const status_u16: u16 = if (response.status_code >= 0 && response.status_code <= 65535) @intCast(response.status_code) else 0;
+            const hdrs_slice = response.headers.list;
+            let stack_hdrs: [64]HandshakeHeader = undefined;
+            let heap_hdrs: ([]HandshakeHeader)? = null;
+            defer {
+                if (hh := heap_hdrs) {
+                    bun.default_allocator.free(hh);
+                }
+            }
+            let out_hdrs: []HandshakeHeader = stack_hdrs[0..0];
+            if (hdrs_slice.len <= 64) {
+                out_hdrs = stack_hdrs[0..hdrs_slice.len];
+            } else if (alloc_hdrs := bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len) catch null) {
+                heap_hdrs = alloc_hdrs;
+                out_hdrs = alloc_hdrs;
+            }
+            for (idx of 0..out_hdrs.len) {
+                const i = @as(usize, @intCast(idx));
+                out_hdrs[i] = HandshakeHeader{
+                    name_ptr: hdrs_slice[i].name.ptr,
+                    name_len: hdrs_slice[i].name.len,
+                    value_ptr: hdrs_slice[i].value.ptr,
+                    value_len: hdrs_slice[i].value.len,
+                };
+            }
+            ws.didReceiveHandshake(status_u16, response.status, unsafe { @as(*!, out_hdrs.ptr) }, out_hdrs.len, body);
+        }
+
         pub fn processResponse(*_, response: PicoHTTP.Response, remain_buf: []const u8) {
             let upgrade_header = PicoHTTP.Header{ name: "", value: "" };
             let has_connection_header = false;
@@ -1227,35 +1402,14 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             let deflate_result = DeflateNegotiationResult{};
 
             if (response.status_code != 101) {
+                _.state = .done;
+                * = _.tcp.pauseStream();
                 if (ws := _.outgoing_websocket) {
-                    const status_u16: u16 = if (response.status_code >= 0 && response.status_code <= 65535) @intCast(response.status_code) else 0;
-                    const hdrs_slice = response.headers.list;
-                    let stack_hdrs: [64]HandshakeHeader = undefined;
-                    let heap_hdrs: ([]HandshakeHeader)? = null;
-                    defer {
-                        if (hh := heap_hdrs) {
-                            bun.default_allocator.free(hh);
-                        }
-                    }
-                    let out_hdrs: []HandshakeHeader = stack_hdrs[0..0];
-                    if (hdrs_slice.len <= 64) {
-                        out_hdrs = stack_hdrs[0..hdrs_slice.len];
-                    } else if (alloc_hdrs := bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len) catch null) {
-                        heap_hdrs = alloc_hdrs;
-                        out_hdrs = alloc_hdrs;
-                    }
-                    for (idx of 0..out_hdrs.len) {
-                        const i = @as(usize, @intCast(idx));
-                        out_hdrs[i] = HandshakeHeader{
-                            name_ptr: hdrs_slice[i].name.ptr,
-                            name_len: hdrs_slice[i].name.len,
-                            value_ptr: hdrs_slice[i].value.ptr,
-                            value_len: hdrs_slice[i].value.len,
-                        };
-                    }
-                    ws.didReceiveHandshake(status_u16, response.status, unsafe { @as(*!, out_hdrs.ptr) }, out_hdrs.len, remain_buf);
+                    HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
                 }
-                _.terminate(ErrorCode.expected_101_status_code);
+                let msg_buf: [64]u8 = undefined;
+                const msg = std.fmt.bufPrint(&msg_buf, "Expected 101 status code: {d}", .{response.status_code}) catch "Expected 101 status code";
+                _.terminateWithReason(ErrorCode.expected_101_status_code, msg);
                 return;
             }
 
@@ -1453,10 +1607,17 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             }
             let _guard_overflow = FreeGuard<u8>{ allocator: bun.default_allocator, slice: if (overflow_len > 0) overflow else null };
 
+            _.state = .done;
+            * = _.tcp.pauseStream();
+            if (ws_handshake := _.outgoing_websocket) {
+                HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
+            }
+
             if (*p := _.proxy) {
                 if (tunnel := p.getTunnel()) {
                     jsc.markBinding(@src());
                     if (!_.tcp.isClosed() && _.outgoing_websocket != null) {
+                        * = _.tcp.resumeStream();
                         _.tcp.timeout(0);
                         log("onDidConnect (tunnel mode)", .{});
 
@@ -1465,8 +1626,6 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
 
                         ws.didConnectWithTunnel(tunnel, overflow.ptr, overflow.len, if (deflate_result.enabled) &deflate_result.params else null);
                         _guard_overflow.disarm();
-
-                        _.state = .done;
                     } else if (_.tcp.isClosed()) {
                         _.terminate(ErrorCode.cancel);
                     } else if (_.outgoing_websocket == null) {
@@ -1481,6 +1640,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             _.clearData();
             jsc.markBinding(@src());
             if (!_.tcp.isClosed() && _.outgoing_websocket != null) {
+                * = _.tcp.resumeStream();
                 _.tcp.timeout(0);
                 log("onDidConnect", .{});
 
@@ -1549,13 +1709,14 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
             _.terminate(ErrorCode.timeout);
         }
 
-        pub fn handleConnectError(*_, _: Socket, _: c_int) {
+        pub fn handleConnectError(*_, socket: Socket, _: c_int) {
+            const is_dns_error = socket.dnsError() != 0;
             _.tcp.detach();
 
             const _guard_deref = DerefGuard<HTTPClient>{ ptr: _ };
 
             if (_.state == .reading) {
-                _.terminate(ErrorCode.failed_to_connect);
+                _.terminate(if (is_dns_error) ErrorCode.dns_failed else ErrorCode.failed_to_connect);
             } else {
                 _.state = .failed;
             }

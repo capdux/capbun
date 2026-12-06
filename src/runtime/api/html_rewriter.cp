@@ -102,7 +102,7 @@ pub struct HTMLRewriterLoaderImpl {
     chunk_size: usize = 0,
     failed: bool = false,
     output: jsc.WebCore.Sink,
-    signal: jsc.WebCore.Signal = {},
+    signal: jsc.WebCore.streams.Signal = {},
     backpressure: bun.LinearFifo(u8, .Dynamic) = bun.LinearFifo(u8, .Dynamic).init(bun.default_allocator),
 
     fn finalize(*_) {
@@ -120,7 +120,7 @@ pub struct HTMLRewriterLoaderImpl {
         _.finalize();
     }
 
-    fn connect(*_, signal: jsc.WebCore.Signal) {
+    fn connect(*_, signal: jsc.WebCore.streams.Signal) {
         _.signal = signal;
     }
 
@@ -207,7 +207,7 @@ pub struct HTMLRewriterLoaderImpl {
         return null;
     }
 
-    fn write(*_, data: jsc.WebCore.StreamResult): jsc.WebCore.StreamResult.Writable {
+    fn write(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
         switch (data) {
             .owned bytes => {
                 if (e := _.writeBytes(bytes, true)) {
@@ -237,16 +237,76 @@ pub struct HTMLRewriterLoaderImpl {
         }
     }
 
-    fn writeUTF16(*_, data: jsc.WebCore.StreamResult): jsc.WebCore.StreamResult.Writable {
+    fn writeUTF16(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
         return jsc.WebCore.Sink.UTF8Fallback.writeUTF16(HTMLRewriterLoaderImpl, _, data, write);
     }
 
-    fn writeLatin1(*_, data: jsc.WebCore.StreamResult): jsc.WebCore.StreamResult.Writable {
+    fn writeLatin1(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
         return jsc.WebCore.Sink.UTF8Fallback.writeLatin1(HTMLRewriterLoaderImpl, _, data, write);
     }
 }
 
 pub enum BufferOutputSinkSync { suspended, pending, done }
+
+pub struct BufferOutputInputSink {
+    owner: *BufferOutputSinkImpl,
+
+    fn connect(*_, _: jsc.WebCore.streams.Signal): bun.sys.Maybe(void) {
+        return .success;
+    }
+
+    fn writeBytes(*_, bytes: bun.ByteList, comptime deinit_: bool, comptime is_done: bool): jsc.WebCore.streams.Result.Writable {
+        const len = bytes.len;
+        const is_async = _.owner.tmp_sync_error == null;
+        const ok = _.owner.writeInputChunk(bytes.slice(), is_async);
+        if (comptime deinit_) {
+            let mut_bytes = bytes;
+            mut_bytes.deinit(bun.default_allocator);
+        }
+        if (!ok) {
+            return { err: bun.sys.Error{ errno: 1 } };
+        }
+        if (comptime is_done) {
+            _.owner.endInput(is_async);
+            return if (comptime deinit_)
+                jsc.WebCore.streams.Result.Writable{ owned_and_done: len }
+            else
+                jsc.WebCore.streams.Result.Writable{ temporary_and_done: len };
+        }
+        return if (comptime deinit_)
+            jsc.WebCore.streams.Result.Writable{ owned: len }
+        else
+            jsc.WebCore.streams.Result.Writable{ temporary: len };
+    }
+
+    fn write(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
+        switch (data) {
+            .owned bytes => return _.writeBytes(bytes, true, false),
+            .owned_and_done bytes => return _.writeBytes(bytes, true, true),
+            .temporary_and_done bytes => return _.writeBytes(bytes, false, true),
+            .temporary bytes => return _.writeBytes(bytes, false, false),
+            else => unreachable,
+        }
+    }
+
+    fn writeUTF16(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
+        return jsc.WebCore.Sink.UTF8Fallback.writeUTF16(BufferOutputInputSink, _, data, write);
+    }
+
+    fn writeLatin1(*_, data: jsc.WebCore.streams.Result): jsc.WebCore.streams.Result.Writable {
+        return jsc.WebCore.Sink.UTF8Fallback.writeLatin1(BufferOutputInputSink, _, data, write);
+    }
+
+    fn end(*_, e: bun.sys.Error?): bun.sys.Maybe(void) {
+        const is_async = _.owner.tmp_sync_error == null;
+        if (err_val := e) {
+            _.owner.failWithBodyError({ SystemError: err_val.toSystemError() }, is_async);
+        } else {
+            _.owner.endInput(is_async);
+        }
+        return .success;
+    }
+}
 
 pub struct BufferOutputSinkImpl {
     const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, {});
@@ -263,6 +323,17 @@ pub struct BufferOutputSinkImpl {
     response_value: jsc.Strong.Optional = .empty,
     bodyValueBufferer: jsc.WebCore.Body.ValueBufferer? = null,
     tmp_sync_error: (*jsc.JSValue)? = null,
+    byte_stream: (*jsc.WebCore.ByteStream)? = null,
+    readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
+    failed: bool = false,
+    cancelled: bool = false,
+    ended: bool = false,
+    input_stream_active: bool = false,
+    input_byte_stream: (*jsc.WebCore.ByteStream)? = null,
+    input_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
+    input_js_sink: (*bun.webcore.Sink.ArrayBufferSink.JSSink)? = null,
+    input_sink_handler: BufferOutputInputSink = undefined,
+    input_sink: jsc.WebCore.Sink = undefined,
 
     // const log = bun.Output.scoped(.BufferOutputSink, .visible);
     static fn init(context: *LOLHTMLContext, global: *JSGlobalObject, original: *Response, builder: *LOLHTML.HTMLRewriter.Builder, throw_on_sync_error: bool): jsc.JSValue ! bun.JSError {
@@ -274,6 +345,8 @@ pub struct BufferOutputSinkImpl {
             context: context,
             response: undefined,
         });
+        sink.input_sink_handler = { owner: sink };
+        sink.input_sink = jsc.WebCore.Sink.init(&sink.input_sink_handler);
         const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
         let result = bun.new(Response, Response.init(
             {
@@ -284,6 +357,9 @@ pub struct BufferOutputSinkImpl {
                     Locked: {
                         global: global,
                         task: sink,
+                        onStartStreaming: BufferOutputSinkImpl.onStartStreaming,
+                        onReadableStreamAvailable: BufferOutputSinkImpl.onReadableStreamAvailable,
+                        onStreamCancelled: BufferOutputSinkImpl.onStreamCancelled,
                     },
                 },
             },
@@ -349,12 +425,9 @@ pub struct BufferOutputSinkImpl {
 
         const value = original.getBodyValue();
         const owned_readable_stream = original.getBodyReadableStream(sink.global);
-        sink.ref();
-        sink.bodyValueBufferer = jsc.WebCore.Body.ValueBufferer.init(sink, unsafe { @ptrCast(&onFinishedBuffering) }, sink.global, bun.default_allocator);
         response_js_value.ensureStillAlive();
 
-        sink.bodyValueBufferer.?.run(value, owned_readable_stream) catch buffering_error => {
-            const _guard_sink_err = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
+        sink.runInput(value, owned_readable_stream) catch buffering_error => {
             if (buffering_error == error.StreamAlreadyUsed) {
                 let e = jsc.SystemError{
                     code: bun.String.static("ERR_STREAM_ALREADY_FINISHED"),
@@ -372,6 +445,10 @@ pub struct BufferOutputSinkImpl {
 
         // sync error occurs
         if (sink_error != .zero) {
+            sink.failed = true;
+            sink.byte_stream = null;
+            sink.readable_stream_ref.deinit();
+            sink.detachInputStream(true);
             if (!throw_on_sync_error) {
                 sink_error.ensureStillAlive();
                 result.getBodyValue().toErrorInstance({ JSValue: jsc.Strong.Optional.create(sink_error, global) }, global) catch {};
@@ -389,37 +466,462 @@ pub struct BufferOutputSinkImpl {
         return response_js_value;
     }
 
+    static fn onStartStreaming(ctx: *!): jsc.WebCore.DrainResult {
+        let sink = bun.cast(*BufferOutputSinkImpl, ctx);
+        if (sink.failed || sink.cancelled) {
+            return .{ .aborted = undefined };
+        }
+        if (sink.bytes.list.items.len > 0) {
+            const owned_list = sink.bytes.list.toManaged(bun.default_allocator);
+            sink.bytes = bun.MutableString.initEmpty(bun.default_allocator);
+            return .{
+                .owned = .{
+                    .list = owned_list,
+                    .size_hint = 0,
+                },
+            };
+        }
+        return .{ .estimated_size = 0 };
+    }
+
+    static fn onReadableStreamAvailable(ctx: *!, globalThis: *jsc.JSGlobalObject, readable: jsc.WebCore.ReadableStream) {
+        let sink = bun.cast(*BufferOutputSinkImpl, ctx);
+        if (readable.ptr == .Bytes) {
+            sink.byte_stream = readable.ptr.Bytes;
+            sink.readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis);
+        }
+    }
+
+    fn clearStreamCancelHandler(*_) {
+        if (bs := _.byte_stream) {
+            let parent = bs.parent();
+            if (parent.cancel_ctx == @as(*!?, _)) {
+                parent.cancel_handler = null;
+                parent.cancel_ctx = null;
+            }
+        }
+    }
+
+    static fn onStreamCancelled(ctx: *!?) {
+        const ptr = ctx ?? return;
+        let sink = bun.cast(*BufferOutputSinkImpl, ptr);
+        sink.ref();
+        const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
+        sink.cancelled = true;
+        sink.clearStreamCancelHandler();
+        sink.byte_stream = null;
+        sink.readable_stream_ref.deinit();
+        sink.detachInputStream(true);
+    }
+
+    fn detachInputStream(*_, cancel_stream: bool) {
+        if (bs := _.input_byte_stream) {
+            bs.unpipeWithoutDeref();
+            _.input_byte_stream = null;
+        }
+        if (buffer_stream := _.input_js_sink) {
+            buffer_stream.detach(_.global);
+            buffer_stream.sink.destroy();
+            _.input_js_sink = null;
+        }
+        if (rs := _.input_readable_stream_ref.get(_.global)) {
+            if (cancel_stream) {
+                rs.cancel(_.global);
+            } else {
+                rs.done(_.global);
+            }
+        }
+        _.input_readable_stream_ref.deinit();
+        if (_.input_stream_active) {
+            _.input_stream_active = false;
+            _.deref();
+        }
+    }
+
+    fn runInput(*_, value: *jsc.WebCore.Body.Value, owned_readable_stream: jsc.WebCore.ReadableStream?)! {
+        value.toBlobIfPossible();
+        if (value.* == .Locked) {
+            const locked = unsafe { &@field(value, "Locked") };
+            let stream_ref: jsc.WebCore.ReadableStream.Strong = .{};
+            const readable_stream: jsc.WebCore.ReadableStream? = brk: {
+                if (stream := locked.readable.get(_.global)) {
+                    stream_ref = locked.readable;
+                    break :brk stream;
+                }
+                if (stream := owned_readable_stream) {
+                    stream_ref = jsc.WebCore.ReadableStream.Strong.init(stream, _.global);
+                    break :brk stream;
+                }
+                break :brk null;
+            };
+            if (stream := readable_stream) {
+                if (stream.ptr == .Bytes) {
+                    const stored_err = stream.getStoredError(_.global);
+                    if (stream.ptr.Bytes.pending_err != null || !stored_err.isUndefined()) {
+                        let js_err = stored_err;
+                        let needs_unprotect = false;
+                        if (js_err.isUndefined()) {
+                            if (pe := stream.ptr.Bytes.pending_err) {
+                                let mut_pe = pe;
+                                const js_res = mut_pe.toJSWeak(_.global);
+                                js_err = js_res[0];
+                                needs_unprotect = js_res[1] == .Strong;
+                            }
+                        }
+                        stream.ptr.Bytes.pending_err = null;
+                        stream.done(_.global);
+                        stream_ref.deinit();
+                        value.* = .Used;
+                        _.failWithBodyError({ JSValue: jsc.Strong.Optional.create(js_err, _.global) }, false);
+                        if (needs_unprotect) {
+                            js_err.unprotect();
+                        }
+                        return;
+                    }
+                }
+                if (stream.ptr == .Bytes && stream.ptr.Bytes.has_received_last_chunk) {
+                    stream_ref.deinit();
+                } else {
+                    _.input_readable_stream_ref = stream_ref;
+                    value.* = .Used;
+                    const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                    if (isLockedFn(stream, _.global)) {
+                        return error.StreamAlreadyUsed;
+                    }
+                    switch (stream.ptr) {
+                        .Invalid => return error.InvalidStream,
+                        .Blob, .File, .JavaScript, .Direct => return _.createInputJSSink(stream),
+                        .Bytes => |bs| {
+                            if (!stream.tryLockNative(_.global)) {
+                                return _.createInputJSSink(stream);
+                            }
+                            _.ref();
+                            _.input_stream_active = true;
+                            _.input_byte_stream = bs;
+                            bs.pipe = jsc.WebCore.Pipe.Wrap(BufferOutputSinkImpl, onInputByteStreamPipe).init(_);
+                            if (bs.buffer.items.len > 0) {
+                                const ok = _.writeInputChunk(bs.buffer.items, false);
+                                bs.buffer.clearAndFree();
+                                if (!ok) {
+                                    _.detachInputStream(true);
+                                }
+                            }
+                            return;
+                        },
+                    }
+                }
+            } else if (locked.onReceiveValue != null || locked.task != null) {
+                const readable = value.toReadableStream(_.global)?;
+                readable.ensureStillAlive();
+                readable.protect();
+                return _.runInput(value, null);
+            }
+        }
+
+        _.ref();
+        _.bodyValueBufferer = jsc.WebCore.Body.ValueBufferer.init(_, unsafe { @ptrCast(&onFinishedBuffering) }, _.global, bun.default_allocator);
+        _.bodyValueBufferer.?.run(value, owned_readable_stream) catch err_val => {
+            _.deref();
+            return err_val;
+        };
+    }
+
+    fn createInputJSSink(*_, stream: jsc.WebCore.ReadableStream)! {
+        const ArrayBufferSink = bun.webcore.Sink.ArrayBufferSink;
+        stream.value.ensureStillAlive();
+        let buffer_stream = bun.default_allocator.create(ArrayBufferSink.JSSink)?;
+        let globalThis = _.global;
+        buffer_stream.* = ArrayBufferSink.JSSink{
+            sink: ArrayBufferSink{
+                bytes: bun.ByteList.empty,
+                allocator: bun.default_allocator,
+                next: _.input_sink,
+            },
+        };
+        let signal = &buffer_stream.sink.signal;
+        _.input_js_sink = buffer_stream;
+
+        signal.* = ArrayBufferSink.JSSink.SinkSignal.init(JSValue.zero);
+        signal.clear();
+        bun.assert(signal.isDead());
+
+        const assignment_result: JSValue = ArrayBufferSink.JSSink.assignToStream(
+            globalThis,
+            stream.value,
+            buffer_stream,
+            unsafe { @ptrCast(&signal.ptr) },
+        );
+
+        assignment_result.ensureStillAlive();
+        bun.assert(!signal.isDead());
+
+        if (assignment_result.isError()) {
+            return error.PipeFailed;
+        }
+
+        if (!assignment_result.isEmptyOrUndefinedOrNull()) {
+            assignment_result.ensureStillAlive();
+            if (promise := assignment_result.asAnyPromise()) {
+                switch (promise.status()) {
+                    .pending => {
+                        _.ref();
+                        _.input_stream_active = true;
+                        _.ref();
+                        const cell = bun.api.NativePromiseContext.create(globalThis, _);
+                        assignment_result.thenWithValue(
+                            globalThis,
+                            cell,
+                            onResolveInputStream,
+                            onRejectInputStream,
+                        ) catch {};
+                    },
+                    .fulfilled => _.handleInputStreamResolve(false),
+                    .rejected => _.handleInputStreamReject(promise.result(globalThis.vm()), false),
+                }
+                return;
+            }
+            return error.PipeFailed;
+        }
+
+        _.handleInputStreamResolve(false);
+    }
+
+    static fn onResolveInputStream(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        * = globalObject;
+        const args = callframe.arguments_old(2);
+        if (sink := bun.api.NativePromiseContext.take(@This(), args.ptr[args.len - 1])) {
+            const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
+            sink.handleInputStreamResolve(true);
+        }
+        return jsc.JSValue.js_undefined;
+    }
+
+    static fn onRejectInputStream(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        * = globalObject;
+        const args = callframe.arguments_old(2);
+        if (sink := bun.api.NativePromiseContext.take(@This(), args.ptr[args.len - 1])) {
+            const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
+            const e = args.ptr[0];
+            sink.handleInputStreamReject(e, true);
+        }
+        return jsc.JSValue.js_undefined;
+    }
+
+    fn handleInputStreamResolve(*_, is_async: bool) {
+        if (rs := _.input_readable_stream_ref.get(_.global)) {
+            rs.done(_.global);
+        }
+        _.endInput(is_async);
+        _.detachInputStream(false);
+    }
+
+    fn handleInputStreamReject(*_, e: JSValue, is_async: bool) {
+        if (rs := _.input_readable_stream_ref.get(_.global)) {
+            rs.cancel(_.global);
+        }
+        if (!_.failed && !_.cancelled) {
+            e.ensureStillAlive();
+            _.failWithBodyError({ JSValue: jsc.Strong.Optional.create(e, _.global) }, is_async);
+        }
+        _.detachInputStream(false);
+    }
+
+    static fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.streams.Result, allocator: std.mem.Allocator) {
+        * = allocator;
+        sink.ref();
+        const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
+        let stream_ = stream;
+        const stream_needs_deinit = stream == .owned || stream == .owned_and_done;
+        defer if (stream_needs_deinit) stream_.deinit();
+
+        if (sink.cancelled || sink.failed) {
+            if (stream == .err || stream.isDone()) {
+                sink.detachInputStream(false);
+            }
+            return;
+        }
+
+        if (stream == .err) {
+            let se = stream.err;
+            const weak_pair = se.toJSWeak(sink.global);
+            const js_err = weak_pair[0];
+            const was_strong = weak_pair[1];
+            js_err.ensureStillAlive();
+            if (was_strong == .Strong) {
+                js_err.unprotect();
+            }
+            if (rs := sink.input_readable_stream_ref.get(sink.global)) {
+                rs.done(sink.global);
+            }
+            sink.failWithBodyError({ JSValue: jsc.Strong.Optional.create(js_err, sink.global) }, true);
+            sink.detachInputStream(false);
+            return;
+        }
+
+        const chunk = stream.slice();
+        if (chunk.len > 0) {
+            if (!sink.writeInputChunk(chunk, true)) {
+                sink.detachInputStream(true);
+                return;
+            }
+        }
+        if (stream.isDone()) {
+            if (rs := sink.input_readable_stream_ref.get(sink.global)) {
+                rs.done(sink.global);
+            }
+            sink.endInput(true);
+            sink.detachInputStream(false);
+        }
+    }
+
+    fn failWithBodyError(*_, err: jsc.WebCore.Body.Value.ValueError, is_async: bool) {
+        if (_.failed || _.cancelled) {
+            let mut_err = err;
+            mut_err.deinit();
+            return;
+        }
+        _.failed = true;
+        _.ended = true;
+
+        if (bs := _.byte_stream) {
+            _.clearStreamCancelHandler();
+            let mut_err = err;
+            let stream_err = mut_err.toStreamError(_.global);
+            if (stream_err == .JSValue) {
+                stream_err.JSValue.protect();
+            }
+            bs.onData(.{ .err = stream_err }, bun.default_allocator) catch {};
+            mut_err.deinit();
+            _.byte_stream = null;
+            _.readable_stream_ref.deinit();
+        } else {
+            _.readable_stream_ref.deinit();
+            const sinkBodyValue = _.response.getBodyValue();
+            if (is_async) {
+                sinkBodyValue.toErrorInstance(err, _.global) catch {};
+            } else {
+                let mut_err = err;
+                const ret_err = mut_err.toJS(_.global);
+                ret_err.ensureStillAlive();
+                ret_err.protect();
+                if (err_ptr := _.tmp_sync_error) {
+                    err_ptr.* = ret_err;
+                }
+                mut_err.deinit();
+            }
+        }
+        _.detachInputStream(false);
+    }
+
+    fn writeInputChunk(*_, chunk: []const u8, is_async: bool): bool {
+        if (_.failed || _.cancelled || _.ended) return false;
+        if (_.byte_stream == null) {
+            bun.handleOom(_.bytes.growBy(chunk.len));
+        }
+        const global = _.global;
+        let async_err: jsc.JSValue = .zero;
+        let vm = global.bunVM();
+        let scope = if (is_async) vm.unhandledRejectionScope() else undefined;
+        const prev_capture = if (is_async) vm.unhandled_pending_rejection_to_capture else null;
+        if (is_async) {
+            vm.unhandled_pending_rejection_to_capture = &async_err;
+            vm.onUnhandledRejection = &jsc.VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue;
+        }
+        defer if (is_async) {
+            if (async_err != .zero) {
+                async_err.ensureStillAlive();
+                async_err.unprotect();
+            }
+            vm.unhandled_pending_rejection_to_capture = prev_capture;
+            scope.apply(vm);
+        }
+
+        _.rewriter.?.write(chunk) catch {
+            if (is_async) {
+                if (async_err != .zero) {
+                    const err_val = async_err;
+                    async_err = .zero;
+                    err_val.ensureStillAlive();
+                    _.failWithBodyError({ JSValue: jsc.Strong.Optional.create(err_val, global) }, true);
+                    err_val.unprotect();
+                } else {
+                    _.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
+                }
+            } else if (err_ptr := _.tmp_sync_error) {
+                if (err_ptr.* == .zero) {
+                    const ret_err = createLOLHTMLError(global);
+                    ret_err.ensureStillAlive();
+                    ret_err.protect();
+                    err_ptr.* = ret_err;
+                }
+            }
+            return false;
+        };
+        return true;
+    }
+
+    fn endInput(*_, is_async: bool) {
+        if (_.failed || _.cancelled || _.ended) return;
+        _.ended = true;
+        const global = _.global;
+        let async_err: jsc.JSValue = .zero;
+        let vm = global.bunVM();
+        let scope = if (is_async) vm.unhandledRejectionScope() else undefined;
+        const prev_capture = if (is_async) vm.unhandled_pending_rejection_to_capture else null;
+        if (is_async) {
+            vm.unhandled_pending_rejection_to_capture = &async_err;
+            vm.onUnhandledRejection = &jsc.VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue;
+        }
+        defer if (is_async) {
+            if (async_err != .zero) {
+                async_err.ensureStillAlive();
+                async_err.unprotect();
+            }
+            vm.unhandled_pending_rejection_to_capture = prev_capture;
+            scope.apply(vm);
+        }
+
+        _.rewriter.?.end() catch {
+            if (is_async) {
+                if (async_err != .zero) {
+                    const err_val = async_err;
+                    async_err = .zero;
+                    err_val.ensureStillAlive();
+                    _.failWithBodyError({ JSValue: jsc.Strong.Optional.create(err_val, global) }, true);
+                    err_val.unprotect();
+                } else {
+                    _.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
+                }
+            } else if (err_ptr := _.tmp_sync_error) {
+                if (err_ptr.* == .zero) {
+                    const ret_err = createLOLHTMLError(global);
+                    ret_err.ensureStillAlive();
+                    ret_err.protect();
+                    err_ptr.* = ret_err;
+                }
+            }
+        };
+    }
+
     static fn onFinishedBuffering(sink: *BufferOutputSinkImpl, bytes: []const u8, js_err: jsc.WebCore.Body.Value.ValueError?, is_async: bool) {
         const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
         if (e := js_err) {
-            const sinkBodyValue = sink.response.getBodyValue();
-            if (unsafe { sinkBodyValue.* == .Locked && @intFromPtr(sinkBodyValue.Locked.task) == @intFromPtr(sink) &&
-                sinkBodyValue.Locked.promise == null })
-            {
-                sinkBodyValue.Locked.readable.deinit();
-                unsafe { sinkBodyValue.* = .Empty; }
-                // is there a pending promise?
-                // we will need to reject it
-            } else if (unsafe { sinkBodyValue.* == .Locked && @intFromPtr(sinkBodyValue.Locked.task) == @intFromPtr(sink) &&
-                sinkBodyValue.Locked.promise != null })
-            {
-                sinkBodyValue.Locked.onReceiveValue = null;
-                sinkBodyValue.Locked.task = null;
-            }
             if (is_async) {
                 let mut_e = e;
                 let duped_err = mut_e.dupe(sink.global);
-                sinkBodyValue.toErrorInstance(duped_err, sink.global) catch {}; // TODO: properly propagate exception upwards
+                sink.failWithBodyError(duped_err, true);
             } else {
+                sink.failed = true;
+                sink.byte_stream = null;
+                sink.readable_stream_ref.deinit();
                 let mut_e = e;
                 let ret_err = mut_e.toJS(sink.global);
                 ret_err.ensureStillAlive();
                 ret_err.protect();
                 sink.tmp_sync_error.?.* = ret_err;
                 mut_e.deinit();
+                sink.ended = true;
             }
-            sink.rewriter.?.end() catch {};
-
             return;
         }
 
@@ -441,9 +943,11 @@ pub struct BufferOutputSinkImpl {
         bytes: []const u8,
         is_async: bool,
     ): JSValue? {
-        bun.handleOom(sink.bytes.growBy(bytes.len));
+        if (sink.failed || sink.cancelled) return null;
+        if (sink.byte_stream == null) {
+            bun.handleOom(sink.bytes.growBy(bytes.len));
+        }
         const global = sink.global;
-        const response = sink.response;
 
         let async_err: jsc.JSValue = .zero;
         let vm = global.bunVM();
@@ -468,10 +972,10 @@ pub struct BufferOutputSinkImpl {
                     const err_val = async_err;
                     async_err = .zero;
                     err_val.ensureStillAlive();
-                    response.getBodyValue().toErrorInstance({ JSValue: jsc.Strong.Optional.create(err_val, global) }, global) catch {};
+                    sink.failWithBodyError({ JSValue: jsc.Strong.Optional.create(err_val, global) }, true);
                     err_val.unprotect();
                 } else {
-                    response.getBodyValue().toErrorInstance({ Message: createLOLHTMLStringError() }, global) catch {}; // TODO: properly propagate exception upwards
+                    sink.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
                 }
                 return null;
             } else {
@@ -479,16 +983,17 @@ pub struct BufferOutputSinkImpl {
             }
         };
 
+        sink.ended = true;
         sink.rewriter.?.end() catch {
             if (is_async) {
                 if (async_err != .zero) {
                     const err_val = async_err;
                     async_err = .zero;
                     err_val.ensureStillAlive();
-                    response.getBodyValue().toErrorInstance({ JSValue: jsc.Strong.Optional.create(err_val, global) }, global) catch {};
+                    sink.failWithBodyError({ JSValue: jsc.Strong.Optional.create(err_val, global) }, true);
                     err_val.unprotect();
                 } else {
-                    response.getBodyValue().toErrorInstance({ Message: createLOLHTMLStringError() }, global) catch {}; // TODO: properly propagate exception upwards
+                    sink.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
                 }
                 return null;
             } else {
@@ -500,6 +1005,15 @@ pub struct BufferOutputSinkImpl {
     }
 
     fn done(*_) {
+        if (_.failed || _.cancelled) return;
+        if (bs := _.byte_stream) {
+            _.clearStreamCancelHandler();
+            _.byte_stream = null;
+            bs.onData(.{ .done = undefined }, bun.default_allocator) catch {};
+            _.readable_stream_ref.deinit();
+            return;
+        }
+
         const bodyValue = _.response.getBodyValue();
         let prev_value = bodyValue.*;
         bodyValue.* = jsc.WebCore.Body.Value{
@@ -524,11 +1038,29 @@ pub struct BufferOutputSinkImpl {
     }
 
     fn write(*_, bytes: []const u8) {
+        if (_.failed || _.cancelled) return;
+        if (bs := _.byte_stream) {
+            bs.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(bytes) }, bun.default_allocator) catch {};
+            return;
+        }
         bun.handleOom(_.bytes.append(bytes));
     }
 
     fn deinit(*_) {
         _.bytes.deinit();
+        _.clearStreamCancelHandler();
+        _.byte_stream = null;
+        _.readable_stream_ref.deinit();
+        if (bs := _.input_byte_stream) {
+            bs.unpipeWithoutDeref();
+            _.input_byte_stream = null;
+        }
+        _.input_readable_stream_ref.deinit();
+        if (buffer_stream := _.input_js_sink) {
+            buffer_stream.detach(_.global);
+            buffer_stream.sink.destroy();
+            _.input_js_sink = null;
+        }
         if (*bufferer := _.bodyValueBufferer) {
             bufferer.deinit();
         }
@@ -867,6 +1399,13 @@ pub struct HTMLRewriter {
     // };
 }
 
+comptime {
+    const onResolve = jsc.toJSHostFn(BufferOutputSinkImpl.onResolveInputStream);
+    @export(&onResolve, .{ .name = "Bun__HTMLRewriterBufferOutputSink__onResolveInputStream" });
+    const onReject = jsc.toJSHostFn(BufferOutputSinkImpl.onRejectInputStream);
+    @export(&onReject, .{ .name = "Bun__HTMLRewriterBufferOutputSink__onRejectInputStream" });
+}
+
 struct DocumentHandler {
     onDocTypeCallback: JSValue? = null,
     onCommentCallback: JSValue? = null,
@@ -1029,7 +1568,7 @@ fn HandlerCallback(
             ) catch {
                 // If there's an exception in the scope, capture it for later retrieval
                 if (exc := scope.exception()) {
-                    const exc_value = JSValue.fromCell(exc);
+                    const exc_value = exc.value();
                     // Store the exception in the VM's unhandled rejection capture mechanism
                     // if it's available (this is the same mechanism used by BufferOutputSink)
                     if (err_ptr := handler.global.bunVM().unhandled_pending_rejection_to_capture) {
@@ -1046,7 +1585,7 @@ fn HandlerCallback(
 
             // Check if there's an exception that was thrown but not caught by the error union
             if (exc := scope.exception()) {
-                const exc_value = JSValue.fromCell(exc);
+                const exc_value = exc.value();
                 // Store the exception in the VM's unhandled rejection capture mechanism
                 if (err_ptr := handler.global.bunVM().unhandled_pending_rejection_to_capture) {
                     err_ptr.* = exc_value;
@@ -1068,6 +1607,9 @@ fn HandlerCallback(
 
                 if (promise_val := result.asAnyPromise()) {
                     let promise = promise_val;
+                    if (handler.global.bunVM().unhandled_pending_rejection_to_capture != null) {
+                        promise.setHandled(handler.global.vm());
+                    }
                     handler.global.bunVM().waitForPromise(promise);
                     const fail = promise.status() == .rejected;
                     if (fail) {

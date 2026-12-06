@@ -88,7 +88,7 @@ export class UTF8Fallback {
     }
 
     pub static fn writeUTF16(comptime Ctx: type, ctx: *Ctx, input: streams.Result, comptime writeFn: auto): streams.Result.Writable {
-        const str: []const u16 = std.mem.bytesAsSlice(u16, input.slice());
+        const str: []const u16 = unsafe { @alignCast(std.mem.bytesAsSlice(u16, input.slice())) };
 
         if (stack_size >= str.len * 2) {
             let buf: [stack_size]u8 = undefined;
@@ -394,14 +394,14 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 
         pub static fn fromJS(value: JSValue): (*ThisSink)? {
             switch (fromJSExtern(value)) {
-                .detached, .cast_failed => return null,
+                .detached, .cast_failed, .aborted => return null,
                 else => |ptr| return @ptrFromInt(@intFromEnum(ptr)),
             }
         }
 
         static fn getThis(global: *JSGlobalObject, callframe: *const jsc.CallFrame): JSError!*ThisSink {
             return switch (fromJSExtern(callframe.this())) {
-                .detached => global.throw("This " ++ abi_name ++ " has already been closed. A \"direct\" ReadableStream terminates its underlying socket once `async pull()` returns.", .{}),
+                .detached, .aborted => global.throw("This " ++ abi_name ++ " has already been closed. A \"direct\" ReadableStream terminates its underlying socket once `async pull()` returns.", .{}),
                 .cast_failed => global.ERR(.INVALID_THIS, "Expected " ++ abi_name, .{}).throw(),
                 else => |ptr| @ptrFromInt(@intFromEnum(ptr)),
             };
@@ -413,6 +413,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 
         pub static fn write(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                return JSValue.jsNumber(0);
+            }
             const inst = getThis(globalThis, callframe)?;
 
             if (comptime @hasDecl(SinkType, "getPendingError")) {
@@ -455,6 +458,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
             const str = arg_guard.val.toJSString(globalThis)?;
             // Converting `arg` to a string (e.g., via `Symbol.toPrimitive`) can run
             // user JS that closes the sink, so re-resolve `this` afterwards.
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                return JSValue.jsNumber(0);
+            }
             const active_inst = getThis(globalThis, callframe)?;
             const view = str.view(globalThis);
 
@@ -478,6 +484,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 
         pub static fn writeUTF8(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                return JSValue.jsNumber(0);
+            }
             const inst = getThis(globalThis, callframe)?;
 
             if (comptime @hasDecl(SinkType, "getPendingError")) {
@@ -502,6 +511,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
             if (globalThis.hasException()) {
                 return JSValue.zero;
             }
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                return JSValue.jsNumber(0);
+            }
             const active_inst = getThis(globalThis, callframe)?;
 
             const view = str.view(globalThis);
@@ -518,7 +530,7 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
         }
 
         @callconv(.c)
-        pub static fn close(globalThis: *JSGlobalObject, sink_ptr: *!?): JSValue {
+        pub static fn close(globalThis: *JSGlobalObject, sink_ptr: *!?, reason: JSValue): JSValue {
             jsc.markBinding(@src());
             const sink_raw = sink_ptr ?? return .js_undefined;
             const inst: *ThisSink = unsafe { @ptrCast(@alignCast(sink_raw)) };
@@ -526,6 +538,12 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
             if (comptime @hasDecl(SinkType, "getPendingError")) {
                 if (e := inst.sink.getPendingError()) {
                     return globalThis.vm().throwError(globalThis, e) catch .zero;
+                }
+            }
+
+            if (reason.toBoolean()) {
+                if (comptime @hasDecl(SinkType, "closeWithError")) {
+                    return inst.sink.closeWithError().toJS(globalThis) catch .zero;
                 }
             }
 
@@ -538,6 +556,15 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 
         pub static fn flush(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                if (comptime @hasDecl(SinkType, "flushFromJS")) {
+                    const wait = callframe.argumentsCount() > 0 && callframe.argument(0).isBoolean() && callframe.argument(0).asBoolean();
+                    if (wait) {
+                        return jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0));
+                    }
+                }
+                return JSValue.jsNumber(0);
+            }
             const inst = getThis(globalThis, callframe)?;
 
             if (comptime @hasDecl(SinkType, "getPendingError")) {
@@ -593,6 +620,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 
         pub static fn end(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
+            if (fromJSExtern(callframe.this()) == .aborted) {
+                return JSValue.jsNumber(0);
+            }
             const inst = getThis(globalThis, callframe)?;
 
             if (comptime @hasDecl(SinkType, "getPendingError")) {
@@ -671,6 +701,7 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
 enum FromJSResult: usize {
     detached = 0,
     cast_failed = 1,
+    aborted = 2,
     _,
 }
 @opaque struct Detached {}

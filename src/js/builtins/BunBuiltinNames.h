@@ -41,6 +41,7 @@ using namespace JSC;
     macro(WritableStreamDefaultController) \
     macro(WritableStreamDefaultWriter) \
     macro(_events) \
+    macro(abort) \
     macro(abortAlgorithm) \
     macro(abortSteps) \
     macro(addAbortAlgorithmToSignal) \
@@ -174,6 +175,7 @@ using namespace JSC;
     macro(readRequests) \
     macro(readable) \
     macro(readableStreamController) \
+    macro(readableStreamTextStream) \
     macro(reader) \
     macro(readyPromise) \
     macro(redirect) \

@@ -265,6 +265,7 @@ JSValue ServerRouteList::callRoute(Zig::GlobalObject* globalObject, uint32_t ind
 
     JSBunRequest* request = JSBunRequest::create(vm, structure, requestPtr, params);
     scope.assertNoException();
+    Request__attachWrapper(requestPtr, JSC::JSValue::encode(request), globalObject);
     *requestObject = JSValue::encode(request);
 
     JSValue callback = m_routes.at(index).get();

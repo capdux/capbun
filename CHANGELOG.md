@@ -2765,3 +2765,18 @@
   - `packages/bun-usockets/src/{context.c,crypto/openssl.c,internal/internal.h,internal/loop_data.h,loop.c,socket.c}`, `packages/bun-uws/src/HttpContext.h`
 - `node:quic` SNI 与证书校验闭合:
   - `src/runtime/node/quic/{endpoint,session,tls}.cp` (`.zig`)
+
+## 2026-12-07 Batches 735R–803A (`bun-serve-ssl` 41/41, `compression` 73/73, `fetch-args` 104/104, `request-smuggling` 95/95, `fetch-http3-client` 82/82 等 12 套件转绿)
+- **HTTP/TLS/H2/H3/Socket**: `packages/bun-usockets/src/{context.c,loop.c,socket.c,udp.c,quic.c,crypto/openssl.c,crypto/sni_tree.cpp,internal/internal.h}`, `packages/bun-uws/src/{App.h,Http3Context.h,Http3Response.h,HttpParser.h}`, `src/runtime/server/{server.cp,ServerConfig.cp,RequestContext.cp,NodeHTTPResponse.cp}`, `src/runtime/socket/{SSLConfig.cp,SSLConfig.bindv2.ts,socket.cp,tls_socket_functions.cp,SocketConfig.bindv2.ts,Handlers.cp,Listener.cp,UpgradedDuplex.cp,ssl_wrapper.cp}`, `src/uws_sys/{h3.cp,socket.cp,Request.cp,libuwsockets.cpp}`, `src/runtime/api/bun/h2/connection.cp`, `src/http/{http.cp,h3_client/ClientSession.cp}`, `src/js/node/{net.ts,tls.ts,_http_server.ts}`
+- **WebCore Fetch / Streams / WebSocket**: `src/runtime/webcore/{Body.cp,Request.cp,Response.cp,ReadableStream.cp,Sink.cp,streams.cp,response.classes.ts,fetch.cp,fetch/FetchTasklet.cp}`, `src/js/builtins/{BunBuiltinNames.h,ReadableStream.ts,ReadableStreamInternals.ts}`, `src/jsc/bindings/{ModuleLoader.cpp,bindings.cpp,webcore/ReadableStream.cpp,webcore/WebSocket.cpp,webcore/JSWebSocket.cpp,webcore/WebSocketErrorCode.h}`, `src/http_jsc/{websocket_client.cp,websocket_client/WebSocketUpgradeClient.cp}`, `src/runtime/api/html_rewriter.cp`
+- **文档与进度**: `GEMINI.md`（第 16 条 Debug/Release 分场合规则）, `test/stats.md`（累计 2,184 / 2,339 = 93.4%）
+
+## 2026-12-07 Batches 804R–822A (`body-clone` 100/100, `fetch-session` 34/34, `websocket-buffered-amount` 21/21)
+- **Fetch / Body Clone**: `src/runtime/webcore/{Body.cp,Response.cp,Request.cp,Blob.cp}`, `src/http/http.cp`, `src/jsc/bindings/{webcore/ReadableStream.cpp,JSBunRequest.h,JSBunRequest.cpp,ServerRouteList.cpp}`, `test/js/web/fetch/body-clone.test.ts`
+- **WebSocket BufferedAmount**: `src/jsc/bindings/webcore/WebSocket.cpp`, `src/http_jsc/websocket_client.cp`, `src/js/thirdparty/ws.js`, `src/runtime/socket/socket.cp`
+- **Workers / StructuredClone**: `src/jsc/VirtualMachine.cp`, `src/jsc/bindings/webcore/SerializedScriptValue.cpp`, `test/js/web/workers/worker-terminate-funnels-fixture.ts`
+- **进度**: `test/stats.md`（累计 2,186 / 2,339 = 93.5%，剩余 153）
+
+## 2026-12-07 Batches 823R–826A (`websocket-close-code` 79/79)
+- `packages/bun-uws/src/WebSocketProtocol.h`, `src/js/node/net.ts`, `src/http_jsc/websocket_client.cp` (`.zig`), `src/jsc/bindings/webcore/{WebSocket.h,WebSocket.cpp,JSWebSocket.cpp,WebSocketErrorCode.h}`, `src/http_jsc/websocket_client/{CppWebSocket,WebSocketUpgradeClient,WebSocketProxyTunnel}.cp`, `src/runtime/server/ServerWebSocket.cp`, `src/js/thirdparty/ws.js`
+- 进度: `test/stats.md`（累计 2,187 / 2,339 = 93.5%，剩余 152）

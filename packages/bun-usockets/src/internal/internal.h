@@ -395,8 +395,8 @@ struct us_listen_socket_t {
   /* SSL_CTX for accepted sockets. Borrowed; up_ref'd on listen, freed on
    * close. NULL → plain TCP. */
   struct ssl_ctx_st *ssl_ctx;
-  /* SNI hostname → {SSL_CTX*, user*} tree. Owned. */
-  void *sni;
+  /* SNI hostname → {SSL_CTX*, user*} tree. Owned (refcounted). */
+  struct us_sni_tree_t *sni;
   void (*on_server_name)(struct us_listen_socket_t *, const char *hostname);
   unsigned int socket_ext_size;
   /* kind to stamp on accepted sockets. */

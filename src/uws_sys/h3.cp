@@ -108,6 +108,7 @@ export @opaque struct ListenSocket {
 
 export @opaque struct Request {
     fn isAncient(): bool { return false; }
+    fn isTransferEncoding(*_): bool { * = _; return false; }
     fn getYield(*_): bool { return uws_h3_req_get_yield(_); }
     fn setYield(*_, y: bool) { uws_h3_req_set_yield(_, y); }
 
@@ -159,7 +160,9 @@ export @opaque struct Request {
 fn H3ForEachHeaderWrap(comptime cb: auto): type {
     return struct {
         static fn each(n: [*c]const u8, nl: usize, v: [*c]const u8, vl: usize, ud: *!?) callconv(.c) {
-            unsafe { cb(@ptrCast(@alignCast(ud)), n[0..nl], v[0..vl]); }
+            const n_len = nl;
+            const v_len = vl;
+            unsafe { cb(@ptrCast(@alignCast(ud)), n[0..n_len], v[0..v_len]); }
         }
     };
 }

@@ -394,3 +394,6 @@
         timeout --foreground -k 2 15m <测试命令>
       systemctl stop $U.scope 2>/dev/null || true   # 只清理这次测试派生的进程，不碰其他 agent
       ```
+16. **2026-12-07 Debug/Release 分场合提速铁律（编译快 vs 运行快各司其职）**：
+    - **(a) 平时单点/小批修复优先用 Debug 版（编译快、运行慢）**：日常定位崩溃（获取精确栈回溯）、修改少数 `.cp`/`.cpp`/`.ts` 后的单测复核与小范围迭代，**优先使用 `bun bd`（`./build/debug/bun-debug`）** 加速增量编译链接，严禁每改 1~2 个文件就触发耗时的 `bun run build:release`。
+    - **(b) 仅在必要场合使用 Release 版（编译慢、运行快）**：只有在**大批量扫绿清库**、**重循环/高并发/GC/超时类性能测试**，或**攒批合并 10~15+ 个已验证修复准备阶段性全量收割**时，才执行一次 `bun run build:release` 并用 `./build/release/bun` 高速扫测。

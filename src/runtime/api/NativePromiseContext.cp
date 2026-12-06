@@ -31,6 +31,7 @@ pub enum Tag: u8 {
     BodyValueBufferer,
     HTTPSServerH3RequestContext,
     DebugHTTPSServerH3RequestContext,
+    HTMLRewriterBufferOutputSink,
 
     static fn fromType(comptime T: type): Tag {
         return switch (T) {
@@ -41,6 +42,7 @@ pub enum Tag: u8 {
             server.HTTPSServer.H3RequestContext => .HTTPSServerH3RequestContext,
             server.DebugHTTPSServer.H3RequestContext => .DebugHTTPSServerH3RequestContext,
             bun.webcore.Body.ValueBufferer => .BodyValueBufferer,
+            HTMLRewriter.BufferOutputSink => .HTMLRewriterBufferOutputSink,
             else => @compileError("NativePromiseContext.Tag: unsupported type " ++ @typeName(T)),
         };
     }
@@ -90,7 +92,7 @@ fn clearRememberedCell(ctx: *!, tag: Tag) {
             .DebugHTTPSServerRequestContext => @as(*server.DebugHTTPSServer.RequestContext, ctx).promiseCellCollected(),
             .HTTPSServerH3RequestContext => @as(*server.HTTPSServer.H3RequestContext, ctx).promiseCellCollected(),
             .DebugHTTPSServerH3RequestContext => @as(*server.DebugHTTPSServer.H3RequestContext, ctx).promiseCellCollected(),
-            .BodyValueBufferer => {},
+            .BodyValueBufferer, .HTMLRewriterBufferOutputSink => {},
         }
     }
 }
@@ -174,6 +176,7 @@ pub struct DeferredDerefTask {
                 },
                 .HTTPSServerH3RequestContext => @as(*server.HTTPSServer.H3RequestContext, ctx).deref(),
                 .DebugHTTPSServerH3RequestContext => @as(*server.DebugHTTPSServer.H3RequestContext, ctx).deref(),
+                .HTMLRewriterBufferOutputSink => @as(*HTMLRewriter.BufferOutputSink, ctx).deref(),
             }
         }
     }

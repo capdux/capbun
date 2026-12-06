@@ -8,6 +8,7 @@ const Blob = jsc.WebCore.Blob;
 const FileResponseStream = bun.api.server.FileResponseStream;
 const HTTPStatusText = bun.api.server.HTTPStatusText;
 const RangeRequest = bun.api.server.RangeRequest;
+const ETag = bun.http.ETag;
 const writeStatus = bun.api.server.writeStatus;
 
 const uws = bun.uws;
@@ -323,30 +324,47 @@ pub struct FileRouteInitOptions {
         // RFC 9110 §14.2: Range is only defined for GET (HEAD mirrors GET's
         // headers). Skip if the route has a non-200 status or the user already
         // set Content-Range — they're managing partial responses themselves.
-        const range_etag_raw = _.headers.get("etag");
-        const range_etag: string? = if (range_etag_raw != null && range_etag_raw.?.len > 0) range_etag_raw else null;
+        const etag_raw = _.headers.get("etag");
+        const etag: string? = if (etag_raw != null && etag_raw.?.len > 0) etag_raw else null;
         const range_lmd: u64? = if (req.header("if-range") != null) (_.lastModifiedDate() catch return) else null;
         const range: RangeRequest.Result = if ((method == .GET || method == .HEAD) && file_type == .file && _.status_code == 200 && !_.has_content_range_header)
-            RangeRequest.fromRequest(req, size, range_etag, range_lmd)
+            RangeRequest.fromRequest(req, size, etag, range_lmd)
         else
             .none;
 
         const status_code: u16 = brk: {
             // RFC 9110 §13.2.2: conditional preconditions are evaluated before
-            // Range. If-Modified-Since on an unmodified resource yields 304 even
-            // when a Range header is present (without If-Range).
-            // Unlike If-Unmodified-Since, If-Modified-Since can only be used with a
-            // GET or HEAD. When used in combination with If-None-Match, it is
-            // ignored, unless the server doesn't support If-None-Match.
-            if (requested_if_modified_since := input_if_modified_since_date) {
+            // Range. If-Match / If-Unmodified-Since yield 412; If-None-Match /
+            // If-Modified-Since (for GET/HEAD) yield 304 even when a Range
+            // header is present (without If-Range).
+            if (_.status_code == 200) {
+                if (im := req.header("if-match")) {
+                    if (im.len > 0 && !ETag.ifMatch(etag, im)) {
+                        break :brk 412;
+                    }
+                } else if (ius := (req.dateForHeader("if-unmodified-since") catch return)) {
+                    if (actual_lmd := (_.lastModifiedDate() catch return)) {
+                        if (@divFloor(actual_lmd, 1000) > @divFloor(ius, 1000)) {
+                            break :brk 412;
+                        }
+                    }
+                }
+
                 if (method == .HEAD || method == .GET) {
-                    if (actual_last_modified_at := (_.lastModifiedDate() catch return)) { // TODO: properly propagate exception upwards
-                        // Compare at second precision: the Last-Modified header we
-                        // emit is second-granular (HTTP-date), so a sub-second
-                        // mtime would otherwise never satisfy `<=` against the
-                        // client's echoed value.
-                        if (actual_last_modified_at / 1000 <= requested_if_modified_since / 1000) {
-                            break :brk 304;
+                    if (inm := req.header("if-none-match")) {
+                        if (inm.len > 0) {
+                            const matched = if (e := etag) ETag.ifNoneMatch(e, inm) else std.mem.eql(u8, bun.strings.trim(inm, " \t"), "*");
+                            if (matched) break :brk 304;
+                        }
+                    } else if (requested_if_modified_since := input_if_modified_since_date) {
+                        if (actual_last_modified_at := (_.lastModifiedDate() catch return)) { // TODO: properly propagate exception upwards
+                            // Compare at second precision: the Last-Modified header we
+                            // emit is second-granular (HTTP-date), so a sub-second
+                            // mtime would otherwise never satisfy `<=` against the
+                            // client's echoed value.
+                            if (actual_last_modified_at / 1000 <= requested_if_modified_since / 1000) {
+                                break :brk 304;
+                            }
                         }
                     }
                 }
@@ -364,9 +382,17 @@ pub struct FileRouteInitOptions {
         _.writeHeaders(resp);
         resp.writeMark();
 
-        // Bodiless statuses end before the range switch so a 304 emits no
+        // Bodiless statuses end before the range switch so a 304/412 emits no
         // Content-Range. FileResponseStream ships via sendfile/write(), so a
         // null-body status must never start it; 307/308 routes skip it too.
+        if (status_code == 412) {
+            if (!resp.state().hasWrittenContentLengthHeader()) {
+                resp.writeHeaderInt("content-length", 0);
+                resp.markWroteContentLengthHeader();
+            }
+            resp.endWithoutBody(resp.shouldCloseConnection());
+            return;
+        }
         if (HTTPStatusText.isNullBody(status_code) || status_code == 307 || status_code == 308) {
             resp.endWithoutBody(resp.shouldCloseConnection());
             return;

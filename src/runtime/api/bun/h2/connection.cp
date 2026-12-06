@@ -217,6 +217,8 @@ pub struct Connection {
     reset_last_sec: i64 = 0,
     reset_initialized: bool = false,
     made_you_reset_tokens: u32 = 1000,
+    outbound_ack_count: u32 = 0,
+    max_outbound_ack: u32 = 1000,
 
     static fn init(allocator: Allocator, is_server: bool, local: Settings): Connection {
         return Connection{
@@ -242,7 +244,7 @@ pub struct Connection {
 
     // ---- Outbound -------------------------------------------------------
 
-    fn writeFrame(*_, sink: auto, ftype: FrameType, f: u8, stream_id: u32, payload: []const u8) {
+    fn writeFrame(*_, sink: auto, ftype: FrameType, f: u8, stream_id: u32, payload: []const u8): WriteResult {
         let hdr_buf: [wire.FRAME_HEADER_SIZE]u8 = undefined;
         const hdr = FrameHeader{
             length: @as(u32, @intCast(payload.len)),
@@ -251,10 +253,9 @@ pub struct Connection {
             stream_id: stream_id,
         };
         hdr.write(&hdr_buf);
-        * = sink.sinkWrite(&hdr_buf);
-        if (payload.len > 0) {
-            * = sink.sinkWrite(payload);
-        }
+        const r1 = sink.sinkWrite(&hdr_buf);
+        const r2 = if (payload.len > 0) sink.sinkWrite(payload) else WriteResult.Sent;
+        return if (r1 == .Queued || r2 == .Queued) WriteResult.Queued else WriteResult.Sent;
     }
 
     fn sendClientPreface(*_, sink: auto) {
@@ -265,20 +266,20 @@ pub struct Connection {
         let buf: [42]u8 = undefined; // Settings.STANDARD_COUNT * 6
         const n = _.local_settings.packStandard(&buf);
         _.pending_local_window_acks.append(_.allocator, _.local_settings.initial_window_size) catch {};
-        _.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
+        * = _.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
     }
 
-    fn sendSettingsAck(*_, sink: auto) {
+    fn sendSettingsAck(*_, sink: auto): WriteResult {
         const empty: [0]u8 = undefined;
-        _.writeFrame(sink, .Settings, wire.flags.ACK, 0, empty[0..0]);
+        return _.writeFrame(sink, .Settings, wire.flags.ACK, 0, empty[0..0]);
     }
 
     fn sendPing(*_, sink: auto, payload: [8]u8) {
-        _.writeFrame(sink, .Ping, 0, 0, &payload);
+        * = _.writeFrame(sink, .Ping, 0, 0, &payload);
     }
 
-    fn sendPingAck(*_, sink: auto, payload: []const u8) {
-        _.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
+    fn sendPingAck(*_, sink: auto, payload: []const u8): WriteResult {
+        return _.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
     }
 
     fn localConnectionError(*_, sink: auto, code: ErrorCode, lib_code: i32, debug: []const u8) {
@@ -295,12 +296,12 @@ pub struct Connection {
             std.mem.writeInt(u32, prefix[4..8], code.asU32(), .big);
             payload.appendSliceAssumeCapacity(&prefix);
             payload.appendSliceAssumeCapacity(debug);
-            _.writeFrame(sink, .GoAway, 0, 0, payload.items);
+            * = _.writeFrame(sink, .GoAway, 0, 0, payload.items);
         } else {
             let prefix: [8]u8 = undefined;
             std.mem.writeInt(u32, prefix[0..4], _.last_stream_id, .big);
             std.mem.writeInt(u32, prefix[4..8], code.asU32(), .big);
-            _.writeFrame(sink, .GoAway, 0, 0, &prefix);
+            * = _.writeFrame(sink, .GoAway, 0, 0, &prefix);
         }
         sink.sinkOnError(lib_code, _.last_stream_id, debug);
     }
@@ -312,13 +313,13 @@ pub struct Connection {
     fn sendWindowUpdate(*_, sink: auto, stream_id: u32, increment: u32) {
         let buf: [4]u8 = undefined;
         std.mem.writeInt(u32, &buf, increment, .big);
-        _.writeFrame(sink, .WindowUpdate, 0, stream_id, &buf);
+        * = _.writeFrame(sink, .WindowUpdate, 0, stream_id, &buf);
     }
 
     fn sendRstStream(*_, sink: auto, stream_id: u32, code: ErrorCode) {
         let buf: [4]u8 = undefined;
         std.mem.writeInt(u32, &buf, code.asU32(), .big);
-        _.writeFrame(sink, .RstStream, 0, stream_id, &buf);
+        * = _.writeFrame(sink, .RstStream, 0, stream_id, &buf);
     }
 
     // ---- Inbound --------------------------------------------------------
@@ -534,7 +535,15 @@ pub struct Connection {
         }
         // §6.5.3: ACK first. on_remote_settings flushes DATA the enlarged window
         // unblocked, and the peer enforces its old receive window until it sees the ACK.
-        _.sendSettingsAck(sink);
+        if (_.sendSettingsAck(sink) == .Queued) {
+            _.outbound_ack_count += 1;
+            if (_.outbound_ack_count >= _.max_outbound_ack) {
+                _.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many outbound control frames");
+                return true;
+            }
+        } else {
+            _.outbound_ack_count = 0;
+        }
         const snapshot = _.remote_settings;
         sink.sinkOnRemoteSettings(&snapshot);
         return false;
@@ -547,7 +556,15 @@ pub struct Connection {
         }
         let echo: [8]u8 = undefined;
         @memcpy(&echo, payload[0..8]);
-        _.sendPingAck(sink, &echo);
+        if (_.sendPingAck(sink, &echo) == .Queued) {
+            _.outbound_ack_count += 1;
+            if (_.outbound_ack_count >= _.max_outbound_ack) {
+                _.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many outbound control frames");
+                return true;
+            }
+        } else {
+            _.outbound_ack_count = 0;
+        }
         sink.sinkOnPing(&echo, false);
         return false;
     }
@@ -1342,13 +1359,13 @@ pub struct Connection {
         let f: u8 = 0;
         if (first_len == total) f |= wire.flags.END_HEADERS;
         if (end_stream) f |= wire.flags.END_STREAM;
-        _.writeFrame(sink, .Headers, f, stream_id, block[0..first_len]);
+        * = _.writeFrame(sink, .Headers, f, stream_id, block[0..first_len]);
 
         let off = first_len;
         while (off < total) {
             const len = @min(total - off, max);
             const cf: u8 = if (off + len == total) wire.flags.END_HEADERS else 0;
-            _.writeFrame(sink, .Continuation, cf, stream_id, block[off .. off + len]);
+            * = _.writeFrame(sink, .Continuation, cf, stream_id, block[off .. off + len]);
             off += len;
         }
         _.enc_buf.clearRetainingCapacity();
@@ -1389,7 +1406,7 @@ pub struct Connection {
         }
 
         const f: u8 = if (end_stream && send_all) wire.flags.END_STREAM else 0;
-        _.writeFrame(sink, .Data, f, stream_id, data[0..to_send]);
+        * = _.writeFrame(sink, .Data, f, stream_id, data[0..to_send]);
         if (to_send > 0) {
             _.send_window.consume(@as(i64, @intCast(to_send)));
         }
@@ -1435,14 +1452,14 @@ pub struct Connection {
             first.appendSliceAssumeCapacity(&pid_buf);
             first.appendSliceAssumeCapacity(block[0..first_len]);
             const f: u8 = if (first_len == block.len) wire.flags.END_HEADERS else 0;
-            _.writeFrame(sink, .PushPromise, f, parent_id, first.items);
+            * = _.writeFrame(sink, .PushPromise, f, parent_id, first.items);
         }
 
         let o = first_len;
         while (o < block.len) {
             const len = @min(block.len - o, max);
             const cf: u8 = if (o + len == block.len) wire.flags.END_HEADERS else 0;
-            _.writeFrame(sink, .Continuation, cf, parent_id, block[o .. o + len]);
+            * = _.writeFrame(sink, .Continuation, cf, parent_id, block[o .. o + len]);
             o += len;
         }
         _.enc_buf.clearRetainingCapacity();

@@ -132,6 +132,11 @@ export @root struct ClientSession {
     }
 
     fn fail(*_, stream: *Stream, e: anyerror) {
+        if (qs := _.qsocket) {
+            if (!qs.isConnected()) {
+                _.closed = true;
+            }
+        }
         let client = stream.client;
         stream.abort();
         _.detachWith(stream, true);

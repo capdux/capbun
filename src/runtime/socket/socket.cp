@@ -65,6 +65,24 @@ pub struct DerefGuard<T> {
     }
 }
 
+pub struct SSLSessionGuard {
+    ptr: *BoringSSL.SSL_SESSION!,
+    ~init() {
+        BoringSSL.SSL_SESSION_free(_.ptr);
+    }
+}
+
+pub type SessionOpt = (*BoringSSL.SSL_SESSION)?;
+pub const SessionOnNewSessionFn = *const fn (*!?, SessionOpt) callconv(.c) void;
+pub const SessionOnFreeFn = *const fn (*!?) callconv(.c) void;
+
+extern fn us_ssl_set_session_sink(
+    ssl: *BoringSSL.SSL!,
+    owner: *!?,
+    on_new_session: SessionOnNewSessionFn?,
+    on_free: SessionOnFreeFn?,
+);
+
 pub struct StoredVerifyError {
     code: []u8,
     reason: []u8,
@@ -75,9 +93,9 @@ pub struct StoredVerifyError {
     }
 }
 
-fn tlsTrueDefaults(vm: *jsc.VirtualMachine): jsc.API.ServerConfig.SSLConfig {
+fn tlsTrueDefaults(vm: *jsc.VirtualMachine, is_server: bool): jsc.API.ServerConfig.SSLConfig {
     let cfg = jsc.API.ServerConfig.SSLConfig.zero;
-    cfg.reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized());
+    cfg.reject_unauthorized = @intFromBool(is_server || vm.getTLSRejectUnauthorized());
     return cfg;
 }
 
@@ -642,6 +660,54 @@ pub fn NewSocket(comptime ssl: bool): type {
             return handlers.mode.isServer();
         }
 
+        static fn onNewSessionCallback(owner: *!?, session_opt: SessionOpt) callconv(.c) {
+            const session = session_opt ?? return;
+            const owner_ptr = owner orelse {
+                BoringSSL.SSL_SESSION_free(session);
+                return;
+            };
+            let self_ptr: *This! = unsafe { @ptrCast(@alignCast(owner_ptr)) };
+            self_ptr.handleNewSession(session);
+        }
+
+        static fn onFreeSessionSink(owner: *!?) callconv(.c) {
+            const owner_ptr = owner ?? return;
+            let self_ptr: *This! = unsafe { @ptrCast(@alignCast(owner_ptr)) };
+            self_ptr.deref();
+        }
+
+        fn handleNewSession(*_, session: *BoringSSL.SSL_SESSION!) {
+            const _session_guard = SSLSessionGuard{ ptr: session };
+            if (_.flags.finalizing || _.socket.isDetached()) return;
+            const h = _.handlers ?? return;
+            const callback = h.onSession;
+            if (callback == .zero) return;
+            const vm = h.vm;
+            if (vm.scriptExecutionStatus() != .running) return;
+            const globalObject = h.globalObject;
+            if (globalObject.hasException()) return;
+
+            const size = BoringSSL.i2d_SSL_SESSION(session, null);
+            if (size <= 0) return;
+            const buffer_size = @as(usize, @intCast(size));
+            const buffer = JSValue.createBufferFromLength(globalObject, buffer_size) catch {
+                globalObject.clearException();
+                return;
+            };
+            let buffer_ptr = unsafe { @as([*c]u8, @ptrCast(buffer.asArrayBuffer(globalObject).?.ptr)) };
+            const result_size = BoringSSL.i2d_SSL_SESSION(session, &buffer_ptr);
+            bun.assert(result_size == size);
+
+            const this_value = _.getThisValue(globalObject);
+            const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
+            * = callback.call(globalObject, this_value, &.{
+                this_value,
+                buffer,
+            }) catch e => {
+                * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+            };
+        }
+
         pub fn onOpen(*_, socket: Socket) {
             log("onOpen {s} {*} {} {}", .{ if (_.isServer()) "S" else "C", _, _.socket.isDetached(), _.ref_count.get() });
             _.ref();
@@ -686,6 +752,14 @@ pub fn NewSocket(comptime ssl: bool): type {
                                 BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
                             } else {
                                 * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
+                            }
+                        }
+                        if (!_.isServer() && !_.flags.tls_server_role) {
+                            if (h_sess := _.handlers) {
+                                if (h_sess.onSession != .zero) {
+                                    _.ref();
+                                    us_ssl_set_session_sink(ssl_ptr, _, This.onNewSessionCallback, This.onFreeSessionSink);
+                                }
                             }
                         }
                     }
@@ -1825,13 +1899,17 @@ pub fn NewSocket(comptime ssl: bool): type {
                 };
                 _ctx_guard.ctx = sc.borrow();
                 if (t := opts.getTruthy(globalObject, "tls")?) {
-                    if (!t.isBoolean()) _ssl_opts_guard.val = jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, t)?;
+                    if (!t.isBoolean()) {
+                        _ssl_opts_guard.val = jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, t)?;
+                        if (is_server && _ssl_opts_guard.val != null) _ssl_opts_guard.val.?.applyServerDefaults();
+                    }
                 }
             } else if (tls_js := opts.getTruthy(globalObject, "tls")?) {
                 if (!tls_js.isBoolean()) {
                     _ssl_opts_guard.val = jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, tls_js)?;
+                    if (is_server && _ssl_opts_guard.val != null) _ssl_opts_guard.val.?.applyServerDefaults();
                 } else if (tls_js.toBoolean()) {
-                    _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get());
+                    _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get(), is_server);
                 }
                 if (_ssl_opts_guard.val == null) return globalObject.throw("Expected \"tls\" option", .{});
                 const cfg = &_ssl_opts_guard.val.?;
@@ -2380,8 +2458,9 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     if (tls := opts.getTruthy(globalObject, "tls")?) {
         if (!tls.isBoolean()) {
             _ssl_opts_guard.val = jsc.API.ServerConfig.SSLConfig.fromJS(jsc.VirtualMachine.get(), globalObject, tls)?;
+            if (is_server && _ssl_opts_guard.val != null) _ssl_opts_guard.val.?.applyServerDefaults();
         } else if (tls.toBoolean()) {
-            _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get());
+            _ssl_opts_guard.val = tlsTrueDefaults(jsc.VirtualMachine.get(), is_server);
         }
     }
     if (_ctx_guard.ctx == null && _ssl_opts_guard.val == null) {
@@ -2564,6 +2643,10 @@ fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
         return bun.FD.fromNative(ws_fd);
     }
     if (val.isObject()) {
+        if (native_ws := val.get(global, "_ws") catch null) {
+            const native_fd = Bun__JSWebSocket__fd(global, native_ws);
+            if (native_fd >= 0) return bun.FD.fromNative(native_fd);
+        }
         if (handle := val.get(global, "_handle") catch null) {
             if (socket := handle.as(TCPSocket)) {
                 return socket.socket.fd();

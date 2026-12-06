@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -150,18 +152,18 @@ pub fn run(self: *Corker) void {
 
 pub const ServerWebSocket = @This();
 
-#handler: *WebSocketServer.Handler,
-#this_value: jsc.JSRef = .empty(),
-#flags: Flags = .{},
-#signal: ?*bun.webcore.AbortSignal = null,
-#paused: bool = false,
+@"#handler": *WebSocketServer.Handler,
+@"#this_value": jsc.JSRef = .empty(),
+@"#flags": Flags = .{},
+@"#signal": ?*bun.webcore.AbortSignal = null,
+@"#paused": bool = false,
 
 pub inline fn websocket(self: ServerWebSocket) uws.AnyWebSocket {
-        return self.#flags.websocket();
+        return self.@"#flags".websocket();
 }
 
 pub fn fd(self: ServerWebSocket) bun.FD {
-        if (self.#flags.closed) {
+        if (self.@"#flags".closed) {
             return bun.invalid_fd;
         }
         const sock_ptr: *uws.us_socket_t = (blk: {
@@ -173,15 +175,15 @@ pub fn fd(self: ServerWebSocket) bun.FD {
 
 pub fn init(handler: *WebSocketServer.Handler, data_value: jsc.JSValue, signal: ?*bun.webcore.AbortSignal) *ServerWebSocket {
         const globalObject = handler.globalObject;
-        const ws_obj = ServerWebSocket.@"new"(.{ .#handler = handler, .#signal = signal });
+        const ws_obj = ServerWebSocket.@"new"(.{ .@"#handler" = handler, .@"#signal" = signal });
         const this_value = ws_obj.toJS(globalObject);
-        ws_obj.#this_value = .initStrong(this_value, globalObject);
+        ws_obj.@"#this_value" = .initStrong(this_value, globalObject);
         _ = js.dataSetCached(this_value, globalObject, data_value);
         return ws_obj;
 }
 
 pub fn memoryCost(self: *ServerWebSocket) usize {
-        if (self.#flags.closed) {
+        if (self.@"#flags".closed) {
             return @sizeOf(ServerWebSocket);
         }
         return (self.websocket().memoryCost() + @sizeOf(ServerWebSocket));
@@ -189,15 +191,15 @@ pub fn memoryCost(self: *ServerWebSocket) usize {
 
 pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
         _ = log("OnOpen", .{});
-        self.#flags.packed_websocket_ptr = (blk: {
+        self.@"#flags".packed_websocket_ptr = (blk: {
         break :blk @truncate(@intFromPtr(ws.raw()));
 
 });
-        self.#flags.closed = false;
-        self.#flags.ssl = (ws == .ssl);
-        var handler = self.#handler;
+        self.@"#flags".closed = false;
+        self.@"#flags".ssl = (ws == .ssl);
+        var handler = self.@"#handler";
         _ = &handler;
-        const vm = self.#handler.vm;
+        const vm = self.@"#handler".vm;
         handler.active_connections = (handler.active_connections +| 1);
         const globalObject = handler.globalObject;
         const onOpenHandler = handler.onOpen;
@@ -206,11 +208,11 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
             _ = ws.close();
             return;
         }
-        self.#flags.opened = false;
+        self.@"#flags".opened = false;
         if (onOpenHandler.isEmptyOrUndefinedOrNull()) {
             return;
         }
-        const this_value = ((self.#this_value.tryGet()) orelse (.js_undefined));
+        const this_value = ((self.@"#this_value".tryGet()) orelse (.js_undefined));
         var args: [1]JSValue = .{ this_value };
         _ = &args;
         const loop = vm.eventLoop();
@@ -223,12 +225,12 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
         _ = &corker;
         _ = ws.cork((&corker), Corker.run);
         const result = corker.result;
-        self.#flags.opened = true;
+        self.@"#flags".opened = true;
         if (result.toError()) |err_value| {
             _ = &err_value;
             _ = log("onOpen exception", .{});
-            if ((!self.#flags.closed)) {
-                self.#flags.closed = true;
+            if ((!self.@"#flags".closed)) {
+                self.@"#flags".closed = true;
                 _ = self.websocket().close();
                 handler.active_connections = (handler.active_connections -| 1);
                 _ = this_value.unprotect();
@@ -239,13 +241,13 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
 
 pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const u8, opcode: uws.Opcode) void {
         _ = log("onMessage({d}): {s}", .{ @intFromEnum(opcode), message });
-        const onMessageHandler = self.#handler.onMessage;
+        const onMessageHandler = self.@"#handler".onMessage;
         if (onMessageHandler.isEmptyOrUndefinedOrNull()) {
             return;
         }
-        var globalObject = self.#handler.globalObject;
+        var globalObject = self.@"#handler".globalObject;
         _ = &globalObject;
-        const vm = self.#handler.vm;
+        const vm = self.@"#handler".vm;
         if (vm.isShuttingDown()) {
             _ = log("onMessage called after script execution", .{});
             _ = ws.close();
@@ -257,7 +259,7 @@ pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const 
         _ = &_loop_guard;
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
-        const arguments: [2]JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), (switch (opcode) {
+        const arguments: [2]JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (switch (opcode) {
 .text => (blk_catch_1: { break :blk_catch_1 ((bun.String.createUTF8ForJS(globalObject, message)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 .zero; }); }),
 .binary => (blk_catch_2: { break :blk_catch_2 ((self.binaryToJS(globalObject, message)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 @as(jsc.JSValue, .zero); }); }),
 else => unreachable,
@@ -271,7 +273,7 @@ else => unreachable,
         }
         if (result.toError()) |err_value| {
             _ = &err_value;
-            _ = self.#handler.runErrorCallback(vm, globalObject, err_value, arguments[0]);
+            _ = self.@"#handler".runErrorCallback(vm, globalObject, err_value, arguments[0]);
             return;
         }
         if (result.asAnyPromise()) |p| {
@@ -291,20 +293,20 @@ else => {
 }
 
 pub inline fn isClosed(self: ServerWebSocket) bool {
-        return self.#flags.closed;
+        return self.@"#flags".closed;
 }
 
 pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
         _ = &_ws;
         _ = log("onDrain", .{});
-        const handler = self.#handler;
+        const handler = self.@"#handler";
         const vm = handler.vm;
         if ((self.isClosed() or vm.isShuttingDown())) {
             return;
         }
         if ((handler.onDrain != .zero)) {
             const globalObject = handler.globalObject;
-            const drain_args: [1]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)) };
+            const drain_args: [1]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)) };
             var corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain, .server_ws = self };
             _ = &corker;
             const loop = vm.eventLoop();
@@ -334,7 +336,7 @@ pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
 }
 
 pub fn binaryToJS(self: ServerWebSocket, globalThis: *jsc.JSGlobalObject, data: []const u8) bun.JSError!jsc.JSValue {
-        return (switch (self.#flags.binary_type) {
+        return (switch (self.@"#flags".binary_type) {
 .Buffer => jsc.ArrayBuffer.createBuffer(globalThis, data),
 .Uint8Array => jsc.ArrayBuffer.create(globalThis, data, .Uint8Array),
 else => jsc.ArrayBuffer.create(globalThis, data, .ArrayBuffer),
@@ -344,7 +346,7 @@ else => jsc.ArrayBuffer.create(globalThis, data, .ArrayBuffer),
 pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) void {
         _ = &_ws;
         _ = log("onPing: {s}", .{ data });
-        const handler = self.#handler;
+        const handler = self.@"#handler";
         var cb = handler.onPing;
         _ = &cb;
         const vm = handler.vm;
@@ -358,7 +360,7 @@ pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         _ = &_loop_guard;
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
-        const ping_args: [2]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), (blk_catch_3: { break :blk_catch_3 ((self.binaryToJS(globalThis, data)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 @as(jsc.JSValue, .zero); }); }) };
+        const ping_args: [2]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (blk_catch_3: { break :blk_catch_3 ((self.binaryToJS(globalThis, data)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 @as(jsc.JSValue, .zero); }); }) };
         if (cb.call(globalThis, .js_undefined, (&ping_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
         _ = log("onPing error", .{});
         _ = handler.runErrorCallback(vm, globalThis, err_val, ping_args[0]); }
@@ -367,7 +369,7 @@ pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
 pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) void {
         _ = &_ws;
         _ = log("onPong: {s}", .{ data });
-        const handler = self.#handler;
+        const handler = self.@"#handler";
         var cb = handler.onPong;
         _ = &cb;
         if (cb.isEmptyOrUndefinedOrNull()) {
@@ -384,7 +386,7 @@ pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         _ = &_loop_guard;
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
-        const pong_args: [2]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), (blk_catch_5: { break :blk_catch_5 ((self.binaryToJS(globalThis, data)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 @as(jsc.JSValue, .zero); }); }) };
+        const pong_args: [2]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (blk_catch_5: { break :blk_catch_5 ((self.binaryToJS(globalThis, data)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 @as(jsc.JSValue, .zero); }); }) };
         if (cb.call(globalThis, .js_undefined, (&pong_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
         _ = log("onPong error", .{});
         _ = handler.runErrorCallback(vm, globalThis, err_val, pong_args[0]); }
@@ -393,10 +395,10 @@ pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
 pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message: []const u8) void {
         _ = &_ws;
         _ = log("onClose", .{});
-        var handler = self.#handler;
+        var handler = self.@"#handler";
         _ = &handler;
         const was_closed = self.isClosed();
-        self.#flags.closed = true;
+        self.@"#flags".closed = true;
         defer {
         {
             if ((!was_closed)) {
@@ -404,8 +406,8 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
             }
         }
         }
-        const signal = self.#signal;
-        self.#signal = null;
+        const signal = self.@"#signal";
+        self.@"#signal" = null;
         defer {
         {
             if (signal) |sig| {
@@ -413,8 +415,8 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
                 _ = sig.pendingActivityUnref();
                 _ = sig.unref();
             }
-            if (self.#this_value.isNotEmpty()) {
-                _ = self.#this_value.downgrade();
+            if (self.@"#this_value".isNotEmpty()) {
+                _ = self.@"#this_value".downgrade();
             }
         }
         }
@@ -440,12 +442,12 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
                 }
             }
             const message_js = (blk_catch_7: { break :blk_catch_7 ((bun.String.createUTF8ForJS(globalObject, message)) catch |e| { _ = &e; const err_val = globalObject.takeException(e);
-            _ = log("onClose error (message) {}", .{ self.#this_value.isNotEmpty() });
-            _ = handler.runErrorCallback(vm, globalObject, err_val, ((self.#this_value.tryGet()) orelse (.js_undefined)));
+            _ = log("onClose error (message) {}", .{ self.@"#this_value".isNotEmpty() });
+            _ = handler.runErrorCallback(vm, globalObject, err_val, ((self.@"#this_value".tryGet()) orelse (.js_undefined)));
             return; }); });
-            const close_args: [3]jsc.JSValue = .{ ((self.#this_value.tryGet()) orelse (.js_undefined)), JSValue.jsNumber(code), message_js };
+            const close_args: [3]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), JSValue.jsNumber(code), message_js };
             if (handler.onClose.call(globalObject, .js_undefined, (&close_args))) |_| {} else |e| { _ = &e; const err_val = globalObject.takeException(e);
-            _ = log("onClose error {}", .{ self.#this_value.isNotEmpty() });
+            _ = log("onClose error {}", .{ self.@"#this_value".isNotEmpty() });
             _ = handler.runErrorCallback(vm, globalObject, err_val, close_args[0]);
             return; }
         } else {
@@ -475,10 +477,10 @@ pub fn constructor(globalObject: *jsc.JSGlobalObject, _cf: *jsc.CallFrame) bun.J
 
 pub fn finalize(self: *ServerWebSocket) void {
         _ = log("finalize", .{});
-        _ = self.#this_value.finalize();
-        if (self.#signal) |signal| {
+        _ = self.@"#this_value".finalize();
+        if (self.@"#signal") |signal| {
             _ = &signal;
-            self.#signal = null;
+            self.@"#signal" = null;
             _ = signal.pendingActivityUnref();
             _ = signal.unref();
         }
@@ -486,15 +488,15 @@ pub fn finalize(self: *ServerWebSocket) void {
 }
 
 pub fn cancelUpgrade(self: *ServerWebSocket) void {
-        self.#flags.closed = true;
-        if (self.#signal) |sig| {
+        self.@"#flags".closed = true;
+        if (self.@"#signal") |sig| {
             _ = &sig;
-            self.#signal = null;
+            self.@"#signal" = null;
             _ = sig.pendingActivityUnref();
             _ = sig.unref();
         }
-        if (self.#this_value.isNotEmpty()) {
-            _ = self.#this_value.downgrade();
+        if (self.@"#this_value".isNotEmpty()) {
+            _ = self.@"#this_value".downgrade();
         }
 }
 
@@ -532,12 +534,12 @@ pub fn publish(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfram
         }
         if (message_value.asArrayBuffer(globalThis)) |array_buffer| {
             _ = &array_buffer;
-            if ((self.#handler.app == null)) {
+            if ((self.@"#handler".app == null)) {
                 _ = log("publish() closed", .{});
                 return JSValue.jsNumber(0);
             }
-            const app = self.#handler.app.?;
-            const flags = self.#handler.flags;
+            const app = self.@"#handler".app.?;
+            const flags = self.@"#handler".flags;
             const ssl = flags.ssl;
             const publish_to_self = flags.publish_to_self;
             const buffer = array_buffer.slice();
@@ -561,12 +563,12 @@ pub fn publish(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfram
             _ = &_js_str_guard;
             var ___js_str_guard_moved = false; _ = &___js_str_guard_moved;
             defer if (!___js_str_guard_moved) { ___js_str_guard_moved = true; const __T = @TypeOf(_js_str_guard); if (@typeInfo(__T) == .optional) { if (_js_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _js_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _js_str_guard; _drop_val.__cp_deinit(); } };
-            if ((self.#handler.app == null)) {
+            if ((self.@"#handler".app == null)) {
                 _ = log("publish() closed", .{});
                 return JSValue.jsNumber(0);
             }
-            const app = self.#handler.app.?;
-            const flags = self.#handler.flags;
+            const app = self.@"#handler".app.?;
+            const flags = self.@"#handler".flags;
             const ssl = flags.ssl;
             const publish_to_self = flags.publish_to_self;
             const buffer = slice.slice();
@@ -620,12 +622,12 @@ pub fn publishText(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, call
         _ = &_js_str_guard;
         var ___js_str_guard_moved = false; _ = &___js_str_guard_moved;
         defer if (!___js_str_guard_moved) { ___js_str_guard_moved = true; const __T = @TypeOf(_js_str_guard); if (@typeInfo(__T) == .optional) { if (_js_str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _js_str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _js_str_guard; _drop_val.__cp_deinit(); } };
-        if ((self.#handler.app == null)) {
+        if ((self.@"#handler".app == null)) {
             _ = log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const app = self.#handler.app.?;
-        const flags = self.#handler.flags;
+        const app = self.@"#handler".app.?;
+        const flags = self.@"#handler".flags;
         const ssl = flags.ssl;
         const publish_to_self = flags.publish_to_self;
         const buffer = slice.slice();
@@ -671,12 +673,12 @@ pub fn publishBinary(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, ca
         }
         const array_buffer = array_buffer_opt.?;
         const buffer = array_buffer.slice();
-        if ((self.#handler.app == null)) {
+        if ((self.@"#handler".app == null)) {
             _ = log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const app = self.#handler.app.?;
-        const flags = self.#handler.flags;
+        const app = self.@"#handler".app.?;
+        const flags = self.@"#handler".flags;
         const ssl = flags.ssl;
         const publish_to_self = flags.publish_to_self;
         const result = (if (((!publish_to_self) and (!self.isClosed()))) self.websocket().publish(topic_slice.slice(), buffer, .binary, compress) else uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .binary, compress));
@@ -684,12 +686,12 @@ pub fn publishBinary(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, ca
 }
 
 pub fn publishBinaryWithoutTypeChecks(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, topic_str: *jsc.JSString, array: *jsc.JSUint8Array) bun.JSError!jsc.JSValue {
-        if ((self.#handler.app == null)) {
+        if ((self.@"#handler".app == null)) {
             _ = log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const app = self.#handler.app.?;
-        const flags = self.#handler.flags;
+        const app = self.@"#handler".app.?;
+        const flags = self.@"#handler".flags;
         const ssl = flags.ssl;
         const publish_to_self = flags.publish_to_self;
         var topic_slice = topic_str.toSlice(globalThis, bun.default_allocator);
@@ -714,12 +716,12 @@ pub fn publishBinaryWithoutTypeChecks(self: *ServerWebSocket, globalThis: *jsc.J
 }
 
 pub fn publishTextWithoutTypeChecks(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, topic_str: *jsc.JSString, str: *jsc.JSString) bun.JSError!jsc.JSValue {
-        if ((self.#handler.app == null)) {
+        if ((self.@"#handler".app == null)) {
             _ = log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
-        const app = self.#handler.app.?;
-        const flags = self.#handler.flags;
+        const app = self.@"#handler".app.?;
+        const flags = self.@"#handler".flags;
         const ssl = flags.ssl;
         const publish_to_self = flags.publish_to_self;
         var topic_slice = topic_str.toSlice(globalThis, bun.default_allocator);
@@ -997,7 +999,7 @@ pub fn pong(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: 
 
 pub fn throwControlFrameTooLarge(self: ServerWebSocket, globalThis: *jsc.JSGlobalObject, len: usize) bun.JSError {
     _ = self;
-        return globalThis.throwValue(globalThis.createRangeError("The data size must not be greater than {d} bytes. Received {d} bytes.", .{ MAX_CONTROL_FRAME_PAYLOAD, len }));
+        return globalThis.throwValue(globalThis.createRangeErrorInstance("The data size must not be greater than {d} bytes. Received {d} bytes.", .{ MAX_CONTROL_FRAME_PAYLOAD, len }));
 }
 
 pub inline fn sendPing(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime name: []const u8, comptime opcode: uws.Opcode) bun.JSError!JSValue {
@@ -1083,7 +1085,7 @@ _ = log("{s}() dropped ({d} bytes)", .{ name, 0 });
 
 pub fn getData(self: *ServerWebSocket, _: *jsc.JSGlobalObject) JSValue {
         _ = log("getData()", .{});
-        if (self.#this_value.tryGet()) |this_value| {
+        if (self.@"#this_value".tryGet()) |this_value| {
             _ = &this_value;
             return ((js.dataGetCached(this_value)) orelse (.js_undefined));
         }
@@ -1092,7 +1094,7 @@ pub fn getData(self: *ServerWebSocket, _: *jsc.JSGlobalObject) JSValue {
 
 pub fn setData(self: *ServerWebSocket, globalObject: *jsc.JSGlobalObject, value: jsc.JSValue) void {
         _ = log("setData()", .{});
-        if (self.#this_value.tryGet()) |this_value| {
+        if (self.@"#this_value".tryGet()) |this_value| {
             _ = &this_value;
             _ = js.dataSetCached(this_value, globalObject, value);
         }
@@ -1135,15 +1137,15 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
         _ = &_msg_guard;
         var ___msg_guard_moved = false; _ = &___msg_guard_moved;
         defer if (!___msg_guard_moved) { ___msg_guard_moved = true; const __T = @TypeOf(_msg_guard); if (@typeInfo(__T) == .optional) { if (_msg_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _msg_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _msg_guard; _drop_val.__cp_deinit(); } };
-        if (self.#paused) {
-            self.#paused = false;
+        if (self.@"#paused") {
+            self.@"#paused" = false;
             const sock_ptr: *uws.us_socket_t = (blk: {
             break :blk @ptrCast(self.websocket().raw());
 
 });
             _ = sock_ptr.resumeSocket();
         }
-        self.#flags.closed = true;
+        self.@"#flags".closed = true;
         _ = self.websocket().end(code, message_value.slice());
         return JSValue.js_undefined;
 }
@@ -1153,8 +1155,8 @@ pub fn terminate(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFra
         if (self.isClosed()) {
             return JSValue.js_undefined;
         }
-        self.#paused = false;
-        self.#flags.closed = true;
+        self.@"#paused" = false;
+        self.@"#flags".closed = true;
         _ = self.websocket().close();
         return JSValue.js_undefined;
 }
@@ -1164,8 +1166,8 @@ pub fn pause(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) 
         if (self.isClosed()) {
             return JSValue.js_undefined;
         }
-        if ((!self.#paused)) {
-            self.#paused = true;
+        if ((!self.@"#paused")) {
+            self.@"#paused" = true;
             const sock_ptr: *uws.us_socket_t = (blk: {
             break :blk @ptrCast(self.websocket().raw());
 
@@ -1180,8 +1182,8 @@ pub fn doResume(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFram
         if (self.isClosed()) {
             return JSValue.js_undefined;
         }
-        if (self.#paused) {
-            self.#paused = false;
+        if (self.@"#paused") {
+            self.@"#paused" = false;
             const sock_ptr: *uws.us_socket_t = (blk: {
             break :blk @ptrCast(self.websocket().raw());
 
@@ -1195,12 +1197,12 @@ pub fn getIsPaused(self: *ServerWebSocket, _: *jsc.JSGlobalObject) JSValue {
         if (self.isClosed()) {
             return JSValue.jsBoolean(false);
         }
-        return JSValue.jsBoolean(self.#paused);
+        return JSValue.jsBoolean(self.@"#paused");
 }
 
 pub fn getBinaryType(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject) bun.JSError!JSValue {
         _ = log("getBinaryType()", .{});
-        return (switch (self.#flags.binary_type) {
+        return (switch (self.@"#flags".binary_type) {
 .Uint8Array => globalThis.commonStrings().uint8array(),
 .Buffer => globalThis.commonStrings().nodebuffer(),
 .ArrayBuffer => globalThis.commonStrings().arraybuffer(),
@@ -1213,7 +1215,7 @@ pub fn setBinaryType(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, va
         const btype = try jsc.ArrayBuffer.BinaryType.fromJSValue(globalThis, value);
         switch (((btype) orelse (.Float64Array))) {
 .ArrayBuffer, .Buffer, .Uint8Array => |val| {
-self.#flags.binary_type = val;
+self.@"#flags".binary_type = val;
         return;
 },
 else => {
@@ -1236,7 +1238,7 @@ pub fn subscribe(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfr
             return globalThis.throw("subscribe requires at least 1 argument", .{});
         }
         if (self.isClosed()) {
-            return JSValue.true;
+            return JSValue.@"true";
         }
         if ((!args.ptr[0].isString())) {
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", args.ptr[0]);
@@ -1262,7 +1264,7 @@ pub fn unsubscribe(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, call
             return globalThis.throw("unsubscribe requires at least 1 argument", .{});
         }
         if (self.isClosed()) {
-            return JSValue.true;
+            return JSValue.@"true";
         }
         if ((!args.ptr[0].isString())) {
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", args.ptr[0]);
@@ -1288,7 +1290,7 @@ pub fn isSubscribed(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, cal
             return globalThis.throw("isSubscribed requires at least 1 argument", .{});
         }
         if (self.isClosed()) {
-            return JSValue.false;
+            return JSValue.@"false";
         }
         if ((!args.ptr[0].isString())) {
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", args.ptr[0]);

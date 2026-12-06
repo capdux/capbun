@@ -25,71 +25,68 @@ extern fn WebSocket__incrementPendingActivity(websocket_context: *CppWebSocket) 
 extern fn WebSocket__decrementPendingActivity(websocket_context: *CppWebSocket) ;
 extern fn WebSocket__setProtocol(websocket_context: *CppWebSocket, protocol: *bun.String) ;
 extern fn WebSocket__didReceiveHandshake(websocket_context: *CppWebSocket, status_code: u16, status_msg_ptr: [*]const u8!, status_msg_len: usize, headers_ptr: *!, header_count: usize, body_ptr: [*]const u8!, body_len: usize) ;
+extern fn WebSocket__getCheckServerIdentity(websocket_context: *CppWebSocket): jsc.JSValue;
+extern fn WebSocket__isVMStopping(websocket_context: *CppWebSocket): bool;
 
 @opaque export struct CppWebSocket {
     pub fn didAbruptClose(*_, reason: ErrorCode)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didAbruptClose(_, reason); }
     }
 
     pub fn didAbruptCloseWithReason(*_, reason: ErrorCode, msg: []const u8)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didAbruptCloseWithReason(_, reason, msg.ptr, msg.len); }
     }
 
     pub fn didClose(*_, code: u16, reason: *bun.String)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didClose(_, code, reason); }
     }
 
     pub fn didReceiveText(*_, clone: bool, text: *const jsc.ZigString)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didReceiveText(_, clone, text); }
     }
 
     pub fn didReceiveBytes(*_, bytes: [*]const u8!, byte_len: usize, opcode: u8)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didReceiveBytes(_, bytes, byte_len, opcode); }
     }
 
     pub fn rejectUnauthorized(*_): bool {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         return unsafe { WebSocket__rejectUnauthorized(_) };
     }
 
     pub fn didConnect(*_, socket: *uws.Socket, buffered_data: ([*]u8!)?, buffered_len: usize, deflate_params: (*const WebSocketDeflate.Params)?, secure: (*uws.SslCtx)?)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didConnect(_, socket, buffered_data, buffered_len, deflate_params, secure); }
     }
 
     pub fn didConnectWithTunnel(*_, tunnel: *!, buffered_data: ([*]u8!)?, buffered_len: usize, deflate_params: (*const WebSocketDeflate.Params)?)  {
-        const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-        const loop = vm.eventLoop();
+        const loop = jsc.VirtualMachine.get().eventLoop();
         loop.enter();
         const _loop_guard = LoopExitGuard<@TypeOf(loop)>{ ptr: loop };
         unsafe { WebSocket__didConnectWithTunnel(_, tunnel, buffered_data, buffered_len, deflate_params); }
     }
+
+    pub fn getCheckServerIdentity(*_): jsc.JSValue { return unsafe { WebSocket__getCheckServerIdentity(_) }; }
+    pub fn isVMStopping(*_): bool { return unsafe { WebSocket__isVMStopping(_) }; }
 
     pub fn ref(*_)  {
         jsc.markBinding(@src());

@@ -42,6 +42,11 @@ enum class WebSocketErrorCode : int32_t {
     proxy_authentication_required = 34,
     proxy_connection_refused = 35,
     proxy_tunnel_failed = 36,
+    dns_failed = 37,
+    unexpected_rsv_2_3 = 38,
+    invalid_close_code = 39,
+    unsupported_data_payload_length = 40,
+    invalid_control_payload_length = 41,
 };
 
 }

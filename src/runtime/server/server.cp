@@ -775,10 +775,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         allocator: std.mem.Allocator,
         poll_ref: Async.KeepAlive = .{},
 
-        flags: packed struct(u3) {
+        flags: packed struct(u4) {
             deinit_scheduled: bool = false,
             terminated: bool = false,
             has_handled_all_closed_promise: bool = false,
+            h3_closing: bool = false,
         } = .{},
 
         plugins: (*ServePlugins)? = null,
@@ -1309,6 +1310,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             resp.clearOnWritable();
             resp.clearTimeout();
 
+            upgrader.reclaimPromiseCell();
             upgrader.deref();
 
             const upgraded_socket = resp.upgrade(
@@ -1410,6 +1412,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
 
             const route_list_value = _.setRoutes();
+            _.reloadDomainRoutes();
             if (new_config.had_routes_object) {
                 if (server_js_value := _.js_value.tryGet()) {
                     if (server_js_value != .zero) {
@@ -1427,6 +1430,32 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
         }
 
+        fn reloadDomainRoutes(*_) {
+            if (comptime ssl_enabled) {
+                if (ssl_config := _.config.ssl_config) {
+                    if (server_name_ptr := ssl_config.server_name) {
+                        const server_name: [:0]const u8 = std.mem.span(server_name_ptr);
+                        if (server_name.len > 0) {
+                            _.app.?.domain(unsafe { @constCast(server_name.ptr) });
+                            * = _.setRoutes();
+                        }
+                    }
+                }
+                if (*sni := _.config.sni) {
+                    for (*sni_ssl_config of sni.slice()) {
+                        if (sni_name_ptr := sni_ssl_config.server_name) {
+                            const sni_servername: [:0]const u8 = std.mem.span(sni_name_ptr);
+                            if (sni_servername.len > 0) {
+                                _.app.?.domain(unsafe { @constCast(sni_servername.ptr) });
+                                * = _.setRoutes();
+                            }
+                        }
+                    }
+                }
+                _.app.?.domain("");
+            }
+        }
+
         pub fn reloadStaticRoutes(*_): !bool {
             if (_.app == null) {
                 // Static routes will get cleaned up when the server is stopped
@@ -1436,6 +1465,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.app.?.clearRoutes();
             if (comptime has_h3) if (h3a := _.h3_app) h3a.clearRoutes();
             const route_list_value = _.setRoutes();
+            _.reloadDomainRoutes();
             if (route_list_value != .zero) {
                 if (server_js_value := _.js_value.tryGet()) {
                     if (server_js_value != .zero) {
@@ -1828,7 +1858,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         /// running.
         pub fn hasListener(): bool {
             if (_.listener != null) return true;
-            if (comptime has_h3) if (_.h3_listener != null) return true;
+            if (comptime has_h3) if (_.h3_listener != null && !_.flags.h3_closing) return true;
             return false;
         }
 
@@ -1912,13 +1942,17 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             httplog("stopListening", .{});
             if (comptime has_h3) {
                 if (h3l := _.h3_listener) {
-                    _.h3_listener = null;
                     // Graceful: GOAWAY + drain via the still-open UDP socket;
                     // the engine rejects new conns and the timer keeps in-flight
                     // streams progressing until deinit. Abrupt: close the fd now.
                     if (!abrupt) {
-                        if (h3a := _.h3_app) h3a.close();
+                        if (!_.flags.h3_closing) {
+                            _.flags.h3_closing = true;
+                            if (h3a := _.h3_app) h3a.close();
+                        }
                     } else {
+                        _.h3_listener = null;
+                        _.flags.h3_closing = true;
                         h3l.close();
                     }
                 }
@@ -2202,6 +2236,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     }).toErrorInstance(globalThis);
                                     break :error_set;
                                 }
+                                if (code == bun.sys.E.NOSPC) {
+                                    const sys_err = bun.sys.Error.fromCode(code, .listen);
+                                    error_instance = sys_err.toJS(globalThis) catch return;
+                                    break :error_set;
+                                }
                             }
                             error_instance = (jsc.SystemError{
                                 .message = bun.String.init(std.fmt.bufPrint(&output_buf, "Failed to start server. Is port {d} in use?", .{tcp.port}) catch "Failed to start server"),
@@ -2267,12 +2306,18 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
         pub fn onH3Request(*_, req: *uws.H3.Request, resp: *uws.H3.Response) {
             if (comptime !has_h3) unreachable;
+            const loop = _.vm.eventLoop();
+            loop.enter();
+            defer loop.exit();
             if (_.config.onRequest == .zero) return onH3404(_, req, resp);
             _.onRequestFor(H3RequestContext, req, resp);
         }
 
         pub static fn onH3UserRouteRequest(user_route: *UserRoute, req: *uws.H3.Request, resp: *uws.H3.Response) {
             if (comptime !has_h3) unreachable;
+            const loop = user_route.server.vm.eventLoop();
+            loop.enter();
+            defer loop.exit();
             onUserRouteRequestFor(H3RequestContext, user_route, req, resp);
         }
 
@@ -2844,7 +2889,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 };
                 if (path.len > 0 && (path[0] == '/' || path[0] == '?')) {
                     const slash_prefix = if (path[0] == '?') "/" else "";
+                    let valid_host: ([]const u8)? = null;
                     if (host := req.header("host")) {
+                        if (jsc.WebCore.Request.isValidHostHeader(host)) {
+                            valid_host = host;
+                        }
+                    }
+                    if (host := valid_host) {
                         const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
                         request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
                     } else if (path[0] == '?') {
@@ -2872,7 +2923,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             if (req_len := request_body_length) {
                 ctx.request_body_content_len = req_len;
-                ctx.flags.is_transfer_encoding = req.header("transfer-encoding") != null;
+                ctx.flags.is_transfer_encoding = req.isTransferEncoding();
                 // HTTP/3 (RFC 9114 §4.2.2): Content-Length is optional and
                 // Transfer-Encoding is forbidden; the body is terminated by
                 // the QUIC stream FIN, so always arm onData for body methods.
@@ -3592,6 +3643,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                             // advertise it. Drop the H3 listener rather than wire
                             // an exotic transport nobody can reach.
                             bun.Output.warn("http3: true with a unix socket — HTTP/3 listener skipped", .{});
+                            bun.Output.flush();
                             h3a.destroy();
                             _.h3_app = null;
                         }

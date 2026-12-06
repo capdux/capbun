@@ -199,6 +199,7 @@ pub fn SSLWrapper(comptime T: type): type {
                     return false;
                 }
             }
+            _.handleTraffic();
             return ret == 1;
         }
 

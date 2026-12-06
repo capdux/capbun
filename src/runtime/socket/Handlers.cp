@@ -49,16 +49,8 @@ pub struct ReleaseGuard<T> {
 }
 
 const callback_fields = [
-    "onOpen",
-    "onClose",
-    "onData",
-    "onWritable",
-    "onTimeout",
-    "onConnectError",
-    "onEnd",
-    "onError",
-    "onHandshake",
-    "onServerName",
+    "onOpen", "onClose", "onData", "onWritable", "onTimeout", "onConnectError",
+    "onEnd", "onError", "onHandshake", "onSession", "onServerName",
 ];
 
 pub struct HandlersScope {
@@ -89,6 +81,7 @@ pub struct HandlersScope {
     onEnd: jsc.JSValue = .zero,
     onError: jsc.JSValue = .zero,
     onHandshake: jsc.JSValue = .zero,
+    onSession: jsc.JSValue = .zero,
     onServerName: jsc.JSValue = .zero,
 
     binary_type: BinaryType = .Buffer,
@@ -261,6 +254,7 @@ pub struct HandlersScope {
         _.onEnd.unprotect();
         _.onError.unprotect();
         _.onHandshake.unprotect();
+        _.onSession.unprotect();
         _.onServerName.unprotect();
     }
 
@@ -286,6 +280,7 @@ pub struct HandlersScope {
         _.onEnd.protect();
         _.onError.protect();
         _.onHandshake.protect();
+        _.onSession.protect();
         _.onServerName.protect();
     }
 }
@@ -344,11 +339,19 @@ pub struct SocketConfig {
             generated: *const jsc.generated.SocketConfig,
             is_server: bool,
         ): SocketConfig!bun.JSError {
-            let ssl: SSLConfig? = switch (generated.tls) {
-                .none => null,
-                .boolean => |b| if (b) .zero else null,
-                .object => |s| SSLConfig.fromGenerated(vm, global, unsafe { &s })?,
-            };
+            let ssl: SSLConfig? = null;
+            switch (generated.tls) {
+                .none => {},
+                .boolean b => if (b) {
+                    let cfg = SSLConfig.zero;
+                    cfg.reject_unauthorized = @intFromBool(is_server || vm.getTLSRejectUnauthorized());
+                    ssl = cfg;
+                } else {},
+                .object s => {
+                    ssl = SSLConfig.fromGenerated(vm, global, unsafe { &s })?;
+                    if (is_server && ssl != null) ssl.?.applyServerDefaults();
+                },
+            }
             let _ssl_guard = MemoryDeinitGuard<SSLConfig?>{ ptr: unsafe { &ssl } };
             let fd_val: bun.FD? = if (generated.fd != null) bun.FD.fromUV(generated.fd.?) else null;
             let default_data_val = if (generated.data.isUndefined()) .zero else generated.data;

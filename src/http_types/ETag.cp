@@ -72,3 +72,31 @@ pub fn ifNoneMatch(etag: string, if_none_match: string): bool {
 
     return false;
 }
+
+pub fn ifMatch(etag_opt: string?, if_match: string): bool {
+    if (std.mem.eql(u8, bun.strings.trim(if_match, " \t"), "*")) return true;
+    const our_etag = etag_opt ?? return false;
+    let our_str = bun.strings.trim(our_etag, " \t");
+    if (our_str.len == 0 || bun.strings.hasPrefix(our_str, "W/")) return false;
+    if (our_str.len >= 2 && our_str[0] == '"' && our_str[our_str.len - 1] == '"') {
+        our_str = our_str[1..our_str.len - 1];
+    }
+    let rest = if_match;
+    while (true) {
+        let in_quotes = false;
+        let split_idx: usize? = null;
+        let idx: usize = 0;
+        for (b of rest) {
+            if (b == '"') in_quotes = !in_quotes
+            else if (b == ',' && !in_quotes) { split_idx = idx; break; }
+            idx += 1;
+        }
+        let tag = bun.strings.trim(if (si := split_idx) rest[0..si] else rest, " \t");
+        if (!bun.strings.hasPrefix(tag, "W/")) {
+            if (tag.len >= 2 && tag[0] == '"' && tag[tag.len - 1] == '"') tag = tag[1..tag.len - 1];
+            if (std.mem.eql(u8, tag, our_str)) return true;
+        }
+        if (si := split_idx) { rest = rest[si + 1 ..]; } else break;
+    }
+    return false;
+}

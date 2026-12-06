@@ -1396,7 +1396,7 @@ pub fn getContentType(self: *Blob) ?ZigString.Slice {
 }
 
 pub fn getSizeForBindings(self: *Blob) usize {
-        if ((self.size == Blob.max_size)) {
+        if (((self.size == Blob.max_size) or (((self.store != null) and (self.store.?.data == .file)) and (self.store.?.data.file.seekable == null)))) {
             _ = self.resolveSize();
         }
         if (self.store) |store| {

@@ -61,7 +61,7 @@ export function initializeReadableStream(
   // For now, we emulate this with underlyingSource with private properties.
   if (!isLazy && (pullFn = $getByIdDirectPrivate(underlyingSource, "pull")) !== undefined) {
     const size = $getByIdDirectPrivate(strategy, "size");
-    const highWaterMark = $getByIdDirectPrivate(strategy, "highWaterMark");
+    const highWaterMark = strategy.highWaterMark;
     $putByIdDirectPrivate(this, "highWaterMark", highWaterMark);
     $putByIdDirectPrivate(this, "underlyingSource", undefined);
     $setupReadableStreamDefaultController(
@@ -78,7 +78,7 @@ export function initializeReadableStream(
   }
   if (isDirect) {
     $putByIdDirectPrivate(this, "underlyingSource", underlyingSource);
-    $putByIdDirectPrivate(this, "highWaterMark", $getByIdDirectPrivate(strategy, "highWaterMark"));
+    $putByIdDirectPrivate(this, "highWaterMark", strategy.highWaterMark);
     $putByIdDirectPrivate(this, "start", () => $createReadableStreamController(this, underlyingSource, strategy));
   } else if (isLazy) {
     const autoAllocateChunkSize = underlyingSource.autoAllocateChunkSize;
@@ -87,7 +87,7 @@ export function initializeReadableStream(
     $putByIdDirectPrivate(
       this,
       "highWaterMark",
-      autoAllocateChunkSize || $getByIdDirectPrivate(strategy, "highWaterMark"),
+      autoAllocateChunkSize || strategy.highWaterMark,
     );
 
     $putByIdDirectPrivate(this, "start", () => {
@@ -98,7 +98,7 @@ export function initializeReadableStream(
     });
   } else {
     $putByIdDirectPrivate(this, "underlyingSource", undefined);
-    $putByIdDirectPrivate(this, "highWaterMark", $getByIdDirectPrivate(strategy, "highWaterMark"));
+    $putByIdDirectPrivate(this, "highWaterMark", strategy.highWaterMark);
     $putByIdDirectPrivate(this, "start", undefined);
     $createReadableStreamController(this, underlyingSource, strategy);
   }

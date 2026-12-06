@@ -444,7 +444,7 @@ static fn create(
             break :brk usize(0);
         };
 
-        has_body.* = req_len > 0 || request.header("transfer-encoding") != null;
+        has_body.* = req_len > 0 || request.isTransferEncoding();
     }
 
     const is_ancient = request.isAncient();

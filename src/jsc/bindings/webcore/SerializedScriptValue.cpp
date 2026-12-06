@@ -579,8 +579,9 @@ const uint8_t cryptoKeyOKPOpNameTagMaximumValue = 1;
  * Version 11. added support for Blob's memory cost.
  * Version 12. added support for agent cluster ID.
  * Version 13. added support for ErrorInstance objects.
+ * Version 14. added object pool deduplication for Date, RegExp, Error, DOMException, CryptoKey, X509Certificate, KeyObject, and Bun structured cloneable types.
  */
-[[maybe_unused]] static constexpr unsigned CurrentVersion = 13;
+[[maybe_unused]] static constexpr unsigned CurrentVersion = 14;
 [[maybe_unused]] static constexpr unsigned TerminatorTag = 0xFFFFFFFF;
 [[maybe_unused]] static constexpr unsigned StringPoolTag = 0xFFFFFFFE;
 [[maybe_unused]] static constexpr unsigned NonIndexPropertiesTag = 0xFFFFFFFD;
@@ -1597,6 +1598,8 @@ private:
     void dumpDOMException(JSObject* obj, SerializationReturnCode& code)
     {
         if (auto* exception = JSDOMException::toWrapped(m_lexicalGlobalObject->vm(), obj)) {
+            if (!startObjectInternal(obj))
+                return;
             write(DOMExceptionTag);
             write(exception->message());
             write(exception->name());
@@ -1639,6 +1642,8 @@ private:
         if (value.isObject()) {
             auto* obj = asObject(value);
             if (auto* dateObject = dynamicDowncast<DateInstance>(obj)) {
+                if (!startObjectInternal(dateObject))
+                    return true;
                 write(DateTag);
                 write(dateObject->internalNumber());
                 return true;
@@ -1718,12 +1723,16 @@ private:
             //     return true;
             // }
             if (auto* regExp = dynamicDowncast<RegExpObject>(obj)) {
+                if (!startObjectInternal(regExp))
+                    return true;
                 write(RegExpTag);
                 write(regExp->regExp()->pattern());
                 write(String::fromLatin1(JSC::Yarr::flagsString(regExp->regExp()->flags()).data()));
                 return true;
             }
             if (auto* errorInstance = dynamicDowncast<ErrorInstance>(obj)) {
+                if (!startObjectInternal(errorInstance))
+                    return true;
                 auto& vm = m_lexicalGlobalObject->vm();
                 auto errorTypeValue = errorInstance->get(m_lexicalGlobalObject, vm.propertyNames->name);
                 RETURN_IF_EXCEPTION(scope, false);
@@ -1763,10 +1772,12 @@ private:
                 RETURN_IF_EXCEPTION(scope, false);
 
                 String stack;
-                PropertyDescriptor stackDescriptor;
-                if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, vm.propertyNames->stack, stackDescriptor) && stackDescriptor.isDataDescriptor()) {
-                    scope.assertNoException();
-                    stack = stackDescriptor.value().toWTFString(m_lexicalGlobalObject);
+                if (errorInstance->hasProperty(m_lexicalGlobalObject, vm.propertyNames->stack)) {
+                    RETURN_IF_EXCEPTION(scope, false);
+                    auto stackValue = errorInstance->get(m_lexicalGlobalObject, vm.propertyNames->stack);
+                    RETURN_IF_EXCEPTION(scope, false);
+                    if (!stackValue.isUndefined())
+                        stack = stackValue.toWTFString(m_lexicalGlobalObject);
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
@@ -1792,7 +1803,7 @@ private:
             }
             if (auto* arrayBuffer = toPossiblySharedArrayBuffer(vm, obj)) {
                 if (arrayBuffer->isDetached()) {
-                    code = SerializationReturnCode::ValidationError;
+                    code = SerializationReturnCode::DataCloneError;
                     return true;
                 }
                 auto index = m_transferredArrayBuffers.find(obj);
@@ -1854,6 +1865,8 @@ private:
             }
 #if ENABLE(WEB_CRYPTO)
             if (auto* key = JSCryptoKey::toWrapped(vm, obj)) {
+                if (!startObjectInternal(obj))
+                    return true;
                 write(CryptoKeyTag);
                 Vector<uint8_t> serializedKey;
                 // Vector<URLKeepingBlobAlive> dummyBlobHandles;
@@ -2014,6 +2027,8 @@ private:
             // write bun types
             auto _cloneable = StructuredCloneableSerialize::fromJS(value);
             if (_cloneable) {
+                if (!startObjectInternal(obj))
+                    return true;
                 auto cloneable = _cloneable.value();
                 const bool isTransferCompatible = m_forTransfer == SerializationForCrossProcessTransfer::Yes ? cloneable.isForTransfer : true;
                 const bool isStorageCompatible = m_forStorage == SerializationForStorage::Yes ? cloneable.isForStorage : true;
@@ -2029,6 +2044,8 @@ private:
             }
 
             if (auto* x509 = dynamicDowncast<Bun::JSX509Certificate>(obj)) {
+                if (!startObjectInternal(obj))
+                    return true;
                 write(Bun__X509CertificateTag);
                 X509* cert = x509->m_x509.get();
 
@@ -2055,6 +2072,8 @@ private:
             }
 
             if (auto* keyObject = dynamicDowncast<Bun::JSKeyObject>(obj)) {
+                if (!startObjectInternal(obj))
+                    return true;
                 write(Bun__KeyObjectTag);
 
                 auto& handle = keyObject->handle();
@@ -2807,7 +2826,7 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
             // a DataCloneError.
             // NapiPrototype is allowed because napi_create_object should behave
             // like a plain object from JS's perspective (matches Node.js).
-            if (inObject->classInfo() != JSFinalObject::info() && inObject->classInfo() != Zig::NapiPrototype::info())
+            if (inObject->classInfo() != JSFinalObject::info() && inObject->classInfo() != Zig::NapiPrototype::info() && inObject != m_lexicalGlobalObject->objectPrototype())
                 return SerializationReturnCode::DataCloneError;
             inputObjectStack.append(inObject);
             indexStack.append(0);
@@ -4802,7 +4821,7 @@ private:
         auto cert_ptr = ncrypto::X509Pointer(cert);
         auto* domGlobalObject = defaultGlobalObject(m_globalObject);
         auto* cert_obj = Bun::JSX509Certificate::create(m_lexicalGlobalObject->vm(), domGlobalObject->m_JSX509CertificateClassStructure.get(domGlobalObject), m_globalObject, WTF::move(cert_ptr));
-        m_gcBuffer.appendWithCrashOnOverflow(cert_obj);
+        recordObjectForV14(cert_obj);
 
         return cert_obj;
     }
@@ -4828,7 +4847,9 @@ private:
 
             KeyObject keyObject = KeyObject::create(WTF::move(keyData));
             Structure* structure = globalObject->m_JSSecretKeyObjectClassStructure.get(m_globalObject);
-            return JSSecretKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+            auto* result = JSSecretKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+            recordObjectForV14(result);
+            return result;
         }
         case CryptoKeyType::Public:
         case CryptoKeyType::Private: {
@@ -4852,7 +4873,9 @@ private:
                 }
                 auto keyObject = KeyObject::create(CryptoKeyType::Public, ncrypto::EVPKeyPointer(pkey));
                 Structure* structure = globalObject->m_JSPublicKeyObjectClassStructure.get(m_globalObject);
-                return JSPublicKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+                auto* result = JSPublicKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+                recordObjectForV14(result);
+                return result;
             }
 
             EVP_PKEY* pkey = PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr);
@@ -4862,7 +4885,9 @@ private:
             }
             auto keyObject = KeyObject::create(CryptoKeyType::Private, ncrypto::EVPKeyPointer(pkey));
             Structure* structure = globalObject->m_JSPrivateKeyObjectClassStructure.get(m_globalObject);
-            return JSPrivateKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+            auto* result = JSPrivateKeyObject::create(vm, structure, m_globalObject, WTF::move(keyObject));
+            recordObjectForV14(result);
+            return result;
         }
         }
     }
@@ -4876,7 +4901,9 @@ private:
         if (!readStringData(name))
             return JSValue();
         auto exception = DOMException::create(message->string(), name->string());
-        return getJSValue(exception);
+        JSValue result = getJSValue(exception);
+        recordObjectForV14(result);
+        return result;
     }
 
     JSValue readBigInt()
@@ -4975,6 +5002,7 @@ private:
                 fail();
                 return JSValue();
             }
+            recordObjectForV14(deserialized);
             return deserialized;
         }
 
@@ -5000,13 +5028,13 @@ private:
         case FalseObjectTag: {
             BooleanObject* obj = BooleanObject::create(m_lexicalGlobalObject->vm(), m_globalObject->booleanObjectStructure());
             obj->setInternalValue(m_lexicalGlobalObject->vm(), jsBoolean(false));
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case TrueObjectTag: {
             BooleanObject* obj = BooleanObject::create(m_lexicalGlobalObject->vm(), m_globalObject->booleanObjectStructure());
             obj->setInternalValue(m_lexicalGlobalObject->vm(), jsBoolean(true));
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case DoubleTag: {
@@ -5022,7 +5050,7 @@ private:
             if (!read(d))
                 return JSValue();
             NumberObject* obj = constructNumber(m_globalObject, jsNumber(purifyNaN(d)));
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case BigIntObjectTag: {
@@ -5031,14 +5059,16 @@ private:
                 return JSValue();
             ASSERT(bigInt.isBigInt());
             BigIntObject* obj = BigIntObject::create(m_lexicalGlobalObject->vm(), m_globalObject, bigInt);
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case DateTag: {
             double d;
             if (!read(d))
                 return JSValue();
-            return DateInstance::create(m_lexicalGlobalObject->vm(), m_globalObject->dateStructure(), purifyNaN(d));
+            auto* obj = DateInstance::create(m_lexicalGlobalObject->vm(), m_globalObject->dateStructure(), purifyNaN(d));
+            recordObjectForV14(obj);
+            return obj;
         }
         // case FileTag: {
         //     RefPtr<File> file;
@@ -5146,13 +5176,13 @@ private:
             if (!readStringData(cachedString))
                 return JSValue();
             StringObject* obj = constructString(m_lexicalGlobalObject->vm(), m_globalObject, cachedString->jsString(*this));
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case EmptyStringObjectTag: {
             VM& vm = m_lexicalGlobalObject->vm();
             StringObject* obj = constructString(vm, m_globalObject, jsEmptyString(vm));
-            m_gcBuffer.appendWithCrashOnOverflow(obj);
+            recordObject(obj);
             return obj;
         }
         case RegExpTag: {
@@ -5166,7 +5196,9 @@ private:
             ASSERT(reFlags.has_value());
             VM& vm = m_lexicalGlobalObject->vm();
             RegExp* regExp = RegExp::create(vm, pattern->string(), reFlags.value());
-            return RegExpObject::create(vm, m_globalObject->regExpStructure(), regExp);
+            auto* obj = RegExpObject::create(vm, m_globalObject->regExpStructure(), regExp);
+            recordObjectForV14(obj);
+            return obj;
         }
         case ErrorInstanceTag: {
             SerializableErrorType serializedErrorType;
@@ -5199,15 +5231,17 @@ private:
                 fail();
                 return JSValue();
             }
-            return ErrorInstance::create(m_lexicalGlobalObject, WTF::move(message), toErrorType(serializedErrorType), { line, column }, WTF::move(sourceURL), WTF::move(stackString));
+            auto* errorInstance = ErrorInstance::create(m_lexicalGlobalObject, WTF::move(message), toErrorType(serializedErrorType), { line, column }, WTF::move(sourceURL), WTF::move(stackString));
+            recordObjectForV14(errorInstance);
+            return errorInstance;
         }
         case ObjectReferenceTag: {
-            auto index = readConstantPoolIndex(m_gcBuffer);
-            if (!index || *index >= m_gcBuffer.size()) {
+            auto index = readConstantPoolIndex(m_objectPool);
+            if (!index || *index >= m_objectPool.size()) {
                 fail();
                 return JSValue();
             }
-            return m_gcBuffer.at(*index);
+            return m_objectPool.at(*index);
         }
         case MessagePortReferenceTag: {
             uint32_t index;
@@ -5298,7 +5332,7 @@ private:
                 return JSValue();
             }
             JSValue result = JSArrayBuffer::create(m_lexicalGlobalObject->vm(), structure, WTF::move(arrayBuffer));
-            m_gcBuffer.appendWithCrashOnOverflow(result);
+            recordObject(result);
             return result;
         }
         case ResizableArrayBufferTag: {
@@ -5315,7 +5349,7 @@ private:
                 return JSValue();
             }
             JSValue result = JSArrayBuffer::create(m_lexicalGlobalObject->vm(), structure, WTF::move(arrayBuffer));
-            m_gcBuffer.appendWithCrashOnOverflow(result);
+            recordObject(result);
             return result;
         }
         case ArrayBufferTransferTag: {
@@ -5345,7 +5379,7 @@ private:
             m_sharedBuffers->at(index).shareWith(arrayBufferContents);
             auto buffer = ArrayBuffer::create(WTF::move(arrayBufferContents));
             JSValue result = getJSValue(buffer.get());
-            m_gcBuffer.appendWithCrashOnOverflow(result);
+            recordObject(result);
             return result;
         }
         case ArrayBufferViewTag: {
@@ -5354,7 +5388,7 @@ private:
                 fail();
                 return JSValue();
             }
-            m_gcBuffer.appendWithCrashOnOverflow(arrayBufferView);
+            recordObject(arrayBufferView);
             return arrayBufferView;
         }
 #if ENABLE(WEB_CRYPTO)
@@ -5380,7 +5414,7 @@ private:
                 fail();
                 return JSValue();
             }
-            m_gcBuffer.appendWithCrashOnOverflow(cryptoKey);
+            recordObjectForV14(cryptoKey);
             return cryptoKey;
         }
 #endif
@@ -5453,8 +5487,22 @@ private:
     // const bool m_canCreateDOMObject;
     const uint8_t* m_ptr;
     const uint8_t* const m_end;
+    void recordObject(JSValue object)
+    {
+        m_objectPool.append(object);
+        m_gcBuffer.appendWithCrashOnOverflow(object);
+    }
+
+    void recordObjectForV14(JSValue object)
+    {
+        if (m_version >= 14)
+            m_objectPool.append(object);
+        m_gcBuffer.appendWithCrashOnOverflow(object);
+    }
+
     unsigned m_version;
     Vector<CachedString> m_constantPool;
+    Vector<JSValue> m_objectPool;
     // Vector<Ref<ImageData>> m_imageDataPool;
     const Vector<RefPtr<MessagePort>>& m_messagePorts;
     ArrayBufferContentsArray* m_arrayBufferContents;
@@ -5521,7 +5569,7 @@ DeserializationResult CloneDeserializer::deserialize()
             JSArray* outArray = constructEmptyArray(m_globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), length);
             if (scope.exception()) [[unlikely]]
                 goto error;
-            m_gcBuffer.appendWithCrashOnOverflow(outArray);
+            recordObject(outArray);
             outputObjectStack.append(outArray);
         }
         arrayStartVisitMember:
@@ -5572,7 +5620,7 @@ DeserializationResult CloneDeserializer::deserialize()
             if (outputObjectStack.size() > maximumFilterRecursion)
                 return std::make_pair(JSValue(), SerializationReturnCode::StackOverflowError);
             JSObject* outObject = constructEmptyObject(m_lexicalGlobalObject, m_globalObject->objectPrototype());
-            m_gcBuffer.appendWithCrashOnOverflow(outObject);
+            recordObject(outObject);
             outputObjectStack.append(outObject);
         }
         objectStartVisitMember:
@@ -5615,7 +5663,7 @@ DeserializationResult CloneDeserializer::deserialize()
             if (outputObjectStack.size() > maximumFilterRecursion)
                 return std::make_pair(JSValue(), SerializationReturnCode::StackOverflowError);
             JSMap* map = JSMap::create(m_lexicalGlobalObject->vm(), m_globalObject->mapStructure());
-            m_gcBuffer.appendWithCrashOnOverflow(map);
+            recordObject(map);
             outputObjectStack.append(map);
             mapStack.append(map);
             goto mapDataStartVisitEntry;
@@ -5647,7 +5695,7 @@ DeserializationResult CloneDeserializer::deserialize()
             if (outputObjectStack.size() > maximumFilterRecursion)
                 return std::make_pair(JSValue(), SerializationReturnCode::StackOverflowError);
             JSSet* set = JSSet::create(m_lexicalGlobalObject->vm(), m_globalObject->setStructure());
-            m_gcBuffer.appendWithCrashOnOverflow(set);
+            recordObject(set);
             outputObjectStack.append(set);
             setStack.append(set);
             goto setDataStartVisitEntry;
@@ -5966,6 +6014,11 @@ static ExceptionOr<std::unique_ptr<ArrayBufferContentsArray>> transferArrayBuffe
 {
     if (arrayBuffers.isEmpty())
         return nullptr;
+
+    for (const auto& arrayBuffer : arrayBuffers) {
+        if (arrayBuffer->isDetached())
+            return Exception { DataCloneError };
+    }
 
     auto contents = makeUnique<ArrayBufferContentsArray>(arrayBuffers.size());
 
@@ -6395,8 +6448,6 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
                 throwVMTypeError(&lexicalGlobalObject, scope, errorMessageForTransfer(arrayBuffer));
                 RELEASE_AND_RETURN(scope, Exception { ExistingExceptionError });
             }
-            if (!arrayBuffer->isDetachable())
-                return Exception { DataCloneError };
             arrayBuffers.append(WTF::move(arrayBuffer));
             continue;
         }

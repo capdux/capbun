@@ -694,41 +694,52 @@ export function isReadableStreamDefaultController(controller) {
 
 export function readDirectStream(stream, sink, underlyingSource) {
   var closePromise;
+  var closeError;
+  var hasCloseError = false;
   $putByIdDirectPrivate(stream, "underlyingSource", null); // doing this causes isReadableStreamDefaultController to return false
   $putByIdDirectPrivate(stream, "start", undefined);
-  function close(stream, reason) {
-    const cancelFn = underlyingSource?.cancel;
-    if (cancelFn) {
+  function close(s, reason, isAbort) {
+    if (isAbort && underlyingSource?.$abort) {
       try {
-        var prom = cancelFn.$call(underlyingSource, reason);
+        var prom = underlyingSource.$abort();
         if ($isPromise(prom)) {
           $markPromiseAsHandled(prom);
         }
       } catch {}
+    } else if (isAbort && reason !== undefined) {
+      const cancelFn = underlyingSource?.cancel;
+      if (cancelFn) {
+        try {
+          var prom = cancelFn.$call(underlyingSource, reason);
+          if ($isPromise(prom)) {
+            $markPromiseAsHandled(prom);
+          }
+        } catch {}
+      }
     }
     underlyingSource = undefined;
 
-    if (stream) {
-      $putByIdDirectPrivate(stream, "asyncContext", undefined);
-      $putByIdDirectPrivate(stream, "underlyingSource", undefined);
-      $putByIdDirectPrivate(stream, "start", undefined);
-      $putByIdDirectPrivate(stream, "readableStreamController", null);
-      stream.$bunNativePtr = -1;
-      $putByIdDirectPrivate(stream, "disturbed", true);
-      const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
+    if (s) {
+      $putByIdDirectPrivate(s, "asyncContext", undefined);
+      $putByIdDirectPrivate(s, "underlyingSource", undefined);
+      $putByIdDirectPrivate(s, "start", undefined);
+      $putByIdDirectPrivate(s, "readableStreamController", null);
+      s.$bunNativePtr = -1;
+      $putByIdDirectPrivate(s, "disturbed", true);
+      const isClosedPromise = s[Symbol.for("nodejs.webstream.isClosedPromise")];
       if (reason) {
-        $putByIdDirectPrivate(stream, "state", $streamErrored);
-        $putByIdDirectPrivate(stream, "storedError", reason);
+        $putByIdDirectPrivate(s, "state", $streamErrored);
+        $putByIdDirectPrivate(s, "storedError", reason);
         if (isClosedPromise) {
           isClosedPromise.reject.$call(undefined, reason);
           $markPromiseAsHandled(isClosedPromise.promise);
         } else {
           const p = Promise.$reject(reason);
           $markPromiseAsHandled(p);
-          stream[Symbol.for("nodejs.webstream.isClosedPromise")] = { promise: p };
+          s[Symbol.for("nodejs.webstream.isClosedPromise")] = { promise: p };
         }
       } else {
-        $putByIdDirectPrivate(stream, "state", $streamClosed);
+        $putByIdDirectPrivate(s, "state", $streamClosed);
         if (isClosedPromise) {
           isClosedPromise.resolve.$call();
         }
@@ -743,6 +754,9 @@ export function readDirectStream(stream, sink, underlyingSource) {
         $resolvePromise(closePromise, undefined);
       }
       closePromise = undefined;
+    } else if (reason) {
+      hasCloseError = true;
+      closeError = reason;
     }
   }
 
@@ -766,18 +780,42 @@ export function readDirectStream(stream, sink, underlyingSource) {
 
   $putByIdDirectPrivate(stream, "reader", {});
 
-  var maybePromise = underlyingSource.pull(sink);
+  var maybePromise;
+  try {
+    maybePromise = underlyingSource.pull(sink);
+  } catch (e) {
+    close(stream, e, false);
+    sink = undefined;
+    if (hasCloseError) {
+      const rejected = Promise.$reject(closeError);
+      $markPromiseAsHandled(rejected);
+      return rejected;
+    }
+    return;
+  }
   sink = undefined;
+  if (hasCloseError) {
+    if (maybePromise && $isPromise(maybePromise)) {
+      $markPromiseAsHandled(maybePromise);
+    }
+    const rejected = Promise.$reject(closeError);
+    $markPromiseAsHandled(rejected);
+    return rejected;
+  }
+  if (!stream || $getByIdDirectPrivate(stream, "state") !== $streamReadable) {
+    if (maybePromise && $isPromise(maybePromise)) {
+      $markPromiseAsHandled(maybePromise);
+    }
+    return undefined;
+  }
+  closePromise = $newPromise();
   if (maybePromise && $isPromise(maybePromise)) {
-    return maybePromise.$then(undefined, e => {
-      close(stream, e);
-      throw e;
-    });
+    maybePromise.$then(
+      () => close(stream, undefined, false),
+      e => close(stream, e, false),
+    );
   }
-  if (stream && $getByIdDirectPrivate(stream, "state") === $streamReadable) {
-    closePromise = $newPromise();
-    return closePromise;
-  }
+  return closePromise;
 }
 
 $linkTimeConstant;
@@ -853,6 +891,135 @@ export function assignStreamIntoResumableSink(stream, sink) {
 
     sink.start({ highWaterMark });
 
+    var underlyingSource = $getByIdDirectPrivate(stream, "underlyingSource");
+    if (underlyingSource) {
+      $putByIdDirectPrivate(stream, "underlyingSource", null);
+      $putByIdDirectPrivate(stream, "start", undefined);
+
+      if (!underlyingSource.pull) {
+        closed = true;
+        queueMicrotask(endSink);
+        return;
+      }
+
+      if (!$isCallable(underlyingSource.pull)) {
+        $throwTypeError("pull is not a function");
+      }
+
+      let paused = false;
+      let drainResolve: (() => void) | undefined;
+      let inPull = false;
+
+      function closeDirect(reason?: any) {
+        if (closed) return;
+        closed = true;
+        if (reason) {
+          error = reason;
+        }
+        drainResolve?.();
+        drainResolve = undefined;
+        const finish = reason ? endSink.bind(null, reason) : endSink;
+        if (inPull) {
+          queueMicrotask(finish);
+        } else {
+          finish();
+        }
+      }
+
+      const controller = {
+        write(chunk) {
+          if (closed) return 0;
+          const ok = sink?.write(chunk);
+          if (!ok) {
+            paused = true;
+          }
+          return typeof chunk === "string" ? chunk.length : (chunk?.byteLength ?? 0);
+        },
+        flush(wait) {
+          if (closed) {
+            return wait ? Promise.$resolve(0) : 0;
+          }
+          if (wait && paused) {
+            return new Promise(resolve => {
+              const prev = drainResolve;
+              drainResolve = () => {
+                prev?.();
+                resolve(0);
+              };
+            });
+          }
+          return wait ? Promise.$resolve(0) : 0;
+        },
+        close: closeDirect,
+        end() {
+          closeDirect();
+        },
+        error(reason) {
+          closeDirect(reason);
+        },
+      };
+
+      $putByIdDirectPrivate(stream, "readableStreamController", controller);
+      $putByIdDirectPrivate(stream, "reader", {});
+
+      function onDrain() {
+        paused = false;
+        drainResolve?.();
+        drainResolve = undefined;
+      }
+
+      function onCancel(_, reason: Error | null) {
+        if (closed) return;
+        closed = true;
+        drainResolve?.();
+        drainResolve = undefined;
+        if (underlyingSource) {
+          const cancelFn = underlyingSource.$abort ?? underlyingSource.cancel;
+          if (typeof cancelFn === "function") {
+            try {
+              const cancelPromise = cancelFn.$call(underlyingSource, reason);
+              if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
+            } catch {}
+          }
+          underlyingSource = undefined;
+        }
+        releaseReader();
+      }
+
+      sink.setHandlers(onDrain, onCancel);
+
+      let maybePromise;
+      inPull = true;
+      try {
+        maybePromise = underlyingSource.pull(controller);
+      } finally {
+        inPull = false;
+      }
+
+      if (maybePromise && $isPromise(maybePromise)) {
+        maybePromise.$then(
+          () => {
+            if (!closed) {
+              closed = true;
+              drainResolve?.();
+              drainResolve = undefined;
+              endSink();
+            }
+          },
+          (e: any) => {
+            if (!closed) {
+              error = e;
+              closed = true;
+              drainResolve?.();
+              drainResolve = undefined;
+              endSink(e);
+            }
+          },
+        );
+      }
+      return;
+    }
+
     reader = stream.getReader();
 
     async function drainReaderIntoSink() {
@@ -907,7 +1074,8 @@ export function assignStreamIntoResumableSink(stream, sink) {
       let wasClosed = closed;
       closed = true;
       if (stream && !error && !wasClosed && stream.$state !== $streamClosed) {
-        $readableStreamCancel(stream, reason);
+        const cancelPromise = $readableStreamCancel(stream, reason);
+        if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
       }
       releaseReader();
     }
@@ -935,7 +1103,8 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
     var many = reader.readMany();
     function onSinkClose(stream, reason) {
       if (!didThrow && !didClose && stream && stream.$state !== $streamClosed) {
-        $readableStreamCancel(stream, reason);
+        const cancelPromise = $readableStreamCancel(stream, reason);
+        if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
       }
     }
 
@@ -1242,7 +1411,8 @@ export function tryUseReadableStreamBufferedFastPath(stream, method) {
     return promise
       .catch(e => {
         stream.$reader = undefined;
-        $readableStreamCancel(stream, e);
+        const cancelPromise = $readableStreamCancel(stream, e);
+        if ($isPromise(cancelPromise)) $markPromiseAsHandled(cancelPromise);
         return Promise.$reject(e);
       })
       .finally(() => {
@@ -1258,11 +1428,14 @@ export function onCancelDirectStream(controller, reason) {
   controller._bufferedBytes = 0;
   controller._resolveParkedWrite?.(false);
 
+  var cancelResult;
   var underlyingSource = controller.$underlyingSource;
   if (typeof underlyingSource?.cancel === "function") {
     try {
-      underlyingSource.cancel.$call(underlyingSource, reason);
-    } catch {}
+      cancelResult = underlyingSource.cancel.$call(underlyingSource, reason);
+    } catch (e) {
+      cancelResult = Promise.$reject(e);
+    }
   }
   $putByIdDirectPrivate(controller, "underlyingSource", undefined);
 
@@ -1284,7 +1457,7 @@ export function onCancelDirectStream(controller, reason) {
     $fulfillPromise(read, { value: undefined, done: true });
   }
 
-  return Promise.$resolve();
+  return $isPromise(cancelResult) ? cancelResult : Promise.$resolve();
 }
 
 export function onCloseDirectStream(reason) {
@@ -1294,7 +1467,13 @@ export function onCloseDirectStream(reason) {
   if (this._deferClose !== 0) {
     this._deferClose = 1;
     this._deferCloseReason = reason;
+    this.error = this.flush = this.close = this.end = $onReadableStreamDirectControllerClosed;
+    this.write = $onReadableStreamDirectControllerClosedWrite;
     return;
+  }
+
+  if (reason) {
+    return $handleDirectStreamError.$call(this, reason);
   }
 
   this._needsFlush = false;
@@ -2226,6 +2405,17 @@ export function readableStreamFromAsyncIterator(target, fn) {
   return new ReadableStream({
     type: "direct",
 
+    $abort() {
+      $debug("readableStreamFromAsyncIterator.$abort");
+      cancelled = true;
+
+      if (iter) {
+        const thisIter = iter;
+        iter = undefined;
+        return thisIter?.return?.();
+      }
+    },
+
     cancel(reason) {
       $debug("readableStreamFromAsyncIterator.cancel", reason);
       cancelled = true;
@@ -2233,18 +2423,7 @@ export function readableStreamFromAsyncIterator(target, fn) {
       if (iter) {
         const thisIter = iter;
         iter = undefined;
-        if (reason) {
-          // We return the value so that the caller can await it.
-          return thisIter.throw?.(reason);
-        } else {
-          // undefined === Abort.
-          //
-          // We don't want to throw here because it will almost
-          // inevitably become an uncatchable exception. So instead, we call the
-          // synthetic return method if it exists to signal that the stream is
-          // done.
-          return thisIter?.return?.();
-        }
+        return thisIter?.return?.();
       }
     },
 
@@ -2636,6 +2815,50 @@ export function readableStreamIntoText(stream: ReadableStream) {
   }
 
   return closer.promise.$then($withoutUTF8BOM);
+}
+
+export function readableStreamTextStream(stream: ReadableStream) {
+  const decoder = new $TextDecoder("utf-8", { fatal: false, ignoreBOM: false });
+  const transformAlgorithm = chunk => {
+    let buffer;
+    try {
+      buffer = $TextDecoderDecode.$call(decoder, chunk, { stream: true });
+    } catch (e) {
+      return Promise.$reject(e);
+    }
+    if (buffer) {
+      const controller = $getByIdDirectPrivate(transform, "controller");
+      $transformStreamDefaultControllerEnqueue(controller, buffer);
+    }
+    return Promise.$resolve();
+  };
+  const flushAlgorithm = () => {
+    let buffer;
+    try {
+      buffer = $TextDecoderDecode.$call(decoder, undefined, { stream: false });
+    } catch (e) {
+      return Promise.$reject(e);
+    }
+    if (buffer) {
+      const controller = $getByIdDirectPrivate(transform, "controller");
+      $transformStreamDefaultControllerEnqueue(controller, buffer);
+    }
+    return Promise.$resolve();
+  };
+  const transform = $createTransformStream(
+    () => Promise.$resolve(),
+    transformAlgorithm,
+    flushAlgorithm,
+    1,
+    undefined,
+    1,
+    undefined,
+  );
+  const readable = $getByIdDirectPrivate(transform, "readable");
+  const writable = $getByIdDirectPrivate(transform, "internalWritable");
+  const promise = $readableStreamPipeToWritableStream(stream, writable, false, false, false, undefined);
+  $markPromiseAsHandled(promise);
+  return readable;
 }
 
 export function readableStreamToArrayBufferDirect(

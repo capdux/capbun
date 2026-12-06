@@ -450,7 +450,11 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     do {
                         struct us_poll_t *accepted_p = us_create_poll(loop, 0, sizeof(struct us_socket_t) - sizeof(struct us_poll_t) + listen_socket->socket_ext_size);
                         us_poll_init(accepted_p, client_fd, POLL_TYPE_SOCKET);
-                        us_poll_start(accepted_p, loop, LIBUS_SOCKET_READABLE);
+                        if (us_poll_start_rc(accepted_p, loop, LIBUS_SOCKET_READABLE) != 0) {
+                            us_poll_free(accepted_p, loop);
+                            bsd_close_socket(client_fd);
+                            continue;
+                        }
 
                         struct us_socket_t *s = (struct us_socket_t *) accepted_p;
 
@@ -466,6 +470,13 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->flags.is_ipc = 0;
                         s->flags.is_closed = 0;
                         s->flags.adopted = 0;
+                        s->poll_stopped_on_pause = 0;
+                        s->ssl_handshake_state = 0;
+                        s->ssl_write_wants_read = 0;
+                        s->ssl_read_wants_write = 0;
+                        s->ssl_fatal_error = 0;
+                        s->ssl_is_server = 0;
+                        s->ssl_raw_tap = 0;
 
                         /* We always use nodelay */
                         bsd_socket_nodelay(client_fd, 1);
@@ -689,6 +700,19 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 } while (s);
             }
 
+            /* Such as epollerr or EV_ERROR. A handler above (on_data, on_end, or the
+             * close they triggered) may already have closed this socket: its fd number
+             * is free again, and a socket that handler opened can own it by now, so the
+             * SO_ERROR read below would consume that socket's error (a refused connect
+             * then reports ECONNRESET). Nothing is left to close in that case. */
+            if (error && s && !us_socket_is_closed(s)) {
+                /* Peer-initiated error event — same rationale as the recv-error
+                 * branch above: bypass us_internal_ssl_close so on_handshake
+                 * isn't fired for a passive close. */
+                s = us_internal_socket_close_raw(s, error, NULL);
+                return;
+            }
+
             if(eof && s) {
                 if (UNLIKELY(us_socket_is_closed(s))) {
                     // Do not call on_end after the socket has been closed
@@ -718,18 +742,6 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     s = us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
                     return;
                 }
-            }
-            /* Such as epollerr or EV_ERROR. A handler above (on_data, on_end, or the
-             * close they triggered) may already have closed this socket: its fd number
-             * is free again, and a socket that handler opened can own it by now, so the
-             * SO_ERROR read below would consume that socket's error (a refused connect
-             * then reports ECONNRESET). Nothing is left to close in that case. */
-            if (error && s && !us_socket_is_closed(s)) {
-                /* Peer-initiated error event — same rationale as the recv-error
-                 * branch above: bypass us_internal_ssl_close so on_handshake
-                 * isn't fired for a passive close. */
-                s = us_internal_socket_close_raw(s, error, NULL);
-                return;
             }
             break;
         }

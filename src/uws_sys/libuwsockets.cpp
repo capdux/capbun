@@ -1571,6 +1571,12 @@ extern "C"
     return uwsReq->isAncient();
   }
 
+  bool uws_req_has_transfer_encoding(uws_req_t *res)
+  {
+    uWS::HttpRequest *uwsReq = (uWS::HttpRequest *)res;
+    return uwsReq->getTransferEncoding().has;
+  }
+
   bool uws_req_get_yield(uws_req_t *res)
   {
     uWS::HttpRequest *uwsReq = (uWS::HttpRequest *)res;

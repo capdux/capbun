@@ -20,6 +20,7 @@ export const Handlers = b.dictionary(
     data: { type: b.RawAny, internalName: "onData" },
     drain: { type: b.RawAny, internalName: "onWritable" },
     handshake: { type: b.RawAny, internalName: "onHandshake" },
+    session: { type: b.RawAny, internalName: "onSession" },
     end: { type: b.RawAny, internalName: "onEnd" },
     connectError: { type: b.RawAny, internalName: "onConnectError" },
     timeout: { type: b.RawAny, internalName: "onTimeout" },

@@ -859,6 +859,7 @@ comptime {
 }
 
 pub type OnFirstWriteFn = *const fn (*!?) void;
+pub type OnEndFn = *const fn (*!) void;
 
 pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
     return struct {
@@ -882,7 +883,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
         pending: WritablePending = .{},
         aborted: bool = false,
         onFirstWrite: OnFirstWriteFn? = null,
+        onEnd: OnEndFn? = null,
         ctx: *!? = null,
+        end_ctx: *!? = null,
         auto_flusher: WebCore.AutoFlusher = .{},
 
         const log = Output.scoped(.HTTPServerWritable, .visible);
@@ -903,6 +906,15 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             if (_.offset >= _.buffer.len) {
                 _.offset = 0;
                 _.buffer.len = 0;
+            }
+        }
+
+        fn notifyOnEnd(*_) {
+            if (cb := _.onEnd) {
+                const ctx = _.end_ctx;
+                _.onEnd = null;
+                _.end_ctx = null;
+                if (c := ctx) cb(c);
             }
         }
 
@@ -944,10 +956,12 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     _.handleWrote(_.end_len);
                 } else if (_.res != null) {
                     _.has_backpressure = true;
+                    res.onWritable(_, onWritable);
                 }
                 return success;
             }
             _.end_len = 0;
+            res.clearOnWritable();
             _.handleFirstWriteIfNecessary();
             if (_.requested_end) {
                 if (buf.len > 0) {
@@ -957,6 +971,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 _.has_backpressure = false;
             } else {
                 _.has_backpressure = res.write(buf) == .backpressure;
+                if (_.has_backpressure && _.res != null) {
+                    res.onWritable(_, onWritable);
+                }
             }
             _.handleWrote(buf.len);
             return true;
@@ -989,6 +1006,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     _.pending.result = .{ .owned = _.pending.consumed };
                     _.pending.run();
                     _.finalize();
+                    _.notifyOnEnd();
                     return true;
                 }
                 _.flushPromise() catch {};
@@ -1006,6 +1024,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     _.pending.result = .{ .owned = _.pending.consumed };
                     _.pending.run();
                     _.finalize();
+                    _.notifyOnEnd();
                     return true;
                 }
             } else {
@@ -1018,6 +1037,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     _.pending.result = .{ .owned = _.pending.consumed };
                     _.pending.run();
                     _.finalize();
+                    _.notifyOnEnd();
                     return true;
                 }
             }
@@ -1210,19 +1230,15 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.unregisterAutoFlusher();
         }
 
-        fn end(*_, e: sys.Error?): bun.sys.Maybe(void) {
-            log("end({?f})", .{e});
-            switch (_.finish(_.globalThis, e)) {
-                .err err_val => return .{ .err = err_val },
-                .result => return .success,
-            }
-        }
-
-        pub fn close(*_): bun.sys.Maybe(void) {
-            log("close()", .{});
+        pub fn closeWithError(*_): bun.sys.Maybe(void) {
+            log("closeWithError()", .{});
+            _.onEnd = null;
+            _.end_ctx = null;
             _.done = true;
             _.unregisterAutoFlusher();
-            if (res := _.res) {
+            const res_opt = _.res;
+            _.res = null;
+            if (res := res_opt) {
                 res.clearOnWritable();
             }
             _.flushPromise() catch {};
@@ -1231,7 +1247,22 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.pending.deinit();
             _.signal.close(null);
             _.finalize();
+            if (res := res_opt) {
+                if (@hasDecl(UWSResponse, "forceClose")) {
+                    res.forceClose();
+                } else {
+                    * = res.endWithoutBody(true);
+                }
+            }
             return .success;
+        }
+
+        fn end(*_, e: sys.Error?): bun.sys.Maybe(void) {
+            log("end({?f})", .{e});
+            switch (_.finish(_.globalThis, e)) {
+                .err err_val => return .{ .err = err_val },
+                .result => return .success,
+            }
         }
 
         fn endFromJS(*_, globalThis: *JSGlobalObject): bun.sys.Maybe(JSValue) {
@@ -1246,6 +1277,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 _.signal.close(e);
                 _.markDone();
                 _.finalize();
+                _.notifyOnEnd();
                 return .{ .result = jsc.JSValue.jsNumber(0) };
             }
             _.requested_end = true;
@@ -1272,7 +1304,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.flushPromise() catch {};
             _.signal.close(e);
             _.finalize();
-            return .{ .result = jsc.JSValue.jsNumber(_.wrote) };
+            const wrote = _.wrote;
+            _.notifyOnEnd();
+            return .{ .result = jsc.JSValue.jsNumber(wrote) };
         }
 
         fn sink(*_): Sink {
@@ -1281,6 +1315,8 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 
         fn abort(*_) {
             log("onAborted()", .{});
+            _.onEnd = null;
+            _.end_ctx = null;
             _.done = true;
             _.res = null;
             _.unregisterAutoFlusher();
@@ -1291,10 +1327,8 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.pending.deinit();
             _.finalize();
             if (!_.signal.isDead()) {
-                unsafe {
-                    const controller_js = @as(JSValue, @enumFromInt(@as(jsc.JSValue.backing_int, @bitCast(@intFromPtr(_.signal.ptr.?)))));
-                    JSSink.onClose(controller_js, CommonAbortReason.ConnectionClosed.toJS(_.globalThis));
-                }
+                _.signal.close(null);
+                _.signal.clear();
             }
         }
 
@@ -1331,6 +1365,8 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 
         fn destroy(*_) {
             log("destroy()", .{});
+            _.onEnd = null;
+            _.end_ctx = null;
             _.pending.result = .done;
             _.pending.run();
             _.pending.deinit();

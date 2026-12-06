@@ -134,3 +134,57 @@ pub fn ifNoneMatch(etag: []const u8, if_none_match: []const u8) bool {
         }
         return false;
 }
+
+pub fn ifMatch(etag_opt: ?[]const u8, if_match: []const u8) bool {
+        if (std.mem.eql(u8, bun.strings.trim(if_match, " \t"), "*")) {
+            return true;
+        }
+        const our_etag = ((etag_opt) orelse { return false; });
+        var our_str = bun.strings.trim(our_etag, " \t");
+        _ = &our_str;
+        if (((our_str.len == 0) or bun.strings.hasPrefix(our_str, "W/"))) {
+            return false;
+        }
+        if ((((our_str.len >= 2) and (our_str[0] == 34)) and (our_str[@as(usize, @intCast((our_str.len - 1)))] == 34))) {
+            our_str = our_str[1..(our_str.len - 1)];
+        }
+        var rest = if_match;
+        _ = &rest;
+        while (true) {
+            var in_quotes = false;
+            _ = &in_quotes;
+            var split_idx: ?usize = null;
+            _ = &split_idx;
+            var idx: usize = 0;
+            _ = &idx;
+            for (cp_iter_slice(rest)) |b| {
+                _ = &b;
+                if ((b == 34)) {
+                    in_quotes = (!in_quotes);
+                } else {
+                    if (((b == 44) and (!in_quotes))) {
+                        split_idx = idx;
+                        break;
+                    }
+                }
+                idx = (idx + 1);
+            }
+            var tag = bun.strings.trim((if (split_idx) |si| rest[0..si] else rest), " \t");
+            _ = &tag;
+            if ((!bun.strings.hasPrefix(tag, "W/"))) {
+                if ((((tag.len >= 2) and (tag[0] == 34)) and (tag[@as(usize, @intCast((tag.len - 1)))] == 34))) {
+                    tag = tag[1..(tag.len - 1)];
+                }
+                if (std.mem.eql(u8, tag, our_str)) {
+                    return true;
+                }
+            }
+            if (split_idx) |si| {
+                _ = &si;
+                rest = rest[(si + 1)..];
+            } else {
+                break;
+            }
+        }
+        return false;
+}

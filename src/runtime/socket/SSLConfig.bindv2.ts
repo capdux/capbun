@@ -20,6 +20,12 @@ export const ALPNProtocols = b.union("ALPNProtocols", {
   buffer: b.ArrayBuffer,
 });
 
+export const TLSVersion = b.union("TLSVersion", {
+  none: b.null,
+  string: b.String,
+  number: b.u16,
+});
+
 export const SSLConfig = b.dictionary(
   {
     name: "SSLConfig",
@@ -65,6 +71,14 @@ export const SSLConfig = b.dictionary(
       type: b.u32,
       default: 0,
       internalName: "secure_options",
+    },
+    minVersion: {
+      type: TLSVersion,
+      internalName: "min_version",
+    },
+    maxVersion: {
+      type: TLSVersion,
+      internalName: "max_version",
     },
     keyFile: {
       type: b.String.nullable,

@@ -142,8 +142,9 @@ pub struct PendingValue {
     /// If the size is unknown will be 0
     fn sizeHint(): Blob.SizeType {
         if (readable := _.readable.get(_.global)) {
-            if (readable.ptr == .Bytes) {
-                return readable.ptr.Bytes.size_hint;
+            if (readable.ptr == .Bytes) return readable.ptr.Bytes.size_hint;
+            if (readable.ptr == .File) {
+                if (sz := readable.ptr.File.max_size) return @truncate(sz);
             }
         }
         return _.size_hint;
@@ -159,6 +160,14 @@ pub struct PendingValue {
     fn isDisturbed(comptime T: type, globalObject: *jsc.JSGlobalObject, this_value: jsc.JSValue): bool {
         if (_.promise != null) {
             return true;
+        }
+
+        if (@hasDecl(T, "getBodyReadableStream")) {
+            if (this_obj := this_value.as(T)) {
+                if (readable := this_obj.getBodyReadableStream(globalObject)) {
+                    return readable.isDisturbed(globalObject);
+                }
+            }
         }
 
         if (body_value := T.js.bodyGetCached(this_value)) {
@@ -546,6 +555,7 @@ pub union(enum) Value {
                     Locked: {
                         readable: jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
                         global: globalThis,
+                        size_hint: blob.size,
                     },
                 };
                 return value;
@@ -607,7 +617,6 @@ pub union(enum) Value {
             },
             .Error => {
                 let err_val = _.Error;
-                _.* = .Used;
                 const _guard_err = DeinitGuard<BodyValueError>{ ptr: unsafe { &err_val } };
                 let reader = jsc.WebCore.ByteStream.Source.new({
                     context: undefined,
@@ -620,7 +629,17 @@ pub union(enum) Value {
                     { err: stream_err },
                     bun.default_allocator,
                 ) catch e => {
+                    _.* = .Used;
                     return e;
+                };
+                _.* = {
+                    Locked: {
+                        readable: jsc.WebCore.ReadableStream.Strong.init({
+                            ptr: { Bytes: &reader.context },
+                            value: stream_val,
+                        }, globalThis),
+                        global: globalThis,
+                    },
                 };
                 return stream_val;
             },
@@ -1037,10 +1056,14 @@ pub union(enum) Value {
                 }
                 if (readable.ptr == .Bytes) {
                     let stream_err = _.Error.toStreamError(global);
+                    if (stream_err == .JSValue) {
+                        stream_err.JSValue.protect();
+                    }
                     readable.ptr.Bytes.onData(
                         { err: stream_err },
                         bun.default_allocator,
                     )?;
+                    readable.@"error"(global, _.Error.toJS(global));
                 } else {
                     readable.@"error"(global, _.Error.toJS(global));
                 }
@@ -1097,10 +1120,10 @@ pub union(enum) Value {
 
     pub fn tee(*_, globalThis: *jsc.JSGlobalObject, owned_readable: (*jsc.WebCore.ReadableStream)?): bun.JSError!Value {
         let locked = unsafe { &@field(_, "Locked") };
+        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
         if (readable := owned_readable) {
-            if (readable.isDisturbed(globalThis)) {
-                return Value.Used;
-            }
+            if (readable.isDisturbed(globalThis)) return Value.Used;
+            if (isLockedFn(readable.*, globalThis)) return globalThis.throwTypeError("Invalid state: ReadableStream is locked", {});
 
             if (new_readable := readable.tee(globalThis)?) {
                 // Keep the current readable as a strong reference when cloning, and return the second one in the result.
@@ -1110,12 +1133,14 @@ pub union(enum) Value {
                     Locked: {
                         readable: jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis),
                         global: globalThis,
+                        size_hint: locked.size_hint,
                     },
                 };
             }
         }
-        if (locked.readable.isDisturbed(globalThis)) {
-            return Value.Used;
+        if (locked.readable.isDisturbed(globalThis)) return Value.Used;
+        if (stream := locked.readable.get(globalThis)) {
+            if (isLockedFn(stream, globalThis)) return globalThis.throwTypeError("Invalid state: ReadableStream is locked", {});
         }
 
         if (readable := locked.readable.tee(globalThis)?) {
@@ -1123,6 +1148,7 @@ pub union(enum) Value {
                 Locked: {
                     readable: jsc.WebCore.ReadableStream.Strong.init(readable, globalThis),
                     global: globalThis,
+                    size_hint: locked.size_hint,
                 },
             };
         }
@@ -1184,31 +1210,59 @@ pub union(enum) Value {
         return _.cloneWithReadableStream(globalThis, null);
     }
 
-    pub fn cloneWithReadableStream(*_, globalThis: *jsc.JSGlobalObject, readable: (*jsc.WebCore.ReadableStream)?): bun.JSError!Value {
-        _.toBlobIfPossible();
-
-        if (_.* == .Locked) {
-            return _.tee(globalThis, readable);
-        }
-
-        if (_.* == .InternalBlob) {
-            let internal_blob = _.InternalBlob;
-            _.* = {
-                Blob: Blob.init(
-                    internal_blob.toOwnedSlice(),
-                    internal_blob.bytes.allocator,
-                    globalThis,
-                ),
+    static fn isBlobSeekableForDupe(blob: *const Blob): bool {
+        if (blob.store == null) return true;
+        const store = blob.store.?;
+        if (store.data != .file) return true;
+        if (store.data.file.pathlike == .fd) {
+            if (store.data.file.mode != 0) return bun.S.ISDIR(store.data.file.mode);
+            return switch (bun.sys.fstat(store.data.file.pathlike.fd)) {
+                .result stat => bun.S.ISDIR(stat.mode),
+                .err => true,
             };
         }
+        if (store.data.file.mode != 0) return !bun.S.ISFIFO(store.data.file.mode);
+        let buf: bun.PathBuffer = undefined;
+        return switch (bun.sys.stat(store.data.file.pathlike.path.sliceZ(&buf))) {
+            .result stat => !bun.S.ISFIFO(stat.mode),
+            else => true,
+        };
+    }
 
+    pub fn cloneWithReadableStream(*_, globalThis: *jsc.JSGlobalObject, readable: (*jsc.WebCore.ReadableStream)?): bun.JSError!Value {
+        if (readable == null) {
+            _.toBlobIfPossible();
+        } else if (_.* == .Locked && _.Locked.action == .none && _.Locked.promise == null) {
+            _.toBlobIfPossibleWithStream(readable.?.*, globalThis);
+            if (_.* != .Locked) readable.?.*.forceDetach(globalThis);
+        }
+        if (_.* == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+        if (_.* == .Locked) {
+            const teed = _.tee(globalThis, readable)?;
+            if (teed == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+            return teed;
+        }
+        if (_.* == .InternalBlob) {
+            let internal_blob = _.InternalBlob;
+            _.* = { Blob: Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis) };
+        }
         if (_.* == .Blob) {
+            if (!isBlobSeekableForDupe(&_.Blob)) {
+                * = _.toReadableStream(globalThis)?;
+                const teed = _.tee(globalThis, null)?;
+                if (teed == .Used) return globalThis.throwTypeError("Body is disturbed or locked", {});
+                return teed;
+            }
             return Value{ Blob: _.Blob.dupe() };
         }
 
         if (_.* == .WTFStringImpl) {
             _.WTFStringImpl.ref();
             return Value{ WTFStringImpl: _.WTFStringImpl };
+        }
+
+        if (_.* == .Error) {
+            return Value{ Error: _.Error.dupe(globalThis) };
         }
 
         if (_.* == .Null) {
@@ -1458,9 +1512,6 @@ pub struct ValueBufferer {
         );
 
         assignment_result.ensureStillAlive();
-
-        // assert that it was updated
-        assert(!signal.isDead());
 
         if (assignment_result.isError()) {
             return error.PipeFailed;
@@ -1748,11 +1799,60 @@ static fn Mixin(comptime Type: type): type {
                     }
                 }
             }
+            if (@hasDecl(Type, "getOrCreateHeaders")) {
+                if (body.* == .Blob && body.Blob.content_type.len > 0) {
+                    * = this_obj.getOrCreateHeaders(globalThis)?;
+                }
+            }
             const stream_val = body.toReadableStream(globalThis)?;
             if (@hasDecl(Type, "checkBodyStreamRef")) {
                 this_obj.checkBodyStreamRef(globalThis);
             }
             return stream_val;
+        }
+
+        static fn getTextStream(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+            let value: *Body.Value = this_obj.getBodyValue();
+            if (value.* == .Used) {
+                return globalObject.throwTypeError("Body already used", {});
+            }
+            if (value.* == .Null) {
+                return jsc.WebCore.ReadableStream.empty(globalObject);
+            }
+            if (value.* == .Empty) {
+                value.* = .Used;
+                return jsc.WebCore.ReadableStream.empty(globalObject);
+            }
+            if (value.* == .Locked) {
+                const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                if (@hasDecl(Type, "getBodyReadableStream")) {
+                    if (readable := this_obj.getBodyReadableStream(globalObject)) {
+                        if (readable.isDisturbed(globalObject)) {
+                            return globalObject.throwTypeError("Body already used", {});
+                        }
+                        if (isLockedFn(readable, globalObject)) {
+                            return globalObject.throwTypeError("Invalid state: ReadableStream is locked", {});
+                        }
+                    }
+                }
+                if (value.Locked.action != .none) {
+                    return globalObject.throwTypeError("Body already used", {});
+                }
+                if (readable := value.Locked.readable.get(globalObject)) {
+                    if (readable.isDisturbed(globalObject)) {
+                        return globalObject.throwTypeError("Body already used", {});
+                    }
+                    if (isLockedFn(readable, globalObject)) {
+                        return globalObject.throwTypeError("Invalid state: ReadableStream is locked", {});
+                    }
+                }
+                if (callframe.this() != .zero && value.Locked.isDisturbed(Type, globalObject, callframe.this())) {
+                    return globalObject.throwTypeError("Body already used", {});
+                }
+            }
+
+            const stream_val = getBody(this_obj, globalObject)?;
+            return jsc.WebCore.ReadableStream.textStream(globalObject, stream_val);
         }
 
         static fn getBodyUsed(this_obj: *Type, globalObject: *jsc.JSGlobalObject): JSValue {

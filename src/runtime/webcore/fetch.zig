@@ -320,7 +320,7 @@ pub fn dataURLResponse(_data_url: DataURL, globalThis: *JSGlobalObject, allocato
         _ = &data_url;
         var data = (blk_catch_0: { break :blk_catch_0 ((data_url.decodeData(allocator)) catch |__ce_0| { _ = &__ce_0; var err = globalThis.createError("failed to fetch the data URL", .{});
         _ = &err;
-        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err); }); });
+        return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
         _ = &data;
         var blob = Blob.init(data, allocator, globalThis);
         _ = &blob;
@@ -370,6 +370,10 @@ pub fn Bun__fetchPreconnect_(globalObject: *JSGlobalObject, callframe: *CallFram
             _ = default_allocator.free(url.href);
             return globalObject.throwInvalidArguments("Invalid port", .{});
         }
+        if ((globalObject.bunVM().transpiler.env.getHttpProxyFor(url) != null)) {
+            _ = default_allocator.free(url.href);
+            return JSValue.js_undefined;
+        }
         _ = http.AsyncHTTP.preconnect(url, true);
         return JSValue.js_undefined;
 }
@@ -396,7 +400,7 @@ pub fn rejectOnException(globalThis: *JSGlobalObject, result: JSError!JSValue) J
             return error.JSTerminated;
         }
         const err = ((exc.toError()) orelse (exc));
-        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err); }); });
+        return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
         if ((val == .zero)) {
             if (globalThis.tryTakeException()) |exc| {
                 _ = &exc;
@@ -404,10 +408,10 @@ pub fn rejectOnException(globalThis: *JSGlobalObject, result: JSError!JSValue) J
                     return error.JSTerminated;
                 }
                 const err = ((exc.toError()) orelse (exc));
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                return JSPromise.rejectedPromise(globalThis, err).toJS();
             }
             _ = bun.debugAssert(false);
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.createErrorInstance("fetch() failed", .{}));
+            return JSPromise.rejectedPromise(globalThis, globalThis.createErrorInstance("fetch() failed", .{})).toJS();
         }
         return val;
 }
@@ -431,7 +435,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if ((arguments.len == 0)) {
             var err = globalThis.toTypeError(.MISSING_ARGS, fetch_error_no_args, .{});
             _ = &err;
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
         }
         var headers: ?Headers = null;
         _ = &headers;
@@ -526,19 +530,18 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             }
         }
         }
-        if (options_object) |opts| {
-            _ = &opts;
-            if (try opts.get(globalThis, "session")) |session_val| {
-                _ = &session_val;
-                if ((!session_val.isUndefined())) {
-                    session_hold = try SessionHold.fromJS(globalThis, session_val);
+        if (bound_session) |bs| {
+            _ = &bs;
+            session_hold = SessionHold.fromSession(globalThis, bs);
+        } else {
+            if (options_object) |opts| {
+                _ = &opts;
+                if (try opts.get(globalThis, "session")) |session_val| {
+                    _ = &session_val;
+                    if ((!session_val.isUndefinedOrNull())) {
+                        session_hold = try SessionHold.fromJS(globalThis, session_val);
+                    }
                 }
-            }
-        }
-        if ((session_hold == null)) {
-            if (bound_session) |bs| {
-                _ = &bs;
-                session_hold = SessionHold.fromSession(globalThis, bs);
             }
         }
         var request: ?*Request = null;
@@ -583,7 +586,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if (url_str.val.isEmpty()) {
             var err = globalThis.toTypeError(.INVALID_URL, fetch_error_blank_url, .{});
             _ = &err;
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
         }
         if (url_str.val.hasPrefixComptime("data:")) {
             var url_slice = DeinitGuard(ZigString.Slice){ .val = url_str.val.toUTF8WithoutRef(allocator) };
@@ -592,14 +595,14 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             defer if (!__url_slice_moved) { __url_slice_moved = true; const __T = @TypeOf(url_slice); if (@typeInfo(__T) == .optional) { if (url_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { url_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = url_slice; _drop_val.__cp_deinit(); } };
             var data_url = (blk_catch_2: { break :blk_catch_2 ((DataURL.parseWithoutCheck(url_slice.val.slice())) catch |__ce_2| { _ = &__ce_2; var err = globalThis.createError("failed to fetch the data URL", .{});
             _ = &err;
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err); }); });
+            return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
             _ = &data_url;
             data_url.url = url_str.val;
             return dataURLResponse(data_url, globalThis, allocator);
         }
         url = (blk_catch_3: { break :blk_catch_3 ((ZigURL.fromString(allocator, url_str.val)) catch |__ce_3| { _ = &__ce_3; var err = globalThis.toTypeError(.INVALID_URL, "fetch() URL is invalid", .{});
         _ = &err;
-        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err); }); });
+        return JSPromise.rejectedPromise(globalThis, err).toJS(); }); });
         if (url.isFile()) {
             url_type = URLType.file;
         } else {
@@ -684,6 +687,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 reject_unauthorized = ru;
             }
         }
+        var has_explicit_tls = false;
+        _ = &has_explicit_tls;
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
             if ((obj == JSValue.zero)) {
@@ -692,6 +697,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
             if (try obj.get(globalThis, "tls")) |tls| {
                 _ = &tls;
                 if (tls.isObject()) {
+                    has_explicit_tls = true;
+                    reject_unauthorized = vm.getTLSRejectUnauthorized();
                     if (try tls.get(globalThis, "rejectUnauthorized")) |reject| {
                         _ = &reject;
                         if (reject.isBoolean()) {
@@ -727,7 +734,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if (globalThis.hasException()) {
             return JSValue.zero;
         }
-        if ((ssl_config == null)) {
+        if (((ssl_config == null) and (!has_explicit_tls))) {
             if (session_hold) |hold| {
                 _ = &hold;
                 if (hold.sslConfig()) |sc| {
@@ -736,7 +743,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                 }
             }
         }
-        if ((check_server_identity == JSValue.zero)) {
+        if (((check_server_identity == JSValue.zero) and (!has_explicit_tls))) {
             if (session_hold) |hold| {
                 _ = &hold;
                 if (hold.checkServerIdentity()) |csi| {
@@ -787,15 +794,6 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
-        }
-        if ((unix_socket_path.length() == 0)) {
-            if (session_hold) |hold| {
-                _ = &hold;
-                const s_unix = hold.unix();
-                if ((s_unix.len > 0)) {
-                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, s_unix)));
-                }
-            }
         }
         for (cp_iter_slice(decompress_objs)) |obj| {
             _ = &obj;
@@ -960,7 +958,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                     if ((href.val.tag == .Dead)) {
                         var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
                         _ = &err;
-                        return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
                     }
                     var buffer = try std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val });
                     _ = &buffer;
@@ -990,7 +988,7 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                                 if ((href.val.tag == .Dead)) {
                                     var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
                                     _ = &err;
-                                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                                    return JSPromise.rejectedPromise(globalThis, err).toJS();
                                 }
                                 var buffer = try std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val });
                                 _ = &buffer;
@@ -1023,11 +1021,15 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                                         }
                                     }
                                 }
+                                const respect_no_proxy = ((try proxy_arg.getBooleanStrict(globalThis, "respectNoProxy")) orelse (true));
+                                if ((!respect_no_proxy)) {
+                                    bypass_pool = true;
+                                }
                                 break;
                             } else {
                                 var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy.url must be a non-empty string", .{});
                                 _ = &err;
-                                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                                return JSPromise.rejectedPromise(globalThis, err).toJS();
                             }
                         }
                     }
@@ -1040,7 +1042,16 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         if (globalThis.hasException()) {
             return JSValue.zero;
         }
-        if ((!has_explicit_proxy)) {
+        if (((unix_socket_path.length() == 0) and (!has_explicit_proxy))) {
+            if (session_hold) |hold| {
+                _ = &hold;
+                const s_unix = hold.unix();
+                if ((s_unix.len > 0)) {
+                    unix_socket_path = ZigString.Slice.init(allocator, bun.handleOom(allocator.dupe(u8, s_unix)));
+                }
+            }
+        }
+        if (((!has_explicit_proxy) and (unix_socket_path.length() == 0))) {
             if (session_hold) |hold| {
                 _ = &hold;
                 if (hold.proxy()) |sp| {
@@ -1093,7 +1104,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                         } else {
                             var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "Failed to execute 'fetch': signal is not of type AbortSignal.", .{});
                             _ = &err;
-                            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                            return JSPromise.rejectedPromise(globalThis, err).toJS();
                         }
                     }
                 }
@@ -1122,7 +1133,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                                 } else {
                                     var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "Failed to execute 'fetch': signal is not of type AbortSignal.", .{});
                                     _ = &err;
-                                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                                    return JSPromise.rejectedPromise(globalThis, err).toJS();
                                 }
                             }
                         }
@@ -1157,13 +1168,21 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                     return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
                 }
                 if ((bodyValue.* == .Locked)) {
+                    const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
                     if (req.getBodyReadableStream(globalThis)) |readable| {
                         _ = &readable;
+                        if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
+                            return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
+                        }
                         body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
                         has_body = true;
                     } else {
-                        if (bodyValue.Locked.readable.has()) {
-                            body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init((bodyValue.Locked.readable.get(globalThis)).?, globalThis) };
+                        if (bodyValue.Locked.readable.get(globalThis)) |readable| {
+                            _ = &readable;
+                            if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
+                                return globalThis.ERR(.BODY_ALREADY_USED, "Request body already used", .{}).throw();
+                            }
+                            body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis) };
                             has_body = true;
                         } else {
                             const readable = try bodyValue.toReadableStream(globalThis);
@@ -1323,7 +1342,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                     break :blob resolved;
                 } else {
                     const err = globalThis.toTypeError(.INVALID_ARG_VALUE, "Failed to resolve blob:{s}", .{ url_path_decoded });
-                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+                    return JSPromise.rejectedPromise(globalThis, err).toJS();
                 }
             }
             const temp_file_path = brk: {
@@ -1361,7 +1380,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         if (((proxy != null) and (unix_socket_path.length() > 0))) {
             var err = globalThis.toTypeError(.INVALID_ARG_VALUE, fetch_error_proxy_unix, .{});
             _ = &err;
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
         }
         if (globalThis.hasException()) {
             return JSValue.zero;
@@ -1370,13 +1389,13 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             if ((!((url.isHTTP() or url.isHTTPS()) or url.isS3()))) {
                 var e = globalThis.toTypeError(.INVALID_ARG_VALUE, "protocol must be http:, https: or s3:", .{});
                 _ = &e;
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, e);
+                return JSPromise.rejectedPromise(globalThis, e).toJS();
             }
         }
         if (((((!allow_get_body) and (!method.hasRequestBody())) and body.hasBody()) and (!upgraded_connection))) {
             var err = globalThis.toTypeError(.INVALID_ARG_VALUE, fetch_error_unexpected_body, .{});
             _ = &err;
-            return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, err);
+            return JSPromise.rejectedPromise(globalThis, err).toJS();
         }
         if (signal) |sig| {
             _ = &sig;
@@ -1388,7 +1407,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                         _ = stream.cancelWithReason(globalThis, reason);
                     }
                 }
-                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, reason);
+                return JSPromise.rejectedPromise(globalThis, reason).toJS();
             }
         }
         if ((((headers == null) and body.hasBody()) and body.hasContentTypeFromUser())) {
@@ -1413,7 +1432,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis) };
                 break :prepare_body;
             }
-            const rejected_value = JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.createErrorInstance("Failed to start s3 stream", .{}));
+            const rejected_value = JSPromise.rejectedPromise(globalThis, globalThis.createErrorInstance("Failed to start s3 stream", .{})).toJS();
             _ = body.detach();
             return rejected_value;
 };
@@ -1427,7 +1446,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             const opened_fd = (switch (opened_fd_res) {
 .@"err" => |e| {
 {
-                const rejected_value = JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_12: { break :blk_catch_12 ((e.toJS(globalThis)) catch |__ce_12| { _ = &__ce_12; return JSValue.zero; }); }));
+                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_12: { break :blk_catch_12 ((e.toJS(globalThis)) catch |__ce_12| { _ = &__ce_12; return JSValue.zero; }); })).toJS();
                 _ = body.detach();
                 return rejected_value;
             }
@@ -1466,7 +1485,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             break :prepare_body (switch (res) {
 .@"err" => |e| {
 {
-                const rejected_value = JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, (blk_catch_13: { break :blk_catch_13 ((e.toJS(globalThis)) catch |__ce_13| { _ = &__ce_13; return JSValue.zero; }); }));
+                const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_14: { break :blk_catch_14 ((e.toJS(globalThis)) catch |__ce_14| { _ = &__ce_14; return JSValue.zero; }); })).toJS();
                 _ = body.detach();
                 return rejected_value;
             }
@@ -1523,7 +1542,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 _ = body.ReadableStream.deinit();
                 }
                 if (((method != .PUT) and (method != .POST))) {
-                    return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, globalThis.createErrorInstance("Only POST and PUT do support body when using S3", .{}));
+                    return jsc.JSPromise.rejectedPromise(globalThis, globalThis.createErrorInstance("Only POST and PUT do support body when using S3", .{})).toJS();
                 }
                 const promise = jsc.JSPromise.Strong.init(globalThis);
                 const s3_stream = S3StreamWrapper.new(.{ .url = url, .url_proxy_buffer = url_proxy_buffer, .promise = promise, .global = globalThis });
@@ -1540,7 +1559,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             if ((method == .POST)) {
                 method = .PUT;
             }
-            var result = (blk_catch_15: { break :blk_catch_15 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, s3.getJSSignError(sign_err, globalThis)); }); });
+            var result = (blk_catch_17: { break :blk_catch_17 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
             _ = &result;
             defer {
             _ = result.deinit();

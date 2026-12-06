@@ -4,6 +4,7 @@ struct DerefGuard { s: *bun.String!, ~init() { unsafe { _.s.deref(); } } }
 
 @c {
     fn uws_req_is_ancient(res: *Request): bool;
+    fn uws_req_has_transfer_encoding(res: *Request): bool;
     fn uws_req_get_yield(res: *Request): bool;
     fn uws_req_set_yield(res: *Request, yield: bool);
     fn uws_req_get_url(res: *Request, dest: *[*]u8!): usize;
@@ -51,20 +52,15 @@ export enum AnyRequest {
             .h3(r) => r.dateForHeader(header_name)?,
         };
     }
+
+    pub fn isTransferEncoding(): bool { return switch (_) { .h1(r) => r.isTransferEncoding(), .h3 => false }; }
 }
 
 export @opaque class Request {
-    pub fn isAncient(*_): bool {
-        return uws_req_is_ancient(_);
-    }
-
-    pub fn getYield(*_): bool {
-        return uws_req_get_yield(_);
-    }
-
-    pub fn setYield(*_, yield: bool) {
-        uws_req_set_yield(_, yield);
-    }
+    pub fn isAncient(*_): bool { return uws_req_is_ancient(_); }
+    pub fn isTransferEncoding(*_): bool { return uws_req_has_transfer_encoding(_); }
+    pub fn getYield(*_): bool { return uws_req_get_yield(_); }
+    pub fn setYield(*_, yield: bool) { uws_req_set_yield(_, yield); }
 
     pub fn url(*_): string {
         let ptr: [*]u8! = undefined;

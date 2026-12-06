@@ -159,6 +159,16 @@ function onConnectEnd() {
   }
 }
 
+function isFatalTlsAlert(verifyError: any): boolean {
+  const code = verifyError?.code;
+  if (typeof code !== "string") return false;
+  return (
+    code === "ERR_SSL_PEER_DID_NOT_RETURN_A_CERTIFICATE" ||
+    code.startsWith("ERR_SSL_TLSV1_ALERT_") ||
+    code.startsWith("ERR_SSL_SSLV3_ALERT_")
+  );
+}
+
 const SocketHandlers: SocketHandler = {
   close(socket, err) {
     const self = socket.data;
@@ -271,7 +281,7 @@ const SocketHandlers: SocketHandler = {
     self.secureConnecting = false;
     self._secureEstablished = !!success;
 
-    if (!success && socket.getCipher()?.name == null) {
+    if (!success && (socket.getCipher()?.name == null || isFatalTlsAlert(verifyError))) {
       self.authorized = false;
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
@@ -313,6 +323,11 @@ const SocketHandlers: SocketHandler = {
 
     self.emit("timeout", self);
   },
+  session(socket, session) {
+    const { data: self } = socket;
+    if (!self) return;
+    self.emit("session", session);
+  },
   binaryType: "buffer",
 } as const;
 
@@ -328,10 +343,17 @@ function SocketEmitEndNT(self, _err?) {
       self.destroy(_err);
     }
   }
-  // TODO: check how the best way to handle this
-  // if (err) {
-  //   self.destroy(err);
-  // }
+  if (
+    !self.destroyed &&
+    (_err ||
+      (self[kclosed] &&
+        (self._hadError ||
+          self.secureConnecting ||
+          self[kwriteCallback] ||
+          (!self.allowHalfOpen && !self.writableFinished))))
+  ) {
+    self.destroy(self._hadError ? undefined : _err);
+  }
 }
 
 const ServerHandlers: SocketHandler<NetSocket> = {
@@ -396,7 +418,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     socket[kServerSocket] = self._handle;
     const options = self[bunSocketServerOptions];
     const { pauseOnConnect, connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
-    const _socket = new SClass({}) as NetSocket | TLSSocket;
+    const _socket = new SClass({ allowHalfOpen: self.allowHalfOpen }) as NetSocket | TLSSocket;
     _socket.isServer = true;
     _socket._requestCert = requestCert;
     _socket._rejectUnauthorized = rejectUnauthorized;
@@ -473,7 +495,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     self.servername = socket.getServername();
     const server = self.server!;
     self.alpnProtocol = socket.alpnProtocol;
-    if (!success && socket.getCipher()?.name == null) {
+    if (!success && (socket.getCipher()?.name == null || isFatalTlsAlert(verifyError))) {
       self.authorized = false;
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
@@ -649,6 +671,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
     self.read(0);
+    if (!self.destroyed && (err || self._hadError || self.secureConnecting)) {
+      self.destroy(self._hadError ? undefined : err);
+    }
   },
   handshake(socket, success, verifyError) {
     $debug("Bun.Socket handshake");
@@ -662,7 +687,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self.secureConnecting = false;
     self._secureEstablished = !!success;
 
-    if (!success && socket.getCipher()?.name == null) {
+    if (!success && (socket.getCipher()?.name == null || isFatalTlsAlert(verifyError))) {
       self.authorized = false;
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
@@ -697,6 +722,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     }
     self.emit("secureConnect", verifyError);
     self.removeListener("end", onConnectEnd);
+  },
+  session(socket, session) {
+    const { self } = socket.data;
+    if (!self) return;
+    self.emit("session", session);
   },
   error(socket, error) {
     $debug("Bun.Socket error");

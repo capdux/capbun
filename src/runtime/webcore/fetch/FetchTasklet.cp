@@ -583,16 +583,20 @@ export class FetchTasklet {
             let err = _.onReject();
             let _guard_err = CondDeinitGuard<Body.Value.ValueError>{ ptr: &err };
             let js_err = JSValue.zero;
-            if (readable := _.readable_stream_ref.get(globalThis)) {
+            if (readable := _.readable_stream_ref.get(globalThis) ?? (if (response := _.getCurrentResponse()) response.getBodyReadableStream(globalThis) else null)) {
+                js_err = err.toJS(globalThis);
+                js_err.ensureStillAlive();
+                js_err.protect();
                 if (readable.ptr == .Bytes) {
-                    js_err = err.toJS(globalThis);
-                    js_err.ensureStillAlive();
                     readable.ptr.Bytes.onData(
                         .{
                             .err = .{ .JSValue = js_err },
                         },
                         default_allocator,
                     )?;
+                    readable.@"error"(globalThis, js_err);
+                } else {
+                    readable.@"error"(globalThis, js_err);
                 }
             }
             if (response := _.getCurrentResponse()) {
@@ -1008,6 +1012,7 @@ export class FetchTasklet {
             .message = switch (fail_err) {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.FailedToOpenSocket => BunString.static("Was there a typo in the url or port?"),
+                error.ENOSPC => BunString.static("ENOSPC: no space left on device"),
                 error.InvalidCRL => BunString.static("Invalid CRL"),
                 error.TooManyRedirects => BunString.static("TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.ConnectionRefused => BunString.static("ECONNREFUSED: Unable to connect. Is the computer able to access the url?"),
@@ -1089,7 +1094,7 @@ export class FetchTasklet {
             .path = path,
         };
 
-        return .{ .SystemError = fetch_error };
+        return .{ .SystemTypeError = fetch_error };
     }
 
     pub static fn onReadableStreamAvailable(ctx: *!, globalThis: *jsc.JSGlobalObject, readable: jsc.WebCore.ReadableStream) {

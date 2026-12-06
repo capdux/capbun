@@ -452,9 +452,18 @@ pub fn proxyAuthHash(self: HTTPClient) u64 {
         _ = &has_any;
         var name_lower_buf: [256]u8 = undefined;
         _ = &name_lower_buf;
-        if (self.hostname) |sni_raw| {
-            _ = &sni_raw;
-            const sni = stripPortFromHost(sni_raw);
+        var check_sni = ((self.http_proxy == null) or (self.hostname != null));
+        _ = &check_sni;
+        if ((!check_sni)) {
+            if (self.tls_props) |props| {
+                _ = &props;
+                if ((props.get().server_name != null)) {
+                    check_sni = true;
+                }
+            }
+        }
+        if (check_sni) {
+            const sni = getTlsHostname((&self), false);
             if ((!strings.eqlCaseInsensitiveASCII(sni, self.url.hostname, true))) {
                 const sni_lower = (if ((sni.len <= name_lower_buf.len)) strings.copyLowercase(sni, name_lower_buf[0..sni.len]) else sni);
                 combined = (combined +% bun.hash(sni_lower));
@@ -985,9 +994,6 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
         _ = body_out_str.reset();
         _ = assert((self.state.response_message_buffer.list.capacity == 0));
         self.state = InternalState.init(body, body_out_str);
-        if ((self.flags.pool_bypass != .off)) {
-            self.flags.pool_bypass = (if (self.isHTTPS()) .this_hop else .not_this_hop);
-        }
         if (self.isHTTPS()) {
             _ = self.start_(true);
         } else {
@@ -3201,7 +3207,7 @@ pub fn stripIPv6Brackets(host: []const u8) []const u8 {
         return host;
 }
 
-pub fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool) []const u8 {
+pub fn getTlsHostname(client: *const HTTPClient, allowProxyUrl: bool) []const u8 {
         if (allowProxyUrl) {
             if (client.http_proxy) |proxy| {
                 _ = &proxy;
@@ -3217,10 +3223,6 @@ pub fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool) []const u8 {
                     return sn_slice;
                 }
             }
-        }
-        if (client.hostname) |host| {
-            _ = &host;
-            return stripIPv6Brackets(stripPortFromHost(host));
         }
         return stripIPv6Brackets(client.url.hostname);
 }

@@ -204,6 +204,7 @@ struct NamedPipeCtxErrGuard {
             sni_ctx = sc.borrow();
         } else if (ssl_config := SSLConfig.fromJS(jsc.VirtualMachine.get(), global, tls)?) {
             let cfg = ssl_config;
+            cfg.applyServerDefaults();
             const _guard_cfg = DeinitGuard<SSLConfig>{ ptr: &cfg };
             let create_err: uws.create_bun_socket_error_t = .none;
             const cached_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreate(&cfg, &create_err);
@@ -1012,6 +1013,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
             else
                 prev_maybe_tcp;
 
+            const reject_unauthorized = if (ssl != null) (ssl.?.reject_unauthorized != 0) else false;
             let socket: *SocketType = undefined;
             if (prev_sock := maybe_previous) {
                 bun.assert(prev_sock.this_value.isNotEmpty());
@@ -1044,6 +1046,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                 prev_sock.server_name = if (ssl != null) ssl.?.takeServerName() else null;
                 if (old := prev_sock.owned_ssl_ctx) BoringSSL.SSL_CTX_free(old);
                 prev_sock.owned_ssl_ctx = owned_ssl_ctx;
+                prev_sock.flags.reject_unauthorized = reject_unauthorized;
                 const _sock_ptr_sample: *SocketType = undefined;
                 socket = bun.cast(@TypeOf(_sock_ptr_sample), prev_sock);
             } else {
@@ -1055,6 +1058,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                     .protos = if (ssl != null) ssl.?.takeProtos() else null,
                     .server_name = if (ssl != null) ssl.?.takeServerName() else null,
                     .owned_ssl_ctx = owned_ssl_ctx,
+                    .flags = .{ .reject_unauthorized = reject_unauthorized },
                 });
             }
             owned_ssl_ctx = null;

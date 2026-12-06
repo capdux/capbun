@@ -148,6 +148,7 @@ pub const new = bun.TrivialNew(@This());
 
 const RequestMixin = BodyMixin(@This());
 pub const getText = RequestMixin.getText;
+pub const getTextStream = RequestMixin.getTextStream;
 pub const getBytes = RequestMixin.getBytes;
 pub const getBody = RequestMixin.getBody;
 pub const getBodyUsed = RequestMixin.getBodyUsed;
@@ -195,7 +196,16 @@ pub static fn memoryCost(client: *const Request): usize {
     return client.clone(bun.default_allocator, globalThis) catch return null;
 }
 
+@export @c static fn Request__attachWrapper(client: *Request, js_wrapper: jsc.JSValue, globalThis: *jsc.JSGlobalObject) {
+    client.#js_ref = .initWeak(js_wrapper);
+    client.checkBodyStreamRef(globalThis);
+    if (cloned_stream := js.gc.stream.get(js_wrapper)) {
+        js.bodySetCached(js_wrapper, globalThis, cloned_stream);
+    }
+}
+
 const _keep_exports = .{
+    Request__attachWrapper,
     Request__clone,
     Request__getUWSRequest,
     Request__setInternalEventCallback,
@@ -822,6 +832,11 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                 }
 
                 if (!fields.contains(.headers)) {
+                    if (request.#headers == null) {
+                        if (src_stream := request.getBodyReadableStream(globalThis)) {
+                            request.preserveStreamContentType(globalThis, src_stream)?;
+                        }
+                    }
                     if (headers := request.cloneHeaders(globalThis)?) {
                         req.#headers = headers;
                         fields.insert(.headers);
@@ -834,7 +849,23 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                     switch (request.#body.value) {
                         .Null, .Empty, .Used => {},
                         else => {
-                            req.#body.value = request.#body.value.clone(globalThis)?;
+                            if (src_stream := request.getBodyReadableStream(globalThis)) {
+                                let readable = src_stream;
+                                req.#body.value = request.#body.value.cloneWithReadableStream(globalThis, &readable)?;
+                            } else {
+                                req.#body.value = request.#body.value.clone(globalThis)?;
+                            }
+                            if (js_ref := request.#js_ref.tryGet()) {
+                                if (request.#body.value == .Locked) {
+                                    if (readable := request.#body.value.Locked.readable.get(globalThis)) {
+                                        js.bodySetCached(js_ref, globalThis, readable.value);
+                                    }
+                                } else {
+                                    js.gc.stream.clear(js_ref, globalThis);
+                                    js.bodySetCached(js_ref, globalThis, .zero);
+                                }
+                                request.checkBodyStreamRef(globalThis);
+                            }
                             fields.insert(.body);
                         },
                     }
@@ -867,7 +898,13 @@ pub static fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const 
                     switch (bodyValue.*) {
                         .Null, .Empty, .Used => {},
                         else => {
-                            req.#body.value = bodyValue.clone(globalThis)?;
+                            if (src_stream := response.getBodyReadableStream(globalThis)) {
+                                let readable = src_stream;
+                                req.#body.value = bodyValue.cloneWithReadableStream(globalThis, &readable)?;
+                            } else {
+                                req.#body.value = bodyValue.clone(globalThis)?;
+                            }
+                            response.syncBodyStreamAfterClone(globalThis);
                             fields.insert(.body);
                         },
                     }
@@ -1042,6 +1079,18 @@ pub fn doClone(
     globalThis: *jsc.JSGlobalObject,
     callframe: *jsc.CallFrame,
 ): bun.JSError!jsc.JSValue {
+    if (_.#body.value == .Used) {
+        return globalThis.throwTypeError("Body is disturbed or locked", {});
+    }
+    if (_.#body.value == .Locked && (_.#body.value.Locked.action != .none || _.#body.value.Locked.promise != null)) {
+        return globalThis.throwTypeError("Body is disturbed or locked", {});
+    }
+    if (readable := _.getBodyReadableStream(globalThis)) {
+        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+        if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
+            return globalThis.throwTypeError("Body is disturbed or locked", {});
+        }
+    }
     const this_value = callframe.this();
     const cloned = _.clone(bun.default_allocator, globalThis)?;
 
@@ -1188,6 +1237,25 @@ pub static fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject): bun.J
     return null;
 }
 
+fn preserveStreamContentType(*_, globalThis: *JSGlobalObject, readable: jsc.WebCore.ReadableStream): bun.JSError!void {
+    if (_.#headers != null) return;
+    let content_type: []const u8 = "";
+    if (readable.ptr == .File) {
+        if (readable.ptr.File.lazy == .blob) {
+            const store = readable.ptr.File.lazy.blob;
+            if (store.data == .file) {
+                content_type = store.data.file.mime_type.value;
+            }
+        }
+    } else if (readable.ptr == .Blob) {
+        content_type = readable.ptr.Blob.content_type;
+    }
+    if (content_type.len > 0) {
+        _.#headers = FetchHeaders.createEmpty();
+        _.#headers.?.put(.ContentType, content_type, globalThis)?;
+    }
+}
+
 pub fn cloneInto(
     *_,
     req: *Request,
@@ -1203,6 +1271,7 @@ pub fn cloneInto(
             if (stream := js.gc.stream.get(js_ref)) {
                 let readable = jsc.WebCore.ReadableStream.fromJS(stream, globalThis)?;
                 if (readable != null) {
+                    _.preserveStreamContentType(globalThis, readable.?)?;
                     break :brk _.#body.value.cloneWithReadableStream(globalThis, &readable.?)?;
                 }
             }
@@ -1232,6 +1301,18 @@ pub fn cloneInto(
     _body_guard.val = null;
     _url_guard.val = null;
     _headers_guard.val = null;
+
+    if (js_ref := _.#js_ref.tryGet()) {
+        if (_.#body.value == .Locked) {
+            if (readable := _.#body.value.Locked.readable.get(globalThis)) {
+                js.bodySetCached(js_ref, globalThis, readable.value);
+            }
+        } else {
+            js.gc.stream.clear(js_ref, globalThis);
+            js.bodySetCached(js_ref, globalThis, .zero);
+        }
+        _.checkBodyStreamRef(globalThis);
+    }
 }
 
 pub static fn clone(client: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject): bun.JSError!*Request {

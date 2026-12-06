@@ -159,7 +159,7 @@ function header() {
 
 
                 void* wrapped() const { return m_sinkPtr; }    
-                void detach();
+                void detach(JSC::JSValue reason = JSC::jsUndefined());
 
                 void start(JSC::JSGlobalObject *globalObject, JSC::JSValue readableStream, JSC::JSValue onPull, JSC::JSValue onClose);
                 DECLARE_VISIT_CHILDREN;
@@ -175,6 +175,7 @@ function header() {
 
                 uintptr_t m_onDestroy { 0 };
                 bool m_closed { false };
+                bool m_aborted { false };
                                                                                                                                                                                         
                 ${controller}(JSC::VM& vm, JSC::Structure* structure, void* sinkPtr, uintptr_t onDestroy)                                                                                                    
                     : Base(vm, structure)                                                                                                                                               
@@ -454,9 +455,10 @@ JSC_DEFINE_HOST_FUNCTION(${controller}__close, (JSC::JSGlobalObject * lexicalGlo
         return JSC::JSValue::encode(JSC::jsUndefined());
     }
 
-    controller->detach();
+    JSC::JSValue reason = callFrame->argument(0);
+    controller->detach(reason);
     RETURN_IF_EXCEPTION(scope, {});
-    ${name}__close(lexicalGlobalObject, ptr);
+    ${name}__close(lexicalGlobalObject, ptr, JSC::JSValue::encode(reason));
     return JSC::JSValue::encode(JSC::jsUndefined());
 }
 
@@ -524,7 +526,7 @@ JSC_DEFINE_HOST_FUNCTION(${name}__doClose, (JSC::JSGlobalObject * lexicalGlobalO
     }
 
     sink->detach();
-    ${name}__close(lexicalGlobalObject, ptr);
+    ${name}__close(lexicalGlobalObject, ptr, JSC::JSValue::encode(callFrame->argument(0)));
     if (auto destroy = std::exchange(sink->m_onDestroy, 0)) {
         Bun__onSinkDestroyed(destroy, ptr);
     }
@@ -657,7 +659,7 @@ JSObject* JS${controllerName}::createPrototype(VM& vm, JSDOMGlobalObject& global
     return ${controllerPrototypeName}::create(vm, &globalObject, ${controllerPrototypeName}::createStructure(vm, &globalObject, globalObject.objectPrototype()));
 }
 
-void JS${controllerName}::detach() {
+void JS${controllerName}::detach(JSC::JSValue reason) {
     if (m_closed) {
         m_sinkPtr = nullptr;
         return;
@@ -688,7 +690,8 @@ void JS${controllerName}::detach() {
             JSC::JSGlobalObject *globalObject = this->globalObject();
             JSC::MarkedArgumentBuffer arguments;
             arguments.append(readableStream);
-            arguments.append(jsUndefined());
+            arguments.append(reason);
+            arguments.append(JSC::jsBoolean(false));
             call(globalObject, onClose, callData, JSC::jsUndefined(), arguments);
         }
     }
@@ -956,8 +959,11 @@ extern "C" void* ${name}__fromJS(JSC::EncodedJSValue value)
     if (auto* sink = dynamicDowncast<WebCore::JS${name}>(JSC::JSValue::decode(value)))
         return sink->wrapped();
 
-    if (auto* controller = dynamicDowncast<WebCore::${controller}>(JSC::JSValue::decode(value)))
+    if (auto* controller = dynamicDowncast<WebCore::${controller}>(JSC::JSValue::decode(value))) {
+        if (controller->wrapped() == nullptr && controller->m_aborted)
+            return reinterpret_cast<void*>(2);
         return controller->wrapped();
+    }
 
     return (void*)1;
 }
@@ -1018,6 +1024,7 @@ extern "C" void ${name}__onClose(JSC::EncodedJSValue controllerValue, JSC::Encod
     if (controller->m_closed)
         return;
     controller->m_closed = true;
+    controller->m_aborted = true;
     controller->m_sinkPtr = nullptr;
 
     controller->m_onPull.clear();
@@ -1033,6 +1040,7 @@ extern "C" void ${name}__onClose(JSC::EncodedJSValue controllerValue, JSC::Encod
     JSC::MarkedArgumentBuffer arguments;
     arguments.append(readableStream ? readableStream : JSC::jsUndefined());
     arguments.append(JSC::JSValue::decode(reason));
+    arguments.append(JSC::jsBoolean(true));
     AsyncContextFrame::call(globalObject, function, JSC::jsUndefined(), arguments);
     RELEASE_AND_RETURN(scope, void());
 }

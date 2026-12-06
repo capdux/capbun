@@ -2,6 +2,7 @@ import WebSocketDeflate from "./websocket_client/WebSocketDeflate.zig";
 import WebSocketProxyTunnel from "./websocket_client/WebSocketProxyTunnel.zig";
 import std from "std";
 import { CppWebSocket } from "./websocket_client/CppWebSocket.zig";
+import { checkServerIdentityOrFallback } from "./websocket_client/WebSocketUpgradeClient.zig";
 import { Opcode, WebsocketHeader } from "../http/websocket.zig";
 import bun from "bun";
 const Async = bun.Async;
@@ -14,6 +15,15 @@ const strings = bun.strings;
 const uws = bun.uws;
 
 const log = Output.scoped(.WebSocketClient, .visible);
+
+extern fn WebSocket__didStartClosingHandshake(websocket_context: *CppWebSocket);
+
+fn isValidCloseCode(code: u16): bool {
+    return code == 1000
+        || (code >= 1001 && code <= 1003)
+        || (code >= 1007 && code <= 1014)
+        || (code >= 3000 && code <= 4999);
+}
 
 pub enum ErrorCode: i32 {
     cancel = 1,
@@ -52,6 +62,11 @@ pub enum ErrorCode: i32 {
     proxy_authentication_required = 34,
     proxy_connection_refused = 35,
     proxy_tunnel_failed = 36,
+    dns_failed = 37,
+    unexpected_rsv_2_3 = 38,
+    invalid_close_code = 39,
+    unsupported_data_payload_length = 40,
+    invalid_control_payload_length = 41,
 }
 
 pub struct Mask {
@@ -122,6 +137,11 @@ enum ReceiveState {
     ping,
     pong,
     close,
+    unexpected_rsv_1,
+    unexpected_rsv_2_3,
+    expected_fin,
+    invalid_control_payload_length,
+    invalid_opcode,
     fail,
 
     pub fn needControlFrame(): bool {
@@ -155,23 +175,38 @@ fn parseWebSocketHeader(
         is_final.* = header.final;
     }
 
+    switch (header.opcode) {
+        .Continue, .Text, .Binary, .Close, .Ping, .Pong => {},
+        else => return .invalid_opcode,
+    }
+
+    if (header.rsv != 0) {
+        return .unexpected_rsv_2_3;
+    }
+
     if (header.opcode == .Text || header.opcode == .Binary) {
         unsafe { need_compression.* = header.compressed; }
-    } else if (header.opcode == .Continue) {
-        unsafe { need_compression.* = false; }
     } else {
         if (header.compressed) {
-            return .fail;
+            return .unexpected_rsv_1;
         }
         unsafe { need_compression.* = false; }
     }
 
-    if (header.mask && (header.opcode == .Text || header.opcode == .Binary)) {
+    if (header.mask) {
         return .need_mask;
     }
 
-    if (header.rsv != 0) {
-        return .fail;
+    if (header.opcode.isControl()) {
+        if (!header.final) {
+            return .expected_fin;
+        }
+        if (payload > 125) {
+            return .invalid_control_payload_length;
+        }
+        if (header.opcode == .Close && payload == 1) {
+            return .invalid_control_payload_length;
+        }
     }
 
     return switch (header.opcode) {
@@ -182,11 +217,11 @@ fn parseWebSocketHeader(
         else if (payload == 127)
             .extended_payload_length_64
         else
-            .fail,
+            .invalid_opcode,
         .Close => .close,
         .Ping => .ping,
         .Pong => .pong,
-        else => .fail,
+        else => .invalid_opcode,
     };
 }
 
@@ -458,24 +493,38 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             ws.ref();
             const _deref_guard = DerefGuard<WebSocket>{ ptr: ws };
 
-            const had_tunnel = ws.proxy_tunnel != null;
+            if (ws.outgoing_websocket != null) {
+                if (ws.close_received) {
+                    let reason = ws.close_reason;
+                    ws.close_reason = bun.String.empty;
+                    const code = ws.close_code;
+                    ws.dispatchClose(code, &reason);
+                } else {
+                    ws.dispatchAbruptClose(ErrorCode.ended);
+                }
+            }
+            const close_sent = ws.close_sent;
             ws.clearData();
 
             // Failure still sends close_notify best-effort but never waits for the peer's reply.
-            ws.tcp.close(.failure);
-
-            if (had_tunnel) {
-                ws.dispatchAbruptClose(ErrorCode.ended);
+            if (!ws.tcp.isClosed()) {
+                ws.tcp.close(.normal);
             }
         }
 
         pub fn fail(*_, code: ErrorCode) {
             jsc.markBinding(@src());
             if (ws := _.outgoing_websocket) {
-                _.outgoing_websocket = null;
                 log("fail ({s})", [@tagName(code)]);
-                ws.didAbruptClose(code);
-                _.deref();
+                if (code == ErrorCode.ended && _.close_received) {
+                    let reason = _.close_reason;
+                    _.close_reason = bun.String.empty;
+                    _.dispatchClose(_.close_code, &reason);
+                } else {
+                    _.outgoing_websocket = null;
+                    ws.didAbruptClose(code);
+                    _.deref();
+                }
             }
 
             _.cancel();
@@ -507,7 +556,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                     const ssl_ptr = unsafe { @as(*BoringSSL.c.SSL, socket.getNativeHandle()) };
                     if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
                         const hostname = unsafe { servername[0..bun.len(servername)] };
-                        if (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                        if (!checkServerIdentityOrFallback(ws, _.globalThis, ssl_ptr, hostname)) {
                             _.outgoing_websocket = null;
                             ws.didAbruptClose(ErrorCode.failed_to_connect);
                         }
@@ -519,12 +568,32 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         pub fn handleClose(*_, _: Socket, _: c_int, _: *!?) {
             log("onClose", {});
             jsc.markBinding(@src());
+            _.ref();
+            const _deref_guard = DerefGuard<WebSocket>{ ptr: _ };
+
+            if (_.outgoing_websocket != null) {
+                if (_.close_received) {
+                    let reason = _.close_reason;
+                    _.close_reason = bun.String.empty;
+                    const code = _.close_code;
+                    _.dispatchClose(code, &reason);
+                } else {
+                    _.dispatchAbruptClose(ErrorCode.ended);
+                }
+            }
+
             _.clearData();
             _.tcp.detach();
 
-            _.dispatchAbruptClose(ErrorCode.ended);
-
             _.deref();
+        }
+
+        fn failProtocolError(*_, code: ErrorCode, close_code: u16) {
+            if (!_.close_sent && _.hasTCP()) {
+                _.sendCloseWithBody(_.tcp, close_code, null, 0);
+                _.initiateHalfClose(_.tcp);
+            }
+            _.terminate(code);
         }
 
         pub fn terminate(*_, code: ErrorCode) {
@@ -555,8 +624,9 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         fn dispatchCompressedData(*_, data_: []const u8, kind: Opcode) {
+            if (_.close_sent) return;
             if (_.deflate == null) {
-                _.terminate(ErrorCode.compression_unsupported);
+                _.failProtocolError(ErrorCode.compression_unsupported, 1002);
                 return;
             }
             const deflate = _.deflate.?;
@@ -565,13 +635,13 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             const _decompressed_guard = DeinitGuard<@TypeOf(decompressed)>{ ptr: unsafe { &decompressed } };
 
             deflate.decompress(data_, &decompressed) catch e => {
-                const error_code = if (e == error.InflateFailed)
-                    ErrorCode.invalid_compressed_data
-                else if (e == error.TooLarge)
-                    ErrorCode.message_too_big
-                else
-                    ErrorCode.failed_to_allocate_memory;
-                _.terminate(error_code);
+                if (e == error.InflateFailed) {
+                    _.failProtocolError(ErrorCode.invalid_compressed_data, 1002);
+                } else if (e == error.TooLarge) {
+                    _.failProtocolError(ErrorCode.message_too_big, 1009);
+                } else {
+                    _.terminate(ErrorCode.failed_to_allocate_memory);
+                }
                 return;
             };
 
@@ -579,6 +649,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         fn dispatchData(*_, data_: []const u8, kind: Opcode) {
+            if (_.close_sent) return;
             if (_.outgoing_websocket == null) {
                 _.clearData();
                 return;
@@ -588,7 +659,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             switch (kind) {
                 .Text => {
                     const utf16_bytes_ = strings.toUTF16Alloc(bun.default_allocator, data_, true, false) catch {
-                        _.terminate(ErrorCode.invalid_utf8);
+                        _.failProtocolError(ErrorCode.invalid_utf8, 1007);
                         return;
                     };
                     let outstring = jsc.ZigString.Empty;
@@ -615,6 +686,15 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
         pub fn consume(*_, data_: []const u8, left_in_fragment: usize, kind: Opcode, is_final: bool): usize {
             bun.assert(data_.len <= left_in_fragment);
+
+            if (_.close_sent) {
+                if (is_final && data_.len == left_in_fragment) {
+                    _.clearReceiveBuffers(false);
+                    _.receiving_compressed = false;
+                    _.message_is_compressed = false;
+                }
+                return data_.len;
+            }
 
             if (_.receiving_compressed) {
                 if (data_.len > 0) {
@@ -741,46 +821,61 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                             &is_final,
                             &need_compression,
                         );
+                        switch (receive_state) {
+                            .need_mask => {
+                                _.failProtocolError(ErrorCode.unexpected_mask_from_server, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            .unexpected_rsv_1 => {
+                                _.failProtocolError(ErrorCode.compression_unsupported, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            .unexpected_rsv_2_3 => {
+                                _.failProtocolError(ErrorCode.unexpected_rsv_2_3, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            .expected_fin => {
+                                _.failProtocolError(ErrorCode.control_frame_is_fragmented, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            .invalid_control_payload_length => {
+                                _.failProtocolError(ErrorCode.invalid_control_payload_length, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            .invalid_opcode, .fail => {
+                                _.failProtocolError(ErrorCode.unexpected_opcode, 1002);
+                                terminated = true;
+                                break;
+                            },
+                            else => {},
+                        }
+
+                        if (need_compression && _.deflate == null) {
+                            _.failProtocolError(ErrorCode.compression_unsupported, 1002);
+                            terminated = true;
+                            break;
+                        }
+
                         if (receiving_type == .Continue) {
                             if (_.receiving_is_final) {
-                                _.terminate(ErrorCode.unexpected_opcode);
+                                _.failProtocolError(ErrorCode.unexpected_opcode, 1002);
                                 terminated = true;
                                 break;
                             }
                             _.receiving_is_final = is_final;
                         } else if (receiving_type == .Text || receiving_type == .Binary) {
                             if (!_.receiving_is_final) {
-                                _.terminate(ErrorCode.unexpected_opcode);
+                                _.failProtocolError(ErrorCode.unexpected_opcode, 1002);
                                 terminated = true;
                                 break;
                             }
                             _.receiving_is_final = is_final;
                             last_receive_data_type = receiving_type;
-                        } else if (receiving_type.isControl() && is_fragmented) {
-                            _.terminate(ErrorCode.control_frame_is_fragmented);
-                            terminated = true;
-                            break;
-                        }
-
-                        switch (receiving_type) {
-                            .Continue, .Text, .Binary, .Ping, .Pong, .Close => {},
-                            else => {
-                                _.terminate(ErrorCode.unsupported_control_frame);
-                                terminated = true;
-                                break;
-                            },
-                        }
-
-                        if (need_compression && _.deflate == null) {
-                            _.terminate(ErrorCode.compression_unsupported);
-                            terminated = true;
-                            break;
-                        }
-
-                        if (need_compression && receiving_type.isControl()) {
-                            _.terminate(ErrorCode.invalid_control_frame);
-                            terminated = true;
-                            break;
                         }
 
                         if (receiving_type == .Text || receiving_type == .Binary) {
@@ -797,6 +892,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                                 last_receive_data_type,
                                 is_final,
                             );
+                            if (_.outgoing_websocket == null) {
+                                terminated = true;
+                                break;
+                            }
 
                             receive_state = .need_header;
                             is_fragmented = false;
@@ -806,10 +905,8 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                             if (data.len == 0) break;
                         }
                     },
-                    .need_mask => {
-                        _.terminate(.unexpected_mask_from_server);
-                        terminated = true;
-                        break;
+                    .need_mask, .unexpected_rsv_1, .unexpected_rsv_2_3, .expected_fin, .invalid_control_payload_length, .invalid_opcode => {
+                        unreachable;
                     },
                     .extended_payload_length_64, .extended_payload_length_16 => {
                         const byte_size = switch (receive_state) {
@@ -831,26 +928,34 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                             break;
                         }
 
-                        receive_body_remain = switch (byte_size) {
-                            8 => @as(usize, std.mem.readInt(u64, _.payload_length_frame_bytes[0..8], .big)),
-                            2 => @as(usize, std.mem.readInt(u16, _.payload_length_frame_bytes[0..2], .big)),
-                            else => unreachable,
-                        };
+                        const max_payload_size: u64 = 128 * 1024 * 1024;
+                        const max_js_safe_int: u64 = 0x1F_FFFF_FFFF_FFFF;
+                        if (byte_size == 8) {
+                            const len64 = std.mem.readInt(u64, _.payload_length_frame_bytes[0..8], .big);
+                            if ((len64 & (@as(u64, 1) << 63)) != 0 || len64 > max_js_safe_int) {
+                                _.payload_length_frame_len = 0;
+                                _.failProtocolError(ErrorCode.unsupported_data_payload_length, 1009);
+                                terminated = true;
+                                break;
+                            }
+                            if (len64 > max_payload_size) {
+                                _.payload_length_frame_len = 0;
+                                _.failProtocolError(ErrorCode.message_too_big, 1009);
+                                terminated = true;
+                                break;
+                            }
+                            receive_body_remain = @as(usize, @intCast(len64));
+                        } else {
+                            receive_body_remain = @as(usize, std.mem.readInt(u16, _.payload_length_frame_bytes[0..2], .big));
+                        }
 
                         _.payload_length_frame_len = 0;
-
                         receive_state = .need_body;
-
-                        if (receive_body_remain == 0) {
-                            _.terminate(ErrorCode.invalid_control_frame);
-                            terminated = true;
-                            break;
-                        }
                     },
                     .ping => {
                         if (!_.ping_received) {
                             if (receive_body_remain > 125) {
-                                _.terminate(ErrorCode.invalid_control_frame);
+                                _.failProtocolError(ErrorCode.invalid_control_payload_length, 1002);
                                 terminated = true;
                                 break;
                             }
@@ -873,6 +978,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         }
 
                         const ping_data = _.ping_frame_bytes[6..][0..ping_len];
+                        if (!_.close_sent) {
+                            if (!_.sendPong(socket)) {
+                                terminated = true;
+                                break;
+                            }
+                        }
                         _.dispatchData(ping_data, .Ping);
 
                         receive_state = .need_header;
@@ -880,13 +991,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         receiving_type = last_receive_data_type;
                         _.ping_received = false;
 
-                        * = _.sendPong(socket);
                         if (data.len == 0) break;
                     },
                     .pong => {
                         if (!_.pong_received) {
                             if (receive_body_remain > 125) {
-                                _.terminate(ErrorCode.invalid_control_frame);
+                                _.failProtocolError(ErrorCode.invalid_control_payload_length, 1002);
                                 terminated = true;
                                 break;
                             }
@@ -922,6 +1032,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         const to_consume = @min(receive_body_remain, data.len);
 
                         const consumed = _.consume(data[0..to_consume], receive_body_remain, last_receive_data_type, is_final);
+                        if (_.outgoing_websocket == null) {
+                            terminated = true;
+                            break;
+                        }
 
                         receive_body_remain -= consumed;
                         data = data[to_consume..];
@@ -935,14 +1049,26 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                     .close => {
                         if (!_.close_frame_buffering) {
                             if (receive_body_remain == 1 || receive_body_remain > 125) {
-                                _.terminate(ErrorCode.invalid_control_frame);
+                                _.failProtocolError(ErrorCode.invalid_control_payload_length, 1002);
                                 terminated = true;
                                 break;
                             }
 
                             if (receive_body_remain == 0) {
                                 _.close_received = true;
-                                _.sendClose();
+                                _.close_code = 1005;
+                                _.close_reason.deref();
+                                _.close_reason = bun.String.empty;
+                                if (out := _.outgoing_websocket) {
+                                    unsafe { WebSocket__didStartClosingHandshake(out); }
+                                }
+                                if (!_.close_sent) {
+                                    _.sendCloseWithBody(socket, 1005, null, 0);
+                                } else if (_.send_buffer.count == 0 && !_.hasBackpressure()) {
+                                    _.initiateHalfClose(socket);
+                                }
+                                receive_state = .need_header;
+                                receive_body_remain = 0;
                                 terminated = true;
                                 break;
                             }
@@ -960,24 +1086,49 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         }
                         if (receive_body_remain < _.ping_len) break;
 
-                        _.close_received = true;
                         const close_data = _.ping_frame_bytes[6..][0.._.ping_len];
-                        if (_.ping_len >= 2) {
-                            let code = std.mem.readInt(u16, close_data[0..2], .big);
-                            if (code == 1001) code = 1000;
-                            if ((code < 1000) || (code >= 1004 && code < 1007) || (code >= 1016 && code <= 2999)) code = 1002;
-                            let buf: [125]u8 = undefined;
-                            @memcpy(buf[0 .. _.ping_len - 2], close_data[2.._.ping_len]);
-                            _.sendCloseWithBody(socket, code, &buf, _.ping_len - 2);
-                        } else {
-                            _.sendClose();
+                        const code = std.mem.readInt(u16, close_data[0..2], .big);
+                        if (!isValidCloseCode(code)) {
+                            _.close_frame_buffering = false;
+                            _.failProtocolError(ErrorCode.invalid_close_code, 1002);
+                            terminated = true;
+                            break;
+                        }
+                        const reason_bytes = close_data[2.._.ping_len];
+                        if (reason_bytes.len > 0 && !strings.isValidUTF8(reason_bytes)) {
+                            _.close_frame_buffering = false;
+                            _.failProtocolError(ErrorCode.invalid_utf8, 1007);
+                            terminated = true;
+                            break;
+                        }
+
+                        _.close_received = true;
+                        _.close_code = code;
+                        _.close_reason.deref();
+                        _.close_reason = if (reason_bytes.len > 0) bun.String.cloneUTF8(reason_bytes) else bun.String.empty;
+                        if (out := _.outgoing_websocket) {
+                            unsafe { WebSocket__didStartClosingHandshake(out); }
+                        }
+
+                        if (!_.close_sent) {
+                            if (reason_bytes.len > 0) {
+                                let buf: [125]u8 = undefined;
+                                @memcpy(buf[0..reason_bytes.len], reason_bytes);
+                                _.sendCloseWithBody(socket, code, &buf, reason_bytes.len);
+                            } else {
+                                _.sendCloseWithBody(socket, code, null, 0);
+                            }
+                        } else if (_.send_buffer.count == 0 && !_.hasBackpressure()) {
+                            _.initiateHalfClose(socket);
                         }
                         _.close_frame_buffering = false;
+                        receive_state = .need_header;
+                        receive_body_remain = 0;
                         terminated = true;
                         break;
                     },
                     .fail => {
-                        _.terminate(ErrorCode.unsupported_control_frame);
+                        _.failProtocolError(ErrorCode.unexpected_opcode, 1002);
                         terminated = true;
                         break;
                     },
@@ -990,18 +1141,18 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         fn enqueueEncodedBytes(*_, socket: Socket, bytes: []const u8): bool {
-            if (tunnel := _.proxy_tunnel) {
-                const wrote = tunnel.write(bytes) catch {
-                    _.terminate(ErrorCode.failed_to_write);
-                    return false;
-                };
-                if (wrote < bytes.len) {
-                    * = _.copyToSendBuffer(bytes[wrote..], false);
-                }
-                return true;
-            }
-
             if (!_.hasBackpressure()) {
+                if (tunnel := _.proxy_tunnel) {
+                    const wrote = tunnel.write(bytes) catch {
+                        _.terminate(ErrorCode.failed_to_write);
+                        return false;
+                    };
+                    if (wrote < bytes.len) {
+                        * = _.copyToSendBuffer(bytes[wrote..], false);
+                    }
+                    return true;
+                }
+
                 const wrote = socket.write(bytes);
                 const expected = @as(c_int, @intCast(bytes.len));
                 if (wrote == expected) {
@@ -1170,17 +1321,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             }
         }
 
-        fn finishClose(*_, socket: Socket) {
-            if (comptime !ssl) {
-                if (_.proxy_tunnel == null) {
-                    socket.shutdownRead();
-                }
+        fn initiateHalfClose(*_, socket: Socket) {
+            if (tunnel := _.proxy_tunnel) {
+                tunnel.shutdown();
+            } else if (!socket.isClosed() && !socket.isShutdown()) {
+                socket.shutdown();
             }
-            let reason = _.close_reason;
-            _.close_reason = bun.String.empty;
-            const code = _.close_code;
-            _.clearData();
-            _.dispatchClose(code, &reason);
         }
 
         fn flushSendQueue(*_, socket: Socket) {
@@ -1188,8 +1334,8 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             if (send_buf.len > 0) {
                 if (!_.sendBuffer(send_buf)) return;
             }
-            if (_.close_sent && !_.hasBackpressure()) {
-                _.finishClose(socket);
+            if (_.close_sent && _.close_received && _.send_buffer.count == 0 && !_.hasBackpressure()) {
+                _.initiateHalfClose(socket);
             }
         }
 
@@ -1211,37 +1357,43 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             header.final = true;
             header.opcode = .Close;
             header.mask = true;
-            header.len = @as(u7, @truncate(body_len + 2));
-            unsafe { final_body_bytes[0..2].* = header.slice(); }
-            const mask_buf: *[4]u8 = final_body_bytes[2..6];
-            unsafe { final_body_bytes[6..8].* = @bitCast(@byteSwap(code)); }
 
-            let reason = bun.String.empty;
-            if (data := body) {
-                if (body_len > 0) {
-                    const body_slice = data[0..body_len];
-                    if (!strings.isValidUTF8(body_slice)) {
-                        _.terminate(ErrorCode.invalid_utf8);
-                        return;
+            let slice: []const u8 = undefined;
+            if (code == 1005 && body_len == 0) {
+                header.len = 0;
+                unsafe { final_body_bytes[0..2].* = header.slice(); }
+                @memset(final_body_bytes[2..6], 0);
+                slice = final_body_bytes[0..6];
+            } else {
+                header.len = @as(u7, @truncate(body_len + 2));
+                unsafe { final_body_bytes[0..2].* = header.slice(); }
+                const mask_buf: *[4]u8 = final_body_bytes[2..6];
+                unsafe { final_body_bytes[6..8].* = @bitCast(@byteSwap(code)); }
+
+                if (data := body) {
+                    if (body_len > 0) {
+                        const body_slice = data[0..body_len];
+                        if (!strings.isValidUTF8(body_slice)) {
+                            _.terminate(ErrorCode.invalid_utf8);
+                            return;
+                        }
+                        @memcpy(final_body_bytes[8..][0..body_len], body_slice);
                     }
-                    reason = bun.String.cloneUTF8(body_slice);
-                    @memcpy(final_body_bytes[8..][0..body_len], body_slice);
                 }
+
+                const masked_slice = final_body_bytes[0..(8 + body_len)];
+                Mask.fill(_.globalThis, mask_buf, masked_slice[6..], masked_slice[6..]);
+                slice = masked_slice;
             }
 
-            let slice = final_body_bytes[0..(8 + body_len)];
-            Mask.fill(_.globalThis, mask_buf, slice[6..], slice[6..]);
-
             _.close_sent = true;
-            _.close_code = code;
-            _.close_reason = reason;
 
             if (!_.enqueueEncodedBytes(socket, slice)) {
                 return;
             }
 
-            if (!_.hasBackpressure()) {
-                _.finishClose(socket);
+            if (_.close_received && _.send_buffer.count == 0 && !_.hasBackpressure()) {
+                _.initiateHalfClose(socket);
             }
         }
 
@@ -1251,6 +1403,27 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
         pub fn handleEnd(*_, socket: Socket) {
             bun.assert(_.isSameSocket(socket));
+            _.ref();
+            const _deref_guard = DerefGuard<WebSocket>{ ptr: unsafe { @as(*WebSocket!, _) } };
+
+            if (_.close_received) {
+                let reason = _.close_reason;
+                _.close_reason = bun.String.empty;
+                const code = _.close_code;
+                _.dispatchClose(code, &reason);
+                _.clearData();
+                if (!socket.isClosed()) {
+                    if (_.proxy_tunnel == null && !socket.isShutdown()) {
+                        socket.shutdown();
+                    }
+                    socket.close(.normal);
+                }
+                return;
+            }
+
+            if (_.proxy_tunnel == null && !socket.isClosed() && !socket.isShutdown()) {
+                socket.shutdown();
+            }
             _.terminate(ErrorCode.ended);
         }
 
@@ -1442,9 +1615,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             const tcp = ws.tcp;
             let close_reason_buf: [128]u8 = undefined;
             if (str := reason) {
-                let fixed_buffer = std.heap.FixedBufferAllocator.init(&close_reason_buf);
-                const allocator = fixed_buffer.allocator();
-                if (wrote := std.fmt.allocPrint(allocator, "{f}", [unsafe { str.* }]) catch null) {
+                if (wrote := std.fmt.bufPrint(&close_reason_buf, "{f}", [unsafe { str.* }]) catch null) {
                     ws.sendCloseWithBody(tcp, code, unsafe { wrote.ptr[0..125] }, wrote.len);
                     return;
                 }

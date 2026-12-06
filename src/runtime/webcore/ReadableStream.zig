@@ -430,6 +430,11 @@ pub fn empty(globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
         return bun.cpp.ReadableStream__empty(globalThis);
 }
 
+pub fn textStream(globalThis: *JSGlobalObject, stream: jsc.JSValue) bun.JSError!jsc.JSValue {
+        _ = jsc.markBinding(@src());
+        return bun.cpp.ReadableStream__textStream(globalThis, stream);
+}
+
 pub fn used(globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
         _ = jsc.markBinding(@src());
         return bun.cpp.ReadableStream__used(globalThis);

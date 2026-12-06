@@ -998,9 +998,9 @@ pub fn forbidScript(client: *VirtualMachine) void {
 }
 
 pub fn serviceDuringTeardown(client: *VirtualMachine) void {
-        _ = client.regular_event_loop.tickConcurrent();
+        _ = client.regular_event_loop.tickTasksOnly();
         if (client.has_enabled_macro_mode) {
-            _ = client.macro_event_loop.tickConcurrent();
+            _ = client.macro_event_loop.tickTasksOnly();
         }
 }
 

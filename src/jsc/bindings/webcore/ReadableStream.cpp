@@ -346,19 +346,13 @@ extern "C" bool ReadableStream__tee(JSC::EncodedJSValue possibleReadableStream, 
 
         auto callData = JSC::getCallData(function);
         auto result = JSC::call(lexicalGlobalObject, function, callData, thisValue, arguments);
-#if ASSERT_ENABLED
-        if (scope.exception()) [[unlikely]] {
-            Bun__reportError(lexicalGlobalObject, JSC::JSValue::encode(scope.exception()));
-        }
-#endif
-        EXCEPTION_ASSERT(!scope.exception() || vm.hasPendingTerminationException());
         RETURN_IF_EXCEPTION(scope, {});
         return result;
     };
 
     MarkedArgumentBuffer arguments;
     arguments.append(readableStream);
-    arguments.append(JSC::jsBoolean(true));
+    arguments.append(JSC::jsBoolean(false));
     ASSERT(!arguments.hasOverflowed());
     auto returnedValue = invokeReadableStreamFunction(lexicalGlobalObject, privateName, JSC::jsUndefined(), arguments);
     RETURN_IF_EXCEPTION(scope, false);
@@ -550,7 +544,16 @@ extern "C" int32_t ReadableStreamTag__tagged(Zig::GlobalObject* globalObject, JS
             return -1;
         }
 
-        auto* createIterator = globalObject->builtinInternalFunctions().readableStreamInternals().m_readableStreamFromAsyncIteratorFunction.get();
+        auto& internals = globalObject->builtinInternalFunctions().readableStreamInternals();
+        auto* createIterator = internals.m_readableStreamFromAsyncIteratorFunction.get();
+        if (!createIterator) {
+            internals.init(*globalObject);
+            createIterator = internals.m_readableStreamFromAsyncIteratorFunction.get();
+        }
+        if (!createIterator) {
+            *ptr = nullptr;
+            return -1;
+        }
 
         JSC::MarkedArgumentBuffer arguments;
         arguments.append(target);

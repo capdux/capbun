@@ -24,8 +24,7 @@ pub fn __cp_deinit(self: *@This()) void {
 pub const CppWebSocket = opaque {
 
 pub fn didAbruptClose(self: *CppWebSocket, reason: ErrorCode) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -37,8 +36,7 @@ pub fn didAbruptClose(self: *CppWebSocket, reason: ErrorCode) void {
     }
 
 pub fn didAbruptCloseWithReason(self: *CppWebSocket, reason: ErrorCode, msg: []const u8) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -50,8 +48,7 @@ pub fn didAbruptCloseWithReason(self: *CppWebSocket, reason: ErrorCode, msg: []c
     }
 
 pub fn didClose(self: *CppWebSocket, code: u16, reason: *bun.String) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -63,8 +60,7 @@ pub fn didClose(self: *CppWebSocket, code: u16, reason: *bun.String) void {
     }
 
 pub fn didReceiveText(self: *CppWebSocket, clone: bool, text: *const jsc.ZigString) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -76,8 +72,7 @@ pub fn didReceiveText(self: *CppWebSocket, clone: bool, text: *const jsc.ZigStri
     }
 
 pub fn didReceiveBytes(self: *CppWebSocket, bytes: [*]const u8, byte_len: usize, opcode: u8) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -89,8 +84,7 @@ pub fn didReceiveBytes(self: *CppWebSocket, bytes: [*]const u8, byte_len: usize,
     }
 
 pub fn rejectUnauthorized(self: *CppWebSocket) bool {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -103,8 +97,7 @@ pub fn rejectUnauthorized(self: *CppWebSocket) bool {
     }
 
 pub fn didConnect(self: *CppWebSocket, socket: *uws.Socket, buffered_data: ?[*]u8, buffered_len: usize, deflate_params: ?*const WebSocketDeflate.Params, secure: ?*uws.SslCtx) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -116,8 +109,7 @@ pub fn didConnect(self: *CppWebSocket, socket: *uws.Socket, buffered_data: ?[*]u
     }
 
 pub fn didConnectWithTunnel(self: *CppWebSocket, tunnel: *anyopaque, buffered_data: ?[*]u8, buffered_len: usize, deflate_params: ?*const WebSocketDeflate.Params) void {
-            const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
-            const loop = vm.eventLoop();
+            const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
             var _loop_guard = LoopExitGuard(@TypeOf(loop)){ .ptr = loop };
             _ = &_loop_guard;
@@ -126,6 +118,20 @@ pub fn didConnectWithTunnel(self: *CppWebSocket, tunnel: *anyopaque, buffered_da
             {
                 _ = WebSocket__didConnectWithTunnel(self, tunnel, buffered_data, buffered_len, deflate_params);
             }
+    }
+
+pub fn getCheckServerIdentity(self: *CppWebSocket) jsc.JSValue {
+            return (blk: {
+            break :blk WebSocket__getCheckServerIdentity(self);
+
+});
+    }
+
+pub fn isVMStopping(self: *CppWebSocket) bool {
+            return (blk: {
+            break :blk WebSocket__isVMStopping(self);
+
+});
     }
 
 pub fn ref(self: *CppWebSocket) void {
@@ -189,3 +195,7 @@ extern "c" fn WebSocket__decrementPendingActivity(websocket_context: *CppWebSock
 extern "c" fn WebSocket__setProtocol(websocket_context: *CppWebSocket, protocol: *bun.String) callconv(.c) void;
 
 extern "c" fn WebSocket__didReceiveHandshake(websocket_context: *CppWebSocket, status_code: u16, status_msg_ptr: [*]const u8, status_msg_len: usize, headers_ptr: *anyopaque, header_count: usize, body_ptr: [*]const u8, body_len: usize) callconv(.c) void;
+
+extern "c" fn WebSocket__getCheckServerIdentity(websocket_context: *CppWebSocket) callconv(.c) jsc.JSValue;
+
+extern "c" fn WebSocket__isVMStopping(websocket_context: *CppWebSocket) callconv(.c) bool;

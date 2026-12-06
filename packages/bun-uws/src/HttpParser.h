@@ -242,6 +242,8 @@ namespace uWS
             bool chunked: 1 = false;
             bool invalid: 1 = false;
             bool chunkedNotLast: 1 = false;
+            bool hasHeader: 1 = false;
+            bool hasNonChunked: 1 = false;
         };
 
         TransferEncoding getTransferEncoding()
@@ -254,6 +256,7 @@ namespace uWS
 
             for (Header *h = headers; (++h)->key.length();) {
                 if (h->key.length() == 17 && !strncmp(h->key.data(), "transfer-encoding", 17)) {
+                    te.hasHeader = true;
                     if (te.chunked) [[unlikely]] {
                         te.invalid = true;
                         te.chunkedNotLast = true;
@@ -295,6 +298,8 @@ namespace uWS
                             }
                             if (tokenLen == 7 && strncasecmp(value.data() + tokenStart, "chunked", 7) == 0) [[likely]] {
                                 sawChunkedInHeader = true;
+                            } else {
+                                te.hasNonChunked = true;
                             }
                             lastTokenLen = tokenLen;
                         }
@@ -991,7 +996,8 @@ namespace uWS
                 req->bf.add(h->key);
             }
             /* Break if no host header (but we can have empty string which is different from nullptr) */
-            if (!req->ancientHttp && requireHostHeader && !req->getHeader("host").data()) {
+            bool allowMissingHost = useStrictMethodValidation && (isConnectRequest || req->isUpgradeRequest());
+            if (!req->ancientHttp && requireHostHeader && !allowMissingHost && !req->getHeader("host").data()) {
                 return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_MISSING_HOST_HEADER);
             }
 
@@ -1030,19 +1036,31 @@ namespace uWS
 
             /* Check Transfer-Encoding header validity and conflicts */
             HttpRequest::TransferEncoding transferEncoding = req->getTransferEncoding();
+            bool isHandoffRequest = isConnectRequest || req->isUpgradeRequest();
+
+            if (!useStrictMethodValidation) {
+                if (transferEncoding.hasNonChunked) {
+                    transferEncoding.invalid = true;
+                }
+                if (transferEncoding.hasHeader && !transferEncoding.has && !isHandoffRequest) {
+                    transferEncoding.invalid = true;
+                }
+            }
+
+            if (!isHandoffRequest && (transferEncoding.invalid || (transferEncoding.has && !transferEncoding.chunked))) {
+                transferEncoding.invalid = true;
+            }
 
             bool invalidBeforeDispatch = transferEncoding.chunkedNotLast ||
                                          (useStrictMethodValidation && sawTEAfterCL) ||
-                                         (transferEncoding.has && contentLengthStringLen);
+                                         (transferEncoding.has && contentLengthStringLen) ||
+                                         (req->ancientHttp && !useStrictMethodValidation && transferEncoding.hasHeader) ||
+                                         (!useStrictMethodValidation && transferEncoding.hasHeader && contentLengthStringLen) ||
+                                         (!isHandoffRequest && transferEncoding.invalid);
 
             if (invalidBeforeDispatch) [[unlikely]] {
                 /* Invalid Transfer-Encoding (multiple headers or chunked not last - request smuggling attempt) */
                 return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING);
-            }
-
-            bool isHandoffRequest = isConnectRequest || req->isUpgradeRequest();
-            if (!isHandoffRequest && (transferEncoding.invalid || (transferEncoding.has && !transferEncoding.chunked))) {
-                transferEncoding.invalid = true;
             }
 
             /* Parse query */

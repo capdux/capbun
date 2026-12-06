@@ -354,18 +354,46 @@ const stat_size: u64 = @intCast(@max(stat.size, 0));
             _ = req.setYield(true);
             return;
         }
-        const range_etag_raw = self.headers.get("etag");
-        const range_etag: ?[]const u8 = (if (((range_etag_raw != null) and (range_etag_raw.?.len > 0))) (range_etag_raw.?) else null);
+        const etag_raw = self.headers.get("etag");
+        const etag: ?[]const u8 = (if (((etag_raw != null) and (etag_raw.?.len > 0))) (etag_raw.?) else null);
         const range_lmd: ?u64 = (if ((req.header("if-range") != null)) (blk_catch_3: { break :blk_catch_3 ((self.lastModifiedDate()) catch |__ce_3| { _ = &__ce_3; return; }); }) else null);
-        const range: RangeRequest.Result = (if ((((((method == .GET) or (method == .HEAD)) and (file_type == .file)) and (self.status_code == 200)) and (!self.has_content_range_header))) RangeRequest.fromRequest(req, size, range_etag, range_lmd) else .none);
+        const range: RangeRequest.Result = (if ((((((method == .GET) or (method == .HEAD)) and (file_type == .file)) and (self.status_code == 200)) and (!self.has_content_range_header))) RangeRequest.fromRequest(req, size, etag, range_lmd) else .none);
         const status_code: u16 = brk: {
-        if (input_if_modified_since_date) |requested_if_modified_since| {
-            _ = &requested_if_modified_since;
+        if ((self.status_code == 200)) {
+            if (req.header("if-match")) |im| {
+                _ = &im;
+                if (((im.len > 0) and (!ETag.ifMatch(etag, im)))) {
+                    break :brk 412;
+                }
+            } else {
+                if ((blk_catch_4: { break :blk_catch_4 ((req.dateForHeader("if-unmodified-since")) catch |__ce_4| { _ = &__ce_4; return; }); })) |ius| {
+                    _ = &ius;
+                    if ((blk_catch_5: { break :blk_catch_5 ((self.lastModifiedDate()) catch |__ce_5| { _ = &__ce_5; return; }); })) |actual_lmd| {
+                        _ = &actual_lmd;
+                        if ((@divFloor(actual_lmd, 1000) > @divFloor(ius, 1000))) {
+                            break :brk 412;
+                        }
+                    }
+                }
+            }
             if (((method == .HEAD) or (method == .GET))) {
-                if ((blk_catch_4: { break :blk_catch_4 ((self.lastModifiedDate()) catch |__ce_4| { _ = &__ce_4; return; }); })) |actual_last_modified_at| {
-                    _ = &actual_last_modified_at;
-                    if (((actual_last_modified_at / 1000) <= (requested_if_modified_since / 1000))) {
-                        break :brk 304;
+                if (req.header("if-none-match")) |inm| {
+                    _ = &inm;
+                    if ((inm.len > 0)) {
+                        const matched = (if (etag) |e| ETag.ifNoneMatch(e, inm) else std.mem.eql(u8, bun.strings.trim(inm, " \t"), "*"));
+                        if (matched) {
+                            break :brk 304;
+                        }
+                    }
+                } else {
+                    if (input_if_modified_since_date) |requested_if_modified_since| {
+                        _ = &requested_if_modified_since;
+                        if ((blk_catch_6: { break :blk_catch_6 ((self.lastModifiedDate()) catch |__ce_6| { _ = &__ce_6; return; }); })) |actual_last_modified_at| {
+                            _ = &actual_last_modified_at;
+                            if (((actual_last_modified_at / 1000) <= (requested_if_modified_since / 1000))) {
+                                break :brk 304;
+                            }
+                        }
                     }
                 }
             }
@@ -382,6 +410,14 @@ const stat_size: u64 = @intCast(@max(stat.size, 0));
         _ = FileRoute.writeStatusCode(status_code, resp);
         _ = self.writeHeaders(resp);
         _ = resp.writeMark();
+        if ((status_code == 412)) {
+            if ((!resp.state().hasWrittenContentLengthHeader())) {
+                _ = resp.writeHeaderInt("content-length", 0);
+                _ = resp.markWroteContentLengthHeader();
+            }
+            _ = resp.endWithoutBody(resp.shouldCloseConnection());
+            return;
+        }
         if (((HTTPStatusText.isNullBody(status_code) or (status_code == 307)) or (status_code == 308))) {
             _ = resp.endWithoutBody(resp.shouldCloseConnection());
             return;
@@ -473,6 +509,7 @@ const Blob = jsc.WebCore.Blob;
 const FileResponseStream = bun.api.server.FileResponseStream;
 const HTTPStatusText = bun.api.server.HTTPStatusText;
 const RangeRequest = bun.api.server.RangeRequest;
+const ETag = bun.http.ETag;
 const writeStatus = bun.api.server.writeStatus;
 const uws = bun.uws;
 const AnyResponse = uws.AnyResponse;

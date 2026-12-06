@@ -1129,6 +1129,7 @@ pub const ResultHandlerFn = *const fn (?*anyopaque, Result) void;
 pub const OptSysError = ?sys.Error;
 pub const OptBlobSizeType = ?Blob.SizeType;
 pub const OnFirstWriteFn = *const fn (?*anyopaque) void;
+pub const OnEndFn = *const fn (*anyopaque) void;
 const FeatureFlags = bun.FeatureFlags;
 const Output = bun.Output;
 const sys = bun.sys;
@@ -1186,7 +1187,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool) type {
     pending: WritablePending = .{},
     aborted: bool = false,
     onFirstWrite: ?OnFirstWriteFn = null,
+    onEnd: ?OnEndFn = null,
     ctx: ?*anyopaque = null,
+    end_ctx: ?*anyopaque = null,
     auto_flusher: WebCore.AutoFlusher = .{},
 
 pub fn connect(self: *@This(), signal: Signal) void {
@@ -1207,6 +1210,19 @@ pub fn handleWrote(self: *@This(), amount1: usize) void {
             if ((self.offset >= self.buffer.len)) {
                 self.offset = 0;
                 self.buffer.len = 0;
+            }
+    }
+
+pub fn notifyOnEnd(self: *@This()) void {
+            if (self.onEnd) |cb| {
+                _ = &cb;
+                const ctx = self.end_ctx;
+                self.onEnd = null;
+                self.end_ctx = null;
+                if (ctx) |c| {
+                    _ = &c;
+                    _ = cb(c);
+                }
             }
     }
 
@@ -1254,11 +1270,13 @@ pub fn sendWithoutAutoFlusher(self: *@This(), buf: []const u8) bool {
                 } else {
                     if ((self.res != null)) {
                         self.has_backpressure = true;
+                        _ = res.onWritable(self, onWritable);
                     }
                 }
                 return success;
             }
             self.end_len = 0;
+            _ = res.clearOnWritable();
             _ = self.handleFirstWriteIfNecessary();
             if (self.requested_end) {
                 if ((buf.len > 0)) {
@@ -1268,6 +1286,9 @@ pub fn sendWithoutAutoFlusher(self: *@This(), buf: []const u8) bool {
                 self.has_backpressure = false;
             } else {
                 self.has_backpressure = (res.write(buf) == .backpressure);
+                if ((self.has_backpressure and (self.res != null))) {
+                    _ = res.onWritable(self, onWritable);
+                }
             }
             _ = self.handleWrote(buf.len);
             return true;
@@ -1300,6 +1321,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
+                    _ = self.notifyOnEnd();
                     return true;
                 }
                 if (self.flushPromise()) |_| {} else |__ce_2| { _ = &__ce_2;  }
@@ -1318,6 +1340,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
+                    _ = self.notifyOnEnd();
                     return true;
                 }
             } else {
@@ -1335,6 +1358,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
+                    _ = self.notifyOnEnd();
                     return true;
                 }
             }
@@ -1548,6 +1572,35 @@ pub fn markDone(self: *@This()) void {
             _ = self.unregisterAutoFlusher();
     }
 
+pub fn closeWithError(self: *@This()) bun.sys.Maybe(void) {
+            _ = log("closeWithError()", .{});
+            self.onEnd = null;
+            self.end_ctx = null;
+            self.done = true;
+            _ = self.unregisterAutoFlusher();
+            const res_opt = self.res;
+            self.res = null;
+            if (res_opt) |res| {
+                _ = &res;
+                _ = res.clearOnWritable();
+            }
+            if (self.flushPromise()) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            self.pending.result = .done;
+            _ = self.pending.run();
+            _ = self.pending.deinit();
+            _ = self.signal.close(null);
+            _ = self.finalize();
+            if (res_opt) |res| {
+                _ = &res;
+                if (@hasDecl(UWSResponse, "forceClose")) {
+                    _ = res.forceClose();
+                } else {
+                    _ = res.endWithoutBody(true);
+                }
+            }
+            return .success;
+    }
+
 pub fn end(self: *@This(), e: ?sys.Error) bun.sys.Maybe(void) {
             _ = log("end({?f})", .{ e });
             switch (self.finish(self.globalThis, e)) {
@@ -1558,23 +1611,6 @@ return .{ .err = err_val };
 return .success;
 },
 }
-    }
-
-pub fn close(self: *@This()) bun.sys.Maybe(void) {
-            _ = log("close()", .{});
-            self.done = true;
-            _ = self.unregisterAutoFlusher();
-            if (self.res) |res| {
-                _ = &res;
-                _ = res.clearOnWritable();
-            }
-            if (self.flushPromise()) |_| {} else |__ce_15| { _ = &__ce_15;  }
-            self.pending.result = .done;
-            _ = self.pending.run();
-            _ = self.pending.deinit();
-            _ = self.signal.close(null);
-            _ = self.finalize();
-            return .success;
     }
 
 pub fn endFromJS(self: *@This(), globalThis: *JSGlobalObject) bun.sys.Maybe(JSValue) {
@@ -1591,6 +1627,7 @@ pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sy
                 _ = self.signal.close(e);
                 _ = self.markDone();
                 _ = self.finalize();
+                _ = self.notifyOnEnd();
                 return .{ .result = jsc.JSValue.jsNumber(0) };
             }
             self.requested_end = true;
@@ -1618,7 +1655,9 @@ pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sy
             if (self.flushPromise()) |_| {} else |__ce_16| { _ = &__ce_16;  }
             _ = self.signal.close(e);
             _ = self.finalize();
-            return .{ .result = jsc.JSValue.jsNumber(self.wrote) };
+            const wrote = self.wrote;
+            _ = self.notifyOnEnd();
+            return .{ .result = jsc.JSValue.jsNumber(wrote) };
     }
 
 pub fn sink(self: *@This()) Sink {
@@ -1627,6 +1666,8 @@ pub fn sink(self: *@This()) Sink {
 
 pub fn abort(self: *@This()) void {
             _ = log("onAborted()", .{});
+            self.onEnd = null;
+            self.end_ctx = null;
             self.done = true;
             self.res = null;
             _ = self.unregisterAutoFlusher();
@@ -1637,10 +1678,8 @@ pub fn abort(self: *@This()) void {
             _ = self.pending.deinit();
             _ = self.finalize();
             if ((!self.signal.isDead())) {
-                {
-                    const controller_js = @as(JSValue, @enumFromInt(@as(jsc.JSValue.backing_int, @bitCast(@intFromPtr(self.signal.ptr.?)))));
-                    _ = JSSink.onClose(controller_js, CommonAbortReason.ConnectionClosed.toJS(self.globalThis));
-                }
+                _ = self.signal.close(null);
+                _ = self.signal.clear();
             }
     }
 
@@ -1679,6 +1718,8 @@ pub fn onAutoFlush(self: *@This()) bool {
 
 pub fn destroy(self: *@This()) void {
             _ = log("destroy()", .{});
+            self.onEnd = null;
+            self.end_ctx = null;
             self.pending.result = .done;
             _ = self.pending.run();
             _ = self.pending.deinit();

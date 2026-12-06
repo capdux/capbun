@@ -51,21 +51,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -76,6 +78,7 @@ pub const WebSocketProxy = @import("./WebSocketProxy.zig");
 pub const WebSocketProxyTunnel = @import("./WebSocketProxyTunnel.zig");
 pub const CppWebSocketPkg = @import("./CppWebSocket.zig");
 pub const websocket_client = @import("../websocket_client.zig");
+pub const X509 = @import("../../runtime/api/bun/x509.zig");
 pub const UpgradeState = enum {
     initializing,
     reading,
@@ -87,6 +90,17 @@ pub const UpgradeState = enum {
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const StringDerefGuard = struct {
+    ptr: *bun.String,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *StringDerefGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            _ = self.ptr.deref();
+    }
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -351,6 +365,46 @@ const empty_u8: [0]u8 = std.mem.zeroes([0]u8);
 const empty_zig_slices: [0]ZigSlice = undefined;
 const empty_byte_slices: []const []const u8 = &.{};
 
+pub fn checkServerIdentityOrFallback(ws: *CppWebSocket, globalThis: *jsc.JSGlobalObject, ssl_ptr: *BoringSSL.c.SSL, hostname: []const u8) bool {
+        const check_fn = ws.getCheckServerIdentity();
+        if ((!check_fn.isUndefined())) {
+            _ = check_fn.ensureStillAlive();
+            if (BoringSSL.c.SSL_get_peer_cert_chain(ssl_ptr)) |cert_chain| {
+                _ = &cert_chain;
+                if (BoringSSL.c.sk_X509_value(cert_chain, 0)) |x509| {
+                    _ = &x509;
+                    const js_cert = (blk_catch_0: { break :blk_catch_0 ((X509.toJS(x509, globalThis)) catch |__ce_0| { _ = &__ce_0; _ = globalThis.clearException();
+                    return false; }); });
+                    var hostname_str = bun.String.cloneUTF8(hostname);
+                    _ = &hostname_str;
+                    var _guard_hostname = StringDerefGuard{ .ptr = (&hostname_str) };
+                    _ = &_guard_hostname;
+                    var ___guard_hostname_moved = false; _ = &___guard_hostname_moved;
+                    defer if (!___guard_hostname_moved) { ___guard_hostname_moved = true; const __T = @TypeOf(_guard_hostname); if (@typeInfo(__T) == .optional) { if (_guard_hostname) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_hostname.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_hostname; _drop_val.__cp_deinit(); } };
+                    const js_hostname = (blk_catch_1: { break :blk_catch_1 ((hostname_str.toJS(globalThis)) catch |__ce_1| { _ = &__ce_1; _ = globalThis.clearException();
+                    return false; }); });
+                    _ = js_hostname.ensureStillAlive();
+                    _ = js_cert.ensureStillAlive();
+                    if (ws.isVMStopping()) {
+                        return false;
+                    }
+                    const args: [2]jsc.JSValue = .{ js_hostname, js_cert };
+                    const check_result = (blk_catch_2: { break :blk_catch_2 ((check_fn.call(globalThis, .js_undefined, args[0..])) catch |e| { _ = &e; _ = globalThis.takeException(e);
+                    return false; }); });
+                    if (ws.isVMStopping()) {
+                        return false;
+                    }
+                    if (check_result.isAnyError()) {
+                        return false;
+                    }
+                    return true;
+                }
+            }
+            return false;
+        }
+        return BoringSSL.checkServerIdentity(ssl_ptr, hostname);
+}
+
 pub fn stripIPv6Brackets(host: []const u8) []const u8 {
         if ((((host.len >= 2) and (host[0] == 91)) and (host[@as(usize, @intCast((host.len - 1)))] == 93))) {
             const inner = host[1..(host.len - 1)];
@@ -427,7 +481,7 @@ pub fn parseWindowBits(value: []const u8) ?u8 {
                 return null;
             }
         }
-        const bits = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(u8, unquoted, 10)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+        const bits = (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(u8, unquoted, 10)) catch |__ce_5| { _ = &__ce_5; return null; }); });
         if (((bits < DeflateParams.MIN_WINDOW_BITS) or (bits > DeflateParams.MAX_WINDOW_BITS))) {
             return null;
         }
@@ -446,9 +500,30 @@ pub fn buildConnectRequest(target_host: []const u8, target_port: u16, proxy_auth
         _ = try writer.print("CONNECT {s}:{d} HTTP/1.1\r\n", .{ target_host, target_port });
         _ = try writer.print("Host: {s}:{d}\r\n", .{ target_host, target_port });
         _ = try writer.writeAll("Proxy-Connection: Keep-Alive\r\n");
-        if (proxy_authorization) |auth| {
-            _ = &auth;
-            _ = try writer.print("Proxy-Authorization: {s}\r\n", .{ auth });
+        var has_proxy_auth = false;
+        _ = &has_proxy_auth;
+        if (proxy_headers) |hdrs| {
+            _ = &hdrs;
+            const slice = hdrs.entries.slice();
+            const hdr_names = slice.items(.name);
+            {
+                var idx: i32 = 0;
+                _ = &idx;
+                const __end_3 = hdr_names.len;
+                while (idx < __end_3) : (idx += 1) {
+                    const name = hdrs.asStr(hdr_names[@as(usize, @intCast(idx))]);
+                    if (strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true)) {
+                        has_proxy_auth = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if ((!has_proxy_auth)) {
+            if (proxy_authorization) |auth| {
+                _ = &auth;
+                _ = try writer.print("Proxy-Authorization: {s}\r\n", .{ auth });
+            }
         }
         if (proxy_headers) |hdrs| {
             _ = &hdrs;
@@ -458,13 +533,10 @@ pub fn buildConnectRequest(target_host: []const u8, target_port: u16, proxy_auth
             {
                 var idx: i32 = 0;
                 _ = &idx;
-                const __end_3 = hdr_names.len;
-                while (idx < __end_3) : (idx += 1) {
+                const __end_4 = hdr_names.len;
+                while (idx < __end_4) : (idx += 1) {
                     const name_ptr = hdr_names[@as(usize, @intCast(idx))];
                     const name = hdrs.asStr(name_ptr);
-                    if (((proxy_authorization != null) and strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true))) {
-                        continue;
-                    }
                     _ = try writer.print("{s}: {s}\r\n", .{ name, hdrs.asStr(hdr_values[@as(usize, @intCast(idx))]) });
                 }
             }
@@ -505,8 +577,8 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_4 = extra_names.len;
-            while (idx < __end_4) : (idx += 1) {
+            const __end_5 = extra_names.len;
+            while (idx < __end_5) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((user_host == null) and strings.eqlCaseInsensitiveASCII(name_slice, "host", true))) {
@@ -533,11 +605,11 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
             _ = &k_slice;
             var decoded_buf: [24]u8 = undefined;
             _ = &decoded_buf;
-            const decoded_len = (blk_catch_3: { break :blk_catch_3 ((std.base64.standard.Decoder.calcSizeForSlice(k_slice)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
+            const decoded_len = (blk_catch_6: { break :blk_catch_6 ((std.base64.standard.Decoder.calcSizeForSlice(k_slice)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); });
             if ((decoded_len == 16)) {
                 var decode_ok = true;
                 _ = &decode_ok;
-                if (std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) |_| {} else |__ce_4| { _ = &__ce_4; decode_ok = false; }
+                if (std.base64.standard.Decoder.decode((&decoded_buf), k_slice)) |_| {} else |__ce_7| { _ = &__ce_7; decode_ok = false; }
                 if (decode_ok) {
                     break :blk k_slice;
                 }
@@ -571,8 +643,8 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
         {
             var idx: i32 = 0;
             _ = &idx;
-            const __end_5 = extra_names.len;
-            while (idx < __end_5) : (idx += 1) {
+            const __end_6 = extra_names.len;
+            while (idx < __end_6) : (idx += 1) {
                 const name_slice = extra_names[@as(usize, @intCast(idx))];
                 const value = extra_values[@as(usize, @intCast(idx))];
                 if (((((((strings.eqlCaseInsensitiveASCII(name_slice, "host", true) or strings.eqlCaseInsensitiveASCII(name_slice, "connection", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "upgrade", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-version", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-extensions", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-key", true)) or strings.eqlCaseInsensitiveASCII(name_slice, "sec-websocket-protocol", true))) {
@@ -591,7 +663,7 @@ pub fn buildRequestBody(vm: *jsc.VirtualMachine, pathname: []const u8, is_https:
 
 pub fn parseSSLConfig(globalThis: *jsc.JSGlobalObject, tls_value: jsc.JSValue) callconv(.c) ?*SSLConfig {
         const vm = globalThis.bunVM();
-        const config_opt = (blk_catch_5: { break :blk_catch_5 ((SSLConfig.fromJS(vm, globalThis, tls_value)) catch |__ce_5| { _ = &__ce_5; return null; }); });
+        const config_opt = (blk_catch_8: { break :blk_catch_8 ((SSLConfig.fromJS(vm, globalThis, tls_value)) catch |__ce_8| { _ = &__ce_8; return null; }); });
         if (config_opt) |config| {
             _ = &config;
             var config_ptr = bun.handleOom(bun.default_allocator.create(SSLConfig));
@@ -614,6 +686,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool) type {
     ref_count: RefCount,
     tcp: Socket,
     outgoing_websocket: ?*CppWebSocket,
+    globalThis: *jsc.JSGlobalObject,
     input_body_buf: []u8 = empty_u8[0..0],
     to_send: []const u8 = "",
     read_length: usize = 0,
@@ -751,7 +824,7 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                 const target_host_dup = (blk_catch_5: { break :blk_catch_5 ((allocator.dupe(u8, host_slice.slice())) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
                 proxy_state = WebSocketProxy.init(target_host_dup, target_is_secure, req_body);
             }
-            var client = bun.new(HTTPClient, .{ .ref_count = RefCount.init(), .tcp = Socket{ .socket = .{ .detached = undefined } }, .outgoing_websocket = websocket, .input_body_buf = (if (using_proxy) connect_request else req_body), .state = .initializing, .proxy = proxy_state, .expected_accept = request_result.expected_accept, .offered_permessage_deflate = offer_permessage_deflate, .subprotocols = brk: {
+            var client = bun.new(HTTPClient, .{ .ref_count = RefCount.init(), .tcp = Socket{ .socket = .{ .detached = undefined } }, .outgoing_websocket = websocket, .globalThis = global, .input_body_buf = (if (using_proxy) connect_request else req_body), .state = .initializing, .proxy = proxy_state, .expected_accept = request_result.expected_accept, .offered_permessage_deflate = offer_permessage_deflate, .subprotocols = brk: {
             var subprotocols = bun.StringSet.init(bun.default_allocator);
             _ = &subprotocols;
             var it = bun.http.HeaderValueIterator.init(protocol_for_subprotocols);
@@ -838,9 +911,23 @@ pub fn connect(global: *jsc.JSGlobalObject, websocket: *CppWebSocket, host: *con
                 }
                 bun.analytics.Features.WebSocket = (bun.analytics.Features.WebSocket + 1);
                 if (comptime ssl) {
-                    const clean_host = stripIPv6Brackets(display_host_);
-                    if (((clean_host.len > 0) and (!isStrictIPAddress(clean_host)))) {
-                        out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, clean_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
+                    const sni_host = brk: {
+                    if ((!using_proxy)) {
+                        if (ssl_config) |cfg| {
+                            _ = &cfg;
+                            if (cfg.server_name) |sn_ptr| {
+                                _ = &sn_ptr;
+                                const sn = std.mem.span(sn_ptr);
+                                if ((sn.len > 0)) {
+                                    break :brk stripIPv6Brackets(sn);
+                                }
+                            }
+                        }
+                    }
+                    break :brk stripIPv6Brackets(display_host_);
+};
+                    if (((sni_host.len > 0) and (!isStrictIPAddress(sni_host)))) {
+                        out.hostname = (blk_catch_10: { break :blk_catch_10 ((bun.default_allocator.dupeZ(u8, sni_host)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 ""; }); });
                     }
                 }
                 _ = out.tcp.timeout(getHandshakeTimeout());
@@ -904,11 +991,7 @@ pub fn cancel(client: *HTTPClient) callconv(.c) void {
                 client.outgoing_websocket = null;
                 _ = client.deref();
             }
-            if (comptime ssl) {
-                _ = client.tcp.close(.normal);
-            } else {
-                _ = client.tcp.close(.failure);
-            }
+            _ = client.tcp.close(.normal);
     }
 
 pub fn fail(self: *@This(), code: ErrorCode) void {
@@ -957,12 +1040,21 @@ pub fn dispatchAbruptClose(self: *@This(), code: ErrorCode) void {
             }
     }
 
-pub fn handleClose(self: *@This(), _: Socket, _: c_int, _: ?*anyopaque) void {
+pub fn handleClose(self: *@This(), _: Socket, err_code: c_int, _: ?*anyopaque) void {
             _ = log("onClose", .{});
             _ = jsc.markBinding(@src());
             _ = self.clearData();
             _ = self.tcp.detach();
-            _ = self.dispatchAbruptClose(ErrorCode.ended);
+            if ((err_code != 0)) {
+                if (self.outgoing_websocket) |ws| {
+                    _ = &ws;
+                    self.outgoing_websocket = null;
+                    _ = ws.didAbruptCloseWithReason(ErrorCode.ended, "Connection ended: read ECONNRESET");
+                    _ = self.deref();
+                }
+            } else {
+                _ = self.dispatchAbruptClose(ErrorCode.ended);
+            }
             _ = self.deref();
     }
 
@@ -972,6 +1064,18 @@ pub fn terminate(self: *@This(), code: ErrorCode) void {
 
 pub fn terminateWithReason(self: *@This(), code: ErrorCode, msg: []const u8) void {
             _ = self.failWithReason(code, msg);
+    }
+
+pub fn failWithSSLError(self: *@This(), ssl_error: uws.us_bun_verify_error_t) void {
+            var msg_buf: [512]u8 = undefined;
+            _ = &msg_buf;
+            const cert_err_name = @errorName(bun.BoringSSL.c.getCertErrorFromNo(ssl_error.error_no));
+            const reason_slice: []const u8 = (if (ssl_error.reason) |r| (blk: {
+            break :blk r[0..bun.len(r)];
+
+}) else "certificate verification failed");
+            const msg = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&msg_buf), "{s}\nTLS handshake failed: {s}", .{ cert_err_name, reason_slice })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "TLS handshake failed"; }); });
+            _ = self.failWithReason(ErrorCode.tls_handshake_failed, msg);
     }
 
 pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t) void {
@@ -987,7 +1091,7 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
                 if (reject_unauthorized) {
                     if ((ssl_error.error_no != 0)) {
                         _ = log("TLS handshake failed: ssl_error={d}, has_custom_ctx={}", .{ ssl_error.error_no, (self.secure != null) });
-                        _ = self.fail(ErrorCode.tls_handshake_failed);
+                        _ = self.failWithSSLError(ssl_error);
                         return;
                     }
                     const ssl_ptr = (blk: {
@@ -1000,13 +1104,18 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
                         break :blk servername[0..bun.len(servername)];
 
 });
-                        if ((!BoringSSL.checkServerIdentity(ssl_ptr, hostname))) {
-                            _ = self.fail(ErrorCode.tls_handshake_failed);
+                        const identity_ok = (if ((self.proxy != null)) BoringSSL.checkServerIdentity(ssl_ptr, hostname) else (if (self.outgoing_websocket) |ws| checkServerIdentityOrFallback(ws, self.globalThis, ssl_ptr, hostname) else BoringSSL.checkServerIdentity(ssl_ptr, hostname)));
+                        if ((!identity_ok)) {
+                            _ = self.failWithReason(ErrorCode.tls_handshake_failed, "ERR_TLS_CERT_ALTNAME_INVALID\nTLS handshake failed: Hostname/IP does not match certificate's altnames");
                         }
                     }
                 }
             } else {
-                _ = self.fail(ErrorCode.tls_handshake_failed);
+                if ((ssl_error.error_no != 0)) {
+                    _ = self.failWithSSLError(ssl_error);
+                } else {
+                    _ = self.fail(ErrorCode.tls_handshake_failed);
+                }
             }
     }
 
@@ -1088,6 +1197,26 @@ pub fn handleData(self: *@This(), socket: Socket, data: []const u8) void {
             _ = self.handleUpgradeResponseData(data);
     }
 
+pub fn parseResponse(self: *@This(), buf: []const u8, heap_headers: *?[]PicoHTTP.Header) !PicoHTTP.Response {
+            var active_buf: []PicoHTTP.Header = (if (heap_headers.*) |hh| hh else (&self.headers_buf));
+            _ = &active_buf;
+            while (true) {
+                const parsed = (blk_catch_12: { break :blk_catch_12 ((PicoHTTP.Response.parse(buf, active_buf)) catch |e| { _ = &e; if ((((e == error.Malformed_HTTP_Response) and (active_buf.len < 16384)) and (buf.len > (active_buf.len * 3)))) {
+                    const new_cap = @min((active_buf.len * 2), 16384);
+                    const new_buf = (blk_catch_13: { break :blk_catch_13 ((bun.default_allocator.alloc(PicoHTTP.Header, new_cap)) catch |__ce_13| { _ = &__ce_13; return error.Malformed_HTTP_Response; }); });
+                    if (heap_headers.*) |old_hh| {
+                        _ = &old_hh;
+                        _ = bun.default_allocator.free(old_hh);
+                    }
+                    heap_headers.* = new_buf;
+                    active_buf = new_buf;
+                    continue;
+                }
+                return e; }); });
+                return parsed;
+            }
+    }
+
 pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
             const MAX_RESPONSE_HEADER_BYTES: usize = 17408;
             var body = data;
@@ -1096,14 +1225,30 @@ pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
                 _ = bun.handleOom(self.body.appendSlice(bun.default_allocator, data));
                 body = self.body.items;
             }
+            var heap_headers: ?[]PicoHTTP.Header = null;
+            _ = &heap_headers;
+            defer {
+            {
+                if (heap_headers) |hh| {
+                    _ = &hh;
+                    _ = bun.default_allocator.free(hh);
+                }
+            }
+            }
             var consumed: usize = 0;
             _ = &consumed;
             while (true) {
-                const response = (blk_catch_11: { break :blk_catch_11 ((PicoHTTP.Response.parse(body, (&self.headers_buf))) catch |e| { _ = &e; if ((e == error.Malformed_HTTP_Response)) {
+                const response = (blk_catch_14: { break :blk_catch_14 ((self.parseResponse(body, (&heap_headers))) catch |e| { _ = &e; if ((e == error.Malformed_HTTP_Response)) {
                     _ = self.terminate(ErrorCode.invalid_response);
                     return;
                 } else {
                     if ((e == error.ShortRead)) {
+                        const prefix: []const u8 = "HTTP/1.";
+                        const n = @min(body.len, prefix.len);
+                        if ((!std.mem.eql(u8, body[0..n], prefix[0..n]))) {
+                            _ = self.terminate(ErrorCode.invalid_response);
+                            return;
+                        }
                         if (((self.read_length + body.len) > MAX_RESPONSE_HEADER_BYTES)) {
                             _ = self.terminate(ErrorCode.headers_too_large);
                             return;
@@ -1149,12 +1294,22 @@ pub fn handleProxyResponse(self: *@This(), socket: Socket, data: []const u8) voi
                 body = self.body.items;
             }
             const MAX_RESPONSE_HEADER_BYTES: usize = 17408;
+            var heap_headers: ?[]PicoHTTP.Header = null;
+            _ = &heap_headers;
+            defer {
+            {
+                if (heap_headers) |hh| {
+                    _ = &hh;
+                    _ = bun.default_allocator.free(hh);
+                }
+            }
+            }
             var remain = body;
             _ = &remain;
             var response: PicoHTTP.Response = undefined;
             _ = &response;
             while (true) {
-                response = (blk_catch_12: { break :blk_catch_12 ((PicoHTTP.Response.parse(remain, (&self.headers_buf))) catch |e| { _ = &e; if ((e == error.Malformed_HTTP_Response)) {
+                response = (blk_catch_15: { break :blk_catch_15 ((self.parseResponse(remain, (&heap_headers))) catch |e| { _ = &e; if ((e == error.Malformed_HTTP_Response)) {
                     _ = self.terminate(ErrorCode.invalid_response);
                     return;
                 } else {
@@ -1198,7 +1353,7 @@ pub fn handleProxyResponse(self: *@This(), socket: Socket, data: []const u8) voi
                 const prefix = (if ((response.status_code == 407)) "Proxy authentication required" else "Proxy connection failed");
                 var msg_buf: [256]u8 = undefined;
                 _ = &msg_buf;
-                const msg = (if ((response.status.len > 0)) (blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint((&msg_buf), "{s}: {d} {s}", .{ prefix, response.status_code, response.status })) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 prefix; }); }) else (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint((&msg_buf), "{s}: {d}", .{ prefix, response.status_code })) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 prefix; }); }));
+                const msg = (if ((response.status.len > 0)) (blk_catch_16: { break :blk_catch_16 ((std.fmt.bufPrint((&msg_buf), "{s}: {d} {s}", .{ prefix, response.status_code, response.status })) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 prefix; }); }) else (blk_catch_17: { break :blk_catch_17 ((std.fmt.bufPrint((&msg_buf), "{s}: {d}", .{ prefix, response.status_code })) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 prefix; }); }));
                 _ = self.terminateWithReason(code, msg);
                 return;
             }
@@ -1235,13 +1390,26 @@ pub fn startProxyTLSHandshake(self: *@This(), socket: Socket, initial_data: []co
             if (self.proxy) |*p| {
                 _ = &p;
                 const reject_unauthorized = (if ((self.outgoing_websocket != null)) self.outgoing_websocket.?.rejectUnauthorized() else true);
-                const tunnel = (blk_catch_15: { break :blk_catch_15 ((WebSocketProxyTunnel.init(ssl, self, socket, (p.*).getTargetHost(), reject_unauthorized)) catch |__ce_15| { _ = &__ce_15; _ = self.terminate(ErrorCode.proxy_tunnel_failed);
+                const sni_hostname = brk: {
+                if (self.ssl_config) |cfg| {
+                    _ = &cfg;
+                    if (cfg.server_name) |sn_ptr| {
+                        _ = &sn_ptr;
+                        const sn = std.mem.span(sn_ptr);
+                        if ((sn.len > 0)) {
+                            break :brk sn;
+                        }
+                    }
+                }
+                break :brk (p.*).getTargetHost();
+};
+                const tunnel = (blk_catch_18: { break :blk_catch_18 ((WebSocketProxyTunnel.init(ssl, self, socket, sni_hostname, reject_unauthorized)) catch |__ce_18| { _ = &__ce_18; _ = self.terminate(ErrorCode.proxy_tunnel_failed);
                 return; }); });
                 const ssl_options: SSLConfig = (if ((self.ssl_config != null)) (blk: {
                 break :blk (self.ssl_config.?).*;
 
 }) else SSLConfig{ .reject_unauthorized = 0, .request_cert = 1 });
-                if (tunnel.start(ssl_options, initial_data)) |_| {} else |__ce_16| { _ = &__ce_16; _ = tunnel.deref();
+                if (tunnel.start(ssl_options, initial_data)) |_| {} else |__ce_19| { _ = &__ce_19; _ = tunnel.deref();
                 _ = self.terminate(ErrorCode.proxy_tunnel_failed);
                 return; }
                 _ = (p.*).setTunnel(tunnel);
@@ -1267,7 +1435,7 @@ pub fn onProxyTLSHandshakeComplete(self: *@This()) void {
                 }
                 if ((p.*).getTunnel()) |tunnel| {
                     _ = &tunnel;
-                    const wrote = (blk_catch_17: { break :blk_catch_17 ((tunnel.write(self.input_body_buf)) catch |__ce_17| { _ = &__ce_17; _ = self.terminate(ErrorCode.failed_to_write);
+                    const wrote = (blk_catch_20: { break :blk_catch_20 ((tunnel.write(self.input_body_buf)) catch |__ce_20| { _ = &__ce_20; _ = self.terminate(ErrorCode.failed_to_write);
                     return; }); });
                     self.to_send = self.input_body_buf[wrote..];
                 } else {
@@ -1288,6 +1456,47 @@ pub fn handleEnd(self: *@This(), _: Socket) void {
             _ = self.terminate(ErrorCode.ended);
     }
 
+pub fn dispatchHandshakeEvent(ws: *CppWebSocket, response: PicoHTTP.Response, body: []const u8) void {
+            const status_u16: u16 = (if (((response.status_code >= 0) and (response.status_code <= 65535))) @intCast(response.status_code) else 0);
+            const hdrs_slice = response.headers.list;
+            var stack_hdrs: [64]HandshakeHeader = undefined;
+            _ = &stack_hdrs;
+            var heap_hdrs: ?[]HandshakeHeader = null;
+            _ = &heap_hdrs;
+            defer {
+            {
+                if (heap_hdrs) |hh| {
+                    _ = &hh;
+                    _ = bun.default_allocator.free(hh);
+                }
+            }
+            }
+            var out_hdrs: []HandshakeHeader = stack_hdrs[0..0];
+            _ = &out_hdrs;
+            if ((hdrs_slice.len <= 64)) {
+                out_hdrs = stack_hdrs[0..hdrs_slice.len];
+            } else {
+                if (((bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len)) catch null)) |alloc_hdrs| {
+                    _ = &alloc_hdrs;
+                    heap_hdrs = alloc_hdrs;
+                    out_hdrs = alloc_hdrs;
+                }
+            }
+            {
+                var idx: i32 = 0;
+                _ = &idx;
+                const __end_1 = out_hdrs.len;
+                while (idx < __end_1) : (idx += 1) {
+                    const i = @as(usize, @intCast(idx));
+                    out_hdrs[cp_cast_int(usize, i)] = HandshakeHeader{ .name_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).ptr, .name_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).len, .value_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).ptr, .value_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).len };
+                }
+            }
+            _ = ws.didReceiveHandshake(status_u16, response.status, (blk: {
+            break :blk @as(*anyopaque, @ptrCast(@alignCast(out_hdrs.ptr)));
+
+}), out_hdrs.len, body);
+    }
+
 pub fn processResponse(self: *@This(), response: PicoHTTP.Response, remain_buf: []const u8) void {
             var upgrade_header = PicoHTTP.Header{ .name = "", .value = "" };
             _ = &upgrade_header;
@@ -1304,48 +1513,16 @@ pub fn processResponse(self: *@This(), response: PicoHTTP.Response, remain_buf: 
             var deflate_result = DeflateNegotiationResult{  };
             _ = &deflate_result;
             if ((response.status_code != 101)) {
+                self.state = .done;
+                _ = self.tcp.pauseStream();
                 if (self.outgoing_websocket) |ws| {
                     _ = &ws;
-                    const status_u16: u16 = (if (((response.status_code >= 0) and (response.status_code <= 65535))) @intCast(response.status_code) else 0);
-                    const hdrs_slice = response.headers.list;
-                    var stack_hdrs: [64]HandshakeHeader = undefined;
-                    _ = &stack_hdrs;
-                    var heap_hdrs: ?[]HandshakeHeader = null;
-                    _ = &heap_hdrs;
-                    defer {
-                    {
-                        if (heap_hdrs) |hh| {
-                            _ = &hh;
-                            _ = bun.default_allocator.free(hh);
-                        }
-                    }
-                    }
-                    var out_hdrs: []HandshakeHeader = stack_hdrs[0..0];
-                    _ = &out_hdrs;
-                    if ((hdrs_slice.len <= 64)) {
-                        out_hdrs = stack_hdrs[0..hdrs_slice.len];
-                    } else {
-                        if (((bun.default_allocator.alloc(HandshakeHeader, hdrs_slice.len)) catch null)) |alloc_hdrs| {
-                            _ = &alloc_hdrs;
-                            heap_hdrs = alloc_hdrs;
-                            out_hdrs = alloc_hdrs;
-                        }
-                    }
-                    {
-                        var idx: i32 = 0;
-                        _ = &idx;
-                        const __end_1 = out_hdrs.len;
-                        while (idx < __end_1) : (idx += 1) {
-                            const i = @as(usize, @intCast(idx));
-                            out_hdrs[cp_cast_int(usize, i)] = HandshakeHeader{ .name_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).ptr, .name_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"union") @tagName(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].name).len, .value_ptr = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).ptr, .value_len = (if (@typeInfo(@TypeOf(hdrs_slice[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(hdrs_slice[@as(usize, @intCast(i))]) else hdrs_slice[@as(usize, @intCast(i))].value).len };
-                        }
-                    }
-                    _ = ws.didReceiveHandshake(status_u16, response.status, (blk: {
-                    break :blk @as(*anyopaque, @ptrCast(@alignCast(out_hdrs.ptr)));
-
-}), out_hdrs.len, remain_buf);
+                    _ = HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
                 }
-                _ = self.terminate(ErrorCode.expected_101_status_code);
+                var msg_buf: [64]u8 = undefined;
+                _ = &msg_buf;
+                const msg = (blk_catch_22: { break :blk_catch_22 ((std.fmt.bufPrint((&msg_buf), "Expected 101 status code: {d}", .{ response.status_code })) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 "Expected 101 status code"; }); });
+                _ = self.terminateWithReason(ErrorCode.expected_101_status_code, msg);
                 return;
             }
             const hdr_list = response.headers.list;
@@ -1552,19 +1729,26 @@ else => {
             var overflow: []u8 = empty_u8[0..0];
             _ = &overflow;
             if ((overflow_len > 0)) {
-                overflow = (blk_catch_19: { break :blk_catch_19 ((bun.default_allocator.alloc(u8, overflow_len)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 bun.outOfMemory(); }); });
+                overflow = (blk_catch_23: { break :blk_catch_23 ((bun.default_allocator.alloc(u8, overflow_len)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 bun.outOfMemory(); }); });
                 _ = @memcpy(overflow, remain_buf);
             }
             var _guard_overflow = FreeGuard(u8){ .allocator = bun.default_allocator, .slice = (if ((overflow_len > 0)) overflow else null) };
             _ = &_guard_overflow;
             var ___guard_overflow_moved = false; _ = &___guard_overflow_moved;
             defer if (!___guard_overflow_moved) { ___guard_overflow_moved = true; const __T = @TypeOf(_guard_overflow); if (@typeInfo(__T) == .optional) { if (_guard_overflow) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_overflow.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_overflow; _drop_val.__cp_deinit(); } };
+            self.state = .done;
+            _ = self.tcp.pauseStream();
+            if (self.outgoing_websocket) |ws_handshake| {
+                _ = &ws_handshake;
+                _ = HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
+            }
             if (self.proxy) |*p| {
                 _ = &p;
                 if ((p.*).getTunnel()) |tunnel| {
                     _ = &tunnel;
                     _ = jsc.markBinding(@src());
                     if (((!self.tcp.isClosed()) and (self.outgoing_websocket != null))) {
+                        _ = self.tcp.resumeStream();
                         _ = self.tcp.timeout(0);
                         _ = log("onDidConnect (tunnel mode)", .{});
                         var _guard_deref = DerefGuard(HTTPClient){ .ptr = self };
@@ -1574,7 +1758,6 @@ else => {
                         const ws = (bun.take((&self.outgoing_websocket))).?;
                         _ = ws.didConnectWithTunnel(tunnel, overflow.ptr, overflow.len, (if (deflate_result.enabled) (&deflate_result.params) else null));
                         _ = _guard_overflow.disarm();
-                        self.state = .done;
                     } else {
                         if (self.tcp.isClosed()) {
                             _ = self.terminate(ErrorCode.cancel);
@@ -1595,6 +1778,7 @@ else => {
             _ = self.clearData();
             _ = jsc.markBinding(@src());
             if (((!self.tcp.isClosed()) and (self.outgoing_websocket != null))) {
+                _ = self.tcp.resumeStream();
                 _ = self.tcp.timeout(0);
                 _ = log("onDidConnect", .{});
                 var _guard_deref1 = DerefGuard(HTTPClient){ .ptr = self };
@@ -1653,7 +1837,7 @@ pub fn handleWritable(self: *@This(), socket: Socket) void {
                     _ = &_guard_deref;
                     var ___guard_deref_moved = false; _ = &___guard_deref_moved;
                     defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
-                    const wrote = (blk_catch_20: { break :blk_catch_20 ((tunnel.write(self.to_send)) catch |__ce_20| { _ = &__ce_20; _ = self.terminate(ErrorCode.failed_to_write);
+                    const wrote = (blk_catch_24: { break :blk_catch_24 ((tunnel.write(self.to_send)) catch |__ce_24| { _ = &__ce_24; _ = self.terminate(ErrorCode.failed_to_write);
                     return; }); });
                     self.to_send = self.to_send[@min(wrote, self.to_send.len)..];
                     return;
@@ -1679,14 +1863,15 @@ pub fn handleTimeout(self: *@This(), _: Socket) void {
             _ = self.terminate(ErrorCode.timeout);
     }
 
-pub fn handleConnectError(self: *@This(), _: Socket, _: c_int) void {
+pub fn handleConnectError(self: *@This(), socket: Socket, _: c_int) void {
+            const is_dns_error = (socket.dnsError() != 0);
             _ = self.tcp.detach();
             var _guard_deref = DerefGuard(HTTPClient){ .ptr = self };
             _ = &_guard_deref;
             var ___guard_deref_moved = false; _ = &___guard_deref_moved;
             defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
             if ((self.state == .reading)) {
-                _ = self.terminate(ErrorCode.failed_to_connect);
+                _ = self.terminate((if (is_dns_error) ErrorCode.dns_failed else ErrorCode.failed_to_connect));
             } else {
                 self.state = .failed;
             }

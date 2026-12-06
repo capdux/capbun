@@ -195,7 +195,7 @@ pub fn getPeerCertificate(*_: *This, globalObject: *jsc.JSGlobalObject, callfram
     const ssl_ptr = ssl_ptr_opt.?;
 
     if (!detailed) {
-        if (_.isServer()) {
+        if (_.actsAsTLSServer()) {
             const cert = BoringSSL.SSL_get_peer_certificate(ssl_ptr);
             if (x509 := cert) {
                 let _x509_guard = FreeObjGuard<BoringSSL.X509>{ ptr: x509 };
@@ -212,7 +212,7 @@ pub fn getPeerCertificate(*_: *This, globalObject: *jsc.JSGlobalObject, callfram
         return X509.toJS(cert, globalObject);
     }
 
-    let cert = if (_.isServer()) BoringSSL.SSL_get_peer_certificate(ssl_ptr) else null;
+    let cert = if (_.actsAsTLSServer()) BoringSSL.SSL_get_peer_certificate(ssl_ptr) else null;
     let _cert_guard = FreeObjGuard<BoringSSL.X509>{ ptr: cert };
 
     const cert_chain = BoringSSL.SSL_get_peer_cert_chain(ssl_ptr);

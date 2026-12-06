@@ -261,6 +261,7 @@ pub struct BodyAbortListener {
     pub const WeakRef = bun.ptr.WeakPtr(Response, "weak_ptr_data");
 
     pub const getText = ResponseMixin.getText;
+    pub const getTextStream = ResponseMixin.getTextStream;
     pub const getBody = ResponseMixin.getBody;
     pub const getBytes = ResponseMixin.getBytes;
     pub const getBodyUsed = ResponseMixin.getBodyUsed;
@@ -369,6 +370,20 @@ pub struct BodyAbortListener {
                     _.#body.value.Locked.readable = .{};
                 }
             }
+        }
+    }
+
+    fn syncBodyStreamAfterClone(*_, globalObject: *JSGlobalObject) {
+        if (js_ref := _.#js_ref.tryGet()) {
+            if (_.#body.value == .Locked) {
+                if (readable := _.#body.value.Locked.readable.get(globalObject)) {
+                    js.bodySetCached(js_ref, globalObject, readable.value);
+                }
+            } else {
+                js.gc.stream.clear(js_ref, globalObject);
+                js.bodySetCached(js_ref, globalObject, .zero);
+            }
+            _.checkBodyStreamRef(globalObject);
         }
     }
 
@@ -510,6 +525,14 @@ pub struct BodyAbortListener {
 
             formatter.resetLine();
             _.#body.writeFormat(Formatter, formatter, writer, enable_ansi_colors)?;
+            if (_.#body.value == .Locked && _.#body.value.Locked.readable.get(_.#body.value.Locked.global) == null) {
+                if (stream := _.getBodyReadableStream(formatter.globalThis)) {
+                    formatter.printComma(Writer, writer, enable_ansi_colors)?;
+                    writer.writeAll("\n")?;
+                    formatter.writeIndent(Writer, writer)?;
+                    formatter.printAs(.Object, Writer, writer, stream.value, stream.value.jsType(), enable_ansi_colors)?;
+                }
+            }
         }
         writer.writeAll("\n")?;
         formatter.writeIndent(Writer, writer)?;
@@ -578,6 +601,9 @@ pub struct BodyAbortListener {
             if (readable := _.#body.value.Locked.readable.get(globalThis)) {
                 js.bodySetCached(this_value, globalThis, readable.value);
             }
+        } else {
+            js.gc.stream.clear(this_value, globalThis);
+            js.bodySetCached(this_value, globalThis, .zero);
         }
 
         _.checkBodyStreamRef(globalThis);
@@ -589,6 +615,35 @@ pub struct BodyAbortListener {
     }
 
     fn cloneValue(*_, globalThis: *JSGlobalObject): Response ! bun.JSError {
+        if (_.#body.value == .Used) {
+            return globalThis.throwTypeError("Body is disturbed or locked", {});
+        }
+        if (_.#body.value == .Locked && (_.#body.value.Locked.action != .none || _.#body.value.Locked.promise != null)) {
+            return globalThis.throwTypeError("Body is disturbed or locked", {});
+        }
+        if (readable := _.getBodyReadableStream(globalThis)) {
+            const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+            if (readable.isDisturbed(globalThis) || isLockedFn(readable, globalThis)) {
+                return globalThis.throwTypeError("Body is disturbed or locked", {});
+            }
+            if (_.#init.headers == null) {
+                let content_type: []const u8 = "";
+                if (readable.ptr == .File) {
+                    if (readable.ptr.File.lazy == .blob) {
+                        const store = readable.ptr.File.lazy.blob;
+                        if (store.data == .file) {
+                            content_type = store.data.file.mime_type.value;
+                        }
+                    }
+                } else if (readable.ptr == .Blob) {
+                    content_type = readable.ptr.Blob.content_type;
+                }
+                if (content_type.len > 0) {
+                    _.#init.headers = FetchHeaders.createEmpty();
+                    _.#init.headers.?.put(.ContentType, content_type, globalThis)?;
+                }
+            }
+        }
         let body: Body = undefined;
         let cloned_from_stream = false;
         if (js_r := _.#js_ref.tryGet()) {
@@ -938,6 +993,21 @@ pub struct BodyAbortListener {
             !response.#init.headers.?.fastHas(.ContentType))
         {
             response.#init.headers.?.put(.ContentType, response.#body.value.Blob.content_type, globalThis)?;
+        }
+
+        if (response.#init.headers == null) {
+            if (readable := response.getBodyReadableStream(globalThis)) {
+                if (readable.ptr == .File && readable.ptr.File.lazy == .blob) {
+                    const store = readable.ptr.File.lazy.blob;
+                    if (store.data == .file) {
+                        const content_type = store.data.file.mime_type.value;
+                        if (content_type.len > 0) {
+                            response.#init.headers = FetchHeaders.createEmpty();
+                            response.#init.headers.?.put(.ContentType, content_type, globalThis)?;
+                        }
+                    }
+                }
+            }
         }
 
         response.calculateEstimatedByteSize();

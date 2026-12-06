@@ -129,6 +129,8 @@ pub const Connection = struct {
     reset_last_sec: i64 = 0,
     reset_initialized: bool = false,
     made_you_reset_tokens: u32 = 1000,
+    outbound_ack_count: u32 = 0,
+    max_outbound_ack: u32 = 1000,
 
 pub fn init(allocator: Allocator, is_server: bool, local: Settings) Connection {
             return Connection{ .allocator = allocator, .is_server = is_server, .local_settings = local, .remote_settings = Settings.initDefault(), .send_window = SendWindow.initDefault(), .recv_window = RecvWindow.initDefault(), .hpack_coder = hpack.Coder.init(local.header_table_size) };
@@ -144,16 +146,15 @@ pub fn deinit(self: *Connection) void {
             _ = self.pending_local_window_acks.deinit(self.allocator);
     }
 
-pub fn writeFrame(self: *Connection, sink: anytype, ftype: FrameType, f: u8, stream_id: u32, payload: []const u8) void {
+pub fn writeFrame(self: *Connection, sink: anytype, ftype: FrameType, f: u8, stream_id: u32, payload: []const u8) WriteResult {
         _ = self;
             var hdr_buf: [wire.FRAME_HEADER_SIZE]u8 = undefined;
             _ = &hdr_buf;
             const hdr = FrameHeader{ .length = @as(u32, @intCast(payload.len)), .frame_type = @intFromEnum(ftype), .flags = f, .stream_id = stream_id };
             _ = hdr.write((&hdr_buf));
-            _ = sink.sinkWrite((&hdr_buf));
-            if ((payload.len > 0)) {
-                _ = sink.sinkWrite(payload);
-            }
+            const r1 = sink.sinkWrite((&hdr_buf));
+            const r2 = (if ((payload.len > 0)) sink.sinkWrite(payload) else WriteResult.Sent);
+            return (if (((r1 == .Queued) or (r2 == .Queued))) WriteResult.Queued else WriteResult.Sent);
     }
 
 pub fn sendClientPreface(self: *Connection, sink: anytype) void {
@@ -169,17 +170,17 @@ pub fn sendSettings(self: *Connection, sink: anytype) void {
             _ = self.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
     }
 
-pub fn sendSettingsAck(self: *Connection, sink: anytype) void {
+pub fn sendSettingsAck(self: *Connection, sink: anytype) WriteResult {
             const empty: [0]u8 = undefined;
-            _ = self.writeFrame(sink, .Settings, wire.flags.ACK, 0, empty[0..0]);
+            return self.writeFrame(sink, .Settings, wire.flags.ACK, 0, empty[0..0]);
     }
 
 pub fn sendPing(self: *Connection, sink: anytype, payload: [8]u8) void {
             _ = self.writeFrame(sink, .Ping, 0, 0, (&payload));
     }
 
-pub fn sendPingAck(self: *Connection, sink: anytype, payload: []const u8) void {
-            _ = self.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
+pub fn sendPingAck(self: *Connection, sink: anytype, payload: []const u8) WriteResult {
+            return self.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
     }
 
 pub fn localConnectionError(self: *Connection, sink: anytype, code: ErrorCode, lib_code: i32, debug: []const u8) void {
@@ -449,7 +450,15 @@ pub fn handleSettings(self: *Connection, sink: anytype, hdr: FrameHeader, payloa
                     }
                 }
             }
-            _ = self.sendSettingsAck(sink);
+            if ((self.sendSettingsAck(sink) == .Queued)) {
+                self.outbound_ack_count = (self.outbound_ack_count + 1);
+                if ((self.outbound_ack_count >= self.max_outbound_ack)) {
+                    _ = self.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many outbound control frames");
+                    return true;
+                }
+            } else {
+                self.outbound_ack_count = 0;
+            }
             const snapshot = self.remote_settings;
             _ = sink.sinkOnRemoteSettings((&snapshot));
             return false;
@@ -463,7 +472,15 @@ pub fn handlePing(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
             var echo: [8]u8 = undefined;
             _ = &echo;
             _ = @memcpy((&echo), payload[0..8]);
-            _ = self.sendPingAck(sink, (&echo));
+            if ((self.sendPingAck(sink, (&echo)) == .Queued)) {
+                self.outbound_ack_count = (self.outbound_ack_count + 1);
+                if ((self.outbound_ack_count >= self.max_outbound_ack)) {
+                    _ = self.localConnectionError(sink, .EnhanceYourCalm, wire.lib_error.FLOODED, "too many outbound control frames");
+                    return true;
+                }
+            } else {
+                self.outbound_ack_count = 0;
+            }
             _ = sink.sinkOnPing((&echo), false);
             return false;
     }

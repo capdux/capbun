@@ -18,6 +18,7 @@
 #include "libusockets.h"
 #include "internal/internal.h"
 
+#include <errno.h>
 #include <string.h>
 
 // int us_udp_packet_buffer_ecn(struct us_udp_packet_buffer_t *buf, int index) {
@@ -194,7 +195,12 @@ struct us_udp_socket_t *us_create_udp_socket(
     udp->on_recv_error = recv_error_cb;
     udp->next = NULL;
 
-    us_poll_start((struct us_poll_t *) udp, udp->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+    if (us_poll_start_rc((struct us_poll_t *) udp, udp->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE) != 0) {
+        if (err) *err = errno;
+        us_poll_free((struct us_poll_t *) udp, udp->loop);
+        bsd_close_socket(fd);
+        return 0;
+    }
 
     return (struct us_udp_socket_t *) udp;
 }
@@ -232,7 +238,11 @@ struct us_udp_socket_t *us_create_udp_socket_from_fd(
     udp->on_recv_error = recv_error_cb;
     udp->next = NULL;
 
-    us_poll_start((struct us_poll_t *) udp, udp->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+    if (us_poll_start_rc((struct us_poll_t *) udp, udp->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE) != 0) {
+        us_poll_free((struct us_poll_t *) udp, udp->loop);
+        bsd_close_socket(fd);
+        return 0;
+    }
 
     return (struct us_udp_socket_t *) udp;
 }

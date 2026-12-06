@@ -3202,6 +3202,19 @@ JSC::EncodedJSValue JSC__JSModuleLoader__evaluate(JSC::JSGlobalObject* globalObj
     return JSValue::encode(emptyStream);
 }
 
+[[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue ReadableStream__textStream(Zig::GlobalObject* globalObject, JSC::EncodedJSValue streamValue)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto clientData = WebCore::clientData(vm);
+    auto* function = globalObject->getDirect(vm, clientData->builtinNames().readableStreamTextStreamPrivateName()).getObject();
+    JSC::MarkedArgumentBuffer args;
+    args.append(JSC::JSValue::decode(streamValue));
+    JSValue textStream = JSC::call(globalObject, function, args, "ReadableStream.textStream"_s);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(textStream);
+}
+
 [[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue ReadableStream__used(Zig::GlobalObject* globalObject)
 {
     auto& vm = JSC::getVM(globalObject);

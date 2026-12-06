@@ -2494,7 +2494,7 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     fn getSizeForBindings(*_): usize {
-        if (_.size == Blob.max_size) {
+        if (_.size == Blob.max_size || (_.store != null && _.store.?.data == .file && _.store.?.data.file.seekable == null)) {
             _.resolveSize();
         }
 

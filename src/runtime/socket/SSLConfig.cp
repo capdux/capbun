@@ -63,6 +63,7 @@ struct MutexUnlockGuard {
     secure_options: u32 = 0,
     request_cert: i32 = 0,
     reject_unauthorized: i32 = 0,
+    reject_unauthorized_is_set: bool = false,
     allow_partial_trust_chain: i32 = 0,
     ssl_ciphers: ([*:0]const u8)? = null,
     protos: ([*:0]const u8)? = null,
@@ -130,8 +131,16 @@ struct MutexUnlockGuard {
         ctx_opts.request_cert = _.request_cert;
         ctx_opts.reject_unauthorized = _.reject_unauthorized;
         ctx_opts.allow_partial_trust_chain = _.allow_partial_trust_chain;
+        ctx_opts.secure_options = _.secure_options;
 
         return ctx_opts;
+    }
+
+    pub fn applyServerDefaults(*_) {
+        if (!_.reject_unauthorized_is_set) {
+            _.reject_unauthorized = if (_.request_cert != 0) 1 else 0;
+            _.cached_hash = 0;
+        }
     }
 
     /// Returns socket options for client-side TLS with manual verification.
@@ -218,6 +227,7 @@ struct MutexUnlockGuard {
             .secure_options = _.secure_options,
             .request_cert = _.request_cert,
             .reject_unauthorized = _.reject_unauthorized,
+            .reject_unauthorized_is_set = _.reject_unauthorized_is_set,
             .allow_partial_trust_chain = _.allow_partial_trust_chain,
             .ssl_ciphers = cloneString(_.ssl_ciphers),
             .protos = cloneString(_.protos),
@@ -258,21 +268,31 @@ struct MutexUnlockGuard {
         return _.cached_hash;
     }
 
-    pub static fn fromJS(
-        vm: *jsc.VirtualMachine,
-        global: *jsc.JSGlobalObject,
-        value: jsc.JSValue,
-    ): bun.JSError!SSLConfig? {
+    pub static fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue): bun.JSError!SSLConfig? {
         let generated: jsc.generated.SSLConfig = jsc.generated.SSLConfig.fromJS(global, value)?;
         const _gen_guard = DeinitGuard<jsc.generated.SSLConfig>{ ptr: unsafe { &generated } };
         return SSLConfig.fromGenerated(vm, global, &generated);
     }
 
-    pub static fn fromGenerated(
-        vm: *jsc.VirtualMachine,
-        global: *jsc.JSGlobalObject,
-        generated: *const jsc.generated.SSLConfig,
-    ): bun.JSError!SSLConfig? {
+    static fn parseTLSVersion(global: *jsc.JSGlobalObject, version: jsc.generated.TLSVersion): bun.JSError!u16? {
+        switch (version) {
+            .none => return null,
+            .string => |*val| {
+                const s = val.get();
+                if (s.is8Bit()) {
+                    const bytes = s.byteSlice();
+                    if (bun.strings.eqlComptime(bytes, "TLSv1")) return 0x0301;
+                    if (bun.strings.eqlComptime(bytes, "TLSv1.1")) return 0x0302;
+                    if (bun.strings.eqlComptime(bytes, "TLSv1.2")) return 0x0303;
+                    if (bun.strings.eqlComptime(bytes, "TLSv1.3")) return 0x0304;
+                }
+                return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+            },
+            .number n => if (n >= 0x0301 && n <= 0x0304) return n else return global.throwInvalidArguments("Invalid TLS protocol version", .{}),
+        }
+    }
+
+    pub static fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, generated: *const jsc.generated.SSLConfig): bun.JSError!SSLConfig? {
         let result: SSLConfig = zero;
         let _result_guard = DeinitGuard<SSLConfig>{ ptr: unsafe { &result } };
         let has_any = false;
@@ -289,15 +309,27 @@ struct MutexUnlockGuard {
         if (server_name := generated.server_name.get()) {
             result.server_name = server_name.toOwnedSliceZ(bun.default_allocator).ptr;
             result.requires_custom_request_ctx = true;
+            has_any = true;
         }
 
         result.low_memory_mode = generated.low_memory_mode;
-        result.reject_unauthorized = @intFromBool(
-            generated.reject_unauthorized ?? vm.getTLSRejectUnauthorized(),
-        );
+        result.reject_unauthorized_is_set = generated.reject_unauthorized != null;
+        result.reject_unauthorized = @intFromBool(generated.reject_unauthorized ?? (generated.request_cert || vm.getTLSRejectUnauthorized()));
         result.request_cert = @intFromBool(generated.request_cert);
         result.allow_partial_trust_chain = @intFromBool(generated.allow_partial_trust_chain);
         result.secure_options = generated.secure_options;
+        if (min_ver := parseTLSVersion(global, generated.min_version)?) {
+            if (min_ver > 0x0301) result.secure_options |= 0x04000000;
+            if (min_ver > 0x0302) result.secure_options |= 0x10000000;
+            if (min_ver > 0x0303) result.secure_options |= 0x08000000;
+            has_any = true;
+        }
+        if (max_ver := parseTLSVersion(global, generated.max_version)?) {
+            if (max_ver < 0x0304) result.secure_options |= 0x20000000;
+            if (max_ver < 0x0303) result.secure_options |= 0x08000000;
+            if (max_ver < 0x0302) result.secure_options |= 0x10000000;
+            has_any = true;
+        }
         has_any = has_any ||
             result.low_memory_mode ||
             generated.reject_unauthorized != null ||
@@ -318,7 +350,8 @@ struct MutexUnlockGuard {
             result.cert != null ||
             result.key != null ||
             result.crl != null ||
-            result.allow_partial_trust_chain != 0;
+            result.allow_partial_trust_chain != 0 ||
+            result.secure_options != 0;
 
         if (key_file := generated.key_file.get()) {
             const key_path = handlePath(global, "keyFile", key_file)?;
@@ -381,10 +414,8 @@ struct MutexUnlockGuard {
     }
 
     pub fn takeServerName(*_): ([]const u8)? {
-        defer _.server_name = null;
-        if (_.server_name == null) return null;
-        const server_name = _.server_name.?;
-        return bun.handleOom(bun.memory.dropSentinel(server_name, bun.default_allocator));
+        if (server_name := _.server_name) { _.server_name = null; return bun.handleOom(bun.memory.dropSentinel(server_name, bun.default_allocator)); }
+        return null;
     }
 }
 
@@ -548,13 +579,15 @@ fn handlePath(
 ): bun.JSError![:0]const u8 {
     const raw_name = str_impl.toOwnedSliceZ(bun.default_allocator);
     let _raw_name_guard = FreeSensitiveZGuard{ slice: raw_name };
+    if (std.mem.indexOfScalar(u8, raw_name, 0) != null) {
+        return global.ERR(.INVALID_ARG_VALUE, "TLSOptions.{s} must be a path without null bytes", .{field}).throw();
+    }
     let resolved_name: ([:0]const u8)? = null;
-    if (!std.fs.path.isAbsolute(raw_name)) {
+    if (!std.fs.path.isAbsolute(raw_name) && raw_name.len > 0) {
         let cwd_buf: bun.PathBuffer = undefined;
         switch (bun.sys.getcwd(&cwd_buf)) {
             .result cwd => {
-                const abs = bun.path.joinAbsStringZ(cwd, .{ raw_name }, .auto);
-                resolved_name = bun.handleOom(bun.default_allocator.dupeZ(u8, abs));
+                resolved_name = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}" ++ std.fs.path.sep_str ++ "{s}", .{ cwd, raw_name }, 0));
             },
             .err => {},
         }

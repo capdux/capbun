@@ -35,6 +35,7 @@ extern "C" SYSV_ABI JSC::EncodedJSValue Bun__JSRequest__createForBake(Zig::Globa
     JSBunRequest* request
         = JSBunRequest::create(vm, structure, requestPtr, emptyParams);
     RETURN_IF_EXCEPTION(scope, {});
+    Request__attachWrapper(requestPtr, JSC::JSValue::encode(request), globalObject);
 
     return JSValue::encode(request);
 }
@@ -97,6 +98,7 @@ JSObject* JSBunRequest::cookies() const
 }
 
 extern "C" void* Request__clone(void* internalZigRequestPointer, JSGlobalObject* globalObject);
+extern "C" void Request__attachWrapper(void* internalZigRequestPointer, JSC::EncodedJSValue jsWrapper, JSGlobalObject* globalObject);
 
 JSBunRequest* JSBunRequest::clone(JSC::VM& vm, JSGlobalObject* globalObject)
 {
@@ -107,6 +109,7 @@ JSBunRequest* JSBunRequest::clone(JSC::VM& vm, JSGlobalObject* globalObject)
     EXCEPTION_ASSERT(!!raw == !throwScope.exception());
     RETURN_IF_EXCEPTION(throwScope, nullptr);
     auto* clone = this->create(vm, structure, raw, nullptr);
+    Request__attachWrapper(raw, JSC::JSValue::encode(clone), globalObject);
 
     // Cookies and params are deep copied as they can be changed between the clone and original
     if (auto* params = this->params()) {

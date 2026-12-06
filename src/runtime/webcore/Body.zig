@@ -71,6 +71,14 @@ fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+const Message = struct { __cp_no_message_sentinel: void = {} };
+fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
+pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn cp_unpack_elem(__cp_v: anytype, comptime __cp_idx: usize) CpUnpackElemType(@TypeOf(__cp_v), __cp_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_idx < __cp_m.array.len) { return cp_msg_to_val(__cp_m.array[__cp_idx]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_idx < __cp_v.array.len) { return cp_msg_to_val(__cp_v.array[__cp_idx]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_idx]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return @field(__cp_v, if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].name else __cp_s.field_names[__cp_idx]); } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{__cp_idx})); } }
+pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return __cp_s.fields[__cp_n - __cp_offset_from_end].type; } else { const __cp_n = __cp_s.field_names.len; return __cp_s.field_types[__cp_n - __cp_offset_from_end]; } } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{1})); }
+pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
+pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
+pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -224,6 +232,12 @@ pub fn sizeHint(self: PendingValue) Blob.SizeType {
                 if ((readable.ptr == .Bytes)) {
                     return readable.ptr.Bytes.size_hint;
                 }
+                if ((readable.ptr == .File)) {
+                    if (readable.ptr.File.max_size) |sz| {
+                        _ = &sz;
+                        return @truncate(sz);
+                    }
+                }
             }
             return self.size_hint;
     }
@@ -238,6 +252,15 @@ pub fn toAnyBlob(self: *PendingValue) ?AnyBlob {
 pub fn isDisturbed(self: PendingValue, comptime T: type, globalObject: *jsc.JSGlobalObject, this_value: jsc.JSValue) bool {
             if ((self.promise != null)) {
                 return true;
+            }
+            if (@hasDecl(T, "getBodyReadableStream")) {
+                if (this_value.as(T)) |this_obj| {
+                    _ = &this_obj;
+                    if (this_obj.getBodyReadableStream(globalObject)) |readable| {
+                        _ = &readable;
+                        return readable.isDisturbed(globalObject);
+                    }
+                }
             }
             if (T.js.bodyGetCached(this_value)) |body_value| {
                 _ = &body_value;
@@ -574,7 +597,7 @@ var blob = self.use();
             _ = blob.resolveSize();
             const value = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (&blob), blob.size);
             const stream = (try jsc.WebCore.ReadableStream.fromJS(value, globalThis)).?;
-            self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis } };
+            self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis), .global = globalThis, .size_hint = blob.size } };
             return value;
 },
 .Locked => {
@@ -631,7 +654,6 @@ var locked = (blk: {
 .Error => {
 var err_val = self.Error;
             _ = &err_val;
-            self.* = .Used;
             var _guard_err = DeinitGuard(BodyValueError){ .ptr = (blk: {
             break :blk (&err_val);
 
@@ -645,7 +667,9 @@ var err_val = self.Error;
             const stream_val = try reader.toReadableStream(globalThis);
             var stream_err = err_val.toStreamError(globalThis);
             _ = &stream_err;
-            if (reader.context.onData(.{ .err = stream_err }, bun.default_allocator)) |_| {} else |e| { _ = &e; return e; }
+            if (reader.context.onData(.{ .err = stream_err }, bun.default_allocator)) |_| {} else |e| { _ = &e; self.* = .Used;
+            return e; }
+            self.* = .{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(.{ .ptr = .{ .Bytes = (&reader.context) }, .value = stream_val }, globalThis), .global = globalThis } };
             return stream_val;
 },
 }
@@ -1030,7 +1054,11 @@ pub fn toErrorInstance(self: *Value, e: ValueError, global: *JSGlobalObject) bun
                     if ((readable.ptr == .Bytes)) {
                         var stream_err = self.Error.toStreamError(global);
                         _ = &stream_err;
+                        if ((stream_err == .JSValue)) {
+                            _ = stream_err.JSValue.protect();
+                        }
                         _ = try readable.ptr.Bytes.onData(.{ .err = stream_err }, bun.default_allocator);
+                        _ = readable.@"error"(global, self.Error.toJS(global));
                     } else {
                         _ = readable.@"error"(global, self.Error.toJS(global));
                     }
@@ -1085,23 +1113,33 @@ pub fn tee(self: *Value, globalThis: *jsc.JSGlobalObject, owned_readable: ?*jsc.
 
 });
             _ = &locked;
+            const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
             if (owned_readable) |readable| {
                 _ = &readable;
                 if (readable.isDisturbed(globalThis)) {
                     return Value.Used;
                 }
+                if (isLockedFn(readable.*, globalThis)) {
+                    return globalThis.throwTypeError("Invalid state: ReadableStream is locked", .{});
+                }
                 if (try readable.tee(globalThis)) |new_readable| {
                     _ = &new_readable;
                     self.Locked.readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[0], globalThis);
-                    return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis), .global = globalThis } };
+                    return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(new_readable[1], globalThis), .global = globalThis, .size_hint = locked.size_hint } };
                 }
             }
             if (locked.readable.isDisturbed(globalThis)) {
                 return Value.Used;
             }
+            if (locked.readable.get(globalThis)) |stream| {
+                _ = &stream;
+                if (isLockedFn(stream, globalThis)) {
+                    return globalThis.throwTypeError("Invalid state: ReadableStream is locked", .{});
+                }
+            }
             if (try locked.readable.tee(globalThis)) |readable| {
                 _ = &readable;
-                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis } };
+                return Value{ .Locked = .{ .readable = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis), .global = globalThis, .size_hint = locked.size_hint } };
             }
             if ((((locked.promise != null) or (locked.action != .none)) or locked.readable.has())) {
                 return Value.Used;
@@ -1145,10 +1183,54 @@ pub fn clone(self: *Value, globalThis: *jsc.JSGlobalObject) bun.JSError!Value {
             return self.cloneWithReadableStream(globalThis, null);
     }
 
+pub fn isBlobSeekableForDupe(blob: *const Blob) bool {
+            if ((blob.store == null)) {
+                return true;
+            }
+            const store = blob.store.?;
+            if ((store.data != .file)) {
+                return true;
+            }
+            if ((store.data.file.pathlike == .fd)) {
+                if ((store.data.file.mode != 0)) {
+                    return bun.S.ISDIR(store.data.file.mode);
+                }
+                return (switch (bun.sys.fstat(store.data.file.pathlike.fd)) {
+.result => |stat| bun.S.ISDIR(stat.mode),
+.err => true,
+});
+            }
+            if ((store.data.file.mode != 0)) {
+                return (!bun.S.ISFIFO(store.data.file.mode));
+            }
+            var buf: bun.PathBuffer = undefined;
+            _ = &buf;
+            return (switch (bun.sys.stat(store.data.file.pathlike.path.sliceZ((&buf)))) {
+.result => |stat| (!bun.S.ISFIFO(stat.mode)),
+else => true,
+});
+    }
+
 pub fn cloneWithReadableStream(self: *Value, globalThis: *jsc.JSGlobalObject, readable: ?*jsc.WebCore.ReadableStream) bun.JSError!Value {
-            _ = self.toBlobIfPossible();
+            if ((readable == null)) {
+                _ = self.toBlobIfPossible();
+            } else {
+                if ((((self.* == .Locked) and (self.Locked.action == .none)) and (self.Locked.promise == null))) {
+                    _ = self.toBlobIfPossibleWithStream((readable.?).*, globalThis);
+                    if ((self.* != .Locked)) {
+                        _ = (readable.?).*.forceDetach(globalThis);
+                    }
+                }
+            }
+            if ((self.* == .Used)) {
+                return globalThis.throwTypeError("Body is disturbed or locked", .{});
+            }
             if ((self.* == .Locked)) {
-                return self.tee(globalThis, readable);
+                const teed = try self.tee(globalThis, readable);
+                if ((teed == .Used)) {
+                    return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                }
+                return teed;
             }
             if ((self.* == .InternalBlob)) {
                 var internal_blob = self.InternalBlob;
@@ -1156,11 +1238,22 @@ pub fn cloneWithReadableStream(self: *Value, globalThis: *jsc.JSGlobalObject, re
                 self.* = .{ .Blob = Blob.init(internal_blob.toOwnedSlice(), internal_blob.bytes.allocator, globalThis) };
             }
             if ((self.* == .Blob)) {
+                if ((!Value.isBlobSeekableForDupe((&self.Blob)))) {
+                    _ = try self.toReadableStream(globalThis);
+                    const teed = try self.tee(globalThis, null);
+                    if ((teed == .Used)) {
+                        return globalThis.throwTypeError("Body is disturbed or locked", .{});
+                    }
+                    return teed;
+                }
                 return Value{ .Blob = self.Blob.dupe() };
             }
             if ((self.* == .WTFStringImpl)) {
                 _ = self.WTFStringImpl.ref();
                 return Value{ .WTFStringImpl = self.WTFStringImpl };
+            }
+            if ((self.* == .Error)) {
+                return Value{ .Error = self.Error.dupe(globalThis) };
             }
             if ((self.* == .Null)) {
                 return Value.Null;
@@ -1396,7 +1489,6 @@ pub fn createJSSink(sink: *@This(), stream: jsc.WebCore.ReadableStream) !void {
 
 }));
             _ = assignment_result.ensureStillAlive();
-            _ = assert((!signal.isDead()));
             if (assignment_result.isError()) {
                 return error.PipeFailed;
             }
@@ -1678,11 +1770,62 @@ pub fn getBody(this_obj: *Type, globalThis: *jsc.JSGlobalObject) bun.JSError!JSV
                     }
                 }
             }
+            if (@hasDecl(Type, "getOrCreateHeaders")) {
+                if (((body.* == .Blob) and (body.Blob.content_type.len > 0))) {
+                    _ = try this_obj.getOrCreateHeaders(globalThis);
+                }
+            }
             const stream_val = try body.toReadableStream(globalThis);
             if (@hasDecl(Type, "checkBodyStreamRef")) {
                 _ = this_obj.checkBodyStreamRef(globalThis);
             }
             return stream_val;
+    }
+
+pub fn getTextStream(this_obj: *Type, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            var value: *Body.Value = this_obj.getBodyValue();
+            _ = &value;
+            if ((value.* == .Used)) {
+                return globalObject.throwTypeError("Body already used", .{});
+            }
+            if ((value.* == .Null)) {
+                return jsc.WebCore.ReadableStream.empty(globalObject);
+            }
+            if ((value.* == .Empty)) {
+                value.* = .Used;
+                return jsc.WebCore.ReadableStream.empty(globalObject);
+            }
+            if ((value.* == .Locked)) {
+                const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                if (@hasDecl(Type, "getBodyReadableStream")) {
+                    if (this_obj.getBodyReadableStream(globalObject)) |readable| {
+                        _ = &readable;
+                        if (readable.isDisturbed(globalObject)) {
+                            return globalObject.throwTypeError("Body already used", .{});
+                        }
+                        if (isLockedFn(readable, globalObject)) {
+                            return globalObject.throwTypeError("Invalid state: ReadableStream is locked", .{});
+                        }
+                    }
+                }
+                if ((value.Locked.action != .none)) {
+                    return globalObject.throwTypeError("Body already used", .{});
+                }
+                if (value.Locked.readable.get(globalObject)) |readable| {
+                    _ = &readable;
+                    if (readable.isDisturbed(globalObject)) {
+                        return globalObject.throwTypeError("Body already used", .{});
+                    }
+                    if (isLockedFn(readable, globalObject)) {
+                        return globalObject.throwTypeError("Invalid state: ReadableStream is locked", .{});
+                    }
+                }
+                if (((callframe.this() != .zero) and value.Locked.isDisturbed(Type, globalObject, callframe.this()))) {
+                    return globalObject.throwTypeError("Body already used", .{});
+                }
+            }
+            const stream_val = try getBody(this_obj, globalObject);
+            return jsc.WebCore.ReadableStream.textStream(globalObject, stream_val);
     }
 
 pub fn getBodyUsed(this_obj: *Type, globalObject: *jsc.JSGlobalObject) JSValue {

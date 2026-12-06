@@ -1026,6 +1026,7 @@ pub static fn fromJS(
                     while (item := value_iter.next()?) {
                         if (cfg := SSLConfig.fromJS(vm, global, item)?) {
                             let ssl_config = cfg;
+                            ssl_config.applyServerDefaults();
                             if (args.ssl_config == null) {
                                 args.ssl_config = ssl_config;
                             } else {
@@ -1049,7 +1050,9 @@ pub static fn fromJS(
                 }
             } else {
                 if (ssl_config := SSLConfig.fromJS(vm, global, tls)?) {
-                    args.ssl_config = ssl_config;
+                    let cfg = ssl_config;
+                    cfg.applyServerDefaults();
+                    args.ssl_config = cfg;
                 }
                 if (global.hasException()) {
                     return error.JSError;
@@ -1060,7 +1063,9 @@ pub static fn fromJS(
 
         if (args.ssl_config == null) {
             if (ssl_config := SSLConfig.fromJS(vm, global, arg)?) {
-                args.ssl_config = ssl_config;
+                let cfg = ssl_config;
+                cfg.applyServerDefaults();
+                args.ssl_config = cfg;
             }
             if (global.hasException()) {
                 return error.JSError;

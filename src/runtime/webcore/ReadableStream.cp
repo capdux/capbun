@@ -454,6 +454,11 @@ static fn empty(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
     return bun.cpp.ReadableStream__empty(globalThis);
 }
 
+static fn textStream(globalThis: *JSGlobalObject, stream: jsc.JSValue): bun.JSError!jsc.JSValue {
+    jsc.markBinding(@src());
+    return bun.cpp.ReadableStream__textStream(globalThis, stream);
+}
+
 static fn used(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
     jsc.markBinding(@src());
     return bun.cpp.ReadableStream__used(globalThis);

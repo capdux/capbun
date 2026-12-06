@@ -228,6 +228,15 @@ pub export fn Request__clone(client: *Request, globalThis: *jsc.JSGlobalObject) 
         return (blk_catch_1: { break :blk_catch_1 ((client.clone(bun.default_allocator, globalThis)) catch |__ce_1| { _ = &__ce_1; return null; }); });
 }
 
+pub export fn Request__attachWrapper(client: *Request, js_wrapper: jsc.JSValue, globalThis: *jsc.JSGlobalObject) callconv(.c) void {
+        client.@"#js_ref" = .initWeak(js_wrapper);
+        _ = client.checkBodyStreamRef(globalThis);
+        if (js.gc.stream.get(js_wrapper)) |cloned_stream| {
+            _ = &cloned_stream;
+            _ = js.bodySetCached(js_wrapper, globalThis, cloned_stream);
+        }
+}
+
 pub fn init(method: Method, request_context: jsc.API.AnyRequestContext, https: bool, signal: ?*AbortSignal, body: *Body.Value.HiveRef) Request {
         if (signal) |s| {
             _ = &s;
@@ -773,6 +782,12 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                         _ = fields.insert(.mode);
                     }
                     if ((!fields.contains(.headers))) {
+                        if ((request.@"#headers" == null)) {
+                            if (request.getBodyReadableStream(globalThis)) |src_stream| {
+                                _ = &src_stream;
+                                _ = try request.preserveStreamContentType(globalThis, src_stream);
+                            }
+                        }
                         if (try request.cloneHeaders(globalThis)) |headers| {
                             _ = &headers;
                             req.@"#headers" = headers;
@@ -788,7 +803,27 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
 
 },
 else => {
-(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
+if (request.getBodyReadableStream(globalThis)) |src_stream| {
+                            _ = &src_stream;
+                            var readable = src_stream;
+                            _ = &readable;
+                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).cloneWithReadableStream(globalThis, (&readable));
+                        } else {
+                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
+                        }
+                        if (request.@"#js_ref".tryGet()) |js_ref| {
+                            _ = &js_ref;
+                            if (((if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value) == .Locked)) {
+                                if ((if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).Locked.readable.get(globalThis)) |readable| {
+                                    _ = &readable;
+                                    _ = js.bodySetCached(js_ref, globalThis, (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value));
+                                }
+                            } else {
+                                _ = js.gc.stream.clear(js_ref, globalThis);
+                                _ = js.bodySetCached(js_ref, globalThis, .zero);
+                            }
+                            _ = request.checkBodyStreamRef(globalThis);
+                        }
                         _ = fields.insert(.body);
 },
 }
@@ -821,7 +856,15 @@ else => {
 
 },
 else => {
-(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.clone(globalThis);
+if (response.getBodyReadableStream(globalThis)) |src_stream| {
+                            _ = &src_stream;
+                            var readable = src_stream;
+                            _ = &readable;
+                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.cloneWithReadableStream(globalThis, (&readable));
+                        } else {
+                            (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.clone(globalThis);
+                        }
+                        _ = response.syncBodyStreamAfterClone(globalThis);
                         _ = fields.insert(.body);
 },
 }
@@ -977,6 +1020,19 @@ pub fn getBodyValue(self: *Request) *Body.Value {
 }
 
 pub fn doClone(self: *Request, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Used)) {
+            return globalThis.throwTypeError("Body is disturbed or locked", .{});
+        }
+        if ((((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked) and (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.action != .none) or ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.promise != null)))) {
+            return globalThis.throwTypeError("Body is disturbed or locked", .{});
+        }
+        if (self.getBodyReadableStream(globalThis)) |readable| {
+            _ = &readable;
+            const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+            if ((readable.isDisturbed(globalThis) or isLockedFn(readable, globalThis))) {
+                return globalThis.throwTypeError("Body is disturbed or locked", .{});
+            }
+        }
         const this_value = callframe.this();
         const cloned = try self.clone(bun.default_allocator, globalThis);
         const js_wrapper = cloned.toJS(globalThis);
@@ -1098,6 +1154,30 @@ pub fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject) bun.JSError!?
         return null;
 }
 
+pub fn preserveStreamContentType(self: *Request, globalThis: *JSGlobalObject, readable: jsc.WebCore.ReadableStream) bun.JSError!void {
+        if ((self.@"#headers" != null)) {
+            return;
+        }
+        var content_type: []const u8 = "";
+        _ = &content_type;
+        if ((readable.ptr == .File)) {
+            if ((readable.ptr.File.lazy == .blob)) {
+                const store = readable.ptr.File.lazy.blob;
+                if ((store.data == .file)) {
+                    content_type = (if (@typeInfo(@TypeOf(store.data.file.mime_type)) == .@"enum") @intFromEnum(store.data.file.mime_type) else store.data.file.mime_type.value);
+                }
+            }
+        } else {
+            if ((readable.ptr == .Blob)) {
+                content_type = readable.ptr.Blob.content_type;
+            }
+        }
+        if ((content_type.len > 0)) {
+            self.@"#headers" = FetchHeaders.createEmpty();
+            _ = try self.@"#headers".?.put(.ContentType, content_type, globalThis);
+        }
+}
+
 pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject, preserve_url: bool) bun.JSError!void {
         _ = &allocator;
         if (self.ensureURL()) |_| {} else |__ce_8| { _ = &__ce_8;  }
@@ -1110,6 +1190,7 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
                 var readable = try jsc.WebCore.ReadableStream.fromJS(stream, globalThis);
                 _ = &readable;
                 if ((readable != null)) {
+                    _ = try self.preserveStreamContentType(globalThis, readable.?);
                     break :brk try (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).cloneWithReadableStream(globalThis, (&readable.?));
                 }
             }
@@ -1141,6 +1222,19 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
         _body_guard.val = null;
         _url_guard.val = null;
         _headers_guard.val = null;
+        if (self.@"#js_ref".tryGet()) |js_ref| {
+            _ = &js_ref;
+            if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked)) {
+                if ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable.get(globalThis)) |readable| {
+                    _ = &readable;
+                    _ = js.bodySetCached(js_ref, globalThis, (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value));
+                }
+            } else {
+                _ = js.gc.stream.clear(js_ref, globalThis);
+                _ = js.bodySetCached(js_ref, globalThis, .zero);
+            }
+            _ = self.checkBodyStreamRef(globalThis);
+        }
 }
 
 pub fn clone(client: *Request, allocator: std.mem.Allocator, globalThis: *JSGlobalObject) bun.JSError!*Request {
@@ -1163,6 +1257,7 @@ pub const fromJSDirect = js.fromJSDirect;
 pub const new = bun.TrivialNew(@This());
 const RequestMixin = BodyMixin(@This());
 pub const getText = RequestMixin.getText;
+pub const getTextStream = RequestMixin.getTextStream;
 pub const getBytes = RequestMixin.getBytes;
 pub const getBody = RequestMixin.getBody;
 pub const getBodyUsed = RequestMixin.getBodyUsed;
@@ -1172,7 +1267,7 @@ pub const getBlob = RequestMixin.getBlob;
 pub const getFormData = RequestMixin.getFormData;
 pub const getBlobWithoutCallFrame = RequestMixin.getBlobWithoutCallFrame;
 pub const WeakRef = bun.ptr.WeakPtr(Request, "weak_ptr_data");
-const _keep_exports = .{ Request__clone, Request__getUWSRequest, Request__setInternalEventCallback, Request__setTimeout };
+const _keep_exports = .{ Request__attachWrapper, Request__clone, Request__getUWSRequest, Request__setInternalEventCallback, Request__setTimeout };
 const string = []const u8;
 const Output = bun.Output;
 const default_allocator = bun.default_allocator;

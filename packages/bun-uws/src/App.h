@@ -130,11 +130,25 @@ public:
     TopicTree<TopicTreeMessage, TopicTreeBigMessage> *topicTree = nullptr;
 
 
+    static std::string normalizeServerName(const std::string &hostname_pattern) {
+        std::string norm = hostname_pattern;
+        while (!norm.empty() && norm.back() == '.') {
+            norm.pop_back();
+        }
+        for (char &c : norm) {
+            if (c >= 'A' && c <= 'Z') {
+                c = static_cast<char>(c + ('a' - 'A'));
+            }
+        }
+        return norm;
+    }
+
     /* Server name */
     TemplatedApp &&addServerName(const std::string &hostname_pattern, SocketContextOptions options = {}, bool *success = nullptr) {
 
         /* Do nothing if not even on SSL */
         if constexpr (SSL) {
+            std::string norm = normalizeServerName(hostname_pattern);
             enum create_bun_socket_error_t err = CREATE_BUN_SOCKET_ERROR_NONE;
             struct ssl_ctx_st *domainCtx = us_ssl_ctx_from_options(options, &err);
             if (!domainCtx) {
@@ -144,23 +158,31 @@ public:
             auto *domainRouter = new HttpRouter<typename HttpContextData<SSL>::RouterData>();
             int result = 0;
             forEachListenSocket([&](us_listen_socket_t *ls) {
-                result |= us_listen_socket_add_server_name(ls, hostname_pattern.c_str(), domainCtx, domainRouter);
+                result |= us_listen_socket_add_server_name(ls, norm.c_str(), domainCtx, domainRouter);
             });
             if (result != 0) {
                 /* At least one listener rejected the entry (duplicate hostname).
                  * Roll back any that succeeded so we don't leave the SNI tree
                  * pointing at a router we're about to delete. */
                 forEachListenSocket([&](us_listen_socket_t *ls) {
-                    us_listen_socket_remove_server_name(ls, hostname_pattern.c_str());
+                    us_listen_socket_remove_server_name(ls, norm.c_str());
                 });
                 us_internal_ssl_ctx_unref(domainCtx);
                 delete domainRouter;
                 if (success) *success = false;
                 return std::move(*this);
             }
+            /* Replace any existing pending entry for the same normalized hostname. */
+            for (auto it = pendingServerNames.begin(); it != pendingServerNames.end(); ) {
+                if (it->hostname == norm) {
+                    us_internal_ssl_ctx_unref(it->ctx);
+                    delete it->router;
+                    it = pendingServerNames.erase(it);
+                } else ++it;
+            }
             /* Queue for any listeners not yet created. We hold one SSL_CTX ref;
              * each listen socket took its own via SSL_CTX_up_ref. */
-            pendingServerNames.push_back({hostname_pattern, domainCtx, domainRouter});
+            pendingServerNames.push_back({norm, domainCtx, domainRouter});
             if (success) *success = true;
         }
 
@@ -169,15 +191,16 @@ public:
 
     TemplatedApp &&removeServerName(const std::string &hostname_pattern) {
         if constexpr (SSL) {
+            std::string norm = normalizeServerName(hostname_pattern);
             /* The SNI tree on each listener stores a *borrowed* router pointer
              * (and its own SSL_CTX_up_ref). pendingServerNames is the single
              * owner — drop the borrowers first, then free the owner exactly
              * once. The old loop deleted the router once per listener. */
             forEachListenSocket([&](us_listen_socket_t *ls) {
-                us_listen_socket_remove_server_name(ls, hostname_pattern.c_str());
+                us_listen_socket_remove_server_name(ls, norm.c_str());
             });
             for (auto it = pendingServerNames.begin(); it != pendingServerNames.end(); ) {
-                if (it->hostname == hostname_pattern) {
+                if (it->hostname == norm) {
                     us_internal_ssl_ctx_unref(it->ctx);
                     delete it->router;
                     it = pendingServerNames.erase(it);
@@ -567,9 +590,10 @@ public:
     TemplatedApp &&domain(const std::string &serverName) {
         HttpContextData<SSL> *httpContextData = httpContext->getSocketContextData();
 
+        std::string norm = normalizeServerName(serverName);
         void *domainRouter = nullptr;
         for (auto &p : pendingServerNames) {
-            if (p.hostname == serverName) { domainRouter = p.router; break; }
+            if (p.hostname == norm) { domainRouter = p.router; break; }
         }
         if (domainRouter) {
             httpContextData->currentRouter = (decltype(httpContextData->currentRouter)) domainRouter;
@@ -625,6 +649,11 @@ public:
     void clearRoutes() {
         if (httpContext) {
             httpContext->getSocketContextData()->clearRoutes();
+            if constexpr (SSL) {
+                for (auto &p : pendingServerNames) {
+                    *p.router = {};
+                }
+            }
         }
     }
 

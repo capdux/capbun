@@ -200,6 +200,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         request_body: (*WebCore.Body.Value.HiveRef)? = null,
         request_body_buf: std.ArrayListUnmanaged(u8) = .{},
         request_body_content_len: usize = 0,
+        request_body_received_len: usize = 0,
 
         sink: (*ResponseStream.JSSink)? = null,
         byte_stream: (*jsc.WebCore.ByteStream)? = null,
@@ -320,6 +321,18 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             bv.* = .Used;
         }
 
+        static fn onDiscardResponseResolve(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+            const arguments = callframe.arguments_old(1);
+            discardResponseBody(globalThis, arguments.ptr[0]);
+            return JSValue.js_undefined;
+        }
+
+        static fn onDiscardResponseReject(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+            * = globalThis;
+            * = callframe;
+            return JSValue.js_undefined;
+        }
+
         static fn discardResponseBody(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) {
             let target = val;
             if (promise := val.asAnyPromise()) {
@@ -327,6 +340,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 switch (p.unwrap(globalThis.vm(), .mark_handled)) {
                     .fulfilled => |fulfilled| {
                         target = fulfilled;
+                    },
+                    .pending => {
+                        val.thenWithValue(globalThis, JSValue.js_undefined, onDiscardResponseResolve, onDiscardResponseReject) catch {};
+                        return;
                     },
                     else => { return; },
                 }
@@ -938,6 +955,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
 
             if (request := _.request_weakref.get()) {
+                if (req := _.req) {
+                    _.toAsyncWithoutAbortHandler(req, request);
+                }
                 request.request_context = AnyRequestContext.Null;
                 if (request.internal_event_callback.trigger(Request.InternalJSEventCallback.EventType.abort, globalThis)) {
                     any_js_calls = true;
@@ -950,6 +970,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 wrapper.sink.done = true;
                 wrapper.sink.res = null;
                 wrapper.sink.aborted = true;
+                wrapper.sink.onEnd = null;
+                wrapper.sink.end_ctx = null;
             }
 
             // if signal is not aborted, abort the signal
@@ -966,6 +988,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (wrapper := _.sink) {
                 any_js_calls = true;
                 wrapper.sink.abort();
+                wrapper.detach(wrapper.sink.globalThis);
+                _.sink = null;
+                wrapper.sink.destroy();
                 * = _.endRequestStreaming() catch {};
                 _.reclaimPromiseCell();
                 return;
@@ -1022,6 +1047,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
 
             if (request := _.request_weakref.get()) {
+                if (req := _.req) {
+                    _.toAsyncWithoutAbortHandler(req, request);
+                }
                 request.request_context = AnyRequestContext.Null;
                 // we can already clean this strong refs
                 request.internal_event_callback.deinit();
@@ -1335,6 +1363,49 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
         }
 
+        static fn handleStreamEnd(ctx_ptr: *!) {
+            streamLog("handleStreamEnd", .{});
+            const self_req: *RequestContext = unsafe { @ptrCast(@alignCast(ctx_ptr)) };
+            self_req.ref();
+            const _g = DerefGuard<*RequestContext>{ val: self_req };
+            if (self_req.isAbortedOrEnded()) return;
+
+            if (wrapper := self_req.sink) {
+                wrapper.sink.onEnd = null;
+                wrapper.sink.end_ctx = null;
+                wrapper.sink.onFirstWrite = null;
+                wrapper.sink.ctx = null;
+                self_req.flags.aborted = self_req.flags.aborted || wrapper.sink.aborted;
+                wrapper.detach(wrapper.sink.globalThis);
+                self_req.sink = null;
+                wrapper.sink.destroy();
+            }
+
+            if (resp := self_req.response_weakref.get()) {
+                assert(self_req.server != null);
+                const globalThis = self_req.server.?.globalThis;
+                const bodyValue = resp.getBodyValue();
+                if (stream := resp.getBodyReadableStream(globalThis)) {
+                    stream.value.ensureStillAlive();
+                    resp.detachReadableStream(globalThis);
+                    stream.done(globalThis);
+                }
+                bodyValue.* = .Used;
+            }
+
+            let response_body_readable_stream_ref = self_req.response_body_readable_stream_ref;
+            self_req.response_body_readable_stream_ref = .{};
+            response_body_readable_stream_ref.deinit();
+
+            if (self_req.isAbortedOrEnded()) {
+                return;
+            }
+            if (!self_req.flags.has_written_status) {
+                self_req.renderMetadata();
+            }
+            self_req.endStream(self_req.shouldCloseConnection());
+        }
+
         static fn discardStreamAfterAbort(req_ctx: *RequestContext, stream: jsc.WebCore.ReadableStream, globalThis: *jsc.JSGlobalObject) {
             streamLog("aborted while attaching the stream", .{});
             let response_body_readable_stream_ref = req_ctx.response_body_readable_stream_ref;
@@ -1344,6 +1415,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 stream.cancel(globalThis);
                 response_stream.sink.markDone();
                 response_stream.sink.onFirstWrite = null;
+                response_stream.sink.onEnd = null;
+                response_stream.sink.end_ctx = null;
                 response_stream.sink.finalize();
                 req_ctx.sink = null;
                 response_stream.sink.destroy();
@@ -1457,6 +1530,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // registers onWritable, but assignToStream() itself returns
             // undefined. Surface that promise here so the request waits for
             // the drain instead of falling through to the cancel path below.
+            response_stream.sink.onEnd = unsafe { @ptrCast(&handleStreamEnd) };
+            response_stream.sink.end_ctx = req_ctx;
             let effective_result = assignment_result;
             if (effective_result.isEmptyOrUndefinedOrNull()) {
                 if (flush := response_stream.sink.pending_flush) {
@@ -1469,6 +1544,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 // it returns a Promise when it goes through ReadableStreamDefaultReader
                 if (promise := effective_result.asAnyPromise()) {
                     streamLog("returned a promise", .{});
+                    let promise_handled = promise;
+                    promise_handled.setHandled(globalThis.vm());
                     req_ctx.drainMicrotasks();
                     if (req_ctx.resp == null) {
                         discardStreamAfterAbort(req_ctx, stream, globalThis);
@@ -1504,6 +1581,32 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         },
                         .fulfilled => {
                             streamLog("promise Fulfilled", .{});
+                            if (wrapper := req_ctx.sink) {
+                                if (flush := wrapper.sink.pending_flush) {
+                                    if (!req_ctx.flags.has_written_status) {
+                                        response_stream.sink.onFirstWrite = null;
+                                        response_stream.sink.ctx = null;
+                                        req_ctx.renderMetadata();
+                                    }
+                                    const bodyValue = req_ctx.response_weakref.get().?.getBodyValue();
+                                    bodyValue.* = .{
+                                        .Locked = .{
+                                            .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
+                                            .global = globalThis,
+                                        },
+                                    };
+                                    const cell = req_ctx.createPromiseCell(globalThis);
+                                    flush.toJS().thenWithValue(
+                                        globalThis,
+                                        cell,
+                                        onResolveStream,
+                                        onRejectStream,
+                                    ) catch {};
+                                    return;
+                                }
+                                wrapper.sink.onEnd = null;
+                                wrapper.sink.end_ctx = null;
+                            }
                             let response_body_readable_stream_ref = req_ctx.response_body_readable_stream_ref;
                             req_ctx.response_body_readable_stream_ref = .{};
                             const _guard_ref = DeinitGuard<@TypeOf(&response_body_readable_stream_ref)>{ val: &response_body_readable_stream_ref };
@@ -1513,6 +1616,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         },
                         .rejected => {
                             streamLog("promise Rejected", .{});
+                            if (wrapper := req_ctx.sink) {
+                                wrapper.sink.onEnd = null;
+                                wrapper.sink.end_ctx = null;
+                            }
                             let response_body_readable_stream_ref = req_ctx.response_body_readable_stream_ref;
                             req_ctx.response_body_readable_stream_ref = .{};
                             const _guard_ref = DeinitGuard<@TypeOf(&response_body_readable_stream_ref)>{ val: &response_body_readable_stream_ref };
@@ -1526,6 +1633,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 } else {
                     // if is not a promise we treat it as Error
                     streamLog("returned an error", .{});
+                    response_stream.sink.onEnd = null;
+                    response_stream.sink.end_ctx = null;
                     response_stream.detach(globalThis);
                     req_ctx.sink = null;
                     response_stream.sink.destroy();
@@ -1862,9 +1971,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         // - If you return a streaming Response, we drain the microtask queue (possibly the 2nd time this task!)
         fn onConnectionClosedDuringDispatch(*_, server: *ThisServer, result: JSValue) {
             ctxLog("connection closed during dispatch", .{});
-            if (promise := result.asAnyPromise()) {
-                promise.setHandled(server.globalThis.vm());
-            }
+            discardResponseBody(server.globalThis, result);
             _.setAbortHandler();
         }
 
@@ -1879,9 +1986,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctx.drainMicrotasks();
 
             if (ctx.flags.aborted || ctx.server == null || ctx.server.?.flags.terminated) {
+                if (!req_ctx.flags.terminated) {
+                    discardResponseBody(req_ctx.globalThis, response_value);
+                }
                 return;
             }
             if (ctx.resp == null && !ctx.didUpgradeWebSocket()) {
+                discardResponseBody(req_ctx.globalThis, response_value);
                 return;
             }
             if (resp := ctx.resp) {
@@ -2026,6 +2137,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 req.flags.aborted = req.flags.aborted || wrapper.sink.aborted;
                 wrote_anything = wrapper.sink.wrote > 0;
 
+                wrapper.sink.onEnd = null;
+                wrapper.sink.end_ctx = null;
                 wrapper.sink.finalize();
                 wrapper.detach(wrapper.sink.globalThis);
                 req.sink = null;
@@ -2066,12 +2179,24 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             req.endStream(req.shouldCloseConnection());
         }
 
-        static fn onResolveStream(_: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+        static fn onResolveStream(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
             streamLog("onResolveStream", .{});
             const args = callframe.arguments_old(2);
             if (req := NativePromiseContext.take(RequestContext, args.ptr[args.len - 1])) {
                 req.promise_cell = jsc.JSValue.zero;
                 const _guard_req = DerefGuard<@TypeOf(req)>{ val: req };
+                if (wrapper := req.sink) {
+                    if (flush := wrapper.sink.pending_flush) {
+                        const cell = req.createPromiseCell(globalThis);
+                        flush.toJS().thenWithValue(
+                            globalThis,
+                            cell,
+                            onResolveStream,
+                            onRejectStream,
+                        ) catch {};
+                        return JSValue.js_undefined;
+                    }
+                }
                 req.handleResolveStream();
             }
             return JSValue.js_undefined;
@@ -2102,6 +2227,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     prom.toJS().unprotect();
                     wrapper.sink.pending_flush = null;
                 }
+                wrapper.sink.onEnd = null;
+                wrapper.sink.end_ctx = null;
                 wrapper.sink.done = true;
                 req.flags.aborted = req.flags.aborted || wrapper.sink.aborted;
                 wrapper.sink.finalize();
@@ -2147,12 +2274,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (comptime debug_mode) {
                 if (server := req.server) {
                     if (!err.isEmptyOrUndefinedOrNull()) {
-                        let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(req.allocator);
-                        const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
-                        server.vm.runErrorHandler(err, &exception_list);
-
                         if (dev_server := server.dev_server) {
                             * = dev_server;
+                            let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(req.allocator);
+                            const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                            server.vm.runErrorHandler(err, &exception_list);
                             const allocator = req.allocator;
                             const bb = bun.handleOom((DevErrorPage{
                                 message: "Stream error during server-side rendering",
@@ -2168,13 +2294,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
                             req.endStream(req.shouldCloseConnection());
                             return;
+                        } else {
+                            server.vm.runErrorHandler(err, null);
                         }
                     }
                 }
             } else {
                 if (server := req.server) {
                     if (!err.isEmptyOrUndefinedOrNull()) {
-                        reportUnhandledError(server.vm, globalThis, err);
+                        jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, err);
                     }
                 }
             }
@@ -2221,6 +2349,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             // response owns the stream, so we hold a strong reference to it
                             _.response_body_readable_stream_ref = .init(stream, globalThis);
                             break :brk stream;
+                        }
+                        if (lock.onStartStreaming != null) {
+                            * = value.toReadableStream(globalThis) catch .zero;
+                            if (value.* == .Locked) {
+                                if (stream := value.Locked.readable.get(globalThis)) {
+                                    _.response_body_readable_stream_ref = value.Locked.readable;
+                                    break :brk stream;
+                                }
+                            }
                         }
                         break :brk null;
                     };
@@ -2275,24 +2412,31 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                     _.response_body_readable_stream_ref.deinit();
                                     return;
                                 }
-                                if (pending_err := bs.pending_err) {
-                                    let e = pending_err;
+                                const stored_err = stream.getStoredError(globalThis);
+                                if (bs.pending_err != null || !stored_err.isUndefined()) {
                                     let needs_unprotect = false;
                                     const js_err: JSValue = brk_err: {
-                                        if (e == .AbortReason) {
-                                            const stored_err = stream.getStoredError(globalThis);
-                                            if (!stored_err.isUndefined()) {
+                                        if (!stored_err.isUndefined()) {
+                                            if (bs.pending_err == null || bs.pending_err.? == .AbortReason) {
                                                 break :brk_err stored_err;
                                             }
                                         }
+                                        let e = bs.pending_err.?;
                                         const js_res = e.toJSWeak(globalThis);
                                         needs_unprotect = js_res[1] == .Strong;
                                         break :brk_err js_res[0];
                                     };
                                     js_err.ensureStillAlive();
-                                    bs.clearPendingErr();
+                                    bs.pending_err = null;
                                     stream.done(globalThis);
                                     _.response_body_readable_stream_ref.deinit();
+                                    if (!_.flags.has_written_status) {
+                                        _.runErrorHandler(js_err);
+                                        if (needs_unprotect) {
+                                            js_err.unprotect();
+                                        }
+                                        return;
+                                    }
                                     if (server := _.server) {
                                         if (!js_err.isEmptyOrUndefinedOrNull()) {
                                             if (comptime debug_mode) {
@@ -2300,11 +2444,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                                 const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                                                 server.vm.runErrorHandler(js_err, &exception_list);
                                             } else {
-                                                if (server.vm.worker != null) {
-                                                    jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
-                                                } else {
-                                                    server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
-                                                }
+                                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                                             }
                                         }
                                     }
@@ -2401,7 +2541,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         fn onPipe(*_, stream: jsc.WebCore.streams.Result, allocator: std.mem.Allocator) {
             let stream_ = stream;
-            const stream_needs_deinit = stream == .owned || stream == .owned_and_done || stream == .err;
+            const stream_needs_deinit = stream == .owned || stream == .owned_and_done;
             const is_done = stream.isDone();
             const _guard_stream = StreamResultDeinitGuard<@TypeOf(stream_)>{ stream: unsafe { &stream_ }, alloc: allocator, active: stream_needs_deinit };
             const _guard_this = CondDerefGuard<*RequestContext>{ ptr: &_.*, active: is_done || stream == .err };
@@ -2424,12 +2564,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     const js_err = js_res[0];
                     if (!js_err.isEmptyOrUndefinedOrNull()) {
                         if (comptime debug_mode) {
-                            let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
-                            const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
-                            server.vm.runErrorHandler(js_err, &exception_list);
                             if (_.flags.has_written_status) {
                                 if (dev_server := server.dev_server) {
                                     * = dev_server;
+                                    let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
+                                    const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
+                                    server.vm.runErrorHandler(js_err, &exception_list);
                                     const bb = bun.handleOom((DevErrorPage{
                                         message: "Stream error during server-side rendering",
                                         cwd: server.vm.transpiler.fs.top_level_dir,
@@ -2445,12 +2585,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                     return;
                                 }
                             }
+                            server.vm.runErrorHandler(js_err, null);
                         } else {
-                            if (server.vm.worker != null) {
-                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
-                            } else {
-                                server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
-                            }
+                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if (js_res[1] == .Strong) {
@@ -2513,18 +2650,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     let e = bs.pending_err.?;
                     const js_res = e.toJSWeak(globalThis);
                     const js_err = js_res[0];
-                    bs.clearPendingErr();
+                    bs.pending_err = null;
                     if (!js_err.isEmptyOrUndefinedOrNull()) {
                         if (comptime debug_mode) {
                             let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
                             const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                             server.vm.runErrorHandler(js_err, &exception_list);
                         } else {
-                            if (server.vm.worker != null) {
-                                jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
-                            } else {
-                                server.vm.onUnhandledRejection(server.vm, globalThis, js_err);
-                            }
+                            jsc.VirtualMachine.defaultOnUnhandledRejection(server.vm, globalThis, js_err);
                         }
                     }
                     if (js_res[1] == .Strong) {
@@ -2725,9 +2858,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     ) catch |err| server.globalThis.takeException(err);
                     const _guard_res = EnsureStillAliveGuard<@TypeOf(result)>{ val: result };
                     if (_.flags.aborted || _.server == null || _.server.?.flags.terminated) {
+                        if (!server.flags.terminated) {
+                            discardResponseBody(server.globalThis, result);
+                        }
                         return;
                     }
                     if (_.resp == null && !_.didUpgradeWebSocket()) {
+                        discardResponseBody(server.globalThis, result);
                         return;
                     }
                     if (resp := _.resp) {
@@ -2749,6 +2886,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 return;
                             }
                             if (HTTPStatusText.isSendable(response.statusCode())) {
+                                if (_.flags.response_protected) {
+                                    _.response_jsvalue.unprotect();
+                                    _.flags.response_protected = false;
+                                }
+                                _.response_jsvalue = result;
+                                _.flags.response_protected = true;
+                                result.protect();
                                 _.render(response);
                                 return;
                             }
@@ -2981,6 +3125,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 headers.fastRemove(.KeepAlive);
                 headers.fastRemove(.ProxyConnection);
                 headers.fastRemove(.Upgrade);
+                headers.fastRemove(.TE);
             }
             if (resp := _.resp) headers.toUWSResponse(resp_kind, resp);
         }
@@ -3043,6 +3188,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.setResponse(response);
 
             if (HTTPStatusText.isNullBody(response.statusCode())) {
+                if (srv := _.server) {
+                    cancelUnreadBody(response, srv.globalThis);
+                }
                 _.doRenderNullBodyStatus();
                 return;
             }
@@ -3064,12 +3212,53 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             const vm = _.server.?.vm;
             const globalThis = _.server.?.globalThis;
+            const new_received_len = _.request_body_received_len +| chunk.len;
 
             // After the user does request.body,
             // if they then do .text(), .arrayBuffer(), etc
             // we can no longer hold the strong reference from the body value ref.
             if (readable := _.request_body_readable_stream_ref.get(globalThis)) {
                 assert(_.request_body_buf.items.len == 0);
+                if (new_received_len > _.server.?.config.max_request_body_size) {
+                    resp.clearOnData();
+                    _.flags.is_waiting_for_request_body = false;
+
+                    let loop = vm.eventLoop();
+                    loop.enter();
+                    const _guard_el = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+
+                    let strong = _.request_body_readable_stream_ref;
+                    _.request_body_readable_stream_ref = .{};
+                    const _guard_strong = DeinitGuard<@TypeOf(&strong)>{ val: &strong };
+                    if (request_body := _.request_body) {
+                        * = request_body.unref();
+                        _.request_body = null;
+                    }
+
+                    readable.value.ensureStillAlive();
+                    const err_msg = bun.String.static("Request body exceeded maxRequestBodySize");
+                    if (readable.ptr == .Bytes) {
+                        const bytes = readable.ptr.Bytes;
+                        bytes.on_drained = null;
+                        bytes.on_drained_ctx = null;
+                        let js_err = err_msg.toErrorInstance(globalThis);
+                        js_err.protect();
+                        bytes.onData(
+                            .{ .err = .{ .JSValue = js_err } },
+                            bun.default_allocator,
+                        ) catch {};
+                    } else {
+                        readable.@"error"(globalThis, err_msg.toErrorInstance(globalThis));
+                    }
+
+                    if (_.resp != null && !resp.hasResponded()) {
+                        _.flags.has_written_status = true;
+                        resp.writeStatus("413 Payload Too Large");
+                    }
+                    _.endWithoutBody(comptime !http3);
+                    return;
+                }
+                _.request_body_received_len = new_received_len;
                 vm.eventLoop().enter();
                 const _guard_el = ExitGuard<@TypeOf(vm.eventLoop())>{ ptr: vm.eventLoop() };
 
@@ -3120,7 +3309,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 // omit it, so cap accumulated bytes here too — otherwise a
                 // single CL-less stream can grow request_body_buf without
                 // bound.
-                if (_.request_body_buf.items.len +| chunk.len > _.server.?.config.max_request_body_size) {
+                if (new_received_len > _.server.?.config.max_request_body_size) {
                     _.request_body_buf.clearAndFree(_.allocator);
                     resp.clearOnData();
                     _.flags.is_waiting_for_request_body = false;
@@ -3201,6 +3390,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 if (_.request_body_buf.capacity == 0) {
                     _.request_body_buf.ensureTotalCapacityPrecise(_.allocator, @min(_.request_body_content_len, max_request_body_preallocate_length)) catch @panic("Out of memory while allocating request body buffer");
                 }
+                _.request_body_received_len = new_received_len;
                 _.request_body_buf.appendSlice(_.allocator, chunk) catch @panic("Out of memory while allocating request body");
                 if (!_.flags.request_body_buffer_all && _.request_body_buf.items.len >= request_body_high_water_mark) {
                     _.pauseRequestBodySocket();

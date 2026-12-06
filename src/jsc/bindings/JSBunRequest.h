@@ -49,3 +49,5 @@ private:
 JSC::Structure* createJSBunRequestStructure(JSC::VM&, Zig::GlobalObject*);
 
 } // namespace Bun
+
+extern "C" void Request__attachWrapper(void* internalZigRequestPointer, JSC::EncodedJSValue jsWrapper, JSC::JSGlobalObject* globalObject);

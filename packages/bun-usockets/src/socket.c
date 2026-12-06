@@ -429,6 +429,13 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->flags.is_ipc = ipc;
     s->flags.is_closed = 0;
     s->flags.adopted = 0;
+    s->poll_stopped_on_pause = 0;
+    s->ssl_handshake_state = 0;
+    s->ssl_write_wants_read = 0;
+    s->ssl_read_wants_write = 0;
+    s->ssl_fatal_error = 0;
+    s->ssl_is_server = 0;
+    s->ssl_raw_tap = 0;
     s->connect_state = NULL;
 
     /* We always use nodelay */

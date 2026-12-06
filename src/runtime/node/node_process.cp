@@ -298,9 +298,16 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
 
     let buf: bun.PathBuffer = undefined;
     const slice = to.sliceZBuf(&buf) catch return globalObject.throw("Invalid path", {});
+    const prev_cwd = if (vm.test_isolation_enabled && vm.test_isolation_saved_cwd == null)
+        bun.handleOom(bun.default_allocator.dupeZ(u8, fs.top_level_dir))
+    else
+        null;
 
     switch (Syscall.chdir(fs.top_level_dir, slice)) {
         .result => {
+            if (prev := prev_cwd) {
+                vm.test_isolation_saved_cwd = prev;
+            }
             // When we update the cwd from JS, we have to update the bundler's version as well
             // However, this might be called many times in a row, so we use a pre-allocated buffer
             // that way we don't have to worry about garbage collector
@@ -327,6 +334,9 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
             return str.transferToJS(globalObject);
         },
         .err e => {
+            if (prev := prev_cwd) {
+                bun.default_allocator.free(prev);
+            }
             return globalObject.throwValue(e.toJS(globalObject)?);
         },
     }

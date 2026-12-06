@@ -24,6 +24,24 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batches 773R–826A 新增转绿（`debug` 实测，累计 `1,841` 绿 + `346` 冻结 = `2,187 / 2,339 (93.5%)`，剩余 `152`）**：
+  - `test/js/web/websocket/websocket-close-code.test.ts` (79 pass, 0 fail, 217 expect() calls, `debug` 8.63s)
+  - `test/js/web/fetch/body-clone.test.ts` (100 pass, 0 fail, 250 expect() calls, `debug` 24.60s)
+  - `test/js/web/websocket/websocket-buffered-amount.test.ts` (21 pass, 0 fail, 139 expect() calls, `debug` 10.81s)
+  - `test/js/web/fetch/fetch-session.test.ts` (34 pass, 0 fail, 132 expect() calls, `debug` 12.88s, 由原冻结项转绿)
+  - `test/js/bun/http/bun-serve-ssl.test.ts` (41 pass, 0 fail, 80 expect() calls, `debug` 20.11s)
+  - `test/js/web/streams/compression.test.ts` (73 pass, 0 fail, 1054 expect() calls, `debug` 32.79s)
+  - `test/js/web/fetch/fetch-args.test.ts` (104 pass, 0 fail, 225 expect() calls, `debug` 40.05s)
+  - `test/js/web/fetch/body-async-iterator.test.ts` (50 pass, 0 fail, 84 expect() calls, `debug` 7.46s)
+  - `test/js/web/fetch/wpt/textstream-wpt.test.ts` (14 pass, 0 fail, `debug` 4.24s, 由原冻结项转绿)
+  - `test/js/web/websocket/websocket-subprotocol-strict.test.ts` (23 pass, 0 fail, 30 expect() calls, `debug` 5.05s)
+  - `test/js/web/websocket/websocket-close-fragmented.test.ts` (7 pass, 0 fail, 14 expect() calls, `debug` 3.23s)
+  - `test/js/bun/http/serve-epoll-add-fail.test.ts` (6 pass, 0 fail, 20 expect() calls, `debug` 5.96s)
+  - `test/js/bun/http/request-smuggling.test.ts` (95 pass, 0 fail, 161 expect() calls, `debug` 15.04s)
+- **2026-12-06 Batches 735R–772R 新增转绿（`release` 实测，累计 `1,828` 绿 + `348` 冻结 = `2,176 / 2,339 (93.0%)`，剩余 `163`）**：
+  - `test/js/web/fetch/fetch-http3-client.test.ts` (82 pass, 0 fail, 300 expect() calls, `release` 3.62s)
+  - `test/js/web/fetch/fetch-connection-header.test.ts` (16 pass, 0 fail, `release`, 由原冻结项转绿)
+  - `test/js/bun/http/node-http2-ping-flood-staged.test.ts` (3 pass, 0 fail, 9 expect() calls, `release` 16.20s)
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
@@ -305,7 +323,6 @@
     - `test/js/web/websocket/websocket-unix.test.ts`（8 pass, 1 fail；客户端 `tls.serverName` 已全部通过，余下 1 fail 依赖服务端尚未实现的 `tls.createServer({ SNICallback })` JS 回调）
     - `test/js/web/temporal/temporal.test.ts`（3 pass, 5 fail；当前预编译 WebKit 缺失完整 Temporal API 支持，如 `Temporal.Now.plainDateISO`）
     - `test/js/web/websocket/websocket-permessage-deflate-edge-cases.test.ts`（10 pass, 8 fail；客户端 WebSocket `permessage-deflate` 尚未实现：`Compression not implemented yet`）
-    - `test/js/web/fetch/wpt/textstream-wpt.test.ts`（4 pass, 10 fail；依赖未合入的 `Response.prototype.textStream`）
     - `test/js/bun/test/fake-timers/sinonjs/issue-207.test.ts`（7 pass, 3 fail；余下 3 项负 Epoch 时间测试受限于预编译 WebKit `JSGlobalObject::jsDateNow()` 将 `overridenDateNow < 0` 视为哨兵）
     - `test/js/bun/symbols.test.ts`（1 pass, 1 fail；Debug+ASAN 构建包含 ASAN/glibc > 2.17 符号，`objdump -T` 门禁仅针对 Release 二进制）
     - `test/js/bun/resolve/require.test.ts`（11 pass, 3 todo, 3 fail；余下 3 fail 均依赖未合入的 `Bun.ModuleGraph`）
@@ -482,7 +499,7 @@
   - `test/js/bun/resolve/require-esm-gc-roots.test.ts` (1 pass, 0 fail)
   - `test/js/bun/util/bun-file.test.ts` (11 pass, 0 fail)
   - **显式冻结（上游未合入 API / 测试钩子，+4）**：
-    - `test/js/web/fetch/fetch-connection-header.test.ts`（缺失 `Bun.FetchSession`）
+    - ~~`test/js/web/fetch/fetch-connection-header.test.ts`~~（已于 `Batches 735R–772R` 16/16 全绿转正）
     - `test/js/bun/util/bunstring-thread-shareable.test.ts`（缺失 `bun:internal-for-testing` `BunString_threadIsolatedCopyRefCountDelta`）
     - `test/js/bun/util/highway-strings.test.ts`（缺失 `bun:internal-for-testing` `highwayStringsForTesting`）
     - `test/js/bun/util/socket-fault-injection.test.ts`（fault injection 测试钩子未开启）
@@ -813,9 +830,8 @@
   - **显式冻结（`v1.4.4` 缺失 `--disallow-code-generation-from-strings`）**：`test/js/node/disallow-code-generation-from-strings.test.ts`
   - **显式冻结（缺外部包 `ws` 供 `nodeExe()` 子进程加载）**：`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`
 
-- **2026-11-27 17:34 Batch 167R 实测转绿（`1.4.5-debug`，1 个完整实名路径 + 1 冻结）**：
+- **2026-11-27 17:34 Batch 167R 实测转绿（`1.4.5-debug`，1 个完整实名路径）**：
   - `test/js/web/fetch/response.test.ts` (23 pass, 0 fail)
-  - **显式冻结（`v1.4.4` 缺失新特性 `Bun.FetchSession`）**：`test/js/web/fetch/fetch-session.test.ts`
 
 - **2026-11-27 17:31 Batch 166R-2 实测转绿（`1.4.5-debug`，1 个完整实名路径 + 3 冻结）**：
   - `test/js/web/structured-clone-blob-file.test.ts` (44 pass, 0 fail)

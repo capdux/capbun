@@ -598,6 +598,9 @@ function TLSSocket(socket?, options?) {
   if (this.ciphers) {
     validateCiphers(options.ciphers);
   }
+  this.secureOptions = options.secureOptions;
+  this.minVersion = options.minVersion;
+  this.maxVersion = options.maxVersion;
 
   if (typeof options === "object") {
     const { ALPNProtocols } = options;
@@ -631,6 +634,8 @@ function TLSSocket(socket?, options?) {
       this._requestCert = Boolean(options.requestCert);
       if (options.rejectUnauthorized !== undefined) {
         this._rejectUnauthorized = options.rejectUnauthorized;
+      } else {
+        this._rejectUnauthorized = true;
       }
       this._SNICallback = options.SNICallback;
 
@@ -650,6 +655,9 @@ function TLSSocket(socket?, options?) {
           cert: options.cert,
           ca: options.ca,
           passphrase: options.passphrase,
+          secureOptions: options.secureOptions,
+          minVersion: options.minVersion,
+          maxVersion: options.maxVersion,
           requestCert: this._requestCert,
           rejectUnauthorized: this._rejectUnauthorized,
           ALPNProtocols: alpnBuf,
@@ -749,6 +757,11 @@ function TLSSocket(socket?, options?) {
             if (self.isPaused() && !self._readableState.reading && !self.destroyed) {
               s.pause();
             }
+          },
+          session(s, session) {
+            const self = s.data?.self;
+            if (!self) return;
+            self.emit("session", session);
           },
           error(s, error) {
             const self = s.data?.self;
@@ -946,6 +959,9 @@ TLSSocket.prototype[buntls] = function (port, host) {
     rejectUnauthorized: this._rejectUnauthorized,
     requestCert: this._requestCert,
     ciphers: this.ciphers,
+    secureOptions: this.secureOptions,
+    minVersion: this.minVersion,
+    maxVersion: this.maxVersion,
     // Hand the native SSL_CTX wrapper to upgradeTLS so it can up_ref instead
     // of rebuilding from raw cert/key bytes.
     secureContext: ctx?.context,
@@ -993,7 +1009,9 @@ function Server(options, secureConnectionListener): void {
   this.ca = undefined;
   this.passphrase = undefined;
   this.secureOptions = undefined;
-  this._rejectUnauthorized = rejectUnauthorizedDefault;
+  this.minVersion = undefined;
+  this.maxVersion = undefined;
+  this._rejectUnauthorized = true;
   this._requestCert = undefined;
   this.servername = undefined;
   this.ALPNProtocols = undefined;
@@ -1019,6 +1037,8 @@ function Server(options, secureConnectionListener): void {
       ca: this.ca,
       passphrase: this.passphrase,
       secureOptions: this.secureOptions,
+      minVersion: this.minVersion,
+      maxVersion: this.maxVersion,
       rejectUnauthorized: this._rejectUnauthorized,
       requestCert: this._requestCert,
       allowPartialTrustChain: this.allowPartialTrustChain,
@@ -1116,7 +1136,7 @@ function Server(options, secureConnectionListener): void {
 
       if (typeof rejectUnauthorized !== "undefined") {
         this._rejectUnauthorized = rejectUnauthorized;
-      } else this._rejectUnauthorized = rejectUnauthorizedDefault;
+      } else this._rejectUnauthorized = true;
 
       if (typeof options.ciphers !== "undefined") {
         if (typeof options.ciphers !== "string") {
@@ -1143,6 +1163,8 @@ function Server(options, secureConnectionListener): void {
         options.maxVersion || undefined,
         options.secureProtocol || undefined,
       );
+      this.minVersion = options.minVersion || undefined;
+      this.maxVersion = options.maxVersion || undefined;
 
       if (
         options.key ||
@@ -1177,6 +1199,8 @@ function Server(options, secureConnectionListener): void {
         ca: this.ca,
         passphrase: this.passphrase,
         secureOptions: this.secureOptions,
+        minVersion: this.minVersion,
+        maxVersion: this.maxVersion,
         rejectUnauthorized: this._rejectUnauthorized,
         requestCert: isClient ? true : this._requestCert,
         allowPartialTrustChain: this.allowPartialTrustChain,

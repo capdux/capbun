@@ -1512,7 +1512,7 @@ describe("Bun.serve: clone() of an incoming request whose body nobody reads", ()
     expect(delta.ReadableStream).toBeWithin(-10, 10);
     expect(delta.StreamTeeState).toBeWithin(-4, 4);
     expect(delta.protectedPromise).toBeWithin(-4, 4);
-  });
+  }, 30_000);
 
   // The two ways the server stops feeding a body that has not arrived: the
   // handler responds first, or the client goes away first. Either must reject

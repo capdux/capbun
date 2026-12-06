@@ -29,9 +29,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <algorithm>
-
-/* We only handle a maximum of 10 labels per hostname */
-#define MAX_LABELS 10
+#include <vector>
 
 /* This cannot be shared */
 thread_local void (*sni_free_cb)(void *);
@@ -129,12 +127,26 @@ extern "C" {
         delete (sni_node *) sni;
     }
 
+    static std::string normalizeHostname(const char *hostname) {
+        std::string out(hostname ? hostname : "");
+        while (!out.empty() && out.back() == '.') {
+            out.pop_back();
+        }
+        for (char &c : out) {
+            if (c >= 'A' && c <= 'Z') {
+                c = (char)(c + ('a' - 'A'));
+            }
+        }
+        return out;
+    }
+
     /* Returns non-null if this name already exists */
     int sni_add(void *sni, const char *hostname, void *user) {
         struct sni_node *root = (struct sni_node *) sni;
+        std::string norm = normalizeHostname(hostname);
 
         /* Traverse all labels in hostname */
-        for (std::string_view view(hostname, strlen(hostname)), label;
+        for (std::string_view view(norm), label;
             view.length(); view.remove_prefix(std::min(view.length(), label.length() + 1))) {
             /* Label is the token separated by dot */
             label = view.substr(0, view.find('.', 0));
@@ -162,53 +174,30 @@ extern "C" {
         return 0;
     }
 
-    /* Removes the exact match. Wildcards are treated as the verbatim asterisk char, not as an actual wildcard */
-    void *sni_remove(void *sni, const char *hostname) {
-        struct sni_node *root = (struct sni_node *) sni;
-
-        /* I guess 10 labels is an okay limit */
-        std::string_view labels[10];
-        unsigned int numLabels = 0;
-
-        /* We traverse all labels first of all */
-        for (std::string_view view(hostname, strlen(hostname)), label;
+    static std::vector<std::string_view> splitLabels(const std::string &norm) {
+        std::vector<std::string_view> labels;
+        for (std::string_view view(norm), label;
             view.length(); view.remove_prefix(std::min(view.length(), label.length() + 1))) {
             /* Label is the token separated by dot */
             label = view.substr(0, view.find('.', 0));
-
-            /* Anything longer than 10 labels is forbidden */
-            if (numLabels == 10) {
-                return nullptr;
-            }
-
-            labels[numLabels++] = label;
+            labels.push_back(label);
         }
+        return labels;
+    }
 
-        return removeUser(root, 0, labels, numLabels);
+    /* Removes the exact match. Wildcards are treated as the verbatim asterisk char, not as an actual wildcard */
+    void *sni_remove(void *sni, const char *hostname) {
+        struct sni_node *root = (struct sni_node *) sni;
+        std::string norm = normalizeHostname(hostname);
+        std::vector<std::string_view> labels = splitLabels(norm);
+        return removeUser(root, 0, labels.data(), (unsigned int)labels.size());
     }
 
     void *sni_find(void *sni, const char *hostname) {
         struct sni_node *root = (struct sni_node *) sni;
-
-        /* I guess 10 labels is an okay limit */
-        std::string_view labels[10];
-        unsigned int numLabels = 0;
-
-        /* We traverse all labels first of all */
-        for (std::string_view view(hostname, strlen(hostname)), label;
-            view.length(); view.remove_prefix(std::min(view.length(), label.length() + 1))) {
-            /* Label is the token separated by dot */
-            label = view.substr(0, view.find('.', 0));
-
-            /* Anything longer than 10 labels is forbidden */
-            if (numLabels == 10) {
-                return nullptr;
-            }
-
-            labels[numLabels++] = label;
-        }
-
-        return getUser(root, 0, labels, numLabels);
+        std::string norm = normalizeHostname(hostname);
+        std::vector<std::string_view> labels = splitLabels(norm);
+        return getUser(root, 0, labels.data(), (unsigned int)labels.size());
     }
 
 }

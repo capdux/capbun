@@ -102,7 +102,7 @@ static URL urlWithoutCredentials(const URL& url)
     return sanitized;
 }
 
-static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String& reason, JSC::JSGlobalObject* globalObject, ASCIILiteral errorCode = {})
+static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String& reason, JSC::JSGlobalObject* globalObject, const String& errorCode = {})
 {
     ErrorEvent::Init eventInit = {};
     auto url = urlWithoutCredentials(webSocket.url());
@@ -118,7 +118,7 @@ static ErrorEvent::Init createErrorEventInit(WebSocket& webSocket, const String&
     auto* errorObj = JSC::createError(globalObject, eventInit.message);
     if (!errorCode.isEmpty() && errorObj) {
         auto& vm = globalObject->vm();
-        errorObj->putDirect(vm, JSC::Identifier::fromString(vm, "code"_s), JSC::jsString(vm, String(errorCode)), 0);
+        errorObj->putDirect(vm, JSC::Identifier::fromString(vm, "code"_s), JSC::jsString(vm, errorCode), 0);
     }
     eventInit.error = errorObj;
     return eventInit;
@@ -251,7 +251,7 @@ WebSocket::WebSocket(ScriptExecutionContext& context)
 
 void WebSocket::dispatchEvent(Event& event)
 {
-    if (m_asyncContext) {
+    if (event.isTrusted() && m_asyncContext) {
         if (auto* context = scriptExecutionContext()) {
             if (auto* globalObject = context->jsGlobalObject()) {
                 auto& vm = globalObject->vm();
@@ -415,7 +415,7 @@ ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, c
     return socket;
 }
 
-ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate)
+ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate, JSC::JSValue checkServerIdentity)
 {
     if (url.isNull())
         return Exception { SyntaxError };
@@ -427,6 +427,10 @@ ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, c
     auto socket = adoptRef(*new WebSocket(context));
     socket->m_sslConfig = WTF::move(sslConfig); // Set BEFORE connect() so it's available during connection
     socket->setOfferPerMessageDeflate(offerPerMessageDeflate);
+    if (checkServerIdentity && !checkServerIdentity.isUndefined()) {
+        if (auto* globalObject = context.jsGlobalObject())
+            socket->setCheckServerIdentity(globalObject->vm(), checkServerIdentity);
+    }
 
     auto result = socket->connect(url, protocols, WTF::move(headers), proxyConfigResult.releaseReturnValue());
     if (result.hasException())
@@ -435,7 +439,7 @@ ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, c
     return socket;
 }
 
-ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, bool rejectUnauthorized, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate)
+ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, const String& url, const Vector<String>& protocols, std::optional<FetchHeaders::Init>&& headers, bool rejectUnauthorized, const String& proxyUrl, std::optional<FetchHeaders::Init>&& proxyHeaders, WebSocketSSLConfigPtr&& sslConfig, bool offerPerMessageDeflate, JSC::JSValue checkServerIdentity)
 {
     if (url.isNull())
         return Exception { SyntaxError };
@@ -448,6 +452,10 @@ ExceptionOr<Ref<WebSocket>> WebSocket::create(ScriptExecutionContext& context, c
     socket->setRejectUnauthorized(rejectUnauthorized);
     socket->m_sslConfig = WTF::move(sslConfig); // Set BEFORE connect() so it's available during connection
     socket->setOfferPerMessageDeflate(offerPerMessageDeflate);
+    if (checkServerIdentity && !checkServerIdentity.isUndefined()) {
+        if (auto* globalObject = context.jsGlobalObject())
+            socket->setCheckServerIdentity(globalObject->vm(), checkServerIdentity);
+    }
 
     auto result = socket->connect(url, protocols, WTF::move(headers), proxyConfigResult.releaseReturnValue());
     if (result.hasException())
@@ -807,19 +815,26 @@ ExceptionOr<void> WebSocket::connect(const String& url, const Vector<String>& pr
     headerNames.clear();
 
     if (this->m_upgradeClient == nullptr) {
-        m_state = CLOSED;
         if (auto* context = scriptExecutionContext()) {
-            context->postTask([this, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
+            m_state = CONNECTING;
+            updateHasPendingActivity();
+            context->postTask([this, is_unix, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
                 ASSERT(scriptExecutionContext());
+                if (protectedThis->m_state == CLOSED) {
+                    protectedThis->decPendingActivityCount();
+                    return;
+                }
+                protectedThis->m_state = CLOSED;
                 auto* globalObject = context.jsGlobalObject();
 
-                auto eventInit = createErrorEventInit(protectedThis, "Failed to connect"_s, globalObject);
-                auto message = eventInit.message;
+                auto eventInit = createErrorEventInit(protectedThis, "Failed to connect"_s, globalObject, is_unix ? "ENOENT"_s : "ECONNREFUSED"_s);
                 protectedThis->dispatchEvent(ErrorEvent::create(eventNames().errorEvent, WTF::move(eventInit), EventIsTrusted::Yes));
-                protectedThis->dispatchEvent(CloseEvent::create(false, 1006, WTF::move(message)));
+                protectedThis->dispatchEvent(CloseEvent::create(false, 1006, emptyString()));
 
                 protectedThis->decPendingActivityCount();
             });
+        } else {
+            m_state = CLOSED;
         }
         return {};
     }
@@ -890,8 +905,15 @@ ExceptionOr<void> WebSocket::send(ArrayBufferView& arrayBufferView)
         return {};
     }
 
+    if (arrayBufferView.isDetached()) {
+        this->sendWebSocketData(nullptr, 0, Opcode::Binary);
+        return {};
+    }
+
     auto bufferRef = arrayBufferView.unsharedBuffer();
     auto* buffer = bufferRef.get();
+    if (!buffer)
+        return {};
     char* baseAddress = reinterpret_cast<char*>(buffer->data()) + arrayBufferView.byteOffset();
     size_t length = arrayBufferView.byteLength();
     this->sendWebSocketData(baseAddress, length, Opcode::Binary);
@@ -1016,6 +1038,7 @@ void WebSocket::sendWebSocketString(const String& message, const Opcode op)
 void WebSocket::failConnectingWebSocket()
 {
     ASSERT(m_state == CONNECTING);
+    m_paused = false;
     m_state = CLOSING;
 
     if (m_upgradeClient != nullptr) {
@@ -1056,18 +1079,21 @@ void WebSocket::failConnectingWebSocket()
 
 ExceptionOr<void> WebSocket::close(std::optional<unsigned short> optionalCode, const String& reason)
 {
-    int code = optionalCode ? optionalCode.value() : static_cast<int>(1000);
-    if (code == 1000) {
-        // LOG(Network, "WebSocket %p close() without code and reason", this);
-    } else {
-        // LOG(Network, "WebSocket %p close() code=%d reason='%s'", this, code, reason.utf8().data());
-        // if (!(code == WebSocketChannel::CloseEventCodeNormalClosure || (WebSocketChannel::CloseEventCodeMinimumUserDefined <= code && code <= WebSocketChannel::CloseEventCodeMaximumUserDefined)))
-        //     return Exception { InvalidAccessError };
-        if (reason.length() > maxReasonSizeInBytes) {
-            // scriptExecutionContext()->addConsoleMessage(MessageSource::JS, MessageLevel::Error, "WebSocket close message is too long."_s);
-            return Exception { SyntaxError, "WebSocket close message is too long."_s };
-        }
+    if (optionalCode) {
+        unsigned short codeValue = optionalCode.value();
+        bool isValid = codeValue == 1000
+            || (codeValue >= 1001 && codeValue <= 1014 && (codeValue < 1004 || codeValue > 1006))
+            || (codeValue >= 3000 && codeValue <= 4999);
+        if (!isValid)
+            return Exception { InvalidAccessError, makeString("Received "_s, codeValue, " as close code, but expected 1000, 1001-1003, 1007-1014, or 3000-4999."_s) };
     }
+
+    auto reasonUTF8 = reason.utf8();
+    if (reasonUTF8.length() > maxReasonSizeInBytes) {
+        return Exception { SyntaxError, makeString("WebSocket close message is too long ("_s, reasonUTF8.length(), " bytes, maximum is 123 UTF-8 bytes)."_s) };
+    }
+
+    int code = optionalCode ? optionalCode.value() : (reason.isEmpty() ? 1005 : 1000);
 
     if (m_state == CLOSING || m_state == CLOSED)
         return {};
@@ -1075,6 +1101,7 @@ ExceptionOr<void> WebSocket::close(std::optional<unsigned short> optionalCode, c
         failConnectingWebSocket();
         return {};
     }
+    m_paused = false;
     m_state = CLOSING;
     switch (m_connectedWebSocketKind) {
     case ConnectedWebSocketKind::Client: {
@@ -1105,7 +1132,6 @@ ExceptionOr<void> WebSocket::close(std::optional<unsigned short> optionalCode, c
         break;
     }
     }
-    this->m_connectedWebSocketKind = ConnectedWebSocketKind::None;
     updateHasPendingActivity();
     return {};
 }
@@ -1126,6 +1152,8 @@ ExceptionOr<void> WebSocket::terminate()
         s_terminatedPendingClose.add(this);
         return {};
     }
+    m_paused = false;
+    m_bufferedAmount = bufferedAmount();
     m_state = CLOSING;
     switch (m_connectedWebSocketKind) {
     case ConnectedWebSocketKind::Client: {
@@ -1142,13 +1170,14 @@ ExceptionOr<void> WebSocket::terminate()
         break;
     }
     }
-    this->m_connectedWebSocketKind = ConnectedWebSocketKind::None;
     updateHasPendingActivity();
     return {};
 }
 
 bool WebSocket::pause()
 {
+    if (m_state != CONNECTING && m_state != OPEN)
+        return false;
     m_paused = true;
     return applyPauseToConnectedClient();
 }
@@ -1227,6 +1256,12 @@ ExceptionOr<void> WebSocket::ping(const String& message)
         return {};
     }
 
+    Bun::UTF8View view(message);
+    size_t length = view.span().size();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
     this->sendWebSocketString(message, Opcode::Ping);
 
     return {};
@@ -1242,8 +1277,12 @@ ExceptionOr<void> WebSocket::ping(ArrayBuffer& binaryData)
         return {};
     }
 
-    char* data = static_cast<char*>(binaryData.data());
     size_t length = binaryData.byteLength();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
+    char* data = static_cast<char*>(binaryData.data());
     this->sendWebSocketData(data, length, Opcode::Ping);
 
     return {};
@@ -1260,10 +1299,21 @@ ExceptionOr<void> WebSocket::ping(ArrayBufferView& arrayBufferView)
         return {};
     }
 
+    size_t length = arrayBufferView.byteLength();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
+    if (arrayBufferView.isDetached()) {
+        this->sendWebSocketData(nullptr, 0, Opcode::Ping);
+        return {};
+    }
+
     auto bufferRef = arrayBufferView.unsharedBuffer();
     auto* buffer = bufferRef.get();
+    if (!buffer)
+        return {};
     char* baseAddress = reinterpret_cast<char*>(buffer->data()) + arrayBufferView.byteOffset();
-    size_t length = arrayBufferView.byteLength();
     this->sendWebSocketData(baseAddress, length, Opcode::Ping);
 
     return {};
@@ -1299,6 +1349,12 @@ ExceptionOr<void> WebSocket::pong(const String& message)
         return {};
     }
 
+    Bun::UTF8View view(message);
+    size_t length = view.span().size();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
     this->sendWebSocketString(message, Opcode::Pong);
 
     return {};
@@ -1316,8 +1372,12 @@ ExceptionOr<void> WebSocket::pong(ArrayBuffer& binaryData)
         return {};
     }
 
-    char* data = static_cast<char*>(binaryData.data());
     size_t length = binaryData.byteLength();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
+    char* data = static_cast<char*>(binaryData.data());
     this->sendWebSocketData(data, length, Opcode::Pong);
 
     return {};
@@ -1334,10 +1394,21 @@ ExceptionOr<void> WebSocket::pong(ArrayBufferView& arrayBufferView)
         return {};
     }
 
+    size_t length = arrayBufferView.byteLength();
+    if (length > 125) {
+        return Exception { RangeError, makeString("The data size must not be greater than 125 bytes. Received "_s, length, " bytes."_s) };
+    }
+
+    if (arrayBufferView.isDetached()) {
+        this->sendWebSocketData(nullptr, 0, Opcode::Pong);
+        return {};
+    }
+
     auto bufferRef = arrayBufferView.unsharedBuffer();
     auto* buffer = bufferRef.get();
+    if (!buffer)
+        return {};
     char* baseAddress = reinterpret_cast<char*>(buffer->data()) + arrayBufferView.byteOffset();
-    size_t length = arrayBufferView.byteLength();
     this->sendWebSocketData(baseAddress, length, Opcode::Pong);
 
     return {};
@@ -1353,7 +1424,7 @@ WebSocket::State WebSocket::readyState() const
     return m_state;
 }
 
-unsigned WebSocket::bufferedAmount() const
+unsigned WebSocket::liveBufferedAmount() const
 {
     // Live: bytes queued in the native client (frames not yet written to the
     // socket, plus the proxy tunnel's pending ciphertext). m_bufferedAmount
@@ -1369,8 +1440,12 @@ unsigned WebSocket::bufferedAmount() const
     case ConnectedWebSocketKind::None:
         break;
     }
-    unsigned clamped = live > std::numeric_limits<unsigned>::max() ? std::numeric_limits<unsigned>::max() : static_cast<unsigned>(live);
-    return saturateAdd(saturateAdd(m_bufferedAmount, clamped), m_bufferedAmountAfterClose);
+    return live > std::numeric_limits<unsigned>::max() ? std::numeric_limits<unsigned>::max() : static_cast<unsigned>(live);
+}
+
+unsigned WebSocket::bufferedAmount() const
+{
+    return saturateAdd(saturateAdd(m_bufferedAmount, liveBufferedAmount()), m_bufferedAmountAfterClose);
 }
 
 String WebSocket::protocol() const
@@ -1470,6 +1545,7 @@ ScriptExecutionContext* WebSocket::scriptExecutionContext() const
 
 void WebSocket::didConnect()
 {
+    clearCheckServerIdentity();
     // from new WebSocket() -> connect()
 
     // LOG(Network, "WebSocket %p didConnect()", this);
@@ -1539,7 +1615,7 @@ void WebSocket::didReceiveMessage(String&& message)
     if (this->hasEventListeners("message"_s)) {
         // the main reason for dispatching on a separate tick is to handle when you haven't yet attached an event listener
         this->incPendingActivityCount();
-        dispatchEvent(MessageEvent::create(WTF::move(message), m_url.string()));
+        dispatchEvent(MessageEvent::create(WTF::move(message), urlWithoutCredentials(m_url).protocolHostAndPort()));
         this->decPendingActivityCount();
         return;
     }
@@ -1548,7 +1624,7 @@ void WebSocket::didReceiveMessage(String&& message)
         this->incPendingActivityCount();
         context->postTask([this, message_ = WTF::move(message), protectedThis = Ref { *this }](ScriptExecutionContext& context) {
             ASSERT(scriptExecutionContext());
-            protectedThis->dispatchEvent(MessageEvent::create(message_, protectedThis->m_url.string()));
+            protectedThis->dispatchEvent(MessageEvent::create(message_, urlWithoutCredentials(protectedThis->m_url).protocolHostAndPort()));
             protectedThis->decPendingActivityCount();
         });
     }
@@ -1573,7 +1649,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
             // the main reason for dispatching on a separate tick is to handle when you haven't yet attached an event listener
             this->incPendingActivityCount();
             RefPtr<Blob> blob = Blob::create(binaryData, scriptExecutionContext()->jsGlobalObject());
-            dispatchEvent(MessageEvent::create(eventName, blob.releaseNonNull(), m_url.string()));
+            dispatchEvent(MessageEvent::create(eventName, blob.releaseNonNull(), urlWithoutCredentials(m_url).protocolHostAndPort()));
             this->decPendingActivityCount();
             return;
         }
@@ -1583,7 +1659,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
             this->incPendingActivityCount();
             context->postTask([this, name = eventName, blob = blob.releaseNonNull(), protectedThis = Ref { *this }](ScriptExecutionContext& context) {
                 ASSERT(scriptExecutionContext());
-                protectedThis->dispatchEvent(MessageEvent::create(name, blob, protectedThis->m_url.string()));
+                protectedThis->dispatchEvent(MessageEvent::create(name, blob, urlWithoutCredentials(protectedThis->m_url).protocolHostAndPort()));
                 protectedThis->decPendingActivityCount();
             });
         }
@@ -1593,7 +1669,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
         if (this->hasEventListeners(eventName)) {
             // the main reason for dispatching on a separate tick is to handle when you haven't yet attached an event listener
             this->incPendingActivityCount();
-            dispatchEvent(MessageEvent::create(eventName, ArrayBuffer::create(binaryData), m_url.string()));
+            dispatchEvent(MessageEvent::create(eventName, ArrayBuffer::create(binaryData), urlWithoutCredentials(m_url).protocolHostAndPort()));
             this->decPendingActivityCount();
             return;
         }
@@ -1603,7 +1679,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
             this->incPendingActivityCount();
             context->postTask([this, name = eventName, buffer = WTF::move(arrayBuffer), protectedThis = Ref { *this }](ScriptExecutionContext& context) {
                 ASSERT(scriptExecutionContext());
-                protectedThis->dispatchEvent(MessageEvent::create(name, buffer, m_url.string()));
+                protectedThis->dispatchEvent(MessageEvent::create(name, buffer, urlWithoutCredentials(protectedThis->m_url).protocolHostAndPort()));
                 protectedThis->decPendingActivityCount();
             });
         }
@@ -1631,7 +1707,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
             JSC::EnsureStillAliveScope ensureStillAlive(buffer);
             MessageEvent::Init init;
             init.data = buffer;
-            init.origin = this->m_url.string();
+            init.origin = urlWithoutCredentials(this->m_url).protocolHostAndPort();
 
             dispatchEvent(MessageEvent::create(eventName, WTF::move(init), EventIsTrusted::Yes));
             this->decPendingActivityCount();
@@ -1640,6 +1716,8 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
 
         if (auto* context = scriptExecutionContext()) {
             auto arrayBuffer = JSC::ArrayBuffer::tryCreate(binaryData);
+            if (!arrayBuffer)
+                return;
 
             this->incPendingActivityCount();
 
@@ -1651,7 +1729,7 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
                 JSC::EnsureStillAliveScope ensureStillAlive(uint8array);
                 MessageEvent::Init init;
                 init.data = uint8array;
-                init.origin = protectedThis->m_url.string();
+                init.origin = urlWithoutCredentials(protectedThis->m_url).protocolHostAndPort();
                 protectedThis->dispatchEvent(MessageEvent::create(name, WTF::move(init), EventIsTrusted::Yes));
                 protectedThis->decPendingActivityCount();
             });
@@ -1663,11 +1741,13 @@ void WebSocket::didReceiveBinaryData(const AtomString& eventName, const std::spa
     // });
 }
 
-void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError, ASCIILiteral errorCode)
+void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::String reason, bool isConnectionError, ASCIILiteral errorCode, bool isProtocolError)
 {
+    clearCheckServerIdentity();
     // LOG(Network, "WebSocket %p didReceiveErrorMessage()", this);
     if (m_state == CLOSED)
         return;
+    m_paused = false;
     const bool wasConnecting = m_state == CONNECTING;
 
     // Native callback: state transitioned, hand off the close code.
@@ -1685,17 +1765,19 @@ void WebSocket::didReceiveClose(CleanStatus wasClean, unsigned short code, WTF::
     m_state = CLOSING;
     if (auto* context = scriptExecutionContext()) {
         this->incPendingActivityCount();
-        context->postTask([protectedThis = Ref { *this }, wasConnecting, isConnectionError, wasClean, code, reason = WTF::move(reason), errorCode](ScriptExecutionContext& context) {
+        context->postTask([protectedThis = Ref { *this }, wasConnecting, isConnectionError, isProtocolError, wasClean, code, reason = WTF::move(reason), errorCode](ScriptExecutionContext& context) {
             if (protectedThis->m_state == CLOSED) {
                 protectedThis->decPendingActivityCount();
                 return;
             }
             protectedThis->m_state = CLOSED;
-            if (wasConnecting && isConnectionError) {
+            if ((wasConnecting && isConnectionError) || isProtocolError) {
                 auto eventInit = createErrorEventInit(protectedThis, reason, context.jsGlobalObject(), errorCode);
                 protectedThis->dispatchEvent(ErrorEvent::create(eventNames().errorEvent, WTF::move(eventInit), EventIsTrusted::Yes));
+                protectedThis->dispatchEvent(CloseEvent::create(false, 1006, emptyString()));
+            } else {
+                protectedThis->dispatchEvent(CloseEvent::create(wasClean == CleanStatus::Clean, code, isConnectionError ? emptyString() : reason));
             }
-            protectedThis->dispatchEvent(CloseEvent::create(wasClean == CleanStatus::Clean, code, reason));
             protectedThis->decPendingActivityCount();
         });
     } else {
@@ -1740,8 +1822,10 @@ void WebSocket::didClose(unsigned unhandledBufferedAmount, unsigned short code, 
     //     }
     // }
 
-    bool wasClean = m_state == CLOSING && !unhandledBufferedAmount && code != 0; // WebSocketChannel::CloseEventCodeAbnormalClosure;
+    unsigned finalBufferedAmount = unhandledBufferedAmount ? unhandledBufferedAmount : m_bufferedAmount;
+    bool wasClean = (m_state == OPEN || m_state == CLOSING) && !finalBufferedAmount && code != 0; // WebSocketChannel::CloseEventCodeAbnormalClosure;
     ASSERT(scriptExecutionContext());
+    m_bufferedAmount = finalBufferedAmount;
     this->m_connectedWebSocketKind = ConnectedWebSocketKind::None;
     this->m_upgradeClient = nullptr;
 
@@ -1752,7 +1836,7 @@ void WebSocket::didClose(unsigned unhandledBufferedAmount, unsigned short code, 
     // consumer of hasPendingActivity().
     if (m_native.onClose) {
         m_state = CLOSED;
-        m_bufferedAmount = unhandledBufferedAmount;
+        m_bufferedAmount = finalBufferedAmount;
         m_native.onClose(m_native.ctx, code);
         disablePendingActivity();
         return;
@@ -1764,14 +1848,14 @@ void WebSocket::didClose(unsigned unhandledBufferedAmount, unsigned short code, 
     m_state = CLOSING;
 
     if (auto* context = scriptExecutionContext()) {
-        context->postTask([code, wasClean, reason, unhandledBufferedAmount, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
+        context->postTask([code, wasClean, reason, finalBufferedAmount, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
             ASSERT(protectedThis->scriptExecutionContext());
             if (protectedThis->m_state == CLOSED) {
                 s_terminatedPendingClose.remove(protectedThis.ptr());
                 return;
             }
             protectedThis->m_state = CLOSED;
-            protectedThis->m_bufferedAmount = unhandledBufferedAmount;
+            protectedThis->m_bufferedAmount = finalBufferedAmount;
             const bool terminated = s_terminatedPendingClose.remove(protectedThis.ptr());
             if (terminated) {
                 protectedThis->dispatchEvent(CloseEvent::create(false, 1006, emptyString()));
@@ -1784,7 +1868,7 @@ void WebSocket::didClose(unsigned unhandledBufferedAmount, unsigned short code, 
     }
 
     m_state = CLOSED;
-    m_bufferedAmount = unhandledBufferedAmount;
+    m_bufferedAmount = finalBufferedAmount;
     s_terminatedPendingClose.remove(this);
     this->disablePendingActivity();
 }
@@ -1815,11 +1899,14 @@ void WebSocket::didConnect(us_socket_t* socket, char* bufferedData, size_t buffe
 
 void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::String& overrideReason)
 {
+    clearCheckServerIdentity();
     // from new WebSocket() -> connect()
 
     if (m_state == CLOSED)
         return;
 
+    if (!m_bufferedAmount)
+        m_bufferedAmount = bufferedAmount();
     this->m_upgradeClient = nullptr;
     if (this->m_connectedWebSocketKind == ConnectedWebSocketKind::ClientSSL) {
         this->m_connectedWebSocket.clientSSL = nullptr;
@@ -1834,11 +1921,11 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::invalid_response: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Invalid response"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1002, overrideReason.isEmpty() ? "Invalid response"_s : overrideReason, true, "HPE_INVALID_CONSTANT"_s);
         break;
     }
     case Bun::WebSocketErrorCode::expected_101_status_code: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Expected 101 status code"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1002, overrideReason.isEmpty() ? "Expected 101 status code"_s : overrideReason, true);
         break;
     }
     case Bun::WebSocketErrorCode::missing_upgrade_header: {
@@ -1870,11 +1957,11 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::missing_client_protocol: {
-        didReceiveClose(CleanStatus::Clean, 1002, "Missing client protocol"_s);
+        didReceiveClose(CleanStatus::NotClean, 1006, "Missing client protocol"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::mismatch_client_protocol: {
-        didReceiveClose(CleanStatus::Clean, 1002, "Mismatch client protocol"_s);
+        didReceiveClose(CleanStatus::NotClean, 1006, "Mismatch client protocol"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::timeout: {
@@ -1890,7 +1977,11 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::failed_to_connect: {
-        didReceiveClose(CleanStatus::NotClean, 1006, "Failed to connect"_s, true);
+        didReceiveClose(CleanStatus::NotClean, 1006, "Failed to connect"_s, true, "ECONNREFUSED"_s);
+        break;
+    }
+    case Bun::WebSocketErrorCode::dns_failed: {
+        didReceiveClose(CleanStatus::NotClean, 1006, "Failed to connect"_s, true, "ENOTFOUND"_s);
         break;
     }
     case Bun::WebSocketErrorCode::headers_too_large: {
@@ -1898,7 +1989,7 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::ended: {
-        didReceiveClose(CleanStatus::NotClean, 1006, "Connection ended"_s, true, "ECONNRESET"_s);
+        didReceiveClose(CleanStatus::NotClean, 1006, overrideReason.isEmpty() ? "Connection ended"_s : overrideReason, true, "ECONNRESET"_s);
         break;
     }
 
@@ -1907,55 +1998,110 @@ void WebSocket::didFailWithErrorCode(Bun::WebSocketErrorCode code, const WTF::St
         break;
     }
     case Bun::WebSocketErrorCode::control_frame_is_fragmented: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - control frame is fragmented"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - control frame is fragmented"_s, true, "WS_ERR_EXPECTED_FIN"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::invalid_control_frame: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - invalid control frame"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - invalid control frame"_s, true, "WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH"_s, true);
+        break;
+    }
+    case Bun::WebSocketErrorCode::invalid_control_payload_length: {
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - invalid control payload length"_s, true, "WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::compression_unsupported: {
-        didReceiveClose(CleanStatus::Clean, 1011, "Compression not implemented yet"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected RSV1"_s, true, "WS_ERR_UNEXPECTED_RSV_1"_s, true);
+        break;
+    }
+    case Bun::WebSocketErrorCode::unexpected_rsv_2_3: {
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected RSV2/RSV3"_s, true, "WS_ERR_UNEXPECTED_RSV_2_3"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::unexpected_mask_from_server: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected mask from server"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected mask from server"_s, true, "WS_ERR_UNEXPECTED_MASK"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::expected_control_frame: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - expected control frame"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - expected control frame"_s, true, "WS_ERR_INVALID_OPCODE"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::unsupported_control_frame: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unsupported control frame"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unsupported control frame"_s, true, "WS_ERR_INVALID_OPCODE"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::unexpected_opcode: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected opcode"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - unexpected opcode"_s, true, "WS_ERR_INVALID_OPCODE"_s, true);
+        break;
+    }
+    case Bun::WebSocketErrorCode::invalid_close_code: {
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error - invalid close code"_s, true, "WS_ERR_INVALID_CLOSE_CODE"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::invalid_utf8: {
-        didReceiveClose(CleanStatus::NotClean, 1003, "Server sent invalid UTF8"_s);
+        didReceiveClose(CleanStatus::NotClean, 1007, "Server sent invalid UTF8"_s, true, "WS_ERR_INVALID_UTF8"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::tls_handshake_failed: {
-        didReceiveClose(CleanStatus::NotClean, 1015, "TLS handshake failed"_s, true, "ERR_TLS_CERT_ALTNAME_INVALID"_s);
+        WTF::String tlsCode = "ERR_TLS_CERT_ALTNAME_INVALID"_s;
+        WTF::String tlsReason = "TLS handshake failed"_s;
+        if (!overrideReason.isEmpty()) {
+            auto newline = overrideReason.find('\n');
+            if (newline != notFound) {
+                tlsCode = overrideReason.left(newline);
+                tlsReason = overrideReason.substring(newline + 1);
+            } else {
+                tlsReason = overrideReason;
+            }
+        }
+        if (m_state != CLOSED) {
+            const bool wasConnecting = m_state == CONNECTING;
+            if (m_native.onClose) {
+                m_state = CLOSED;
+                m_native.onClose(m_native.ctx, 1015);
+            } else {
+                m_state = CLOSING;
+                if (auto* context = scriptExecutionContext()) {
+                    this->incPendingActivityCount();
+                    context->postTask([protectedThis = Ref { *this }, wasConnecting, tlsReason = WTF::move(tlsReason), tlsCode = WTF::move(tlsCode)](ScriptExecutionContext& context) {
+                        if (protectedThis->m_state == CLOSED) {
+                            protectedThis->decPendingActivityCount();
+                            return;
+                        }
+                        protectedThis->m_state = CLOSED;
+                        if (wasConnecting) {
+                            auto eventInit = createErrorEventInit(protectedThis, tlsReason, context.jsGlobalObject(), tlsCode);
+                            protectedThis->dispatchEvent(ErrorEvent::create(eventNames().errorEvent, WTF::move(eventInit), EventIsTrusted::Yes));
+                            protectedThis->dispatchEvent(CloseEvent::create(false, 1006, emptyString()));
+                        } else {
+                            protectedThis->dispatchEvent(CloseEvent::create(false, 1015, tlsReason));
+                        }
+                        protectedThis->decPendingActivityCount();
+                    });
+                } else {
+                    m_state = CLOSED;
+                }
+            }
+        }
         break;
     }
     case Bun::WebSocketErrorCode::message_too_big: {
-        didReceiveClose(CleanStatus::NotClean, 1009, "Message too big"_s);
+        didReceiveClose(CleanStatus::NotClean, 1009, "Message too big"_s, true, "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"_s, true);
+        break;
+    }
+    case Bun::WebSocketErrorCode::unsupported_data_payload_length: {
+        didReceiveClose(CleanStatus::NotClean, 1009, "Unsupported data payload length"_s, true, "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::protocol_error: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Protocol error"_s, true, "WS_ERR_INVALID_OPCODE"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::compression_failed: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Compression failed"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Compression failed"_s, true, "WS_ERR_INVALID_COMPRESSED_DATA"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::invalid_compressed_data: {
-        didReceiveClose(CleanStatus::NotClean, 1002, "Invalid compressed data"_s);
+        didReceiveClose(CleanStatus::NotClean, 1002, "Invalid compressed data"_s, true, "WS_ERR_INVALID_COMPRESSED_DATA"_s, true);
         break;
     }
     case Bun::WebSocketErrorCode::proxy_connect_failed: {
@@ -2056,6 +2202,10 @@ extern "C" void WebSocket__didAbruptCloseWithReason(WebCore::WebSocket* webSocke
 {
     webSocket->didFailWithErrorCode(errorCode, WTF::String::fromUTF8({ reasonPtr, reasonLen }));
 }
+extern "C" void WebSocket__didStartClosingHandshake(WebCore::WebSocket* webSocket)
+{
+    webSocket->didStartClosingHandshake();
+}
 struct WebSocketHandshakeHeader {
     const uint8_t* name_ptr;
     size_t name_len;
@@ -2107,14 +2257,14 @@ extern "C" void WebSocket__didReceiveHandshake(
     JSC::EnsureStillAliveScope ensureStillAlive(obj);
     WebCore::MessageEvent::Init init;
     init.data = obj;
-    init.origin = webSocket->url().string();
+    init.origin = WebCore::urlWithoutCredentials(webSocket->url()).protocolHostAndPort();
     static_cast<WebCore::EventTarget*>(webSocket)->dispatchEvent(WebCore::MessageEvent::create(AtomString("handshake"_s), WTF::move(init), WebCore::EventIsTrusted::Yes));
 }
 
 extern "C" void WebSocket__didClose(WebCore::WebSocket* webSocket, uint16_t errorCode, BunString* reason)
 {
     WTF::String wtf_reason = reason->transferToWTFString();
-    webSocket->didClose(0, errorCode, WTF::move(wtf_reason));
+    webSocket->didClose(webSocket->liveBufferedAmount(), errorCode, WTF::move(wtf_reason));
 }
 
 extern "C" void WebSocket__didReceiveText(WebCore::WebSocket* webSocket, bool clone, const ZigString* str)
@@ -2215,6 +2365,39 @@ extern "C" void WebSocket__didReceiveBytes(WebCore::WebSocket* webSocket, const 
 extern "C" bool WebSocket__rejectUnauthorized(WebCore::WebSocket* webSocket)
 {
     return webSocket->rejectUnauthorized();
+}
+
+extern "C" JSC::EncodedJSValue WebSocket__getCheckServerIdentity(WebCore::WebSocket* webSocket)
+{
+    if (!webSocket)
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    auto* context = webSocket->scriptExecutionContext();
+    if (!context)
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    auto* globalObject = context->jsGlobalObject();
+    if (!globalObject)
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    auto& vm = globalObject->vm();
+    if (vm.hasTerminationRequest() || vm.executionForbidden())
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    auto fn = webSocket->checkServerIdentity();
+    if (!fn || fn.isUndefined())
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    return JSC::JSValue::encode(fn);
+}
+
+extern "C" bool WebSocket__isVMStopping(WebCore::WebSocket* webSocket)
+{
+    if (!webSocket)
+        return true;
+    auto* context = webSocket->scriptExecutionContext();
+    if (!context)
+        return true;
+    auto* globalObject = context->jsGlobalObject();
+    if (!globalObject)
+        return true;
+    auto& vm = globalObject->vm();
+    return vm.hasTerminationRequest() || vm.executionForbidden();
 }
 
 extern "C" void WebSocket__incrementPendingActivity(WebCore::WebSocket* webSocket)

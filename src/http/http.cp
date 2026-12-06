@@ -743,7 +743,7 @@ fn stripIPv6Brackets(host: string): string {
     return host;
 }
 
-fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool): string {
+fn getTlsHostname(client: *const HTTPClient, allowProxyUrl: bool): string {
     if (allowProxyUrl) {
         if (proxy := client.http_proxy) {
             return stripIPv6Brackets(proxy.hostname);
@@ -754,9 +754,6 @@ fn getTlsHostname(client: *HTTPClient, allowProxyUrl: bool): string {
             const sn_slice = bun.sliceTo(sn, 0);
             if (sn_slice.len > 0) return sn_slice;
         }
-    }
-    if (host := client.hostname) {
-        return stripIPv6Brackets(stripPortFromHost(host));
     }
     return stripIPv6Brackets(client.url.hostname);
 }
@@ -973,8 +970,16 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         let has_any = false;
         let name_lower_buf: [256]u8 = undefined;
 
-        if (sni_raw := _.hostname) {
-            const sni = stripPortFromHost(sni_raw);
+        let check_sni = _.http_proxy == null || _.hostname != null;
+        if (!check_sni) {
+            if (props := _.tls_props) {
+                if (props.get().server_name != null) {
+                    check_sni = true;
+                }
+            }
+        }
+        if (check_sni) {
+            const sni = getTlsHostname(&_, false);
             if (!strings.eqlCaseInsensitiveASCII(sni, _.url.hostname, true)) {
                 const sni_lower = if (sni.len <= name_lower_buf.len)
                     strings.copyLowercase(sni, name_lower_buf[0..sni.len])
@@ -1492,9 +1497,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             assert(_.state.response_message_buffer.list.capacity == 0);
             _.state = InternalState.init(body, body_out_str);
-            if (_.flags.pool_bypass != .off) {
-                _.flags.pool_bypass = if (_.isHTTPS()) .this_hop else .not_this_hop;
-            }
 
             if (_.isHTTPS()) {
                 _.start_(true);

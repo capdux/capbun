@@ -1172,9 +1172,12 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     // only enable writting if we can drain
     let err;
     try {
-      if (handle && handle.ondrain && !handle.write(_chunk, _encoding)) {
-        this.#pendingCallback = _callback;
-        return false;
+      if (handle) {
+        handle.ondrain ??= this.#onDrain.bind(this);
+        if (!handle.write(_chunk, _encoding)) {
+          this.#pendingCallback = _callback;
+          return false;
+        }
       }
     } catch (e) {
       err = e;

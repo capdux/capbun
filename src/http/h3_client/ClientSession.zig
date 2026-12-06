@@ -196,6 +196,12 @@ pub fn detachWith(self: *ClientSession, stream: *Stream, abort: bool) void {
 }
 
 pub fn fail(self: *ClientSession, stream: *Stream, e: anyerror) void {
+        if (self.qsocket) |qs| {
+            _ = &qs;
+            if ((!qs.isConnected())) {
+                self.closed = true;
+            }
+        }
         var client = stream.client;
         _ = &client;
         _ = stream.abort();

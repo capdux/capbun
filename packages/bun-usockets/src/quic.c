@@ -107,6 +107,7 @@ struct us_quic_listen_socket_s {
     us_quic_socket_context_t *ctx;
     struct sockaddr_storage local;
     struct us_quic_listen_socket_s *next; /* live list, then reused for closed list */
+    int close_pending;
 };
 
 struct us_quic_socket_s {
@@ -158,6 +159,34 @@ static void us_quic_on_timer(struct us_timer_t *t) {
 }
 #endif
 
+static void us_quic_process(us_quic_socket_context_t *ctx);
+
+static void us_quic_flush_pending_closes(us_quic_socket_context_t *ctx) {
+    int has_pending = 0;
+    for (us_quic_listen_socket_t *ls = ctx->listeners; ls; ls = ls->next) {
+        if (ls->close_pending && ls->udp) {
+            has_pending = 1;
+            break;
+        }
+    }
+    if (!has_pending) return;
+
+    if (ctx->engine && !ctx->processing) {
+        ctx->processing = 1;
+        lsquic_engine_process_conns(ctx->engine);
+        ctx->processing = 0;
+        lsquic_engine_send_unsent_packets(ctx->engine);
+    }
+
+    for (us_quic_listen_socket_t *ls = ctx->listeners, *next; ls; ls = next) {
+        next = ls->next;
+        if (ls->close_pending && ls->udp) {
+            ls->close_pending = 0;
+            us_udp_socket_close(ls->udp);
+        }
+    }
+}
+
 void us_quic_loop_process(struct us_loop_t *loop) {
     int min_diff = 0, have_tick = 0;
     for (us_quic_socket_context_t *ctx = loop->data.quic_head; ctx; ctx = ctx->next) {
@@ -166,6 +195,7 @@ void us_quic_loop_process(struct us_loop_t *loop) {
         ctx->pending_write_bytes = 0;
         lsquic_engine_process_conns(ctx->engine);
         ctx->processing = 0;
+        us_quic_flush_pending_closes(ctx);
         int diff;
         if (lsquic_engine_earliest_adv_tick(ctx->engine, &diff)) {
             if (!have_tick || diff < min_diff) min_diff = diff;
@@ -204,6 +234,7 @@ static void us_quic_process(us_quic_socket_context_t *ctx) {
     ctx->processing = 1;
     lsquic_engine_process_conns(ctx->engine);
     ctx->processing = 0;
+    us_quic_flush_pending_closes(ctx);
 }
 
 /* ───── packets out ───── */
@@ -370,21 +401,56 @@ static void us_quic_udp_on_close(struct us_udp_socket_t *u) {
 
 /* ───── SSL ───── */
 
-/* Exact match, then `*.tail` wildcards (matches "a.tail" but not "tail"). */
+/* Normalize hostname to ASCII lowercase with trailing '.' stripped. */
+static char *us_quic_normalize_sni(const char *hostname, size_t *out_len) {
+    size_t len = strlen(hostname);
+    while (len > 0 && hostname[len - 1] == '.') len--;
+    char *out = (char *) malloc(len + 1);
+    if (!out) return NULL;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char) hostname[i];
+        out[i] = (c >= 'A' && c <= 'Z') ? (char) (c + 32) : (char) c;
+    }
+    out[len] = '\0';
+    if (out_len) *out_len = len;
+    return out;
+}
+
+/* Exact match, then single-label `*.tail` wildcards (matches "a.tail" but not "a.b.tail" or "tail"). */
 static SSL_CTX *us_quic_match_sni(us_quic_socket_context_t *ctx, const char *sni) {
     if (!sni) return ctx->ssl_ctx;
     size_t sl = strlen(sni);
+    while (sl > 0 && sni[sl - 1] == '.') sl--;
+    char stack_buf[256];
+    char *norm = sl < sizeof(stack_buf) ? stack_buf : (char *) malloc(sl + 1);
+    if (!norm) return ctx->ssl_ctx;
+    for (size_t i = 0; i < sl; i++) {
+        unsigned char c = (unsigned char) sni[i];
+        norm[i] = (c >= 'A' && c <= 'Z') ? (char) (c + 32) : (char) c;
+    }
+    norm[sl] = '\0';
+
+    SSL_CTX *matched = ctx->ssl_ctx;
     for (unsigned i = 0; i < ctx->sni_count; i++) {
-        if (strcmp(ctx->sni[i].name, sni) == 0) return ctx->sni[i].ctx;
+        if (strcmp(ctx->sni[i].name, norm) == 0) {
+            matched = ctx->sni[i].ctx;
+            goto out;
+        }
     }
     for (unsigned i = 0; i < ctx->sni_count; i++) {
         const char *n = ctx->sni[i].name;
         if (n[0] == '*' && n[1] == '.') {
             size_t tl = strlen(n + 1);
-            if (sl > tl && memcmp(sni + sl - tl, n + 1, tl) == 0) return ctx->sni[i].ctx;
+            if (sl > tl && memcmp(norm + sl - tl, n + 1, tl) == 0 &&
+                memchr(norm, '.', sl - tl) == NULL) {
+                matched = ctx->sni[i].ctx;
+                goto out;
+            }
         }
     }
-    return ctx->ssl_ctx;
+out:
+    if (norm != stack_buf) free(norm);
+    return matched;
 }
 
 static SSL_CTX *us_quic_get_ssl_ctx(void *peer_ctx, const struct sockaddr *local) {
@@ -467,6 +533,16 @@ static struct lsxpack_header *us_quic_hsi_prepare(void *hset_p, struct lsxpack_h
 static int us_quic_hsi_process(void *hset_p, struct lsxpack_header *hdr) {
     struct us_quic_hset *h = (struct us_quic_hset *) hset_p;
     if (hdr == NULL) return 0; /* end of headers */
+    const char *name_p = h->buf + hdr->name_offset;
+    const char *val_p = h->buf + hdr->val_offset;
+    for (unsigned int i = 0; i < hdr->name_len; i++) {
+        char c = name_p[i];
+        if (c == '\r' || c == '\n' || c == '\0') return -1;
+    }
+    for (unsigned int i = 0; i < hdr->val_len; i++) {
+        char c = val_p[i];
+        if (c == '\r' || c == '\n' || c == '\0') return -1;
+    }
     h->size += (size_t) hdr->name_len + hdr->val_len + 32;
     h->fields++;
     if (h->size > h->max_size || h->fields > h->max_fields) {
@@ -484,13 +560,22 @@ static int us_quic_hsi_process(void *hset_p, struct lsxpack_header *hdr) {
         h->headers = nh;
         h->hcap = ncap;
     }
+    unsigned int val_off = (unsigned int) hdr->val_offset;
+    unsigned int val_len = hdr->val_len;
+    while (val_len > 0 && (h->buf[val_off] == ' ' || h->buf[val_off] == '\t')) {
+        val_off++;
+        val_len--;
+    }
+    while (val_len > 0 && (h->buf[val_off + val_len - 1] == ' ' || h->buf[val_off + val_len - 1] == '\t')) {
+        val_len--;
+    }
     /* lsxpack wrote name+value into h->buf at h->len; record offsets, then
      * advance len so the next header lands after this one. We store offsets
      * (cast to pointer-sized) and resolve them after the buffer stops moving. */
     h->headers[h->count].name = (const char *)(uintptr_t) hdr->name_offset;
     h->headers[h->count].name_len = hdr->name_len;
-    h->headers[h->count].value = (const char *)(uintptr_t) hdr->val_offset;
-    h->headers[h->count].value_len = hdr->val_len;
+    h->headers[h->count].value = (const char *)(uintptr_t) val_off;
+    h->headers[h->count].value_len = val_len;
     h->headers[h->count].qpack_index = -1;
     h->count++;
     h->len = (unsigned int) hdr->val_offset + hdr->val_len + hdr->dec_overhead;
@@ -621,6 +706,10 @@ static void us_quic_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
         if (ctx->on_stream_data)
             ctx->on_stream_data(s, ctx->read_buf, (unsigned int) r, 0);
         if (!s->stream) return;
+    }
+    if (r < 0 && errno != EWOULDBLOCK && errno != EAGAIN) {
+        lsquic_stream_close(stream);
+        return;
     }
     if (r == 0 && !s->fin_delivered) {
         /* lsquic returns 0 even if this read decoded one more header block. */
@@ -782,14 +871,22 @@ int us_quic_socket_context_add_server_name(us_quic_socket_context_t *ctx,
     SSL_CTX *ssl = us_ssl_ctx_build_raw(options, &ssl_err);
     if (!ssl) return -1;
     us_quic_prepare_ssl_ctx(ssl);
+    char *name = us_quic_normalize_sni(hostname, NULL);
+    if (!name) { SSL_CTX_free(ssl); return -1; }
+    for (unsigned i = 0; i < ctx->sni_count; i++) {
+        if (strcmp(ctx->sni[i].name, name) == 0) {
+            SSL_CTX_free(ctx->sni[i].ctx);
+            ctx->sni[i].ctx = ssl;
+            free(name);
+            return 0;
+        }
+    }
     if (ctx->sni_count == ctx->sni_cap) {
         unsigned ncap = ctx->sni_cap ? ctx->sni_cap * 2 : 4;
         struct us_quic_sni *n = (struct us_quic_sni *) realloc(ctx->sni, ncap * sizeof(*n));
-        if (!n) { SSL_CTX_free(ssl); return -1; }
+        if (!n) { free(name); SSL_CTX_free(ssl); return -1; }
         ctx->sni = n; ctx->sni_cap = ncap;
     }
-    char *name = strdup(hostname);
-    if (!name) { SSL_CTX_free(ssl); return -1; }
     ctx->sni[ctx->sni_count].name = name;
     ctx->sni[ctx->sni_count].ctx = ssl;
     ctx->sni_count++;
@@ -887,6 +984,21 @@ us_quic_listen_socket_t *us_quic_socket_context_listen(
     ls->udp = us_create_udp_socket(ctx->loop,
         us_quic_udp_on_data, us_quic_udp_on_drain, us_quic_udp_on_close, NULL,
         host, (unsigned short) port, flags, &err, ls);
+    if (!ls->udp) {
+        for (us_quic_socket_context_t *qc = ctx->loop->data.quic_head; qc; qc = qc->next) {
+            for (us_quic_listen_socket_t *pending_ls = qc->listeners; pending_ls; pending_ls = pending_ls->next) {
+                if (pending_ls->close_pending && pending_ls->udp &&
+                    us_quic_listen_socket_port(pending_ls) == port) {
+                    pending_ls->close_pending = 0;
+                    us_udp_socket_close(pending_ls->udp);
+                }
+            }
+        }
+        err = 0;
+        ls->udp = us_create_udp_socket(ctx->loop,
+            us_quic_udp_on_data, us_quic_udp_on_drain, us_quic_udp_on_close, NULL,
+            host, (unsigned short) port, flags, &err, ls);
+    }
     if (!ls->udp) { free(ls); return NULL; }
     us_quic_set_dontfrag(ls->udp);
 
@@ -900,15 +1012,19 @@ us_quic_listen_socket_t *us_quic_socket_context_listen(
 }
 
 void us_quic_listen_socket_close(us_quic_listen_socket_t *ls) {
-    if (!ls || !ls->udp) return;
+    if (!ls || !ls->udp || ls->close_pending) return;
     /* Send CONNECTION_CLOSE on every live conn before the fd disappears;
      * cooldown alone only schedules GOAWAY, which leaves peers waiting on
      * in-flight streams that this abrupt close will never serve. */
     if (ls->ctx->engine) {
         for (us_quic_socket_t *qs = ls->ctx->conns; qs; qs = qs->next) {
-            if (qs->conn) lsquic_conn_close(qs->conn);
+            if (qs->conn) lsquic_conn_abort_error(qs->conn, 0, 0, "closing");
         }
         lsquic_engine_cooldown(ls->ctx->engine);
+        if (ls->ctx->processing) {
+            ls->close_pending = 1;
+            return;
+        }
         us_quic_process(ls->ctx);
         lsquic_engine_send_unsent_packets(ls->ctx->engine);
     }
@@ -981,7 +1097,12 @@ int us_quic_stream_send_informational(us_quic_stream_t *s, const char *status3) 
     struct lsxpack_header xh;
     lsxpack_header_set_offset2(&xh, buf, 0, 7, 7, 3);
     lsquic_http_headers_t lh = { .count = 1, .headers = &xh };
-    return lsquic_stream_send_headers(s->stream, &lh, 0);
+    int r = lsquic_stream_send_headers(s->stream, &lh, 0);
+    if (r == 0) {
+        lsquic_stream_flush(s->stream);
+        s->ctx->pending_write_bytes++;
+    }
+    return r;
 }
 
 int us_quic_stream_send_headers(us_quic_stream_t *s,
@@ -1034,7 +1155,11 @@ int us_quic_stream_send_headers(us_quic_stream_t *s,
 }
 
 void us_quic_stream_shutdown(us_quic_stream_t *s) {
-    if (s->stream) lsquic_stream_shutdown(s->stream, 1);
+    if (s->stream) {
+        lsquic_stream_shutdown(s->stream, 1);
+        lsquic_stream_flush(s->stream);
+        s->ctx->pending_write_bytes++;
+    }
 }
 
 /* lsquic_stream_write buffers until a full packet or shutdown; force the
@@ -1471,6 +1596,7 @@ unsigned us_quic_socket_streams_avail(us_quic_socket_t *s) {
      * that point are reset by the server (RFC 9114 §5.2), so report 0 here so
      * the caller opens a fresh connection instead. */
     if (!s->conn || s->going_away) return 0;
+    if (lsquic_conn_status(s->conn, NULL, 0) != LSCONN_ST_CONNECTED) return 0;
     return lsquic_conn_n_avail_streams(s->conn);
 }
 

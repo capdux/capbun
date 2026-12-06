@@ -370,7 +370,7 @@ static JSValue handleVirtualModuleResult(
         }
     };
 
-    const auto resolve = [&](JSValue code) -> JSValue {
+    [[maybe_unused]] const auto resolve = [&](JSValue code) -> JSValue {
         res->success = true;
         if constexpr (allowPromise) {
             scope.release();

@@ -35,6 +35,7 @@ void *sni_find(void *sni, const char *hostname);
 #include <openssl/bio.h>
 #include <openssl/dh.h>
 #include <openssl/err.h>
+#include <openssl/pool.h>
 #include <openssl/ssl.h>
 #elif LIBUS_USE_WOLFSSL
 #include <wolfssl/openssl/bio.h>
@@ -92,6 +93,7 @@ struct sni_node_t {
 };
 
 static _Atomic long ssl_ctx_live = 0;
+static atomic_uint_fast64_t ssl_ctx_sid_counter = 1;
 
 long us_ssl_ctx_live_count(void) {
   return atomic_load(&ssl_ctx_live);
@@ -120,6 +122,7 @@ static int us_sni_ex_idx = -1;
 static int us_ctx_cache_ex_idx = -1;
 static int us_ssl_reneg_state_idx = -1;
 static int us_ssl_listener_ex_idx = -1;
+static int us_ssl_sni_ex_idx = -1;
 static int us_ssl_session_sink_idx = -1;
 #ifdef _WIN32
 static INIT_ONCE us_ex_idx_once = INIT_ONCE_STATIC_INIT;
@@ -177,12 +180,30 @@ static int us_ssl_new_session_cb(SSL *ssl, SSL_SESSION *session) {
 extern void bun_ssl_ctx_cache_on_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
                                       int index, long argl, void *argp);
 
+struct us_sni_tree_t {
+  void *tree;
+  int refs;
+};
+
+static void sni_node_destructor(void *user);
+static void sni_ex_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                        int index, long argl, void *argp) {
+  (void)parent; (void)ad; (void)index; (void)argl; (void)argp;
+  struct us_sni_tree_t *sni = (struct us_sni_tree_t *)ptr;
+  if (!sni) return;
+  if (--sni->refs == 0) {
+    sni_free(sni->tree, sni_node_destructor);
+    us_free(sni);
+  }
+}
+
 static void us_ex_idx_init(void) {
   us_ctx_ex_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, us_ctx_ex_free);
   us_sni_ex_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, NULL);
   us_ctx_cache_ex_idx = SSL_CTX_get_ex_new_index(0, NULL, NULL, NULL, bun_ssl_ctx_cache_on_free);
   us_ssl_reneg_state_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_reneg_state_free);
   us_ssl_listener_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
+  us_ssl_sni_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, sni_ex_free);
   us_ssl_session_sink_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_session_sink_free);
 }
 
@@ -607,6 +628,8 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
   /* Register the live-count free_func first thing so every exit (including
    * build_fail) balances. The packed reneg policy reuses the same slot. */
   SSL_CTX_set_ex_data(ssl_context, us_ssl_ctx_ex_idx(), NULL);
+  uint64_t sid_id = (uint64_t)atomic_fetch_add(&ssl_ctx_sid_counter, 1);
+  SSL_CTX_set_session_id_context(ssl_context, (const unsigned char *)&sid_id, sizeof(sid_id));
 
   /* Default options we rely on — changing these breaks the BIO logic. */
   SSL_CTX_set_read_ahead(ssl_context, 1);
@@ -631,25 +654,193 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
-  } else if (options.cert && options.cert_count > 0) {
-    for (unsigned int i = 0; i < options.cert_count; i++) {
-      if (us_ssl_ctx_use_certificate_chain(ssl_context, options.cert[i]) != 1) {
+    if (options.key_file_name) {
+      if (SSL_CTX_use_PrivateKey_file(ssl_context, options.key_file_name, SSL_FILETYPE_PEM) != 1) {
         ssl_ctx_build_fail(ssl_context);
         return NULL;
       }
+    } else if (options.key && options.key_count > 0) {
+      for (unsigned int i = 0; i < options.key_count; i++) {
+        if (us_ssl_ctx_use_privatekey_content(ssl_context, options.key[i], SSL_FILETYPE_PEM) != 1) {
+          ssl_ctx_build_fail(ssl_context);
+          return NULL;
+        }
+      }
     }
-  }
+  } else if (options.cert && options.cert_count > 0 && options.key && options.key_count > 0) {
+    struct parsed_cert_chain {
+      X509 *leaf;
+      STACK_OF(X509) *chain;
+    };
+    struct parsed_cert_chain *certs =
+        (struct parsed_cert_chain *)calloc(options.cert_count, sizeof(struct parsed_cert_chain));
+    EVP_PKEY **keys = (EVP_PKEY **)calloc(options.key_count, sizeof(EVP_PKEY *));
+    int ok = (certs != NULL && keys != NULL);
 
-  if (options.key_file_name) {
-    if (SSL_CTX_use_PrivateKey_file(ssl_context, options.key_file_name, SSL_FILETYPE_PEM) != 1) {
+    if (ok) {
+      for (unsigned int i = 0; i < options.cert_count && ok; i++) {
+        if (options.cert[i] == NULL) { ok = 0; break; }
+        BIO *in = BIO_new_mem_buf(options.cert[i], strlen(options.cert[i]));
+        if (!in) {
+          OPENSSL_PUT_ERROR(SSL, ERR_R_BUF_LIB);
+          ok = 0;
+          break;
+        }
+        ERR_clear_error();
+        certs[i].leaf = PEM_read_bio_X509_AUX(
+            in, NULL, SSL_CTX_get_default_passwd_cb(ssl_context),
+            SSL_CTX_get_default_passwd_cb_userdata(ssl_context));
+        if (!certs[i].leaf) {
+          OPENSSL_PUT_ERROR(SSL, ERR_R_PEM_LIB);
+          ok = 0;
+          BIO_free(in);
+          break;
+        }
+        certs[i].chain = sk_X509_new_null();
+        if (!certs[i].chain) {
+          ok = 0;
+          BIO_free(in);
+          break;
+        }
+        X509 *ca = NULL;
+        while ((ca = PEM_read_bio_X509(
+                    in, NULL, SSL_CTX_get_default_passwd_cb(ssl_context),
+                    SSL_CTX_get_default_passwd_cb_userdata(ssl_context))) != NULL) {
+          if (!sk_X509_push(certs[i].chain, ca)) {
+            X509_free(ca);
+            ok = 0;
+            break;
+          }
+        }
+        if (ok) {
+          uint32_t pem_err = ERR_peek_last_error();
+          if (ERR_GET_LIB(pem_err) == ERR_LIB_PEM &&
+              ERR_GET_REASON(pem_err) == PEM_R_NO_START_LINE) {
+            ERR_clear_error();
+          } else if (pem_err != 0) {
+            ok = 0;
+          }
+        }
+        BIO_free(in);
+      }
+    }
+
+    if (ok) {
+      for (unsigned int j = 0; j < options.key_count && ok; j++) {
+        if (options.key[j] == NULL) { ok = 0; break; }
+        BIO *in = BIO_new_mem_buf(options.key[j], strlen(options.key[j]));
+        if (!in) {
+          OPENSSL_PUT_ERROR(SSL, ERR_R_BUF_LIB);
+          ok = 0;
+          break;
+        }
+        ERR_clear_error();
+        keys[j] = PEM_read_bio_PrivateKey(
+            in, NULL, SSL_CTX_get_default_passwd_cb(ssl_context),
+            SSL_CTX_get_default_passwd_cb_userdata(ssl_context));
+        if (!keys[j]) {
+          OPENSSL_PUT_ERROR(SSL, ERR_R_PEM_LIB);
+          ok = 0;
+        }
+        BIO_free(in);
+      }
+    }
+
+    if (ok) {
+      for (unsigned int i = options.cert_count; i-- > 0; ) {
+        EVP_PKEY *matched_key = NULL;
+        for (unsigned int j = 0; j < options.key_count; j++) {
+          if (X509_check_private_key(certs[i].leaf, keys[j]) == 1) {
+            matched_key = keys[j];
+            break;
+          }
+          ERR_clear_error();
+        }
+        if (!matched_key) {
+          OPENSSL_PUT_ERROR(X509, X509_R_KEY_VALUES_MISMATCH);
+          ok = 0;
+          break;
+        }
+        size_t chain_len = sk_X509_num(certs[i].chain);
+        size_t total = 1 + chain_len;
+        CRYPTO_BUFFER **bufs = (CRYPTO_BUFFER **)calloc(total, sizeof(CRYPTO_BUFFER *));
+        SSL_CREDENTIAL *cred = NULL;
+        if (!bufs) {
+          ok = 0;
+        } else {
+          for (size_t k = 0; k < total; k++) {
+            X509 *x = (k == 0) ? certs[i].leaf : sk_X509_value(certs[i].chain, k - 1);
+            unsigned char *der = NULL;
+            int der_len = i2d_X509(x, &der);
+            if (der_len < 0 || !der) {
+              ok = 0;
+              break;
+            }
+            bufs[k] = CRYPTO_BUFFER_new(der, (size_t)der_len, NULL);
+            OPENSSL_free(der);
+            if (!bufs[k]) {
+              ok = 0;
+              break;
+            }
+          }
+          if (ok) {
+            cred = SSL_CREDENTIAL_new_x509();
+            if (!cred ||
+                SSL_CREDENTIAL_set1_cert_chain(cred, bufs, total) != 1 ||
+                SSL_CREDENTIAL_set1_private_key(cred, matched_key) != 1 ||
+                SSL_CTX_add1_credential(ssl_context, cred) != 1) {
+              ok = 0;
+            }
+          }
+        }
+        if (cred) SSL_CREDENTIAL_free(cred);
+        if (bufs) {
+          for (size_t k = 0; k < total; k++) {
+            if (bufs[k]) CRYPTO_BUFFER_free(bufs[k]);
+          }
+          free(bufs);
+        }
+        if (!ok) break;
+      }
+    }
+
+    if (certs) {
+      for (unsigned int i = 0; i < options.cert_count; i++) {
+        X509_free(certs[i].leaf);
+        sk_X509_pop_free(certs[i].chain, X509_free);
+      }
+      free(certs);
+    }
+    if (keys) {
+      for (unsigned int j = 0; j < options.key_count; j++) {
+        EVP_PKEY_free(keys[j]);
+      }
+      free(keys);
+    }
+    if (!ok) {
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
-  } else if (options.key && options.key_count > 0) {
-    for (unsigned int i = 0; i < options.key_count; i++) {
-      if (us_ssl_ctx_use_privatekey_content(ssl_context, options.key[i], SSL_FILETYPE_PEM) != 1) {
+  } else {
+    if (options.cert && options.cert_count > 0) {
+      for (unsigned int i = 0; i < options.cert_count; i++) {
+        if (us_ssl_ctx_use_certificate_chain(ssl_context, options.cert[i]) != 1) {
+          ssl_ctx_build_fail(ssl_context);
+          return NULL;
+        }
+      }
+    }
+    if (options.key_file_name) {
+      if (SSL_CTX_use_PrivateKey_file(ssl_context, options.key_file_name, SSL_FILETYPE_PEM) != 1) {
         ssl_ctx_build_fail(ssl_context);
         return NULL;
+      }
+    } else if (options.key && options.key_count > 0) {
+      for (unsigned int i = 0; i < options.key_count; i++) {
+        if (us_ssl_ctx_use_privatekey_content(ssl_context, options.key[i], SSL_FILETYPE_PEM) != 1) {
+          ssl_ctx_build_fail(ssl_context);
+          return NULL;
+        }
       }
     }
   }
@@ -673,11 +864,13 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
-    SSL_CTX_set_verify(ssl_context,
-        (options.request_cert && options.reject_unauthorized)
-            ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
-            : SSL_VERIFY_PEER,
-        us_verify_callback);
+    if (options.request_cert) {
+      SSL_CTX_set_verify(ssl_context,
+          options.reject_unauthorized
+              ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+              : SSL_VERIFY_PEER,
+          us_verify_callback);
+    }
 
   } else if (options.ca && options.ca_count > 0) {
     X509_STORE *cert_store = NULL;
@@ -697,8 +890,10 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
         return NULL;
       }
       ERR_clear_error();
+    }
+    if (options.request_cert) {
       SSL_CTX_set_verify(ssl_context,
-          (options.request_cert && options.reject_unauthorized)
+          options.reject_unauthorized
               ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
               : SSL_VERIFY_PEER,
           us_verify_callback);
@@ -787,7 +982,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     X509_VERIFY_PARAM_set_flags(SSL_CTX_get0_param(ssl_context), X509_V_FLAG_PARTIAL_CHAIN);
   }
 
-  SSL_CTX_set_session_cache_mode(ssl_context, SSL_SESS_CACHE_CLIENT | SSL_SESS_CACHE_NO_INTERNAL);
+  SSL_CTX_set_session_cache_mode(ssl_context, SSL_SESS_CACHE_BOTH);
   SSL_CTX_sess_set_new_cb(ssl_context, us_ssl_new_session_cb);
   us_ssl_ctx_reject_blocked_keys(ssl_context);
 
@@ -859,8 +1054,11 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
      * never aborts here — JS reads verify_error and decides. */
     if (SSL_CTX_get_verify_mode(ctx) == SSL_VERIFY_NONE) {
       SSL_set_verify(ssl, SSL_VERIFY_PEER, us_verify_callback);
-      X509_STORE *roots = us_get_shared_default_ca_store();
-      if (roots) SSL_set0_verify_cert_store(ssl, roots);
+      X509_STORE *ctx_store = SSL_CTX_get_cert_store(ctx);
+      if (!ctx_store || sk_X509_OBJECT_num(X509_STORE_get0_objects(ctx_store)) == 0) {
+        X509_STORE *roots = us_get_shared_default_ca_store();
+        if (roots) SSL_set0_verify_cert_store(ssl, roots);
+      }
     }
   } else {
     SSL_set_accept_state(ssl);
@@ -868,6 +1066,10 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
     /* sni_cb recovers ls per-SSL — never via the shared SSL_CTX. */
     us_ex_idx_ensure();
     SSL_set_ex_data(ssl, us_ssl_listener_ex_idx, listener);
+    if (listener && listener->sni) {
+      listener->sni->refs++;
+      SSL_set_ex_data(ssl, us_ssl_sni_ex_idx, listener->sni);
+    }
   }
 
   s->ssl = ssl;
@@ -1315,13 +1517,8 @@ restart:
               X509_free(peer_cert);
             }
           }
-          if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-              has_peer_cert &&
-              us_internal_ssl_verify_error(s).error != 0) {
-            ssl_trigger_handshake(s, 0);
-            if (ssl_gone(s)) return NULL;
-          } else if (ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
-                     ERR_GET_REASON(ssl_err) == SSL_R_TLSV1_ALERT_CERTIFICATE_REQUIRED) {
+          if (ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+              ERR_GET_REASON(ssl_err) == SSL_R_TLSV1_ALERT_CERTIFICATE_REQUIRED) {
             s->ssl_handshake_state = HANDSHAKE_COMPLETED;
             struct us_bun_verify_error_t verify_error = {
                 .error = X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT,
@@ -1330,7 +1527,8 @@ restart:
             us_dispatch_handshake(s, 0, verify_error);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL) {
+                     ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+                     ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
               s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
               read = 0;
@@ -1338,6 +1536,11 @@ restart:
             }
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     has_peer_cert &&
+                     us_internal_ssl_verify_error(s).error != 0) {
+            ssl_trigger_handshake(s, 0);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;
@@ -1549,26 +1752,49 @@ static void sni_node_destructor(void *user) {
   us_free(node);
 }
 
+static struct us_sni_tree_t *us_sni_tree_new(void) {
+  struct us_sni_tree_t *sni = us_malloc(sizeof(struct us_sni_tree_t));
+  sni->tree = sni_new();
+  sni->refs = 1;
+  return sni;
+}
+
 static struct sni_node_t *resolve_listener_ctx(struct us_listen_socket_t *ls, const char *hostname) {
   if (!ls->sni) return NULL;
   if (ls->on_server_name) {
     ls->on_server_name(ls, hostname);
   }
-  return (struct sni_node_t *)sni_find(ls->sni, hostname);
+  return (struct sni_node_t *)sni_find(ls->sni->tree, hostname);
 }
 
 static int sni_cb(SSL *ssl, int *al, void *arg) {
-  (void)al; (void)arg;
+  (void)arg;
   if (!ssl || us_ssl_listener_ex_idx < 0) return SSL_TLSEXT_ERR_NOACK;
   /* The listener is per-SSL (set at accept), not the CTX-level arg — the
    * SSL_CTX is shared and may outlive any one listener. */
   struct us_listen_socket_t *ls =
       (struct us_listen_socket_t *)SSL_get_ex_data(ssl, us_ssl_listener_ex_idx);
-  if (!ls) return SSL_TLSEXT_ERR_OK;
   const char *hostname = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
   if (hostname && hostname[0]) {
-    struct sni_node_t *node = resolve_listener_ctx(ls, hostname);
-    if (node) SSL_set_SSL_CTX(ssl, node->ctx);
+    struct sni_node_t *node = NULL;
+    if (ls) {
+      node = resolve_listener_ctx(ls, hostname);
+    } else if (us_ssl_sni_ex_idx >= 0) {
+      struct us_sni_tree_t *sni =
+          (struct us_sni_tree_t *)SSL_get_ex_data(ssl, us_ssl_sni_ex_idx);
+      if (sni) {
+        node = (struct sni_node_t *)sni_find(sni->tree, hostname);
+      }
+    }
+    if (node) {
+      SSL_set_SSL_CTX(ssl, node->ctx);
+      SSL_set_verify(ssl, SSL_CTX_get_verify_mode(node->ctx),
+                     SSL_CTX_get_verify_callback(node->ctx));
+      STACK_OF(X509_NAME) *ca_list = SSL_CTX_get_client_CA_list(node->ctx);
+      if (ca_list) {
+        SSL_set_client_CA_list(ssl, SSL_dup_CA_list(ca_list));
+      }
+    }
   }
   return SSL_TLSEXT_ERR_OK;
 }
@@ -1580,7 +1806,7 @@ int us_listen_socket_add_server_name(struct us_listen_socket_t *ls,
   if (!default_ctx) return -1;
 
   if (!ls->sni) {
-    ls->sni = sni_new();
+    ls->sni = us_sni_tree_new();
     /* Idempotent across listeners sharing this SSL_CTX — the callback reads
      * the listener off the SSL, not the arg. */
     SSL_CTX_set_tlsext_servername_callback(default_ctx, sni_cb);
@@ -1595,7 +1821,10 @@ int us_listen_socket_add_server_name(struct us_listen_socket_t *ls,
   us_ex_idx_ensure();
   SSL_CTX_set_ex_data(ctx, us_sni_ex_idx, user);
 
-  if (sni_add(ls->sni, hostname_pattern, node)) {
+  struct sni_node_t *old = (struct sni_node_t *)sni_remove(ls->sni->tree, hostname_pattern);
+  if (old) sni_node_destructor(old);
+
+  if (sni_add(ls->sni->tree, hostname_pattern, node)) {
     /* Duplicate hostname — propagate so App.h's `if (result != 0)` rollback
      * (which frees the per-domain HttpRouter it just built) actually fires. */
     sni_node_destructor(node);
@@ -1607,14 +1836,14 @@ int us_listen_socket_add_server_name(struct us_listen_socket_t *ls,
 void us_listen_socket_remove_server_name(struct us_listen_socket_t *ls,
                                          const char *hostname_pattern) {
   if (!ls->sni) return;
-  struct sni_node_t *node = (struct sni_node_t *)sni_remove(ls->sni, hostname_pattern);
+  struct sni_node_t *node = (struct sni_node_t *)sni_remove(ls->sni->tree, hostname_pattern);
   sni_node_destructor(node);
 }
 
 void *us_listen_socket_find_server_name_userdata(struct us_listen_socket_t *ls,
                                                  const char *hostname_pattern) {
   if (!ls->sni) return NULL;
-  struct sni_node_t *node = (struct sni_node_t *)sni_find(ls->sni, hostname_pattern);
+  struct sni_node_t *node = (struct sni_node_t *)sni_find(ls->sni->tree, hostname_pattern);
   return node ? node->user : NULL;
 }
 
@@ -1622,7 +1851,7 @@ void us_listen_socket_on_server_name(struct us_listen_socket_t *ls,
                                      void (*cb)(struct us_listen_socket_t *, const char *)) {
   ls->on_server_name = cb;
   if (ls->ssl_ctx && !ls->sni) {
-    ls->sni = sni_new();
+    ls->sni = us_sni_tree_new();
     SSL_CTX_set_tlsext_servername_callback(ls->ssl_ctx, sni_cb);
   }
 }
@@ -1666,7 +1895,10 @@ void us_internal_listen_socket_ssl_free(struct us_listen_socket_t *ls) {
     ls->ssl_ctx = NULL;
   }
   if (ls->sni) {
-    sni_free(ls->sni, sni_node_destructor);
+    if (--ls->sni->refs == 0) {
+      sni_free(ls->sni->tree, sni_node_destructor);
+      us_free(ls->sni);
+    }
     ls->sni = NULL;
   }
 }

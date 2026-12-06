@@ -515,17 +515,22 @@ export class SocketHandler<const is_ssl: bool> {
         } else bun.handleOom(bun.default_allocator.dupeZ(u8, host));
         let host_guard = HostZFreeGuard{ slice: hostZ, should_free: host.len >= stack.len };
 
-        return switch (g.connect(kind, ssl_ctx, host_guard.slice, @intCast(port), opts, @sizeOf(OwnerPtr))) {
-            .failed => error.FailedToOpenSocket,
-            .socket => |s| blk: {
+        switch (g.connect(kind, ssl_ctx, host_guard.slice, @intCast(port), opts, @sizeOf(OwnerPtr))) {
+            .failed => {
+                if (bun.Environment.isLinux) {
+                    if (bun.sys.getErrno(@as(i32, -1)) == .NOSPC) return error.ENOSPC;
+                }
+                return error.FailedToOpenSocket;
+            },
+            .socket => |s| {
                 s.ext(OwnerPtr).* = owner;
-                break :blk Self { socket = InternalSocket.connected(s) };
+                return Self { socket = InternalSocket.connected(s) };
             },
-            .connecting => |cs| blk: {
+            .connecting => |cs| {
                 cs.ext(OwnerPtr).* = owner;
-                break :blk Self { socket = InternalSocket.connecting(cs) };
+                return Self { socket = InternalSocket.connecting(cs) };
             },
-        };
+        }
     }
 
     pub static fn connectUnixGroup(
@@ -540,7 +545,12 @@ export class SocketHandler<const is_ssl: bool> {
         const OwnerPtr = OptPtr(Owner);
         const opts: c_int = if (allow_half_open) bun.uws.LIBUS_SOCKET_ALLOW_HALF_OPEN else 0;
         const s_opt = g.connectUnix(kind, ssl_ctx, path, opts, @sizeOf(OwnerPtr));
-        if (s_opt == null) return error.FailedToOpenSocket;
+        if (s_opt == null) {
+            if (bun.Environment.isLinux) {
+                if (bun.sys.getErrno(@as(i32, -1)) == .NOSPC) return error.ENOSPC;
+            }
+            return error.FailedToOpenSocket;
+        }
         const s = s_opt.?;
         s.ext(OwnerPtr).* = owner;
         return Self { socket = InternalSocket.connected(s) };

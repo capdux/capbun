@@ -1,6 +1,7 @@
 import bun from "bun";
 import WsClientPkg from "../websocket_client.zig";
 import UpgradeClientPkg from "./WebSocketUpgradeClient.zig";
+import CppWebSocketPkg from "./CppWebSocket.zig";
 import SslWrapperPkg from "../../runtime/socket/ssl_wrapper.zig";
 
 const ErrorCode = WsClientPkg.ErrorCode;
@@ -62,6 +63,22 @@ export enum UpgradeClientUnion {
 
     pub fn isNone(): bool {
         return _ == .none;
+    }
+
+    pub fn outgoingWebSocket(): (*CppWebSocketPkg.CppWebSocket)? {
+        return switch (_) {
+            .http => |client| client.outgoing_websocket,
+            .https => |client| client.outgoing_websocket,
+            .none => null,
+        };
+    }
+
+    pub fn globalObject(): (*jsc.JSGlobalObject)? {
+        return switch (_) {
+            .http => |client| client.globalThis,
+            .https => |client| client.globalThis,
+            .none => null,
+        };
     }
 }
 
@@ -230,7 +247,14 @@ comptime {
                 if (ssl_ptr := wrapper.ssl) {
                     if (hostname := _.#sni_hostname) {
                         const clean_hostname = stripIPv6Brackets(hostname);
-                        if (!BoringSSL.checkServerIdentity(ssl_ptr, clean_hostname)) {
+                        const identity_ok = if (ws := _.#upgrade_client.outgoingWebSocket())
+                            (if (global_this := _.#upgrade_client.globalObject())
+                                UpgradeClientPkg.checkServerIdentityOrFallback(ws, global_this, ssl_ptr, clean_hostname)
+                            else
+                                BoringSSL.checkServerIdentity(ssl_ptr, clean_hostname))
+                        else
+                            BoringSSL.checkServerIdentity(ssl_ptr, clean_hostname);
+                        if (!identity_ok) {
                             _.#upgrade_client.terminate(ErrorCode.tls_handshake_failed);
                             return;
                         }
