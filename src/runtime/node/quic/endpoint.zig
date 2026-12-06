@@ -870,7 +870,7 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
                         if (self.liveSession(removed.sess)) |live| {
                             _ = &live;
                             _ = live.bindConn(conn);
-                            _ = live.pushEvent(session.SessionEvent{ .handshake_done = true });
+                            _ = live.noteHandshakeOk(conn);
                             return (blk: {
                             break :blk @as(?*anyopaque, live);
 
@@ -902,7 +902,7 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
             if (self.inner.sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_11| { _ = &__ce_11; _ = bun.outOfMemory(); }
             if (self.inner.pending_new_sessions.append(bun.default_allocator, sess)) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.outOfMemory(); }
             _ = self.addStat(IDX_STATS_SERVER_SESSIONS, 1);
-            _ = sess.pushEvent(session.SessionEvent{ .handshake_done = true });
+            _ = sess.noteHandshakeOk(conn);
             return (blk: {
             break :blk @as(?*anyopaque, sess);
 

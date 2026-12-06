@@ -331,6 +331,11 @@ struct us_socket_t *us_socket_close(struct us_socket_t *s, int code, void *reaso
     return us_internal_socket_close_raw(s, code, reason);
 }
 
+struct us_socket_t *us_socket_close_now(struct us_socket_t *s) {
+    us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+    return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, NULL);
+}
+
 // This function is the same as us_socket_close but:
 // - does not emit on_close event
 // - does not close

@@ -822,7 +822,7 @@ pub @c struct QuicEndpoint {
                     removed.~init();
                     if (live := _.liveSession(removed.sess)) {
                         live.bindConn(conn);
-                        live.pushEvent(session.SessionEvent{ .handshake_done = true });
+                        live.noteHandshakeOk(conn);
                         return unsafe { live as *!? };
                     }
                     break;
@@ -852,7 +852,7 @@ pub @c struct QuicEndpoint {
         _.inner.sessions.append(bun.default_allocator, sess) catch bun.outOfMemory();
         _.inner.pending_new_sessions.append(bun.default_allocator, sess) catch bun.outOfMemory();
         _.addStat(IDX_STATS_SERVER_SESSIONS, 1);
-        sess.pushEvent(session.SessionEvent{ .handshake_done = true });
+        sess.noteHandshakeOk(conn);
         return unsafe { sess as *!? };
     }
 

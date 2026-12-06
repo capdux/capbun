@@ -1489,7 +1489,7 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
                         if (((reg_str == null) or ((!strings.hasPrefixComptime(reg_str.?, "https://")) and (!strings.hasPrefixComptime(reg_str.?, "http://"))))) {
                             if (reg_str) |s| {
                                 _ = &s;
-                                _ = Output.errGeneric("invalid `registry` value in `publishConfig`: {f}, expected a URL starting with 'https://' or 'http://'", .{ bun.fmt.redacted(bun.fmt.quote(s)) });
+                                _ = Output.errGeneric("invalid `registry` value in `publishConfig`: \"{f}\", expected a URL starting with 'https://' or 'http://'", .{ bun.fmt.redactedNpmUrl(s) });
                             } else {
                                 _ = Output.errGeneric("invalid `registry` value in `publishConfig`, expected a URL starting with 'https://' or 'http://'", .{});
                             }

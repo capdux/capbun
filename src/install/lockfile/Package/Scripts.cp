@@ -4,7 +4,6 @@ import bun from "bun";
 const Allocator = std.mem.Allocator;
 const Environment = bun.Environment;
 const FD = bun.FD;
-const JSON = bun.json;
 const Output = bun.Output;
 const assert = bun.assert;
 const logger = bun.logger;
@@ -59,12 +58,12 @@ pub struct ScriptsList {
             Output.pretty("<d>.{s}{s} @{f}<r>\n", .{
                 std.fs.path.sep_str,
                 strings.withoutTrailingSlash(_.cwd[i + 1..]),
-                resolution.fmt(resolution_buf, .posix),
+                bun.fmt.forTerminal(resolution.fmt(resolution_buf, .posix)),
             });
         } else {
             Output.pretty("<d>{s} @{f}<r>\n", .{
                 strings.withoutTrailingSlash(_.cwd),
-                resolution.fmt(resolution_buf, .posix),
+                bun.fmt.forTerminal(resolution.fmt(resolution_buf, .posix)),
             });
         }
 
@@ -342,7 +341,7 @@ pub struct ScriptsList {
         const json_src = logger.Source.initPathString(folder_path.slice(), buf);
 
         initializeStore();
-        const json = JSON.parsePackageJSONUTF8(
+        const json = bun.json.parsePackageJSONUTF8(
             &json_src,
             log,
             allocator,

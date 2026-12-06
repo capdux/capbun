@@ -17,6 +17,7 @@ const SSL_COMPLIANCE_POLICY_WPA3_192_202304: c_int = 2;
 
 const X509_V_FLAG_CRL_CHECK: c_ulong = 0x4;
 const X509_V_FLAG_CRL_CHECK_ALL: c_ulong = 0x8;
+const X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS: c_ulong = 0x40000000;
 
 pub const X509_V_ERR_UNSPECIFIED: i32 = 1;
 
@@ -38,6 +39,7 @@ const SSL_GROUP_X448: u16 = 30;
     fn SSL_CTX_set_compliance_policy(ctx: *ssl.SSL_CTX, policy: c_int): c_int;
     fn Bun__X509__validationErrorCode(e: i32): [*:0]const u8?;
     fn us_ssl_ctx_reject_blocked_keys(ctx: *ssl.SSL_CTX);
+    fn us_ssl_ctx_set_verify_signature_algorithms(ctx: *ssl.SSL_CTX): c_int;
 }
 
 pub struct TlsConfig {
@@ -262,6 +264,13 @@ pub struct TlsContext {
         if (ssl.SSL_CTX_set_min_proto_version(ctx, ssl.TLS1_3_VERSION) != 1 ||
             ssl.SSL_CTX_set_max_proto_version(ctx, ssl.TLS1_3_VERSION) != 1)
         {
+            return error.TlsContextError;
+        }
+        * = ssl.X509_VERIFY_PARAM_set_flags(
+            ssl.SSL_CTX_get0_param(ctx),
+            X509_V_FLAG_IGNORE_EXPIRED_TRUST_ANCHORS,
+        );
+        if (us_ssl_ctx_set_verify_signature_algorithms(ctx) != 1) {
             return error.TlsContextError;
         }
         us_ssl_ctx_reject_blocked_keys(ctx);

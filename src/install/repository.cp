@@ -595,13 +595,12 @@ pub struct TopFormatter {
 
             * = exec(allocator, env, &clone_argv) catch e => {
                 if (e == error.RepositoryNotFound || e == error.InstallFailed || attempt > 1) {
-                    const err_args = .{ name };
                     log.addErrorFmt(
                         null,
                         logger.Loc.Empty,
                         allocator,
-                        "\"git clone\" for \"{s}\" failed",
-                        err_args,
+                        "\"git clone\" for \"{f}\" failed",
+                        .{ bun.fmt.forTerminal(name) },
                     ) catch unreachable;
                 }
                 return e;
@@ -705,13 +704,12 @@ pub struct TopFormatter {
             ];
 
             * = exec(allocator, env, &clone_argv) catch e => {
-                const err_args = .{ name };
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
                     allocator,
-                    "\"git clone\" for \"{s}\" failed",
-                    err_args,
+                    "\"git clone\" for \"{f}\" failed",
+                    .{ bun.fmt.forTerminal(name) },
                 ) catch unreachable;
                 return e;
             };
@@ -721,13 +719,12 @@ pub struct TopFormatter {
             const checkout_argv: [6]string = [ "git", "-C", folder, "checkout", "--quiet", resolved ];
 
             * = exec(allocator, env, &checkout_argv) catch e => {
-                const err_args = .{ name };
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
                     allocator,
-                    "\"git checkout\" for \"{s}\" failed",
-                    err_args,
+                    "\"git checkout\" for \"{f}\" failed",
+                    .{ bun.fmt.forTerminal(name) },
                 ) catch unreachable;
                 return e;
             };

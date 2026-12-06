@@ -626,7 +626,7 @@ pub fn isFilteredDependencyOrWorkspace(
                 continue;
             }
             if (!Dependency.isSafeInstallFolderName(dep_name)) {
-                builder.maybeReportError("Invalid dependency name \"{f}\"", .{dependency.name.fmt(builder.buf())});
+                builder.maybeReportError("Invalid dependency name \"{f}\"", .{bun.fmt.forTerminal(dependency.name.fmt(builder.buf()))});
                 continue;
             }
 

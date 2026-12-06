@@ -16,6 +16,7 @@ const SocketAddress = bun.api.SocketAddress;
 const DATAGRAM_FRAME_OVERHEAD: u64 = 3;
 const DATAGRAM_PAYLOAD_BUDGET: u64 = 1150;
 const CRYPTO_ERROR_CERTIFICATE_REQUIRED: u64 = 0x0100 + 116;
+const CRYPTO_ERROR_BAD_CERTIFICATE: u64 = 0x0100 + 42;
 const CRYPTO_ERROR_HANDSHAKE_FAILURE: u64 = 0x0100 + 40;
 
 const LISTENER_FLAG_PATH_VALIDATION: u32 = 0x1;
@@ -188,6 +189,7 @@ pub struct HskSnapshot {
     ephemeral: tls.EphemeralKeyInfo? = null,
     early_data_attempted: bool = false,
     early_data_accepted: bool = false,
+    peer_transport_params: ffi.NqTransportParams? = null,
 
     ~init() {
         const alloc = bun.default_allocator;
@@ -409,6 +411,7 @@ pub @c struct QuicSession {
     new_token_reported: bool = false,
     close_when_bound: bool = false,
     handshake_pending_ok: bool = false,
+    reject_unverified_peer: bool = true,
     close_reported: bool = false,
     destroyed: bool = false,
     global: *JSGlobalObject,
@@ -532,6 +535,13 @@ pub @c struct QuicSession {
         if (v := options.get(global, "qlog")?) {
             _.qlog_enabled = v.toBoolean();
         }
+        if (v := options.get(global, "verifyPeer")?) {
+            if (v.isString()) {
+                let s = v.toBunString(global)?;
+                defer s.deref();
+                _.reject_unverified_peer = !s.eqlComptime("manual");
+            }
+        }
         if (app := options.get(global, "application")?) {
             if (app.isObject()) {
                 _.inner.application_options_js.set(global, app);
@@ -545,6 +555,11 @@ pub @c struct QuicSession {
 
     pub fn pushEvent(*_, ev: SessionEvent) {
         _.inner.events.append(bun.default_allocator, ev) catch bun.outOfMemory();
+    }
+
+    pub fn noteHandshakeOk(*_, c: *ffi.lsquic_conn) {
+        _.captureHskSnapshot(c);
+        _.pushEvent(SessionEvent{ .handshake_done = true });
     }
 
     pub fn pushKeylogEvent(*_, bytes: []u8) {
@@ -803,8 +818,8 @@ pub @c struct QuicSession {
         switch (ev) {
             .handshake_done ok => {
                 if (ok) {
-                    _.captureHskSnapshot();
-                    if (_.is_server) {
+                    _.captureHskSnapshot(null);
+                    if (_.is_server || _.peerVerificationRefused()) {
                         _.maybeReportHandshake(global, true);
                     } else {
                         _.handshake_pending_ok = true;
@@ -1288,9 +1303,17 @@ pub @c struct QuicSession {
         }
     }
 
-    fn captureHskSnapshot(*_) {
+    fn peerVerificationRefused(): bool {
+        if (_.is_server || !_.reject_unverified_peer) return false;
+        if (snap := _.inner.hsk_snapshot) {
+            return snap.validation != null;
+        }
+        return false;
+    }
+
+    fn captureHskSnapshot(*_, conn_opt: (*ffi.lsquic_conn)?) {
         if (_.inner.hsk_snapshot != null) return;
-        const c = _.conn ?? return;
+        const c = conn_opt ?? _.conn ?? return;
         const ssl_ptr = _.connSsl();
         const sni: ([]u8)? = if (p := ffi.lsquic_conn_get_sni(c))
             (bun.default_allocator.dupe(u8, std.mem.span(p)) catch bun.outOfMemory())
@@ -1305,6 +1328,11 @@ pub @c struct QuicSession {
             if (ep := _.endpoint_ptr) alpn = ep.configuredAlpn(_.is_server);
         }
         const ed = tls.earlyDataInfo(ssl_ptr);
+        let tp_val: ffi.NqTransportParams? = null;
+        let tp_tmp = ffi.NqTransportParams{};
+        if (ffi.us_nq_conn_transport_params(c, 1, unsafe { &tp_tmp }) == 1) {
+            tp_val = tp_tmp;
+        }
         _.inner.hsk_snapshot = HskSnapshot{
             .sni = sni,
             .cipher = cipher,
@@ -1315,6 +1343,7 @@ pub @c struct QuicSession {
             .ephemeral = tls.ephemeralKeyInfo(ssl_ptr),
             .early_data_attempted = ed.attempted,
             .early_data_accepted = ed.accepted,
+            .peer_transport_params = tp_val,
         };
     }
 
@@ -1787,12 +1816,18 @@ pub @c struct QuicSession {
 
     pub fn remoteTransportParams(*_, global: *JSGlobalObject, frame: *CallFrame): bun.JSError!JSValue {
         * = frame;
-        const c = _.conn ?? return JSValue.js_undefined;
-        let tp = ffi.NqTransportParams{};
-        if (ffi.us_nq_conn_transport_params(c, 1, unsafe { &tp }) != 1) {
-            return JSValue.js_undefined;
+        if (c := _.conn) {
+            let tp = ffi.NqTransportParams{};
+            if (ffi.us_nq_conn_transport_params(c, 1, unsafe { &tp }) == 1) {
+                return transportParamsToJS(global, unsafe { &tp });
+            }
         }
-        return transportParamsToJS(global, unsafe { &tp });
+        if (snap := _.inner.hsk_snapshot) {
+            if (tp := snap.peer_transport_params) {
+                return transportParamsToJS(global, unsafe { &tp });
+            }
+        }
+        return JSValue.js_undefined;
     }
 
     pub fn finalize(*_) {
@@ -1860,7 +1895,26 @@ pub fn onHskConfirmed(ctx: *!?) callconv(.c) {
 pub fn onHskDone(ctx: *!?, status: c_int) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
     const ok = status == ffi.LSQ_HSK_OK || status == ffi.LSQ_HSK_RESUMED_OK;
-    sess.pushEvent(SessionEvent{ .handshake_done = ok });
+    if (!ok || sess.conn == null) {
+        sess.pushEvent(SessionEvent{ .handshake_done = false });
+        return;
+    }
+    const c = sess.conn.?;
+    sess.noteHandshakeOk(c);
+    if (sess.peerVerificationRefused()) {
+        if (*prev := sess.inner.self_close) prev.~init();
+        sess.inner.self_close = CloseSpec{
+            .app = false,
+            .code = CRYPTO_ERROR_BAD_CERTIFICATE,
+            .reason = bun.default_allocator.dupe(u8, "peer certificate verification failed") catch bun.outOfMemory(),
+        };
+        ffi.lsquic_conn_abort_error(
+            c,
+            0,
+            @intCast(CRYPTO_ERROR_BAD_CERTIFICATE),
+            "peer certificate verification failed",
+        );
+    }
 }
 
 pub fn onConnClosed(ctx: *!?) callconv(.c) {
@@ -1986,7 +2040,8 @@ pub fn onPathSwitch(
 pub fn onDatagram(ctx: *!?, buf: *const !?, sz: usize) callconv(.c) {
     const sess = ffi.ctxRef(QuicSession, ctx) ?? return;
     const b = buf ?? return;
-    const payload = bun.default_allocator.dupe(u8, unsafe { (b as [*]const u8)[0..sz] }) catch bun.outOfMemory();
+    const n = sz;
+    const payload = bun.default_allocator.dupe(u8, unsafe { (b as [*]const u8)[0..n] }) catch bun.outOfMemory();
     const early = if (c := sess.conn) ffi.lsquic_conn_datagram_early(c) != 0 else false;
     sess.pushEvent(SessionEvent{ .datagram = .{ .payload = payload, .early = early } });
 }

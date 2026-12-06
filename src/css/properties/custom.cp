@@ -272,19 +272,13 @@ pub struct TokenList {
             return;
         }
 
-        let has_whitespace = false;
+        // A blank can mean something (`.a .b`, `type(<number>)`): only the stored ones print.
         let i: usize = 0;
         while (i < _.v.items.len) : (i += 1) {
             const token_or_value = &_.v.items[i];
             switch (token_or_value.*) {
-                .color => |color| {
-                    color.toCss(dest)?;
-                    has_whitespace = false;
-                },
-                .unresolved_color => |color| {
-                    color.toCss(dest, is_custom_property)?;
-                    has_whitespace = false;
-                },
+                .color => |color| color.toCss(dest)?,
+                .unresolved_color => |color| color.toCss(dest, is_custom_property)?,
                 .url => |url| {
                     if (dest.dependencies != null && is_custom_property) {
                         const recs = dest.getImportRecords()?;
@@ -295,96 +289,39 @@ pub struct TokenList {
                         }
                     }
                     url.toCss(dest)?;
-                    has_whitespace = false;
                 },
-                .@"var" => |var_val| {
-                    var_val.toCss(dest, is_custom_property)?;
-                    has_whitespace = _.writeWhitespaceIfNeeded(i, dest)?;
-                },
-                .env => |env| {
-                    env.toCss(dest, is_custom_property)?;
-                    has_whitespace = _.writeWhitespaceIfNeeded(i, dest)?;
-                },
-                .function => |f| {
-                    f.toCss(dest, is_custom_property)?;
-                    has_whitespace = _.writeWhitespaceIfNeeded(i, dest)?;
-                },
+                .@"var" => |var_val| var_val.toCss(dest, is_custom_property)?,
+                .env => |env| env.toCss(dest, is_custom_property)?,
+                .function => |f| f.toCss(dest, is_custom_property)?,
                 .length => |v| {
                     // Do not serialize unitless zero lengths in custom properties as it may break calc().
                     const vu = v.toUnitValue();
                     const value = vu[0];
                     const unit = vu[1];
                     css.serializer.serializeDimension(value, unit, dest)?;
-                    has_whitespace = false;
                 },
-                .angle => |v| {
-                    v.toCss(dest)?;
-                    has_whitespace = false;
-                },
-                .time => |v| {
-                    v.toCss(dest)?;
-                    has_whitespace = false;
-                },
-                .resolution => |v| {
-                    v.toCss(dest)?;
-                    has_whitespace = false;
-                },
-                .dashed_ident => |v| {
-                    DashedIdentFns.toCss(v, dest)?;
-                    has_whitespace = false;
-                },
+                .angle => |v| v.toCss(dest)?,
+                .time => |v| v.toCss(dest)?,
+                .resolution => |v| v.toCss(dest)?,
+                .dashed_ident => |v| DashedIdentFns.toCss(v, dest)?,
                 .animation_name => |v| {
                     let av = v;
                     av.toCss(dest)?;
-                    has_whitespace = false;
                 },
                 .token => |token| switch (token) {
-                    .delim => |d| {
-                        if (d == '+' || d == '-') {
-                            dest.writeChar(' ')?;
-                            bun.assert(d <= 0x7F);
-                            dest.writeChar(@intCast(d))?;
-                            dest.writeChar(' ')?;
-                        } else {
-                            const ws_before = !has_whitespace && (d == '/' || d == '*');
-                            bun.assert(d <= 0x7F);
-                            dest.delim(@intCast(d), ws_before)?;
+                    .whitespace => {
+                        if (!(dest.minify && _.canOmitWhitespace(i))) {
+                            token.toCss(dest)?;
                         }
-                        has_whitespace = true;
                     },
-                    .comma => {
-                        dest.delim(',', false)?;
-                        has_whitespace = true;
-                    },
-                    .close_paren, .close_square, .close_curly => {
-                        token.toCss(dest)?;
-                        has_whitespace = _.writeWhitespaceIfNeeded(i, dest)?;
-                    },
+                    .comma => dest.delim(',', false)?,
                     .dimension => {
                         css.serializer.serializeDimension(token.dimension.num.value, token.dimension.unit, dest)?;
-                        has_whitespace = false;
                     },
                     .number => |v| {
                         css.css_values.number.CSSNumberFns.toCss(&v.value, dest)?;
-                        has_whitespace = false;
                     },
-                    .whitespace => {
-                        if (dest.minify) {
-                            if (_.canOmitWhitespace(i)) {
-                                has_whitespace = false;
-                            } else {
-                                token.toCss(dest)?;
-                                has_whitespace = true;
-                            }
-                        } else if (!has_whitespace) {
-                            token.toCss(dest)?;
-                            has_whitespace = true;
-                        }
-                    },
-                    else => {
-                        token.toCss(dest)?;
-                        has_whitespace = false;
-                    },
+                    else => token.toCss(dest)?,
                 },
             }
         }
@@ -447,23 +384,6 @@ pub struct TokenList {
             },
             else => false,
         };
-    }
-
-    fn writeWhitespaceIfNeeded(
-        i: usize,
-        dest: *Printer,
-    ): PrintErr!bool {
-        if (!dest.minify &&
-            i != _.v.items.len - 1 &&
-            !(_.v.items[i + 1] == .token && switch (_.v.items[i + 1].token) {
-                .comma, .close_paren => true,
-                else => false,
-            }))
-        {
-            // Whitespace is removed during parsing, so add it back if we aren't minifying.
-            dest.writeChar(' ')?;
-            return true;
-        } else return false;
     }
 
     static fn parse(input: *css.Parser, options: *const css.ParserOptions, depth: usize): Result(TokenList) {
@@ -573,9 +493,6 @@ pub struct TokenList {
             return { err: input.newCustomError(css.ParserError.maximum_nesting_depth) };
         }
 
-        let last_is_delim = false;
-        let last_is_whitespace = false;
-
         while (true) {
             const state = input.state();
             const tok = switch (input.nextIncludingWhitespace()) {
@@ -584,16 +501,26 @@ pub struct TokenList {
             };
             switch (tok.*) {
                 .whitespace, .comment => {
-                    // Replace all whitespace and comments with a single space character;
-                    // `TokenList.toCss` omits it when minifying unless required (e.g. `/ *`).
-                    if (!last_is_whitespace) {
+                    // A run of whitespace and comments is one space, or nothing next to a comma.
+                    const is_ws_or_comma = if (tokens.items.len > 0) switch (tokens.items[tokens.items.len - 1]) {
+                        .token => |t| switch (t) {
+                            .whitespace, .comma => true,
+                            else => false,
+                        },
+                        else => false,
+                    } else false;
+                    if (!is_ws_or_comma) {
                         tokens.append(
                             input.allocator(),
                             { token: { whitespace: " " } },
                         ) catch unreachable;
-                        last_is_whitespace = true;
                     }
                     continue;
+                },
+                .comma => {
+                    if (tokens.items.len > 0 && tokens.items[tokens.items.len - 1].isWhitespace()) {
+                        * = tokens.pop();
+                    }
                 },
                 .function => |f| {
                     // Attempt to parse embedded color values into hex tokens.
@@ -602,8 +529,6 @@ pub struct TokenList {
                             input.allocator(),
                             { color: color },
                         ) catch unreachable;
-                        last_is_delim = false;
-                        last_is_whitespace = false;
                     } else {
                         let token_list_failed = false;
                         const unresolved_res = input.tryParse(UnresolvedColor.parseWithFlag, .{ f, options, &token_list_failed });
@@ -612,8 +537,6 @@ pub struct TokenList {
                                 input.allocator(),
                                 { unresolved_color: color },
                             ) catch unreachable;
-                            last_is_delim = false;
-                            last_is_whitespace = false;
                         } else if (token_list_failed) {
                             return { err: unresolved_res.err };
                         } else if (bun.strings.eql(f, "url")) {
@@ -625,8 +548,6 @@ pub struct TokenList {
                                 .err => |e| return { err: e },
                             } },
                         ) catch unreachable;
-                        last_is_delim = false;
-                        last_is_whitespace = false;
                     } else if (bun.strings.eql(f, "var")) {
                         let closure = ParseVarClosure{
                             options: options,
@@ -641,8 +562,6 @@ pub struct TokenList {
                             input.allocator(),
                             var_val,
                         ) catch unreachable;
-                        last_is_delim = true;
-                        last_is_whitespace = false;
                     } else if (bun.strings.eql(f, "env")) {
                         let closure = ParseEnvClosure{
                             options: options,
@@ -656,8 +575,6 @@ pub struct TokenList {
                             input.allocator(),
                             env,
                         ) catch unreachable;
-                        last_is_delim = true;
-                        last_is_whitespace = false;
                     } else {
                         let closure = ParseArgsClosure{
                             options: options,
@@ -676,8 +593,6 @@ pub struct TokenList {
                                 },
                             },
                         ) catch unreachable;
-                        last_is_delim = true; // Whitespace is not required after any of these chars.
-                        last_is_whitespace = false;
                     }
                     }
                     continue;
@@ -704,8 +619,6 @@ pub struct TokenList {
                             break :brk;
                         }
                     }
-                    last_is_delim = false;
-                    last_is_whitespace = false;
                     continue;
                 },
                 .unquoted_url => {
@@ -717,15 +630,11 @@ pub struct TokenList {
                             .err => |e| return { err: e },
                         } },
                     ) catch unreachable;
-                    last_is_delim = false;
-                    last_is_whitespace = false;
                     continue;
                 },
                 .ident => |name| {
                     if (bun.strings.startsWith(name, "--")) {
                         tokens.append(input.allocator(), { dashed_ident: { v: name } }) catch unreachable;
-                        last_is_delim = false;
-                        last_is_whitespace = false;
                         continue;
                     }
                 },
@@ -750,8 +659,6 @@ pub struct TokenList {
                         input.allocator(),
                         { token: closing_delimiter },
                     ) catch unreachable;
-                    last_is_delim = true; // Whitespace is not required after any of these chars.
-                    last_is_whitespace = false;
                     continue;
                 },
                 .dimension => {
@@ -771,8 +678,6 @@ pub struct TokenList {
                         value,
                     ) catch unreachable;
 
-                    last_is_delim = false;
-                    last_is_whitespace = false;
                     continue;
                 },
                 else => {},
@@ -786,24 +691,11 @@ pub struct TokenList {
                     },
                 };
             }
-            last_is_delim = switch (tok.*) {
-                .delim, .comma => true,
-                else => false,
-            };
 
-            // If this is a delimiter, and the last token was whitespace,
-            // replace the whitespace with the delimiter since both are not required.
-            if (last_is_delim && last_is_whitespace) {
-                let last = &tokens.items[tokens.items.len - 1];
-                last.* = TokenOrValue{ token: tok.* };
-            } else {
-                tokens.append(
-                    input.allocator(),
-                    { token: tok.* },
-                ) catch unreachable;
-            }
-
-            last_is_whitespace = false;
+            tokens.append(
+                input.allocator(),
+                { token: tok.* },
+            ) catch unreachable;
         }
 
         return .success;

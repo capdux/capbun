@@ -338,12 +338,14 @@ pub const ForTarballError = OOM || error{
             const tmp = tmp_guard.val;
 
             if (tmp.tag == .Dead) {
-                logUrlError(_.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", [ bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: base_url }), bun.fmt.QuotedFormatter{ text: name } ]);
+                logUrlError(_.package_manager.log, is_optional, allocator, "Failed to join registry \"{f}\" and package {f} URLs", [ bun.fmt.redactedNpmUrl(base_url), bun.fmt.QuotedFormatter{ text: name } ]);
                 return error.InvalidURL;
             }
 
             if (!(tmp.hasPrefixComptime("https://") || tmp.hasPrefixComptime("http://"))) {
-                logUrlError(_.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", [ bun.fmt.redacted(tmp) ]);
+                let tmp_utf8 = tmp.toUTF8(allocator);
+                defer tmp_utf8.deinit();
+                logUrlError(_.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", [ bun.fmt.redactedNpmUrl(tmp_utf8.slice()) ]);
                 return error.InvalidURL;
             }
 
@@ -366,11 +368,11 @@ pub const ForTarballError = OOM || error{
                         _.package_manager.log,
                         is_optional,
                         allocator,
-                        "invalid package name {f}: manifest URL {f} is not on registry {f}",
+                        "invalid package name {f}: manifest URL \"{f}\" is not on registry \"{f}\"",
                         [
                             bun.fmt.QuotedFormatter{ text: name },
-                            bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: url_bytes }),
-                            bun.fmt.redacted(bun.fmt.QuotedFormatter{ text: scope.url.href }),
+                            bun.fmt.redactedNpmUrl(url_bytes),
+                            bun.fmt.redactedNpmUrl(scope.url.href),
                         ],
                     );
                     allocator.free(url_bytes);

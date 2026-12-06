@@ -632,7 +632,7 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
         if (args.option("--registry")) |registry| {
             _ = &registry;
             if (((!strings.hasPrefixComptime(registry, "https://")) and (!strings.hasPrefixComptime(registry, "http://")))) {
-                _ = Output.errGeneric("Registry URL must start with 'https://' or 'http://': {f}\n", .{ bun.fmt.redacted(bun.fmt.quote(registry)) });
+                _ = Output.errGeneric("Registry URL must start with 'https://' or 'http://': \"{f}\"\n", .{ bun.fmt.redactedNpmUrl(registry) });
                 _ = Global.crash();
             }
             cli.registry = registry;

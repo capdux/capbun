@@ -271,15 +271,15 @@ fn printInstalledPackage(
     const package_name = sliceFn(&packages_slice.items(.name)[package_id], string_buf);
     if (later_version_fmt := manager.formatLaterVersionInCache(package_name, dependency.name_hash, resolution)) {
         const fmt = comptime if (enable_ansi_colors)
-            Output.prettyFmt("<r><green>+<r> <b>{s}<r><d>@{f}<r> <d>(<blue>v{f} available<r><d>)<r>\n", enable_ansi_colors)
+            Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r> <d>(<blue>v{f} available<r><d>)<r>\n", enable_ansi_colors)
         else
-            Output.prettyFmt("<r>+ {s}<r><d>@{f}<r> <d>(v{f} available)<r>\n", enable_ansi_colors);
+            Output.prettyFmt("<r>+ {f}<r><d>@{f}<r> <d>(v{f} available)<r>\n", enable_ansi_colors);
 
         writer.print(
             fmt,
             .{
-                name,
-                resolution.fmt(string_buf, .posix),
+                bun.fmt.forTerminal(name),
+                bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
                 later_version_fmt,
             },
         )?;
@@ -288,15 +288,15 @@ fn printInstalledPackage(
     }
 
     const fmt = comptime if (enable_ansi_colors)
-        Output.prettyFmt("<r><green>+<r> <b>{s}<r><d>@{f}<r>\n", enable_ansi_colors)
+        Output.prettyFmt("<r><green>+<r> <b>{f}<r><d>@{f}<r>\n", enable_ansi_colors)
     else
-        Output.prettyFmt("<r>+ {s}<r><d>@{f}<r>\n", enable_ansi_colors);
+        Output.prettyFmt("<r>+ {f}<r><d>@{f}<r>\n", enable_ansi_colors);
 
     writer.print(
         fmt,
         .{
-            name,
-            resolution.fmt(string_buf, .posix),
+            bun.fmt.forTerminal(name),
+            bun.fmt.forTerminal(resolution.fmt(string_buf, .posix)),
         },
     )?;
 }

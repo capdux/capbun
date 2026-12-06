@@ -234,11 +234,16 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
         defer if (!__tmp_guard_moved) { __tmp_guard_moved = true; const __T = @TypeOf(tmp_guard); if (@typeInfo(__T) == .optional) { if (tmp_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { tmp_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = tmp_guard; _drop_val.__cp_deinit(); } };
         const tmp = tmp_guard.val;
         if ((tmp.tag == .Dead)) {
-            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Failed to join registry {f} and package {f} URLs", .{ bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = base_url }), bun.fmt.QuotedFormatter{ .text = name } });
+            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Failed to join registry \"{f}\" and package {f} URLs", .{ bun.fmt.redactedNpmUrl(base_url), bun.fmt.QuotedFormatter{ .text = name } });
             return error.InvalidURL;
         }
         if ((!(tmp.hasPrefixComptime("https://") or tmp.hasPrefixComptime("http://")))) {
-            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", .{ bun.fmt.redacted(tmp) });
+            var tmp_utf8 = tmp.toUTF8(allocator);
+            _ = &tmp_utf8;
+            defer {
+            _ = tmp_utf8.deinit();
+            }
+            _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "Registry URL must be http:// or https://\nReceived: \"{f}\"", .{ bun.fmt.redactedNpmUrl(tmp_utf8.slice()) });
             return error.InvalidURL;
         }
         const url_bytes = try tmp.toOwnedSlice(allocator);
@@ -253,7 +258,7 @@ pub fn forManifest(self: *NetworkTask, name: []const u8, allocator: std.mem.Allo
             }
             const registry_dir = registry.pathname[0..registry_dir_end];
             if (((((!strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.protocol, registry.protocol)) or (!strings.eqlCaseInsensitiveASCIIIgnoreLength(joined.hostname, registry.hostname))) or (joined.getPortAuto() != registry.getPortAuto())) or (!strings.hasPrefix(joined.pathname, registry_dir)))) {
-                _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "invalid package name {f}: manifest URL {f} is not on registry {f}", .{ bun.fmt.QuotedFormatter{ .text = name }, bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = url_bytes }), bun.fmt.redacted(bun.fmt.QuotedFormatter{ .text = scope.url.href }) });
+                _ = NetworkTask.logUrlError(self.package_manager.log, is_optional, allocator, "invalid package name {f}: manifest URL \"{f}\" is not on registry \"{f}\"", .{ bun.fmt.QuotedFormatter{ .text = name }, bun.fmt.redactedNpmUrl(url_bytes), bun.fmt.redactedNpmUrl(scope.url.href) });
                 _ = allocator.free(url_bytes);
                 return error.InvalidURL;
             }

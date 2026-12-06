@@ -620,7 +620,8 @@ private:
         if (httpResponseData->onTimeout) {
             httpResponseData->onTimeout((HttpResponse<SSL> *)s, httpResponseData->userData);
         }
-        return asyncSocket->close();
+        asyncSocket->uncork();
+        return us_socket_close_now(s);
     }
 
     /* Static .rodata vtable — one per SSL value, shared by every HttpContext. */
