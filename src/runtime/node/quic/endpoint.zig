@@ -171,6 +171,7 @@ pub const EndpointInner = struct {
     dead_provisional_peers: std.ArrayListUnmanaged(DeadPeerEntry) = .{},
     early_keylog: std.ArrayListUnmanaged(EarlyKeylogEntry) = .{},
     block_list_js: jsc.Strong.Optional = .empty,
+    event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     __cp_dropped: bool = false,
 
 pub fn __cp_deinit(self: *EndpointInner) void {
@@ -222,9 +223,8 @@ pub fn __cp_deinit(self: *EndpointInner) void {
     }
 };
 
-pub const QuicEndpoint = struct {
+pub const QuicEndpoint = extern struct {
     vtable: *const ffi.NqVtable,
-    event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     nq_driver: ffi.NqDriver = .{},
     nq_registered: bool = false,
     defer_closes: bool = false,
@@ -463,10 +463,10 @@ pub fn scheduleProcess(self: *QuicEndpoint) void {
             }
             _ = self.markDriverPending();
             const vm = self.global.bunVM();
-            if ((self.event_loop_timer.state != .ACTIVE)) {
+            if ((self.inner.event_loop_timer.state != .ACTIVE)) {
                 const next = bun.timespec.msFromNow(.force_real_time, 0);
                 _ = vm.timer.update((blk: {
-                break :blk (&self.event_loop_timer);
+                break :blk (&self.inner.event_loop_timer);
 
 }), (blk: {
                 break :blk (&next);
@@ -753,7 +753,7 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
                 const ms: i64 = @divTrunc((min_us + 999), 1000);
                 const next = bun.timespec.msFromNow(.force_real_time, @intCast(@max(ms, 0)));
                 _ = vm.timer.update((blk: {
-                break :blk (&self.event_loop_timer);
+                break :blk (&self.inner.event_loop_timer);
 
 }), (blk: {
                 break :blk (&next);
@@ -931,9 +931,9 @@ pub fn teardown(self: *QuicEndpoint) bool {
                     i = (i + 1);
                 }
             }
-            if ((self.event_loop_timer.state == .ACTIVE)) {
+            if ((self.inner.event_loop_timer.state == .ACTIVE)) {
                 _ = self.global.bunVM().timer.remove((blk: {
-                break :blk (&self.event_loop_timer);
+                break :blk (&self.inner.event_loop_timer);
 
 }));
             }
@@ -980,7 +980,7 @@ pub fn finishClose(self: *QuicEndpoint) void {
             self.pending_endpoint_close = true;
             const next = bun.timespec.msFromNow(.force_real_time, 1);
             _ = self.global.bunVM().timer.update((blk: {
-            break :blk (&self.event_loop_timer);
+            break :blk (&self.inner.event_loop_timer);
 
 }), (blk: {
             break :blk (&next);

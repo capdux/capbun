@@ -98,6 +98,10 @@ export fn register(qctx: *quic.Context) {
 
 @c pub fn onStreamHeaders(s: *quic.Stream) {
     if (stream := s.ext(Stream).*) {
+        if (s.headersTooLarge()) {
+            stream.session.fail(stream, error.ResponseHeadersTooLarge);
+            return;
+        }
         const n = s.headerCount();
 
         stream.decoded_headers.clearRetainingCapacity();

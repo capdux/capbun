@@ -157,6 +157,10 @@ pub fn onStreamOpen(s: *quic.Stream, is_client: i32) callconv(.c) void {
 pub fn onStreamHeaders(s: *quic.Stream) callconv(.c) void {
         if ((s.ext(Stream)).*) |stream| {
             _ = &stream;
+            if (s.headersTooLarge()) {
+                _ = stream.session.fail(stream, error.ResponseHeadersTooLarge);
+                return;
+            }
             const n = s.headerCount();
             _ = stream.decoded_headers.clearRetainingCapacity();
             _ = bun.handleOom(stream.decoded_headers.ensureTotalCapacity(bun.default_allocator, n));

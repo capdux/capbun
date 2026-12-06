@@ -26,10 +26,13 @@
 extern SSL_CTX *us_ssl_ctx_build_raw(
     struct us_bun_socket_context_options_t options,
     enum create_bun_socket_error_t *err);
+extern int us_ssl_ctx_set_verify_signature_algorithms(SSL_CTX *ctx);
 extern X509_STORE *us_get_default_ca_store(void);
 extern int us_x509_verify_cert(X509_STORE_CTX *ctx, int purpose);
 
 #define US_QUIC_READ_BUF (16 * 1024)
+#define US_QUIC_HSET_HARD_CAP_FACTOR 2
+#define US_QUIC_HSET_HARD_CAP_FLOOR (16 * 1024)
 
 /* Incoming header set: contiguous storage + index. Created before the
  * stream object exists (lsquic decodes headers ahead of on_new_stream),
@@ -40,6 +43,12 @@ struct us_quic_hset {
     struct lsxpack_header scratch;
     struct us_quic_header_t *headers;
     unsigned int count, hcap;
+    int is_server;
+    /* Size as RFC 9114 §4.2.2 counts it, and the context's max_header_set_size. */
+    size_t size, max_size;
+    /* Fields decoded so far, pseudo-headers and dropped ones included. */
+    size_t fields, max_fields;
+    int too_large;
 };
 
 struct us_quic_sni {
@@ -57,6 +66,7 @@ struct us_quic_socket_context_s {
     int processing;
     int closing;
     int is_client;
+    unsigned int max_header_set_size;
     unsigned int conn_count;
     unsigned int conn_ext_size;
     /* Stream bytes written since the last process_conns. Once this exceeds
@@ -411,15 +421,28 @@ static int us_quic_alpn_select(SSL *ssl, const unsigned char **out, unsigned cha
 
 /* ───── header-set interface ───── */
 
+static size_t us_quic_hset_hard_cap(const struct us_quic_hset *h) {
+    size_t cap = US_QUIC_HSET_HARD_CAP_FACTOR * h->max_size;
+    return cap > US_QUIC_HSET_HARD_CAP_FLOOR ? cap : US_QUIC_HSET_HARD_CAP_FLOOR;
+}
+
 static void *us_quic_hsi_create(void *hsi_ctx, lsquic_stream_t *s, int is_push) {
-    (void) hsi_ctx; (void) s; (void) is_push;
-    return calloc(1, sizeof(struct us_quic_hset));
+    (void) s; (void) is_push;
+    struct us_quic_hset *h = (struct us_quic_hset *) calloc(1, sizeof(struct us_quic_hset));
+    if (!h) return NULL;
+    h->is_server = !((us_quic_socket_context_t *) hsi_ctx)->is_client;
+    h->max_size = ((us_quic_socket_context_t *) hsi_ctx)->max_header_set_size;
+    /* Only max_size bounds the fields of a response, as in the HTTP/2 client. */
+    h->max_fields = h->is_server ? US_QUIC_MAX_REQUEST_FIELDS : h->max_size;
+    return h;
 }
 
 static struct lsxpack_header *us_quic_hsi_prepare(void *hset_p, struct lsxpack_header *hdr, size_t space) {
     struct us_quic_hset *h = (struct us_quic_hset *) hset_p;
-    if (space > 64 * 1024) return NULL;
-    unsigned int need = h->len + (unsigned int) space;
+    size_t need_sz = (size_t) h->len + space;
+    size_t hard_cap = us_quic_hset_hard_cap(h);
+    if (need_sz > hard_cap) return NULL;
+    unsigned int need = (unsigned int) need_sz;
     if (need > h->cap) {
         unsigned int ncap = h->cap ? h->cap : 512;
         while (ncap < need) ncap *= 2;
@@ -444,6 +467,15 @@ static struct lsxpack_header *us_quic_hsi_prepare(void *hset_p, struct lsxpack_h
 static int us_quic_hsi_process(void *hset_p, struct lsxpack_header *hdr) {
     struct us_quic_hset *h = (struct us_quic_hset *) hset_p;
     if (hdr == NULL) return 0; /* end of headers */
+    h->size += (size_t) hdr->name_len + hdr->val_len + 32;
+    h->fields++;
+    if (h->size > h->max_size || h->fields > h->max_fields) {
+        /* Drop the field but let lsqpack finish the block, so that it still
+         * acknowledges the block and the connection stays usable. */
+        h->too_large = 1;
+        return h->size > us_quic_hset_hard_cap(h) ||
+            h->fields > US_QUIC_HSET_HARD_CAP_FACTOR * h->max_fields ? -1 : 0;
+    }
     if (h->count == h->hcap) {
         unsigned int ncap = h->hcap ? h->hcap * 2 : 16;
         struct us_quic_header_t *nh = (struct us_quic_header_t *)
@@ -696,7 +728,8 @@ us_quic_socket_context_t *us_create_quic_socket_context(
     /* QPACK can expand small dynamic-table refs into large header lists; cap
      * the post-decode size at the same order as uWS H1's MAX_FALLBACK_SIZE so
      * a single request can't run hsi_prepare to OOM. */
-    ctx->settings.es_max_header_list_size = 16 * 1024;
+    ctx->max_header_set_size = 16 * 1024;
+    ctx->settings.es_max_header_list_size = ctx->max_header_set_size;
     ctx->settings.es_init_max_streams_bidi = 100;
     /* Static-table-only response encoding: skips the per-header dynamic
      * table search (lsqpack_enc_encode + XXH32 + header_out_dynamic_entry
@@ -1051,6 +1084,10 @@ const struct us_quic_header_t *us_quic_stream_header(us_quic_stream_t *s, unsign
     return s->hset && i < s->hset->count ? &s->hset->headers[i] : NULL;
 }
 
+int us_quic_stream_headers_too_large(us_quic_stream_t *s) {
+    return s->hset && s->hset->too_large;
+}
+
 void *us_quic_socket_ext(us_quic_socket_t *s) { return s + 1; }
 us_quic_socket_context_t *us_quic_socket_context(us_quic_socket_t *s) { return s->ctx; }
 
@@ -1135,6 +1172,10 @@ us_quic_socket_context_t *us_create_quic_client_context(
      * the system store on macOS/Windows. */
     SSL_CTX_set_cert_store(ssl, us_get_default_ca_store());
     SSL_CTX_set_custom_verify(ssl, SSL_VERIFY_PEER, us_quic_client_verify);
+    if (!us_ssl_ctx_set_verify_signature_algorithms(ssl)) {
+        SSL_CTX_free(ssl);
+        return NULL;
+    }
 
     us_quic_socket_context_t *ctx = (us_quic_socket_context_t *)
         calloc(1, sizeof(us_quic_socket_context_t) + ext_size);
@@ -1148,7 +1189,9 @@ us_quic_socket_context_t *us_create_quic_client_context(
     lsquic_engine_init_settings(&ctx->settings, LSENG_HTTP);
     ctx->settings.es_versions = (1u << LSQVER_I001);
     ctx->settings.es_ecn = 0;
-    ctx->settings.es_max_header_list_size = 64 * 1024;
+    /* Same as the HTTP/2 client's LOCAL_MAX_HEADER_LIST_SIZE. */
+    ctx->max_header_set_size = 256 * 1024;
+    ctx->settings.es_max_header_list_size = ctx->max_header_set_size;
     ctx->settings.es_ext_http_prio = 0;
 
     struct lsquic_engine_api api;

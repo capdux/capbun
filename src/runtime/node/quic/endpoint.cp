@@ -235,6 +235,7 @@ pub struct EndpointInner {
     dead_provisional_peers: std.ArrayListUnmanaged(DeadPeerEntry) = .{},
     early_keylog: std.ArrayListUnmanaged(EarlyKeylogEntry) = .{},
     block_list_js: jsc.Strong.Optional = .empty,
+    event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
 
     ~init() {
         const alloc = bun.default_allocator;
@@ -279,7 +280,7 @@ fn registryFindByAddr(addr: session.StoredAddr, not: *const QuicEndpoint): (*Qui
     return null;
 }
 
-pub struct QuicEndpoint {
+pub @c struct QuicEndpoint {
     pub const js = jsc.Codegen.JSQuicEndpoint;
     pub const toJS = js.toJS;
     pub const fromJS = js.fromJS;
@@ -287,7 +288,6 @@ pub struct QuicEndpoint {
 
     /// MUST stay the first field — node_quic_shim.c reads `*(us_nq_vtable**)ctx`.
     vtable: *const ffi.NqVtable,
-    event_loop_timer: EventLoopTimer = EventLoopTimer.initPaused(.QuicEndpoint),
     nq_driver: ffi.NqDriver = .{},
     nq_registered: bool = false,
     defer_closes: bool = false,
@@ -500,9 +500,9 @@ pub struct QuicEndpoint {
         if (_.closed) return;
         _.markDriverPending();
         const vm = _.global.bunVM();
-        if (_.event_loop_timer.state != .ACTIVE) {
+        if (_.inner.event_loop_timer.state != .ACTIVE) {
             const next = bun.timespec.msFromNow(.force_real_time, 0);
-            vm.timer.update(unsafe { &_.event_loop_timer }, unsafe { &next });
+            vm.timer.update(unsafe { &_.inner.event_loop_timer }, unsafe { &next });
         }
     }
 
@@ -709,7 +709,7 @@ pub struct QuicEndpoint {
         if (min_us >= 0) {
             const ms: i64 = @divTrunc(min_us + 999, 1000);
             const next = bun.timespec.msFromNow(.force_real_time, @intCast(@max(ms, 0)));
-            vm.timer.update(unsafe { &_.event_loop_timer }, unsafe { &next });
+            vm.timer.update(unsafe { &_.inner.event_loop_timer }, unsafe { &next });
         }
     }
 
@@ -876,8 +876,8 @@ pub struct QuicEndpoint {
                 i += 1;
             }
         }
-        if (_.event_loop_timer.state == .ACTIVE) {
-            _.global.bunVM().timer.remove(unsafe { &_.event_loop_timer });
+        if (_.inner.event_loop_timer.state == .ACTIVE) {
+            _.global.bunVM().timer.remove(unsafe { &_.inner.event_loop_timer });
         }
         const sessions_copy = bun.default_allocator.dupe(*session.QuicSession, _.inner.sessions.items) catch bun.outOfMemory();
         defer bun.default_allocator.free(sessions_copy);
@@ -911,7 +911,7 @@ pub struct QuicEndpoint {
         _.inner.poll_ref.ref(_.global.bunVM());
         _.pending_endpoint_close = true;
         const next = bun.timespec.msFromNow(.force_real_time, 1);
-        _.global.bunVM().timer.update(unsafe { &_.event_loop_timer }, unsafe { &next });
+        _.global.bunVM().timer.update(unsafe { &_.inner.event_loop_timer }, unsafe { &next });
     }
 
     fn deliverEndpointClose(*_, global: *JSGlobalObject, context: u8, status: c_int) {

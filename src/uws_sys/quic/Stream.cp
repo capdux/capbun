@@ -12,6 +12,7 @@ pub const Socket = SocketMod.Socket;
     fn us_quic_stream_reset(s: *Stream);
     fn us_quic_stream_header_count(s: *Stream): c_uint;
     fn us_quic_stream_header(s: *Stream, i: c_uint): (*const Header)?;
+    fn us_quic_stream_headers_too_large(s: *Stream): c_int;
     fn us_quic_stream_ext(s: *Stream): *!;
     fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: c_uint): c_int;
     fn us_quic_stream_want_write(s: *Stream, want: c_int);
@@ -38,6 +39,10 @@ pub const Socket = SocketMod.Socket;
     pub const reset = us_quic_stream_reset;
     pub const headerCount = us_quic_stream_header_count;
     pub const header = us_quic_stream_header;
+
+    fn headersTooLarge(*_): bool {
+        return us_quic_stream_headers_too_large(_) != 0;
+    }
 
     fn ext(*_, comptime T: type): *(*T)? {
         return unsafe { @ptrCast(@alignCast(us_quic_stream_ext(_))) };

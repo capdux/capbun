@@ -76,7 +76,7 @@ pub enum Tag {
             .BunTest => jsc.Jest.bun_test.BunTest,
             .EventLoopDelayMonitor => jsc.API.Timer.EventLoopDelayMonitor,
             .CronJob => bun.api.cron.CronJob,
-            .QuicEndpoint => bun.api.node.quic.QuicEndpoint,
+            .QuicEndpoint => bun.api.node.quic.endpoint.EndpointInner,
         };
     }
 
@@ -245,8 +245,11 @@ pub enum State {
                     job.onTimerFire(vm);
                 },
                 .QuicEndpoint => {
-                    const ep: *bun.api.node.quic.QuicEndpoint = @alignCast(@fieldParentPtr("event_loop_timer", _));
-                    ep.onTimerFire(vm);
+                    const inner: *bun.api.node.quic.endpoint.EndpointInner = @alignCast(@fieldParentPtr("event_loop_timer", _));
+                    if (owner := inner.vtable.owner) {
+                        const ep = unsafe { owner as *bun.api.node.quic.QuicEndpoint };
+                        ep.onTimerFire(vm);
+                    }
                 },
                 .TimeoutObject => {
                     const container: *TimeoutObject = @alignCast(@fieldParentPtr("event_loop_timer", _));

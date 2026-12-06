@@ -1034,7 +1034,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (_.flags.is_preconnect_only) return false;
         if (_.unix_socket_path.length() > 0) return false;
         if (_.state.original_request_body == .sendfile) return false;
+        if (_.hasTlsOptionsUnsupportedByH3()) return false;
         return h3AltSvcEnabled();
+    }
+
+    fn hasTlsOptionsUnsupportedByH3(): bool {
+        return _.signals.get(.cert_errors) || (_.tls_props != null && _.tls_props.?.get().requires_custom_request_ctx);
     }
 
     fn retryAfterH2Coalesce(*_) {
@@ -1532,6 +1537,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     return;
                 }
                 if (_.http_proxy != null || _.unix_socket_path.length() > 0) {
+                    _.fail(error.HTTP3Unsupported);
+                    return;
+                }
+                if (_.hasTlsOptionsUnsupportedByH3()) {
                     _.fail(error.HTTP3Unsupported);
                     return;
                 }
@@ -2830,6 +2839,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             *_,
             response: *picohttp.Response,
         ): ShouldContinue! {
+            const is_connect_reply = _.flags.proxy_tunneling && _.proxy_tunnel == null;
             let location: string = "";
             let pretend_304 = false;
             let is_server_sent_events = false;
@@ -2951,7 +2961,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     // Record regardless of *this* request's shape — a future
                     // request to the same origin may be h3-eligible even if this
                     // one was pinned/proxied/sendfile.
-                    if (_.isHTTPS() && _.unix_socket_path.length() == 0 && h3AltSvcEnabled()) {
+                    if (_.isHTTPS() && _.unix_socket_path.length() == 0 && !is_connect_reply && h3AltSvcEnabled()) {
                         H3.AltSvc.record(_.url.hostname, _.url.getPortAuto(), header.value);
                     }
                 }

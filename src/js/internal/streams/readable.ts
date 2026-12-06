@@ -2,7 +2,7 @@
 
 const EE = require("node:events");
 const { Stream, prependListener } = require("internal/streams/legacy");
-const { addAbortSignal } = require("internal/streams/add-abort-signal");
+const { addAbortSignal, addAbortSignalNoValidate } = require("internal/streams/add-abort-signal");
 const eos = require("internal/streams/end-of-stream");
 const destroyImpl = require("internal/streams/destroy");
 const { getHighWaterMark, getDefaultHighWaterMark } = require("internal/streams/state");
@@ -21,7 +21,7 @@ const {
   kConstructed,
 } = require("internal/streams/utils");
 const { aggregateTwoErrors } = require("internal/errors");
-const { validateObject } = require("internal/validators");
+const { validateAbortSignal, validateObject } = require("internal/validators");
 const { StringDecoder } = require("node:string_decoder");
 const from = require("internal/streams/from");
 const { SafeSet } = require("internal/primordials");
@@ -528,6 +528,7 @@ Readable.prototype.setEncoding = function (enc) {
   for (const data of state.buffer.slice(state.bufferIndex)) {
     content += decoder.write(data);
   }
+  if ((state[kState] & kEnded) !== 0) content += decoder.end();
   state.buffer.length = 0;
   state.bufferIndex = 0;
 
@@ -555,16 +556,25 @@ function computeNewHighWaterMark(n) {
   return n;
 }
 
+// `state.length` is the sum of the lengths of what is buffered.
+function firstChunkLength(state) {
+  const buffer = state.buffer;
+  const index = state.bufferIndex;
+  return buffer.length - index === 1 ? state.length : buffer[index].length;
+}
+
 // This function is designed to be inlinable, so please take care when making
 // changes to the function body.
 function howMuchToRead(n, state) {
   if (n <= 0 || (state.length === 0 && (state[kState] & kEnded) !== 0)) return 0;
   if ((state[kState] & kObjectMode) !== 0) return 1;
   if (NumberIsNaN(n)) {
+    // Fast path for buffers.
+    if ((state[kState] & kDecoder) === 0 && state.length) return firstChunkLength(state);
+
     // Only flow one buffer at a time.
-    if (((state[kState] & kFlowing) !== 0 || (state[kState] & kDecoder) === 0) && state.length) {
-      return state.buffer[state.bufferIndex].length;
-    }
+    if ((state[kState] & kFlowing) !== 0 && state.length) return firstChunkLength(state);
+
     return state.length;
   }
   if (n <= state.length) return n;
@@ -770,7 +780,7 @@ function emitReadable_(stream) {
 // However, if we're not ended, or reading, and the length < hwm,
 // then go ahead and try to read some more preemptively.
 function maybeReadMore(stream, state) {
-  if ((state[kState] & (kReadingMore | kConstructed)) === kConstructed) {
+  if ((state[kState] & (kReadingMore | kReading | kConstructed)) === kConstructed) {
     state[kState] |= kReadingMore;
     process.nextTick(maybeReadMore_, stream, state);
   }
@@ -1130,7 +1140,13 @@ function nReadingNextTick(self) {
 // If the user uses them, then switch into old mode.
 Readable.prototype.resume = function () {
   const state = this._readableState;
-  if ((state[kState] & kDestroyed) !== 0 && state.length === 0) {
+  // Node 26 (nodejs/node#62557) early-returns on kDestroyed. We narrow it to
+  // kDestroyed && kEndEmitted: fd-slicer-style readables set `destroyed` right
+  // before push(null), and the full guard strands their buffered tail when a
+  // piped dest drains (yauzl/extract-zip). Once 'end' has fired there is
+  // nothing left to flush, so becoming a no-op restores readableFlowing /
+  // isPaused() parity for consumers that resume() past EOF (Readable.toWeb).
+  if ((state[kState] & (kDestroyed | kEndEmitted)) === (kDestroyed | kEndEmitted)) {
     return this;
   }
   if ((state[kState] & kFlowing) === 0) {
@@ -1189,7 +1205,7 @@ Readable.prototype.pause = function () {
 function flow(stream) {
   const state = stream._readableState;
   $debug("flow");
-  while ((state[kState] & kFlowing) !== 0 && ((state[kState] & kDestroyed) === 0 || (state[kState] & kEnded) !== 0) && stream.read() !== null);
+  while ((state[kState] & kFlowing) !== 0 && stream.read() !== null);
 }
 
 // Wrap an old-style stream as the async data source.
@@ -1253,6 +1269,27 @@ Readable.prototype.iterator = function (options) {
     validateObject(options, "options");
   }
   return streamToAsyncIterator(this, options);
+};
+
+let composeImpl;
+
+Readable.prototype.compose = function compose(stream, options) {
+  if (options != null) {
+    validateObject(options, "options");
+  }
+  if (options?.signal != null) {
+    validateAbortSignal(options.signal, "options.signal");
+  }
+
+  composeImpl ??= require("internal/streams/compose");
+  const composedStream = composeImpl(this, stream);
+
+  if (options?.signal) {
+    // Not validating as we already validated before
+    addAbortSignalNoValidate(options.signal, composedStream);
+  }
+
+  return composedStream;
 };
 
 function streamToAsyncIterator(stream, options?) {
@@ -1531,12 +1568,13 @@ function fromList(n, state) {
     ret = "";
     while (idx < len) {
       const str = buf[idx];
-      if (n > str.length) {
+      const strLength = str.length;
+      if (n > strLength) {
         ret += str;
-        n -= str.length;
+        n -= strLength;
         buf[idx++] = null;
       } else {
-        if (n === buf.length) {
+        if (n === strLength) {
           ret += str;
           buf[idx++] = null;
         } else {

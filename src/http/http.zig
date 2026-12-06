@@ -527,7 +527,14 @@ pub fn canTryH3AltSvc(self: HTTPClient) bool {
         if ((self.state.original_request_body == .sendfile)) {
             return false;
         }
+        if (self.hasTlsOptionsUnsupportedByH3()) {
+            return false;
+        }
         return h3AltSvcEnabled();
+}
+
+pub fn hasTlsOptionsUnsupportedByH3(self: HTTPClient) bool {
+        return (self.signals.get(.cert_errors) or ((self.tls_props != null) and self.tls_props.?.get().requires_custom_request_ctx));
 }
 
 pub fn retryAfterH2Coalesce(self: *HTTPClient) void {
@@ -998,6 +1005,10 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
                 return;
             }
             if (((self.http_proxy != null) or (self.unix_socket_path.length() > 0))) {
+                _ = self.fail(error.HTTP3Unsupported);
+                return;
+            }
+            if (self.hasTlsOptionsUnsupportedByH3()) {
                 _ = self.fail(error.HTTP3Unsupported);
                 return;
             }
@@ -2096,6 +2107,7 @@ self.state.flags.received_last_chunk = true;
 }
 
 pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !ShouldContinue {
+        const is_connect_reply = (self.flags.proxy_tunneling and (self.proxy_tunnel == null));
         var location: []const u8 = "";
         _ = &location;
         var pretend_304 = false;
@@ -2256,7 +2268,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                                         pretend_304 = ((((self.flags.force_last_modified and (response.status_code > 199)) and (response.status_code < 300)) and (self.if_modified_since.len > 0)) and strings.eql(self.if_modified_since, (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value)));
                                     } else {
                                         if ((header_hash == alt_svc_header_hash)) {
-                                            if (((self.isHTTPS() and (self.unix_socket_path.length() == 0)) and h3AltSvcEnabled())) {
+                                            if ((((self.isHTTPS() and (self.unix_socket_path.length() == 0)) and (!is_connect_reply)) and h3AltSvcEnabled())) {
                                                 _ = H3.AltSvc.record(self.url.hostname, self.url.getPortAuto(), (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value));
                                             }
                                         }

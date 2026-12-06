@@ -20,6 +20,10 @@ pub fn sendHeaders(self: *Stream, headers: anytype, end_stream: bool) i32 {
             return us_quic_stream_send_headers(self, headers.ptr, @intCast(headers.len), @intFromBool(end_stream));
     }
 
+pub fn headersTooLarge(self: *Stream) bool {
+            return (us_quic_stream_headers_too_large(self) != 0);
+    }
+
 pub fn ext(self: *Stream, comptime T: type) *?*T {
             return (blk: {
             break :blk @ptrCast(@alignCast(us_quic_stream_ext(self)));
@@ -51,6 +55,8 @@ extern "c" fn us_quic_stream_reset(s: *Stream) callconv(.c) void;
 extern "c" fn us_quic_stream_header_count(s: *Stream) callconv(.c) c_uint;
 
 extern "c" fn us_quic_stream_header(s: *Stream, i: c_uint) callconv(.c) ?*const Header;
+
+extern "c" fn us_quic_stream_headers_too_large(s: *Stream) callconv(.c) c_int;
 
 extern "c" fn us_quic_stream_ext(s: *Stream) callconv(.c) *anyopaque;
 
