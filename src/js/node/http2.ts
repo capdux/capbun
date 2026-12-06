@@ -37,6 +37,7 @@ const FileHandle = $data.FileHandle;
 const bunTLSConnectOptions = Symbol.for("::buntlsconnectoptions::");
 const bunSocketServerOptions = Symbol.for("::bunnetserveroptions::");
 const kInfoHeaders = Symbol("sent-info-headers");
+const kStrictSingleValueFields = Symbol("strictSingleValueFields");
 const kProxySocket = Symbol("proxySocket");
 const kSessions = Symbol("sessions");
 const kOptions = Symbol("options");
@@ -392,6 +393,7 @@ const {
   validateInt32,
   validateBuffer,
   validateNumber,
+  validateBoolean,
   validateAbortSignal,
 } = require("internal/validators");
 
@@ -2000,6 +2002,51 @@ function cancelPendingPings(callbacks): void {
     process.nextTick(callbacks[i][0], err, 0, null);
   }
 }
+
+const kNghttp2ErrorMessages = {
+  0: "Success",
+  [-501]: "Invalid argument",
+  [-502]: "Out of buffer space",
+  [-505]: "Protocol error",
+  [-510]: "Stream was already closed or invalid",
+  [-522]: "The length of the frame is invalid",
+  [-523]: "Header compression/decompression error",
+  [-524]: "Flow control error",
+  [-901]: "Out of memory",
+  [-903]: "Received bad client magic byte string",
+  [-904]: "Flooding was detected in this HTTP/2 session, and it must be closed",
+};
+
+class NghttpError extends Error {
+  code: string;
+  errno: number;
+  constructor(integerCode: number, customErrorCode?: string) {
+    super(customErrorCode ? customErrorCode : kNghttp2ErrorMessages[integerCode] || "Unknown error code");
+    this.code = customErrorCode || "ERR_HTTP2_ERROR";
+    this.errno = integerCode;
+  }
+
+  toString() {
+    return `${this.name} [${this.code}]: ${this.message}`;
+  }
+}
+
+// ERR_HTTP2_STREAM_CANCEL is not in the native error-code registry (the registry is positional
+// and shared across Rust/C++/the JS bundle, so additions need a coordinated regeneration);
+// construct the node-shaped error directly. Mirrors node's ERR_HTTP2_STREAM_CANCEL(error).
+function createPendingStreamCancelError(cause?: any) {
+  const message = "The pending stream has been canceled";
+  const cancelError = new Error(message);
+  if (cause != null && typeof cause === "object") {
+    cancelError.cause = cause;
+    if (typeof cause.message === "string") {
+      cancelError.message = `${message} (caused by: ${cause.message})`;
+    }
+  }
+  cancelError.code = "ERR_HTTP2_STREAM_CANCEL";
+  return cancelError;
+}
+
 function sessionErrorFromCode(code: number) {
   if (code === 0xe) {
     return $ERR_HTTP2_MAX_PENDING_SETTINGS_ACK();
@@ -2083,7 +2130,13 @@ function markStreamClosed(stream: Http2Stream) {
 }
 function rstNextTick(id: number, rstCode: number) {
   const session = this as Http2Session;
-  session[bunHTTP2Native]?.rstStream(id, rstCode);
+  const parser = session[bunHTTP2Native];
+  if (!parser || session.destroyed || !id || !parser.getStreamContext(id)) return;
+  try {
+    parser.rstStream(id, rstCode);
+  } catch (err: any) {
+    if (err?.message !== "Invalid stream id") throw err;
+  }
 }
 function uncorkNT(stream: Http2Stream) {
   stream.uncork();
@@ -2756,6 +2809,8 @@ class ServerHttp2Stream extends Http2Stream {
     }
     headers = { ...headers };
     assertNoConnectionHeaders(headers);
+    // Thrown synchronously like node, before a promised stream id is reserved.
+    if (session[kStrictSingleValueFields] !== false) assertSingleValueHeaders(headers);
     const sensitives = headers[sensitiveHeaders];
     // Note: the sensitiveHeaders symbol stays on the object — the native header walk skips
     // symbol keys, and deleting it here would flip the object into dictionary mode,
@@ -2776,7 +2831,8 @@ class ServerHttp2Stream extends Http2Stream {
     }
     const pushId = parser.getNextStream();
     if (pushId === -1) {
-      throw $ERR_HTTP2_OUT_OF_STREAMS();
+      process.nextTick(callback, $ERR_HTTP2_OUT_OF_STREAMS());
+      return;
     }
     // getNextStream() created the pushed ServerHttp2Stream via the streamStart handler.
     const pushedStream = parser.getStreamContext(pushId);
@@ -2802,7 +2858,7 @@ class ServerHttp2Stream extends Http2Stream {
         // also what releases the session's bookkeeping - do that explicitly.
         pushedStream[kNeverAnnounced] = true;
         session[kReleaseUnannouncedStream](pushId);
-        pushedStream.destroy(err);
+        pushedStream.destroy();
       }
       process.nextTick(callback, err);
       return;
@@ -2954,7 +3010,7 @@ class ServerHttp2Stream extends Http2Stream {
     const sensitiveNames = buildSensitiveNames(headers, sensitives);
     // Pre-validate single-value headers in JS so a throwing additionalHeaders() leaves no partial
     // state in the shared HPACK table (same rule request() applies).
-    assertSingleValueHeaders(headers);
+    if (this[bunHTTP2Session]?.[kStrictSingleValueFields] !== false) assertSingleValueHeaders(headers);
     let hasStatus = true;
     if (headers[HTTP2_HEADER_STATUS] === undefined) {
       headers[HTTP2_HEADER_STATUS] = 200;
@@ -3065,7 +3121,7 @@ class ServerHttp2Stream extends Http2Stream {
     const sensitiveNames = buildSensitiveNames(headers, sensitives);
     // Pre-validate single-value headers in JS so a throwing respond() leaves no partial state in
     // the shared HPACK table (same rule request() applies).
-    assertSingleValueHeaders(headers);
+    if (session[kStrictSingleValueFields] !== false) assertSingleValueHeaders(headers);
     // node keeps the never-index list visible on sentHeaders (symbol keys are not iterated by the
     // wire-encoding path, so re-attaching is safe).
     if (sensitives !== undefined) headers[sensitiveHeaders] = sensitives;
@@ -3648,10 +3704,25 @@ class ServerHttp2Session extends Http2Session {
         }
       }
     },
-    error(self: ServerHttp2Session, errorCode: number | string, lastStreamId: number, opaqueData: Buffer) {
+    error(
+      self: ServerHttp2Session,
+      errorCode: number | string,
+      lastStreamId: number,
+      opaqueData: Buffer,
+      clientIsGone?: boolean,
+    ) {
       if (!self) return;
       if (errorCode === "ERR_HTTP2_TOO_MANY_INVALID_FRAMES") {
         self.destroy($ERR_HTTP2_TOO_MANY_INVALID_FRAMES());
+        return;
+      }
+      // A negative code is an nghttp2-style library error for a violation our own engine
+      // detected; node surfaces those as NghttpError (code ERR_HTTP2_ERROR) via
+      // onSessionInternalError.
+      if (typeof errorCode === "number" && errorCode < 0) {
+        // Only the session reports the error. Its streams end as they do when the socket closes.
+        if (clientIsGone) self.#parser?.forEachStream(streamSocketClosed);
+        self.destroy(new NghttpError(errorCode));
         return;
       }
       self.destroy(errorCode as number);
@@ -3816,6 +3887,7 @@ class ServerHttp2Session extends Http2Session {
     if (options?.strictFieldWhitespaceValidation === false) {
       this.#strictFieldWhitespaceValidation = false;
     }
+    this[kStrictSingleValueFields] = options?.strictSingleValueFields !== false;
     if (server) {
       server[kSessions].add(this);
     }
@@ -4400,11 +4472,15 @@ class ClientHttp2Session extends Http2Session {
     error(self: ClientHttp2Session, errorCode: number | string, lastStreamId: number, opaqueData: Buffer) {
       if (!self) return;
       // The native parser reports the maxSessionInvalidFrames violation with a string code
-      // (it is a JS-level error, not an HTTP/2 error code).
+      // (it is a JS-level error, not an HTTP/2 error code). A negative numeric code is an
+      // nghttp2-style library error for a violation our own engine detected; node surfaces
+      // those as NghttpError (code ERR_HTTP2_ERROR) via onSessionInternalError.
       const error_instance =
         errorCode === "ERR_HTTP2_TOO_MANY_INVALID_FRAMES"
           ? $ERR_HTTP2_TOO_MANY_INVALID_FRAMES()
-          : sessionErrorFromCodeNamed(errorCode as number);
+          : typeof errorCode === "number" && errorCode < 0
+            ? new NghttpError(errorCode)
+            : sessionErrorFromCodeNamed(errorCode as number);
       self.destroy(error_instance);
     },
 
@@ -4732,6 +4808,12 @@ class ClientHttp2Session extends Http2Session {
       if (options.remoteCustomSettings.length > MAX_ADDITIONAL_SETTINGS) throw $ERR_HTTP2_TOO_MANY_CUSTOM_SETTINGS();
     }
 
+    if (options.strictSingleValueFields !== undefined) {
+      validateBoolean(options.strictSingleValueFields, "options.strictSingleValueFields");
+    } else {
+      options.strictSingleValueFields = true;
+    }
+
     if (typeof url === "string") url = new URL(url);
 
     assertIsObject(url, "authority", ["string", "Object", "URL"]);
@@ -4742,6 +4824,7 @@ class ClientHttp2Session extends Http2Session {
     if (options.strictFieldWhitespaceValidation === false) {
       this.#strictFieldWhitespaceValidation = false;
     }
+    this[kStrictSingleValueFields] = options.strictSingleValueFields;
     this.#url = url;
 
     const protocol = url.protocol || options?.protocol || "https:";
@@ -4887,16 +4970,17 @@ class ClientHttp2Session extends Http2Session {
     this.#closed = true;
     this.#connected = false;
     {
-      // Requests still queued behind the concurrency limit never reached the wire; cancel them like
-      // node cancels pending streams when their session is destroyed.
+      // Requests still queued behind the concurrency limit never reached the wire; cancel them with
+      // ERR_HTTP2_STREAM_CANCEL (carrying the session error, if any, as its cause) like node.
       const pendingRequests = this.#pendingRequests;
       this.#pendingRequests = null;
-      if (pendingRequests !== null) {
+      if (pendingRequests !== null && pendingRequests.length > 0) {
+        const cancelError = createPendingStreamCancelError(error);
         for (let i = 0; i < pendingRequests.length; i++) {
           const req = pendingRequests[i].req;
           if (!req.destroyed) {
             req.rstCode = code !== undefined ? code : constants.NGHTTP2_CANCEL;
-            req.destroy(error);
+            req.destroy(cancelError);
           }
         }
       }
@@ -4916,13 +5000,7 @@ class ClientHttp2Session extends Http2Session {
       // ERR_HTTP2_STREAM_CANCEL (or the session error when one was provided), with the CANCEL
       // rst code.
       if (this[kSessionDestroyError] == null && error == null) {
-        // ERR_HTTP2_STREAM_CANCEL is not in the native error-code registry (the registry is
-        // positional and shared across Rust/C++/the JS bundle, so additions need a coordinated
-        // regeneration); construct the node-shaped error directly.
-        const cancelError = new Error("The pending stream has been canceled");
-        cancelError.name = "Error";
-        cancelError.code = "ERR_HTTP2_STREAM_CANCEL";
-        this[kSessionDestroyError] = cancelError;
+        this[kSessionDestroyError] = createPendingStreamCancelError();
       }
       // Like Node's Http2Stream._destroy: a received GOAWAY's code takes
       // precedence over the destroy code when streams are torn down.
@@ -5065,7 +5143,7 @@ class ClientHttp2Session extends Http2Session {
       const sensitiveNames = buildSensitiveNames(headers, sensitives);
       // Validate single-value constraints before anything is encoded (a mid-encode throw would
       // desync the shared HPACK table from the peer).
-      assertSingleValueHeaders(headers);
+      if (this[kStrictSingleValueFields] !== false) assertSingleValueHeaders(headers);
       // node keeps the never-index list visible on the request's sentHeaders (symbol keys are
       // not iterated by the wire-encoding path, so re-attaching is safe).
       if (sensitives !== undefined) headers[sensitiveHeaders] = sensitives;
@@ -5956,7 +6034,9 @@ export default {
       ServerHttp2Stream,
       ClientHttp2Stream,
     },
-    util: {},
+    util: {
+      NghttpError,
+    },
   },
 };
 

@@ -881,26 +881,22 @@ static std::optional<WTF::String> emitSliceStreaming(
     // Captured hyperlink parse state per pending Hyperlink entry (indexed separately).
     Vector<std::tuple<String, String, String>, 2> pendingHl; // code, closePrefix, terminator
 
-    StringBuilder specZone;
     bool inSpecZone = false;
-    bool hasSpecSnapshot = false;
-    SgrStyleState specActiveStyles;
-    bool specActiveHyperlink = false;
-    String specActiveHyperlinkClosePrefix, specActiveHyperlinkTerminator, specActiveHyperlinkCode;
+    unsigned specZoneMark = 0;
+    SgrStyleState specStyles;
+    bool specHyperlink = false;
+    String specHyperlinkClosePrefix, specHyperlinkTerminator;
     auto enterSpecZone = [&]() {
-        if (!inSpecZone) {
-            inSpecZone = true;
-            hasSpecSnapshot = true;
-            specActiveStyles = activeStyles;
-            specActiveHyperlink = activeHyperlink;
-            specActiveHyperlinkClosePrefix = activeHyperlinkClosePrefix;
-            specActiveHyperlinkTerminator = activeHyperlinkTerminator;
-            specActiveHyperlinkCode = activeHyperlinkCode;
-        }
+        if (inSpecZone) return;
+        inSpecZone = true;
+        specZoneMark = result.length();
+        specStyles = activeStyles;
+        specHyperlink = activeHyperlink;
+        specHyperlinkClosePrefix = activeHyperlinkClosePrefix;
+        specHyperlinkTerminator = activeHyperlinkTerminator;
     };
 
     auto flushPending = [&](bool filterCloseOnly) {
-        StringBuilder& target = inSpecZone ? specZone : result;
         size_t hlIdx = 0;
         for (auto& pa : pending) {
             bool emit = false;
@@ -945,7 +941,7 @@ static std::optional<WTF::String> emitSliceStreaming(
                 break;
             }
             if (emit)
-                target.append(std::span { pa.start, static_cast<size_t>(pa.end - pa.start) });
+                result.append(std::span { pa.start, static_cast<size_t>(pa.end - pa.start) });
         }
         pending.clear();
         pendingHl.clear();
@@ -1052,14 +1048,10 @@ static std::optional<WTF::String> emitSliceStreaming(
                 if (activeHyperlink) result.append(activeHyperlinkCode);
             }
             if (include) {
-                if (!endUnbounded && position >= end && ellipsisEndBudget > 0) {
+                flushPending(/*filterCloseOnly=*/false);
+                if (!endUnbounded && position >= end && ellipsisEndBudget > 0)
                     enterSpecZone();
-                    flushPending(/*filterCloseOnly=*/false);
-                    specZone.append(std::span { p, charLen });
-                } else {
-                    flushPending(/*filterCloseOnly=*/false);
-                    result.append(std::span { p, charLen });
-                }
+                result.append(std::span { p, charLen });
             } else {
                 pending.clear();
                 pendingHl.clear();
@@ -1084,10 +1076,7 @@ static std::optional<WTF::String> emitSliceStreaming(
             }
             if (include) {
                 flushPending(/*filterCloseOnly=*/false);
-                if (inSpecZone)
-                    specZone.append(std::span { p, charLen });
-                else
-                    result.append(std::span { p, charLen });
+                result.append(std::span { p, charLen });
             } else {
                 pending.clear();
                 pendingHl.clear();
@@ -1182,25 +1171,20 @@ static std::optional<WTF::String> emitSliceStreaming(
                     if (activeHyperlink) result.append(activeHyperlinkCode);
                 }
                 if (bulkN > 0 && include) {
+                    flushPending(/*filterCloseOnly=*/false);
                     // How many can we emit before specEnd?
                     size_t emitN = endUnbounded ? bulkN
                                                 : std::min(static_cast<size_t>(specEnd > position ? specEnd - position : 0), bulkN);
                     if (emitN > 0) {
                         // Split at spec zone boundary [end, specEnd).
-                        if (ellipsisEndBudget > 0 && position < end && !endUnbounded) {
-                            flushPending(/*filterCloseOnly=*/false);
-                            size_t toMain = std::min(end - position, emitN);
-                            result.append(std::span { p, toMain });
+                        if (ellipsisEndBudget > 0) {
+                            size_t toMain = position < end ? std::min(end - position, emitN) : 0;
+                            if (toMain > 0) result.append(std::span { p, toMain });
                             if (emitN > toMain) {
                                 enterSpecZone();
-                                specZone.append(std::span { p + toMain, emitN - toMain });
+                                result.append(std::span { p + toMain, emitN - toMain });
                             }
-                        } else if (ellipsisEndBudget > 0 && (inSpecZone || (!endUnbounded && position >= end))) {
-                            enterSpecZone();
-                            flushPending(/*filterCloseOnly=*/false);
-                            specZone.append(std::span { p, emitN });
                         } else {
-                            flushPending(/*filterCloseOnly=*/false);
                             result.append(std::span { p, emitN });
                         }
                         p += emitN;
@@ -1287,21 +1271,12 @@ static std::optional<WTF::String> emitSliceStreaming(
     }
 walkDone:;
 
-    // Natural EOF (loop completed without breaking early at past-end).
-    // Finalize the last cluster's width contribution, then flush trailing
-    // pending ANSI. Match old Step 5 semantics: isPastEnd for trailing ANSI
-    // is `position >= end` where position reflects the LAST visible char.
-    // (If we broke early via sawCutEnd, pending was already flushed there
-    // with close-only filtering; we don't re-finalize.)
-    if (!sawCutEnd) {
+    // Finalize the last cluster's width contribution. If we broke early via
+    // sawCutEnd, pending was already flushed close-only at the break.
+    const bool reachedEOF = !sawCutEnd;
+    if (reachedEOF) {
         if (hasPrev) position += gs.width();
-        // Trailing ANSI: if position >= end, it's post-cut → filter. Use the
-        // ORIGINAL end bound (specEnd includes the spec zone; for filtering,
-        // what matters is whether position exceeds the USER'S requested end,
-        // which is `specEnd` when no ellipsis budget, or `end + budget` when
-        // there is one — same thing).
-        bool trailingPastEnd = !endUnbounded && position >= specEnd;
-        if (include) flushPending(/*filterCloseOnly=*/trailingPastEnd);
+        if (!endUnbounded && position > specEnd) sawCutEnd = true;
     }
 
     if (!include) {
@@ -1315,24 +1290,34 @@ walkDone:;
     if (ellipsisWidth > 0 && !needStartEllipsis && !needEndEllipsis && (cutStartForEllipsis || sawCutEnd))
         return ellipsis.toString();
 
-    // Resolve lazy cutEnd: if we budgeted a spec zone and sawCutEnd → cut.
-    // Otherwise (EOF reached without exceeding specEnd) → no cut, flush zone.
+    // Resolve the lazy cutEnd BEFORE trailing pending ANSI so close codes
+    // land after the last spec-zone column, not before it.
+    bool discardedZone = false;
     if (ellipsisEndBudget > 0) {
         if (sawCutEnd) {
-            // Cut confirmed: discard spec zone, restore style/hyperlink snapshot, emit ellipsis.
-            if (hasSpecSnapshot) {
-                activeStyles = WTF::move(specActiveStyles);
-                activeHyperlink = specActiveHyperlink;
-                activeHyperlinkClosePrefix = WTF::move(specActiveHyperlinkClosePrefix);
-                activeHyperlinkTerminator = WTF::move(specActiveHyperlinkTerminator);
-                activeHyperlinkCode = WTF::move(specActiveHyperlinkCode);
+            // Cut confirmed: discard spec-zone content and restore the style
+            // state from the zone boundary, so the ellipsis and close codes
+            // below reflect only what remains in result.
+            if (inSpecZone) {
+                result.shrink(specZoneMark);
+                activeStyles = WTF::move(specStyles);
+                activeHyperlink = specHyperlink;
+                activeHyperlinkClosePrefix = WTF::move(specHyperlinkClosePrefix);
+                activeHyperlinkTerminator = WTF::move(specHyperlinkTerminator);
+                discardedZone = true;
             }
         } else {
-            // No cut: append spec zone content, cancel ellipsis.
-            result.append(specZone);
+            // No cut: spec-zone content is already in result. Cancel ellipsis.
             needEndEllipsis = false;
         }
     }
+
+    // Trailing ANSI: close-only when the last column reached the user's
+    // end bound (specEnd), unfiltered when the whole string fit inside.
+    // Pending that follows discarded spec-zone content goes with it;
+    // emitCloseCodes re-closes so the ellipsis inherits the active style.
+    if (reachedEOF && !discardedZone)
+        flushPending(/*filterCloseOnly=*/!endUnbounded && position >= specEnd);
 
     if (activeHyperlink) {
         result.append(activeHyperlinkClosePrefix);

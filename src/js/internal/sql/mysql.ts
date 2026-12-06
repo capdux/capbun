@@ -416,9 +416,9 @@ class PooledMySQLConnection {
     this.queries.add(onClose);
   }
 
-  bindQuery(query: Query<any, any>, onClose: (err: Error) => void) {
-    this.queries.add(onClose);
-    query.finally(onQueryFinish.bind(this, onClose));
+  bindQuery(query: Query<any, any>, onClose?: (err: Error) => void) {
+    if (onClose) this.queries.add(onClose);
+    query.finally(onQueryFinish.bind(this, onClose as (err: Error) => void));
   }
 
   #doRetry() {

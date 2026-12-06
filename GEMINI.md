@@ -376,3 +376,7 @@
     - **(a) Builtin/头文件变更必清 PCH**：改动 `BunBuiltinNames.h`、`src/js/builtins/*` 导出或 C++ 类绑定头文件后，构建前先 `rm -f build/release/pch/root-pch.h.hxx.pch`，防止陈旧 PCH 引发假编译错或运行时偏移错位。
     - **(b) 内测特性与大套件分片速测**：非 ASAN 的 `bun:internal-for-testing` 逻辑可先用 `BUN_GARBAGE_COLLECTOR_LEVEL=1 BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1 ./build/release/bun test` 极速验证；对 >180s 的超重全量文件（`fetch.test.ts`、`node-http.test.ts`、`serve.test.ts`）用 `-t "..."` 或 `timeout -k 5 300` 分组验真，避免盲等超时。
     - **(c) 严禁重复扫测已登记目录**：派发只读分析子智能体前先对照 `test/stats.md` 已绿清单过滤路径，杜绝重复扫测已知全绿文件浪费 Token。
+15. **2026-12-06 防内存爆仓与进程失控固化铁律（cgroup 隔离 + 串行 + `--max-concurrency=2`）**：
+    - **(a) 重型/spawn 目录严禁外层并发**：`test/cli/install/`、`test/integration/`、`test/bake/`、`test/bundler/` 等会启动子进程或本地服务的测试，**严禁**使用 `ThreadPoolExecutor` / `xargs -P` 并发扫测，必须串行执行并传入 `--max-concurrency=2`（或 `1`）限制单文件内 `it.concurrent` 并发。
+    - **(b) `scripts/runner.node.mjs` 限流与 `--parallel` 禁令**：跑测试禁止无上限使用 `--parallel`；必须带 `BUN_TEST_MAX_PARALLEL=8`（已在 `scripts/runner.node.mjs:471` 封顶默认值 `8`）。
+    - **(c) `systemd-run` cgroup 内存与进程硬顶**：批量扫测或高风险 `install` 测试必须包裹在 `systemd-run --scope -p MemoryMax=16G -p MemorySwapMax=0 -p TasksMax=128 timeout --foreground -k 2 15 ...` 中执行，结束后清理残留（`pkill -f 'registry-test|*-fixture'`），确保单次测试失控绝不拖垮整机。
