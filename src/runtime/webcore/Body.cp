@@ -1042,7 +1042,7 @@ pub union(enum) Value {
                         bun.default_allocator,
                     )?;
                 } else {
-                    readable.abort(global);
+                    readable.@"error"(global, _.Error.toJS(global));
                 }
             }
 
@@ -1527,6 +1527,9 @@ pub struct ValueBufferer {
                     return sink.createJSSink(stream);
                 },
                 .Bytes => |bs| {
+                    if (!stream.tryLockNative(sink.global)) {
+                        return sink.createJSSink(stream);
+                    }
                     assert(bs.pipe.ctx == null);
                     assert(sink.byte_stream == null);
 

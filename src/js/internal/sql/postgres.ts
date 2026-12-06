@@ -261,7 +261,7 @@ function wrapPostgresError(error: Error | PostgresErrorOptions) {
 }
 
 initPostgres(
-  function onResolvePostgresQuery(query, result, commandTag, count, queries, is_last) {
+  function onResolvePostgresQuery(query, result, commandTag, count, queries, is_last, statement) {
     if (is_last) {
       if (queries) {
         const queriesIndex = queries.indexOf(query);
@@ -277,6 +277,7 @@ initPostgres(
     $assert(result instanceof SQLResultArray, "Invalid result array");
     // prepare for next query
     query[_handle].setPendingValue(new SQLResultArray());
+    SQLResultArray.describe(result, query[_handle], statement);
 
     if (typeof commandTag === "string") {
       if (commandTag.length > 0) {
@@ -330,6 +331,7 @@ export interface PostgresDotZig {
       count: number,
       queries: any,
       is_last: boolean,
+      statement: any,
     ) => void,
     onRejectQuery: (query: Query<any, any>, err: Error, queries) => void,
   ) => void;

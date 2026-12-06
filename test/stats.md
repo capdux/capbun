@@ -27,6 +27,9 @@
 - **2026-12-02 Batches 587R–591A 新增转绿（`1.4.5-release`，累计 `1,784` 绿 + `349` 冻结 = `2,133 / 2,339 (91.2%)`，剩余 `206`）**：
   - `test/js/sql/sqlite-sql.test.ts` (358 pass, 0 fail, `release` 1.13s)
   - `test/js/web/fetch/fetch-redirect.test.ts` (30 pass, 0 fail, `release` 0.70s)
+- **2026-12-06 Batches 610A–612A 新增转绿（`release` 实测，累计 `1,794` 绿 + `349` 冻结 = `2,143 / 2,339 (91.6%)`，剩余 `196`）**：
+  - `test/js/sql/sql-result-columns.test.ts` (2 pass, 0 fail, 0.62s)
+  - 进展（未全绿/需内测标志）：`escapeRegExp.test.ts` 配 `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1` 2/2 绿；`fetch-abort-stream-body.test.ts` 55->67 pass（仅剩 6 fail）；`serve.test.ts` Group D `does not run requests behind close` 全6项转绿
 - **2026-12-06 Batches 608R–609A 新增转绿（`release` 实测，累计 `1,793` 绿 + `349` 冻结 = `2,142 / 2,339 (91.6%)`，剩余 `197`）**：
   - `test/js/bun/util/sliceAnsi-fuzz.test.ts` (48 pass, 0 fail, 0.31s)
   - `test/js/web/broadcastchannel/broadcast-channel.test.ts` (13 pass, 0 fail)

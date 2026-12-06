@@ -110,6 +110,53 @@ public:
         httpResponseData->markDone(this);
     }
 
+    /* Shutdown+close when the connection is marked to close (Connection:
+     * close, peer FIN), the response is complete and every outgoing byte has
+     * been flushed. Returns true when the socket was closed. */
+    bool closeIfDoneAndMarked(HttpResponseData<SSL> *httpResponseData) {
+        if (httpResponseData->shouldCloseConnection()) {
+            if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
+                if (((AsyncSocket<SSL> *) this)->getBufferedAmount() == 0) {
+                    ((AsyncSocket<SSL> *) this)->shutdown();
+                    /* We need to force close after sending FIN since we want to hinder
+                     * clients from keeping to send their huge data */
+                    ((AsyncSocket<SSL> *) this)->close();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /* Called when a response completes. Returns true when the
+     * caller has to run the close gate now, false when onData runs it. */
+    bool uncorkCompletedResponse() {
+        HttpContextData<SSL> *httpContextData = HttpContext<SSL>::getSocketContextDataS((us_socket_t *) this);
+        const bool parsingThis = httpContextData->flags.isParsingHttp && httpContextData->parsingSocket == (us_socket_t *) this;
+        const bool isNodeHttp = getHttpResponseData()->socketData != nullptr;
+        if (!Super::isCorked()) {
+            return !(parsingThis && isNodeHttp);
+        }
+        if (!parsingThis) {
+            this->uncork();
+            return true;
+        }
+        if (isNodeHttp) {
+            this->uncork();
+        }
+        return false;
+    }
+
+    /* Closes this connection if it is idle: no request is being received, and no response is in flight or queued. Returns whether it closed it. */
+    bool closeIfIdle() {
+        HttpResponseData<SSL> *data = getHttpResponseData();
+        if (!data->isIdle) {
+            return false;
+        }
+        Super::close();
+        return true;
+    }
+
     /* Returns true on success, indicating that it might be feasible to write more data.
      * Will start timeout if stream reaches totalSize or write failure. */
     bool internalEnd(std::string_view data, uint64_t totalSize, bool optional, bool allowContentLength = true, bool closeConnection = false) {
@@ -165,20 +212,10 @@ public:
             httpResponseData->markDone(this);
 
             /* We need to check if we should close this socket here now */
-            if (!Super::isCorked()) {
-                if (httpResponseData->shouldCloseConnection()) {
-                    if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
-                        if (((AsyncSocket<SSL> *) this)->getBufferedAmount() == 0) {
-                            ((AsyncSocket<SSL> *) this)->shutdown();
-                            /* We need to force close after sending FIN since we want to hinder
-                                * clients from keeping to send their huge data */
-                            ((AsyncSocket<SSL> *) this)->close();
-                            return true;
-                        }
-                    }
+            if (uncorkCompletedResponse()) {
+                if (closeIfDoneAndMarked(httpResponseData)) {
+                    return true;
                 }
-            } else {
-                this->uncork();
             }
 
             /* tryEnd can never fail when in chunked mode, since we do not have tryWrite (yet), only write */
@@ -231,19 +268,8 @@ public:
                 httpResponseData->markDone(this);
 
                 /* We need to check if we should close this socket here now */
-                if (!Super::isCorked()) {
-                    if (httpResponseData->shouldCloseConnection()) {
-                        if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
-                            if (((AsyncSocket<SSL> *) this)->getBufferedAmount() == 0) {
-                                ((AsyncSocket<SSL> *) this)->shutdown();
-                                /* We need to force close after sending FIN since we want to hinder
-                                * clients from keeping to send their huge data */
-                                ((AsyncSocket<SSL> *) this)->close();
-                            }
-                        }
-                    }
-                } else {
-                    this->uncork();
+                if (uncorkCompletedResponse()) {
+                    closeIfDoneAndMarked(httpResponseData);
                 }
             }
 

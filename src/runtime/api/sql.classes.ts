@@ -83,6 +83,14 @@ for (const type of types) {
           fn: "setPendingValueFromJS",
           length: 1,
         },
+        ...(type === "PostgresSQL"
+          ? {
+              describeResult: {
+                fn: "describeResult",
+                length: 1,
+              },
+            }
+          : {}),
       },
       values: ["pendingValue", "target", "columns", "binding"],
       estimatedSize: true,

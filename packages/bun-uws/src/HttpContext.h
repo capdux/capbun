@@ -130,6 +130,14 @@ private:
     static unsigned char socketKind() { return SSL ? US_SOCKET_KIND_UWS_HTTP_TLS : US_SOCKET_KIND_UWS_HTTP; }
 
 public:
+    /* Such a socket no longer has an HttpResponseData. */
+    static bool isClosedOrUpgraded(us_socket_t *s) {
+        return us_socket_is_closed(s) || us_socket_kind(s) != socketKind();
+    }
+
+private:
+
+public:
     us_socket_group_t *getSocketGroup() {
         return &group;
     }
@@ -285,13 +293,29 @@ private:
 
         auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData](void *s, HttpRequest *httpRequest) -> void * {
 
+            HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
+
+            /* RFC 9112 9.6: a complete response marked this connection close
+             * (a Connection: close response header, or HTTP/1.0). Run onData's
+             * tail now: state reset below drops the mark. Latch first: a socket
+             * that has not drained stays open, and the parser holds this request's
+             * framing, so later bytes must not reach it. Before the timeout reset,
+             * so that socket still times out. */
+            if (httpResponseData->isDrainingBeforeClose()) [[unlikely]] {
+                if (!httpResponseData->socketData) {
+                    httpResponseData->sawConnectionClose = true;
+                }
+                us_socket_unref((us_socket_t *) s);
+                ((AsyncSocket<SSL> *) s)->uncork();
+                ((HttpResponse<SSL> *) s)->closeIfDoneAndMarked(httpResponseData);
+                return nullptr;
+            }
 
             /* For every request we reset the timeout and hang until user makes action */
             /* Warning: if we are in shutdown state, resetting the timer is a security issue! */
             us_socket_timeout((us_socket_t *) s, 0);
 
             /* Reset httpResponse */
-            HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
             const bool isPipelinedOnNodeSocket = (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0 && httpResponseData->socketData != nullptr;
             if (!isPipelinedOnNodeSocket) {
                 httpResponseData->offset = 0;
@@ -309,11 +333,18 @@ private:
 
 
                 /* Mark this response as connectionClose if ancient or connection: close */
-                if (httpRequest->isAncient() || httpRequest->getHeader("connection").length() == 5) {
+                if (httpRequest->isAncient() || httpRequest->getHeader("connection").length() == 5 || httpResponseData->sawConnectionClose) {
                     httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
                 }
 
                 httpResponseData->fromAncientRequest = httpRequest->isAncient();
+            }
+
+            /* Bun.serve: every request of this read is dispatched corked, not only
+             * the first. A response to an earlier request can release the cork
+             * taken above. */
+            if (!httpResponseData->socketData) {
+                ((AsyncSocket<SSL> *) s)->cork();
             }
 
             /* Select the router based on SNI (only possible for SSL) */
@@ -333,14 +364,9 @@ private:
                 return nullptr;
             }
 
-            /* First of all we need to check if this socket was deleted due to upgrade */
-            if (httpContextData->upgradedWebSocket) {
+            /* First of all we need to check if this socket was deleted due to upgrade or closed */
+            if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((us_socket_t *) s)) {
                 /* We differ between closed and upgraded below */
-                return nullptr;
-            }
-
-            /* Was the socket closed? */
-            if (us_socket_is_closed((us_socket_t *) s)) {
                 return nullptr;
             }
 

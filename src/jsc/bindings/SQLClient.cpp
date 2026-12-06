@@ -496,6 +496,47 @@ extern "C" void JSC__putDirectOffset(JSC::VM* vm, JSC::EncodedJSValue object, ui
 {
     JSValue::decode(object).getObject()->putDirectOffset(*vm, offset, JSValue::decode(value));
 }
+
+// `result.statement`. `columnValues` holds one value for each of `keys`, column after column.
+extern "C" EncodedJSValue SQL__createStatementDescription(JSC::JSGlobalObject* globalObject, const BunString* query, const uint32_t* parameterTypes, size_t parameterCount, const char* const* keys, size_t keyCount, MarkedArgumentBuffer* columnValues)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    Vector<Identifier, 8> identifiers;
+    for (const char* key : std::span { keys, keyCount })
+        identifiers.append(Identifier::fromString(vm, ASCIILiteral::fromLiteralUnsafe(key)));
+
+    MarkedArgumentBuffer types;
+    for (uint32_t type : std::span { parameterTypes, parameterCount })
+        types.append(jsNumber(type));
+
+    MarkedArgumentBuffer columns;
+    for (size_t i = 0; i < columnValues->size(); i += keyCount) {
+        JSObject* column = constructEmptyObject(globalObject, globalObject->objectPrototype(), static_cast<unsigned>(keyCount));
+        for (size_t key = 0; key < keyCount; key++)
+            column->putDirect(vm, identifiers[key], columnValues->at(i + key));
+        columns.append(column);
+    }
+
+    if (columnValues->hasOverflowed() || columns.hasOverflowed() || types.hasOverflowed()) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
+        return {};
+    }
+
+    JSString* string = Bun::toJS(globalObject, *query);
+    RETURN_IF_EXCEPTION(scope, {});
+    JSArray* typesArray = constructArray(globalObject, static_cast<ArrayAllocationProfile*>(nullptr), types);
+    RETURN_IF_EXCEPTION(scope, {});
+    JSArray* columnsArray = constructArray(globalObject, static_cast<ArrayAllocationProfile*>(nullptr), columns);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSObject* statement = constructEmptyObject(globalObject, globalObject->objectPrototype(), 3);
+    statement->putDirect(vm, Identifier::fromString(vm, "string"_s), string);
+    statement->putDirect(vm, Identifier::fromString(vm, "types"_s), typesArray);
+    statement->putDirect(vm, Identifier::fromString(vm, "columns"_s), columnsArray);
+    return JSValue::encode(statement);
+}
 extern "C" uint32_t JSC__JSObject__maxInlineCapacity = JSC::JSFinalObject::maxInlineCapacity;
 
 // PostgreSQL time formatting helpers - following WebKit's pattern

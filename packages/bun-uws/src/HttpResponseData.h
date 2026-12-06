@@ -95,6 +95,14 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         return (state & (HTTP_CONNECTION_CLOSE | HTTP_NODE_RECEIVED_FIN)) != 0;
     }
 
+    /* The response that closes this connection (Connection: close, HTTP/1.0, a
+     * close-delimited body) is complete; the socket only stays open until its
+     * buffered bytes drain. Nothing received from here on is a request this
+     * connection may answer (RFC 9112 9.6). */
+    bool isDrainingBeforeClose() const {
+        return (state & (HTTP_CONNECTION_CLOSE | HTTP_RESPONSE_PENDING)) == HTTP_CONNECTION_CLOSE;
+    }
+
     /* Shared context pointer */
     void* userData = nullptr;
     void* writableUserData = nullptr;
@@ -121,6 +129,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
      * and 204 (RFC 9110 8.6); node:http additionally sets it for 304. */
     bool noBodyStatus = false;
     bool wroteConnectionHeader = false;
+    bool sawConnectionClose = false;
 
 #ifdef UWS_WITH_PROXY
     ProxyParser proxyParser;

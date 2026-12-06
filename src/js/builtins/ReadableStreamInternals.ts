@@ -1208,8 +1208,13 @@ export function tryUseReadableStreamBufferedFastPath(stream, method) {
   if (
     // only available on native streams
     ptr &&
+    ptr !== -1 &&
+    // only when the stream is still readable (not already errored or closed)
+    $getByIdDirectPrivate(stream, "state") === $streamReadable &&
     // don't even attempt it if the stream was used in some way
     !$isReadableStreamDisturbed(stream) &&
+    // if start was already cleared, the stream has started feeding a controller
+    $getByIdDirectPrivate(stream, "start") !== undefined &&
     // feature-detect if supported
     $isCallable(ptr[method])
   ) {

@@ -133,16 +133,24 @@ function read(this: NativeReadable, maxToRead: number) {
     return;
   }
   if (!this[kConstructed]) {
-    const result: any = ptr.start(this[kHighWaterMark]);
-    $debug(`[${this.debugId}] start, initial hwm:`, result);
-    if (typeof result === "number" && result > 1) {
-      this[kHasResized] = true;
-      this[kHighWaterMark] = Math.min(this[kHighWaterMark], result);
+    let result: any;
+    let drainResult: any;
+    try {
+      result = ptr.start(this[kHighWaterMark]);
+      $debug(`[${this.debugId}] start, initial hwm:`, result);
+      if (typeof result === "number" && result > 1) {
+        this[kHasResized] = true;
+        this[kHighWaterMark] = Math.min(this[kHighWaterMark], result);
+      }
+      if ($isTypedArrayView(result) && result.byteLength > 0) {
+        this.push(result);
+      }
+      drainResult = ptr.drain();
+    } catch (reason) {
+      this[kConstructed] = true;
+      errorOrDestroy(this, reason);
+      return;
     }
-    if ($isTypedArrayView(result) && result.byteLength > 0) {
-      this.push(result);
-    }
-    const drainResult = ptr.drain();
     this[kConstructed] = true;
     $debug(`[${this.debugId}] drain result: ${drainResult?.byteLength ?? "null"}`);
     if ((drainResult?.byteLength ?? 0) > 0) {
@@ -150,7 +158,13 @@ function read(this: NativeReadable, maxToRead: number) {
     }
   }
   const chunk = getRemainingChunk(this, maxToRead);
-  var result = ptr.pull(chunk, this[kCloseState]);
+  var result;
+  try {
+    result = ptr.pull(chunk, this[kCloseState]);
+  } catch (reason) {
+    errorOrDestroy(this, reason);
+    return;
+  }
   $assert(result !== undefined);
   $debug(
     `[${this.debugId}] pull ${chunk?.byteLength} bytes, result: ${result instanceof Promise ? "<pending>" : result}, closeState: ${this[kCloseState][0]}`,

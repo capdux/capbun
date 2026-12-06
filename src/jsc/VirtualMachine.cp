@@ -830,17 +830,17 @@ pub fn loadExtraEnvAndSourceCodePrinter(client: *VirtualMachine) {
         client.transpiler.resolver.opts.preserve_symlinks = bun.strings.eqlComptime(value, "1");
     }
 
+    // Only allowed for testing
+    if (map.get("BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING") != null) {
+        ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
+    }
+
     if (gc_level := map.get("BUN_GARBAGE_COLLECTOR_LEVEL")) {
         // Reuse this flag for other things to avoid unnecessary hashtable
         // lookups on start for obscure flags which we do not want others to
         // depend on.
         if (map.get("BUN_FEATURE_FLAG_FORCE_WAITER_THREAD") != null) {
             bun.spawn.process.WaiterThread.setShouldUseWaiterThread();
-        }
-
-        // Only allowed for testing
-        if (map.get("BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING") != null) {
-            ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
         }
 
         if (strings.eqlComptime(gc_level, "1")) {

@@ -149,6 +149,7 @@ pub const runtime_params_ = [
     clap.parseParam("--max-http-header-size <INT>      Set the maximum size of HTTP headers in bytes. Default is 16KiB") catch unreachable,
     clap.parseParam("--dns-result-order <STR>          Set the default order of DNS lookup results. Valid orders: verbatim (default), ipv4first, ipv6first") catch unreachable,
     clap.parseParam("--expose-gc                       Expose gc() on the global object. Has no effect on Bun.gc().") catch unreachable,
+    clap.parseParam("--expose-internals") catch unreachable,
     clap.parseParam("--no-deprecation                  Suppress all reporting of the custom deprecation.") catch unreachable,
     clap.parseParam("--throw-deprecation               Determine whether or not deprecation warnings result in errors.") catch unreachable,
     clap.parseParam("--title <STR>                     Set the process title") catch unreachable,
@@ -1002,6 +1003,9 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         ctx.runtime_options.experimental_http2_fetch = args.flag("--experimental-http2-fetch");
         ctx.runtime_options.experimental_http3_fetch = args.flag("--experimental-http3-fetch");
         ctx.runtime_options.expose_gc = args.flag("--expose-gc");
+        if (args.flag("--expose-internals")) {
+            bun.jsc.ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
+        }
 
         if (depth_str := args.option("--console-depth")) {
             const depth = std.fmt.parseInt(u16, depth_str, 10) catch {

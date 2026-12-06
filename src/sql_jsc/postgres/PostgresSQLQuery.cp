@@ -5,6 +5,7 @@ import Signature from "../../sql_jsc/postgres/Signature.zig";
 import bun from "bun";
 import protocol from "../../sql/postgres/PostgresProtocol.zig";
 import std from "std";
+import types from "../../sql/postgres/PostgresTypes.zig";
 import { CommandTag } from "../../sql/postgres/CommandTag.zig";
 import SQLQueryResultModeMod from "../../sql/shared/SQLQueryResultMode.zig";
 import { AnyPostgresError, createPostgresError, postgresErrorToJS } from "../../sql/postgres/AnyPostgresError.zig";
@@ -68,6 +69,11 @@ pub enum QueryStatus: u8 {
     }
 }
 
+pub struct ResultDescription {
+    parameters: []const types.int4,
+    fields: []protocol.FieldDescription,
+}
+
 @root struct PostgresSQLQuery {
     const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
     pub const Status = QueryStatus;
@@ -80,6 +86,7 @@ pub enum QueryStatus: u8 {
     status: Status = Status.pending,
     ref_count: RefCount = RefCount.init(),
     flags: QueryFlags = .{},
+    undescribed: std.ArrayList(ResultDescription?) = .empty,
 
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
@@ -107,6 +114,16 @@ pub enum QueryStatus: u8 {
         }
         _.query.deref();
         _.cursor_name.deref();
+        for (item_opt of _.undescribed.items) {
+            if (item := item_opt) {
+                for (i of 0..item.fields.len) {
+                    item.fields[i].deinit();
+                }
+                bun.default_allocator.free(item.fields);
+                bun.default_allocator.free(item.parameters);
+            }
+        }
+        _.undescribed.deinit(bun.default_allocator);
         bun.default_allocator.destroy(_);
     }
 
@@ -203,6 +220,30 @@ pub enum QueryStatus: u8 {
         const js_tag = tag.toJSTag(globalObject) catch e => return _.onJSError(globalObject.takeException(e), globalObject);
         js_tag.ensureStillAlive();
 
+        let statement_or_index: JSValue = .@"null";
+        if (!is_last) {
+            if (stmt := _.statement) {
+                if (stmt.signature.name.len > 0) {
+                    statement_or_index = PostgresSQLStatement.describe(globalObject, &_.query, stmt.parameters, stmt.fields) catch e => return _.onJSError(globalObject.takeException(e), globalObject);
+                } else {
+                    const taken_fields = stmt.fields;
+                    stmt.fields = [];
+                    stmt.cached_structure.deinit();
+                    stmt.cached_structure = .{};
+                    stmt.needs_duplicate_check = true;
+                    stmt.fields_flags = .{};
+                    const taken_params = stmt.parameters;
+                    stmt.parameters = [];
+                    bun.handleOom(_.undescribed.append(bun.default_allocator, ResultDescription{
+                        parameters: taken_params,
+                        fields: taken_fields,
+                    }));
+                    statement_or_index = JSValue.jsNumber(@as(u32, @intCast(_.undescribed.items.len - 1)));
+                }
+            }
+        }
+        statement_or_index.ensureStillAlive();
+
         const thisValue_opt = _.thisValue.tryGet();
         if (thisValue_opt == null) return;
         const thisValue = thisValue_opt.?;
@@ -220,15 +261,39 @@ pub enum QueryStatus: u8 {
         const function = vm.rareData().postgresql_context.onQueryResolveFn.get().?;
         const event_loop = vm.eventLoop();
 
-        const cb_args: [6]JSValue = [
+        const cb_args: [7]JSValue = [
             targetValue,
             consumePendingValue(thisValue, globalObject) ?? .js_undefined,
             js_tag,
             tag.toJSNumber(),
             if (connection == .zero) .js_undefined else (PostgresSQLConnection.js.queriesGetCached(connection) ?? .js_undefined),
             JSValue.jsBoolean(is_last),
+            statement_or_index,
         ];
         event_loop.runCallback(function, globalObject, thisValue, &cb_args);
+    }
+
+    pub fn describeResult(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const arguments = callframe.arguments();
+        if (arguments.len < 1) return .@"null";
+        const num_val = arguments[0];
+        if (!num_val.isInt32()) return .@"null";
+        const idx_i32 = num_val.asInt32();
+        if (idx_i32 < 0) return .@"null";
+        const idx: usize = @intCast(idx_i32);
+        if (idx >= _.undescribed.items.len) return .@"null";
+        const item_opt = _.undescribed.items[idx];
+        if (item_opt == null) return .@"null";
+        _.undescribed.items[idx] = null;
+        let item = item_opt.?;
+        defer {
+            for (i of 0..item.fields.len) {
+                item.fields[i].deinit();
+            }
+            bun.default_allocator.free(item.fields);
+            bun.default_allocator.free(item.parameters);
+        }
+        return PostgresSQLStatement.describe(globalObject, &_.query, item.parameters, item.fields);
     }
 
     pub static fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!*@This() {

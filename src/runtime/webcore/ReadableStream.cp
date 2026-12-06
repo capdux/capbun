@@ -78,6 +78,7 @@ type OpaqueOpt = *!?;
     fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
     fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObject);
+    fn ReadableStream__tryLockNative(stream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__fromBlob(globalObject: *JSGlobalObject, store: *!, offset: usize, length: usize): jsc.JSValue;
     fn ZigGlobalObject__createNativeReadableStream(globalObject: *JSGlobalObject, nativePtr: JSValue): JSValue;
 }
@@ -206,6 +207,7 @@ fn toAnyBlob(*_, globalThis: *jsc.JSGlobalObject): Blob.Any? {
 
 fn done(globalThis: *JSGlobalObject) {
     jsc.markBinding(@src());
+    * = globalThis;
     // done is called when we are done consuming the stream
     // cancel actually mark the stream source as done
     // this will resolve any pending promises to done: true
@@ -221,7 +223,6 @@ fn done(globalThis: *JSGlobalObject) {
         },
         else => {},
     }
-    _.detachIfPossible(globalThis);
 }
 
 fn cancel(globalThis: *JSGlobalObject) {
@@ -284,6 +285,11 @@ static fn isDisturbedValue(value: jsc.JSValue, globalObject: *JSGlobalObject): b
 fn isLocked(globalObject: *JSGlobalObject): bool {
     jsc.markBinding(@src());
     return ReadableStream__isLocked(_.value, globalObject);
+}
+
+fn tryLockNative(globalObject: *JSGlobalObject): bool {
+    jsc.markBinding(@src());
+    return ReadableStream__tryLockNative(_.value, globalObject);
 }
 
 static fn fromJS(value: JSValue, globalThis: *JSGlobalObject): bun.JSError!ReadableStream? {

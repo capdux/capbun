@@ -242,7 +242,7 @@ bool ReadableStream::isLocked() const
     JSValue reader = readableStream()->getDirect(vm, privateName);
     if (!reader.isEmpty() && !reader.isUndefinedOrNull() && !reader.isFalse())
         return true;
-    return readableStream()->nativePtr() == jsNumber(-1);
+    return readableStream()->isNativeTypeTransferred() || readableStream()->nativePtr() == jsNumber(-1);
 }
 
 bool ReadableStream::isLocked(JSGlobalObject* globalObject, JSReadableStream* readableStream)
@@ -253,7 +253,7 @@ bool ReadableStream::isLocked(JSGlobalObject* globalObject, JSReadableStream* re
     JSValue reader = readableStream->getDirect(vm, privateName);
     if (!reader.isEmpty() && !reader.isUndefinedOrNull() && !reader.isFalse())
         return true;
-    return readableStream->nativePtr() == jsNumber(-1);
+    return readableStream->isNativeTypeTransferred() || readableStream->nativePtr() == jsNumber(-1);
 }
 
 bool ReadableStream::isDisturbed(JSGlobalObject* globalObject, JSReadableStream* readableStream)
@@ -433,6 +433,34 @@ extern "C" void ReadableStream__error(JSC::EncodedJSValue possibleReadableStream
     arguments.append(JSC::JSValue::decode(encodedReason));
     ASSERT(!arguments.hasOverflowed());
     invokeReadableStreamFunction(*globalObject, privateName, JSC::jsUndefined(), arguments);
+}
+
+extern "C" bool ReadableStream__tryLockNative(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)
+{
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    if (!readableStream) [[unlikely]]
+        return false;
+    if (readableStream->disturbed() || WebCore::ReadableStream::isLocked(globalObject, readableStream))
+        return false;
+    JSValue nativePtr = readableStream->nativePtr();
+    if (nativePtr.isEmpty() || !nativePtr.isCell())
+        return false;
+
+    auto& vm = globalObject->vm();
+    auto& builtinNames = WebCore::clientData(vm)->builtinNames();
+    // $streamReadable == 4 (see src/codegen/replacements.ts)
+    auto state = readableStream->getDirect(vm, builtinNames.statePrivateName());
+    if (!state.isInt32() || state.asInt32() != 4)
+        return false;
+    // If start was already cleared, the stream has already started feeding a controller.
+    auto start = readableStream->getDirect(vm, builtinNames.startPrivateName());
+    if (start.isEmpty() || start.isUndefined())
+        return false;
+
+    readableStream->setDisturbed(true);
+    readableStream->putDirect(vm, builtinNames.startPrivateName(), jsUndefined());
+    readableStream->setTransferred();
+    return true;
 }
 
 extern "C" void ReadableStream__detach(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject)

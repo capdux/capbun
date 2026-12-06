@@ -18,6 +18,8 @@ const { validateBoolean, validateObject } = require("internal/validators");
 const finished = require("internal/streams/end-of-stream");
 
 const normalizeEncoding = $newZigFunction("node_util_binding.zig", "normalizeEncoding", 1);
+const getReadableStreamState = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamState", 1);
+const isReadableStreamDisturbed = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamIsDisturbed", 1);
 
 const ArrayPrototypeFilter = Array.prototype.filter;
 const ArrayPrototypeMap = Array.prototype.map;
@@ -31,7 +33,8 @@ const constants_zlib = $processBindingConstants.zlib;
 
 function tryTransferToNativeReadable(stream, options) {
   const ptr = stream.$bunNativePtr;
-  if (!ptr || ptr === -1) {
+  // $streamReadable == 4 (see src/codegen/replacements.ts)
+  if (!ptr || ptr === -1 || getReadableStreamState(stream) !== 4 || stream.locked || isReadableStreamDisturbed(stream)) {
     return undefined;
   }
   return require("internal/streams/native-readable").constructNativeReadable(stream, options);

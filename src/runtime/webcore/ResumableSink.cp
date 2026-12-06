@@ -121,7 +121,7 @@ pub fn ResumableSink(
             }
             if (stream.ptr == .Bytes) {
                 const byte_stream: *webcore.ByteStream = stream.ptr.Bytes;
-                if (byte_stream.pipe.isEmpty()) {
+                if (byte_stream.pipe.isEmpty() && stream.tryLockNative(globalThis)) {
                     sink.highWaterMark = if (byte_stream.highWaterMark < math.maxInt(i64))
                         @intCast(byte_stream.highWaterMark)
                     else

@@ -15,6 +15,19 @@ const String = bun.String;
 const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
 const debug = bun.Output.scoped(.Postgres, .visible);
+const empty_u32: [0]u32 = undefined;
+
+@c {
+    fn SQL__createStatementDescription(
+        globalObject: *jsc.JSGlobalObject,
+        query: *const bun.String,
+        parameterTypes: [*]const u32,
+        parameterCount: usize,
+        keys: [*]const [*:0]const u8,
+        keyCount: usize,
+        columnValues: *jsc.MarkedArgumentBuffer,
+    ): JSValue;
+}
 
 pub struct DeinitGuard<T> {
     ptr: *T!,
@@ -203,5 +216,73 @@ pub const Error = StatementError;
         }
 
         return _.cached_structure;
+    }
+
+    pub static fn describe(
+        globalObject: *jsc.JSGlobalObject,
+        query: *const bun.String,
+        parameters: []const int4,
+        fields: []const protocol.FieldDescription,
+    ): JSError!JSValue {
+        const Context = struct {
+            globalObject: *jsc.JSGlobalObject,
+            query: *const bun.String,
+            parameters: []const int4,
+            fields: []const protocol.FieldDescription,
+            result: JSValue = .zero,
+            err: JSError? = null,
+
+            @callconv("c")
+            fn run(*_, column_values: *jsc.MarkedArgumentBuffer) {
+                let buf: [16]u8 = undefined;
+                for (field of _.fields) {
+                    const name_slice: []const u8 = switch (field.name_or_index) {
+                        .name name => name.slice(),
+                        .index index => std.fmt.bufPrint(&buf, "{d}", .{index}) catch unreachable,
+                        .duplicate => "",
+                    };
+                    const col_name = String.createUTF8ForJS(_.globalObject, name_slice) catch e => {
+                        _.err = e;
+                        return;
+                    };
+                    column_values.append(col_name);
+                    column_values.append(JSValue.jsNumber(@as(u32, @bitCast(field.type_oid))));
+                    column_values.append(JSValue.jsNumber(@as(u32, @bitCast(field.table_oid))));
+                    column_values.append(JSValue.jsNumber(@as(i32, field.column_index)));
+                }
+
+                const keys: [4][*:0]const u8 = ["name", "type", "table", "number"];
+                const params_ptr: [*]const u32 = if (_.parameters.len > 0) unsafe { @ptrCast(_.parameters.ptr) } else unsafe { &empty_u32 };
+                const keys_ptr: [*]const [*:0]const u8 = unsafe { &keys };
+                const desc = unsafe {
+                    SQL__createStatementDescription(
+                        _.globalObject,
+                        _.query,
+                        params_ptr,
+                        _.parameters.len,
+                        keys_ptr,
+                        4,
+                        column_values,
+                    )
+                };
+                if (desc == .zero) {
+                    _.err = err.JSError;
+                    return;
+                }
+                _.result = desc;
+            }
+        };
+
+        let ctx = Context{
+            globalObject: globalObject,
+            query: query,
+            parameters: parameters,
+            fields: fields,
+        };
+        jsc.MarkedArgumentBuffer.run(Context, &ctx, &Context.run);
+        if (e := ctx.err) {
+            return e;
+        }
+        return ctx.result;
     }
 }
