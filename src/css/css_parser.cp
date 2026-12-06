@@ -2870,7 +2870,7 @@ pub fn NestedRuleParser(comptime T: type): type {
         }
 
         pub fn parseNested(*_, input: *Parser, is_style_rule: bool): Result(struct { DeclarationBlock, CssRuleList(T.CustomAtRuleParser.AtRule) }) {
-            if (_.depth >= 64) {
+            if (_.depth >= 512) {
                 return .{ .err = input.newCustomError(ParserError.maximum_nesting_depth) };
             }
             // TODO: think about memory management in error cases
@@ -4274,7 +4274,8 @@ pub struct Parser {
             switch (tok.*) {
                 .function, .open_paren, .open_square, .open_curly => {
                     if (e := _.parseNestedBlock(void, @as(void, undefined), struct {
-                        static fn parse(_: void, i: *Parser): Result(void) {
+                        static fn parse(unused: void, i: *Parser): Result(void) {
+                            * = unused;
                             if (err_val := i.expectNoErrorToken().asErr()) {
                                 return .{ .err = err_val };
                             }
@@ -4483,7 +4484,8 @@ pub struct Parser {
             .function => |name| {
                 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("url", name)) {
                     const result = _.parseNestedBlock(string, @as(void, undefined), struct {
-                        static fn parse(_: void, parser: *Parser): Result(string) {
+                        static fn parse(unused: void, parser: *Parser): Result(string) {
+                            * = unused;
                             return switch (parser.expectString()) {
                                 .result => |v| .{ .result = v },
                                 .err => |e| .{ .err = e },
@@ -4514,7 +4516,8 @@ pub struct Parser {
             .function => |name| {
                 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("url", name)) {
                     const result = _.parseNestedBlock(string, @as(void, undefined), struct {
-                        static fn parse(_: void, parser: *Parser): Result(string) {
+                        static fn parse(unused: void, parser: *Parser): Result(string) {
+                            * = unused;
                             return switch (parser.expectString()) {
                                 .result => |v| .{ .result = v },
                                 .err => |e| .{ .err = e },
@@ -7445,10 +7448,10 @@ pub fn dtoa_short(buf: *[129]u8, value: f32, comptime precision: u8): [[]u8, Not
         buf[0.."-3.40282e38".len].* = "-3.40282e38".*;
         return .{ buf[0.."-3.40282e38".len], null };
     }
-    // We shouldn't receive NaN here.
-    // NaN is not a valid CSS token and any inlined calculations from `calc()` we ensure
-    // are not NaN.
-    bun.debugAssert(!std.math.isNan(value));
+    if (std.math.isNan(value)) {
+        buf[0] = '0';
+        return .{ buf[0..1], null };
+    }
     const dtoa_res = dtoa_short_impl(buf, value, precision);
     return .{ dtoa_res[0], dtoa_res[1] };
 }

@@ -1362,9 +1362,26 @@ pub fn findUrlUserinfo(s: []const u8) ?UserinfoMatch {
 }
 
 pub fn nextUrlUserinfo(s: []const u8, from_in: usize) ?UserinfoMatch {
-    _ = s;
-        var from = from_in;
-        _ = &from;
+        var pos = from_in;
+        _ = &pos;
+        while (true) {
+            const sep_rel = ((strings.indexOf(s[pos..], "://")) orelse break);
+            const separator = (pos + sep_rel);
+            var scheme_len: usize = 0;
+            _ = &scheme_len;
+            while (((scheme_len < (separator - pos)) and isUrlSchemeByte(s[@as(usize, @intCast(((separator - 1) - scheme_len)))]))) : (scheme_len = (scheme_len + 1)) {
+            }
+            var not_letters: usize = 0;
+            _ = &not_letters;
+            while (((not_letters < scheme_len) and (!std.ascii.isAlphabetic(s[@as(usize, @intCast(((separator - scheme_len) + not_letters)))])))) : (not_letters = (not_letters + 1)) {
+            }
+            const start = ((separator - scheme_len) + not_letters);
+            if (findUrlUserinfo(s[start..])) |m| {
+                _ = &m;
+                return UserinfoMatch{ .offset = (start + m.offset), .len = m.len };
+            }
+            pos = (separator + "://".len);
+        }
         return null;
 }
 

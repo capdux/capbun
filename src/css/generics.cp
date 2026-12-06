@@ -379,7 +379,7 @@ pub inline fn toCss(comptime T: type, val: *const T, dest: *Printer): PrintErr!v
         f32 => CSSNumberFns.toCss(val, dest),
         CSSInteger => CSSIntegerFns.toCss(val, dest),
         CustomIdent => CustomIdentFns.toCss(val, dest),
-        DashedIdent => DashedIdentFns.toCss(val, dest),
+        DashedIdent => DashedIdentFns.toCss(val.*, dest),
         Ident => IdentFns.toCss(val, dest),
         else => {
             const info = @typeInfo(@TypeOf(T.toCss)).@"fn";

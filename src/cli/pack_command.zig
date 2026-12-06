@@ -1483,6 +1483,19 @@ pub fn pack(ctx: *Context, abs_package_json_path: stringZ, comptime for_publish:
                             manager.options.publish_config.access = maybe_access.?;
                         }
                     }
+                    if (config.get("registry")) |reg_val| {
+                        _ = &reg_val;
+                        const reg_str = try reg_val.asStringCloned(ctx.allocator);
+                        if (((reg_str == null) or ((!strings.hasPrefixComptime(reg_str.?, "https://")) and (!strings.hasPrefixComptime(reg_str.?, "http://"))))) {
+                            if (reg_str) |s| {
+                                _ = &s;
+                                _ = Output.errGeneric("invalid `registry` value in `publishConfig`: {f}, expected a URL starting with 'https://' or 'http://'", .{ bun.fmt.redacted(bun.fmt.quote(s)) });
+                            } else {
+                                _ = Output.errGeneric("invalid `registry` value in `publishConfig`, expected a URL starting with 'https://' or 'http://'", .{});
+                            }
+                            _ = Global.crash();
+                        }
+                    }
                 }
             }
             const maybe_pne = json.root.get("name");

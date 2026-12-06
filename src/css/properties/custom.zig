@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -446,9 +448,24 @@ _ = try css.serializer.serializeDimension((if (@typeInfo(@TypeOf(token.dimension
 _ = try css.css_values.number.CSSNumberFns.toCss((&(if (@typeInfo(@TypeOf(v)) == .@"enum") @intFromEnum(v) else v.value)), dest);
                 has_whitespace = false;
 },
+.whitespace => {
+if (dest.minify) {
+                    if (self.canOmitWhitespace(i)) {
+                        has_whitespace = false;
+                    } else {
+                        _ = try token.toCss(dest);
+                        has_whitespace = true;
+                    }
+                } else {
+                    if ((!has_whitespace)) {
+                        _ = try token.toCss(dest);
+                        has_whitespace = true;
+                    }
+                }
+},
 else => {
 _ = try token.toCss(dest);
-                has_whitespace = (token == .whitespace);
+                has_whitespace = false;
 },
 }
 },
@@ -465,6 +482,62 @@ pub fn toCssRaw(self: TokenList, dest: *Printer) PrintErr!void {
                     return dest.addFmtError();
                 }
             }
+    }
+
+pub fn getDelim(item: TokenOrValue) ?u32 {
+            return (switch (item) {
+.token => |t| (switch (t) {
+.delim => |d| d,
+else => null,
+}),
+else => null,
+});
+    }
+
+pub fn isCloseToken(item: TokenOrValue) bool {
+            return (switch (item) {
+.token => |t| (switch (t) {
+.close_paren, .close_square, .close_curly => true,
+else => false,
+}),
+else => false,
+});
+    }
+
+pub fn canOmitWhitespace(self: TokenList, i: usize) bool {
+            if (((i == 0) or ((i + 1) >= self.v.items.len))) {
+                return false;
+            }
+            const prev = self.v.items[@as(usize, @intCast((i - 1)))];
+            const next = self.v.items[@as(usize, @intCast((i + 1)))];
+            const prev_delim = TokenList.getDelim(prev);
+            const next_delim = TokenList.getDelim(next);
+            if (((((prev_delim == 43) or (prev_delim == 45)) or (next_delim == 43)) or (next_delim == 45))) {
+                return false;
+            }
+            if (((prev_delim == 47) and (next_delim == 42))) {
+                return false;
+            }
+            if (((prev_delim == 42) and ((next_delim == 47) or (next_delim == 61)))) {
+                return false;
+            }
+            if ((((prev_delim == 47) and (next == .token)) and (next.token == .substring_match))) {
+                return false;
+            }
+            if (((((prev_delim == 42) or (prev_delim == 47)) or (next_delim == 42)) or (next_delim == 47))) {
+                return true;
+            }
+            if ((TokenList.isCloseToken(prev) or TokenList.isCloseToken(next))) {
+                return true;
+            }
+            return (switch (prev) {
+.@"var", .env, .function => true,
+.token => |t| (switch (t) {
+.open_paren, .open_square, .open_curly => true,
+else => false,
+}),
+else => false,
+});
     }
 
 pub fn writeWhitespaceIfNeeded(self: TokenList, i: usize, dest: *Printer) PrintErr!bool {
@@ -513,7 +586,7 @@ pub fn parseRaw(input: *css.Parser, tokens: *ArrayList(TokenOrValue), options: *
 });
                 switch (token.*) {
 .open_paren, .open_square, .open_curly => {
-_ = ((tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable);
+_ = (tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable;
                 const closing_delimiter: css.Token = (switch (token.*) {
 .open_paren => .close_paren,
 .open_square => .close_square,
@@ -526,23 +599,23 @@ else => unreachable,
                     _ = &e;
                     return .{ .err = e };
                 }
-                _ = ((tokens.append(input.allocator(), .{ .token = closing_delimiter })) catch unreachable);
+                _ = (tokens.append(input.allocator(), .{ .token = closing_delimiter })) catch unreachable;
 },
 .function => {
-_ = ((tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable);
+_ = (tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable;
                 var closure = ParseRawClosure{ .options = options, .depth = depth, .tokens = tokens };
                 _ = &closure;
                 if (input.parseNestedBlock(void, (&closure), ParseRawClosure.parsefn).asErr()) |e| {
                     _ = &e;
                     return .{ .err = e };
                 }
-                _ = ((tokens.append(input.allocator(), .{ .token = .close_paren })) catch unreachable);
+                _ = (tokens.append(input.allocator(), .{ .token = .close_paren })) catch unreachable;
 },
 else => {
 if (token.isParseError()) {
                     return .{ .err = .{ .kind = .{ .basic = .{ .unexpected_token = token.* } }, .location = state.sourceLocation() } };
                 }
-                _ = ((tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable);
+                _ = (tokens.append(input.allocator(), .{ .token = token.* })) catch unreachable;
 },
 }
             }
@@ -565,8 +638,8 @@ pub fn parseInto(input: *css.Parser, tokens: *ArrayList(TokenOrValue), options: 
 });
                 switch (tok.*) {
 .whitespace, .comment => {
-if ((!last_is_delim)) {
-                    _ = ((tokens.append(input.allocator(), .{ .token = .{ .whitespace = " " } })) catch unreachable);
+if ((!last_is_whitespace)) {
+                    _ = (tokens.append(input.allocator(), .{ .token = .{ .whitespace = " " } })) catch unreachable;
                     last_is_whitespace = true;
                 }
                 continue;
@@ -574,7 +647,7 @@ if ((!last_is_delim)) {
 .function => |f| {
 if (tryParseColorToken(f, (&state), input)) |color| {
                     _ = &color;
-                    _ = ((tokens.append(input.allocator(), .{ .color = color })) catch unreachable);
+                    _ = (tokens.append(input.allocator(), .{ .color = color })) catch unreachable;
                     last_is_delim = false;
                     last_is_whitespace = false;
                 } else {
@@ -583,7 +656,7 @@ if (tryParseColorToken(f, (&state), input)) |color| {
                     const unresolved_res = input.tryParse(UnresolvedColor.parseWithFlag, .{ f, options, (&token_list_failed) });
                     if (unresolved_res.asValue()) |color| {
                         _ = &color;
-                        _ = ((tokens.append(input.allocator(), .{ .unresolved_color = color })) catch unreachable);
+                        _ = (tokens.append(input.allocator(), .{ .unresolved_color = color })) catch unreachable;
                         last_is_delim = false;
                         last_is_whitespace = false;
                     } else {
@@ -592,12 +665,12 @@ if (tryParseColorToken(f, (&state), input)) |color| {
                         } else {
                             if (bun.strings.eql(f, "url")) {
                                 _ = input.reset((&state));
-                                _ = ((tokens.append(input.allocator(), .{ .url = (switch (Url.parse(input)) {
+                                _ = (tokens.append(input.allocator(), .{ .url = (switch (Url.parse(input)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}) })) catch unreachable);
+}) })) catch unreachable;
                                 last_is_delim = false;
                                 last_is_whitespace = false;
                             } else {
@@ -610,7 +683,7 @@ return .{ .err = e };
 return .{ .err = e };
 },
 });
-                                    _ = ((tokens.append(input.allocator(), var_val)) catch unreachable);
+                                    _ = (tokens.append(input.allocator(), var_val)) catch unreachable;
                                     last_is_delim = true;
                                     last_is_whitespace = false;
                                 } else {
@@ -623,7 +696,7 @@ return .{ .err = e };
 return .{ .err = e };
 },
 });
-                                        _ = ((tokens.append(input.allocator(), env)) catch unreachable);
+                                        _ = (tokens.append(input.allocator(), env)) catch unreachable;
                                         last_is_delim = true;
                                         last_is_whitespace = false;
                                     } else {
@@ -635,7 +708,7 @@ return .{ .err = e };
 return .{ .err = e };
 },
 });
-                                        _ = ((tokens.append(input.allocator(), .{ .function = .{ .name = .{ .v = f }, .arguments = arguments } })) catch unreachable);
+                                        _ = (tokens.append(input.allocator(), .{ .function = .{ .name = .{ .v = f }, .arguments = arguments } })) catch unreachable;
                                         last_is_delim = true;
                                         last_is_whitespace = false;
                                     }
@@ -655,9 +728,9 @@ else => unreachable,
                 _ = brk: {
                 if (css.color.parseHashColor(h)) |rgba_val| {
                     _ = &rgba_val;
-                    _ = ((tokens.append(input.allocator(), TokenOrValue{ .color = CssColor{ .rgba = RGBA.new(rgba_val[0], rgba_val[1], rgba_val[2], rgba_val[3]) } })) catch unreachable);
+                    _ = (tokens.append(input.allocator(), TokenOrValue{ .color = CssColor{ .rgba = RGBA.new(rgba_val[0], rgba_val[1], rgba_val[2], rgba_val[3]) } })) catch unreachable;
                 } else {
-                    _ = ((tokens.append(input.allocator(), TokenOrValue{ .token = css.Token{ .unrestrictedhash = h } })) catch unreachable);
+                    _ = (tokens.append(input.allocator(), TokenOrValue{ .token = css.Token{ .unrestrictedhash = h } })) catch unreachable;
                     break :brk;
                 }
 };
@@ -667,26 +740,26 @@ else => unreachable,
 },
 .unquoted_url => {
 _ = input.reset((&state));
-                _ = ((tokens.append(input.allocator(), .{ .url = (switch (Url.parse(input)) {
+                _ = (tokens.append(input.allocator(), .{ .url = (switch (Url.parse(input)) {
 .result => |vv| vv,
 .err => |e| {
 return .{ .err = e };
 },
-}) })) catch unreachable);
+}) })) catch unreachable;
                 last_is_delim = false;
                 last_is_whitespace = false;
                 continue;
 },
 .ident => |name| {
 if (bun.strings.startsWith(name, "--")) {
-                    _ = ((tokens.append(input.allocator(), .{ .dashed_ident = .{ .v = name } })) catch unreachable);
+                    _ = (tokens.append(input.allocator(), .{ .dashed_ident = .{ .v = name } })) catch unreachable;
                     last_is_delim = false;
                     last_is_whitespace = false;
                     continue;
                 }
 },
 .open_paren, .open_square, .open_curly => {
-_ = ((tokens.append(input.allocator(), .{ .token = tok.* })) catch unreachable);
+_ = (tokens.append(input.allocator(), .{ .token = tok.* })) catch unreachable;
                 const closing_delimiter: css.Token = (switch (tok.*) {
 .open_paren => .close_paren,
 .open_square => .close_square,
@@ -699,7 +772,7 @@ else => unreachable,
                     _ = &e;
                     return .{ .err = e };
                 }
-                _ = ((tokens.append(input.allocator(), .{ .token = closing_delimiter })) catch unreachable);
+                _ = (tokens.append(input.allocator(), .{ .token = closing_delimiter })) catch unreachable;
                 last_is_delim = true;
                 last_is_whitespace = false;
                 continue;
@@ -726,7 +799,7 @@ var value = TokenOrValue{ .token = tok.* };
                         }
                     }
                 }
-                _ = ((tokens.append(input.allocator(), value)) catch unreachable);
+                _ = (tokens.append(input.allocator(), value)) catch unreachable;
                 last_is_delim = false;
                 last_is_whitespace = false;
                 continue;
@@ -747,7 +820,7 @@ else => false,
                     _ = &last;
                     last.* = TokenOrValue{ .token = tok.* };
                 } else {
-                    _ = ((tokens.append(input.allocator(), .{ .token = tok.* })) catch unreachable);
+                    _ = (tokens.append(input.allocator(), .{ .token = tok.* })) catch unreachable;
                 }
                 last_is_whitespace = false;
             }
@@ -971,6 +1044,7 @@ if (dest.targets.shouldCompileSame(.space_separated_color_notation)) {
                 _ = try css.to_css.integer(i32, unresolvedColorConv(rgb.g), dest);
                 _ = try dest.delim(44, false);
                 _ = try css.to_css.integer(i32, unresolvedColorConv(rgb.b), dest);
+                _ = try dest.delim(44, false);
                 _ = try rgb.alpha.toCss(dest, is_custom_property);
                 _ = try dest.writeChar(41);
                 return;
@@ -1188,7 +1262,7 @@ return .{ .err = e };
 .result => |v| v,
 .err => null,
 })) |idx| {
-                _ = ((indices.append(input.allocator(), idx)) catch unreachable);
+                _ = (indices.append(input.allocator(), idx)) catch unreachable;
             }
             const fallback = (if (input.tryParse(css.Parser.expectComma, .{}).isOk()) (switch (TokenListFns.parse(input, options, (depth + 1))) {
 .result => |vv| vv,
@@ -1570,10 +1644,10 @@ pub fn fromStr(name: []const u8) CustomPropertyName {
 
 pub fn asStr(self: *const CustomPropertyName) []const u8 {
             switch (self.*) {
-.custom => |custom| {
+.custom => |*custom| {
 return custom.v;
 },
-.unknown => |unknown| {
+.unknown => |*unknown| {
 return unknown.v;
 },
 }

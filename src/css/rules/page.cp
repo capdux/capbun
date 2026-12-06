@@ -113,7 +113,7 @@ pub struct PageSelector {
             const state = input.state();
             if (switch (input.nextIncludingWhitespace()) {
                 .result => |tok| tok.* == .colon,
-                .err => |e| return { err: e },
+                .err => false,
             }) {
                 const parse_res = PagePseudoClass.parse(input);
                 if (e := parse_res.asErr()) return { err: e };
@@ -143,7 +143,7 @@ pub struct PageSelector {
 
     fn toCss(dest: *Printer): PrintErr!void {
         if (name := _.name) {
-            dest.writeStr(name)?;
+            css.serializer.serializeIdentifier(name, dest) catch return dest.addFmtError();
         }
 
         for (pseudo of _.pseudo_classes.items) {
@@ -230,7 +230,7 @@ pub struct PageRule {
         if (_.selectors.items.len >= 1) {
             const firstsel = &_.selectors.items[0];
             // Space is only required if the first selector has a name.
-            if (!dest.minify && firstsel.name != null) {
+            if (firstsel.name != null) {
                 dest.writeChar(' ')?;
             }
             let first = true;
@@ -290,8 +290,8 @@ pub struct PageRule {
         dest.writeChar('}')?;
     }
 
-    fn deepClone(allocator: std.mem.Allocator): This {
-        return css.implementDeepClone(@This(), &_, allocator);
+    fn deepClone(*_, allocator: std.mem.Allocator): This {
+        return css.implementDeepClone(@This(), _, allocator);
     }
 }
 

@@ -45,21 +45,23 @@ fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
 fn cp_fmt(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime is_string_like(__T)) { return to_string_slice(v); } else if (comptime __T == bool) { return if (v) "true" else "false"; } else if (comptime (@typeInfo(__T) == .int or __T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{v}) catch unreachable; } else if (comptime (@typeInfo(__T) == .float or __T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{v}) catch unreachable; } else if (comptime @typeInfo(__T) == .@"enum") { return @tagName(v); } else if (comptime @typeInfo(__T) == .optional) { if (v) |unwrapped| { return cp_fmt(unwrapped); } else { return "null"; } } else { return std.fmt.allocPrint(std.heap.page_allocator, "{any}", .{v}) catch unreachable; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -665,7 +667,7 @@ return .{ .result = v };
 pub fn onImportRule(b: *BundlerAtRuleParser, import_rule: *ImportRule, start_position: u32, end_position: u32) void {
             const import_record_index = b.import_records.len;
             import_rule.import_record_idx = import_record_index;
-            _ = (blk_catch_0: { break :blk_catch_0 ((b.import_records.append(b.allocator, ImportRecord{ .path = bun.fs.Path.init(import_rule.url), .kind = (if ((import_rule.supports != null)) .at_conditional else .at), .range = bun.logger.Range{ .loc = bun.logger.Loc{ .start = @intCast(start_position) }, .len = @intCast((end_position - start_position)) } })) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+            if (b.import_records.append(b.allocator, ImportRecord{ .path = bun.fs.Path.init(import_rule.url), .kind = (if ((import_rule.supports != null)) .at_conditional else .at), .range = bun.logger.Range{ .loc = bun.logger.Loc{ .start = @intCast(start_position) }, .len = @intCast((end_position - start_position)) } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
     }
 
 pub fn onLayerRule(b: *BundlerAtRuleParser, layers: *const bun.css.SmallList(LayerName, 1)) void {
@@ -1001,28 +1003,28 @@ pub const ParserOptions = struct {
 pub fn warn(self: ParserOptions, warning: ParseError(ParserError)) void {
             if (self.logger) |lg| {
                 _ = &lg;
-                _ = ((lg.addWarningFmtLineCol(self.filename, warning.location.line, warning.location.column, self.allocator, "{f}", .{ warning.kind })) catch unreachable);
+                _ = (lg.addWarningFmtLineCol(self.filename, warning.location.line, warning.location.column, self.allocator, "{f}", .{ warning.kind })) catch unreachable;
             }
     }
 
 pub fn warnFmt(self: ParserOptions, comptime text: []const u8, args: anytype, line: u32, column: u32) void {
             if (self.logger) |lg| {
                 _ = &lg;
-                _ = ((lg.addWarningFmtLineCol(self.filename, line, column, self.allocator, text, args)) catch unreachable);
+                _ = (lg.addWarningFmtLineCol(self.filename, line, column, self.allocator, text, args)) catch unreachable;
             }
     }
 
 pub fn warnFmtWithNotes(self: ParserOptions, comptime text: []const u8, args: anytype, line: u32, column: u32, notes: []bun.logger.Data) void {
             if (self.logger) |lg| {
                 _ = &lg;
-                _ = ((lg.addWarningFmtLineColWithNotes(self.filename, line, column, self.allocator, text, args, notes)) catch unreachable);
+                _ = (lg.addWarningFmtLineColWithNotes(self.filename, line, column, self.allocator, text, args, notes)) catch unreachable;
             }
     }
 
 pub fn warnFmtWithNote(self: ParserOptions, comptime text: []const u8, args: anytype, line: u32, column: u32, note_fmt: []const u8, note_args: anytype, note_range: bun.logger.Range) void {
             if (self.logger) |lg| {
                 _ = &lg;
-                _ = ((lg.addRangeWarningFmtWithNote(null, bun.logger.Loc{ .start = @intCast(line), .end = @intCast(column) }, self.allocator, text, args, note_fmt, note_args, note_range)) catch unreachable);
+                _ = (lg.addRangeWarningFmtWithNote(null, bun.logger.Loc{ .start = @intCast(line), .end = @intCast(column) }, self.allocator, text, args, note_fmt, note_args, note_range)) catch unreachable;
             }
     }
 
@@ -1146,7 +1148,7 @@ pub fn parseCommaSeparatedInternal(self: *Parser, comptime T: type, closure: any
                 _ = self.skipWhitespace();
                 switch (self.parseUntilBefore(Delimiters{ .comma = true }, T, closure, parse_one)) {
 .result => |v| {
-_ = ((values.append(alloc, v)) catch unreachable);
+_ = (values.append(alloc, v)) catch unreachable;
 },
 .err => |e| {
 if ((!ignore_errors)) {
@@ -1219,7 +1221,8 @@ return .success;
 .function, .open_paren, .open_square, .open_curly => {
 if (self.parseNestedBlock(void, @as(void, undefined), (struct {
 
-pub fn parse(_: void, i: *Parser) Result(void) {
+pub fn parse(unused: void, i: *Parser) Result(void) {
+            _ = &unused;
             if (i.expectNoErrorToken().asErr()) |err_val| {
                 _ = &err_val;
                 return .{ .err = err_val };
@@ -1507,7 +1510,8 @@ return .{ .result = value };
 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("url", name)) {
                 const result = self.parseNestedBlock(string, @as(void, undefined), (struct {
 
-pub fn parse(_: void, parser: *Parser) Result(string) {
+pub fn parse(unused: void, parser: *Parser) Result(string) {
+            _ = &unused;
             return (switch (parser.expectString()) {
 .result => |v| .{ .result = v },
 .err => |e| .{ .err = e },
@@ -1546,7 +1550,8 @@ return .{ .result = value };
 if (bun.strings.eqlCaseInsensitiveASCIIICheckLength("url", name)) {
                 const result = self.parseNestedBlock(string, @as(void, undefined), (struct {
 
-pub fn parse(_: void, parser: *Parser) Result(string) {
+pub fn parse(unused: void, parser: *Parser) Result(string) {
+            _ = &unused;
             return (switch (parser.expectString()) {
 .result => |v| .{ .result = v },
 .err => |e| .{ .err = e },
@@ -3397,7 +3402,7 @@ pub fn toCss(self: Token, dest: *Printer) PrintErr!void {
 .unquoted_url => |value| {
 {
                 _ = try dest.writeStr("url(");
-                _ = (blk_catch_13: { break :blk_catch_13 ((serializer.serializeUnquotedUrl(value, dest)) catch |__ce_13| { _ = &__ce_13; return dest.addFmtError(); }); });
+                if (serializer.serializeUnquotedUrl(value, dest)) |_| {} else |__ce_13| { _ = &__ce_13; return dest.addFmtError(); }
                 return dest.writeStr(")");
             }
 },
@@ -3410,19 +3415,19 @@ pub fn toCss(self: Token, dest: *Printer) PrintErr!void {
 .number => |num| (blk_catch_14: { break :blk_catch_14 ((serializer.writeNumeric((if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value), num.int_value, num.has_sign, dest)) catch |__ce_14| { _ = &__ce_14; return dest.addFmtError(); }); }),
 .percentage => |num| {
 {
-                _ = (blk_catch_15: { break :blk_catch_15 ((serializer.writeNumeric((num.unit_value * 100), num.int_value, num.has_sign, dest)) catch |__ce_15| { _ = &__ce_15; return dest.addFmtError(); }); });
+                if (serializer.writeNumeric((num.unit_value * 100), num.int_value, num.has_sign, dest)) |_| {} else |__ce_15| { _ = &__ce_15; return dest.addFmtError(); }
                 return dest.writeStr("%");
             }
 },
 .dimension => |dim| {
 {
-                _ = (blk_catch_16: { break :blk_catch_16 ((serializer.writeNumeric((if (@typeInfo(@TypeOf(dim.num)) == .@"enum") @intFromEnum(dim.num) else dim.num.value), dim.num.int_value, dim.num.has_sign, dest)) catch |__ce_16| { _ = &__ce_16; return dest.addFmtError(); }); });
+                if (serializer.writeNumeric((if (@typeInfo(@TypeOf(dim.num)) == .@"enum") @intFromEnum(dim.num) else dim.num.value), dim.num.int_value, dim.num.has_sign, dest)) |_| {} else |__ce_16| { _ = &__ce_16; return dest.addFmtError(); }
                 const unit = dim.unit;
                 if ((((std.mem.eql(u8, unit, "e") or std.mem.eql(u8, unit, "E")) or std.mem.startsWith(u8, unit, "e-")) or std.mem.startsWith(u8, unit, "E-"))) {
                     _ = try dest.writeStr("\\65 ");
-                    _ = (blk_catch_17: { break :blk_catch_17 ((serializer.serializeName(unit[1..], dest)) catch |__ce_17| { _ = &__ce_17; return dest.addFmtError(); }); });
+                    if (serializer.serializeName(unit[1..], dest)) |_| {} else |__ce_17| { _ = &__ce_17; return dest.addFmtError(); }
                 } else {
-                    _ = (blk_catch_18: { break :blk_catch_18 ((serializer.serializeIdentifier(unit, dest)) catch |__ce_18| { _ = &__ce_18; return dest.addFmtError(); }); });
+                    if (serializer.serializeIdentifier(unit, dest)) |_| {} else |__ce_18| { _ = &__ce_18; return dest.addFmtError(); }
                 }
                 return;
             }
@@ -3447,7 +3452,7 @@ pub fn toCss(self: Token, dest: *Printer) PrintErr!void {
 .cdc => dest.writeStr("-->"),
 .function => |name| {
 {
-                _ = (blk_catch_19: { break :blk_catch_19 ((serializer.serializeIdentifier(name, dest)) catch |__ce_19| { _ = &__ce_19; return dest.addFmtError(); }); });
+                if (serializer.serializeIdentifier(name, dest)) |_| {} else |__ce_19| { _ = &__ce_19; return dest.addFmtError(); }
                 return dest.writeStr("(");
             }
 },
@@ -3648,7 +3653,7 @@ pub fn serializeDimension(value: f32, unit: []const u8, dest: *Printer) PrintErr
                 _ = &buf;
                 var fbs = std.Io.Writer.fixed((&buf));
                 _ = &fbs;
-                _ = (blk_catch_22: { break :blk_catch_22 ((token.toCssGeneric((&fbs))) catch |__ce_22| { _ = &__ce_22; return dest.addFmtError(); }); });
+                if (token.toCssGeneric((&fbs))) |_| {} else |__ce_22| { _ = &__ce_22; return dest.addFmtError(); }
                 const s = fbs.buffered();
                 if ((value < 0.0)) {
                     _ = try dest.writeStr("-");
@@ -4998,7 +5003,7 @@ pub fn nested(self: *@This()) NestedRuleParser(AtRuleParserT) {
                 var import_rule = ImportRule{ .url = prelude.@"import".url, .media = prelude.@"import".media, .supports = prelude.@"import".supports, .layer = (if ((prelude.@"import".layer != null)) .{ .v = (if (@typeInfo(@TypeOf(prelude.@"import".layer.?)) == .@"enum") @intFromEnum(prelude.@"import".layer.?) else prelude.@"import".layer.?.value) } else null), .loc = loc };
                 _ = &import_rule;
                 _ = AtRuleParserT.CustomAtRuleParser.onImportRule(parser.at_rule_parser, (&import_rule), @intCast(start.position), @intCast((start.position + 1)));
-                _ = (blk_catch_0: { break :blk_catch_0 ((parser.rules.v.append(parser.allocator, .{ .@"import" = import_rule })) catch |err| { _ = &err; break :blk_catch_0 bun.handleOom(err); }); });
+                if (parser.rules.v.append(parser.allocator, .{ .@"import" = import_rule })) |_| {} else |err| { _ = &err; _ = bun.handleOom(err); }
                 return .success;
     },
     .namespace => {
@@ -5011,14 +5016,14 @@ pub fn nested(self: *@This()) NestedRuleParser(AtRuleParserT) {
                     const p = prefix.?;
                     ns_rule.prefix = .{ .v = p };
                 }
-                _ = (blk_catch_1: { break :blk_catch_1 ((parser.rules.v.append(parser.allocator, .{ .namespace = ns_rule })) catch |err| { _ = &err; break :blk_catch_1 bun.handleOom(err); }); });
+                if (parser.rules.v.append(parser.allocator, .{ .namespace = ns_rule })) |_| {} else |err| { _ = &err; _ = bun.handleOom(err); }
                 return .success;
     },
     .custom_media => {
     const name = (if (@typeInfo(@TypeOf(prelude.custom_media)) == .@"enum" or @typeInfo(@TypeOf(prelude.custom_media)) == .@"union") @tagName(prelude.custom_media) else prelude.custom_media.name);
                 const query = prelude.custom_media.query;
                 parser.state = State.body;
-                _ = (blk_catch_2: { break :blk_catch_2 ((parser.rules.v.append(parser.allocator, .{ .custom_media = css_rules.custom_media.CustomMediaRule{ .name = name, .query = query, .loc = loc } })) catch |err| { _ = &err; break :blk_catch_2 bun.handleOom(err); }); });
+                if (parser.rules.v.append(parser.allocator, .{ .custom_media = css_rules.custom_media.CustomMediaRule{ .name = name, .query = query, .loc = loc } })) |_| {} else |err| { _ = &err; _ = bun.handleOom(err); }
                 return .success;
     },
     .layer => {
@@ -5038,7 +5043,7 @@ pub fn nested(self: *@This()) NestedRuleParser(AtRuleParserT) {
     .unknown => {
     const name = (if (@typeInfo(@TypeOf(prelude.unknown)) == .@"enum" or @typeInfo(@TypeOf(prelude.unknown)) == .@"union") @tagName(prelude.unknown) else prelude.unknown.name);
                 const prelude2 = prelude.unknown.tokens;
-                _ = (blk_catch_3: { break :blk_catch_3 ((parser.rules.v.append(parser.allocator, .{ .unknown = UnknownAtRule{ .name = name, .prelude = prelude2, .block = null, .loc = loc } })) catch |err| { _ = &err; break :blk_catch_3 bun.handleOom(err); }); });
+                if (parser.rules.v.append(parser.allocator, .{ .unknown = UnknownAtRule{ .name = name, .prelude = prelude2, .block = null, .loc = loc } })) |_| {} else |err| { _ = &err; _ = bun.handleOom(err); }
                 return .success;
     },
     .custom => {
@@ -5150,7 +5155,7 @@ return .{ .err = e };
                 }
             }
             const QualStyleRuleT = StyleRule(T.CustomAtRuleParser.AtRule);
-            _ = (blk_catch_0: { break :blk_catch_0 ((parser.rules.v.append(parser.allocator, .{ .style = QualStyleRuleT{ .selectors = selectors, .vendor_prefix = VendorPrefix{  }, .declarations = declarations, .rules = rules, .loc = loc } })) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+            if (parser.rules.v.append(parser.allocator, .{ .style = QualStyleRuleT{ .selectors = selectors, .vendor_prefix = VendorPrefix{  }, .declarations = declarations, .rules = rules, .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             return .success;
     }
     pub const Prelude = selector.parser.SelectorList;
@@ -5192,7 +5197,7 @@ pub fn recordComposes(self: *@This(), allocator: Allocator, composes: *Composes)
     }
 
 pub fn parseNested(self: *@This(), input: *Parser, is_style_rule: bool) Result(struct { DeclarationBlock, CssRuleList(T.CustomAtRuleParser.AtRule) }) {
-            if ((self.depth >= 64)) {
+            if ((self.depth >= 512)) {
                 return .{ .err = input.newCustomError(ParserError.maximum_nesting_depth) };
             }
             var rules: CssRuleList(T.CustomAtRuleParser.AtRule) = .{};
@@ -5210,7 +5215,7 @@ pub fn parseNested(self: *@This(), input: *Parser, is_style_rule: bool) Result(s
                     if (parse_declarations) {
                         _ = iter.parser.declarations.clearRetainingCapacity();
                         _ = iter.parser.important_declarations.clearRetainingCapacity();
-                        _ = (blk_catch_0: { break :blk_catch_0 ((errors.append(self.allocator, e)) catch |oom| { _ = &oom; break :blk_catch_0 bun.handleOom(oom); }); });
+                        if (errors.append(self.allocator, e)) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
                     } else {
                         if (iter.parser.options.error_recovery) {
                             _ = iter.parser.options.warn(e);
@@ -5249,14 +5254,14 @@ return .{ .err = e };
             _ = &rules;
             if ((declarations.len() > 0)) {
                 const StyleRuleT = StyleRule(T.CustomAtRuleParser.AtRule);
-                _ = ((rules.v.insert(input.allocator(), 0, .{ .style = StyleRuleT{ .selectors = selector.parser.SelectorList.fromSelector(input.allocator(), selector.parser.Selector.fromComponent(input.allocator(), .nesting)), .declarations = declarations, .vendor_prefix = .{}, .rules = .{}, .loc = loc } })) catch unreachable);
+                _ = (rules.v.insert(input.allocator(), 0, .{ .style = StyleRuleT{ .selectors = selector.parser.SelectorList.fromSelector(input.allocator(), selector.parser.Selector.fromComponent(input.allocator(), .nesting)), .declarations = declarations, .vendor_prefix = .{}, .rules = .{}, .loc = loc } })) catch unreachable;
             }
             return .{ .result = rules };
     }
     const This = @This();
     pub const AtRuleParser = struct {
     
-    pub fn parsePrelude(parser: *This, name: []const u8, input: *Parser) Result(Prelude) {
+    pub fn parsePrelude(parser: *This, name: []const u8, _p_input: *Parser) Result(Prelude) {
                 const result: Prelude = brk: {
                 const PreludeEnum = _NestedPreludeEnum;
                 const Map = (comptime bun.ComptimeEnumMap(PreludeEnum));
@@ -5264,7 +5269,7 @@ return .{ .err = e };
                 if ((maybe_kind != null)) {
                     switch (maybe_kind.?) {
     .media => {
-    const media = (switch (MediaList.parse(input)) {
+    const media = (switch (MediaList.parse(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5273,7 +5278,7 @@ return .{ .err = e };
                     break :brk .{ .media = media };
     },
     .supports => {
-    const cond = (switch (SupportsCondition.parse(input)) {
+    const cond = (switch (SupportsCondition.parse(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5285,7 +5290,7 @@ return .{ .err = e };
     break :brk .font_face;
     },
     .@"font-palette-values" => {
-    const dashed_ident_name = (switch (DashedIdentFns.parse(input)) {
+    const dashed_ident_name = (switch (DashedIdentFns.parse(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5294,7 +5299,7 @@ return .{ .err = e };
                     break :brk .{ .font_palette_values = dashed_ident_name };
     },
     .@"counter-style" => {
-    const custom_name = (switch (CustomIdentFns.parse(input)) {
+    const custom_name = (switch (CustomIdentFns.parse(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5314,7 +5319,7 @@ return .{ .err = e };
     .@"-ms-keyframes" => VendorPrefix{ .ms = true },
     else => VendorPrefix{ .none = true },
     });
-                    const keyframes_name = (switch (input.tryParse(css_rules.keyframes.KeyframesName.parse, .{})) {
+                    const keyframes_name = (switch (_p_input.tryParse(css_rules.keyframes.KeyframesName.parse, .{})) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5324,18 +5329,18 @@ return .{ .err = e };
     },
     .page => {
     const PageSelectors = ArrayList(css_rules.page.PageSelector);
-                    const selectors = (switch (input.tryParse(PageSelectorsFn.parsefn, .{})) {
+                    const selectors = (switch (_p_input.tryParse(PageSelectorsFn.parsefn, .{})) {
     .result => |v| v,
     .err => PageSelectors{  },
     });
                     break :brk .{ .page = selectors };
     },
     .@"-moz-document" => {
-    const maybe_e1 = input.expectFunctionMatching("url-prefix").asErr();
+    const maybe_e1 = _p_input.expectFunctionMatching("url-prefix").asErr();
                     if ((maybe_e1 != null)) {
                         return .{ .err = maybe_e1.? };
                     }
-                    const maybe_e2 = input.parseNestedBlock(void, @as(void, undefined), MozDocumentFn.parsefn).asErr();
+                    const maybe_e2 = _p_input.parseNestedBlock(void, @as(void, undefined), MozDocumentFn.parsefn).asErr();
                     if ((maybe_e2 != null)) {
                         return .{ .err = maybe_e2.? };
                     }
@@ -5343,7 +5348,7 @@ return .{ .err = e };
     },
     .layer => {
     const LayerNames = bun.css.SmallList(LayerName, 1);
-                    const names = (switch (LayerNames.parse(input)) {
+                    const names = (switch (LayerNames.parse(_p_input)) {
     .result => |vv| vv,
     .err => |e| names: {
                     if (((e.kind == .basic) and (e.kind.basic == .end_of_input))) {
@@ -5355,11 +5360,11 @@ return .{ .err = e };
                     break :brk .{ .layer = names };
     },
     .container => {
-    const container_name = (switch (input.tryParse(css_rules.container.ContainerName.parse, .{})) {
+    const container_name = (switch (_p_input.tryParse(css_rules.container.ContainerName.parse, .{})) {
     .result => |vv| vv,
     .err => null,
     });
-                    const condition = (switch (css_rules.container.ContainerCondition.parse(input)) {
+                    const condition = (switch (css_rules.container.ContainerCondition.parse(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5371,24 +5376,24 @@ return .{ .err = e };
     break :brk .starting_style;
     },
     .scope => {
-    var selector_parser = selector.parser.SelectorParser{ .is_nesting_allowed = true, .options = parser.options, .allocator = input.allocator() };
+    var selector_parser = selector.parser.SelectorParser{ .is_nesting_allowed = true, .options = parser.options, .allocator = _p_input.allocator() };
                     _ = &selector_parser;
                     var closure = ScopeClosure{ .selector_parser = (&selector_parser) };
                     _ = &closure;
-                    const scope_start = (if (input.tryParse(Parser.expectParenthesisBlock, .{}).isOk()) scope_start: {
-                    break :scope_start (switch (input.parseNestedBlock(selector.parser.SelectorList, (&closure), ScopeClosure.parsefn)) {
+                    const scope_start = (if (_p_input.tryParse(Parser.expectParenthesisBlock, .{}).isOk()) scope_start: {
+                    break :scope_start (switch (_p_input.parseNestedBlock(selector.parser.SelectorList, (&closure), ScopeClosure.parsefn)) {
     .result => |v| v,
     .err => |e| {
     return .{ .err = e };
     },
     });
     } else null);
-                    const scope_end = (if (input.tryParse(Parser.expectIdentMatching, .{ "to" }).isOk()) scope_end: {
-                    const maybe_e = input.expectParenthesisBlock().asErr();
+                    const scope_end = (if (_p_input.tryParse(Parser.expectIdentMatching, .{ "to" }).isOk()) scope_end: {
+                    const maybe_e = _p_input.expectParenthesisBlock().asErr();
                     if ((maybe_e != null)) {
                         return .{ .err = maybe_e.? };
                     }
-                    break :scope_end (switch (input.parseNestedBlock(selector.parser.SelectorList, (&closure), ScopeClosure.parsefn)) {
+                    break :scope_end (switch (_p_input.parseNestedBlock(selector.parser.SelectorList, (&closure), ScopeClosure.parsefn)) {
     .result => |v| v,
     .err => |e| {
     return .{ .err = e };
@@ -5399,10 +5404,10 @@ return .{ .err = e };
     },
     .nest => {
     if (parser.is_in_style_rule) {
-                        _ = parser.options.warn(input.newCustomError(ParserError.deprecated_nest_rule));
-                        var selector_parser = selector.parser.SelectorParser{ .is_nesting_allowed = true, .options = parser.options, .allocator = input.allocator() };
+                        _ = parser.options.warn(_p_input.newCustomError(ParserError.deprecated_nest_rule));
+                        var selector_parser = selector.parser.SelectorParser{ .is_nesting_allowed = true, .options = parser.options, .allocator = _p_input.allocator() };
                         _ = &selector_parser;
-                        const selectors = (switch (selector.parser.SelectorList.parse((&selector_parser), input, .discard_list, .contained)) {
+                        const selectors = (switch (selector.parser.SelectorList.parse((&selector_parser), _p_input, .discard_list, .contained)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5413,7 +5418,7 @@ return .{ .err = e };
     },
     }
                 }
-                break :brk (switch (parse_custom_at_rule_prelude(name, input, parser.options, T, parser.at_rule_parser)) {
+                break :brk (switch (parse_custom_at_rule_prelude(name, _p_input, parser.options, T, parser.at_rule_parser)) {
     .result => |v| break :brk v,
     .err => |e| {
     return .{ .err = e };
@@ -5422,18 +5427,18 @@ return .{ .err = e };
     
     };
                 if ((parser.is_in_style_rule and (!result.allowedInStyleRule()))) {
-                    return .{ .err = input.newError(BasicParseErrorKind{ .at_rule_invalid = name }) };
+                    return .{ .err = _p_input.newError(BasicParseErrorKind{ .at_rule_invalid = name }) };
                 }
                 return .{ .result = result };
         }
     
-    pub fn parseBlock(parser: *This, prelude: AtRuleParser.Prelude, start: *const ParserState, input: *Parser) Result(AtRuleParser.AtRule) {
+    pub fn parseBlock(parser: *This, prelude: AtRuleParser.Prelude, start: *const ParserState, _p_input: *Parser) Result(AtRuleParser.AtRule) {
                 const loc = parser.getLoc(start);
                 switch (prelude) {
     .font_face => {
     var decl_parser = css_rules.font_face.FontFaceDeclarationParser{  };
                 _ = &decl_parser;
-                var body_parser = RuleBodyParser(css_rules.font_face.FontFaceDeclarationParser).new(input, (&decl_parser));
+                var body_parser = RuleBodyParser(css_rules.font_face.FontFaceDeclarationParser).new(_p_input, (&decl_parser));
                 _ = &body_parser;
                 const FontFaceProps = ArrayList(css_rules.font_face.FontFaceProperty);
                 var properties = FontFaceProps{  };
@@ -5447,100 +5452,100 @@ return .{ .err = e };
                     const maybe_decl = result.asValue();
                     if ((maybe_decl != null)) {
                         const decl = maybe_decl.?;
-                        _ = (blk_catch_0: { break :blk_catch_0 ((properties.append(input.allocator(), decl)) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+                        if (properties.append(_p_input.allocator(), decl)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     }
                 }
-                _ = (blk_catch_1: { break :blk_catch_1 ((parser.rules.v.append(input.allocator(), .{ .font_face = css_rules.font_face.FontFaceRule{ .properties = properties, .loc = loc } })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+                if (parser.rules.v.append(_p_input.allocator(), .{ .font_face = css_rules.font_face.FontFaceRule{ .properties = properties, .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .font_palette_values => {
     const name = prelude.font_palette_values;
-                const rule = (switch (css_rules.font_palette_values.FontPaletteValuesRule.parse(name, input, loc)) {
+                const rule = (switch (css_rules.font_palette_values.FontPaletteValuesRule.parse(name, _p_input, loc)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_2: { break :blk_catch_2 ((parser.rules.v.append(input.allocator(), .{ .font_palette_values = rule })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                if (parser.rules.v.append(_p_input.allocator(), .{ .font_palette_values = rule })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .counter_style => {
     const name = prelude.counter_style;
-                _ = (blk_catch_3: { break :blk_catch_3 ((parser.rules.v.append(input.allocator(), .{ .counter_style = css_rules.counter_style.CounterStyleRule{ .name = name, .declarations = (switch (DeclarationBlock.parse(input, parser.options)) {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .counter_style = css_rules.counter_style.CounterStyleRule{ .name = name, .declarations = (switch (DeclarationBlock.parse(_p_input, parser.options)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }), .loc = loc } })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
+    }), .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .media => {
     const query = prelude.media;
-                const rules = (switch (parser.parseStyleBlock(input)) {
+                const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_4: { break :blk_catch_4 ((parser.rules.v.append(input.allocator(), .{ .media = blk_mr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .media = blk_mr: {
                 const MediaRuleT = css_rules.media.MediaRule(T.CustomAtRuleParser.AtRule);
                 break :blk_mr MediaRuleT{ .query = query, .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .supports => {
     const condition = prelude.supports;
-                const rules = (switch (parser.parseStyleBlock(input)) {
+                const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_5: { break :blk_catch_5 ((parser.rules.v.append(input.allocator(), .{ .supports = blk_sr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .supports = blk_sr: {
                 const SupportsRuleT = css_rules.supports.SupportsRule(T.CustomAtRuleParser.AtRule);
                 break :blk_sr SupportsRuleT{ .condition = condition, .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .container => {
-    const rules = (switch (parser.parseStyleBlock(input)) {
+    const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_6: { break :blk_catch_6 ((parser.rules.v.append(input.allocator(), .{ .container = blk_cr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .container = blk_cr: {
                 const ContainerRuleT = css_rules.container.ContainerRule(T.CustomAtRuleParser.AtRule);
                 break :blk_cr ContainerRuleT{ .name = (if (@typeInfo(@TypeOf(prelude.container)) == .@"enum" or @typeInfo(@TypeOf(prelude.container)) == .@"union") @tagName(prelude.container) else prelude.container.name), .condition = prelude.container.condition, .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .scope => {
-    const rules = (switch (parser.parseStyleBlock(input)) {
+    const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_7: { break :blk_catch_7 ((parser.rules.v.append(input.allocator(), .{ .scope = blk_scr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .scope = blk_scr: {
                 const ScopeRuleT = css_rules.scope.ScopeRule(T.CustomAtRuleParser.AtRule);
                 break :blk_scr ScopeRuleT{ .scope_start = prelude.scope.scope_start, .scope_end = prelude.scope.scope_end, .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_7 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .viewport => {
-    _ = (blk_catch_8: { break :blk_catch_8 ((parser.rules.v.append(input.allocator(), .{ .viewport = css_rules.viewport.ViewportRule{ .vendor_prefix = prelude.viewport, .declarations = (switch (DeclarationBlock.parse(input, parser.options)) {
+    if (parser.rules.v.append(_p_input.allocator(), .{ .viewport = css_rules.viewport.ViewportRule{ .vendor_prefix = prelude.viewport, .declarations = (switch (DeclarationBlock.parse(_p_input, parser.options)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }), .loc = loc } })) catch |e| { _ = &e; break :blk_catch_8 bun.handleOom(e); }); });
+    }), .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .keyframes => {
     var kf_parser = css_rules.keyframes.KeyframesListParser{  };
                 _ = &kf_parser;
-                var iter = RuleBodyParser(css_rules.keyframes.KeyframesListParser).new(input, (&kf_parser));
+                var iter = RuleBodyParser(css_rules.keyframes.KeyframesListParser).new(_p_input, (&kf_parser));
                 _ = &iter;
                 var keyframes: ArrayList(css_rules.keyframes.Keyframe) = .{};
                 _ = &keyframes;
@@ -5553,34 +5558,34 @@ return .{ .err = e };
                     const maybe_kf = result.asValue();
                     if ((maybe_kf != null)) {
                         const keyframe = maybe_kf.?;
-                        _ = (blk_catch_9: { break :blk_catch_9 ((keyframes.append(input.allocator(), keyframe)) catch |e| { _ = &e; break :blk_catch_9 bun.handleOom(e); }); });
+                        if (keyframes.append(_p_input.allocator(), keyframe)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     }
                 }
-                _ = (blk_catch_10: { break :blk_catch_10 ((parser.rules.v.append(input.allocator(), .{ .keyframes = css_rules.keyframes.KeyframesRule{ .name = (if (@typeInfo(@TypeOf(prelude.keyframes)) == .@"enum" or @typeInfo(@TypeOf(prelude.keyframes)) == .@"union") @tagName(prelude.keyframes) else prelude.keyframes.name), .keyframes = keyframes, .vendor_prefix = prelude.keyframes.prefix, .loc = loc } })) catch |e| { _ = &e; break :blk_catch_10 bun.handleOom(e); }); });
+                if (parser.rules.v.append(_p_input.allocator(), .{ .keyframes = css_rules.keyframes.KeyframesRule{ .name = (if (@typeInfo(@TypeOf(prelude.keyframes)) == .@"enum" or @typeInfo(@TypeOf(prelude.keyframes)) == .@"union") @tagName(prelude.keyframes) else prelude.keyframes.name), .keyframes = keyframes, .vendor_prefix = prelude.keyframes.prefix, .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .page => {
     const selectors = prelude.page;
-                const rule = (switch (css_rules.page.PageRule.parse(selectors, input, loc, parser.options)) {
+                const rule = (switch (css_rules.page.PageRule.parse(selectors, _p_input, loc, parser.options)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_11: { break :blk_catch_11 ((parser.rules.v.append(input.allocator(), .{ .page = rule })) catch |e| { _ = &e; break :blk_catch_11 bun.handleOom(e); }); });
+                if (parser.rules.v.append(_p_input.allocator(), .{ .page = rule })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .moz_document => {
-    const rules = (switch (parser.parseStyleBlock(input)) {
+    const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_12: { break :blk_catch_12 ((parser.rules.v.append(input.allocator(), .{ .moz_document = blk_mdr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .moz_document = blk_mdr: {
                 const MozDocumentRuleT = css_rules.document.MozDocumentRule(T.CustomAtRuleParser.AtRule);
                 break :blk_mdr MozDocumentRuleT{ .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .layer => {
@@ -5590,7 +5595,7 @@ return .{ .err = e };
                     name = (prelude.layer.at(0)).*;
                 } else {
                     if ((prelude.layer.len() > 1)) {
-                        return .{ .err = input.newError(.at_rule_body_invalid) };
+                        return .{ .err = _p_input.newError(.at_rule_body_invalid) };
                     }
                 }
                 _ = T.CustomAtRuleParser.onLayerRule(parser.at_rule_parser, (&prelude.layer));
@@ -5600,7 +5605,7 @@ return .{ .err = e };
                 } else {
                     _ = T.CustomAtRuleParser.bumpAnonLayerCount(parser.at_rule_parser, 1);
                 }
-                const rules = (switch (parser.parseStyleBlock(input)) {
+                const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5610,41 +5615,41 @@ return .{ .err = e };
                     _ = T.CustomAtRuleParser.bumpAnonLayerCount(parser.at_rule_parser, -1);
                 }
                 _ = T.CustomAtRuleParser.resetEnclosingLayer(parser.at_rule_parser, old_len);
-                _ = (blk_catch_13: { break :blk_catch_13 ((parser.rules.v.append(input.allocator(), .{ .layer_block = blk_lbr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .layer_block = blk_lbr: {
                 const LayerBlockRuleT = css_rules.layer.LayerBlockRule(T.CustomAtRuleParser.AtRule);
                 break :blk_lbr LayerBlockRuleT{ .name = name, .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .property => {
     const name = (if (@typeInfo(@TypeOf(prelude.property)) == .@"enum" or @typeInfo(@TypeOf(prelude.property)) == .@"union") @tagName(prelude.property) else prelude.property.name);
-                _ = (blk_catch_14: { break :blk_catch_14 ((parser.rules.v.append(input.allocator(), .{ .property = (switch (css_rules.property.PropertyRule.parse(name, input, loc)) {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .property = (switch (css_rules.property.PropertyRule.parse(name, _p_input, loc)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }) })) catch |e| { _ = &e; break :blk_catch_14 bun.handleOom(e); }); });
+    }) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .import, .namespace, .custom_media, .charset => {
-    return .{ .err = input.newUnexpectedTokenError(.open_curly) };
+    return .{ .err = _p_input.newUnexpectedTokenError(.open_curly) };
     },
     .starting_style => {
-    const rules = (switch (parser.parseStyleBlock(input)) {
+    const rules = (switch (parser.parseStyleBlock(_p_input)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
     });
-                _ = (blk_catch_15: { break :blk_catch_15 ((parser.rules.v.append(input.allocator(), .{ .starting_style = blk_ssr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .starting_style = blk_ssr: {
                 const StartingStyleRuleT = css_rules.starting_style.StartingStyleRule(T.CustomAtRuleParser.AtRule);
                 break :blk_ssr StartingStyleRuleT{ .rules = rules, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_15 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .nest => {
     const selectors = prelude.nest;
-                const result = (switch (parser.parseNested(input, true)) {
+                const result = (switch (parser.parseNested(_p_input, true)) {
     .err => |e| {
     return .{ .err = e };
     },
@@ -5652,32 +5657,32 @@ return .{ .err = e };
     });
                 const declarations = result[0];
                 const rules = result[1];
-                _ = (blk_catch_16: { break :blk_catch_16 ((parser.rules.v.append(input.allocator(), .{ .nesting = blk_nr: {
+                if (parser.rules.v.append(_p_input.allocator(), .{ .nesting = blk_nr: {
                 const NestingRuleT = css_rules.nesting.NestingRule(T.CustomAtRuleParser.AtRule);
                 const NestStyleRuleT = css_rules.style.StyleRule(T.CustomAtRuleParser.AtRule);
                 break :blk_nr NestingRuleT{ .style = NestStyleRuleT{ .selectors = selectors, .declarations = declarations, .vendor_prefix = .{}, .rules = rules, .loc = loc }, .loc = loc };
-    } })) catch |e| { _ = &e; break :blk_catch_16 bun.handleOom(e); }); });
+    } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .font_feature_values => {
     _ = bun.unreachablePanic("", .{});
     },
     .unknown => {
-    _ = (blk_catch_17: { break :blk_catch_17 ((parser.rules.v.append(input.allocator(), .{ .unknown = css_rules.unknown.UnknownAtRule{ .name = (if (@typeInfo(@TypeOf(prelude.unknown)) == .@"enum" or @typeInfo(@TypeOf(prelude.unknown)) == .@"union") @tagName(prelude.unknown) else prelude.unknown.name), .prelude = prelude.unknown.tokens, .block = (switch (TokenListFns.parse(input, parser.options, 0)) {
+    if (parser.rules.v.append(_p_input.allocator(), .{ .unknown = css_rules.unknown.UnknownAtRule{ .name = (if (@typeInfo(@TypeOf(prelude.unknown)) == .@"enum" or @typeInfo(@TypeOf(prelude.unknown)) == .@"union") @tagName(prelude.unknown) else prelude.unknown.name), .prelude = prelude.unknown.tokens, .block = (switch (TokenListFns.parse(_p_input, parser.options, 0)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }), .loc = loc } })) catch |e| { _ = &e; break :blk_catch_17 bun.handleOom(e); }); });
+    }), .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .custom => {
-    _ = (blk_catch_18: { break :blk_catch_18 ((parser.rules.v.append(input.allocator(), .{ .custom = (switch (parse_custom_at_rule_body(T, prelude.custom, input, start, parser.options, parser.at_rule_parser, parser.is_in_style_rule)) {
+    if (parser.rules.v.append(_p_input.allocator(), .{ .custom = (switch (parse_custom_at_rule_body(T, prelude.custom, _p_input, start, parser.options, parser.at_rule_parser, parser.is_in_style_rule)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }) })) catch |e| { _ = &e; break :blk_catch_18 bun.handleOom(e); }); });
+    }) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     }
@@ -5691,20 +5696,20 @@ return .{ .err = e };
                     return .{ .err = undefined };
                 }
                 _ = T.CustomAtRuleParser.onLayerRule(parser.at_rule_parser, (&prelude.layer));
-                _ = (blk_catch_19: { break :blk_catch_19 ((parser.rules.v.append(parser.allocator, .{ .layer_statement = css_rules.layer.LayerStatementRule{ .names = prelude.layer, .loc = loc } })) catch |e| { _ = &e; break :blk_catch_19 bun.handleOom(e); }); });
+                if (parser.rules.v.append(parser.allocator, .{ .layer_statement = css_rules.layer.LayerStatementRule{ .names = prelude.layer, .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .unknown => {
-    _ = (blk_catch_20: { break :blk_catch_20 ((parser.rules.v.append(parser.allocator, .{ .unknown = css_rules.unknown.UnknownAtRule{ .name = (if (@typeInfo(@TypeOf(prelude.unknown)) == .@"enum" or @typeInfo(@TypeOf(prelude.unknown)) == .@"union") @tagName(prelude.unknown) else prelude.unknown.name), .prelude = prelude.unknown.tokens, .block = null, .loc = loc } })) catch |e| { _ = &e; break :blk_catch_20 bun.handleOom(e); }); });
+    if (parser.rules.v.append(parser.allocator, .{ .unknown = css_rules.unknown.UnknownAtRule{ .name = (if (@typeInfo(@TypeOf(prelude.unknown)) == .@"enum" or @typeInfo(@TypeOf(prelude.unknown)) == .@"union") @tagName(prelude.unknown) else prelude.unknown.name), .prelude = prelude.unknown.tokens, .block = null, .loc = loc } })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     .custom => {
-    _ = (blk_catch_21: { break :blk_catch_21 ((parser.rules.v.append(parser.allocator, (switch (parse_custom_at_rule_without_block(T, prelude.custom, start, parser.options, parser.at_rule_parser, parser.is_in_style_rule)) {
+    if (parser.rules.v.append(parser.allocator, (switch (parse_custom_at_rule_without_block(T, prelude.custom, start, parser.options, parser.at_rule_parser, parser.is_in_style_rule)) {
     .err => |e| {
     return .{ .err = e };
     },
     .result => |v| v,
-    }))) catch |e| { _ = &e; break :blk_catch_21 bun.handleOom(e); }); });
+    }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 return .success;
     },
     else => {
@@ -5729,8 +5734,8 @@ return .{ .err = e };
     };
     pub const DeclarationParser = struct {
     
-    pub fn parseValue(parser: *This, name: []const u8, input: *Parser) Result(Declaration) {
-                return css_decls.parse_declaration_impl(name, input, (&parser.declarations), (&parser.important_declarations), parser.options, parser);
+    pub fn parseValue(parser: *This, name: []const u8, _p_input: *Parser) Result(Declaration) {
+                return css_decls.parse_declaration_impl(name, _p_input, (&parser.declarations), (&parser.important_declarations), parser.options, parser);
         }
         pub const Declaration = void;
     };
@@ -5879,10 +5884,10 @@ pub fn minify(self: *@This(), allocator: Allocator, options: MinifyOptions, extr
             defer if (!___custom_media_guard_moved) { ___custom_media_guard_moved = true; const __T = @TypeOf(_custom_media_guard); if (@typeInfo(__T) == .optional) { if (_custom_media_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _custom_media_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _custom_media_guard; _drop_val.__cp_deinit(); } };
             var minify_ctx = MinifyContext{ .allocator = allocator, .targets = (&options.targets), .handler = (&handler), .important_handler = (&important_handler), .handler_context = ctx, .unused_symbols = (&options.unused_symbols), .custom_media = custom_media, .css_modules = (self.options.css_modules != null), .extra = extra, .e = null, .selector_expansion_multiplier = 1, .selector_expansion_total = 0 };
             _ = &minify_ctx;
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.rules.minify((&minify_ctx), false)) catch |__ce_0| { _ = &__ce_0; _ = bun.debugAssert((minify_ctx.e != null));
+            if (self.rules.minify((&minify_ctx), false)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.debugAssert((minify_ctx.e != null));
             const e = ((minify_ctx.e) orelse (MinifyError{ .kind = .unknown, .loc = Location.dummy() }));
             const filename: []const u8 = (if ((e.loc.source_index < self.sources.items.len)) self.sources.items[@as(usize, @intCast(e.loc.source_index))] else self.options.filename);
-            return .{ .err = .{ .kind = e.kind, .loc = .{ .filename = filename, .line = e.loc.line, .column = e.loc.column } } }; }); });
+            return .{ .err = .{ .kind = e.kind, .loc = .{ .filename = filename, .line = e.loc.line, .column = e.loc.column } } }; }
             return .success;
     }
 
@@ -6105,7 +6110,7 @@ const import_rule = (&(rule.*).import);
                     _ = out.v.appendAssumeCapacity((rule.*).*);
                     const import_record_idx = new_import_records.len;
                     import_rule.import_record_idx = import_record_idx;
-                    _ = (blk_catch_3: { break :blk_catch_3 ((new_import_records.append(allocator, ImportRecord{ .path = bun.fs.Path.init(import_rule.url), .kind = (if ((import_rule.supports != null)) .at_conditional else .at), .range = bun.logger.Range.None })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
+                    if (new_import_records.append(allocator, ImportRecord{ .path = bun.fs.Path.init(import_rule.url), .kind = (if ((import_rule.supports != null)) .at_conditional else .at), .range = bun.logger.Range.None })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                     (rule.*).* = .ignored;
 },
 }
@@ -6292,7 +6297,10 @@ pub fn dtoa_short(buf: *[129]u8, value: f32, comptime precision: u8) !struct { [
                 return .{ buf[0.."-3.40282e38".len], null };
             }
         }
-        _ = bun.debugAssert((!std.math.isNan(value)));
+        if (std.math.isNan(value)) {
+            buf[cp_cast_int(usize, 0)] = 48;
+            return .{ buf[0..1], null };
+        }
         const dtoa_res = dtoa_short_impl(buf, value, precision);
         return .{ dtoa_res[0], dtoa_res[1] };
 }

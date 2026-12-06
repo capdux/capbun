@@ -2897,21 +2897,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -3129,6 +3131,8 @@ pub const PropertyIdNameEnum = enum {
     @"transition-delay",
     @"transition-timing-function",
     transition,
+    @"animation-name",
+    animation,
     transform,
     @"transform-origin",
     @"transform-style",
@@ -3385,6 +3389,8 @@ pub const PropertyIdTag = enum(u16) {
     @"transition-delay",
     @"transition-timing-function",
     transition,
+    @"animation-name",
+    animation,
     transform,
     @"transform-origin",
     @"transform-style",
@@ -3644,6 +3650,8 @@ pub fn hasVendorPrefix(self: PropertyIdTag) bool {
 .@"transition-delay" => true,
 .@"transition-timing-function" => true,
 .transition => true,
+.@"animation-name" => false,
+.animation => true,
 .transform => true,
 .@"transform-origin" => true,
 .@"transform-style" => true,
@@ -3901,6 +3909,8 @@ pub fn valueType(self: PropertyIdTag) type {
 .@"transition-delay" => SmallList(Time, 1),
 .@"transition-timing-function" => SmallList(EasingFunction, 1),
 .transition => SmallList(Transition, 1),
+.@"animation-name" => AnimationNameList,
+.animation => AnimationList,
 .transform => TransformList,
 .@"transform-origin" => Position,
 .@"transform-style" => TransformStyle,
@@ -4158,6 +4168,8 @@ pub const Property = union(PropertyIdTag) {
     @"transition-delay": struct { SmallList(Time, 1), VendorPrefix },
     @"transition-timing-function": struct { SmallList(EasingFunction, 1), VendorPrefix },
     transition: struct { SmallList(Transition, 1), VendorPrefix },
+    @"animation-name": struct { AnimationNameList, VendorPrefix },
+    animation: struct { AnimationList, VendorPrefix },
     transform: struct { TransformList, VendorPrefix },
     @"transform-origin": struct { Position, VendorPrefix },
     @"transform-style": struct { TransformStyle, VendorPrefix },
@@ -5839,6 +5851,22 @@ if (css.generic.parseWithOptions(SmallList(Transition, 1), input, options).asVal
                 }
             }
 },
+.@"animation-name" => |pre| {
+if (css.generic.parseWithOptions(AnimationNameList, input, options).asValue()) |c| {
+                _ = &c;
+                if (input.expectExhausted().isOk()) {
+                    return R{ .result = Property{ .@"animation-name" = .{ c, pre } } };
+                }
+            }
+},
+.animation => |pre| {
+if (css.generic.parseWithOptions(AnimationList, input, options).asValue()) |c| {
+                _ = &c;
+                if (input.expectExhausted().isOk()) {
+                    return R{ .result = Property{ .animation = .{ c, pre } } };
+                }
+            }
+},
 .transform => |pre| {
 if (css.generic.parseWithOptions(TransformList, input, options).asValue()) |c| {
                 _ = &c;
@@ -6444,6 +6472,8 @@ pub fn propertyId(self: Property) PropertyId {
 .@"transition-delay" => |*v| PropertyId{ .@"transition-delay" = v[1] },
 .@"transition-timing-function" => |*v| PropertyId{ .@"transition-timing-function" = v[1] },
 .transition => |*v| PropertyId{ .transition = v[1] },
+.@"animation-name" => |*v| PropertyId{ .@"animation-name" = v[1] },
+.animation => |*v| PropertyId{ .animation = v[1] },
 .transform => |*v| PropertyId{ .transform = v[1] },
 .@"transform-origin" => |*v| PropertyId{ .@"transform-origin" = v[1] },
 .@"transform-style" => |*v| PropertyId{ .@"transform-style" = v[1] },
@@ -6701,6 +6731,8 @@ pub fn deepClone(self: Property, allocator: std.mem.Allocator) Property {
 .@"transition-delay" => |*v| Property{ .@"transition-delay" = .{ v[0].deepClone(allocator), v[1] } },
 .@"transition-timing-function" => |*v| Property{ .@"transition-timing-function" = .{ v[0].deepClone(allocator), v[1] } },
 .transition => |*v| Property{ .transition = .{ v[0].deepClone(allocator), v[1] } },
+.@"animation-name" => |*v| Property{ .@"animation-name" = .{ v[0].deepClone(allocator), v[1] } },
+.animation => |*v| Property{ .animation = .{ v[0].deepClone(allocator), v[1] } },
 .transform => |*v| Property{ .transform = .{ v[0].deepClone(allocator), v[1] } },
 .@"transform-origin" => |*v| Property{ .@"transform-origin" = .{ v[0].deepClone(allocator), v[1] } },
 .@"transform-style" => |*v| Property{ .@"transform-style" = .{ v[0].deepClone(allocator), v[1] } },
@@ -6968,6 +7000,8 @@ pub inline fn __toCssHelper(self: Property) struct { []const u8, VendorPrefix } 
 .@"transition-delay" => |*x| .{ "transition-delay", x[1] },
 .@"transition-timing-function" => |*x| .{ "transition-timing-function", x[1] },
 .transition => |*x| .{ "transition", x[1] },
+.@"animation-name" => |*x| .{ "animation-name", x[1] },
+.animation => |*x| .{ "animation", x[1] },
 .transform => |*x| .{ "transform", x[1] },
 .@"transform-origin" => |*x| .{ "transform-origin", x[1] },
 .@"transform-style" => |*x| .{ "transform-style", x[1] },
@@ -7232,6 +7266,8 @@ pub fn valueToCss(self: Property, dest: *css.Printer) PrintErr!void {
 .@"transition-delay" => |*value| value[0].toCss(dest),
 .@"transition-timing-function" => |*value| value[0].toCss(dest),
 .transition => |*value| value[0].toCss(dest),
+.@"animation-name" => |*value| value[0].toCss(dest),
+.animation => |*value| value[0].toCss(dest),
 .transform => |*value| value[0].toCss(dest),
 .@"transform-origin" => |*value| value[0].toCss(dest),
 .@"transform-style" => |*value| value[0].toCss(dest),
@@ -7669,6 +7705,8 @@ pub fn eql(lhs: *const Property, rhs: *const Property) bool {
 .@"transition-delay" => |*v| (css.generic.eql(SmallList(Time, 1), (&v[0]), (&rhs.@"transition-delay"[0])) and v[1].eq(rhs.@"transition-delay"[1])),
 .@"transition-timing-function" => |*v| (css.generic.eql(SmallList(EasingFunction, 1), (&v[0]), (&rhs.@"transition-timing-function"[0])) and v[1].eq(rhs.@"transition-timing-function"[1])),
 .transition => |*v| (css.generic.eql(SmallList(Transition, 1), (&v[0]), (&rhs.transition[0])) and v[1].eq(rhs.transition[1])),
+.@"animation-name" => |*v| (css.generic.eql(AnimationNameList, (&v[0]), (&rhs.@"animation-name"[0])) and v[1].eq(rhs.@"animation-name"[1])),
+.animation => |*v| (css.generic.eql(AnimationList, (&v[0]), (&rhs.animation[0])) and v[1].eq(rhs.animation[1])),
 .transform => |*v| (css.generic.eql(TransformList, (&v[0]), (&rhs.transform[0])) and v[1].eq(rhs.transform[1])),
 .@"transform-origin" => |*v| (css.generic.eql(Position, (&v[0]), (&rhs.@"transform-origin"[0])) and v[1].eq(rhs.@"transform-origin"[1])),
 .@"transform-style" => |*v| (css.generic.eql(TransformStyle, (&v[0]), (&rhs.@"transform-style"[0])) and v[1].eq(rhs.@"transform-style"[1])),
@@ -7927,6 +7965,8 @@ pub const PropertyId = union(PropertyIdTag) {
     @"transition-delay": VendorPrefix,
     @"transition-timing-function": VendorPrefix,
     transition: VendorPrefix,
+    @"animation-name": VendorPrefix,
+    animation: VendorPrefix,
     transform: VendorPrefix,
     @"transform-origin": VendorPrefix,
     @"transform-style": VendorPrefix,
@@ -8189,6 +8229,8 @@ pub fn prefix(self: PropertyId) VendorPrefix {
 .@"transition-delay" => |p| p,
 .@"transition-timing-function" => |p| p,
 .transition => |p| p,
+.@"animation-name" => |p| p,
+.animation => |p| p,
 .transform => |p| p,
 .@"transform-origin" => |p| p,
 .@"transform-style" => |p| p,
@@ -9462,6 +9504,18 @@ const allowed_prefixes = VendorPrefix{ .none = true, .webkit = true, .moz = true
                     return PropertyId{ .transition = pre };
                 }
 },
+.@"animation-name" => {
+const allowed_prefixes = VendorPrefix{ .none = true, .webkit = true, .moz = true, .o = true };
+                if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) {
+                    return PropertyId{ .@"animation-name" = pre };
+                }
+},
+.animation => {
+const allowed_prefixes = VendorPrefix{ .none = true, .webkit = true, .moz = true, .o = true };
+                if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) {
+                    return PropertyId{ .animation = pre };
+                }
+},
 .transform => {
 const allowed_prefixes = VendorPrefix{ .none = true, .webkit = true, .moz = true, .ms = true, .o = true };
                 if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) {
@@ -9948,6 +10002,8 @@ pub fn withPrefix(self: PropertyId, pre: VendorPrefix) PropertyId {
 .@"transition-delay" => PropertyId{ .@"transition-delay" = pre },
 .@"transition-timing-function" => PropertyId{ .@"transition-timing-function" = pre },
 .transition => PropertyId{ .transition = pre },
+.@"animation-name" => PropertyId{ .@"animation-name" = pre },
+.animation => PropertyId{ .animation = pre },
 .transform => PropertyId{ .transform = pre },
 .@"transform-origin" => PropertyId{ .@"transform-origin" = pre },
 .@"transform-style" => PropertyId{ .@"transform-style" = pre },
@@ -10683,6 +10739,8 @@ pub fn addPrefix(self: *PropertyId, pre: VendorPrefix) void {
 .@"transition-delay" => |*p| bun.bits.insert(VendorPrefix, p, pre),
 .@"transition-timing-function" => |*p| bun.bits.insert(VendorPrefix, p, pre),
 .transition => |*p| bun.bits.insert(VendorPrefix, p, pre),
+.@"animation-name" => |*p| bun.bits.insert(VendorPrefix, p, pre),
+.animation => |*p| bun.bits.insert(VendorPrefix, p, pre),
 .transform => |*p| bun.bits.insert(VendorPrefix, p, pre),
 .@"transform-origin" => |*p| bun.bits.insert(VendorPrefix, p, pre),
 .@"transform-style" => |*p| bun.bits.insert(VendorPrefix, p, pre),
@@ -11450,6 +11508,12 @@ x.* = targets.prefixes(x.*, Feature.transition_timing_function);
 .transition => |*x| {
 x.* = targets.prefixes(x.*, Feature.transition);
 },
+.@"animation-name" => |*x| {
+x.* = targets.prefixes(x.*, Feature.animation_name);
+},
+.animation => |*x| {
+x.* = targets.prefixes(x.*, Feature.animation);
+},
 .transform => |*x| {
 x.* = targets.prefixes(x.*, Feature.transform);
 },
@@ -11749,6 +11813,8 @@ const FontVariantCaps = font.FontVariantCaps;
 const LineHeight = font.LineHeight;
 const Font = font.Font;
 const Transition = transition.Transition;
+const AnimationNameList = animation.AnimationNameList;
+const AnimationList = animation.AnimationList;
 const TextShadow = text.TextShadow;
 const Direction = text.Direction;
 const Composes = css_modules.Composes;

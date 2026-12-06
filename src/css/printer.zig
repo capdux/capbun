@@ -146,7 +146,7 @@ pub const Printer = struct {
     sources: ?*const ArrayList(SourceNameSlice),
     dest: *std.Io.Writer,
     loc: Location = Location{ .source_index = 0, .line = 0, .column = 1 },
-    indent_amt: u8 = 0,
+    indent_amt: u32 = 0,
     line: u32 = 0,
     col: u32 = 0,
     minify: bool,
@@ -328,7 +328,7 @@ pub fn writeAll(self: *Printer, str: []const u8) !void {
     }
 
 pub fn writeComment(self: *Printer, comment: []const u8) PrintErr!void {
-            _ = (blk_catch_5: { break :blk_catch_5 ((self.dest.writeAll(comment)) catch |__ce_5| { _ = &__ce_5; return self.addFmtError(); }); });
+            if (self.dest.writeAll(comment)) |_| {} else |__ce_5| { _ = &__ce_5; return self.addFmtError(); }
             const new_lines = std.mem.count(u8, comment, "\n");
             self.line = (self.line + @as(u32, @intCast(new_lines)));
             self.col = 0;
@@ -345,7 +345,7 @@ pub fn writeStrWithNewlines(self: *Printer, s: []const u8) PrintErr!void {
             } else {
                 self.col = (self.col + @as(u32, @intCast(s.len)));
             }
-            _ = (blk_catch_6: { break :blk_catch_6 ((self.dest.writeAll(s)) catch |__ce_6| { _ = &__ce_6; return self.addFmtError(); }); });
+            if (self.dest.writeAll(s)) |_| {} else |__ce_6| { _ = &__ce_6; return self.addFmtError(); }
             return;
     }
 
@@ -354,13 +354,13 @@ pub fn writeStr(self: *Printer, s: []const u8) PrintErr!void {
                 _ = bun.assert((std.mem.indexOfScalar(u8, s, 10) == null));
             }
             self.col = (self.col + @as(u32, @intCast(s.len)));
-            _ = (blk_catch_7: { break :blk_catch_7 ((self.dest.writeAll(s)) catch |__ce_7| { _ = &__ce_7; return self.addFmtError(); }); });
+            if (self.dest.writeAll(s)) |_| {} else |__ce_7| { _ = &__ce_7; return self.addFmtError(); }
             return;
     }
 
 pub fn writeFmt(self: *Printer, comptime fmt: []const u8, args: anytype) PrintErr!void {
             const start: usize = Printer.getWrittenAmt(self.dest);
-            _ = (blk_catch_8: { break :blk_catch_8 ((self.dest.print(fmt, args)) catch |__ce_8| { _ = &__ce_8; return self.addFmtError(); }); });
+            if (self.dest.print(fmt, args)) |_| {} else |__ce_8| { _ = &__ce_8; return self.addFmtError(); }
             const written = (Printer.getWrittenAmt(self.dest) - start);
             self.col = (self.col + @as(u32, @intCast(written)));
     }
@@ -441,7 +441,7 @@ pub fn writeChar(self: *Printer, char: u8) PrintErr!void {
             } else {
                 self.col = (self.col + 1);
             }
-            _ = (blk_catch_15: { break :blk_catch_15 ((self.dest.writeByte(char)) catch |__ce_15| { _ = &__ce_15; return self.addFmtError(); }); });
+            if (self.dest.writeByte(char)) |_| {} else |__ce_15| { _ = &__ce_15; return self.addFmtError(); }
     }
 
 pub fn newline(self: *Printer) PrintErr!void {
@@ -453,7 +453,8 @@ pub fn newline(self: *Printer) PrintErr!void {
     }
 
 pub fn writeScratchbuf(self: *Printer, start: usize, end: usize) PrintErr!void {
-            return self.writeStr(self.scratchbuf.items[start..end]);
+            const end_idx = end;
+            return self.writeStr(self.scratchbuf.items[start..end_idx]);
     }
 
 pub fn delim(self: *Printer, delim_: u8, ws_before: bool) PrintErr!void {
@@ -490,11 +491,11 @@ pub fn withClearedContext(self: *Printer, closure: anytype, comptime func: anyty
     }
 
 pub fn indent(self: *Printer) void {
-            self.indent_amt = (self.indent_amt + 2);
+            self.indent_amt = (self.indent_amt +| 2);
     }
 
 pub fn dedent(self: *Printer) void {
-            self.indent_amt = (self.indent_amt - 2);
+            self.indent_amt = (self.indent_amt -| 2);
     }
 
 pub fn getIndent(self: *Printer, idnt: u8) []const u8 {
@@ -503,7 +504,7 @@ pub fn getIndent(self: *Printer, idnt: u8) []const u8 {
                 return INDENTS[@as(usize, @intCast(i))];
             }
             if ((self.indentation_buf.items.len < idnt)) {
-                _ = ((self.indentation_buf.appendNTimes(32, (idnt - self.indentation_buf.items.len))) catch unreachable);
+                _ = (self.indentation_buf.appendNTimes(32, (idnt - self.indentation_buf.items.len))) catch unreachable;
             } else {
                 self.indentation_buf.items = self.indentation_buf.items[0..idnt];
             }
@@ -513,7 +514,7 @@ pub fn getIndent(self: *Printer, idnt: u8) []const u8 {
 pub fn writeIndent(self: *Printer) PrintErr!void {
             _ = bun.debugAssert((!self.minify));
             if ((self.indent_amt > 0)) {
-                _ = (blk_catch_17: { break :blk_catch_17 ((self.dest.splatByteAll(32, self.indent_amt)) catch |__ce_17| { _ = &__ce_17; return self.addFmtError(); }); });
+                if (self.dest.splatByteAll(32, self.indent_amt)) |_| {} else |__ce_17| { _ = &__ce_17; return self.addFmtError(); }
             }
     }
     const This = @This();

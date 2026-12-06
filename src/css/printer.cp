@@ -149,7 +149,7 @@ pub struct Printer {
         line: 0,
         column: 1,
     },
-    indent_amt: u8 = 0,
+    indent_amt: u32 = 0,
     line: u32 = 0,
     col: u32 = 0,
     minify: bool,
@@ -544,7 +544,8 @@ pub struct Printer {
     }
 
     fn writeScratchbuf(*_, start: usize, end: usize): PrintErr!void {
-        return _.writeStr(_.scratchbuf.items[start..end]);
+        const end_idx = end;
+        return _.writeStr(_.scratchbuf.items[start..end_idx]);
     }
 
     /// Writes a delimiter character, followed by whitespace (depending on the `minify` option).
@@ -598,12 +599,12 @@ pub struct Printer {
 
     /// Increases the current indent level.
     fn indent(*_) {
-        _.indent_amt += 2;
+        _.indent_amt +|= 2;
     }
 
     /// Decreases the current indent level.
     fn dedent(*_) {
-        _.indent_amt -= 2;
+        _.indent_amt -|= 2;
     }
 
     fn getIndent(*_, idnt: u8): []const u8 {

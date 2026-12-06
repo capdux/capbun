@@ -75,57 +75,61 @@ pub struct Animation {
         let fill_mode: AnimationFillMode? = null;
         let timeline: AnimationTimeline? = null;
 
+        const parse_iteration_count = @field(AnimationIterationCount, "parse");
+        const parse_animation_name = @field(AnimationName, "parse");
+        const parse_animation_timeline = @field(AnimationTimeline, "parse");
+
         while (true) {
             if (duration == null) {
-                if (value := input.tryParse(Time.parse, {})) {
+                if (value := input.tryParse(Time.parse, {}).asValue()) {
                     duration = value;
                     continue;
                 }
             }
             if (timing_function == null) {
-                if (value := input.tryParse(EasingFunction.parse, {})) {
+                if (value := input.tryParse(EasingFunction.parse, {}).asValue()) {
                     timing_function = value;
                     continue;
                 }
             }
             if (delay == null) {
-                if (value := input.tryParse(Time.parse, {})) {
+                if (value := input.tryParse(Time.parse, {}).asValue()) {
                     delay = value;
                     continue;
                 }
             }
             if (iteration_count == null) {
-                if (value := input.tryParse(AnimationIterationCount.parse, {})) {
+                if (value := input.tryParse(parse_iteration_count, {}).asValue()) {
                     iteration_count = value;
                     continue;
                 }
             }
             if (direction == null) {
-                if (value := input.tryParse(AnimationDirection.parse, {})) {
+                if (value := input.tryParse(AnimationDirection.parse, {}).asValue()) {
                     direction = value;
                     continue;
                 }
             }
             if (fill_mode == null) {
-                if (value := input.tryParse(AnimationFillMode.parse, {})) {
+                if (value := input.tryParse(AnimationFillMode.parse, {}).asValue()) {
                     fill_mode = value;
                     continue;
                 }
             }
             if (play_state == null) {
-                if (value := input.tryParse(AnimationPlayState.parse, {})) {
+                if (value := input.tryParse(AnimationPlayState.parse, {}).asValue()) {
                     play_state = value;
                     continue;
                 }
             }
             if (name == null) {
-                if (value := input.tryParse(AnimationName.parse, {})) {
+                if (value := input.tryParse(parse_animation_name, {}).asValue()) {
                     name = value;
                     continue;
                 }
             }
             if (timeline == null) {
-                if (value := input.tryParse(AnimationTimeline.parse, {})) {
+                if (value := input.tryParse(parse_animation_timeline, {}).asValue()) {
                     timeline = value;
                     continue;
                 }
@@ -149,66 +153,92 @@ pub struct Animation {
     }
 
     fn toCss(dest: *Printer): PrintErr!void {
-        switch (_.name) {
-            .none => {},
-            inline .ident, .string => |name| {
-                const name_str = if (_.name == .ident) name.v else name;
+        const name_str: ([]const u8)? = switch (_.name) {
+            .none => null,
+            .ident => |ident| ident.v,
+            .string => |s| s,
+        };
 
-                if (!_.duration.isZero() || !_.delay.isZero()) {
-                    _.duration.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
+        let wrote_any = false;
 
-                if (!_.timing_function.isEase() || EasingFunction.isIdent(name_str)) {
-                    _.timing_function.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-
-                if (!_.delay.isZero()) {
-                    _.delay.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-
-                if (!_.iteration_count.eql(&AnimationIterationCount.default()) || bun.strings.eqlCaseInsensitiveASCII(name_str, "infinite")) {
-                    _.iteration_count.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-
-                if (!_.direction.eql(&AnimationDirection.default()) || css.parse_utility.parseString(
-                    dest.allocator,
-                    AnimationDirection,
-                    name_str,
-                    AnimationDirection.parse,
-                ).isOk()) {
-                    _.direction.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-
-                if (!_.fill_mode.eql(&AnimationFillMode.default()) ||
-                    (!bun.strings.eqlCaseInsensitiveASCII(name_str, "none") && css.parse_utility.parseString(dest.allocator, AnimationFillMode, name_str, AnimationFillMode.parse).isOk()))
-                {
-                    _.fill_mode.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-
-                if (!_.play_state.eql(&AnimationPlayState.default()) || css.parse_utility.parseString(
-                    dest.allocator,
-                    AnimationPlayState,
-                    name_str,
-                    AnimationPlayState.parse,
-                ).isOk()) {
-                    _.play_state.toCss(dest)?;
-                    dest.writeChar(' ')?;
-                }
-            },
+        if (!_.duration.isZero() || !_.delay.isZero()) {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.duration.toCss(dest)?;
+            wrote_any = true;
         }
 
-        _.name.toCss(dest)?;
+        if (!_.timing_function.isEase() || (name_str != null && EasingFunction.isIdent(name_str.?))) {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.timing_function.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.delay.isZero()) {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.delay.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.iteration_count.eql(&AnimationIterationCount.default()) ||
+            (name_str != null && bun.strings.eqlCaseInsensitiveASCII(name_str.?, "infinite", true)))
+        {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.iteration_count.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.direction.eql(&AnimationDirection.default()) ||
+            (name_str != null && css.parse_utility.parseString(
+                dest.allocator,
+                AnimationDirection,
+                name_str.?,
+                AnimationDirection.parse,
+            ).isOk()))
+        {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.direction.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.fill_mode.eql(&AnimationFillMode.default()) ||
+            (name_str != null && !bun.strings.eqlCaseInsensitiveASCII(name_str.?, "none", true) &&
+                css.parse_utility.parseString(dest.allocator, AnimationFillMode, name_str.?, AnimationFillMode.parse).isOk()))
+        {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.fill_mode.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.play_state.eql(&AnimationPlayState.default()) ||
+            (name_str != null && css.parse_utility.parseString(
+                dest.allocator,
+                AnimationPlayState,
+                name_str.?,
+                AnimationPlayState.parse,
+            ).isOk()))
+        {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.play_state.toCss(dest)?;
+            wrote_any = true;
+        }
+
+        if (!_.name.eql(&AnimationName.none) || !wrote_any) {
+            if (wrote_any) dest.writeChar(' ')?;
+            _.name.toCss(dest)?;
+        }
 
         if (!_.name.eql(&AnimationName.none) && !_.timeline.eql(&AnimationTimeline.default())) {
             dest.writeChar(' ')?;
             _.timeline.toCss(dest)?;
         }
+    }
+
+    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+        return css.implementEql(@This(), lhs, rhs);
+    }
+
+    pub static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
     }
 }
 
@@ -228,8 +258,24 @@ pub enum AnimationName {
         return css.implementHash(@This(), unsafe { &_ }, hasher);
     }
 
-    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+    static fn parse(input: *css.Parser): css.Result(@This()) {
+        if (input.tryParse(css.Parser.expectIdentMatching, .{"none"}).isOk()) {
+            return { result: .none };
+        }
+        if (s := input.tryParse(css.Parser.expectString, {}).asValue()) {
+            return { result: { string: s } };
+        }
+        const ident_res = CustomIdent.parse(input);
+        if (e := ident_res.asErr()) return { err: e };
+        return { result: { ident: ident_res.asValue().? } };
+    }
+
+    static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
         return css.implementEql(@This(), lhs, rhs);
+    }
+
+    static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
     }
 
     pub fn toCss(dest: *Printer): PrintErr!void {
@@ -284,12 +330,16 @@ pub enum AnimationIterationCount {
     pub const parse = css.DeriveParse(@This()).parse;
     pub const toCss = css.DeriveToCss(@This()).toCss;
 
-    pub fn default(): AnimationIterationCount {
+    pub static fn default(): AnimationIterationCount {
         return { number: 1.0 };
     }
 
-    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+    static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
         return css.implementEql(@This(), lhs, rhs);
+    }
+
+    static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
     }
 }
 
@@ -383,19 +433,19 @@ pub enum AnimationTimeline {
     none,
     /// A timeline referenced by name.
     dashed_ident: DashedIdent,
-    /// The scroll() function.
-    scroll: ScrollTimeline,
-    /// The view() function.
-    view: ViewTimeline,
 
     pub const parse = css.DeriveParse(@This()).parse;
     pub const toCss = css.DeriveToCss(@This()).toCss;
 
-    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+    static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
         return css.implementEql(@This(), lhs, rhs);
     }
 
-    pub fn default(): AnimationTimeline {
+    static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
+    }
+
+    pub static fn default(): AnimationTimeline {
         return .auto;
     }
 }
@@ -406,6 +456,14 @@ pub struct ScrollTimeline {
     scroller: Scroller,
     /// Specifies which axis of the scroll container to use as the progress for the timeline.
     axis: ScrollAxis,
+
+    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+        return css.implementEql(@This(), lhs, rhs);
+    }
+
+    pub static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
+    }
 }
 
 /// The [view()](https://drafts.csswg.org/scroll-animations-1/#view-notation) function.
@@ -414,6 +472,14 @@ pub struct ViewTimeline {
     axis: ScrollAxis,
     /// Provides an adjustment of the view progress visibility range.
     inset: Size2D(LengthPercentageOrAuto),
+
+    pub static fn eql(lhs: *const @This(), rhs: *const @This()): bool {
+        return css.implementEql(@This(), lhs, rhs);
+    }
+
+    pub static fn deepClone(this_ptr: *const @This(), allocator: std.mem.Allocator): @This() {
+        return css.implementDeepClone(@This(), this_ptr, allocator);
+    }
 }
 
 /// A scroller, used in the `scroll()` function.

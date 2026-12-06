@@ -142,7 +142,7 @@ pub fn ComptimeClap(
 
         pub fn flag(comptime name: []const u8): bool {
             const param = comptime findParam(name);
-            if (param.takes_value != .none && param.takes_value != .one_optional)
+            if (param.takes_value != .none)
                 @compileError(std.fmt.comptimePrint("{s} is an option and not a flag.", [name]));
 
             return _.flags[param.id];

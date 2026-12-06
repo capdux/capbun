@@ -47,6 +47,9 @@
 - **2026-12-06 Batches 647A–649A 新增转绿（`release` 实测，累计 `1,812` 绿 + `349` 冻结 = `2,161 / 2,339 (92.4%)`，剩余 `178`）**：
   - `test/cli/run/autoinstall-cached-manifest.test.ts` (4 pass, 0 fail, `TMPDIR=/tmp`, 0.48s)
   - 进展（未全绿）：`serve.test.ts` Group D `requests pipelined in one read` 6/6 全绿（0.22s）；`redacted-config-logs.test.ts` 17->34 pass
+- **2026-12-06 Batches 654A–657A 新增转绿（`release` 实测，累计 `1,813` 绿 + `349` 冻结 = `2,162 / 2,339 (92.4%)`，剩余 `177`）**：
+  - `test/js/node/stream/node-stream.test.js` (116 pass, 1 skip, 5 todo, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.83s)
+  - 进展（未全绿）：`css.test.ts` 1260->1308 pass / 7 fail（`@page`/`@container`/`calc()`/`UnresolvedColor`/`animation`/嵌套深度 300 全修）；`redacted-config-logs.test.ts` 34->41 pass
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

@@ -422,11 +422,11 @@ pub fn runTasks(
                                 null,
                                 logger.Loc.Empty,
                                 manager.allocator,
-                                "<r><yellow>warn:<r> {s} downloading tarball <b>{s}@{f}<r>. Retrying {d}/{d}...",
+                                "<r><yellow>warn:<r> {s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...",
                             .{
                                 bun.span(@errorName(e)),
-                                    extract.name.slice(),
-                                    extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto),
+                                    bun.fmt.forTerminal(extract.name.slice()),
+                                    bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)),
                                     task.retried,
                                     manager.options.max_retry_count,
                                 },
@@ -486,7 +486,7 @@ pub fn runTasks(
                         continue;
                     }
 
-                    const fmt = "{s} downloading tarball <b>{s}@{f}<r>";
+                    const fmt = "{s} downloading tarball <b>{f}@{f}<r>";
                     if (is_required) {
                         manager.log.addErrorFmt(
                             null,
@@ -495,8 +495,8 @@ pub fn runTasks(
                             fmt,
                             .{
                                 @errorName(e),
-                                extract.name.slice(),
-                                extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto),
+                                bun.fmt.forTerminal(extract.name.slice()),
+                                bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)),
                             },
                         ) catch oom_err => bun.handleOom(oom_err);
                     } else {
@@ -507,8 +507,8 @@ pub fn runTasks(
                             fmt,
                             .{
                                 @errorName(e),
-                                extract.name.slice(),
-                                extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto),
+                                bun.fmt.forTerminal(extract.name.slice()),
+                                bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)),
                             },
                         ) catch oom_err => bun.handleOom(oom_err);
                     }
@@ -750,10 +750,10 @@ pub fn runTasks(
                         null,
                         logger.Loc.Empty,
                         manager.allocator,
-                        "{s} extracting tarball from <b>{s}<r>",
+                        "{s} extracting tarball from <b>{f}<r>",
                             .{
                                 @errorName(e),
-                            alias,
+                            bun.fmt.forTerminal(alias),
                         },
                     ) catch oom_err => bun.handleOom(oom_err);
 

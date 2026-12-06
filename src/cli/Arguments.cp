@@ -146,6 +146,7 @@ pub const runtime_params_ = [
     clap.parseParam("--fetch-preconnect <STR>...       Preconnect to a URL while code is loading") catch unreachable,
     clap.parseParam("--experimental-http2-fetch        Offer h2 in fetch() TLS ALPN. Same as BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT=1") catch unreachable,
     clap.parseParam("--experimental-http3-fetch        Honor Alt-Svc: h3 in fetch() and upgrade to HTTP/3. Same as BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP3_CLIENT=1") catch unreachable,
+    clap.parseParam("--experimental-stream-iter        Enable the experimental stream/iter API (node:stream/iter, node:zlib/iter).") catch unreachable,
     clap.parseParam("--max-http-header-size <INT>      Set the maximum size of HTTP headers in bytes. Default is 16KiB") catch unreachable,
     clap.parseParam("--dns-result-order <STR>          Set the default order of DNS lookup results. Valid orders: verbatim (default), ipv4first, ipv6first") catch unreachable,
     clap.parseParam("--expose-gc                       Expose gc() on the global object. Has no effect on Bun.gc().") catch unreachable,
@@ -1005,6 +1006,9 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         ctx.runtime_options.expose_gc = args.flag("--expose-gc");
         if (args.flag("--expose-internals")) {
             bun.jsc.ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
+        }
+        if (args.flag("--experimental-stream-iter")) {
+            HardcodedModulePkg.setStreamIterEnabled(true);
         }
 
         if (depth_str := args.option("--console-depth")) {
@@ -1881,6 +1885,7 @@ type string = []const u8;
 import builtin from "builtin";
 
 import bun from "bun";
+import HardcodedModulePkg from "../resolve_builtins/HardcodedModule.zig";
 const Bunfig = bun.Bunfig;
 const Environment = bun.Environment;
 const FeatureFlags = bun.FeatureFlags;

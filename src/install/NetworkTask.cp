@@ -320,11 +320,14 @@ pub const ForTarballError = OOM || error{
                 encoded_name = std.mem.replaceOwned(u8, stack_alloc, name, "/", "%2f")?;
             }
 
-            const trimmed_pathname = strings.trim(scope.url.pathname, "/");
-            const base_url = if (trimmed_pathname.len == 0)
-                std.fmt.allocPrint(stack_alloc, "{s}://{f}/", [ scope.url.displayProtocol(), scope.url.displayHost() ])?
-            else
-                std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", [ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname ])?;
+            const base_url = if (scope.url.hasHTTPLikeProtocol()) brk: {
+                const trimmed_pathname = strings.trim(scope.url.pathname, "/");
+                if (trimmed_pathname.len == 0) {
+                    break :brk std.fmt.allocPrint(stack_alloc, "{s}://{f}/", [ scope.url.displayProtocol(), scope.url.displayHost() ])?;
+                } else {
+                    break :brk std.fmt.allocPrint(stack_alloc, "{s}://{f}/{s}/", [ scope.url.displayProtocol(), scope.url.displayHost(), trimmed_pathname ])?;
+                }
+            } else scope.url.href;
 
             const tmp_guard = DerefGuard<bun.String>{
                 val: bun.jsc.URL.join(

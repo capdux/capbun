@@ -748,8 +748,10 @@ fn MakeJSReadableStreamSource(
                         return out;
                     },
                     .temporary_and_done, .owned_and_done, .into_array_and_done => {
-                        const value: JSValue = .true;
-                        jsc.C.JSObjectSetPropertyAtIndex(globalThis, flags.asObjectRef(), 0, value.asObjectRef(), null);
+                        if (flags.isObject()) {
+                            const value: JSValue = .true;
+                            jsc.C.JSObjectSetPropertyAtIndex(globalThis, flags.asObjectRef(), 0, value.asObjectRef(), null);
+                        }
                         return result.toJS(globalThis);
                     },
                     else => return result.toJS(globalThis),

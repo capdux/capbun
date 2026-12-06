@@ -32,7 +32,9 @@ const Scale = css.css_properties.transform.Scale;
 const css_values = css.css_values;
 const CssColor = css.css_values.color.CssColor;
 
-pub enum PropertyIdNameEnum { @"background-color", @"background-image", @"background-position-x", @"background-position-y", @"background-position", @"background-size", @"background-repeat", @"background-attachment", @"background-clip", @"background-origin", background, @"box-shadow", opacity, color, display, visibility, width, height, @"min-width", @"min-height", @"max-width", @"max-height", @"block-size", @"inline-size", @"min-block-size", @"min-inline-size", @"max-block-size", @"max-inline-size", @"box-sizing", @"aspect-ratio", overflow, @"overflow-x", @"overflow-y", @"text-overflow", position, top, bottom, left, right, @"inset-block-start", @"inset-block-end", @"inset-inline-start", @"inset-inline-end", @"inset-block", @"inset-inline", inset, @"border-spacing", @"border-top-color", @"border-bottom-color", @"border-left-color", @"border-right-color", @"border-block-start-color", @"border-block-end-color", @"border-inline-start-color", @"border-inline-end-color", @"border-top-style", @"border-bottom-style", @"border-left-style", @"border-right-style", @"border-block-start-style", @"border-block-end-style", @"border-inline-start-style", @"border-inline-end-style", @"border-top-width", @"border-bottom-width", @"border-left-width", @"border-right-width", @"border-block-start-width", @"border-block-end-width", @"border-inline-start-width", @"border-inline-end-width", @"border-top-left-radius", @"border-top-right-radius", @"border-bottom-left-radius", @"border-bottom-right-radius", @"border-start-start-radius", @"border-start-end-radius", @"border-end-start-radius", @"border-end-end-radius", @"border-radius", @"border-image-source", @"border-image-outset", @"border-image-repeat", @"border-image-width", @"border-image-slice", @"border-image", @"border-color", @"border-style", @"border-width", @"border-block-color", @"border-block-style", @"border-block-width", @"border-inline-color", @"border-inline-style", @"border-inline-width", border, @"border-top", @"border-bottom", @"border-left", @"border-right", @"border-block", @"border-block-start", @"border-block-end", @"border-inline", @"border-inline-start", @"border-inline-end", outline, @"outline-color", @"outline-style", @"outline-width", @"flex-direction", @"flex-wrap", @"flex-flow", @"flex-grow", @"flex-shrink", @"flex-basis", flex, order, @"align-content", @"justify-content", @"place-content", @"align-self", @"justify-self", @"place-self", @"align-items", @"justify-items", @"place-items", @"row-gap", @"column-gap", gap, @"box-orient", @"box-direction", @"box-ordinal-group", @"box-align", @"box-flex", @"box-flex-group", @"box-pack", @"box-lines", @"flex-pack", @"flex-order", @"flex-align", @"flex-item-align", @"flex-line-pack", @"flex-positive", @"flex-negative", @"flex-preferred-size", @"margin-top", @"margin-bottom", @"margin-left", @"margin-right", @"margin-block-start", @"margin-block-end", @"margin-inline-start", @"margin-inline-end", @"margin-block", @"margin-inline", margin, @"padding-top", @"padding-bottom", @"padding-left", @"padding-right", @"padding-block-start", @"padding-block-end", @"padding-inline-start", @"padding-inline-end", @"padding-block", @"padding-inline", padding, @"scroll-margin-top", @"scroll-margin-bottom", @"scroll-margin-left", @"scroll-margin-right", @"scroll-margin-block-start", @"scroll-margin-block-end", @"scroll-margin-inline-start", @"scroll-margin-inline-end", @"scroll-margin-block", @"scroll-margin-inline", @"scroll-margin", @"scroll-padding-top", @"scroll-padding-bottom", @"scroll-padding-left", @"scroll-padding-right", @"scroll-padding-block-start", @"scroll-padding-block-end", @"scroll-padding-inline-start", @"scroll-padding-inline-end", @"scroll-padding-block", @"scroll-padding-inline", @"scroll-padding", @"font-weight", @"font-size", @"font-stretch", @"font-family", @"font-style", @"font-variant-caps", @"line-height", font, @"transition-property", @"transition-duration", @"transition-delay", @"transition-timing-function", transition, transform, @"transform-origin", @"transform-style", @"transform-box", @"backface-visibility", perspective, @"perspective-origin", translate, rotate, scale, @"text-decoration-color", @"text-emphasis-color", @"text-shadow", direction, composes, @"mask-image", @"mask-mode", @"mask-repeat", @"mask-position-x", @"mask-position-y", @"mask-position", @"mask-clip", @"mask-origin", @"mask-size", @"mask-composite", @"mask-type", mask, @"mask-border-source", @"mask-border-mode", @"mask-border-slice", @"mask-border-width", @"mask-border-outset", @"mask-border-repeat", @"mask-border", @"-webkit-mask-composite", @"mask-source-type", @"mask-box-image", @"mask-box-image-source", @"mask-box-image-slice", @"mask-box-image-width", @"mask-box-image-outset", @"mask-box-image-repeat", @"color-scheme", @"view-transition-name", @"view-transition-class", @"view-transition-group" }
+pub enum PropertyIdNameEnum { @"background-color", @"background-image", @"background-position-x", @"background-position-y", @"background-position", @"background-size", @"background-repeat", @"background-attachment", @"background-clip", @"background-origin", background, @"box-shadow", opacity, color, display, visibility, width, height, @"min-width", @"min-height", @"max-width", @"max-height", @"block-size", @"inline-size", @"min-block-size", @"min-inline-size", @"max-block-size", @"max-inline-size", @"box-sizing", @"aspect-ratio", overflow, @"overflow-x", @"overflow-y", @"text-overflow", position, top, bottom, left, right, @"inset-block-start", @"inset-block-end", @"inset-inline-start", @"inset-inline-end", @"inset-block", @"inset-inline", inset, @"border-spacing", @"border-top-color", @"border-bottom-color", @"border-left-color", @"border-right-color", @"border-block-start-color", @"border-block-end-color", @"border-inline-start-color", @"border-inline-end-color", @"border-top-style", @"border-bottom-style", @"border-left-style", @"border-right-style", @"border-block-start-style", @"border-block-end-style", @"border-inline-start-style", @"border-inline-end-style", @"border-top-width", @"border-bottom-width", @"border-left-width", @"border-right-width", @"border-block-start-width", @"border-block-end-width", @"border-inline-start-width", @"border-inline-end-width", @"border-top-left-radius", @"border-top-right-radius", @"border-bottom-left-radius", @"border-bottom-right-radius", @"border-start-start-radius", @"border-start-end-radius", @"border-end-start-radius", @"border-end-end-radius", @"border-radius", @"border-image-source", @"border-image-outset", @"border-image-repeat", @"border-image-width", @"border-image-slice", @"border-image", @"border-color", @"border-style", @"border-width", @"border-block-color", @"border-block-style", @"border-block-width", @"border-inline-color", @"border-inline-style", @"border-inline-width", border, @"border-top", @"border-bottom", @"border-left", @"border-right", @"border-block", @"border-block-start", @"border-block-end", @"border-inline", @"border-inline-start", @"border-inline-end", outline, @"outline-color", @"outline-style", @"outline-width", @"flex-direction", @"flex-wrap", @"flex-flow", @"flex-grow", @"flex-shrink", @"flex-basis", flex, order, @"align-content", @"justify-content", @"place-content", @"align-self", @"justify-self", @"place-self", @"align-items", @"justify-items", @"place-items", @"row-gap", @"column-gap", gap, @"box-orient", @"box-direction", @"box-ordinal-group", @"box-align", @"box-flex", @"box-flex-group", @"box-pack", @"box-lines", @"flex-pack", @"flex-order", @"flex-align", @"flex-item-align", @"flex-line-pack", @"flex-positive", @"flex-negative", @"flex-preferred-size", @"margin-top", @"margin-bottom", @"margin-left", @"margin-right", @"margin-block-start", @"margin-block-end", @"margin-inline-start", @"margin-inline-end", @"margin-block", @"margin-inline", margin, @"padding-top", @"padding-bottom", @"padding-left", @"padding-right", @"padding-block-start", @"padding-block-end", @"padding-inline-start", @"padding-inline-end", @"padding-block", @"padding-inline", padding, @"scroll-margin-top", @"scroll-margin-bottom", @"scroll-margin-left", @"scroll-margin-right", @"scroll-margin-block-start", @"scroll-margin-block-end", @"scroll-margin-inline-start", @"scroll-margin-inline-end", @"scroll-margin-block", @"scroll-margin-inline", @"scroll-margin", @"scroll-padding-top", @"scroll-padding-bottom", @"scroll-padding-left", @"scroll-padding-right", @"scroll-padding-block-start", @"scroll-padding-block-end", @"scroll-padding-inline-start", @"scroll-padding-inline-end", @"scroll-padding-block", @"scroll-padding-inline", @"scroll-padding", @"font-weight", @"font-size", @"font-stretch", @"font-family", @"font-style", @"font-variant-caps", @"line-height", font, @"transition-property", @"transition-duration", @"transition-delay", @"transition-timing-function", transition,
+@"animation-name",
+animation, transform, @"transform-origin", @"transform-style", @"transform-box", @"backface-visibility", perspective, @"perspective-origin", translate, rotate, scale, @"text-decoration-color", @"text-emphasis-color", @"text-shadow", direction, composes, @"mask-image", @"mask-mode", @"mask-repeat", @"mask-position-x", @"mask-position-y", @"mask-position", @"mask-clip", @"mask-origin", @"mask-size", @"mask-composite", @"mask-type", mask, @"mask-border-source", @"mask-border-mode", @"mask-border-slice", @"mask-border-width", @"mask-border-outset", @"mask-border-repeat", @"mask-border", @"-webkit-mask-composite", @"mask-source-type", @"mask-box-image", @"mask-box-image-source", @"mask-box-image-slice", @"mask-box-image-width", @"mask-box-image-outset", @"mask-box-image-repeat", @"color-scheme", @"view-transition-name", @"view-transition-class", @"view-transition-group" }
 const Image = css.css_values.image.Image;
 const Length = css.css_values.length.Length;
 const LengthValue = css.css_values.length.LengthValue;
@@ -163,8 +165,8 @@ const LineHeight = font.LineHeight;
 const Font = font.Font;
 // const VerticalAlign = font.VerticalAlign;
 const Transition = transition.Transition;
-// const AnimationNameList = animation.AnimationNameList;
-// const AnimationList = animation.AnimationList;
+const AnimationNameList = animation.AnimationNameList;
+const AnimationList = animation.AnimationList;
 // const AnimationIterationCount = animation.AnimationIterationCount;
 // const AnimationDirection = animation.AnimationDirection;
 // const AnimationPlayState = animation.AnimationPlayState;
@@ -466,6 +468,8 @@ pub union(PropertyIdTag) Property {
  @"transition-delay": [SmallList(Time, 1), VendorPrefix],
  @"transition-timing-function": [SmallList(EasingFunction, 1), VendorPrefix],
  transition: [SmallList(Transition, 1), VendorPrefix],
+ @"animation-name": [AnimationNameList, VendorPrefix],
+ animation: [AnimationList, VendorPrefix],
  transform: [TransformList, VendorPrefix],
  @"transform-origin": [Position, VendorPrefix],
  @"transform-style": [TransformStyle, VendorPrefix],
@@ -2150,6 +2154,20 @@ pub union(PropertyIdTag) Property {
     }
   }
 },
+.@"animation-name" pre => {
+  if (c := css.generic.parseWithOptions(AnimationNameList, input, options).asValue()) {
+    if (input.expectExhausted().isOk()) {
+      return R{ result: Property{ @"animation-name": .{ c, pre } } };
+    }
+  }
+},
+.animation pre => {
+  if (c := css.generic.parseWithOptions(AnimationList, input, options).asValue()) {
+    if (input.expectExhausted().isOk()) {
+      return R{ result: Property{ animation: .{ c, pre } } };
+    }
+  }
+},
 .transform pre => {
     
   if (c := css.generic.parseWithOptions(TransformList, input, options).asValue()) {
@@ -2741,6 +2759,8 @@ pub union(PropertyIdTag) Property {
 .@"transition-delay" => |*v| PropertyId{ @"transition-delay": v[1] },
 .@"transition-timing-function" => |*v| PropertyId{ @"transition-timing-function": v[1] },
 .transition => |*v| PropertyId{ transition: v[1] },
+.@"animation-name" => |*v| PropertyId{ @"animation-name": v[1] },
+.animation => |*v| PropertyId{ animation: v[1] },
 .transform => |*v| PropertyId{ transform: v[1] },
 .@"transform-origin" => |*v| PropertyId{ @"transform-origin": v[1] },
 .@"transform-style" => |*v| PropertyId{ @"transform-style": v[1] },
@@ -2998,6 +3018,8 @@ pub union(PropertyIdTag) Property {
 .@"transition-delay" => |*v| Property{ @"transition-delay": .{ v[0].deepClone(allocator), v[1] } },
 .@"transition-timing-function" => |*v| Property{ @"transition-timing-function": .{ v[0].deepClone(allocator), v[1] } },
 .transition => |*v| Property{ transition: .{ v[0].deepClone(allocator), v[1] } },
+.@"animation-name" => |*v| Property{ @"animation-name": .{ v[0].deepClone(allocator), v[1] } },
+.animation => |*v| Property{ animation: .{ v[0].deepClone(allocator), v[1] } },
 .transform => |*v| Property{ transform: .{ v[0].deepClone(allocator), v[1] } },
 .@"transform-origin" => |*v| Property{ @"transform-origin": .{ v[0].deepClone(allocator), v[1] } },
 .@"transform-style" => |*v| Property{ @"transform-style": .{ v[0].deepClone(allocator), v[1] } },
@@ -3263,6 +3285,8 @@ pub union(PropertyIdTag) Property {
 .@"transition-delay" => |*x| .{"transition-delay", x[1]},
 .@"transition-timing-function" => |*x| .{"transition-timing-function", x[1]},
 .transition => |*x| .{"transition", x[1]},
+.@"animation-name" => |*x| .{"animation-name", x[1]},
+.animation => |*x| .{"animation", x[1]},
 .transform => |*x| .{"transform", x[1]},
 .@"transform-origin" => |*x| .{"transform-origin", x[1]},
 .@"transform-style" => |*x| .{"transform-style", x[1]},
@@ -3527,6 +3551,8 @@ pub union(PropertyIdTag) Property {
 .@"transition-delay" => |*value| value[0].toCss(dest),
 .@"transition-timing-function" => |*value| value[0].toCss(dest),
 .transition => |*value| value[0].toCss(dest),
+.@"animation-name" => |*value| value[0].toCss(dest),
+.animation => |*value| value[0].toCss(dest),
 .transform => |*value| value[0].toCss(dest),
 .@"transform-origin" => |*value| value[0].toCss(dest),
 .@"transform-style" => |*value| value[0].toCss(dest),
@@ -3861,6 +3887,8 @@ pub union(PropertyIdTag) Property {
 .@"transition-delay" => |*v| css.generic.eql(SmallList(Time, 1), &v[0], &rhs.@"transition-delay"[0]) && v[1].eq(rhs.@"transition-delay"[1]),
 .@"transition-timing-function" => |*v| css.generic.eql(SmallList(EasingFunction, 1), &v[0], &rhs.@"transition-timing-function"[0]) && v[1].eq(rhs.@"transition-timing-function"[1]),
 .transition => |*v| css.generic.eql(SmallList(Transition, 1), &v[0], &rhs.transition[0]) && v[1].eq(rhs.transition[1]),
+.@"animation-name" => |*v| css.generic.eql(AnimationNameList, &v[0], &rhs.@"animation-name"[0]) && v[1].eq(rhs.@"animation-name"[1]),
+.animation => |*v| css.generic.eql(AnimationList, &v[0], &rhs.animation[0]) && v[1].eq(rhs.animation[1]),
 .transform => |*v| css.generic.eql(TransformList, &v[0], &rhs.transform[0]) && v[1].eq(rhs.transform[1]),
 .@"transform-origin" => |*v| css.generic.eql(Position, &v[0], &rhs.@"transform-origin"[0]) && v[1].eq(rhs.@"transform-origin"[1]),
 .@"transform-style" => |*v| css.generic.eql(TransformStyle, &v[0], &rhs.@"transform-style"[0]) && v[1].eq(rhs.@"transform-style"[1]),
@@ -8874,6 +8902,8 @@ pub union(PropertyIdTag) PropertyId {
  @"transition-delay": VendorPrefix,
  @"transition-timing-function": VendorPrefix,
  transition: VendorPrefix,
+ @"animation-name": VendorPrefix,
+ animation: VendorPrefix,
  transform: VendorPrefix,
  @"transform-origin": VendorPrefix,
  @"transform-style": VendorPrefix,
@@ -9143,6 +9173,8 @@ pub union(PropertyIdTag) PropertyId {
 .@"transition-delay" p => p,
 .@"transition-timing-function" p => p,
 .transition p => p,
+.@"animation-name" p => p,
+.animation p => p,
 .transform p => p,
 .@"transform-origin" p => p,
 .@"transform-style" p => p,
@@ -10009,6 +10041,14 @@ pub union(PropertyIdTag) PropertyId {
             const allowed_prefixes = VendorPrefix{ none: true, webkit: true, moz: true, ms: true };
             if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) return PropertyId{ transition: pre };
           },
+.@"animation-name" => {
+            const allowed_prefixes = VendorPrefix{ none: true, webkit: true, moz: true, o: true };
+            if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) return PropertyId{ @"animation-name": pre };
+          },
+.animation => {
+            const allowed_prefixes = VendorPrefix{ none: true, webkit: true, moz: true, o: true };
+            if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) return PropertyId{ animation: pre };
+          },
 .transform => {
             const allowed_prefixes = VendorPrefix{ none: true, webkit: true, moz: true, ms: true, o: true };
             if (bun.bits.contains(VendorPrefix, allowed_prefixes, pre)) return PropertyId{ transform: pre };
@@ -10404,6 +10444,8 @@ pub union(PropertyIdTag) PropertyId {
 .@"transition-delay" => PropertyId{ @"transition-delay": pre },
 .@"transition-timing-function" => PropertyId{ @"transition-timing-function": pre },
 .transition => PropertyId{ transition: pre },
+.@"animation-name" => PropertyId{ @"animation-name": pre },
+.animation => PropertyId{ animation: pre },
 .transform => PropertyId{ transform: pre },
 .@"transform-origin" => PropertyId{ @"transform-origin": pre },
 .@"transform-style" => PropertyId{ @"transform-style": pre },
@@ -10659,6 +10701,8 @@ pub union(PropertyIdTag) PropertyId {
 .@"transition-delay" => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
 .@"transition-timing-function" => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
 .transition => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
+.@"animation-name" => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
+.animation => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
 .transform => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
 .@"transform-origin" => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
 .@"transform-style" => |*p| { bun.bits.insert(VendorPrefix, p, pre); },
@@ -11023,6 +11067,14 @@ pub union(PropertyIdTag) PropertyId {
             x.* = targets.prefixes(x.*, Feature.transition);
           },
           
+.@"animation-name" => |*x| {
+            x.* = targets.prefixes(x.*, Feature.animation_name);
+          },
+          
+.animation => |*x| {
+            x.* = targets.prefixes(x.*, Feature.animation);
+          },
+          
 .transform => |*x| {
             x.* = targets.prefixes(x.*, Feature.transform);
           },
@@ -11323,6 +11375,8 @@ font,
 @"transition-delay",
 @"transition-timing-function",
 transition,
+@"animation-name",
+animation,
 transform,
 @"transform-origin",
 @"transform-style",
@@ -11580,6 +11634,8 @@ mask,
 .@"transition-delay" => true,
 .@"transition-timing-function" => true,
 .transition => true,
+.@"animation-name" => false,
+.animation => true,
 .transform => true,
 .@"transform-origin" => true,
 .@"transform-style" => true,
@@ -11839,6 +11895,8 @@ mask,
 .@"transition-delay" => SmallList(Time, 1),
 .@"transition-timing-function" => SmallList(EasingFunction, 1),
 .transition => SmallList(Transition, 1),
+.@"animation-name" => AnimationNameList,
+.animation => AnimationList,
 .transform => TransformList,
 .@"transform-origin" => Position,
 .@"transform-style" => TransformStyle,

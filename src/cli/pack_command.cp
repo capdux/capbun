@@ -1614,6 +1614,18 @@ pub struct PackCommand {
                 }
                     }
                 }
+
+                if (reg_val := config.get("registry")) {
+                    const reg_str = reg_val.asStringCloned(ctx.allocator)?;
+                    if (reg_str == null || (!strings.hasPrefixComptime(reg_str.?, "https://") && !strings.hasPrefixComptime(reg_str.?, "http://"))) {
+                        if (s := reg_str) {
+                            Output.errGeneric("invalid `registry` value in `publishConfig`: {f}, expected a URL starting with 'https://' or 'http://'", .{bun.fmt.redacted(bun.fmt.quote(s))});
+                        } else {
+                            Output.errGeneric("invalid `registry` value in `publishConfig`, expected a URL starting with 'https://' or 'http://'", .{});
+                        }
+                        Global.crash();
+                    }
+                }
             }
 
             // maybe otp

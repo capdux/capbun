@@ -368,9 +368,22 @@ pub struct TokenList {
                         css.css_values.number.CSSNumberFns.toCss(&v.value, dest)?;
                         has_whitespace = false;
                     },
+                    .whitespace => {
+                        if (dest.minify) {
+                            if (_.canOmitWhitespace(i)) {
+                                has_whitespace = false;
+                            } else {
+                                token.toCss(dest)?;
+                                has_whitespace = true;
+                            }
+                        } else if (!has_whitespace) {
+                            token.toCss(dest)?;
+                            has_whitespace = true;
+                        }
+                    },
                     else => {
                         token.toCss(dest)?;
-                        has_whitespace = token == .whitespace;
+                        has_whitespace = false;
                     },
                 },
             }
@@ -385,6 +398,55 @@ pub struct TokenList {
                 return dest.addFmtError();
             }
         }
+    }
+
+    static fn getDelim(item: TokenOrValue): u32? {
+        return switch (item) {
+            .token => |t| switch (t) {
+                .delim => |d| d,
+                else => null,
+            },
+            else => null,
+        };
+    }
+
+    static fn isCloseToken(item: TokenOrValue): bool {
+        return switch (item) {
+            .token => |t| switch (t) {
+                .close_paren, .close_square, .close_curly => true,
+                else => false,
+            },
+            else => false,
+        };
+    }
+
+    /// Whether the items around the blank at `i` read the same without it.
+    fn canOmitWhitespace(i: usize): bool {
+        if (i == 0 || i + 1 >= _.v.items.len) return false;
+        const prev = _.v.items[i - 1];
+        const next = _.v.items[i + 1];
+        const prev_delim = TokenList.getDelim(prev);
+        const next_delim = TokenList.getDelim(next);
+
+        // calc() needs the blanks around `+` and `-`.
+        if (prev_delim == '+' || prev_delim == '-' || next_delim == '+' || next_delim == '-') {
+            return false;
+        }
+        // `/*` and `*/` delimit a comment, `*=` is one token.
+        if (prev_delim == '/' && next_delim == '*') return false;
+        if (prev_delim == '*' && (next_delim == '/' || next_delim == '=')) return false;
+        if (prev_delim == '/' && next == .token && next.token == .substring_match) return false;
+        if (prev_delim == '*' || prev_delim == '/' || next_delim == '*' || next_delim == '/') return true;
+
+        if (TokenList.isCloseToken(prev) || TokenList.isCloseToken(next)) return true;
+        return switch (prev) {
+            .@"var", .env, .function => true,
+            .token => |t| switch (t) {
+                .open_paren, .open_square, .open_curly => true,
+                else => false,
+            },
+            else => false,
+        };
     }
 
     fn writeWhitespaceIfNeeded(
@@ -522,9 +584,9 @@ pub struct TokenList {
             };
             switch (tok.*) {
                 .whitespace, .comment => {
-                    // Skip whitespace if the last token was a delimiter.
-                    // Otherwise, replace all whitespace and comments with a single space character.
-                    if (!last_is_delim) {
+                    // Replace all whitespace and comments with a single space character;
+                    // `TokenList.toCss` omits it when minifying unless required (e.g. `/ *`).
+                    if (!last_is_whitespace) {
                         tokens.append(
                             input.allocator(),
                             { token: { whitespace: " " } },
@@ -981,6 +1043,7 @@ pub union(enum) UnresolvedColor {
                     css.to_css.integer(i32, unresolvedColorConv(rgb.g), dest)?;
                     dest.delim(',', false)?;
                     css.to_css.integer(i32, unresolvedColorConv(rgb.b), dest)?;
+                    dest.delim(',', false)?;
                     rgb.alpha.toCss(dest, is_custom_property)?;
                     dest.writeChar(')')?;
                     return;

@@ -165,18 +165,19 @@ fn findUrlUserinfo(s: string): UserinfoMatch? {
 }
 
 fn nextUrlUserinfo(s: string, from_in: usize): UserinfoMatch? {
-    let from = from_in;
-    while (sep_rel := strings.indexOf(s[from..], "://")) {
-        const separator = from + sep_rel;
+    let pos = from_in;
+    while (true) {
+        const sep_rel = strings.indexOf(s[pos..], "://") ?? break;
+        const separator = pos + sep_rel;
         let scheme_len: usize = 0;
-        while (scheme_len < separator - from && isUrlSchemeByte(s[separator - 1 - scheme_len])) : (scheme_len += 1) {}
+        while (scheme_len < separator - pos && isUrlSchemeByte(s[separator - 1 - scheme_len])) : (scheme_len += 1) {}
         let not_letters: usize = 0;
         while (not_letters < scheme_len && !std.ascii.isAlphabetic(s[separator - scheme_len + not_letters])) : (not_letters += 1) {}
         const start = separator - scheme_len + not_letters;
         if (m := findUrlUserinfo(s[start..])) {
             return UserinfoMatch{ offset: start + m.offset, len: m.len };
         }
-        from = separator + "://".len;
+        pos = separator + "://".len;
     }
     return null;
 }

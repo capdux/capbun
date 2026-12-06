@@ -53,6 +53,7 @@ pub struct HardcodedModuleAlias {
     }
 
     pub static fn get(name: []const u8, target: options.Target, cfg: Cfg): HardcodedModuleAlias? {
+        if (streamIterAliasGated(name)) return null;
         if (target.isBun()) {
             if (cfg.rewrite_jest_for_tests) {
                 return bun_test_aliases.get(name);
@@ -66,7 +67,7 @@ pub struct HardcodedModuleAlias {
     }
 }
 
-const common_alias_kvs: [[string, HardcodedModuleAlias]; 139] = [
+const common_alias_kvs: [[string, HardcodedModuleAlias]; 143] = [
     HardcodedModuleAlias.nodeEntry("node:assert"),
     HardcodedModuleAlias.nodeEntry("node:assert/strict"),
     HardcodedModuleAlias.nodeEntry("node:async_hooks"),
@@ -104,6 +105,7 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 139] = [
     HardcodedModuleAlias.nodeEntry("node:repl"),
     HardcodedModuleAlias.nodeEntry("node:stream"),
     HardcodedModuleAlias.nodeEntry("node:stream/consumers"),
+    HardcodedModuleAlias.nodeEntry("node:stream/iter"),
     HardcodedModuleAlias.nodeEntry("node:stream/promises"),
     HardcodedModuleAlias.nodeEntry("node:stream/web"),
     HardcodedModuleAlias.nodeEntry("node:string_decoder"),
@@ -120,6 +122,7 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 139] = [
     HardcodedModuleAlias.nodeEntry("node:wasi"),
     HardcodedModuleAlias.nodeEntry("node:worker_threads"),
     HardcodedModuleAlias.nodeEntry("node:zlib"),
+    HardcodedModuleAlias.nodeEntry("node:zlib/iter"),
     // New Node.js builtins only resolve from the prefixed one.
     HardcodedModuleAlias.nodeEntryOnlyPrefix("node:quic"),
     HardcodedModuleAlias.nodeEntryOnlyPrefix("node:sqlite"),
@@ -162,6 +165,7 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 139] = [
     HardcodedModuleAlias.nodeEntry("repl"),
     HardcodedModuleAlias.nodeEntry("stream"),
     HardcodedModuleAlias.nodeEntry("stream/consumers"),
+    HardcodedModuleAlias.nodeEntry("stream/iter"),
     HardcodedModuleAlias.nodeEntry("stream/promises"),
     HardcodedModuleAlias.nodeEntry("stream/web"),
     HardcodedModuleAlias.nodeEntry("string_decoder"),
@@ -178,6 +182,7 @@ const common_alias_kvs: [[string, HardcodedModuleAlias]; 139] = [
     HardcodedModuleAlias.nodeEntry("wasi"),
     HardcodedModuleAlias.nodeEntry("worker_threads"),
     HardcodedModuleAlias.nodeEntry("zlib"),
+    HardcodedModuleAlias.nodeEntry("zlib/iter"),
 
     HardcodedModuleAlias.nodeEntry("node:_http_agent"),
     HardcodedModuleAlias.nodeEntry("node:_http_client"),
@@ -253,7 +258,7 @@ const bun_test_extra_alias_kvs: [[string, HardcodedModuleAlias]; 2] = [
     ["vitest", HardcodedModuleAlias{ path: "bun:test" }],
 ];
 
-const hardcoded_module_map_kvs: [[string, HardcodedModule]; 85] = [
+const hardcoded_module_map_kvs: [[string, HardcodedModule]; 87] = [
     // Bun
     ["bun", .bun],
     ["bun:app", .@"bun:app"],
@@ -305,6 +310,7 @@ const hardcoded_module_map_kvs: [[string, HardcodedModule]; 85] = [
     ["node:sqlite", .@"node:sqlite"],
     ["node:stream", .@"node:stream"],
     ["node:stream/consumers", .@"node:stream/consumers"],
+    ["node:stream/iter", .@"node:stream/iter"],
     ["node:stream/promises", .@"node:stream/promises"],
     ["node:stream/web", .@"node:stream/web"],
     ["node:string_decoder", .@"node:string_decoder"],
@@ -321,6 +327,7 @@ const hardcoded_module_map_kvs: [[string, HardcodedModule]; 85] = [
     ["node:wasi", .@"node:wasi"],
     ["node:worker_threads", .@"node:worker_threads"],
     ["node:zlib", .@"node:zlib"],
+    ["node:zlib/iter", .@"node:zlib/iter"],
     ["node:_stream_duplex", .@"node:_stream_duplex"],
     ["node:_stream_passthrough", .@"node:_stream_passthrough"],
     ["node:_stream_readable", .@"node:_stream_readable"],
@@ -385,6 +392,7 @@ pub enum HardcodedModule {
     @"node:sqlite",
     @"node:stream",
     @"node:stream/consumers",
+    @"node:stream/iter",
     @"node:stream/promises",
     @"node:stream/web",
     @"node:string_decoder",
@@ -399,6 +407,7 @@ pub enum HardcodedModule {
     @"node:vm",
     @"node:wasi",
     @"node:zlib",
+    @"node:zlib/iter",
     @"node:worker_threads",
     @"node:punycode",
     undici,
@@ -433,4 +442,29 @@ pub enum HardcodedModule {
 
     pub const map = bun.ComptimeStringMap(HardcodedModule, hardcoded_module_map_kvs);
     pub const Alias = HardcodedModuleAlias;
+}
+
+let stream_iter_enabled_val: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+
+pub fn streamIterEnabled(): bool {
+    return stream_iter_enabled_val.load(.monotonic);
+}
+
+pub fn setStreamIterEnabled(enabled: bool) {
+    stream_iter_enabled_val.store(enabled, .monotonic);
+}
+
+@export @c fn Bun__streamIterEnabled(): bool {
+    return streamIterEnabled();
+}
+
+fn isStreamIterAlias(name: []const u8): bool {
+    return std.mem.eql(u8, name, "stream/iter") ||
+        std.mem.eql(u8, name, "node:stream/iter") ||
+        std.mem.eql(u8, name, "zlib/iter") ||
+        std.mem.eql(u8, name, "node:zlib/iter");
+}
+
+pub fn streamIterAliasGated(name: []const u8): bool {
+    return isStreamIterAlias(name) && !streamIterEnabled();
 }

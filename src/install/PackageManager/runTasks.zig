@@ -401,7 +401,7 @@ _ = bun.debugAssert((!task.streaming_committed));
                     _ = task.resetStreamingForRetry();
                     _ = manager.enqueueNetworkTask(task);
                     if (manager.options.log_level.isVerbose()) {
-                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow>warn:<r> {s} downloading tarball <b>{s}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto), task.retried, manager.options.max_retry_count })) catch unreachable;
+                        _ = (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, "<r><yellow>warn:<r> {s} downloading tarball <b>{f}@{f}<r>. Retrying {d}/{d}...", .{ bun.span(@errorName(e)), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)), task.retried, manager.options.max_retry_count })) catch unreachable;
                     }
                     continue;
                 }
@@ -420,11 +420,11 @@ _ = bun.debugAssert((!task.streaming_committed));
                     }
                     continue;
                 }
-                const fmt: []const u8 = "{s} downloading tarball <b>{s}@{f}<r>";
+                const fmt: []const u8 = "{s} downloading tarball <b>{f}@{f}<r>";
                 if (is_required) {
-                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
+                    if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 } else {
-                    if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
+                    if (manager.log.addWarningFmt(null, logger.Loc.Empty, manager.allocator, fmt, .{ @errorName(e), bun.fmt.forTerminal((if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice()), bun.fmt.forTerminal(extract.resolution.fmt(manager.lockfile.buffers.string_bytes.items, .auto)) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 }
                 _ = failUpdateRequests(manager, task.task_id, (if (@typeInfo(@TypeOf(extract)) == .@"enum" or @typeInfo(@TypeOf(extract)) == .@"union") @tagName(extract) else extract.name).slice(), extract.dependency_id);
                 if (manager.task_queue.fetchRemove(task.task_id)) |removed| {
@@ -573,7 +573,7 @@ else => unreachable,
                     }
                     continue;
                 }
-                if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} extracting tarball from <b>{s}<r>", .{ @errorName(e), alias })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
+                if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} extracting tarball from <b>{f}<r>", .{ @errorName(e), bun.fmt.forTerminal(alias) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                 if (manager.task_queue.fetchRemove(task.id)) |removed| {
                     _ = &removed;
                     var list = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);

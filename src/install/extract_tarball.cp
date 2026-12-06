@@ -145,7 +145,7 @@ struct DirnameReader {
         comptime ReturnType: type,
         comptime ErrorType: type,
         printer: PrinterContext,
-        comptime print: fn (ctx: PrinterContext, comptime str: string, args: anytype) ReturnType!ErrorType,
+        comptime print_fn: fn (ctx: PrinterContext, comptime str: string, args: anytype) ReturnType!ErrorType,
     ): ReturnType!ErrorType {
         const registry = std.mem.trimRight(u8, registry_, "/");
         const full_name = full_name_.slice();
@@ -160,25 +160,25 @@ struct DirnameReader {
         const default_format = "{s}/{s}/-/";
 
         if (!version.tag.hasPre() && !version.tag.hasBuild()) {
-            return print(
+            return print_fn(
                 printer,
                 default_format ++ "{s}-{d}.{d}.{d}.tgz",
                 .{ registry, full_name, name, version.major, version.minor, version.patch },
             )?;
         } else if (version.tag.hasPre() && version.tag.hasBuild()) {
-            return print(
+            return print_fn(
                 printer,
                 default_format ++ "{s}-{d}.{d}.{d}-{s}+{s}.tgz",
                 .{ registry, full_name, name, version.major, version.minor, version.patch, version.tag.pre.slice(string_buf), version.tag.build.slice(string_buf) },
             )?;
         } else if (version.tag.hasPre()) {
-            return print(
+            return print_fn(
                 printer,
                 default_format ++ "{s}-{d}.{d}.{d}-{s}.tgz",
                 .{ registry, full_name, name, version.major, version.minor, version.patch, version.tag.pre.slice(string_buf) },
             )?;
         } else if (version.tag.hasBuild()) {
-            return print(
+            return print_fn(
                 printer,
                 default_format ++ "{s}-{d}.{d}.{d}+{s}.tgz",
                 .{ registry, full_name, name, version.major, version.minor, version.patch, version.tag.build.slice(string_buf) },
@@ -439,6 +439,33 @@ struct DirnameReader {
         const cache_dir = _.cache_dir;
 
         const create_subdir = basename.len != name.len && !_.resolution.tag.isGit();
+
+        if (json_pair := bun.sys.File.readFileFrom(
+            bun.FD.fromStdDir(tmpdir),
+            bun.path.joinZBuf(&bufs.json_path_buf, [ tmpname, "package.json" ], .auto),
+            bun.default_allocator,
+        ).unwrap() catch null) {
+            let json_file = @field(json_pair, "0");
+            const json_buf_pre = @field(json_pair, "1");
+            let _pre_json_file_guard = CloseGuard<@TypeOf(json_file)>{ ptr: unsafe { &json_file } };
+            defer bun.default_allocator.free(json_buf_pre);
+
+            let arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+            defer arena.deinit();
+            let parse_log = logger.Log.init(arena.allocator());
+            const source = logger.Source.initPathString("package.json", json_buf_pre);
+            * = bun.json.parsePackageJSONUTF8(&source, &parse_log, arena.allocator()) catch e => {
+                const detail = if (parse_log.msgs.items.len > 0) parse_log.msgs.items[0].data.text else "";
+                log.addErrorFmt(
+                    null,
+                    logger.Loc.Empty,
+                    bun.default_allocator,
+                    "expected \"package.json\" of \"{f}\" to be a JSON file: {s}: {s}",
+                    .{ bun.fmt.forTerminal(name), @errorName(e), detail },
+                ) catch unreachable;
+                return error.InstallFailed;
+            };
+        }
 
         if (comptime Environment.isWindows) {
             let did_retry = false;

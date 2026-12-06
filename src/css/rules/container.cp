@@ -165,7 +165,7 @@ pub union(enum) StyleQuery {
     ): bool {
         return switch (_) {
             .not => true,
-            .operation => |op| op.operator == parent_operator,
+            .operation => |op| op.operator != parent_operator,
             .feature => true,
         };
     }
@@ -286,7 +286,7 @@ pub union(enum) ContainerCondition {
     ): bool {
         return switch (_) {
             .not => true,
-            .operation => |op| op.operator == parent_operator,
+            .operation => |op| op.operator != parent_operator,
             .feature => |f| f.needsParens(parent_operator, targets),
             .style => false,
         };

@@ -325,7 +325,14 @@
    - **2026-11-27 3h 审计固化**：
      - (a) 批量验收集前用 `ls`/glob 校验精确后缀（`.test.ts`/`.test.js`），避免 `escapeHTML.test.ts` 类误报重跑；子进程会 `cwd` 的测试必须传绝对路径 `/data/dev/bun/build/debug/bun-debug`；
      - (b) 修改 `lexer.cp` 等基础路径后先对照 `_.zig` 核验无符号减法边界再 `bun bd`，防止 `harness.ts` 级重链返工；C++ 修改优先用 `JSC::asString`、`dynamicDowncast`、`uncheckedDowncast`、`tryClearException()`、`PropertyNameArrayBuilder`；
-     - (c) 每次 `bun-debug test` 扫测或验收批结束必须执行 `pkill -9 -x bun-debug || true`（严禁用 `pkill -f`，会误杀当前 shell），彻底清理测试派生的孤儿进程（如 `sleep-4ever.js`、`fixture.js`）。
+     - (c) 每次 `bun-debug test` 扫测或验收批结束必须使用具名 scope 隔离并按 scope 名称清理：
+       ```bash
+       U=bt-$$-$RANDOM
+       systemd-run --scope --slice=agy.slice --unit=$U \
+         -p MemoryMax=16G -p MemorySwapMax=0 -p TasksMax=128 \
+         timeout --foreground -k 2 15m <测试命令>
+       systemctl stop $U.scope 2>/dev/null || true   # 只清理这次测试派生的进程，不碰其他 agent
+       ```
 
 ---
 
@@ -379,4 +386,11 @@
 15. **2026-12-06 防内存爆仓与进程失控固化铁律（cgroup 隔离 + 串行 + `--max-concurrency=2`）**：
     - **(a) 重型/spawn 目录严禁外层并发**：`test/cli/install/`、`test/integration/`、`test/bake/`、`test/bundler/` 等会启动子进程或本地服务的测试，**严禁**使用 `ThreadPoolExecutor` / `xargs -P` 并发扫测，必须串行执行并传入 `--max-concurrency=2`（或 `1`）限制单文件内 `it.concurrent` 并发。
     - **(b) `scripts/runner.node.mjs` 限流与 `--parallel` 禁令**：跑测试禁止无上限使用 `--parallel`；必须带 `BUN_TEST_MAX_PARALLEL=8`（已在 `scripts/runner.node.mjs:471` 封顶默认值 `8`）。
-    - **(c) `systemd-run` cgroup 内存与进程硬顶**：批量扫测或高风险 `install` 测试必须包裹在 `systemd-run --scope -p MemoryMax=16G -p MemorySwapMax=0 -p TasksMax=128 timeout --foreground -k 2 15 ...` 中执行，结束后清理残留（`pkill -f 'registry-test|*-fixture'`），确保单次测试失控绝不拖垮整机。
+    - **(c) `systemd-run` cgroup 内存与进程硬顶**：批量扫测或高风险 `install` 测试必须包裹在 `--slice=agy.slice` 具名 scope 中执行（禁止使用 `pkill`，按实际需要调整 `timeout` 时长），结束后仅清理本次 scope，确保单次测试失控绝不拖垮整机：
+      ```bash
+      U=bt-$$-$RANDOM
+      systemd-run --scope --slice=agy.slice --unit=$U \
+        -p MemoryMax=16G -p MemorySwapMax=0 -p TasksMax=128 \
+        timeout --foreground -k 2 15m <测试命令>
+      systemctl stop $U.scope 2>/dev/null || true   # 只清理这次测试派生的进程，不碰其他 agent
+      ```

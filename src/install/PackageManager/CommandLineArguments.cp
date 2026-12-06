@@ -1085,9 +1085,7 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
     }
 
     if (comptime subcommand == .add || subcommand == .install) {
-        if (args.flag("--catalog")) {
-            cli.add_catalog = args.option("--catalog") ?? "";
-        } else if (cat := args.option("--catalog")) {
+        if (cat := args.option("--catalog")) {
             cli.add_catalog = cat;
         }
     }

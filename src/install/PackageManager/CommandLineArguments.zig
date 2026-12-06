@@ -530,13 +530,9 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
             }
         }
         if (comptime ((subcommand == .add) or (subcommand == .install))) {
-            if (args.flag("--catalog")) {
-                cli.add_catalog = ((args.option("--catalog")) orelse (""));
-            } else {
-                if (args.option("--catalog")) |cat| {
-                    _ = &cat;
-                    cli.add_catalog = cat;
-                }
+            if (args.option("--catalog")) |cat| {
+                _ = &cat;
+                cli.add_catalog = cat;
             }
         }
         if (args.option("--config")) |opt| {

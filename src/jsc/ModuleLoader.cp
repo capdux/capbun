@@ -1320,6 +1320,14 @@ fn getHardcodedModule(jsc_vm: *VirtualMachine, specifier: bun.String, hardcoded:
             specifier: specifier,
             source_url: specifier,
         },
+        .@"node:stream/iter" => {
+            if (!hardcoded_module_mod.streamIterEnabled()) return null;
+            return jsSyntheticModule(.@"node:stream/iter", specifier);
+        },
+        .@"node:zlib/iter" => {
+            if (!hardcoded_module_mod.streamIterEnabled()) return null;
+            return jsSyntheticModule(.@"node:zlib/iter", specifier);
+        },
         inline else => |tag| jsSyntheticModule(@field(ResolvedSource.Tag, @tagName(tag)), specifier),
     };
 }
@@ -1488,8 +1496,9 @@ pub enum FetchFlags {
 }
 
 @export @c fn ModuleLoader__isBuiltin(data: [*]const u8, len: usize): bool {
-    const str = unsafe { data[0..len] };
-    return HardcodedModule.Alias.bun_aliases.get(str) != null;
+    const n = len;
+    const str = unsafe { data[0..n] };
+    return HardcodedModule.Alias.get(str, .bun, {}) != null;
 }
 
 const debug = Output.scoped(.ModuleLoader, .hidden);
