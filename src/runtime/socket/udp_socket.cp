@@ -529,6 +529,9 @@ export class UDPSocket {
         }
 
         _guard_init.armed = false;
+        if (vm.test_isolation_enabled) {
+            vm.rareData().addUDPSocketForIsolation(this_ptr);
+        }
         this_ptr.poll_ref.ref(vm);
         return jsc.JSPromise.resolvedPromiseValue(globalThis, thisValue);
     }
@@ -950,6 +953,18 @@ export class UDPSocket {
         return JSValue.js_undefined;
     }
 
+    pub fn closeForIsolation(*_) {
+        if (!_.closed) {
+            _.closed = true;
+            if (sock := _.socket) {
+                _.socket = null;
+                sock.close();
+            }
+            _.poll_ref.disable();
+            _.this_value.downgrade();
+        }
+    }
+
     pub fn close(*_, _: *JSGlobalObject, _: *CallFrame): JSValue ! bun.JSError {
         if (!_.closed) {
             const sock_opt = _.socket;
@@ -1048,6 +1063,11 @@ export class UDPSocket {
 
     pub fn release(*_) {
         bun.assert(_.closed || _.vm.isShuttingDown());
+        if (_.vm.test_isolation_enabled) {
+            if (rare := _.vm.rare_data) {
+                rare.removeUDPSocketForIsolation(_);
+            }
+        }
         _.poll_ref.disable();
         _.config.release();
         _.this_value.deinit();

@@ -397,7 +397,7 @@ fn execWithManager(ctx: Command.Context, pm: *PackageManager, package_pattern: s
     for (target_version of target_versions.items) {
         const target_pkg = packages.get(target_version.pkg_id);
         const target_name = target_pkg.name.slice(string_bytes);
-        Output.prettyln("<b>{s}@{s}<r>", .{ target_name, target_version.version });
+        Output.prettyln("<b>{f}@{f}<r>", .{ bun.fmt.forTerminal(target_name), bun.fmt.forTerminal(target_version.version) });
 
         if (dependents := all_dependents.get(target_version.pkg_id)) {
             if (dependents.items.len == 0) {
@@ -444,19 +444,19 @@ fn printPackageWithType(prefix: string, package: *const DependentInfo) {
     }
 
     if (package.workspace) {
-        Output.pretty("<blue>{s}<r>", .{ package.name});
+        Output.pretty("<blue>{f}<r>", .{ bun.fmt.forTerminal(package.name) });
         if (package.version.len > 0) {
             Output.pretty("<d><blue>@workspace<r>", .{});
         }
     } else {
-        Output.pretty("{s}", .{ package.name});
+        Output.pretty("{f}", .{ bun.fmt.forTerminal(package.name) });
         if (package.version.len > 0) {
-            Output.pretty("<d>@{s}<r>", .{ package.version});
+            Output.pretty("<d>@{f}<r>", .{ bun.fmt.forTerminal(package.version) });
         }
     }
 
     if (package.spec.len > 0) {
-        Output.prettyln(" <d>(requires {s})<r>", .{ package.spec});
+        Output.prettyln(" <d>(requires {f})<r>", .{ bun.fmt.forTerminal(package.spec) });
     } else {
         Output.prettyln("", .{});
     }

@@ -396,7 +396,9 @@ pub fn init(_: std.mem.Allocator): Execution {
 
     fn onGroupCompleted(*_, _: *ConcurrentGroup, globalThis: *jsc.JSGlobalObject) {
         const vm = globalThis.bunVM();
-        vm.auto_killer.disable();
+        if (!vm.test_isolation_enabled) {
+            vm.auto_killer.disable();
+        }
     }
 
     fn onSequenceStarted(*_, sequence: *ExecutionSequence) {

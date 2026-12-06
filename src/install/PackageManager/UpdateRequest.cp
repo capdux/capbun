@@ -166,12 +166,12 @@ pub static fn parseWithError(
         );
         if (version_opt == null) {
             if (fatal) {
-                Output.errGeneric("unrecognised dependency format: {s}", .{
-                    positional,
+                Output.errGeneric("unrecognised dependency format: {f}", .{
+                    bun.fmt.forTerminal(positional),
                 });
             } else {
-                log.addErrorFmt(null, logger.Loc.Empty, allocator, "unrecognised dependency format: {s}", .{
-                    positional,
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "unrecognised dependency format: {f}", .{
+                    bun.fmt.forTerminal(positional),
                 }) catch e => bun.handleOom(e);
             }
 
@@ -201,12 +201,12 @@ pub static fn parseWithError(
             else => false,
         }) {
             if (fatal) {
-                Output.errGeneric("unrecognised dependency format: {s}", .{
-                    positional,
+                Output.errGeneric("unrecognised dependency format: {f}", .{
+                    bun.fmt.forTerminal(positional),
                 });
             } else {
-                log.addErrorFmt(null, logger.Loc.Empty, allocator, "unrecognised dependency format: {s}", .{
-                    positional,
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "unrecognised dependency format: {f}", .{
+                    bun.fmt.forTerminal(positional),
                 }) catch e => bun.handleOom(e);
             }
 

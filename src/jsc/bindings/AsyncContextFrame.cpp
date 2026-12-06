@@ -100,6 +100,8 @@ extern "C" JSC::EncodedJSValue AsyncContextFrame__withAsyncContextIfNeeded(JSGlo
     if (!functionObject.isCell())                                                   \
         return jsUndefined();                                                       \
     auto& vm = global->vm();                                                        \
+    if (Bun::isFromRetiredTestIsolationRealm(functionObject)) [[unlikely]]          \
+        return jsUndefined();                                                       \
     JSValue restoreAsyncContext;                                                    \
     InternalFieldTuple* asyncContextData = nullptr;                                 \
     if (auto* wrapper = dynamicDowncast<AsyncContextFrame>(functionObject)) {       \
@@ -129,6 +131,8 @@ JSValue AsyncContextFrame::call(JSGlobalObject* global, JSValue functionObject, 
 #endif
 
     if (!global->isAsyncContextTrackingEnabled()) [[likely]] {
+        if (Bun::isFromRetiredTestIsolationRealm(functionObject)) [[unlikely]]
+            return jsUndefined();
         return JSC::profiledCall(global, ProfilingReason::API, functionObject, JSC::getCallData(functionObject), thisValue, args);
     }
 
@@ -141,6 +145,8 @@ JSValue AsyncContextFrame::call(JSGlobalObject* global, JSValue functionObject, 
 #endif
 
     if (!global->isAsyncContextTrackingEnabled()) [[likely]] {
+        if (Bun::isFromRetiredTestIsolationRealm(functionObject)) [[unlikely]]
+            return jsUndefined();
         return JSC::profiledCall(global, ProfilingReason::API, functionObject, JSC::getCallData(functionObject), thisValue, args, returnedException);
     }
 

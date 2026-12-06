@@ -2,6 +2,7 @@
 #include "ZigGlobalObject.h"
 
 #include "helpers.h"
+#include "JSEnvironmentVariableMap.h"
 
 #include <JavaScriptCore/JSObject.h>
 #include <JavaScriptCore/ObjectConstructor.h>
@@ -9,6 +10,10 @@
 #include <JavaScriptCore/JSArrayInlines.h>
 #include <JavaScriptCore/JSString.h>
 #include <JavaScriptCore/JSStringInlines.h>
+#include <JavaScriptCore/DateInstance.h>
+#include <JavaScriptCore/HeapIterationScope.h>
+#include <JavaScriptCore/MarkedSpaceInlines.h>
+#include <JavaScriptCore/SubspaceInlines.h>
 
 #include "BunClientData.h"
 #include "wtf/Compiler.h"
@@ -27,6 +32,16 @@ extern "C" void Bun__setEnvValue(JSGlobalObject* globalObject, BunString* name, 
 namespace Bun {
 
 using namespace WebCore;
+
+void invalidateLiveDateInstanceCaches(JSC::VM&)
+{
+}
+
+void resetDateCachesAfterTimeZoneChange(JSC::VM& vm)
+{
+    tzset();
+    vm.dateCache.resetIfNecessarySlow();
+}
 
 JSC_DEFINE_CUSTOM_GETTER(jsGetterEnvironmentVariable, (JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, PropertyName propertyName))
 {
@@ -156,7 +171,7 @@ JSC_DEFINE_CUSTOM_SETTER(jsTimeZoneEnvironmentVariableSetter, (JSGlobalObject * 
         auto timeZoneName = decodedValue.toWTFString(globalObject);
         if (timeZoneName.length() < 32) {
             if (WTF::setTimeZoneOverride(timeZoneName)) {
-                vm.dateCache.resetIfNecessarySlow();
+                resetDateCachesAfterTimeZoneChange(vm);
             }
         }
     }

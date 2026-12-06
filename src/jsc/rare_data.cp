@@ -9,6 +9,7 @@ import open_mod from "../cli/open.zig";
 import node_fs_watcher_mod from "../runtime/node/node_fs_watcher.zig";
 import valkey_mod from "../runtime/valkey_jsc/valkey.zig";
 import node_fs_stat_watcher_mod from "../runtime/node/node_fs_stat_watcher.zig";
+import udp_socket_mod from "../runtime/socket/udp_socket.zig";
 
 const EditorContext = open_mod.EditorContext;
 const FSWatcher = node_fs_watcher_mod.FSWatcher;
@@ -16,6 +17,7 @@ const ValkeyContext = valkey_mod.ValkeyContext;
 
 const StatWatcher = node_fs_stat_watcher_mod.StatWatcher;
 const StatWatcherScheduler = node_fs_stat_watcher_mod.StatWatcherScheduler;
+const UDPSocket = udp_socket_mod.UDPSocket;
 
 const Async = bun.Async;
 const Output = bun.Output;
@@ -462,6 +464,7 @@ pub enum StdinFdType: i32 {
 
     fs_watchers_for_isolation: std.ArrayListUnmanaged(*FSWatcher) = .{},
     stat_watchers_for_isolation: std.ArrayListUnmanaged(*StatWatcher) = .{},
+    udp_sockets_for_isolation: std.ArrayListUnmanaged(*UDPSocket) = .{},
 
     temp_pipe_read_buffer: (*PipeReadBuffer)? = null,
 
@@ -547,6 +550,23 @@ pub enum StdinFdType: i32 {
             watcher.close();
         }
         _.stat_watchers_for_isolation.clearRetainingCapacity();
+    }
+
+    pub fn addUDPSocketForIsolation(*_, socket: *UDPSocket) {
+        _.udp_sockets_for_isolation.append(bun.default_allocator, socket) catch {};
+    }
+
+    pub fn removeUDPSocketForIsolation(*_, socket: *UDPSocket) {
+        const UDPSocketPtr = @FieldType(struct { p: *UDPSocket }, "p");
+        if (i := std.mem.indexOfScalar(UDPSocketPtr, _.udp_sockets_for_isolation.items, socket)) {
+            * = _.udp_sockets_for_isolation.swapRemove(i);
+        }
+    }
+
+    pub fn closeAllUDPSocketsForIsolation(*_) {
+        while (sock := _.udp_sockets_for_isolation.pop()) {
+            sock.closeForIsolation();
+        }
     }
 
     pub fn hotMap(*_, allocator: std.mem.Allocator): *HotMap {
@@ -908,6 +928,8 @@ pub enum StdinFdType: i32 {
         }
         _.path_buf.deinit();
         _.closeAllWatchersForIsolation();
+        _.closeAllUDPSocketsForIsolation();
+        _.udp_sockets_for_isolation.deinit(bun.default_allocator);
         _.closeAllListenSocketsForWatchMode();
         _.ssl_ctx_cache.deinit();
         inline for (f of socket_group_fields) {

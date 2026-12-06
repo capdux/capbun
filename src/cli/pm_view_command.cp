@@ -329,7 +329,7 @@ pub fn view(allocator: std.mem.Allocator, manager: *PackageManager, spec_: strin
         Output.prettyln("{s}", .{ desc });
     }
     if (hp := json.getStringCloned(allocator, "homepage") catch null) {
-        Output.prettyln("<blue>{s}<r>", .{ hp });
+        Output.prettyln("<blue>{f}<r>", .{ bun.fmt.forTerminal(hp) });
     }
 
     if (arr := json.getArray("keywords")) {
@@ -358,14 +358,14 @@ pub fn view(allocator: std.mem.Allocator, manager: *PackageManager, spec_: strin
             if (prop.key == null || prop.value == null) continue;
             const dep_name = prop.key.?.asString(allocator) ?? continue;
             const dep_version = prop.value.?.asString(allocator) ?? continue;
-            Output.prettyln("- <cyan>{s}<r><d>:<r> {s}", .{ dep_name, dep_version });
+            Output.prettyln("- <cyan>{f}<r><d>:<r> {f}", .{ bun.fmt.forTerminal(dep_name), bun.fmt.forTerminal(dep_version) });
         }
     }
 
     if (dist := manifest.getObject("dist")) {
         Output.prettyln("\n<d><r><b>dist<r>", .{});
         if (t := dist.getStringCloned(allocator, "tarball") catch null) {
-            Output.prettyln(" <d>.<r>tarball<d>:<r> {s}", .{ t });
+            Output.prettyln(" <d>.<r>tarball<d>:<r> {f}", .{ bun.fmt.forTerminal(t) });
         }
         if (s := dist.getStringCloned(allocator, "shasum") catch null) {
             Output.prettyln(" <d>.<r>shasum<r><d>:<r> <green>{s}<r>", .{ s });

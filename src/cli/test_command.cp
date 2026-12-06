@@ -1904,6 +1904,12 @@ pub struct TestCommand {
             TZ_NAME = tz;
         }
 
+        vm.test_isolation_time_zone = bun.handleOom(bun.default_allocator.dupe(u8, TZ_NAME));
+        if (vm.test_isolation_enabled || ctx.test_options.test_worker) {
+            vm.test_isolation_proxy_env = jsc.RareData.ProxyEnvSnapshot.capture(vm.transpiler.env.map);
+            vm.test_isolation_synthetic_allocation_limit = jsc.VirtualMachine.synthetic_allocation_limit;
+        }
+
         if (TZ_NAME.len > 0) {
             * = vm.global.setTimeZone(&jsc.ZigString.init(TZ_NAME));
         }

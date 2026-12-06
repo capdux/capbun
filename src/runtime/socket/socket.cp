@@ -229,6 +229,7 @@ pub fn NewSocket(comptime ssl: bool): type {
 
         native_callback: NativeCallbacks = .none,
         twin: (*This)? = null,
+        test_isolation_generation: u32 = 0,
 
         pub fn memoryCost(*_): usize {
             const ssl_cost: usize = if (ssl && !_.flags.bypass_tls) 40 * 1024 else 0;
@@ -264,6 +265,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             const _deref_guard = DerefGuard<This>{ ptr: _ };
 
             const vm = _.getHandlers().vm;
+            _.test_isolation_generation = vm.test_isolation_generation;
             const group = vm.rareData().bunConnectGroup(vm, ssl);
             const kind: uws.SocketKind = if (ssl) .bun_socket_tls else .bun_socket_tcp;
             const flags: i32 = if (_.flags.allow_half_open) uws.LIBUS_SOCKET_ALLOW_HALF_OPEN else 0;
@@ -379,7 +381,14 @@ pub fn NewSocket(comptime ssl: bool): type {
 
         pub fn handleSSLError(*_, code: [*:0]const u8, message: [*:0]const u8) {
             const h = _.getHandlers();
-            if (h.vm.scriptExecutionStatus() != .running) {
+            if (h.vm.scriptExecutionStatus() != .running || (h.vm.test_isolation_enabled && _.test_isolation_generation != h.vm.test_isolation_generation)) {
+                if (!_.socket.isClosed()) {
+                    _.socket.close(.fast_shutdown);
+                }
+                if (_.this_value != .finalized) {
+                    _.this_value.downgrade();
+                }
+                h.promise.deinit();
                 return;
             }
             const globalObject = h.globalObject;
@@ -457,7 +466,11 @@ pub fn NewSocket(comptime ssl: bool): type {
 
             const vm = h.vm;
             _.poll_ref.unrefOnNextTick(vm);
-            if (vm.scriptExecutionStatus() != .running) {
+            if (vm.scriptExecutionStatus() != .running || (vm.test_isolation_enabled && _.test_isolation_generation != vm.test_isolation_generation)) {
+                if (_.this_value != .finalized) {
+                    _.this_value.downgrade();
+                }
+                h.promise.deinit();
                 return;
             }
 
@@ -678,7 +691,14 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
 
             const h = _.getHandlers();
-            if (h.vm.scriptExecutionStatus() != .running) {
+            if (h.vm.scriptExecutionStatus() != .running || (h.vm.test_isolation_enabled && _.test_isolation_generation != h.vm.test_isolation_generation)) {
+                if (!_.socket.isClosed()) {
+                    _.socket.close(.fast_shutdown);
+                }
+                if (_.this_value != .finalized) {
+                    _.this_value.downgrade();
+                }
+                h.promise.deinit();
                 return;
             }
             const callback = h.onOpen;

@@ -56,6 +56,9 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 669A–670A 进展（`release` 实测，累计维持 `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
+  - `test/cli/test/isolation.test.ts` 30->44 pass / 6 fail（6.80s，`IsolatedModuleCache`/`test_command`/`js_printer`/`Execution`/`ZigGlobalObject`/`JSCTaskScheduler`/`Timer`/`udp_socket`/`socket` 全套隔离收敛，仅剩 `maxLiveGlobals <= 4` 8 vs 4 与磁盘缓存 1 项）
+  - `test/cli/install/redacted-config-logs.test.ts` 53->60 pass（`UpdateRequest.cp` `unrecognised dependency format`、`why_command.cp`、`pm_view_command.cp`）
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

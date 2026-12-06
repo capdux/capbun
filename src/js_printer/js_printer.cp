@@ -933,6 +933,15 @@ fn NewPrinter(
             return p.module_info;
         }
 
+        static fn moduleInfoRecordSpecifier(mi: *analyze_transpiled_module.ModuleInfo, import_record: *const ImportRecord): analyze_transpiled_module.StringID {
+            if (import_record.flags.print_namespace_in_path && !import_record.path.isFile()) {
+                const joined = bun.handleOom(std.fmt.allocPrint(mi.gpa, "{s}:{s}", .{ import_record.path.namespace, import_record.path.text }));
+                defer mi.gpa.free(joined);
+                return bun.handleOom(mi.str(joined));
+            }
+            return bun.handleOom(mi.str(import_record.path.text));
+        }
+
         static fn writeAll(p: *Printer, bytes: auto)! {
             p.print(bytes);
         }
@@ -4223,13 +4232,13 @@ fn NewPrinter(
                         p.printWhitespacer(ws("from "));
                     }
 
-                    const irp = p.importRecord(s.import_record_index).path.text;
-                    p.printImportRecordPath(p.importRecord(s.import_record_index));
+                    const import_record = p.importRecord(s.import_record_index);
+                    p.printImportRecordPath(import_record);
                     p.printSemicolonAfterStatement();
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
-                            const irp_id = bun.handleOom(mi.str(irp));
+                            const irp_id = moduleInfoRecordSpecifier(mi, import_record);
                             bun.handleOom(mi.requestModule(irp_id, .none));
                             if (alias := s.alias) {
                                 bun.handleOom(mi.addExportInfoNamespace(bun.handleOom(mi.str(alias.original_name)), irp_id));
@@ -4453,13 +4462,12 @@ fn NewPrinter(
                     }
 
                     p.printWhitespacer(ws("} from "));
-                    const irp = import_record.path.text;
                     p.printImportRecordPath(import_record);
                     p.printSemicolonAfterStatement();
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
-                            const irp_id = bun.handleOom(mi.str(irp));
+                            const irp_id = moduleInfoRecordSpecifier(mi, import_record);
                             bun.handleOom(mi.requestModule(irp_id, .none));
                             for (item of s.items) {
                                 const name = p.renamer.nameForSymbol(item.name.ref.?);
@@ -4899,8 +4907,7 @@ fn NewPrinter(
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
-                            const import_record_path = record.path.text;
-                            const irp_id = bun.handleOom(mi.str(import_record_path));
+                            const irp_id = moduleInfoRecordSpecifier(mi, record);
                             let fetch_parameters: analyze_transpiled_module.ModuleInfo.FetchParameters = .none;
                             if (comptime is_bun_platform) if (loader := record.loader) { fetch_parameters = switch (loader) {
                                 .json => .json,

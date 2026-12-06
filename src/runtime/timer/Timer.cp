@@ -732,6 +732,74 @@ export class All {
         clearTimer(id, globalThis, .setInterval)?;
         return JSValue.js_undefined;
     }
+
+    pub fn cancelAllForTestIsolation(*_, vm: *VirtualMachine) {
+        _.assertJSThread();
+
+        let to_keep: std.ArrayListUnmanaged(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)) = .{};
+        defer to_keep.deinit(bun.default_allocator);
+
+        while (timer := _.timers.deleteMin()) {
+            switch (timer.tag) {
+                .TimeoutObject => {
+                    const container: *TimeoutObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", timer)) };
+                    timer.in_heap = .none;
+                    timer.state = .CANCELLED;
+                    container.internals.setEnableKeepingEventLoopAlive(vm, false);
+                    container.internals.flags.has_cleared_timer = true;
+                    container.internals.this_value.downgrade();
+                    container.internals.deref();
+                },
+                .ImmediateObject => {
+                    const container: *ImmediateObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", timer)) };
+                    timer.in_heap = .none;
+                    timer.state = .CANCELLED;
+                    container.internals.setEnableKeepingEventLoopAlive(vm, false);
+                    container.internals.flags.has_cleared_timer = true;
+                    container.internals.this_value.downgrade();
+                    container.internals.deref();
+                },
+                .AbortSignalTimeout => {
+                    const timeout: *jsc.WebCore.AbortSignal.Timeout = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", timer)) };
+                    timer.in_heap = .none;
+                    timer.state = .CANCELLED;
+                    timeout.signal.unref();
+                },
+                else => {
+                    bun.handleOom(to_keep.append(bun.default_allocator, timer));
+                },
+            }
+        }
+
+        for (kept of to_keep.items) {
+            _.timers.insert(kept);
+        }
+
+        for (task of vm.event_loop.immediate_tasks.items) {
+            task.internals.cancel(vm);
+            task.deref();
+        }
+        vm.event_loop.immediate_tasks.clearRetainingCapacity();
+
+        for (task of vm.event_loop.next_immediate_tasks.items) {
+            task.internals.cancel(vm);
+            task.deref();
+        }
+        vm.event_loop.next_immediate_tasks.clearRetainingCapacity();
+
+        while (entry := _.maps.setTimeout.pop()) {
+            const t: *TimeoutObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", entry.value)) };
+            t.internals.cancel(vm);
+        }
+        while (entry := _.maps.setInterval.pop()) {
+            const t: *TimeoutObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", entry.value)) };
+            t.internals.cancel(vm);
+        }
+        while (entry := _.maps.setImmediate.pop()) {
+            const imm: *ImmediateObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", entry.value)) };
+            imm.internals.cancel(vm);
+        }
+    }
 }
 
 @export @c fn Bun__internal_drainTimers(vm: *VirtualMachine) {

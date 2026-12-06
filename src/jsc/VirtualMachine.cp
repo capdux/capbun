@@ -3056,6 +3056,10 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     }
 
     Zig__GlobalObject__retireForTestIsolation(client.global);
+    client.timer.cancelAllForTestIsolation(client);
+    if (rare := client.rare_data) {
+        rare.closeAllUDPSocketsForIsolation();
+    }
     client.closeTestFileSockets();
 
     client.test_isolation_generation = client.test_isolation_generation +% 1;
