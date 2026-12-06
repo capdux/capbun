@@ -56,6 +56,10 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 671R–673A 新增转绿（`release` 实测，累计 `1,817` 绿 + `349` 冻结 = `2,166 / 2,339 (92.6%)`，剩余 `173`）**：
+  - `test/cli/test/isolation.test.ts` (50 pass, 0 fail, 2.07s, `TasksMax=512`; `RuntimeTranspilerCache` 4KiB 阈值、`rare_data` `fs_watchers`/`servers_for_isolation`、`AbortSignal.cancelTimer`、`FakeTimers.clear`、`ObjectModule` `WeakHandleOwner`)
+  - `test/js/node/quic/quic-endpoint.test.ts` (8 pass, 1 skip, 0 fail; `endpoint.cp` `onTimerFire` 重置 `.FIRED`/`.none` 与 `rearmTimer` 250ms 扫描)
+  - 进展（未全绿）：`quic-stream.test.ts` 8->12 pass / 1 fail（`application` `maxHeaderLength`/`maxHeaderPairs` + `ERR_QUIC_OPEN_STREAM_FAILED` 通过，仅余 `two interim responses`）；`redacted-config-logs.test.ts` 60->61 pass / 37 fail（`PackageInstaller`/`isolated_install/Installer`/`add_catalog` `forTerminal`）
 - **2026-12-06 Batches 669A–670A 进展（`release` 实测，累计维持 `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/cli/test/isolation.test.ts` 30->44 pass / 6 fail（6.80s，`IsolatedModuleCache`/`test_command`/`js_printer`/`Execution`/`ZigGlobalObject`/`JSCTaskScheduler`/`Timer`/`udp_socket`/`socket` 全套隔离收敛，仅剩 `maxLiveGlobals <= 4` 8 vs 4 与磁盘缓存 1 项）
   - `test/cli/install/redacted-config-logs.test.ts` 53->60 pass（`UpdateRequest.cp` `unrecognised dependency format`、`why_command.cp`、`pm_view_command.cp`）

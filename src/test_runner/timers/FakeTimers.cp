@@ -89,8 +89,8 @@ fn activate(ft: *FakeTimers, js_now: f64, globalObject: *jsc.JSGlobalObject) {
     ft.active = true;
     current_time.set(globalObject, .{ .offset = &.epoch, .js = js_now });
 }
-fn deactivate(ft: *FakeTimers, globalObject: *jsc.JSGlobalObject) {
-    ft.clear();
+pub fn deactivate(ft: *FakeTimers, globalObject: *jsc.JSGlobalObject) {
+    ft.clear(globalObject.bunVM());
     current_time.clear(globalObject);
     ft.active = false;
 }
@@ -104,10 +104,12 @@ pub fn insert(ft: *FakeTimers, timer: *bun.api.Timer.EventLoopTimer) {
     }
     ft.timers.insert(timer);
 }
-fn clear(ft: *FakeTimers) {
+fn clear(ft: *FakeTimers, vm: *jsc.VirtualMachine) {
     while (timer := ft.timers.deleteMin()) {
-        timer.state = .CANCELLED;
-        timer.in_heap = .none;
+        if (!bun.api.Timer.All.cancelTimerForTestIsolation(vm, timer)) {
+            timer.state = .CANCELLED;
+            timer.in_heap = .none;
+        }
     }
 }
 fn executeNext(ft: *FakeTimers, globalObject: *jsc.JSGlobalObject): bool {
@@ -357,7 +359,7 @@ fn clearAllTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
     let ft = &timers.fake_timers;
     errorUnlessFakeTimers(globalObject)?;
 
-    ft.clear();
+    ft.clear(vm);
 
     return callframe.this();
 }

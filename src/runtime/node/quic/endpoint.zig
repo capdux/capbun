@@ -471,7 +471,7 @@ pub fn scheduleProcess(self: *QuicEndpoint) void {
             _ = self.markDriverPending();
             const vm = self.global.bunVM();
             if ((self.inner.event_loop_timer.state != .ACTIVE)) {
-                const next = bun.timespec.msFromNow(.force_real_time, 0);
+                const next = bun.timespec.msFromNow(.force_real_time, 1);
                 _ = vm.timer.update((blk: {
                 break :blk (&self.inner.event_loop_timer);
 
@@ -755,10 +755,21 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
                     }
                 }
             }
-            const vm = self.global.bunVM();
-            if ((min_us >= 0)) {
-                const ms: i64 = @divTrunc((min_us + 999), 1000);
-                const next = bun.timespec.msFromNow(.force_real_time, @intCast(@max(ms, 0)));
+            var ms_opt: ?i64 = (if ((min_us >= 0)) @max(@divTrunc((min_us + 999), 1000), 1) else null);
+            _ = &ms_opt;
+            const SWEEP_POLL_MS: i64 = 250;
+            if (((self.inner.pending_verneg.items.len > 0) or (self.inner.provisional.items.len > 0))) {
+                if (ms_opt) |m| {
+                    _ = &m;
+                    ms_opt = @min(m, SWEEP_POLL_MS);
+                } else {
+                    ms_opt = SWEEP_POLL_MS;
+                }
+            }
+            if (ms_opt) |ms| {
+                _ = &ms;
+                const vm = self.global.bunVM();
+                const next = bun.timespec.msFromNow(.force_real_time, @intCast(ms));
                 _ = vm.timer.update((blk: {
                 break :blk (&self.inner.event_loop_timer);
 
@@ -771,6 +782,8 @@ pub fn rearmTimer(self: *QuicEndpoint) void {
 
 pub fn onTimerFire(self: *QuicEndpoint, vm: *jsc.VirtualMachine) void {
             _ = &vm;
+            self.inner.event_loop_timer.state = .FIRED;
+            self.inner.event_loop_timer.in_heap = .none;
             if (self.pending_endpoint_close) {
                 self.pending_endpoint_close = false;
                 _ = self.deliverEndpointClose(self.global, CLOSECONTEXT_CLOSE, 0);
@@ -1687,6 +1700,31 @@ pub fn applyEngineSettings(global: *JSGlobalObject, settings: *ffi.Settings, opt
                     }
                     const algo: c_uint = (if ((s.eqlComptime("cubic") or s.eqlComptime("reno"))) 1 else (if (s.eqlComptime("bbr")) 2 else 0));
                     _ = ffi.us_nq_settings_set_cc_algo(raw, algo);
+                }
+            }
+            if (try options.get(global, "application")) |app| {
+                _ = &app;
+                if (app.isObject()) {
+                    if (try app.get(global, "enableConnectProtocol")) |v| {
+                        _ = &v;
+                        if (v.isBoolean()) {
+                            _ = ffi.us_nq_settings_set_h3_connect_protocol(raw, (if (v.toBoolean()) 1 else 0));
+                        }
+                    }
+                    if (try app.get(global, "enableDatagrams")) |v| {
+                        _ = &v;
+                        if (v.isBoolean()) {
+                            _ = ffi.us_nq_settings_set_h3_datagram(raw, (if (v.toBoolean()) 1 else 0));
+                        }
+                    }
+                    if (try readU64Opt(global, app, "maxHeaderPairs")) |v| {
+                        _ = &v;
+                        _ = ffi.us_nq_settings_set_max_h3_header_pairs(raw, @intCast(@min(v, std.math.maxInt(u16))));
+                    }
+                    if (try readU64Opt(global, app, "maxHeaderLength")) |v| {
+                        _ = &v;
+                        _ = ffi.us_nq_settings_set_max_h3_header_bytes(raw, @intCast(@min(v, std.math.maxInt(u32))));
+                    }
                 }
             }
         }

@@ -291,7 +291,11 @@ pub struct TopTask {
         };
         if (l := list) {
             if (manager.options.log_level.isVerbose()) {
-                Output.prettyErrorln("Blocked {d} scripts for: {s}@{f}", .{ l.total, dep_name, pkg_res.fmt(string_buf, .posix) });
+                Output.prettyErrorln("Blocked {d} scripts for: {f}@{f}", .{
+                    l.total,
+                    bun.fmt.forTerminal(dep_name),
+                    bun.fmt.forTerminal(pkg_res.fmt(string_buf, .posix)),
+                });
                 Output.flush();
             }
             return l.total;

@@ -133,6 +133,7 @@ public:
 
     AbortSignalTimeout getTimeout() const { return m_timeout; }
     void releaseTimeoutIfUnobserved();
+    void cancelTimer();
 
 private:
     enum class Aborted : bool {
@@ -144,7 +145,6 @@ private:
     void markAsDependent() { setIsDependent(true); }
     void addSourceSignal(AbortSignal&);
     void addDependentSignal(AbortSignal&);
-    void cancelTimer();
 
     void applyFlags(uint8_t flags) { m_flags |= flags; }
     void setIsDependent(bool isDependent)

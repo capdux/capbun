@@ -898,6 +898,52 @@ pub fn clearInterval(globalThis: *JSGlobalObject, id: JSValue) JSError!JSValue {
             return JSValue.js_undefined;
     }
 
+pub fn cancelTimerForTestIsolation(vm: *VirtualMachine, timer: *EventLoopTimer) bool {
+            switch (timer.tag) {
+.TimeoutObject => {
+const container: *TimeoutObject = (blk: {
+            break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
+
+});
+            timer.in_heap = .none;
+            timer.state = .CANCELLED;
+            _ = container.internals.setEnableKeepingEventLoopAlive(vm, false);
+            container.internals.flags.has_cleared_timer = true;
+            _ = container.internals.this_value.downgrade();
+            _ = container.internals.deref();
+            return true;
+},
+.ImmediateObject => {
+const container: *ImmediateObject = (blk: {
+            break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
+
+});
+            timer.in_heap = .none;
+            timer.state = .CANCELLED;
+            _ = container.internals.setEnableKeepingEventLoopAlive(vm, false);
+            container.internals.flags.has_cleared_timer = true;
+            _ = container.internals.this_value.downgrade();
+            _ = container.internals.deref();
+            return true;
+},
+.AbortSignalTimeout => {
+const timeout: *jsc.WebCore.AbortSignal.Timeout = (blk: {
+            break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
+
+});
+            timer.in_heap = .none;
+            timer.state = .CANCELLED;
+            const signal = timeout.signal;
+            _ = signal.cancelTimer();
+            _ = signal.unref();
+            return true;
+},
+else => {
+return false;
+},
+}
+    }
+
 pub fn cancelAllForTestIsolation(self: *All, vm: *VirtualMachine) void {
             _ = self.assertJSThread();
             var to_keep: std.ArrayListUnmanaged(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)) = .{};
@@ -906,44 +952,9 @@ pub fn cancelAllForTestIsolation(self: *All, vm: *VirtualMachine) void {
             _ = to_keep.deinit(bun.default_allocator);
             }
             while (self.timers.deleteMin()) |timer| {
-                switch (timer.tag) {
-.TimeoutObject => {
-const container: *TimeoutObject = (blk: {
-                break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
-
-});
-                timer.in_heap = .none;
-                timer.state = .CANCELLED;
-                _ = container.internals.setEnableKeepingEventLoopAlive(vm, false);
-                container.internals.flags.has_cleared_timer = true;
-                _ = container.internals.this_value.downgrade();
-                _ = container.internals.deref();
-},
-.ImmediateObject => {
-const container: *ImmediateObject = (blk: {
-                break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
-
-});
-                timer.in_heap = .none;
-                timer.state = .CANCELLED;
-                _ = container.internals.setEnableKeepingEventLoopAlive(vm, false);
-                container.internals.flags.has_cleared_timer = true;
-                _ = container.internals.this_value.downgrade();
-                _ = container.internals.deref();
-},
-.AbortSignalTimeout => {
-const timeout: *jsc.WebCore.AbortSignal.Timeout = (blk: {
-                break :blk @alignCast(@fieldParentPtr("event_loop_timer", timer));
-
-});
-                timer.in_heap = .none;
-                timer.state = .CANCELLED;
-                _ = timeout.signal.unref();
-},
-else => {
-_ = bun.handleOom(to_keep.append(bun.default_allocator, timer));
-},
-}
+                if ((!All.cancelTimerForTestIsolation(vm, timer))) {
+                    _ = bun.handleOom(to_keep.append(bun.default_allocator, timer));
+                }
             }
             for (to_keep.items) |kept| {
                 _ = &kept;

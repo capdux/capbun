@@ -137,22 +137,22 @@ fn targetLabel(allocator: Allocator, package_json: *const Expr): []const u8 {
 
 fn noteFollows(quiet: bool, name: []const u8, target: []const u8, entry: []const u8, declared: []const u8) {
     if (quiet) return;
-    Output.note("{s} in {s} now follows the catalog entry \"{s}\" instead of \"{s}\"", .{
-        name,
-        target,
-        entry,
-        declared,
+    Output.note("{f} in {f} now follows the catalog entry \"{f}\" instead of \"{f}\"", .{
+        bun.fmt.forTerminal(name),
+        bun.fmt.forTerminal(target),
+        bun.fmt.forTerminal(entry),
+        bun.fmt.forTerminal(declared),
     });
     Output.flush();
 }
 
 fn noteKeeps(quiet: bool, name: []const u8, target: []const u8, declared: []const u8, entry: []const u8) {
     if (quiet) return;
-    Output.note("{s} in {s} keeps \"{s}\" because the catalog entry is \"{s}\"", .{
-        name,
-        target,
-        declared,
-        entry,
+    Output.note("{f} in {f} keeps \"{f}\" because the catalog entry is \"{f}\"", .{
+        bun.fmt.forTerminal(name),
+        bun.fmt.forTerminal(target),
+        bun.fmt.forTerminal(declared),
+        bun.fmt.forTerminal(entry),
     });
     Output.flush();
 }
@@ -163,16 +163,16 @@ fn noteReplaced(allocator: Allocator, name: []const u8, old_ver: []const u8, to:
     let i: usize = 0;
     for (user of also_used_by) {
         suffix.appendSlice(if (i == 0) " (also used by " else ", ") catch bun.outOfMemory();
-        suffix.appendSlice(user) catch bun.outOfMemory();
+        suffix.writer().print("{f}", .{bun.fmt.forTerminal(user)}) catch bun.outOfMemory();
         i += 1;
     }
     if (also_used_by.len > 0) {
         suffix.append(')') catch bun.outOfMemory();
     }
-    Output.note("catalog entry {s} changed from \"{s}\" to \"{s}\"{s}", .{
-        name,
-        old_ver,
-        to,
+    Output.note("catalog entry {f} changed from \"{f}\" to \"{f}\"{s}", .{
+        bun.fmt.forTerminal(name),
+        bun.fmt.forTerminal(old_ver),
+        bun.fmt.forTerminal(to),
         suffix.items,
     });
     Output.flush();

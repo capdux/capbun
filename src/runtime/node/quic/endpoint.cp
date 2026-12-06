@@ -505,7 +505,7 @@ pub @c struct QuicEndpoint {
         _.markDriverPending();
         const vm = _.global.bunVM();
         if (_.inner.event_loop_timer.state != .ACTIVE) {
-            const next = bun.timespec.msFromNow(.force_real_time, 0);
+            const next = bun.timespec.msFromNow(.force_real_time, 1);
             vm.timer.update(unsafe { &_.inner.event_loop_timer }, unsafe { &next });
         }
     }
@@ -709,16 +709,26 @@ pub @c struct QuicEndpoint {
                 }
             }
         }
-        const vm = _.global.bunVM();
-        if (min_us >= 0) {
-            const ms: i64 = @divTrunc(min_us + 999, 1000);
-            const next = bun.timespec.msFromNow(.force_real_time, @intCast(@max(ms, 0)));
+        let ms_opt: i64? = if (min_us >= 0) @max(@divTrunc(min_us + 999, 1000), 1) else null;
+        const SWEEP_POLL_MS: i64 = 250;
+        if (_.inner.pending_verneg.items.len > 0 || _.inner.provisional.items.len > 0) {
+            if (m := ms_opt) {
+                ms_opt = @min(m, SWEEP_POLL_MS);
+            } else {
+                ms_opt = SWEEP_POLL_MS;
+            }
+        }
+        if (ms := ms_opt) {
+            const vm = _.global.bunVM();
+            const next = bun.timespec.msFromNow(.force_real_time, @intCast(ms));
             vm.timer.update(unsafe { &_.inner.event_loop_timer }, unsafe { &next });
         }
     }
 
     pub fn onTimerFire(*_, vm: *jsc.VirtualMachine) {
         * = vm;
+        _.inner.event_loop_timer.state = .FIRED;
+        _.inner.event_loop_timer.in_heap = .none;
         if (_.pending_endpoint_close) {
             _.pending_endpoint_close = false;
             _.deliverEndpointClose(_.global, CLOSECONTEXT_CLOSE, 0);
@@ -1356,6 +1366,26 @@ fn applyEngineSettings(
                 defer s.deref();
                 const algo: c_uint = if (s.eqlComptime("cubic") || s.eqlComptime("reno")) 1 else if (s.eqlComptime("bbr")) 2 else 0;
                 ffi.us_nq_settings_set_cc_algo(raw, algo);
+            }
+        }
+        if (app := options.get(global, "application")?) {
+            if (app.isObject()) {
+                if (v := app.get(global, "enableConnectProtocol")?) {
+                    if (v.isBoolean()) {
+                        ffi.us_nq_settings_set_h3_connect_protocol(raw, if (v.toBoolean()) 1 else 0);
+                    }
+                }
+                if (v := app.get(global, "enableDatagrams")?) {
+                    if (v.isBoolean()) {
+                        ffi.us_nq_settings_set_h3_datagram(raw, if (v.toBoolean()) 1 else 0);
+                    }
+                }
+                if (v := readU64Opt(global, app, "maxHeaderPairs")?) {
+                    ffi.us_nq_settings_set_max_h3_header_pairs(raw, @intCast(@min(v, std.math.maxInt(u16))));
+                }
+                if (v := readU64Opt(global, app, "maxHeaderLength")?) {
+                    ffi.us_nq_settings_set_max_h3_header_bytes(raw, @intCast(@min(v, std.math.maxInt(u32))));
+                }
             }
         }
     }

@@ -1418,6 +1418,26 @@ pub fn devServer(self: *const AnyServer) ?*bun.bake.DevServer {
                 }
             }
     }
+
+pub fn stop(self: AnyServer, abrupt: bool) void {
+            if ((self.ptr.tag() == case_http)) {
+                _ = self.ptr.as(HTTPServer).stop(abrupt);
+            } else {
+                if ((self.ptr.tag() == case_https)) {
+                    _ = self.ptr.as(HTTPSServer).stop(abrupt);
+                } else {
+                    if ((self.ptr.tag() == case_debug_http)) {
+                        _ = self.ptr.as(DebugHTTPServer).stop(abrupt);
+                    } else {
+                        if ((self.ptr.tag() == case_debug_https)) {
+                            _ = self.ptr.as(DebugHTTPSServer).stop(abrupt);
+                        } else {
+                            _ = bun.unreachablePanic("Invalid pointer tag", .{});
+                        }
+                    }
+                }
+            }
+    }
     const case_http = Ptr.case(HTTPServer);
     const case_https = Ptr.case(HTTPSServer);
     const case_debug_http = Ptr.case(DebugHTTPServer);
@@ -2707,6 +2727,12 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             if ((!ssl_enabled)) {
                 _ = self.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
             }
+            if (self.vm.test_isolation_enabled) {
+                if (self.vm.rare_data) |rare| {
+                    _ = &rare;
+                    _ = rare.removeServerForIsolation(AnyServer.from(self));
+                }
+            }
             _ = self.notifyInspectorServerStopped();
             if ((self.config.address == .unix)) {
                 const path = self.config.address.unix;
@@ -2782,6 +2808,12 @@ pub fn notifyInspectorServerStopped(self: *@This()) void {
 
 pub fn deinit(self: *@This()) void {
             _ = httplog("deinit", .{});
+            if (self.vm.test_isolation_enabled) {
+                if (self.vm.rare_data) |rare| {
+                    _ = &rare;
+                    _ = rare.removeServerForIsolation(AnyServer.from(self));
+                }
+            }
             _ = self.notifyInspectorServerStopped();
             _ = self.all_closed_promise.deinit();
             for (self.user_routes.items) |*user_route| {
@@ -2963,6 +2995,9 @@ pub fn onListen(self: *@This(), socket: ?*uws.ListenSocket) void {
             self.vm.event_loop_handle = Async.Loop.get();
             if ((!ssl_enabled)) {
                 _ = self.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
+            }
+            if (self.vm.test_isolation_enabled) {
+                _ = self.vm.rareData().addServerForIsolation(AnyServer.from(self));
             }
     }
 

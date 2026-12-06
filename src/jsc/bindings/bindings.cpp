@@ -5856,6 +5856,11 @@ extern "C" void WebCore__AbortSignal__releaseTimeoutIfUnobserved(WebCore::AbortS
     abortSignal->releaseTimeoutIfUnobserved();
 }
 
+extern "C" void WebCore__AbortSignal__cancelTimer(WebCore::AbortSignal* abortSignal)
+{
+    abortSignal->cancelTimer();
+}
+
 extern "C" WebCore::AbortSignal* WebCore__AbortSignal__signal(WebCore::AbortSignal* arg0, JSC::JSGlobalObject* globalObject, uint8_t reason)
 {
 

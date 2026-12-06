@@ -1941,6 +1941,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             if (!ssl_enabled)
                 _.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
+            if (_.vm.test_isolation_enabled) {
+                if (rare := _.vm.rare_data) {
+                    rare.removeServerForIsolation(AnyServer.from(_));
+                }
+            }
 
             _.notifyInspectorServerStopped();
 
@@ -2021,6 +2026,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
         pub fn deinit(*_) {
             httplog("deinit", .{});
+
+            if (_.vm.test_isolation_enabled) {
+                if (rare := _.vm.rare_data) {
+                    rare.removeServerForIsolation(AnyServer.from(_));
+                }
+            }
 
             // This should've already been handled in stopListening
             // However, when the JS VM terminates, it hypothetically might not call stopListening
@@ -2233,6 +2244,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.vm.event_loop_handle = Async.Loop.get();
             if (!ssl_enabled)
                 _.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
+            if (_.vm.test_isolation_enabled) {
+                _.vm.rareData().addServerForIsolation(AnyServer.from(_));
+            }
         }
 
         pub fn h3AltSvc(*_): ([]const u8)? {
@@ -3819,6 +3833,10 @@ pub struct AnyServer {
 
     pub fn devServer() : (*bun.bake.DevServer)? {
         if (_.ptr.tag() == case_http) return _.ptr.as(HTTPServer).dev_server; else if (_.ptr.tag() == case_https) return _.ptr.as(HTTPSServer).dev_server; else if (_.ptr.tag() == case_debug_http) return _.ptr.as(DebugHTTPServer).dev_server; else if (_.ptr.tag() == case_debug_https) return _.ptr.as(DebugHTTPSServer).dev_server; else return bun.unreachablePanic("Invalid pointer tag", .{});
+    }
+
+    pub fn stop(abrupt: bool) {
+        if (_.ptr.tag() == case_http) { _.ptr.as(HTTPServer).stop(abrupt); } else if (_.ptr.tag() == case_https) { _.ptr.as(HTTPSServer).stop(abrupt); } else if (_.ptr.tag() == case_debug_http) { _.ptr.as(DebugHTTPServer).stop(abrupt); } else if (_.ptr.tag() == case_debug_https) { _.ptr.as(DebugHTTPSServer).stop(abrupt); } else { bun.unreachablePanic("Invalid pointer tag", .{}); }
     }
 }
 

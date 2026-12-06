@@ -528,7 +528,7 @@ pub fn countBlockedScripts(installer: *Installer, entry_id: Store.Entry.Id, whic
             if (list) |l| {
                 _ = &l;
                 if (manager.options.log_level.isVerbose()) {
-                    _ = Output.prettyErrorln("Blocked {d} scripts for: {s}@{f}", .{ l.total, dep_name, pkg_res.fmt(string_buf, .posix) });
+                    _ = Output.prettyErrorln("Blocked {d} scripts for: {f}@{f}", .{ l.total, bun.fmt.forTerminal(dep_name), bun.fmt.forTerminal(pkg_res.fmt(string_buf, .posix)) });
                     _ = Output.flush();
                 }
                 return l.total;

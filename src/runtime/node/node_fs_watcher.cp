@@ -725,7 +725,7 @@ pub struct FSWatcher {
         bun.debugAssert(prev > 0);
     }
 
-    fn close(*_) {
+    pub fn close(*_) {
         _.mutex.lock();
         if (!_.closed) {
             _.closed = true;

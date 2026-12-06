@@ -2956,6 +2956,7 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         if (client.rare_data) |rare| {
             _ = &rare;
             _ = rare.closeAllWatchersForIsolation();
+            _ = rare.stopAllServersForIsolation();
         }
         _ = client.closeTestFileSockets();
         if (client.rare_data) |rare| {

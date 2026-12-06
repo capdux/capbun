@@ -137,6 +137,7 @@ pub struct TimeoutImpl {
     fn WebCore__AbortSignal__incrementPendingActivity(signal: *AbortSignal);
     fn WebCore__AbortSignal__decrementPendingActivity(signal: *AbortSignal);
     fn WebCore__AbortSignal__releaseTimeoutIfUnobserved(signal: *AbortSignal);
+    fn WebCore__AbortSignal__cancelTimer(signal: *AbortSignal);
     fn WebCore__AbortSignal__reasonIfAborted(signal: *AbortSignal, global: *JSGlobalObject, reason: *u8): JSValue;
     fn WebCore__AbortSignal__new(global: *JSGlobalObject): *AbortSignal;
     fn WebCore__AbortSignal__jsReason(signal: *AbortSignal, global: *JSGlobalObject): JSValue;
@@ -198,6 +199,10 @@ pub struct TimeoutImpl {
 
     fn releaseTimeoutIfUnobserved(*_) {
         return WebCore__AbortSignal__releaseTimeoutIfUnobserved(_);
+    }
+
+    pub fn cancelTimer(*_) {
+        WebCore__AbortSignal__cancelTimer(_);
     }
 
     /// This function is not threadsafe. aborted is a boolean, not an atomic!

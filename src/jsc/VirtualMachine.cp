@@ -3034,6 +3034,7 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
 
     if (rare := client.rare_data) {
         rare.closeAllWatchersForIsolation();
+        rare.stopAllServersForIsolation();
     }
 
     client.closeTestFileSockets();

@@ -1219,10 +1219,10 @@ pub struct PackageInstaller {
                                 );
                                 if (count > 0) {
                                     if (log_level.isVerbose()) {
-                                        Output.prettyError("Blocked {d} scripts for: {s}@{f}\n", .{
+                                        Output.prettyError("Blocked {d} scripts for: {f}@{f}\n", .{
                                             count,
-                                            alias.slice(_.lockfile.buffers.string_bytes.items),
-                                            resolution.fmt(_.lockfile.buffers.string_bytes.items, .posix),
+                                            bun.fmt.forTerminal(alias.slice(_.lockfile.buffers.string_bytes.items)),
+                                            bun.fmt.forTerminal(resolution.fmt(_.lockfile.buffers.string_bytes.items, .posix)),
                                         });
                                     }
                                     const entry = bun.handleOom(_.summary.packages_with_blocked_scripts.getOrPut(_.manager.allocator, truncated_dep_name_hash));

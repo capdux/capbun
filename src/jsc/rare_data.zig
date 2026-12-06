@@ -525,6 +525,7 @@ listening_sockets_for_watch_mode_lock: bun.Mutex = .{},
 fs_watchers_for_isolation: std.ArrayListUnmanaged(*FSWatcher) = .{},
 stat_watchers_for_isolation: std.ArrayListUnmanaged(*StatWatcher) = .{},
 udp_sockets_for_isolation: std.ArrayListUnmanaged(*UDPSocket) = .{},
+servers_for_isolation: std.ArrayListUnmanaged(jsc.API.AnyServer) = .{},
 temp_pipe_read_buffer: ?*PipeReadBuffer = null,
 aws_signature_cache: AWSSignatureCache = .{},
 s3_default_client: jsc.Strong.Optional = .empty,
@@ -621,16 +622,12 @@ pub fn removeStatWatcherForIsolation(self: *RareData, watcher: *StatWatcher) voi
 }
 
 pub fn closeAllWatchersForIsolation(self: *RareData) void {
-        for (self.fs_watchers_for_isolation.items) |watcher| {
-            _ = &watcher;
-            _ = watcher.detach();
-        }
-        _ = self.fs_watchers_for_isolation.clearRetainingCapacity();
-        for (self.stat_watchers_for_isolation.items) |watcher| {
-            _ = &watcher;
+        while (self.fs_watchers_for_isolation.pop()) |watcher| {
             _ = watcher.close();
         }
-        _ = self.stat_watchers_for_isolation.clearRetainingCapacity();
+        while (self.stat_watchers_for_isolation.pop()) |watcher| {
+            _ = watcher.close();
+        }
 }
 
 pub fn addUDPSocketForIsolation(self: *RareData, socket: *UDPSocket) void {
@@ -653,6 +650,27 @@ pub fn closeAllUDPSocketsForIsolation(self: *RareData) void {
         }
 }
 
+pub fn addServerForIsolation(self: *RareData, server: jsc.API.AnyServer) void {
+        if (self.servers_for_isolation.append(bun.default_allocator, server)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+}
+
+pub fn removeServerForIsolation(self: *RareData, server: jsc.API.AnyServer) void {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < self.servers_for_isolation.items.len)) : (i = (i + 1)) {
+            if ((self.servers_for_isolation.items[@as(usize, @intCast(i))].ptr.ptr() == server.ptr.ptr())) {
+                _ = self.servers_for_isolation.swapRemove(i);
+                return;
+            }
+        }
+}
+
+pub fn stopAllServersForIsolation(self: *RareData) void {
+        while (self.servers_for_isolation.pop()) |server| {
+            _ = server.stop(true);
+        }
+}
+
 pub fn hotMap(self: *RareData, allocator: std.mem.Allocator) *HotMap {
         if (self.hot_map) |hm| {
             _ = &hm;
@@ -665,7 +683,7 @@ pub fn hotMap(self: *RareData, allocator: std.mem.Allocator) *HotMap {
 
 pub fn mimeTypeFromString(self: *RareData, allocator: std.mem.Allocator, str: []const u8) ?bun.http.MimeType {
         if ((self.mime_types == null)) {
-            self.mime_types = (blk_catch_4: { break :blk_catch_4 ((bun.http.MimeType.createHashTable(allocator)) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+            self.mime_types = (blk_catch_5: { break :blk_catch_5 ((bun.http.MimeType.createHashTable(allocator)) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
         }
         if (self.mime_types.?.get(str)) |entry| {
             _ = &entry;
@@ -906,7 +924,7 @@ pub fn s3DefaultClient(self: *RareData, globalThis: *jsc.JSGlobalObject) jsc.JSV
             return client;
         }
         const vm = globalThis.bunVM();
-        var aws_options = (blk_catch_9: { break :blk_catch_9 ((bun.S3.S3Credentials.getCredentialsWithOptions(vm.transpiler.env.getS3Credentials(), .{}, null, null, null, false, globalThis)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        var aws_options = (blk_catch_10: { break :blk_catch_10 ((bun.S3.S3Credentials.getCredentialsWithOptions(vm.transpiler.env.getS3Credentials(), .{}, null, null, null, false, globalThis)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         _ = globalThis.reportActiveExceptionAsUnhandled(e);
@@ -964,6 +982,8 @@ pub fn deinit(self: *RareData) void {
         _ = self.closeAllWatchersForIsolation();
         _ = self.closeAllUDPSocketsForIsolation();
         _ = self.udp_sockets_for_isolation.deinit(bun.default_allocator);
+        _ = self.stopAllServersForIsolation();
+        _ = self.servers_for_isolation.deinit(bun.default_allocator);
         _ = self.closeAllListenSocketsForWatchMode();
         _ = self.ssl_ctx_cache.deinit();
         inline for (socket_group_fields) |f| {
