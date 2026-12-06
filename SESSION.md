@@ -1504,3 +1504,5 @@
 - 2026-12-06 Batches 669A-670A: isolation.test.ts 30->44 pass / 6 fail (6.80s, IsolatedModuleCacheSourceType/test_isolation_* 快照/js_printer <namespace>:/Execution auto_killer/ZigGlobalObject setMicrotaskRunnability(Discard)/JSCTaskScheduler/bindings/AsyncContextFrame/Timer cancelAllForTestIsolation/udp_socket+socket generation)；redacted-config-logs 53->60 pass (why_command/pm_view_command/UpdateRequest)；进度维持 2164/2339 (92.5%)。
 
 - 2026-12-06 Batches 671R-673A: isolation.test.ts (50/50, 2.07s) 与 quic-endpoint.test.ts (8/8, 1 skip) 双转绿；quic-stream.test.ts 8->12/13 (仅余 two interim responses)；redacted-config-logs 60->61/98 (PackageInstaller/isolated_install/add_catalog forTerminal)；累计 2166/2339 (92.6%)，剩余 173。
+- [用户提问] "还有多少测试文件没有完成通过" -> [主智能体回应] 截至 Batches 671R-673A（`728414551cb`），全仓 2,339 个测试文件中已完成 2,166 个（92.6%，含 1,817 全绿 + 349 冻结），尚未通过 173 个；Batches 674R/675R 并行定位中。
+- 2026-12-06 Batches 674R-676A: quic-stream (13/13), socket-dns-error (29/29), postgres-binary-array-bounds (7/7) 三连转绿；fetch-http3-client 64->69/82 (仅余 Bun.FetchSession 13 项)；累计 2169/2339 (92.7%)，剩余 170。

@@ -8,6 +8,13 @@ import _h2_frame_parser from "../api/bun/h2_frame_parser.zig";
 
 pub const SocketAddress = _SocketAddress;
 
+fn unwrapBracketedIPv6(raw: string): string {
+    if (raw.len > 2 && raw[0] == '[' && raw[raw.len - 1] == ']' && (std.net.Ip6Address.parse(raw[1 .. raw.len - 1], 0) catch null) != null) {
+        return raw[1 .. raw.len - 1];
+    }
+    return raw;
+}
+
 fn JSSocketType(comptime ssl: bool): type {
     if (!ssl) {
         return jsc.Codegen.JSTCPSocket;
@@ -275,8 +282,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                 .host host => {
                     let sf = std.heap.stackFallback(1024, bun.default_allocator);
                     const alloc = sf.get();
-                    const raw = host.host;
-                    const clean = if (raw.len > 2 && raw[0] == '[' && raw[raw.len - 1] == ']' && (std.net.Ip6Address.parse(raw[1 .. raw.len - 1], 0) catch null) != null) raw[1 .. raw.len - 1] else raw;
+                    const clean = unwrapBracketedIPv6(host.host);
                     const hostz = bun.handleOom(alloc.dupeZ(u8, clean));
                     const _hostz_guard = FreeSliceGuard<u8>{ alloc: alloc, slice: hostz };
 
@@ -666,7 +672,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                             }
                         } else if (connection := _.connection) {
                             if (connection == .host) {
-                                const host = connection.host.host;
+                                const host = unwrapBracketedIPv6(connection.host.host);
                                 if (host.len > 0) {
                                     const host__ = bun.handleOom(default_allocator.dupeZ(u8, host));
                                     const _host_guard = FreeSliceGuard<u8>{ alloc: default_allocator, slice: host__ };
@@ -831,7 +837,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                             hostname = server_name;
                         } else if (connection := _.connection) {
                             if (connection == .host) {
-                                hostname = connection.host.host;
+                                hostname = unwrapBracketedIPv6(connection.host.host);
                             }
                         }
                         if (hostname.len > 0 && !bun.BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {

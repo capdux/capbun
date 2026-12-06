@@ -2736,3 +2736,10 @@
 - `src/jsc/modules/ObjectModule.h`, `src/jsc/modules/ObjectModule.cpp`, `src/jsc/bindings/ModuleLoader.cpp`: 以 `JSC::Weak<JSC::JSCell>` + `SyntheticSourceOwner` 替代 `gcProtectNullTolerant` 消除并发 `import()` 泄漏。
 - `src/runtime/node/quic/endpoint.cp` (`.zig`), `src/js/internal/quic/quic.ts`: `onTimerFire` 重置 `event_loop_timer.state = .FIRED` / `in_heap = .none`，`rearmTimer` 钳制 1ms/250ms，`applyEngineSettings` 解析 `application`（`maxHeaderLength`/`maxHeaderPairs`/`enableConnectProtocol`/`enableDatagrams`），`#createStream` 校验 `!stream.sendHeaders(...)` 抛出 `ERR_QUIC_OPEN_STREAM_FAILED`。
 - `src/install/PackageInstaller.cp` (`.zig`), `src/install/isolated_install/Installer.cp` (`.zig`), `src/install/PackageManager/add_catalog.cp` (`.zig`): 对 `Blocked scripts` 与 `catalog entry` 日志使用 `bun.fmt.forTerminal(...)`。
+
+## 2026-12-06 Batches 674R–676A (`quic-stream.test.ts` 13/13, `socket-dns-error.test.ts` 29/29, `postgres-binary-array-bounds.test.ts` 7/7, `fetch-http3-client.test.ts` 69/82)
+- `packages/bun-usockets/src/node_quic_shim.c`: `us_nq_settings_init` 增加 `s->es_max_header_sets = 1;`。
+- `src/runtime/socket/socket.cp` (`.zig`): 提取 `unwrapBracketedIPv6`，在 `doConnect`、SNI `setHostname` 与 `checkServerIdentity` 统一剥离 `[::1]` 方括号。
+- `src/jsc/bindings/bindings.cpp`: `WebCore__FetchHeaders__createFromPicoHeaders_` 保留空值响应头（`header.value.len == 0`）。
+- `packages/bun-usockets/src/quic.c`: 提取 `us_quic_deliver_hset` 并在 `us_quic_on_read` EOF 路径循环排空未认领 `hset`。
+- `src/runtime/dns_jsc/dns.cp` (`.zig`): 新增 `isLocalhostName` / `localhostResults`，在 `internal.getaddrinfo` 中对 `localhost` / `*.localhost` 快速返回 `[::1, 127.0.0.1]` 且不写入 `global_cache`。

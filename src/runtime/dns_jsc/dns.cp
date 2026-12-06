@@ -1776,9 +1776,96 @@ pub struct internal {
         return object;
     }
 
+    static fn isLocalhostName(host: []const u8): bool {
+        const dot_localhost: []const u8 = ".localhost";
+        const trimmed = if (host.len > 0 && host[host.len - 1] == '.') host[0..host.len - 1] else host;
+        return strings.eqlCaseInsensitiveASCII(trimmed, "localhost", true) ||
+            (trimmed.len >= dot_localhost.len &&
+                strings.eqlCaseInsensitiveASCII(trimmed[trimmed.len - dot_localhost.len..], dot_localhost, true));
+    }
+
+    static fn localhostResults(port: u16): ([*]InternalResultEntry)? {
+        const family: c_int = if (Environment.isWindows) std.c.AF.UNSPEC else getHints().family;
+        const include_v6 = family == std.c.AF.UNSPEC || family == std.c.AF.INET6;
+        const include_v4 = family == std.c.AF.UNSPEC || family == std.c.AF.INET;
+        const count: usize = @as(usize, @intFromBool(include_v6)) + @as(usize, @intFromBool(include_v4));
+        if (count == 0) return null;
+
+        let results = bun.handleOom(bun.default_allocator.alloc(InternalResultEntry, count));
+        let idx: usize = 0;
+
+        if (include_v6) {
+            results[idx].addr = std.mem.zeroes(std.c.sockaddr.storage);
+            unsafe {
+                let in6: *std.c.sockaddr.in6 = @ptrCast(@alignCast(&results[idx].addr));
+                in6.family = std.c.AF.INET6;
+                in6.port = std.mem.nativeToBig(u16, port);
+                in6.addr = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 ];
+            }
+            let info6 = std.mem.zeroes(std.c.addrinfo);
+            info6.family = std.c.AF.INET6;
+            info6.socktype = std.c.SOCK.STREAM;
+            info6.addrlen = @sizeOf(std.c.sockaddr.in6);
+            results[idx].info = info6;
+            idx += 1;
+        }
+
+        if (include_v4) {
+            results[idx].addr = std.mem.zeroes(std.c.sockaddr.storage);
+            unsafe {
+                let in4: *std.c.sockaddr.in = @ptrCast(@alignCast(&results[idx].addr));
+                in4.family = std.c.AF.INET;
+                in4.port = std.mem.nativeToBig(u16, port);
+                const loopback_v4: [4]u8 = [ 127, 0, 0, 1 ];
+                @memcpy(std.mem.asBytes(&in4.addr), &loopback_v4);
+            }
+            let info4 = std.mem.zeroes(std.c.addrinfo);
+            info4.family = std.c.AF.INET;
+            info4.socktype = std.c.SOCK.STREAM;
+            info4.addrlen = @sizeOf(std.c.sockaddr.in);
+            results[idx].info = info4;
+            idx += 1;
+        }
+
+        let link_idx: usize = 0;
+        for (*entry of results) {
+            defer link_idx += 1;
+            entry.info.canonname = null;
+            if (link_idx + 1 < count) {
+                entry.info.next = &results[link_idx + 1].info;
+            } else {
+                entry.info.next = null;
+            }
+            entry.info.addr = unsafe { @ptrCast(@alignCast(&entry.addr)) };
+        }
+
+        return results.ptr;
+    }
+
     pub static fn getaddrinfo(loop: *bun.uws.Loop, host: ([:0]const u8)?, port: u16, is_cache_hit: (*bool)?): (*Request)? {
         const preload = is_cache_hit == null;
         const key = Request.Key.init(host, port);
+
+        if (h := host) {
+            if (isLocalhostName(h)) {
+                if (preload) {
+                    return null;
+                }
+                internal_log("getaddrinfo({s}) = cache miss (localhost)", .{h});
+                let req = Request.new(.{
+                    .key = key.toOwned(),
+                    .refcount = 1,
+                    .valid = false,
+                    .result = .{
+                        .info = localhostResults(port),
+                        .err = 0,
+                    },
+                });
+                is_cache_hit.?.* = true;
+                return req;
+            }
+        }
+
         global_cache.lock.lock();
         getaddrinfo_calls += 1;
         let timestamp_to_store: u32 = 0;

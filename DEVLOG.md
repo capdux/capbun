@@ -2114,3 +2114,7 @@
 ## 2026-12-06 Batches 671R–673A 技术要点
 1. **`QuicEndpoint.onTimerFire` 定时器状态泄漏根因**：`Timer.All.next()` 出堆时不重置 `state`/`in_heap`，`endpoint.cp` 未置 `.FIRED`/`.none` 导致后续 `scheduleProcess()` / `rearmTimer()` / `finishClose()` 全部失效卡死；补齐重置后 `quic-endpoint` 与 `quic-stream` 5 处 15s 超时全部清零。
 2. **测试隔离 `maxLiveGlobals <= 4` 收敛**：`FSWatcher.detach()` 不递减 `pending_activity_count` 需改用 `close()`；`AnyServer` 需在关闭底层 socket 前调用 `server.stop(true)` 释放 fetch 闭包；`AbortSignal.timeout` 需显式 `cancelTimer()` 清除 `m_timeout`；并发 `import("./data.json")` 丢弃重复 `JSSourceCode` 时 `gcProtect` 永久泄漏，改用 `WeakHandleOwner` 绑定生命周期后 50/50 全绿。
+
+## 2026-12-06 Batches 674R–676A 技术要点
+1. **`lsquic` 临时响应与 body 乱序根因**：`node_quic_shim.c` 未设置 `s->es_max_header_sets = 1`，导致客户端默认 `2` 允许 `hq_read()` 在 `200` 头块未被上层认领前继续读取后续 `DATA` 帧；设置 `es_max_header_sets = 1` 后 `100`/`103`/`200`/`hello` 严格有序，`quic-stream` 13/13 全绿。
+2. **H3 客户端 `quic.c` EOF 排空与 `localhost` 缓存**：`us_quic_on_read` 在 `r == 0` 时未排空 `lsquic_stream_get_hset` 导致 `100/103/204` 丢弃最终状态码；`dns.cp` 缺少 `localhost` 快速路径导致连接拒绝后污染缓存触发 `DNSResolutionFailed`。

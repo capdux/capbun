@@ -56,6 +56,11 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 674R–676A 新增转绿（`release` 实测，累计 `1,820` 绿 + `349` 冻结 = `2,169 / 2,339 (92.7%)`，剩余 `170`）**：
+  - `test/js/node/quic/quic-stream.test.ts` (13 pass, 0 fail, `release`; `node_quic_shim.c` `s->es_max_header_sets = 1` 修复 100/103/200 临时响应顺序)
+  - `test/js/bun/net/socket-dns-error.test.ts` (29 pass, 0 fail, `release`; `socket.cp` `unwrapBracketedIPv6` 修复 `[::1]` TLS SNI 与证书主机名校验)
+  - `test/js/sql/postgres-binary-array-bounds.test.ts` (7 pass, 0 fail, `release` 复测确认已全绿)
+  - 进展（未全绿）：`fetch-http3-client.test.ts` 64->69 pass / 13 fail（`bindings.cpp` 保留空值响应头、`quic.c` `us_quic_deliver_hset` EOF 排空、`dns.cp` `localhost` 快速路径，仅余 `Bun.FetchSession` 13 项）
 - **2026-12-06 Batches 671R–673A 新增转绿（`release` 实测，累计 `1,817` 绿 + `349` 冻结 = `2,166 / 2,339 (92.6%)`，剩余 `173`）**：
   - `test/cli/test/isolation.test.ts` (50 pass, 0 fail, 2.07s, `TasksMax=512`; `RuntimeTranspilerCache` 4KiB 阈值、`rare_data` `fs_watchers`/`servers_for_isolation`、`AbortSignal.cancelTimer`、`FakeTimers.clear`、`ObjectModule` `WeakHandleOwner`)
   - `test/js/node/quic/quic-endpoint.test.ts` (8 pass, 1 skip, 0 fail; `endpoint.cp` `onTimerFire` 重置 `.FIRED`/`.none` 与 `rearmTimer` 250ms 扫描)
