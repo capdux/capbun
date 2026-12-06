@@ -141,10 +141,14 @@ public:
             this->uncork();
             return true;
         }
-        if (isNodeHttp) {
+        if (isNodeHttp || (getHttpResponseData()->state & HttpResponseData<SSL>::HTTP_SEND_WHEN_COMPLETE)) {
             this->uncork();
         }
         return false;
+    }
+
+    void sendWhenComplete() {
+        getHttpResponseData()->state |= HttpResponseData<SSL>::HTTP_SEND_WHEN_COMPLETE;
     }
 
     /* Closes this connection if it is idle: no request is being received, and no response is in flight or queued. Returns whether it closed it. */

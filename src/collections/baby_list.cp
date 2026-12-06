@@ -621,6 +621,11 @@ pub struct OffsetByteList {
         if (_.head >= _.byte_list.len) {
             _.head = 0;
             _.byte_list.len = 0;
+        } else if (_.head >= _.byte_list.cap / 2) {
+            const rem = _.byte_list.slice()[_.head..];
+            std.mem.copyForwards(u8, unsafe { _.byte_list.ptr[0..rem.len] }, rem);
+            _.byte_list.len = @intCast(rem.len);
+            _.head = 0;
         }
     }
 

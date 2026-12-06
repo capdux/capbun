@@ -53,7 +53,7 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_create_app(ssl: i32, opts: BunSocketContextOptions): *uws_app_t?;
     fn uws_app_destroy(ssl: i32, app: *uws_app_s);
     fn uws_app_close(ssl: i32, app: *uws_app_s);
-    fn uws_app_close_idle(ssl: i32, app: *uws_app_s);
+    fn uws_app_close_idle(ssl: i32, app: *uws_app_s, close_when_idle: bool);
     fn uws_app_set_on_clienterror(ssl: i32, app: *uws_app_s, handler: ClientErrorHandler, user_data: *!?);
     fn uws_app_get(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
     fn uws_app_post(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
@@ -165,8 +165,8 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_close(ssl_flag, bun.cast(*uws_app_s, _));
         }
 
-        fn closeIdleConnections(*_) {
-            uws_app_close_idle(ssl_flag, bun.cast(*uws_app_s, _));
+        fn closeIdleConnections(*_, close_when_idle: bool) {
+            uws_app_close_idle(ssl_flag, bun.cast(*uws_app_s, _), close_when_idle);
         }
 
         static fn create(opts: BunSocketContextOptions): (*@This())? {

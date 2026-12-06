@@ -193,7 +193,7 @@ export function createReadableStreamController(stream, underlyingSource, strateg
       underlyingSource.pull,
       underlyingSource.cancel,
     );
-  } else throw new RangeError("Invalid type for underlying source");
+  } else throw new RangeError(`'${typeString}' is not a valid underlying source 'type'; expected "bytes", "direct", or undefined`);
 }
 
 export function readableStreamDefaultControllerStart(controller) {

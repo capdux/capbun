@@ -392,6 +392,9 @@ pub fn getVerifyError(self: @This()) uws.us_bun_verify_error_t {
                 return .{};
             }
             const ssl = ((self.ssl) orelse { return .{}; });
+            if (((BoringSSL.SSL_is_server(ssl) != 0) and ((BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_PEER) == 0))) {
+                return .{};
+            }
             return ssl.getVerifyError();
     }
 

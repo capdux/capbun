@@ -329,7 +329,8 @@ private:
                 }
 
                 /* Mark pending request and emit it */
-                httpResponseData->state = HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
+                httpResponseData->state = (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_SCOPED) | HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
+                httpResponseData->isIdle = false;
 
 
                 /* Mark this response as connectionClose if ancient or connection: close */

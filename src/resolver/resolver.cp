@@ -2322,7 +2322,7 @@ pub struct Resolver {
 
                 const dir_path_for_resolution = manager.pathForResolution(resolved_package_id, resolution, bufs(.path_in_global_disk_cache)) catch e => {
                     // if it's missing, we need to install it
-                    if (e == error.FileNotFound) {
+                    if (e == error.FileNotFound || e == error.ENOENT) {
                         switch (manager.getPreinstallState(resolved_package_id)) {
                             .done => {
                                 let path = Fs.Path.init(import_path);

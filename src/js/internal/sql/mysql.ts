@@ -712,6 +712,9 @@ class MySQLAdapter
         for (const pending of reservedQueue) {
           pending(connection.storedError, connection);
         }
+        if (this.onAllQueriesFinished && !this.hasPendingQueries()) {
+          this.onAllQueriesFinished();
+        }
       }
       return;
     }

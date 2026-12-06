@@ -38,6 +38,12 @@
   - 进展（未全绿）：`wrapAnsi.test.ts` 245->250 pass / 1 fail（C1/DCS/CAN/SUB 全修，仅剩 `32*1024` vs `64*1024` 内存上限常量差）
 - **2026-12-06 Batch 644M 新增转绿（`release` 实测，累计 `1,807` 绿 + `349` 冻结 = `2,156 / 2,339 (92.2%)`，剩余 `183`）**：
   - `test/js/web/timers/setTimeout.test.js` (38 pass, 1 todo, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 7.59s; `GC of many id-accessed timers is not quadratic` 70.81ms)
+- **2026-12-06 Batches 643A & 645A 新增转绿（`release` 实测，累计 `1,811` 绿 + `349` 冻结 = `2,160 / 2,339 (92.3%)`，剩余 `179`）**：
+  - `test/js/sql/sql-mariadb-json.test.ts` (7 pass, 0 fail)
+  - `test/js/sql/wire-frames.test.ts` (10 pass, 0 fail)
+  - `test/js/bun/util/error-message-string-length-limit.test.ts` (2 pass, 0 fail)
+  - `test/js/valkey/valkey-gc.test.ts` (17 pass, 8 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`)
+  - 进展（未全绿）：`serve.test.ts` `sends the completed response before a graceful stop() closes the idle connection` 转绿（3.53ms）
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

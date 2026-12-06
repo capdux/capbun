@@ -380,17 +380,17 @@ extern "C"
     }
   }
 
-  void uws_app_close_idle(int ssl, uws_app_t *app)
+  void uws_app_close_idle(int ssl, uws_app_t *app, bool close_when_idle)
   {
     if (ssl)
     {
       uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
-      uwsApp->closeIdle();
+      uwsApp->closeIdle(close_when_idle);
     }
     else
     {
       uWS::App *uwsApp = (uWS::App *)app;
-      uwsApp->closeIdle();
+      uwsApp->closeIdle(close_when_idle);
     }
   }
 

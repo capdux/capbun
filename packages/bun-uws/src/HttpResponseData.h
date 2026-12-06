@@ -89,10 +89,14 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         HTTP_WROTE_DATE_HEADER = 64, // used
         HTTP_WROTE_TRANSFER_ENCODING_HEADER = 128, // used
         HTTP_NODE_RECEIVED_FIN = 1 << 15,
+        HTTP_CLOSE_WHEN_IDLE = 1 << 17,
+        HTTP_SEND_WHEN_COMPLETE = 1 << 18,
+        HTTP_CONNECTION_SCOPED = HTTP_NODE_RECEIVED_FIN | HTTP_CLOSE_WHEN_IDLE,
     };
 
     bool shouldCloseConnection() const {
-        return (state & (HTTP_CONNECTION_CLOSE | HTTP_NODE_RECEIVED_FIN)) != 0;
+        return (state & (HTTP_CONNECTION_CLOSE | HTTP_NODE_RECEIVED_FIN)) != 0
+            || ((state & HTTP_CLOSE_WHEN_IDLE) && this->isIdle);
     }
 
     /* The response that closes this connection (Connection: close, HTTP/1.0, a

@@ -729,7 +729,7 @@ function TLSSocket(socket?, options?) {
             self._secureEstablished = !!success;
             self.servername = s.getServername();
             self.alpnProtocol = s.alpnProtocol;
-            if (self._requestCert || self._rejectUnauthorized) {
+            if (self.isServer ? self._requestCert : self._requestCert || self._rejectUnauthorized) {
               if (verifyError) {
                 self.authorized = false;
                 self.authorizationError = verifyError.code || verifyError.message;

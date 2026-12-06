@@ -565,3 +565,86 @@ export function lazyAsyncIterator(this) {
   $readableStreamDefineLazyIterators(prototype);
   return prototype[globalThis.Symbol.asyncIterator].$call(this);
 }
+
+export function from(iterable) {
+  const asyncMethod = iterable[globalThis.Symbol.asyncIterator];
+  let iterator;
+  let isAsync = true;
+  if (asyncMethod === undefined || asyncMethod === null) {
+    const syncMethod = iterable[globalThis.Symbol.iterator];
+    if (syncMethod === undefined || syncMethod === null || typeof syncMethod !== "function") {
+      throw $ERR_ARG_NOT_ITERABLE(`${globalThis.String(iterable)} must be iterable`);
+    }
+    iterator = syncMethod.$call(iterable);
+    if (!$isObject(iterator)) {
+      throw $ERR_INVALID_STATE_TypeError("Invalid state: The iterator method must return an object");
+    }
+    isAsync = false;
+  } else {
+    if (typeof asyncMethod !== "function") {
+      throw $ERR_ARG_NOT_ITERABLE(`${globalThis.String(iterable)} must be iterable`);
+    }
+    iterator = asyncMethod.$call(iterable);
+    if (!$isObject(iterator)) {
+      throw $ERR_INVALID_STATE_TypeError("Invalid state: The iterator method must return an object");
+    }
+  }
+
+  const nextMethod = iterator.next;
+  return new ReadableStream(
+    {
+      pull(controller) {
+        let nextPromise;
+        try {
+          const nextResult = nextMethod.$call(iterator);
+          if (isAsync) {
+            nextPromise = Promise.$resolve(nextResult);
+          } else {
+            nextPromise = Promise.$resolve(nextResult).$then(iterResult => {
+              if (!$isObject(iterResult)) {
+                throw new TypeError("The promise returned by the async iterator's next() method must fulfill with an object");
+              }
+              if (iterResult.done) return iterResult;
+              return Promise.$resolve(iterResult.value).$then(value => ({ value, done: false }));
+            });
+          }
+        } catch (e) {
+          return Promise.$reject(e);
+        }
+        return nextPromise.$then(iterResult => {
+          if (!$isObject(iterResult)) {
+            throw new TypeError("The promise returned by the async iterator's next() method must fulfill with an object");
+          }
+          if (iterResult.done) {
+            controller.close();
+          } else {
+            controller.enqueue(iterResult.value);
+          }
+        });
+      },
+      cancel(reason) {
+        let returnPromise;
+        try {
+          const returnMethod = iterator.return;
+          if (returnMethod === undefined || returnMethod === null) {
+            return Promise.$resolve(undefined);
+          }
+          if (typeof returnMethod !== "function") {
+            return Promise.$reject(new TypeError("The async iterator's return property must be callable"));
+          }
+          const returnResult = returnMethod.$call(iterator, reason);
+          returnPromise = Promise.$resolve(returnResult);
+        } catch (e) {
+          return Promise.$reject(e);
+        }
+        return returnPromise.$then(iterResult => {
+          if (!$isObject(iterResult)) {
+            throw new TypeError("The promise returned by the async iterator's return() method must fulfill with an object");
+          }
+          return undefined;
+        });
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}

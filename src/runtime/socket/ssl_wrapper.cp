@@ -321,6 +321,9 @@ pub fn SSLWrapper(comptime T: type): type {
                 return .{};
             }
             const ssl = _.ssl ?? return .{};
+            if (BoringSSL.SSL_is_server(ssl) != 0 && (BoringSSL.SSL_get_verify_mode(ssl) & BoringSSL.SSL_VERIFY_PEER) == 0) {
+                return .{};
+            }
             return ssl.getVerifyError();
         }
 

@@ -1602,7 +1602,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             * = globalObject;
             * = callframe;
             if (_.app == null) return JSValue.js_undefined;
-            _.app.?.closeIdleConnections();
+            _.app.?.closeIdleConnections(false);
             return JSValue.js_undefined;
         }
 
@@ -1953,6 +1953,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             if (!abrupt) {
                 listener.close();
+                if (!_.config.is_node_http) {
+                    if (app := _.app) app.closeIdleConnections(true);
+                }
             } else if (!_.flags.terminated) {
                 if (*ws := _.config.websocket) {
                     ws.handler.app = null;
@@ -2713,7 +2716,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (shouldAddTimeoutHandlerForWarning(_)) {
                 // We need to pass it a pointer, any pointer should do.
                 resp.onTimeout(&did_send_idletimeout_warning_once, struct {
-                    static fn warn(p: *void, _: *Ctx.Resp) {
+                    static fn warn(p: *void, resp: *Ctx.Resp) {
+                        * = resp;
                         onTimeoutForIdleWarn(p, null);
                     }
                 }.warn);
