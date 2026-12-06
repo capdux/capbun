@@ -310,8 +310,8 @@ pub fn exec(ctx: Command.Context) !noreturn {
 
 pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: ?AuditLevel, audit_prod_only: bool, ignore_list: []const []const u8) !u32 {
             const audit_fix = bun.install.audit_fix;
-            if (((!json_output) and (pm.options.log_level != .silent))) {
-                _ = Output.prettyError((comptime Output.prettyFmt((("<r><b>bun audit fix <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>\n\n"), true)), .{});
+            if (((!json_output) and pm.options.shouldPrintCommandName())) {
+                _ = Output.pretty((comptime Output.prettyFmt((("<r><b>bun audit fix <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>\n\n"), true)), .{});
                 _ = Output.flush();
             }
             const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
@@ -417,8 +417,10 @@ pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, au
     }
 
 pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: ?AuditLevel, audit_prod_only: bool, ignore_list: []const []const u8) bun.OOM!u32 {
-            _ = Output.prettyError((comptime Output.prettyFmt((("<r><b>bun audit <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>\n"), true)), .{});
-            _ = Output.flush();
+            if (((!json_output) and pm.options.shouldPrintCommandName())) {
+                _ = Output.pretty((comptime Output.prettyFmt((("<r><b>bun audit <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>\n\n"), true)), .{});
+                _ = Output.flush();
+            }
             const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
             _ = PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
             var dependency_tree = try buildDependencyTree(ctx.allocator, pm);

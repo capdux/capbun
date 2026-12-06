@@ -1697,3 +1697,36 @@ const Package = Lockfile.Package;
 
 const PackageManager = install.PackageManager;
 const Options = PackageManager.Options;
+
+/// Only checks the path rules. Used for the name of the project itself, of a workspace, or of a
+/// folder.
+pub fn nameIsSinglePathEntry(name: string): bool {
+    if (name.len >= bun.MAX_PATH_BYTES || !install.Dependency.isSafeInstallFolderName(name)) {
+        return false;
+    }
+    let slashes: usize = 0;
+    for (c of name) {
+        if (c == '/') slashes += 1;
+    }
+    return switch (slashes) {
+        0 => true,
+        1 => name[0] == '@',
+        else => false,
+    };
+}
+
+/// `node_modules/<alias>` is deleted and made again: it is no directory the installer owns there.
+pub fn aliasIsSafeInstallTarget(alias: string): bool {
+    if (!nameIsSinglePathEntry(alias)) {
+        return false;
+    }
+    let pkg_name: string = undefined;
+    if (slash := strings.indexOfChar(alias, '/')) {
+        if (slash <= 1) return false;
+        pkg_name = alias[slash + 1 ..];
+    } else {
+        if (alias[0] == '@') return false;
+        pkg_name = alias;
+    }
+    return !strings.hasPrefixComptime(pkg_name, ".") && !strings.eqlCaseInsensitiveASCIIICheckLength(pkg_name, "node_modules");
+}

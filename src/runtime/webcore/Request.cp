@@ -573,6 +573,17 @@ static fn stripAbsoluteFormSchemeAuthority(req_url: []const u8): StrippedAbsolut
     return StrippedAbsoluteFormURL{ path_and_query: "/", needs_leading_slash: false };
 }
 
+pub static fn isValidHostHeader(host: []const u8): bool {
+    if (host.len == 0) return false;
+    for (c of host) {
+        switch (c) {
+            'a'..='z', 'A'..='Z', '0'..='9', '-', '.', '_', '~', '%', '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=', ':', '[', ']' => {},
+            else => return false,
+        }
+    }
+    return true;
+}
+
 pub static fn sizeOfURL(client: *const Request): usize {
     if (client.url.length() > 0)
         return client.url.byteSlice().len;
@@ -583,11 +594,13 @@ pub static fn sizeOfURL(client: *const Request): usize {
         const slash_len: usize = if (stripped.needs_leading_slash) 1 else 0;
         if (stripped.needs_leading_slash || (req_url.len > 0 && req_url[0] == '/')) {
             if (host := req.header("host")) {
-                const fmt = bun.fmt.HostFormatter{
-                    is_https: client.flags.https,
-                    host: host,
-                };
-                return client.getProtocol().len + slash_len + req_url.len + std.fmt.count("{f}", .{fmt});
+                if (isValidHostHeader(host)) {
+                    const fmt = bun.fmt.HostFormatter{
+                        is_https: client.flags.https,
+                        host: host,
+                    };
+                    return client.getProtocol().len + slash_len + req_url.len + std.fmt.count("{f}", .{fmt});
+                }
             }
         }
         return slash_len + req_url.len;
@@ -612,83 +625,85 @@ pub static fn ensureURL(client: *Request): bun.OOM!void {
         const slash_prefix: []const u8 = if (stripped.needs_leading_slash) "/" else "";
         if (stripped.needs_leading_slash || (req_url.len > 0 && req_url[0] == '/')) {
             if (host := req.header("host")) {
-                const fmt = bun.fmt.HostFormatter{
-                    is_https: client.flags.https,
-                    host: host,
-                };
-                const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{
-                    client.getProtocol(),
-                    fmt,
-                    slash_prefix,
-                    req_url,
-                });
-
-                if (comptime Environment.allow_assert) {
-                    bun.assert(client.sizeOfURL() == url_bytelength);
-                }
-
-                if (url_bytelength < 128) {
-                    let buffer: [128]u8 = undefined;
-                    const url = std.fmt.bufPrint(&buffer, "{s}{f}{s}{s}", .{
+                if (isValidHostHeader(host)) {
+                    const fmt = bun.fmt.HostFormatter{
+                        is_https: client.flags.https,
+                        host: host,
+                    };
+                    const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{
                         client.getProtocol(),
                         fmt,
                         slash_prefix,
                         req_url,
-                    }) catch @panic("Unexpected error while printing URL");
+                    });
 
                     if (comptime Environment.allow_assert) {
-                        bun.assert(client.sizeOfURL() == url.len);
+                        bun.assert(client.sizeOfURL() == url_bytelength);
                     }
 
-                    let href = bun.jsc.URL.hrefFromString(bun.String.fromBytes(url));
-                    if (!href.isEmpty()) {
-                        if (href.byteSlice().ptr == url.ptr) {
-                            client.url = bun.String.cloneLatin1(url[0..href.length()]);
-                            href.deref();
-                        } else {
-                            client.url = href;
+                    if (url_bytelength < 128) {
+                        let buffer: [128]u8 = undefined;
+                        const url = std.fmt.bufPrint(&buffer, "{s}{f}{s}{s}", .{
+                            client.getProtocol(),
+                            fmt,
+                            slash_prefix,
+                            req_url,
+                        }) catch @panic("Unexpected error while printing URL");
+
+                        if (comptime Environment.allow_assert) {
+                            bun.assert(client.sizeOfURL() == url.len);
                         }
+
+                        let href = bun.jsc.URL.hrefFromString(bun.String.fromBytes(url));
+                        if (!href.isEmpty()) {
+                            if (href.byteSlice().ptr == url.ptr) {
+                                client.url = bun.String.cloneLatin1(url[0..href.length()]);
+                                href.deref();
+                            } else {
+                                client.url = href;
+                            }
+                        } else {
+                            // TODO: what is the right thing to do for invalid URLS?
+                            client.url = bun.String.cloneUTF8(url);
+                        }
+
+                        return;
+                    }
+
+                    if (strings.isAllASCII(host) && strings.isAllASCII(req_url)) {
+                        const created = bun.String.createUninitialized(.latin1, url_bytelength);
+                        client.url = created[0];
+                        const bytes = created[1];
+                        * = std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{
+                            client.getProtocol(),
+                            fmt,
+                            slash_prefix,
+                            req_url,
+                        }) catch e => {
+                            if (e == error.NoSpaceLeft) unreachable;
+                            unreachable;
+                        };
                     } else {
-                        // TODO: what is the right thing to do for invalid URLS?
-                        client.url = bun.String.cloneUTF8(url);
+                        // slow path
+                        const temp_url = std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{
+                            client.getProtocol(),
+                            fmt,
+                            slash_prefix,
+                            req_url,
+                        })?;
+                        const _temp_url_guard = FreeGuard<@TypeOf(temp_url)>{ alloc: bun.default_allocator, slice: temp_url };
+                        client.url = bun.String.cloneUTF8(temp_url);
+                    }
+
+                    const href = bun.jsc.URL.hrefFromString(client.url);
+                    // TODO: what is the right thing to do for invalid URLS?
+                    if (!href.isEmpty()) {
+                        client.url.deref();
+                        client.url = href;
                     }
 
                     return;
                 }
-
-                if (strings.isAllASCII(host) && strings.isAllASCII(req_url)) {
-                    const created = bun.String.createUninitialized(.latin1, url_bytelength);
-                    client.url = created[0];
-                    const bytes = created[1];
-                    * = std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{
-                        client.getProtocol(),
-                        fmt,
-                        slash_prefix,
-                        req_url,
-                    }) catch e => {
-                        if (e == error.NoSpaceLeft) unreachable;
-                        unreachable;
-                    };
-                } else {
-                    // slow path
-                    const temp_url = std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{
-                        client.getProtocol(),
-                        fmt,
-                        slash_prefix,
-                        req_url,
-                    })?;
-                    const _temp_url_guard = FreeGuard<@TypeOf(temp_url)>{ alloc: bun.default_allocator, slice: temp_url };
-                    client.url = bun.String.cloneUTF8(temp_url);
-                }
-
-                const href = bun.jsc.URL.hrefFromString(client.url);
-                // TODO: what is the right thing to do for invalid URLS?
-                if (!href.isEmpty()) {
-                    client.url.deref();
-                    client.url = href;
-                }
-
-                return;
             }
         }
 

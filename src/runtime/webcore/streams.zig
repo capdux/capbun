@@ -50,26 +50,36 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
 fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
+const Message = struct { __cp_no_message_sentinel: void = {} };
+fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
+pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn cp_unpack_elem(__cp_v: anytype, comptime __cp_idx: usize) CpUnpackElemType(@TypeOf(__cp_v), __cp_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_idx < __cp_m.array.len) { return cp_msg_to_val(__cp_m.array[__cp_idx]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_idx < __cp_v.array.len) { return cp_msg_to_val(__cp_v.array[__cp_idx]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_idx]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return @field(__cp_v, if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].name else __cp_s.field_names[__cp_idx]); } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{__cp_idx})); } }
+pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return __cp_s.fields[__cp_n - __cp_offset_from_end].type; } else { const __cp_n = __cp_s.field_names.len; return __cp_s.field_types[__cp_n - __cp_offset_from_end]; } } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{1})); }
+pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
+pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
+pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -414,7 +424,7 @@ pub fn fulfillPromise(result: ResultWritable, promise: *JSPromise, globalThis: *
 if (promise.rejectWithAsyncStack(globalThis, e.toJS(globalThis))) |_| {} else |__ce_1| { _ = &__ce_1;  }
 },
 .done => {
-if (promise.resolve(globalThis, JSValue.false)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+if (promise.resolve(globalThis, JSValue.@"false")) |_| {} else |__ce_2| { _ = &__ce_2;  }
 },
 else => {
 if (promise.resolve(globalThis, result.toJS(globalThis))) |_| {} else |__ce_3| { _ = &__ce_3;  }
@@ -446,7 +456,7 @@ return JSValue.jsNumber(len);
 return JSValue.jsNumber(len);
 },
 .done => {
-return JSValue.true;
+return JSValue.@"true";
 },
 .pending => |pending| {
 return pending.promise(globalThis).toJS();
@@ -628,7 +638,7 @@ const err_pair = e.toJSWeak(globalThis);
             if (promise.rejectWithAsyncStack(globalThis, js_err)) |_| {} else |__ce_6| { _ = &__ce_6;  }
 },
 .done => {
-if (promise.resolve(globalThis, JSValue.false)) |_| {} else |__ce_7| { _ = &__ce_7;  }
+if (promise.resolve(globalThis, JSValue.@"false")) |_| {} else |__ce_7| { _ = &__ce_7;  }
 },
 else => {
 var value = (blk_catch_8: { break :blk_catch_8 ((result.toJS(globalThis)) catch |e| { _ = &e; result.* = .{ .temporary = .{} };
@@ -705,7 +715,7 @@ const err_pair = e.toJSWeak(globalThis);
             return JSPromise.rejectedPromise(globalThis, js_err).toJS();
 },
 .done => {
-return JSValue.false;
+return JSValue.@"false";
 },
 }
     }
@@ -1173,6 +1183,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool) type {
     requested_end: bool = false,
     has_backpressure: bool = false,
     end_len: usize = 0,
+    pending: WritablePending = .{},
     aborted: bool = false,
     onFirstWrite: ?OnFirstWriteFn = null,
     ctx: ?*anyopaque = null,
@@ -1217,6 +1228,15 @@ pub fn hasBackpressureAndIsTryEnd(self: @This()) bool {
             return (self.has_backpressure and (self.end_len > 0));
     }
 
+pub fn writableResult(self: *@This(), len: Blob.SizeType) Result.Writable {
+            if (((self.has_backpressure and (!self.done)) and (!self.requested_end))) {
+                self.pending.consumed = len;
+                self.pending.result = .{ .owned = len };
+                return .{ .pending = (&self.pending) };
+            }
+            return .{ .owned = len };
+    }
+
 pub fn sendWithoutAutoFlusher(self: *@This(), buf: []const u8) bool {
             _ = bun.assert((!self.done));
             defer {
@@ -1234,13 +1254,11 @@ pub fn sendWithoutAutoFlusher(self: *@This(), buf: []const u8) bool {
                 } else {
                     if ((self.res != null)) {
                         self.has_backpressure = true;
-                        _ = res.onWritable(self, onWritable);
                     }
                 }
                 return success;
             }
             self.end_len = 0;
-            _ = res.clearOnWritable();
             _ = self.handleFirstWriteIfNecessary();
             if (self.requested_end) {
                 if ((buf.len > 0)) {
@@ -1270,17 +1288,35 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             if (self.aborted) {
                 _ = self.signal.close(null);
                 if (self.flushPromise()) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                self.pending.result = .done;
+                _ = self.pending.run();
                 _ = self.finalize();
                 return false;
             }
+            if ((self.readableSlice().len == 0)) {
+                if (self.done) {
+                    _ = self.signal.close(null);
+                    if (self.flushPromise()) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                    self.pending.result = .{ .owned = self.pending.consumed };
+                    _ = self.pending.run();
+                    _ = self.finalize();
+                    return true;
+                }
+                if (self.flushPromise()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                self.pending.result = .{ .owned = self.pending.consumed };
+                _ = self.pending.run();
+                return true;
+            }
             var total_written: u64 = 0;
             _ = &total_written;
-            const to_write = @min(@as(Blob.SizeType, @truncate(write_offset)), (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf((self.buffer.len - 1))) == .int or @typeInfo(@TypeOf((self.buffer.len - 1))) == .comptime_int)) @as(Blob.SizeType, @enumFromInt((self.buffer.len - 1))) else @as(Blob.SizeType, (self.buffer.len - 1))));
+            const to_write = (if ((self.end_len > 0)) @min(@as(Blob.SizeType, @truncate(write_offset)), (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf((self.buffer.len - 1))) == .int or @typeInfo(@TypeOf((self.buffer.len - 1))) == .comptime_int)) @as(Blob.SizeType, @enumFromInt((self.buffer.len - 1))) else @as(Blob.SizeType, (self.buffer.len - 1)))) else 0);
             const chunk = self.readableSlice()[to_write..];
             if ((chunk.len == 0)) {
                 if (self.done) {
                     _ = self.signal.close(null);
-                    if (self.flushPromise()) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                    if (self.flushPromise()) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                    self.pending.result = .{ .owned = self.pending.consumed };
+                    _ = self.pending.run();
                     _ = self.finalize();
                     return true;
                 }
@@ -1295,13 +1331,18 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                         _ = res.clearOnWritable();
                     }
                     _ = self.signal.close(null);
-                    if (self.flushPromise()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                    if (self.flushPromise()) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                    self.pending.result = .{ .owned = self.pending.consumed };
+                    _ = self.pending.run();
                     _ = self.finalize();
                     return true;
                 }
             }
-            if (self.flushPromise()) |_| {} else |__ce_3| { _ = &__ce_3;  }
-            if ((((!self.done) and (!self.requested_end)) and (!self.hasBackpressure()))) {
+            const had_flush_waiter = (self.pending_flush != null);
+            if (self.flushPromise()) |_| {} else |__ce_5| { _ = &__ce_5;  }
+            self.pending.result = .{ .owned = self.pending.consumed };
+            _ = self.pending.run();
+            if (((((!self.done) and (!self.requested_end)) and (!self.hasBackpressure())) and (!had_flush_waiter))) {
                 if (((total_written > 0) and (self.readableSlice().len == 0))) {
                     _ = self.signal.ready(@as(Blob.SizeType, @truncate(total_written)), null);
                 }
@@ -1317,7 +1358,7 @@ pub fn start(self: *@This(), stream_start: bun.webcore.streams.Start) bun.sys.Ma
             }
             self.wrote = 0;
             self.wrote_at_start_of_flush = 0;
-            if (self.flushPromise()) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            if (self.flushPromise()) |_| {} else |__ce_6| { _ = &__ce_6;  }
             if ((self.buffer.cap == 0)) {
                 _ = bun.assert((self.pooled_buffer == null));
                 if (comptime FeatureFlags.http_buffer_pooling) {
@@ -1340,7 +1381,7 @@ else => {
 },
 }
             _ = self.buffer.clearRetainingCapacity();
-            if (self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) |_| {} else |__ce_5| { _ = &__ce_5; return .{ .err = sys.Error.oom }; }
+            if (self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) |_| {} else |__ce_7| { _ = &__ce_7; return .{ .err = sys.Error.oom }; }
             self.done = false;
             _ = self.signal.start();
             _ = log("start({d})", .{ self.highWaterMark });
@@ -1374,15 +1415,20 @@ pub fn flushFromJS(self: *@This(), globalThis: *JSGlobalObject, wait: bool) bun.
             }
             if (self.pending_flush) |prom| {
                 _ = &prom;
+                if ((((self.end_len == 0) and (!self.done)) and (self.readableSlice().len > 0))) {
+                    _ = self.send(self.readableSlice());
+                }
                 return .{ .result = prom.toJS() };
             }
-            if (((self.buffer.len == 0) or self.done)) {
+            if (self.done) {
                 return .{ .result = jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumberFromInt32(0)) };
             }
             if ((!self.hasBackpressureAndIsTryEnd())) {
                 const slice = self.readableSlice();
-                _ = assert((slice.len > 0));
-                if (self.send(slice)) {
+                if ((slice.len > 0)) {
+                    _ = self.send(slice);
+                }
+                if ((!self.has_backpressure)) {
                     return .{ .result = jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(slice.len)) };
                 }
             }
@@ -1417,21 +1463,21 @@ pub fn write(self: *@This(), data: Result) Result.Writable {
             _ = log("write({d})", .{ bytes.len });
             if (((self.buffer.len == 0) and (len >= self.highWaterMark))) {
                 if (self.send(bytes)) {
-                    return .{ .owned = len };
+                    return self.writableResult(len);
                 }
-                if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_6| { _ = &__ce_6; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_8| { _ = &__ce_8; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_7| { _ = &__ce_7; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_9| { _ = &__ce_9; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                     if (self.send(self.readableSlice())) {
-                        return .{ .owned = len };
+                        return self.writableResult(len);
                     }
                 } else {
-                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_8| { _ = &__ce_8; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                    if (self.buffer.write(self.allocator, bytes)) |_| {} else |__ce_10| { _ = &__ce_10; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 }
             }
             _ = self.registerAutoFlusher();
-            return .{ .owned = len };
+            return self.writableResult(len);
     }
 
 pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
@@ -1451,28 +1497,28 @@ pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
                 _ = &do_send;
                 if (strings.isAllASCII(bytes)) {
                     if (self.send(bytes)) {
-                        return .{ .owned = len };
+                        return self.writableResult(len);
                     }
                     do_send = false;
                 }
-                if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_9| { _ = &__ce_9; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 if (do_send) {
                     if (self.send(self.readableSlice())) {
-                        return .{ .owned = len };
+                        return self.writableResult(len);
                     }
                 }
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_10| { _ = &__ce_10; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_12| { _ = &__ce_12; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                     if (self.send(self.readableSlice())) {
-                        return .{ .owned = len };
+                        return self.writableResult(len);
                     }
                 } else {
-                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_11| { _ = &__ce_11; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
+                    if (self.buffer.writeLatin1(self.allocator, bytes)) |_| {} else |__ce_13| { _ = &__ce_13; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }
                 }
             }
             _ = self.registerAutoFlusher();
-            return .{ .owned = len };
+            return self.writableResult(len);
     }
 
 pub fn writeUTF16(self: *@This(), data: Result) Result.Writable {
@@ -1486,15 +1532,15 @@ pub fn writeUTF16(self: *@This(), data: Result) Result.Writable {
             }
             const bytes = data.slice();
             _ = log("writeUTF16({d})", .{ bytes.len });
-            const written = (blk_catch_12: { break :blk_catch_12 ((self.buffer.writeUTF16(self.allocator, @alignCast(std.mem.bytesAsSlice(u16, bytes)))) catch |__ce_12| { _ = &__ce_12; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+            const written = (blk_catch_14: { break :blk_catch_14 ((self.buffer.writeUTF16(self.allocator, @alignCast(std.mem.bytesAsSlice(u16, bytes)))) catch |__ce_14| { _ = &__ce_14; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
             const readable = self.readableSlice();
             if (((readable.len >= self.highWaterMark) or self.hasBackpressure())) {
                 if (self.send(readable)) {
-                    return .{ .owned = @as(Blob.SizeType, @intCast(written)) };
+                    return self.writableResult(@as(Blob.SizeType, @intCast(written)));
                 }
             }
             _ = self.registerAutoFlusher();
-            return .{ .owned = @as(Blob.SizeType, @intCast(written)) };
+            return self.writableResult(@as(Blob.SizeType, @intCast(written)));
     }
 
 pub fn markDone(self: *@This()) void {
@@ -1504,35 +1550,28 @@ pub fn markDone(self: *@This()) void {
 
 pub fn end(self: *@This(), e: ?sys.Error) bun.sys.Maybe(void) {
             _ = log("end({?f})", .{ e });
-            if (self.requested_end) {
-                return .success;
-            }
-            if (((self.done or (self.res == null)) or self.res.?.hasResponded())) {
-                _ = self.signal.close(e);
-                _ = self.markDone();
-                _ = self.finalize();
-                return .success;
-            }
-            self.requested_end = true;
-            const readable = self.readableSlice();
-            self.end_len = readable.len;
-            if ((readable.len == 0)) {
-                _ = self.signal.close(e);
-                _ = self.markDone();
-                _ = self.finalize();
-                return .success;
-            }
-            return .success;
+            switch (self.finish(self.globalThis, e)) {
+.err => |err_val| {
+return .{ .err = err_val };
+},
+.result => {
+return .success;
+},
+}
     }
 
 pub fn endFromJS(self: *@This(), globalThis: *JSGlobalObject) bun.sys.Maybe(JSValue) {
             _ = log("endFromJS()", .{});
+            return self.finish(globalThis, null);
+    }
+
+pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sys.Maybe(JSValue) {
             if (self.requested_end) {
                 return .{ .result = jsc.JSValue.jsNumber(0) };
             }
             if (((self.done or (self.res == null)) or self.res.?.hasResponded())) {
                 self.requested_end = true;
-                _ = self.signal.close(null);
+                _ = self.signal.close(e);
                 _ = self.markDone();
                 _ = self.finalize();
                 return .{ .result = jsc.JSValue.jsNumber(0) };
@@ -1559,8 +1598,8 @@ pub fn endFromJS(self: *@This(), globalThis: *JSGlobalObject) bun.sys.Maybe(JSVa
                 }
             }
             _ = self.markDone();
-            if (self.flushPromise()) |_| {} else |__ce_13| { _ = &__ce_13;  }
-            _ = self.signal.close(null);
+            if (self.flushPromise()) |_| {} else |__ce_15| { _ = &__ce_15;  }
+            _ = self.signal.close(e);
             _ = self.finalize();
             return .{ .result = jsc.JSValue.jsNumber(self.wrote) };
     }
@@ -1575,7 +1614,10 @@ pub fn abort(self: *@This()) void {
             self.res = null;
             _ = self.unregisterAutoFlusher();
             self.aborted = true;
-            if (self.flushPromise()) |_| {} else |__ce_14| { _ = &__ce_14;  }
+            if (self.flushPromise()) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            self.pending.result = .done;
+            _ = self.pending.run();
+            _ = self.pending.deinit();
             _ = self.finalize();
             if ((!self.signal.isDead())) {
                 {
@@ -1620,6 +1662,9 @@ pub fn onAutoFlush(self: *@This()) bool {
 
 pub fn destroy(self: *@This()) void {
             _ = log("destroy()", .{});
+            self.pending.result = .done;
+            _ = self.pending.run();
+            _ = self.pending.deinit();
             if (self.pending_flush) |prom| {
                 _ = &prom;
                 _ = prom.toJS().unprotect();

@@ -710,7 +710,9 @@ pub struct TopFormatter {
         let package_dir = bun.openDir(cache_dir, folder_name) catch not_found => brk: {
             if (not_found != error.ENOENT) return not_found;
 
-            const target_parts: [1]string = [ folder_name ];
+            let tmp_name_buf: [128]u8 = undefined;
+            const tmp_name = FileSystem.tmpname("tmp", &tmp_name_buf, bun.fastRandom()) catch unreachable;
+            const target_parts: [1]string = [ tmp_name ];
             const target = Path.joinAbsString(PackageManager.get().cache_directory_path, &target_parts, .auto);
             const fd_path = bun.getFdPath(.fromStdDir(repo_dir), &bufs.final_path_buf)?;
             const clone_argv: [8]string = [
@@ -725,6 +727,7 @@ pub struct TopFormatter {
             ];
 
             * = exec(allocator, env, &clone_argv, null) catch e => {
+                cache_dir.deleteTree(tmp_name) catch {};
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
@@ -735,11 +738,10 @@ pub struct TopFormatter {
                 return e;
             };
 
-            const folder_parts: [1]string = [ folder_name ];
-            const folder = Path.joinAbsString(PackageManager.get().cache_directory_path, &folder_parts, .auto);
-            const checkout_argv: [6]string = [ "git", "-C", folder, "checkout", "--quiet", resolved ];
+            const checkout_argv: [6]string = [ "git", "-C", target, "checkout", "--quiet", resolved ];
 
             * = exec(allocator, env, &checkout_argv, null) catch e => {
+                cache_dir.deleteTree(tmp_name) catch {};
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
@@ -749,18 +751,28 @@ pub struct TopFormatter {
                 ) catch unreachable;
                 return e;
             };
-            let dir = bun.openDir(cache_dir, folder_name)?;
-            dir.deleteTree(".git") catch {};
-
-            if (resolved.len > 0) insert_tag: {
-                const git_tag = dir.createFileZ(".bun-tag", { truncate: true }) catch break :insert_tag;
-                const _git_tag_guard = CloseGuard<@TypeOf(git_tag)>{ handle: git_tag };
-                git_tag.writeAll(resolved) catch {
-                    dir.deleteFileZ(".bun-tag") catch {};
+            {
+                let dir = bun.openDir(cache_dir, tmp_name) catch e => {
+                    cache_dir.deleteTree(tmp_name) catch {};
+                    return e;
                 };
+                defer dir.close();
+                dir.deleteTree(".git") catch {};
+
+                if (resolved.len > 0) insert_tag: {
+                    const git_tag = dir.createFileZ(".bun-tag", { truncate: true }) catch break :insert_tag;
+                    const _git_tag_guard = CloseGuard<@TypeOf(git_tag)>{ handle: git_tag };
+                    git_tag.writeAll(resolved) catch {
+                        dir.deleteFileZ(".bun-tag") catch {};
+                    };
+                }
             }
 
-            break :brk dir;
+            cache_dir.rename(tmp_name, folder_name) catch {
+                cache_dir.deleteTree(tmp_name) catch {};
+            };
+
+            break :brk bun.openDir(cache_dir, folder_name)?;
         };
         const _package_dir_guard = CloseGuard<@TypeOf(package_dir)>{ handle: package_dir };
 

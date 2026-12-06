@@ -1433,3 +1433,43 @@ pub fn removePlacedPackage(lockfile: *const Lockfile, tree_id: Lockfile.Tree.Id,
         if (nm_dir.deleteTree(alias)) |_| {} else |__ce_24| { _ = &__ce_24;  }
         _ = install.prune.pruneBins(lockfile.allocator, nm_fd);
 }
+
+pub fn nameIsSinglePathEntry(name: []const u8) bool {
+        if (((name.len >= bun.MAX_PATH_BYTES) or (!install.Dependency.isSafeInstallFolderName(name)))) {
+            return false;
+        }
+        var slashes: usize = 0;
+        _ = &slashes;
+        for (cp_iter_slice(name)) |c| {
+            _ = &c;
+            if ((c == 47)) {
+                slashes = (slashes + 1);
+            }
+        }
+        return (switch (slashes) {
+0 => true,
+1 => (name[0] == 64),
+else => false,
+});
+}
+
+pub fn aliasIsSafeInstallTarget(alias: []const u8) bool {
+        if ((!nameIsSinglePathEntry(alias))) {
+            return false;
+        }
+        var pkg_name: []const u8 = undefined;
+        _ = &pkg_name;
+        if (strings.indexOfChar(alias, 47)) |slash| {
+            _ = &slash;
+            if ((slash <= 1)) {
+                return false;
+            }
+            pkg_name = alias[(slash + 1)..];
+        } else {
+            if ((alias[0] == 64)) {
+                return false;
+            }
+            pkg_name = alias;
+        }
+        return ((!strings.hasPrefixComptime(pkg_name, ".")) and (!strings.eqlCaseInsensitiveASCIIICheckLength(pkg_name, "node_modules")));
+}

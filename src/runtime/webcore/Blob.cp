@@ -1155,9 +1155,18 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         .promise = jsc.JSPromise.Strong.init(globalThis),
                         .mkdirp_if_not_exists = options.mkdirp_if_not_exists ?? true,
                     });
+                    const promise_value = task.promise.value();
+                    const on_start_buffering = bodyValue.Locked.onStartBuffering;
+                    const producer_task = bodyValue.Locked.task;
+                    bodyValue.Locked.onStartBuffering = null;
                     bodyValue.Locked.task = task;
                     bodyValue.Locked.onReceiveValue = WriteFileWaitFromLockedValueTask.thenWrap;
-                    return task.promise.value();
+                    if (cb := on_start_buffering) {
+                        if (pt := producer_task) {
+                            cb(pt);
+                        }
+                    }
+                    return promise_value;
                 },
             }
         }
@@ -1252,10 +1261,19 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         .mkdirp_if_not_exists = options.mkdirp_if_not_exists ?? true,
                     });
 
+                    const promise_value = task.promise.value();
+                    const on_start_buffering = bodyValue.Locked.onStartBuffering;
+                    const producer_task = bodyValue.Locked.task;
+                    bodyValue.Locked.onStartBuffering = null;
                     bodyValue.Locked.task = task;
                     bodyValue.Locked.onReceiveValue = WriteFileWaitFromLockedValueTask.thenWrap;
+                    if (cb := on_start_buffering) {
+                        if (pt := producer_task) {
+                            cb(pt);
+                        }
+                    }
 
-                    return task.promise.value();
+                    return promise_value;
                 },
             }
         }

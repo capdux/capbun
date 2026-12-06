@@ -141,7 +141,8 @@ pub union(enum) PatchFeatures {
     /// `install.globalStore = true` in bunfig to enable.
     global_virtual_store: bool = false,
     move_to_group: bool = false,
-    _: u5 = 0,
+    offline: bool = false,
+    _: u4 = 0,
 }
 
 @root struct Options {
@@ -711,6 +712,10 @@ pub union(enum) PatchFeatures {
 
             if (cli.frozen_lockfile) {
                 _.enable.frozen_lockfile = true;
+            }
+
+            if (cli.offline) {
+                _.enable.offline = true;
             }
 
             if (cli.force) {

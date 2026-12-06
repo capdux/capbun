@@ -944,10 +944,10 @@ pub fn runTasks(
                             null,
                             logger.Loc.Empty,
                             manager.allocator,
-                            "{s} cloning repository for <b>{s}<r>",
+                            "{s} cloning repository for <b>{f}<r>",
                             .{
                                 @errorName(e),
-                                name,
+                                bun.fmt.redacted(bun.fmt.forTerminal(name)),
                             },
                         ) catch oom_err => bun.handleOom(oom_err);
                     }
@@ -1279,6 +1279,21 @@ pub fn generateNetworkTaskForTarball(
     patch_name_and_version_hash: u64?,
     authorization: NetworkTask.Authorization,
 ): NetworkTask.ForTarballError!(*NetworkTask)? {
+    if (client.options.enable.offline) {
+        if (is_required && !client.networkTaskHasFailed(task_id)) {
+            * = client.hasCreatedNetworkTask(task_id, true);
+            client.markNetworkTaskFailed(task_id);
+            client.log.addErrorFmt(
+                null,
+                logger.Loc.Empty,
+                client.allocator,
+                "--offline: \"{f}\" is not in the cache",
+                .{ bun.fmt.redacted(bun.fmt.forTerminal(client.lockfile.str(&package.name))) },
+            ) catch oom => bun.handleOom(oom);
+        }
+        return null;
+    }
+
     if (client.hasCreatedNetworkTask(task_id, is_required)) {
         return null;
     }

@@ -723,6 +723,10 @@ pub fn installWithManager(
     bun.install.update_transitive.printKeptPatched(manager);
     transitive.printPlan(manager, &direct_deps_before, named_moved.items);
 
+    if (manager.lockfile.packages.len > 0) {
+        package_json_write_back.foldResolvedPositionals(manager);
+    }
+
     // This operation doesn't perform any I/O, so it should be relatively cheap.
     const lockfile_before_clean = manager.lockfile;
 
@@ -752,7 +756,6 @@ pub fn installWithManager(
         }
 
         manager.verifyResolutions(log_level);
-
         package_json_write_back.editAfterResolve(manager)?;
 
         if (manager.options.security_scanner != null) {

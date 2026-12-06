@@ -677,39 +677,49 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             if ((not_found != error.ENOENT)) {
                 return not_found;
             }
-            const target_parts: [1][]const u8 = .{ folder_name };
+            var tmp_name_buf: [128]u8 = undefined;
+            _ = &tmp_name_buf;
+            const tmp_name = ((FileSystem.tmpname("tmp", (&tmp_name_buf), bun.fastRandom())) catch unreachable);
+            const target_parts: [1][]const u8 = .{ tmp_name };
             const target = Path.joinAbsString(PackageManager.get().cache_directory_path, (&target_parts), .auto);
             const fd_path = try bun.getFdPath(.fromStdDir(repo_dir), (&bufs.final_path_buf));
             const clone_argv: [8][]const u8 = .{ "git", "clone", "-c", "core.longpaths=true", "--quiet", "--no-checkout", fd_path, target };
-            if (exec(allocator, env, (&clone_argv), null)) |_| {} else |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{f}\" failed", .{ bun.fmt.forTerminal(name) })) catch unreachable;
+            if (exec(allocator, env, (&clone_argv), null)) |_| {} else |e| { _ = &e; if (cache_dir.deleteTree(tmp_name)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+            _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git clone\" for \"{f}\" failed", .{ bun.fmt.forTerminal(name) })) catch unreachable;
             return e; }
-            const folder_parts: [1][]const u8 = .{ folder_name };
-            const folder = Path.joinAbsString(PackageManager.get().cache_directory_path, (&folder_parts), .auto);
-            const checkout_argv: [6][]const u8 = .{ "git", "-C", folder, "checkout", "--quiet", resolved };
-            if (exec(allocator, env, (&checkout_argv), null)) |_| {} else |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git checkout\" for \"{f}\" failed", .{ bun.fmt.forTerminal(name) })) catch unreachable;
+            const checkout_argv: [6][]const u8 = .{ "git", "-C", target, "checkout", "--quiet", resolved };
+            if (exec(allocator, env, (&checkout_argv), null)) |_| {} else |e| { _ = &e; if (cache_dir.deleteTree(tmp_name)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+            _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"git checkout\" for \"{f}\" failed", .{ bun.fmt.forTerminal(name) })) catch unreachable;
             return e; }
-            var dir = try bun.openDir(cache_dir, folder_name);
-            _ = &dir;
-            if (dir.deleteTree(".git")) |_| {} else |__ce_16| { _ = &__ce_16;  }
-            if ((resolved.len > 0)) {
-                _ = insert_tag: {
-                const git_tag = (blk_catch_17: { break :blk_catch_17 ((dir.createFileZ(".bun-tag", .{ .truncate = true })) catch |__ce_17| { _ = &__ce_17; break :insert_tag; }); });
-                var _git_tag_guard = CloseGuard(@TypeOf(git_tag)){ .handle = git_tag };
-                _ = &_git_tag_guard;
-                var ___git_tag_guard_moved = false; _ = &___git_tag_guard_moved;
-                defer if (!___git_tag_guard_moved) { ___git_tag_guard_moved = true; const __T = @TypeOf(_git_tag_guard); if (@typeInfo(__T) == .optional) { if (_git_tag_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _git_tag_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _git_tag_guard; _drop_val.__cp_deinit(); } };
-                break :insert_tag (blk_catch_18: { break :blk_catch_18 ((git_tag.writeAll(resolved)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 (blk_catch_19: { break :blk_catch_19 ((dir.deleteFileZ(".bun-tag")) catch |__ce_19| { _ = &__ce_19;  }); }); }); });
+            {
+                var dir = (blk_catch_19: { break :blk_catch_19 ((bun.openDir(cache_dir, tmp_name)) catch |e| { _ = &e; if (cache_dir.deleteTree(tmp_name)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                return e; }); });
+                _ = &dir;
+                defer {
+                _ = dir.close();
+                }
+                if (dir.deleteTree(".git")) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if ((resolved.len > 0)) {
+                    _ = insert_tag: {
+                    const git_tag = (blk_catch_22: { break :blk_catch_22 ((dir.createFileZ(".bun-tag", .{ .truncate = true })) catch |__ce_22| { _ = &__ce_22; break :insert_tag; }); });
+                    var _git_tag_guard = CloseGuard(@TypeOf(git_tag)){ .handle = git_tag };
+                    _ = &_git_tag_guard;
+                    var ___git_tag_guard_moved = false; _ = &___git_tag_guard_moved;
+                    defer if (!___git_tag_guard_moved) { ___git_tag_guard_moved = true; const __T = @TypeOf(_git_tag_guard); if (@typeInfo(__T) == .optional) { if (_git_tag_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _git_tag_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _git_tag_guard; _drop_val.__cp_deinit(); } };
+                    break :insert_tag (blk_catch_23: { break :blk_catch_23 ((git_tag.writeAll(resolved)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 (blk_catch_24: { break :blk_catch_24 ((dir.deleteFileZ(".bun-tag")) catch |__ce_24| { _ = &__ce_24;  }); }); }); });
 
 };
+                }
             }
-            break :brk dir;
+            if (cache_dir.rename(tmp_name, folder_name)) |_| {} else |__ce_25| { _ = &__ce_25; if (cache_dir.deleteTree(tmp_name)) |_| {} else |__ce_26| { _ = &__ce_26;  } }
+            break :brk try bun.openDir(cache_dir, folder_name);
 }; }); });
             _ = &package_dir;
             var _package_dir_guard = CloseGuard(@TypeOf(package_dir)){ .handle = package_dir };
             _ = &_package_dir_guard;
             var ___package_dir_guard_moved = false; _ = &___package_dir_guard_moved;
             defer if (!___package_dir_guard_moved) { ___package_dir_guard_moved = true; const __T = @TypeOf(_package_dir_guard); if (@typeInfo(__T) == .optional) { if (_package_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _package_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _package_dir_guard; _drop_val.__cp_deinit(); } };
-            const json_res = (blk_catch_20: { break :blk_catch_20 ((bun.sys.File.readFileFrom(package_dir, "package.json", allocator).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
+            const json_res = (blk_catch_27: { break :blk_catch_27 ((bun.sys.File.readFileFrom(package_dir, "package.json", allocator).unwrap()) catch |e| { _ = &e; if ((e == error.ENOENT)) {
                 return .{ .url = url, .resolved = resolved };
             }
             _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to open: {s}", .{ name, @errorName(e) })) catch unreachable;
@@ -720,7 +730,7 @@ pub fn checkout(allocator: std.mem.Allocator, env: DotEnv.Map, log: *logger.Log,
             _ = &_json_file_guard;
             var ___json_file_guard_moved = false; _ = &___json_file_guard_moved;
             defer if (!___json_file_guard_moved) { ___json_file_guard_moved = true; const __T = @TypeOf(_json_file_guard); if (@typeInfo(__T) == .optional) { if (_json_file_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _json_file_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _json_file_guard; _drop_val.__cp_deinit(); } };
-            const json_path = (blk_catch_22: { break :blk_catch_22 ((json_file.getPath((&bufs.json_path_buf)).unwrap()) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable;
+            const json_path = (blk_catch_29: { break :blk_catch_29 ((json_file.getPath((&bufs.json_path_buf)).unwrap()) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "\"package.json\" for \"{s}\" failed to resolve: {s}", .{ name, @errorName(e) })) catch unreachable;
             return error.InstallFailed; }); });
             const ret_json_path = try FileSystem.instance.dirname_store.append(@TypeOf(json_path), json_path);
             return .{ .url = url, .resolved = resolved, .json = .{ .path = ret_json_path, .buf = json_buf } };

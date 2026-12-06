@@ -75,32 +75,6 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
-pub const EscapeVal = enum {
-    @"/",
-    @"\\",
-    @" ",
-    @"\\n",
-    @"\\r",
-    @"\\t",
-    other,
-    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
-    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
-    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
-
-pub fn escaped(self: EscapeVal) ?[]const u8 {
-            return (switch (self) {
-.@"/" => "%2F",
-.@"\\" => "%5c",
-.@" " => "%20",
-.@"\\n" => "%0A",
-.@"\\r" => "%0D",
-.@"\\t" => "%09",
-.other => null,
-});
-    }
-};
-
 pub const PatchArgKind = enum {
     path,
     name_and_version,
@@ -266,6 +240,25 @@ const Lockfile = bun.install.Lockfile;
 const Package = Lockfile.Package;
 const PackageManager = bun.install.PackageManager;
 const Options = PackageManager.Options;
+
+pub fn escapedPatchChar(c: u8) ?[]const u8 {
+        return (switch (c) {
+'/' => "%2F",
+'\\' => "%5c",
+' ' => "%20",
+10 => "%0A",
+13 => "%0D",
+9 => "%09",
+':' => "%3A",
+'?' => "%3F",
+'*' => "%2A",
+'"' => "%22",
+'<' => "%3C",
+'>' => "%3E",
+'|' => "%7C",
+else => null,
+});
+}
 
 pub fn nodeModulesFolderForDependencyIDs(iterator: *Lockfile.Tree.Iterator(.node_modules), ids: []const IdPair) !?Lockfile.Tree.Iterator(.node_modules).Next {
         while (iterator.next(null)) |node_modules| {
@@ -848,31 +841,12 @@ return .{ .err = e };
         return .{ .result = std.mem.trimRight(u8, version, " \n\r\t") };
 }
 
-pub fn initEscapeTable() [256]EscapeVal {
-        var table: [256]EscapeVal = undefined;
-        _ = &table;
-        var i: usize = 0;
-        _ = &i;
-        while ((i < 256)) : (i = (i + 1)) {
-            table[cp_cast_int(usize, i)] = .other;
-        }
-        const ty = @typeInfo(EscapeVal);
-        inline for (ty.@"enum".fields) |field| {
-            if (((if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name).len == 1)) {
-                const c = (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else field.name)[0];
-                table[cp_cast_int(usize, c)] = @enumFromInt((if (@typeInfo(@TypeOf(field)) == .@"enum") @intFromEnum(field) else field.value));
-            }
-        }
-        return table;
-}
-
 pub fn escapePatchFilename(allocator: std.mem.Allocator, name: []const u8) ?[]const u8 {
-        const ESCAPE_TABLE: [256]EscapeVal = initEscapeTable();
         var count: usize = 0;
         _ = &count;
         for (cp_iter_slice(name)) |c| {
             _ = &c;
-            if (ESCAPE_TABLE[@as(usize, @intCast(c))].escaped()) |esc| {
+            if (escapedPatchChar(c)) |esc| {
                 _ = &esc;
                 count = (count + esc.len);
             } else {
@@ -888,9 +862,14 @@ pub fn escapePatchFilename(allocator: std.mem.Allocator, name: []const u8) ?[]co
         _ = &i;
         for (cp_iter_slice(name)) |c| {
             _ = &c;
-            const e = ((ESCAPE_TABLE[@as(usize, @intCast(c))].escaped()) orelse ((&.{ c })));
-            _ = @memcpy(buf[i..][0..e.len], e);
-            i = (i + e.len);
+            if (escapedPatchChar(c)) |esc| {
+                _ = &esc;
+                _ = @memcpy(buf[i..][0..esc.len], esc);
+                i = (i + esc.len);
+            } else {
+                buf[cp_cast_int(usize, i)] = c;
+                i = (i + 1);
+            }
         }
         return buf;
 }

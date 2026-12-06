@@ -384,6 +384,42 @@ namespace uWS
             return false;
         }
 
+        bool hasConnectionClose()
+        {
+            if (!bf.mightHave("connection")) {
+                return false;
+            }
+            for (Header *h = headers; (++h)->key.length();) {
+                if (h->key.length() == 10 && !strncmp(h->key.data(), "connection", 10)) {
+                    const auto v = h->value;
+                    size_t pos = 0;
+                    while (pos < v.length()) {
+                        while (pos < v.length() && (v[pos] == ' ' || v[pos] == '\t')) pos++;
+                        size_t tokenStart = pos;
+                        bool hitControl = false;
+                        while (pos < v.length() && v[pos] != ',') {
+                            unsigned char c = (unsigned char)v[pos];
+                            if ((c < 0x20 && c != '\t') || c == 0x7f) {
+                                hitControl = true;
+                                break;
+                            }
+                            pos++;
+                        }
+                        size_t tokenEnd = pos;
+                        while (tokenEnd > tokenStart && (v[tokenEnd - 1] == ' ' || v[tokenEnd - 1] == '\t')) tokenEnd--;
+                        if (!hitControl && (tokenEnd - tokenStart) == 5 && strncasecmp(v.data() + tokenStart, "close", 5) == 0) {
+                            return true;
+                        }
+                        if (hitControl) {
+                            break;
+                        }
+                        if (pos < v.length() && v[pos] == ',') pos++;
+                    }
+                }
+            }
+            return false;
+        }
+
 
         std::string_view getUrl()
         {
@@ -473,6 +509,11 @@ namespace uWS
         uint16_t chunkExtensionBytes = 0;
 
         const size_t MAX_FALLBACK_SIZE = BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
+
+    protected:
+        bool isClosing = false;
+
+    private:
 
         /* Returns UINT64_MAX on error. Maximum 999999999 is allowed. */
         static uint64_t toUnsignedInteger(std::string_view str) {
@@ -920,6 +961,10 @@ namespace uWS
         data[length + 1] = 'a'; /* Anything that is not \n, to trigger "invalid request" */
         req->ancientHttp = false;
         for (;length;) {
+            if (isClosing) {
+                consumedTotal += length;
+                break;
+            }
             auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize);
             if(result.isError()) {
                 return result;
@@ -1115,6 +1160,9 @@ public:
         /* This resets BloomFilter by construction, but later we also reset it again.
         * Optimize this to skip resetting twice (req could be made global) */
         HttpRequest req;
+        if (remainingStreamingBytes == 0 && isClosing) {
+            return HttpParserResult::success(0, user);
+        }
         if (remainingStreamingBytes) {
             if (isConnectRequest) {
                 dataHandler(user, std::string_view(data, length), false);
@@ -1232,6 +1280,10 @@ public:
                 }
                 return HttpParserResult::success(0, user);
             }
+        }
+
+        if (remainingStreamingBytes == 0 && isClosing) {
+            return HttpParserResult::success(0, user);
         }
 
         HttpParserResult consumed = fenceAndConsumePostPadded<false>(maxHeaderSize, isConnectRequest, requireHostHeader, useStrictMethodValidation, data, length, user, reserved, &req, requestHandler, dataHandler);

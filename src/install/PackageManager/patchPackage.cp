@@ -52,26 +52,23 @@ pub struct PatchTagGuard {
     }
 }
 
-pub enum EscapeVal {
-    @"/",
-    @"\\",
-    @" ",
-    @"\\n",
-    @"\\r",
-    @"\\t",
-    other,
-
-    pub fn escaped(): string? {
-        return switch (_) {
-            .@"/" => "%2F",
-            .@"\\" => "%5c",
-            .@" " => "%20",
-            .@"\\n" => "%0A",
-            .@"\\r" => "%0D",
-            .@"\\t" => "%09",
-            .other => null,
-        };
-    }
+fn escapedPatchChar(c: u8): string? {
+    return switch (c) {
+        '/' => "%2F",
+        '\\' => "%5c",
+        ' ' => "%20",
+        '\n' => "%0A",
+        '\r' => "%0D",
+        '\t' => "%09",
+        ':' => "%3A",
+        '?' => "%3F",
+        '*' => "%2A",
+        '"' => "%22",
+        '<' => "%3C",
+        '>' => "%3E",
+        '|' => "%7C",
+        else => null,
+    };
 }
 
 pub struct Truncate {
@@ -777,27 +774,10 @@ fn patchCommitGetVersion(
     return { result: std.mem.trimRight(u8, version, " \n\r\t") };
 }
 
-fn initEscapeTable(): [256]EscapeVal {
-    let table: [256]EscapeVal = undefined;
-    let i: usize = 0;
-    while (i < 256) : (i += 1) {
-        table[i] = .other;
-    }
-    const ty = @typeInfo(EscapeVal);
-    inline for (field of ty.@"enum".fields) {
-        if (field.name.len == 1) {
-            const c = field.name[0];
-            table[c] = @enumFromInt(field.value);
-        }
-    }
-    return table;
-}
-
 fn escapePatchFilename(allocator: std.mem.Allocator, name: string): string? {
-    const ESCAPE_TABLE: [256]EscapeVal = initEscapeTable();
     let count: usize = 0;
     for (c of name) {
-        if (esc := ESCAPE_TABLE[c].escaped()) {
+        if (esc := escapedPatchChar(c)) {
             count += esc.len;
         } else {
             count += 1;
@@ -807,9 +787,13 @@ fn escapePatchFilename(allocator: std.mem.Allocator, name: string): string? {
     let buf = bun.handleOom(allocator.alloc(u8, count));
     let i: usize = 0;
     for (c of name) {
-        const e = ESCAPE_TABLE[c].escaped() ?? &[c];
-        @memcpy(buf[i..][0..e.len], e);
-        i += e.len;
+        if (esc := escapedPatchChar(c)) {
+            @memcpy(buf[i..][0..esc.len], esc);
+            i += esc.len;
+        } else {
+            buf[i] = c;
+            i += 1;
+        }
     }
     return buf;
 }

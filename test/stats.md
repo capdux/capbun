@@ -56,6 +56,9 @@
 - **2026-12-06 Batches 664A–665A 新增转绿（`release` 实测，累计 `1,815` 绿 + `349` 冻结 = `2,164 / 2,339 (92.5%)`，剩余 `175`）**：
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.34s; 同步上游 `64*1024` 合成内存上限)
   - 进展（未全绿）：`redacted-config-logs.test.ts` 46->53 pass (`0x0` 崩溃清零)；`isolation.test.ts` 21->30 pass / 20 fail（40s 跑完不超时）
+- **2026-12-06 Batches 686A–699A 新增转绿（`release` 实测，累计 `1,822` 绿 + `349` 冻结 = `2,171 / 2,339 (92.8%)`，剩余 `168`）**：
+  - `test/cli/install/redacted-config-logs.test.ts` (98 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.58s; `audit_command`/`dependency`/`PackageInstaller`/`PackageManagerEnqueue`/`package_json_write_back`/`PackageManagerResolution`/`yarn`/`pnpm` `splitPnpmVersionAndMaybeName`/`npm_lock` 缺失依赖警告/`--offline`)
+  - 进展（未全绿）：`test/js/bun/http/serve.test.ts` 新增 30+ 用例转绿（`response framing` 42/42、`request body backpressure` 6/6、`type: direct` 4/4、`Response(ReadableStream)`+`async generator` 背压 3/3、`Connection: close` 管线与 `Host` 校验 12/12、`Response.error()` 6/6、重复请求头合并）
 - **2026-12-06 Batches 680A–685A 进展（`release` 实测，累计维持 `2,170 / 2,339 (92.8%)`，剩余 `169`）**：
   - `test/js/web/fetch/fetch-http3-client.test.ts` 69->77 pass / 5 fail（落地 `Bun.FetchSession`、`PoolOptions`、`HTTPContext`/`HTTPThread` `pool_id` 隔离、`h3_client` GOAWAY 与幂等重放规则）
   - `test/cli/install/redacted-config-logs.test.ts` 66->85 pass / 13 fail（`repository`/`PackageManagerTask`/`runTasks`/`patchPackage`/`picohttp`/`tree_printer`/`extract_tarball`/`resolution`/`update_scope`/`CommandLineArguments`/`PackageJSONEditor`/`install_with_manager`/`pm_view_command`/`audit_command`/`Tree`）

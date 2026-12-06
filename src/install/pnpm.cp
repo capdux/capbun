@@ -129,6 +129,11 @@ fn removeSuffix(path: []const u8): []const u8 {
     return path;
 }
 
+fn splitPnpmVersionAndMaybeName(str: []const u8): [[]const u8, ([]const u8)?] {
+    if (strings.contains(str, "://")) return [str, null];
+    return Dependency.splitVersionAndMaybeName(str);
+}
+
 fn invalidPnpmLockfile(): anyerror {
     return error.InvalidPnpmLockfile;
 }
@@ -755,7 +760,6 @@ pub fn migratePnpmLockfile(
     const pkgs = lockfile.packages.slice();
     const pkg_deps = pkgs.items(.dependencies);
     const pkg_names = pkgs.items(.name);
-    * = pkg_names;
     const pkg_resolutions = pkgs.items(.resolution);
 
     {
@@ -792,7 +796,7 @@ pub fn migratePnpmLockfile(
             if (strings.hasPrefixComptime(version_maybe_alias, "npm:")) {
                 version_maybe_alias = version_maybe_alias["npm:".len..];
             }
-            const split_res = Dependency.splitVersionAndMaybeName(version_maybe_alias);
+            const split_res = splitPnpmVersionAndMaybeName(version_maybe_alias);
             const version = split_res[0];
             const has_alias = split_res[1];
             const version_without_suffix = removeSuffix(version);
@@ -818,7 +822,13 @@ pub fn migratePnpmLockfile(
             })?;
 
             const pkg_id_opt = pkg_map.get(res_buf.items);
-            if (pkg_id_opt == null) return invalidPnpmLockfile();
+            if (pkg_id_opt == null) {
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "pnpm-lock.yaml has no package entry '{f}' for dependency '{f}' of importer '.'", .{
+                    bun.fmt.redacted(bun.fmt.forTerminal(res_buf.items)),
+                    bun.fmt.forTerminal(dep_name),
+                })?;
+                return error.PnpmLockfileUnresolvableDependency;
+            }
             const pkg_id = pkg_id_opt.?;
 
             lockfile.buffers.resolutions.items[dep_id] = pkg_id;
@@ -852,7 +862,7 @@ pub fn migratePnpmLockfile(
             if (strings.hasPrefixComptime(version_maybe_alias, "npm:")) {
                 version_maybe_alias = version_maybe_alias["npm:".len..];
             }
-            const split_res = Dependency.splitVersionAndMaybeName(version_maybe_alias);
+            const split_res = splitPnpmVersionAndMaybeName(version_maybe_alias);
             const version = split_res[0];
             const has_alias = split_res[1];
             const version_without_suffix = removeSuffix(version);
@@ -878,7 +888,14 @@ pub fn migratePnpmLockfile(
             })?;
 
             const res_pkg_id_opt = pkg_map.get(res_buf.items);
-            if (res_pkg_id_opt == null) return invalidPnpmLockfile();
+            if (res_pkg_id_opt == null) {
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "pnpm-lock.yaml has no package entry '{f}' for dependency '{f}' of importer '{f}'", .{
+                    bun.fmt.redacted(bun.fmt.forTerminal(res_buf.items)),
+                    bun.fmt.forTerminal(dep_name),
+                    bun.fmt.forTerminal(workspace_path),
+                })?;
+                return error.PnpmLockfileUnresolvableDependency;
+            }
             const res_pkg_id = res_pkg_id_opt.?;
 
             lockfile.buffers.resolutions.items[dep_id] = res_pkg_id;
@@ -899,7 +916,7 @@ pub fn migratePnpmLockfile(
             if (strings.hasPrefixComptime(version_maybe_alias, "npm:")) {
                 version_maybe_alias = version_maybe_alias["npm:".len..];
             }
-            const split_res = Dependency.splitVersionAndMaybeName(version_maybe_alias);
+            const split_res = splitPnpmVersionAndMaybeName(version_maybe_alias);
             const version = split_res[0];
             const has_alias = split_res[1];
             const version_without_suffix = removeSuffix(version);
@@ -929,7 +946,15 @@ pub fn migratePnpmLockfile(
             })?;
 
             const res_pkg_id_opt = pkg_map.get(res_buf.items);
-            if (res_pkg_id_opt == null) return invalidPnpmLockfile();
+            if (res_pkg_id_opt == null) {
+                const pkg_name = pkg_names[pkg_id].slice(string_buf);
+                log.addErrorFmt(null, logger.Loc.Empty, allocator, "pnpm-lock.yaml has no package entry '{f}' for dependency '{f}' of package '{f}'", .{
+                    bun.fmt.redacted(bun.fmt.forTerminal(res_buf.items)),
+                    bun.fmt.forTerminal(dep.name.slice(string_buf)),
+                    bun.fmt.forTerminal(pkg_name),
+                })?;
+                return error.PnpmLockfileUnresolvableDependency;
+            }
             const res_pkg_id = res_pkg_id_opt.?;
 
             lockfile.buffers.resolutions.items[dep_id] = res_pkg_id;
@@ -1055,7 +1080,7 @@ fn parseAppendPackageDependencies(
             const version_without_suffix = removeSuffix(version_str);
 
             // pnpm-lock.yaml does not prefix aliases with npm: in snapshots
-            const split_res = Dependency.splitVersionAndMaybeName(version_without_suffix);
+            const split_res = splitPnpmVersionAndMaybeName(version_without_suffix);
             const has_alias = split_res[1];
 
             let alias: ExternalString? = null;

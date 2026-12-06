@@ -2126,3 +2126,7 @@
 ## 2026-12-06 Batches 680A–685A 技术要点
 1. **`Bun.FetchSession` 连接池隔离**：通过原子递增 `pool.id`（默认 `0`）隔离 TCP/TLS/H3 连接池，`SessionHold` 持有 `FetchSession` 直到 `FetchTasklet.clearData` 完成，`close()`/`@@dispose`/析构触发 `HTTPThread.schedulePoolClose` 异步清理空闲连接。
 2. **安装器与审计脱敏收口**：`resolution.cp` 补齐 `StoreURLFormatter` 对 `.bun/<key>` 隐去凭据；`repository.cp` + `PackageManagerTask.cp` + `runTasks.cp` 汇总 git clone stderr 并经 `redacted(escapeControlCharsMultiline(...))` 统一脱敏；`audit_command.cp` 按 scope 分组路由到对应 registry。
+
+## 2026-12-06 Batches 686A–699A 技术要点
+1. **`pnpm` / `npm` / `yarn` 迁移脱敏与 `--offline`**：`yarn.cp` 改用 `log_level.isVerbose()` 兼容非 TTY 下的 `.verbose_no_progress`；`pnpm.cp` 新增 `splitPnpmVersionAndMaybeName` 避免 URL 中的 `@` 被误拆并补齐 `PnpmLockfileUnresolvableDependency` 日志；`npm_lock.cp` 补齐缺失依赖警告；`package_json_write_back.cp` 将 `foldResolvedPositionals` 前移至 `cleanWithLogger` 之前。
+2. **`Bun.serve` 流背压与 `Connection: close` 管线**：`ByteStream.cp` 增加 `on_drained` 暂停/恢复请求体；`streams.cp` `HTTPServerWritable` 增加 `WritablePending` 并在 `ReadableStreamInternals.ts` 对 `sink.write` 与 `controller.write` 异步等待背压；`HttpParser.h` 增加 `hasConnectionClose()` RFC 9110 token 解析与 `isClosing` 截断后续管线/畸形字节。

@@ -336,7 +336,7 @@ private:
 
 
                 /* Mark this response as connectionClose if ancient or connection: close */
-                if (httpRequest->isAncient() || httpRequest->getHeader("connection").length() == 5 || httpResponseData->sawConnectionClose) {
+                if (httpRequest->isAncient() || httpRequest->hasConnectionClose() || httpResponseData->sawConnectionClose) {
                     httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
                 }
 
@@ -388,6 +388,10 @@ private:
             /* If we have not responded and we have a data handler, we need to timeout to enfore client sending the data */
             if (!((HttpResponse<SSL> *) s)->hasResponded() && httpResponseData->inStream) {
                 ((HttpResponse<SSL> *) s)->resetTimeout();
+            }
+
+            if (!httpResponseData->socketData && (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)) {
+                httpResponseData->isClosing = true;
             }
 
             /* Continue parsing */

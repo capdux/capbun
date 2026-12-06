@@ -960,7 +960,10 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
     }
 
     for (var i = 0, values = many.value, length = many.value.length; i < length; i++) {
-      sink.write(values[i]);
+      var written = sink.write(values[i]);
+      if ($isPromise(written)) {
+        await written;
+      }
     }
 
     var streamState = $getByIdDirectPrivate(stream, "state");
@@ -976,7 +979,10 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative)
         return sink.end();
       }
 
-      sink.write(value);
+      var written = sink.write(value);
+      if ($isPromise(written)) {
+        await written;
+      }
     }
   } catch (e) {
     didThrow = true;
@@ -2173,7 +2179,11 @@ export function readableStreamFromAsyncIterator(target, fn) {
 
         if (!$isUndefinedOrNull(value)) {
           shouldThrowToIter = true;
-          controller.write(value);
+          const writeResult = controller.write(value);
+          if ($isPromise(writeResult)) {
+            await writeResult;
+            if (cancelled) return;
+          }
         }
       }
     } catch (e) {

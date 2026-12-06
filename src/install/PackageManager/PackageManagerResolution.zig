@@ -312,10 +312,25 @@ pub fn verifyResolutions(client: *PackageManager, log_level: PackageManager.Opti
                     continue;
                 }
                 if ((log_level != .silent)) {
-                    if (((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).isEmpty() or strings.eqlLong((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf), failed_dep.version.literal.slice(string_buf), true))) {
-                        _ = Output.errGeneric("<b>{f}<r><d> failed to resolve<r>", .{ bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf)) });
+                    if ((failed_dep.version.tag == .catalog)) {
+                        const catalog_name = (if (@typeInfo(@TypeOf(failed_dep.version)) == .@"enum") @intFromEnum(failed_dep.version) else failed_dep.version.value).catalog.slice(string_buf);
+                        const is_default = ((catalog_name.len == 0) or std.mem.eql(u8, catalog_name, "default"));
+                        const catalog_exists = (is_default or (lockfile.catalogs.getGroup(string_buf, (if (@typeInfo(@TypeOf(failed_dep.version)) == .@"enum") @intFromEnum(failed_dep.version) else failed_dep.version.value).catalog, string_buf) != null));
+                        if ((!catalog_exists)) {
+                            _ = Output.errGeneric("<b>{f}@{f}<r>: there is no catalog named \"{f}\" in the root package.json", .{ bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(catalog_name)) });
+                        } else {
+                            if (is_default) {
+                                _ = Output.errGeneric("<b>{f}@{f}<r> not in catalog", .{ bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf))) });
+                            } else {
+                                _ = Output.errGeneric("<b>{f}@{f}<r> not in catalog \"{f}\"", .{ bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(catalog_name)) });
+                            }
+                        }
                     } else {
-                        _ = Output.errGeneric("<b>{f}<r><d>@<b>{f}<r><d> failed to resolve<r>", .{ bun.fmt.forTerminal((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf)), bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf)) });
+                        if (((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).isEmpty() or strings.eqlLong((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf), failed_dep.version.literal.slice(string_buf), true))) {
+                            _ = Output.errGeneric("<b>{f}<r><d> failed to resolve<r>", .{ bun.fmt.redacted(bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf))) });
+                        } else {
+                            _ = Output.errGeneric("<b>{f}<r><d>@<b>{f}<r><d> failed to resolve<r>", .{ bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(failed_dep)) == .@"enum" or @typeInfo(@TypeOf(failed_dep)) == .@"union") @tagName(failed_dep) else failed_dep.name).slice(string_buf))), bun.fmt.redacted(bun.fmt.forTerminal(failed_dep.version.literal.fmt(string_buf))) });
+                        }
                     }
                 }
                 any_failed = true;

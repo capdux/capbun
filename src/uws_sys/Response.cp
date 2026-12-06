@@ -181,6 +181,10 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
             uws_res_resume(ssl_flag, _.downcast());
         }
 
+        fn @"resume"(*_) {
+            uws_res_resume(ssl_flag, _.downcast());
+        }
+
         fn writeContinue(*_) {
             uws_res_write_continue(ssl_flag, _.downcast());
         }

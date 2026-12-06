@@ -2753,3 +2753,7 @@
 ## 2026-12-06 Batches 680A–685A (`fetch-http3-client` 77/82, `redacted-config-logs` 85/98)
 - `Bun.FetchSession`: 新增 `src/runtime/webcore/fetch_session.classes.ts`、`src/runtime/webcore/fetch/FetchSession.cp` (`.zig`)；接入 `webcore.cp`、`generated_classes_list.cp`、`BunObject.cp`/`cpp`/`+exports.h`、`fetch.cp`、`FetchTasklet.cp`；`http.cp`/`AsyncHTTP.cp`/`HTTPContext.cp`/`HTTPThread.cp` 新增 `PoolOptions` 与 `schedulePoolClose`；`quic.{h,c}`/`uws_sys/quic/{Stream,Socket}.cp`/`h3_client/{Stream,ClientSession,ClientContext,callbacks}.cp` 补齐 `pool_id`、GOAWAY 与幂等重放。
 - `redacted-config-logs`: 更新 `repository.cp`、`PackageManagerTask.cp`、`runTasks.cp`、`patchPackage.cp`、`picohttp.cp`、`tree_printer.cp`、`extract_tarball.cp`、`resolution.cp`、`update_scope.cp`、`CommandLineArguments.cp`、`PackageJSONEditor.cp`、`install_with_manager.cp`、`pm_view_command.cp`、`audit_command.cp`、`Tree.cp`。
+
+## 2026-12-06 Batches 686A–699A (`redacted-config-logs.test.ts` 98/98, `serve.test.ts` 30+ 用例转绿)
+- `redacted-config-logs`: 更新 `AsyncHTTP.cp`、`dependency.cp`、`PackageInstaller.cp`、`PackageManagerEnqueue.cp`、`package_json_write_back.cp`、`install_with_manager.cp`、`PackageManagerResolution.cp`、`yarn.cp`、`pnpm.cp`、`migration/npm_lock.cp`、`CommandLineArguments.cp`、`PackageManagerOptions.cp`、`PackageManager.cp`、`runTasks.cp`、`audit_command.cp`。
+- `serve.test.ts`: 更新 `RequestContext.cp`、`ByteStream.cp`、`streams.cp`、`Blob.cp`、`Body.cp`、`Request.cp`、`uws_sys/Response.cp`、`ReadableStreamInternals.ts`、`packages/bun-uws/src/HttpParser.h` & `HttpContext.h`、`HTTPHeaderMap.{h,cpp}`、`bindings.cpp`。

@@ -73,6 +73,7 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const PackageInstaller = @import("../PackageInstaller.zig");
 pub fn FreeGuard(comptime T: type) type {
     return struct {
         alloc: std.mem.Allocator,
@@ -297,6 +298,11 @@ pub fn enqueueGitForCheckout(mgr: *PackageManager, dependency_id: DependencyID, 
             if (clone_queue.found_existing) {
                 return;
             }
+            const is_required = mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].behavior.isRequired();
+            const dep_name = (if (@typeInfo(@TypeOf(mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))])) == .@"enum" or @typeInfo(@TypeOf(mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))])) == .@"union") @tagName(mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))]) else mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))].name);
+            if (offlineGitMiss(mgr, clone_id, dep_name, is_required)) {
+                return;
+            }
             _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueGitClone(mgr, clone_id, alias, repository, (&mgr.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_id))]), resolution, null)));
         }
 }
@@ -441,6 +447,8 @@ pub fn enqueueDependencyWithMainAndSuccessFn(mgr: *PackageManager, id: Dependenc
 else => dependency.name_hash,
 });
         _ = &name_hash;
+        var version_was_replaced = false;
+        _ = &version_was_replaced;
         const version = version: {
         if (((dependency.version.tag == .npm) and (!(if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias))) {
             if (mgr.known_npm_aliases.get(name_hash)) |aliased| {
@@ -456,6 +464,7 @@ else => dependency.name_hash,
                         if ((group.satisfies(query.range.left.version, buf, buf) or group.satisfies(query.range.right.version, buf, buf))) {
                             name = (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm) else (if (@typeInfo(@TypeOf(aliased)) == .@"enum") @intFromEnum(aliased) else aliased.value).npm.name);
                             name_hash = String.Builder.stringHash(mgr.lockfile.str((&name)));
+                            version_was_replaced = true;
                             break :version aliased;
                         }
                         curr = query.next;
@@ -471,6 +480,7 @@ else => dependency.name_hash,
                 const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
                 name = name_pair[0];
                 name_hash = name_pair[1];
+                version_was_replaced = true;
                 if ((new_override.tag == .catalog)) {
                     if (mgr.lockfile.catalogs.get(mgr.lockfile, (if (@typeInfo(@TypeOf(new_override)) == .@"enum") @intFromEnum(new_override) else new_override.value).catalog, name)) |catalog_dep| {
                         _ = &catalog_dep;
@@ -488,12 +498,23 @@ else => dependency.name_hash,
                     const name_pair3 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
                     name = name_pair3[0];
                     name_hash = name_pair3[1];
+                    version_was_replaced = true;
                     break :version catalog_dep.version;
                 }
             }
         }
         break :version Dependency.Version{ .literal = dependency.version.literal, .tag = dependency.version.tag, .value = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value) };
 };
+        if (unsafeName(mgr.lockfile, dependency, name, (&version))) |invalid_name| {
+            _ = &invalid_name;
+            const formatted = bun.fmt.redacted(bun.fmt.forTerminal(invalid_name));
+            if (dependency.behavior.isRequired()) {
+                if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "invalid dependency name \"{f}\"", .{ formatted })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+            } else {
+                if (mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "invalid dependency name \"{f}\"", .{ formatted })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+            }
+            return;
+        }
         var loaded_manifest: ?Npm.PackageManifest = null;
         _ = &loaded_manifest;
         switch (version.tag) {
@@ -503,7 +524,7 @@ else => dependency.name_hash,
                 var resolve_result_ = getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn);
                 _ = &resolve_result_;
                 retry_with_new_resolve_result: while (true) {
-                    const resolve_result = (blk_catch_16: { break :blk_catch_16 ((resolve_result_) catch |e| { _ = &e; if ((e == error.DistTagNotFound)) {
+                    const resolve_result = (blk_catch_18: { break :blk_catch_18 ((resolve_result_) catch |e| { _ = &e; if ((e == error.DistTagNotFound)) {
                         if (dependency.behavior.isRequired()) {
                             if (failFn) |fail| {
                                 _ = &fail;
@@ -640,7 +661,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                                         if (((!loaded_manifest.?.shouldExcludeFromAgeFilter(mgr.options.minimum_release_age_excludes)) and Npm.PackageManifest.isPackageVersionTooRecent(find_result.package, min_age_ms))) {
                                                             const package_name = mgr.lockfile.str((&name));
                                                             const min_age_seconds = (min_age_ms / std.time.ms_per_s);
-                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_23| { _ = &__ce_23;  }
+                                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "Version \"{s}@{f}\" was published within minimum release age of {d} seconds", .{ package_name, find_result.version.fmt(mgr.lockfile.buffers.string_bytes.items), min_age_seconds })) |_| {} else |__ce_25| { _ = &__ce_25;  }
                                                             return;
                                                         }
                                                     }
@@ -657,6 +678,15 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                                 continue :retry_from_manifests_ptr;
                                             }
                                         }
+                                    }
+                                    if (mgr.options.enable.offline) {
+                                        if (dependency.behavior.isRequired()) {
+                                            _ = mgr.markNetworkTaskFailed(task_id);
+                                            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "--offline: no cached manifest for \"{f}\" (run once online, or use --prefer-offline)", .{ bun.fmt.redacted(bun.fmt.forTerminal(name_str)) })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+                                        } else {
+                                            _ = mgr.network_dedupe_map.remove(task_id);
+                                        }
+                                        return;
                                     }
                                     if (PackageManager.verbose_install) {
                                         _ = Output.prettyErrorln("Enqueue package manifest for download: {s}", .{ name_str });
@@ -741,6 +771,9 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
             }
             _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(mgr.enqueueGitCheckout(checkout_id, repo_fd, id, alias, res, resolved, null)));
         } else {
+            if (offlineGitMiss(mgr, clone_id, (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name), dependency.behavior.isRequired())) {
+                return;
+            }
             var entry = ((mgr.task_queue.getOrPutContext(mgr.allocator, clone_id, .{})) catch unreachable);
             _ = &entry;
             if ((!entry.found_existing)) {
@@ -802,7 +835,16 @@ const dep = (&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version
         }
 },
 inline .symlink, .workspace => |dependency_tag| {
-const _result = (blk_catch_28: { break :blk_catch_28 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_28 @as(?ResolvedPackageResult, brk: {
+if ((dependency_tag == .symlink)) {
+            const is_link_path = Dependency.isLinkPath(mgr.lockfile.str((&(if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).symlink)));
+            if ((is_link_path and (!isTrustedFolderDependency(mgr.lockfile, id)))) {
+                if (dependency.behavior.isRequired()) {
+                    _ = rejectLinkPathOfRemotePackage(mgr, id, dependency, (&version));
+                }
+                return;
+            }
+        }
+        const _result = (blk_catch_31: { break :blk_catch_31 ((getOrPutResolvedPackage(mgr, name_hash, name, dependency, version, dependency.behavior, id, resolution, install_peer, successFn)) catch |e| { _ = &e; break :blk_catch_31 @as(?ResolvedPackageResult, brk: {
         if ((e == error.MissingPackageJSON)) {
             break :brk @as(?ResolvedPackageResult, null);
         }
@@ -885,7 +927,18 @@ const res: Resolution = (switch ((if (@typeInfo(@TypeOf(version)) == .@"enum") @
         }
         switch ((if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).tarball.uri) {
 .local => {
-if (mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired())) {
+if ((!version_was_replaced)) {
+            if (mgr.lockfile.getParentPkgOfDependency(id)) |declarer| {
+                _ = &declarer;
+                if ((!mayNameLocalTarball(mgr.lockfile, declarer))) {
+                    if (dependency.behavior.isRequired()) {
+                        _ = rejectLocalTarballOfRemotePackage(mgr, declarer, dependency);
+                    }
+                    return;
+                }
+            }
+        }
+        if (mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired())) {
             return;
         }
         _ = mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(mgr, task_id, id, mgr.lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name))), url, res, .{})));
@@ -1024,6 +1077,105 @@ pub fn enqueueLocalTarball(mgr: *PackageManager, task_id: Task.Id, dependency_id
         break :blk (&task.threadpool_task);
 
 });
+}
+
+pub fn offlineMiss(mgr: *PackageManager, task_id: Task.Id, what: []const u8, name: String, is_required: bool) void {
+        if ((is_required and (!mgr.networkTaskHasFailed(task_id)))) {
+            _ = mgr.hasCreatedNetworkTask(task_id, true);
+            _ = mgr.markNetworkTaskFailed(task_id);
+            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "--offline: {s}\"{f}\" is not in the cache", .{ what, bun.fmt.redacted(bun.fmt.forTerminal(mgr.lockfile.str((&name)))) })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+        }
+}
+
+pub fn offlineGitMiss(mgr: *PackageManager, clone_id: Task.Id, name: String, is_required: bool) bool {
+        if ((!mgr.options.enable.offline)) {
+            return false;
+        }
+        var folder_buf: [64]u8 = undefined;
+        _ = &folder_buf;
+        const hex = bun.fmt.hexIntLower(clone_id.get());
+        const folder_name = ((std.fmt.bufPrintZ((&folder_buf), "{f}.git", .{ hex })) catch unreachable);
+        const cache_dir = mgr.getCacheDirectory();
+        var dir_opt: ?std.fs.Dir = ((cache_dir.openDirZ(folder_name, .{})) catch null);
+        _ = &dir_opt;
+        if (dir_opt) |*dir| {
+            _ = &dir;
+            _ = (dir.*).close();
+            return false;
+        }
+        if ((!is_required)) {
+            _ = mgr.network_dedupe_map.remove(clone_id);
+        }
+        _ = offlineMiss(mgr, clone_id, "git repository for ", name, is_required);
+        return true;
+}
+
+pub fn unsafeAlias(lockfile: *const Lockfile, dependency: *const Dependency) ?[]const u8 {
+        const alias = lockfile.str((&(if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name)));
+        const alias_is_safe = (if (std.mem.eql(u8, alias, lockfile.str((&dependency.version.literal)))) (!Dependency.containsControlCharacter(alias)) else ((alias.len == 0) or PackageInstaller.aliasIsSafeInstallTarget(alias)));
+        return (if ((!alias_is_safe)) alias else null);
+}
+
+pub fn unsafeName(lockfile: *const Lockfile, dependency: *const Dependency, realname: String, version: *const Dependency.Version) ?[]const u8 {
+        if (unsafeAlias(lockfile, dependency)) |alias| {
+            _ = &alias;
+            return alias;
+        }
+        const registry_name: ?[]const u8 = (switch (version.tag) {
+.npm, .dist_tag => lockfile.str((&realname)),
+else => null,
+});
+        if (registry_name) |rname| {
+            _ = &rname;
+            if ((!PackageInstaller.aliasIsSafeInstallTarget(rname))) {
+                return rname;
+            }
+        }
+        return null;
+}
+
+pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bool {
+        if (lockfile.getParentPkgOfDependency(id)) |declarer| {
+            _ = &declarer;
+            const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))].tag;
+            if ((((tag == .root) or (tag == .workspace)) or (tag == .folder))) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+        const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(id))]);
+        return (lockfile.overrides.get(dep.name_hash) != null);
+}
+
+pub fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID) bool {
+        const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))].tag;
+        return ((((tag == .root) or (tag == .workspace)) or (tag == .folder)) or (tag == .local_tarball));
+}
+
+pub fn rejectLocalTarballOfRemotePackage(mgr: *PackageManager, declarer: PackageID, dependency: *const Dependency) void {
+        const buf = mgr.lockfile.buffers.string_bytes.items;
+        const packages = (&mgr.lockfile.packages);
+        const dep_name = bun.fmt.escapeControlChars((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).slice(buf));
+        const literal = bun.fmt.escapeControlChars(dependency.version.literal.slice(buf));
+        const declarer_name = bun.fmt.escapeControlChars(packages.items(.name)[@as(usize, @intCast(declarer))].slice(buf));
+        const declarer_res = bun.fmt.redacted(bun.fmt.forTerminal(packages.items(.resolution)[@as(usize, @intCast(declarer))].fmt(buf, .posix)));
+        if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "refusing to resolve \"{f}@{f}\" declared by {f}@{f}: local tarballs are only allowed in this project's package.json files", .{ dep_name, literal, declarer_name, declarer_res })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+}
+
+pub fn rejectLinkPathOfRemotePackage(mgr: *PackageManager, dependency_id: DependencyID, dependency: *const Dependency, version: *const Dependency.Version) void {
+        const buf = mgr.lockfile.buffers.string_bytes.items;
+        const packages = (&mgr.lockfile.packages);
+        const dep_name = bun.fmt.escapeControlChars((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).slice(buf));
+        const literal = bun.fmt.escapeControlChars(version.literal.slice(buf));
+        if (mgr.lockfile.getParentPkgOfDependency(dependency_id)) |declarer| {
+            _ = &declarer;
+            const declarer_name = bun.fmt.escapeControlChars(packages.items(.name)[@as(usize, @intCast(declarer))].slice(buf));
+            const declarer_res = bun.fmt.redacted(bun.fmt.forTerminal(packages.items(.resolution)[@as(usize, @intCast(declarer))].fmt(buf, .posix)));
+            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "refusing to resolve \"{f}@{f}\" declared by {f}@{f}: {s}", .{ dep_name, literal, declarer_name, declarer_res, Dependency.link_path_rule })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+        } else {
+            if (mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "refusing to resolve \"{f}@{f}\": {s}", .{ dep_name, literal, Dependency.link_path_rule })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+        }
 }
 
 pub fn localTarballBaseDir(lockfile: *const Lockfile, dependency_id: DependencyID, path: []const u8) ?[]const u8 {

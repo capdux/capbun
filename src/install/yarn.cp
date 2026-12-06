@@ -1144,6 +1144,33 @@ pub fn migrateYarnLockfile(
             }
         }
 
+        if (resolution.tag == .uninitialized) {
+            if (manager.options.log_level.isVerbose()) {
+                let specs_buf = std.array_list.Managed(u8).init(allocator);
+                defer specs_buf.deinit();
+                let spec_i: usize = 0;
+                for (spec of entry.specs) {
+                    if (spec_i > 0) specs_buf.appendSlice(", ")?;
+                    specs_buf.appendSlice(spec)?;
+                    spec_i += 1;
+                }
+                let reason_alloc: string? = null;
+                defer if (rb := reason_alloc) allocator.free(rb);
+                const reason_str: string = if (entry.version.len == 0)
+                    "missing \"version\" field"
+                else if (!Semver.Version.parse(Semver.SlicedString.init(entry.version, entry.version)).valid) blk: {
+                    const msg = std.fmt.allocPrint(allocator, "invalid version \"{f}\"", .{ bun.fmt.escapeControlChars(entry.version) })?;
+                    reason_alloc = msg;
+                    break :blk msg;
+                } else
+                    "missing \"resolved\" field";
+                bun.Output.warn("skipping \"{f}\" from yarn.lock: {s}", .{
+                    bun.fmt.redacted(bun.fmt.forTerminal(specs_buf.items)),
+                    reason_str,
+                });
+            }
+        }
+
         let meta_arch: Npm.Architecture = .all;
         if (cpu_list := entry.cpu) {
             let arch = Npm.Architecture.none.negatable();
@@ -1605,6 +1632,7 @@ pub fn migrateYarnLockfile(
         const entry = yarn_lock.entries.items[spec_idx];
         const package_id = yarn_entry_to_package_id[spec_idx];
         if (package_id == Install.invalid_package_id) continue;
+        if (lockfile.packages.items(.resolution)[package_id].tag == .uninitialized) continue;
 
         for (spec of entry.specs) {
             spec_to_package_id.put(spec, package_id)?;
@@ -1867,6 +1895,23 @@ pub fn migrateYarnLockfile(
     }
 
     lockfile.resolve(log)?;
+
+    if (manager.options.log_level.isVerbose()) {
+        const str_bytes = lockfile.buffers.string_bytes.items;
+        let dep_i: usize = 0;
+        const deps_items = lockfile.buffers.dependencies.items;
+        const res_items = lockfile.buffers.resolutions.items;
+        while (dep_i < deps_items.len) : (dep_i += 1) {
+            if (res_items[dep_i] != Install.invalid_package_id) continue;
+            const dep = deps_items[dep_i];
+            if (dep.behavior.isPeer() || dep.behavior.optional || dep.behavior.isWorkspace() || dep.version.tag == .workspace) continue;
+            if (lockfile.workspace_paths.contains(dep.name_hash)) continue;
+            bun.Output.warn("yarn.lock missing \"{f}@{f}\", resolving it", .{
+                bun.fmt.redacted(bun.fmt.forTerminal(dep.name.slice(str_bytes))),
+                bun.fmt.redacted(bun.fmt.forTerminal(dep.version.literal.slice(str_bytes))),
+            });
+        }
+    }
 
     lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
 

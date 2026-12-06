@@ -722,7 +722,7 @@ else => continue,
                         }
                     } else {
                         if ((log_level != .silent)) {
-                            if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} cloning repository for <b>{s}<r>", .{ @errorName(e), name })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
+                            if (manager.log.addErrorFmt(null, logger.Loc.Empty, manager.allocator, "{s} cloning repository for <b>{f}<r>", .{ @errorName(e), bun.fmt.redacted(bun.fmt.forTerminal(name)) })) |_| {} else |oom_err| { _ = &oom_err; _ = bun.handleOom(oom_err); }
                         }
                     }
                 }
@@ -983,6 +983,14 @@ pub fn networkTaskHasFailed(client: *const PackageManager, task_id: Task.Id) boo
 }
 
 pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, url: []const u8, is_required: bool, dependency_id: DependencyID, package: Lockfile.Package, patch_name_and_version_hash: ?u64, authorization: NetworkTask.Authorization) NetworkTask.ForTarballError!?*NetworkTask {
+        if (client.options.enable.offline) {
+            if ((is_required and (!client.networkTaskHasFailed(task_id)))) {
+                _ = client.hasCreatedNetworkTask(task_id, true);
+                _ = client.markNetworkTaskFailed(task_id);
+                if (client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "--offline: \"{f}\" is not in the cache", .{ bun.fmt.redacted(bun.fmt.forTerminal(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))))) })) |_| {} else |oom| { _ = &oom; _ = bun.handleOom(oom); }
+            }
+            return null;
+        }
         if (client.hasCreatedNetworkTask(task_id, is_required)) {
             return null;
         }
@@ -1004,7 +1012,7 @@ pub fn generateNetworkTaskForTarball(client: *PackageManager, task_id: Task.Id, 
         }
         network_task.* = .{ .task_id = task_id, .callback = undefined, .allocator = client.allocator, .package_manager = client, .apply_patch_task = apply_patch_task };
         const scope = client.scopeForPackageName(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))));
-        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_23: { break :blk_catch_23 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_23 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = client.getCacheDirectory(), .temp_dir = client.getTemporaryDirectory().handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_24: { break :blk_catch_24 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_24 bun.handleOom(oom_err); }); }) }), scope, authorization);
+        _ = try network_task.forTarball(client.allocator, (&.{ .package_manager = client, .name = (blk_catch_24: { break :blk_catch_24 ((strings.StringOrTinyString.initAppendIfNeeded(client.lockfile.str((&(if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else package.name))), *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_24 bun.handleOom(oom_err); }); }), .resolution = package.resolution, .cache_dir = client.getCacheDirectory(), .temp_dir = client.getTemporaryDirectory().handle, .dependency_id = dependency_id, .integrity = package.@"meta".integrity, .url = (blk_catch_25: { break :blk_catch_25 ((strings.StringOrTinyString.initAppendIfNeeded(url, *FileSystem.FilenameStore, FileSystem.FilenameStore.instance)) catch |oom_err| { _ = &oom_err; break :blk_catch_25 bun.handleOom(oom_err); }); }) }), scope, authorization);
         if (ExtractTarball.usesStreamingExtraction()) {
             const extract_task = client.createExtractTaskForStreaming((&network_task.callback.extract), network_task);
             network_task.streaming_extract_task = extract_task;

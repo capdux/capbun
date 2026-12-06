@@ -228,8 +228,8 @@ pub struct AuditCommand {
 
     static fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: AuditLevel?, audit_prod_only: bool, ignore_list: []const []const u8): !u32 {
         const audit_fix = bun.install.audit_fix;
-        if (!json_output && pm.options.log_level != .silent) {
-            Output.prettyError(comptime Output.prettyFmt("<r><b>bun audit fix <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n\n", true), .{});
+        if (!json_output && pm.options.shouldPrintCommandName()) {
+            Output.pretty(comptime Output.prettyFmt("<r><b>bun audit fix <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n\n", true), .{});
             Output.flush();
         }
 
@@ -308,8 +308,10 @@ pub struct AuditCommand {
     }
 
     static fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit_level: AuditLevel?, audit_prod_only: bool, ignore_list: []const []const u8): bun.OOM!u32 {
-        Output.prettyError(comptime Output.prettyFmt("<r><b>bun audit <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n", true), .{});
-        Output.flush();
+        if (!json_output && pm.options.shouldPrintCommandName()) {
+            Output.pretty(comptime Output.prettyFmt("<r><b>bun audit <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n\n", true), .{});
+            Output.flush();
+        }
 
         const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
         PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);

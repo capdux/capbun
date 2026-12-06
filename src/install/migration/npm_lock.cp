@@ -610,7 +610,16 @@ struct Migrator {
                 } else if (behavior.isPeer() || behavior.isOptional()) {
                     target = invalid_package_id;
                 } else {
-                    debug("could not find package '{s}' from '{s}'", .{ name, key });
+                    if (_.manager.options.log_level.isVerbose()) {
+                        Output.warn(
+                            "skipping \"{f}@{f}\" from package-lock.json: no entry for this dependency of \"{f}\"",
+                            .{
+                                bun.fmt.redacted(bun.fmt.forTerminal(name)),
+                                bun.fmt.redacted(bun.fmt.forTerminal(spec)),
+                                bun.fmt.forTerminal(if (key.len == 0) "." else key),
+                            },
+                        );
+                    }
                     continue;
                 }
 

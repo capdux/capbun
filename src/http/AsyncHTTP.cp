@@ -419,6 +419,9 @@ export @root @value struct AsyncHTTP {
     }
 
     fn sendSync(*_): !bun.picohttp.Response {
+        if (!_.url.hasHTTPLikeProtocol()) {
+            return error.UnsupportedProtocol;
+        }
         const _init_opts: HTTPThread.InitOpts = {};
         HTTPThread.init(&_init_opts);
 

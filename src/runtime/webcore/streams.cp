@@ -879,6 +879,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
         requested_end: bool = false,
         has_backpressure: bool = false,
         end_len: usize = 0,
+        pending: WritablePending = .{},
         aborted: bool = false,
         onFirstWrite: OnFirstWriteFn? = null,
         ctx: *!? = null,
@@ -922,6 +923,15 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             return _.has_backpressure && _.end_len > 0;
         }
 
+        fn writableResult(*_, len: Blob.SizeType): Result.Writable {
+            if (_.has_backpressure && !_.done && !_.requested_end) {
+                _.pending.consumed = len;
+                _.pending.result = .{ .owned = len };
+                return .{ .pending = &_.pending };
+            }
+            return .{ .owned = len };
+        }
+
         fn sendWithoutAutoFlusher(*_, buf: []const u8): bool {
             bun.assert(!_.done);
             defer log("send: {d} bytes (backpressure: {})", .{ buf.len, _.has_backpressure });
@@ -934,12 +944,10 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     _.handleWrote(_.end_len);
                 } else if (_.res != null) {
                     _.has_backpressure = true;
-                    res.onWritable(_, onWritable);
                 }
                 return success;
             }
             _.end_len = 0;
-            res.clearOnWritable();
             _.handleFirstWriteIfNecessary();
             if (_.requested_end) {
                 if (buf.len > 0) {
@@ -963,22 +971,40 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             return _.buffer.ptr[_.offset.._.buffer.len];
         }
 
-        fn onWritable(*_, write_offset: u64, _: *UWSResponse): bool {
+        pub fn onWritable(*_, write_offset: u64, _: *UWSResponse): bool {
             log("onWritable ({d})", .{write_offset});
             _.has_backpressure = false;
             if (_.aborted) {
                 _.signal.close(null);
                 _.flushPromise() catch {};
+                _.pending.result = .done;
+                _.pending.run();
                 _.finalize();
                 return false;
             }
+            if (_.readableSlice().len == 0) {
+                if (_.done) {
+                    _.signal.close(null);
+                    _.flushPromise() catch {};
+                    _.pending.result = .{ .owned = _.pending.consumed };
+                    _.pending.run();
+                    _.finalize();
+                    return true;
+                }
+                _.flushPromise() catch {};
+                _.pending.result = .{ .owned = _.pending.consumed };
+                _.pending.run();
+                return true;
+            }
             let total_written: u64 = 0;
-            const to_write = @min(@as(Blob.SizeType, @truncate(write_offset)), @as(Blob.SizeType, _.buffer.len - 1));
+            const to_write = if (_.end_len > 0) @min(@as(Blob.SizeType, @truncate(write_offset)), @as(Blob.SizeType, _.buffer.len - 1)) else 0;
             const chunk = _.readableSlice()[to_write..];
             if (chunk.len == 0) {
                 if (_.done) {
                     _.signal.close(null);
                     _.flushPromise() catch {};
+                    _.pending.result = .{ .owned = _.pending.consumed };
+                    _.pending.run();
                     _.finalize();
                     return true;
                 }
@@ -989,12 +1015,17 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                     if (res := _.res) { res.clearOnWritable(); }
                     _.signal.close(null);
                     _.flushPromise() catch {};
+                    _.pending.result = .{ .owned = _.pending.consumed };
+                    _.pending.run();
                     _.finalize();
                     return true;
                 }
             }
+            const had_flush_waiter = _.pending_flush != null;
             _.flushPromise() catch {};
-            if (!_.done && !_.requested_end && !_.hasBackpressure()) {
+            _.pending.result = .{ .owned = _.pending.consumed };
+            _.pending.run();
+            if (!_.done && !_.requested_end && !_.hasBackpressure() && !had_flush_waiter) {
                 if (total_written > 0 && _.readableSlice().len == 0) {
                     _.signal.ready(@as(Blob.SizeType, @truncate(total_written)), null);
                 }
@@ -1053,14 +1084,21 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             log("flushFromJS({})", .{wait});
             _.unregisterAutoFlusher();
             if (!wait) { return _.flushFromJSNoWait(); }
-            if (prom := _.pending_flush) { return .{ .result = prom.toJS() }; }
-            if (_.buffer.len == 0 || _.done) {
+            if (prom := _.pending_flush) {
+                if (_.end_len == 0 && !_.done && _.readableSlice().len > 0) {
+                    * = _.send(_.readableSlice());
+                }
+                return .{ .result = prom.toJS() };
+            }
+            if (_.done) {
                 return .{ .result = jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumberFromInt32(0)) };
             }
             if (!_.hasBackpressureAndIsTryEnd()) {
                 const slice = _.readableSlice();
-                assert(slice.len > 0);
-                if (_.send(slice)) {
+                if (slice.len > 0) {
+                    * = _.send(slice);
+                }
+                if (!_.has_backpressure) {
                     return .{ .result = jsc.JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(slice.len)) };
                 }
             }
@@ -1089,7 +1127,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             const len = @as(Blob.SizeType, @truncate(bytes.len));
             log("write({d})", .{bytes.len});
             if (_.buffer.len == 0 && len >= _.highWaterMark) {
-                if (_.send(bytes)) { return .{ .owned = len }; }
+                if (_.send(bytes)) { return _.writableResult(len); }
                 * = _.buffer.write(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
@@ -1097,14 +1135,14 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 * = _.buffer.write(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
-                if (_.send(_.readableSlice())) { return .{ .owned = len }; }
+                if (_.send(_.readableSlice())) { return _.writableResult(len); }
             } else {
                 * = _.buffer.write(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
             }
             _.registerAutoFlusher();
-            return .{ .owned = len };
+            return _.writableResult(len);
         }
 
         pub const writeBytes = write;
@@ -1122,27 +1160,27 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             if (_.buffer.len == 0 && len >= _.highWaterMark) {
                 let do_send = true;
                 if (strings.isAllASCII(bytes)) {
-                    if (_.send(bytes)) { return .{ .owned = len }; }
+                    if (_.send(bytes)) { return _.writableResult(len); }
                     do_send = false;
                 }
                 * = _.buffer.writeLatin1(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
                 if (do_send) {
-                    if (_.send(_.readableSlice())) { return .{ .owned = len }; }
+                    if (_.send(_.readableSlice())) { return _.writableResult(len); }
                 }
             } else if (_.buffer.len + len >= _.highWaterMark) {
                 * = _.buffer.writeLatin1(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
-                if (_.send(_.readableSlice())) { return .{ .owned = len }; }
+                if (_.send(_.readableSlice())) { return _.writableResult(len); }
             } else {
                 * = _.buffer.writeLatin1(_.allocator, bytes) catch {
                     return .{ .err = sys.Error.fromCode(.NOMEM, .write) };
                 };
             }
             _.registerAutoFlusher();
-            return .{ .owned = len };
+            return _.writableResult(len);
         }
 
         fn writeUTF16(*_, data: Result): Result.Writable {
@@ -1160,11 +1198,11 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             const readable = _.readableSlice();
             if (readable.len >= _.highWaterMark || _.hasBackpressure()) {
                 if (_.send(readable)) {
-                    return .{ .owned = @as(Blob.SizeType, @intCast(written)) };
+                    return _.writableResult(@as(Blob.SizeType, @intCast(written)));
                 }
             }
             _.registerAutoFlusher();
-            return .{ .owned = @as(Blob.SizeType, @intCast(written)) };
+            return _.writableResult(@as(Blob.SizeType, @intCast(written)));
         }
 
         fn markDone(*_) {
@@ -1174,31 +1212,22 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 
         fn end(*_, e: sys.Error?): bun.sys.Maybe(void) {
             log("end({?f})", .{e});
-            if (_.requested_end) { return .success; }
-            if (_.done || _.res == null || _.res.?.hasResponded()) {
-                _.signal.close(e);
-                _.markDone();
-                _.finalize();
-                return .success;
+            switch (_.finish(_.globalThis, e)) {
+                .err err_val => return .{ .err = err_val },
+                .result => return .success,
             }
-            _.requested_end = true;
-            const readable = _.readableSlice();
-            _.end_len = readable.len;
-            if (readable.len == 0) {
-                _.signal.close(e);
-                _.markDone();
-                _.finalize();
-                return .success;
-            }
-            return .success;
         }
 
         fn endFromJS(*_, globalThis: *JSGlobalObject): bun.sys.Maybe(JSValue) {
             log("endFromJS()", .{});
+            return _.finish(globalThis, null);
+        }
+
+        fn finish(*_, globalThis: *JSGlobalObject, e: sys.Error?): bun.sys.Maybe(JSValue) {
             if (_.requested_end) { return .{ .result = jsc.JSValue.jsNumber(0) }; }
             if (_.done || _.res == null || _.res.?.hasResponded()) {
                 _.requested_end = true;
-                _.signal.close(null);
+                _.signal.close(e);
                 _.markDone();
                 _.finalize();
                 return .{ .result = jsc.JSValue.jsNumber(0) };
@@ -1225,7 +1254,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             }
             _.markDone();
             _.flushPromise() catch {};
-            _.signal.close(null);
+            _.signal.close(e);
             _.finalize();
             return .{ .result = jsc.JSValue.jsNumber(_.wrote) };
         }
@@ -1241,6 +1270,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.unregisterAutoFlusher();
             _.aborted = true;
             _.flushPromise() catch {};
+            _.pending.result = .done;
+            _.pending.run();
+            _.pending.deinit();
             _.finalize();
             if (!_.signal.isDead()) {
                 unsafe {
@@ -1283,6 +1315,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 
         fn destroy(*_) {
             log("destroy()", .{});
+            _.pending.result = .done;
+            _.pending.run();
+            _.pending.deinit();
             if (prom := _.pending_flush) {
                 prom.toJS().unprotect();
                 _.pending_flush = null;

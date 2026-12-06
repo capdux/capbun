@@ -21,6 +21,7 @@ const FolderResolution = bun.install.FolderResolution;
 const Integrity = bun.install.Integrity;
 const Npm = bun.install.Npm;
 const PackageID = bun.install.PackageID;
+import PackageInstaller from "../PackageInstaller.cp";
 const PackageNameHash = bun.install.PackageNameHash;
 const PatchTask = bun.install.PatchTask;
 const Repository = bun.install.Repository;
@@ -250,6 +251,10 @@ pub fn enqueueGitForCheckout(
         ) catch unreachable;
 
         if (clone_queue.found_existing) return;
+
+        const is_required = mgr.lockfile.buffers.dependencies.items[dependency_id].behavior.isRequired();
+        const dep_name = mgr.lockfile.buffers.dependencies.items[dependency_id].name;
+        if (offlineGitMiss(mgr, clone_id, dep_name, is_required)) return;
 
         mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueGitClone(
             mgr,
@@ -481,6 +486,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
         else => dependency.name_hash,
     };
 
+    let version_was_replaced = false;
     const version = version: {
         // An `npm:` alias names its registry target explicitly, so only plain
         // dependencies may be redirected to a same-named alias elsewhere in the tree.
@@ -495,6 +501,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                         if (group.satisfies(query.range.left.version, buf, buf) || group.satisfies(query.range.right.version, buf, buf)) {
                             name = aliased.value.npm.name;
                             name_hash = String.Builder.stringHash(mgr.lockfile.str(&name));
+                            version_was_replaced = true;
                             break :version aliased;
                         }
                         curr = query.next;
@@ -516,6 +523,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 const name_pair = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, new_override);
                 name = name_pair[0];
                 name_hash = name_pair[1];
+                version_was_replaced = true;
 
                 if (new_override.tag == .catalog) {
                     if (catalog_dep := mgr.lockfile.catalogs.get(mgr.lockfile, new_override.value.catalog, name)) {
@@ -535,6 +543,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     const name_pair3 = updateNameAndNameHashFromVersionReplacement(mgr.lockfile, name, name_hash, catalog_dep.version);
                     name = name_pair3[0];
                     name_hash = name_pair3[1];
+                    version_was_replaced = true;
 
                     break :version catalog_dep.version;
                 }
@@ -549,6 +558,15 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             value: dependency.version.value,
         };
     };
+    if (invalid_name := unsafeName(mgr.lockfile, dependency, name, &version)) {
+        const formatted = bun.fmt.redacted(bun.fmt.forTerminal(invalid_name));
+        if (dependency.behavior.isRequired()) {
+            mgr.log.addErrorFmt(null, logger.Loc.Empty, mgr.allocator, "invalid dependency name \"{f}\"", .{ formatted }) catch oom => bun.handleOom(oom);
+        } else {
+            mgr.log.addWarningFmt(null, logger.Loc.Empty, mgr.allocator, "invalid dependency name \"{f}\"", .{ formatted }) catch oom => bun.handleOom(oom);
+        }
+        return;
+    }
     let loaded_manifest: Npm.PackageManifest? = null;
 
     switch (version.tag) {
@@ -835,6 +853,22 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                     }
                                 }
 
+                                if (mgr.options.enable.offline) {
+                                    if (dependency.behavior.isRequired()) {
+                                        mgr.markNetworkTaskFailed(task_id);
+                                        mgr.log.addErrorFmt(
+                                            null,
+                                            logger.Loc.Empty,
+                                            mgr.allocator,
+                                            "--offline: no cached manifest for \"{f}\" (run once online, or use --prefer-offline)",
+                                            .{ bun.fmt.redacted(bun.fmt.forTerminal(name_str)) },
+                                        ) catch oom => bun.handleOom(oom);
+                                    } else {
+                                        * = mgr.network_dedupe_map.remove(task_id);
+                                    }
+                                    return;
+                                }
+
                                 if (PackageManager.verbose_install) {
                                     Output.prettyErrorln("Enqueue package manifest for download: {s}", .{name_str});
                                 }
@@ -970,6 +1004,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                     null,
                 )));
             } else {
+                if (offlineGitMiss(mgr, clone_id, dependency.name, dependency.behavior.isRequired())) {
+                    return;
+                }
+
                 let entry = mgr.task_queue.getOrPutContext(mgr.allocator, clone_id, {}) catch unreachable;
                 if (!entry.found_existing) entry.value_ptr.* = {};
                 entry.value_ptr.append(mgr.allocator, ctx)?;
@@ -1055,6 +1093,15 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             }
         },
         inline .symlink, .workspace => |dependency_tag| {
+            if (dependency_tag == .symlink) {
+                const is_link_path = Dependency.isLinkPath(mgr.lockfile.str(&version.value.symlink));
+                if (is_link_path && !isTrustedFolderDependency(mgr.lockfile, id)) {
+                    if (dependency.behavior.isRequired()) {
+                        rejectLinkPathOfRemotePackage(mgr, id, dependency, &version);
+                    }
+                    return;
+                }
+            }
             const _result = getOrPutResolvedPackage(
                 mgr,
                 name_hash,
@@ -1220,6 +1267,16 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
 
             switch (version.value.tarball.uri) {
                 .local => {
+                    if (!version_was_replaced) {
+                        if (declarer := mgr.lockfile.getParentPkgOfDependency(id)) {
+                            if (!mayNameLocalTarball(mgr.lockfile, declarer)) {
+                                if (dependency.behavior.isRequired()) {
+                                    rejectLocalTarballOfRemotePackage(mgr, declarer, dependency);
+                                }
+                                return;
+                            }
+                        }
+                    }
                     if (mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired())) return;
 
                     mgr.task_batch.push(ThreadPool.Batch.@"from"(enqueueLocalTarball(
@@ -1545,6 +1602,123 @@ fn enqueueLocalTarball(
         data: undefined,
     };
     return unsafe { &task.threadpool_task };
+}
+
+fn offlineMiss(mgr: *PackageManager, task_id: Task.Id, what: string, name: String, is_required: bool) {
+    if (is_required && !mgr.networkTaskHasFailed(task_id)) {
+        * = mgr.hasCreatedNetworkTask(task_id, true);
+        mgr.markNetworkTaskFailed(task_id);
+        mgr.log.addErrorFmt(
+            null,
+            logger.Loc.Empty,
+            mgr.allocator,
+            "--offline: {s}\"{f}\" is not in the cache",
+            .{ what, bun.fmt.redacted(bun.fmt.forTerminal(mgr.lockfile.str(&name))) },
+        ) catch oom => bun.handleOom(oom);
+    }
+}
+
+fn offlineGitMiss(mgr: *PackageManager, clone_id: Task.Id, name: String, is_required: bool): bool {
+    if (!mgr.options.enable.offline) {
+        return false;
+    }
+    let folder_buf: [64]u8 = undefined;
+    const hex = bun.fmt.hexIntLower(clone_id.get());
+    const folder_name = std.fmt.bufPrintZ(&folder_buf, "{f}.git", .{ hex }) catch unreachable;
+    const cache_dir = mgr.getCacheDirectory();
+    let dir_opt: std.fs.Dir? = cache_dir.openDirZ(folder_name, .{}) catch null;
+    if (*dir := dir_opt) {
+        dir.close();
+        return false;
+    }
+    if (!is_required) {
+        * = mgr.network_dedupe_map.remove(clone_id);
+    }
+    offlineMiss(mgr, clone_id, "git repository for ", name, is_required);
+    return true;
+}
+
+fn unsafeAlias(lockfile: *const Lockfile, dependency: *const Dependency): string? {
+    const alias = lockfile.str(&dependency.name);
+    const alias_is_safe = if (std.mem.eql(u8, alias, lockfile.str(&dependency.version.literal)))
+        !Dependency.containsControlCharacter(alias)
+    else
+        alias.len == 0 || PackageInstaller.aliasIsSafeInstallTarget(alias);
+    return if (!alias_is_safe) alias else null;
+}
+
+fn unsafeName(lockfile: *const Lockfile, dependency: *const Dependency, realname: String, version: *const Dependency.Version): string? {
+    if (alias := unsafeAlias(lockfile, dependency)) {
+        return alias;
+    }
+    const registry_name: string? = switch (version.tag) {
+        .npm, .dist_tag => lockfile.str(&realname),
+        else => null,
+    };
+    if (rname := registry_name) {
+        if (!PackageInstaller.aliasIsSafeInstallTarget(rname)) {
+            return rname;
+        }
+    }
+    return null;
+}
+
+fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool {
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        const tag = lockfile.packages.items(.resolution)[declarer].tag;
+        if (tag == .root || tag == .workspace || tag == .folder) return true;
+    } else {
+        return true;
+    }
+    const dep = &lockfile.buffers.dependencies.items[id];
+    return lockfile.overrides.get(dep.name_hash) != null;
+}
+
+fn mayNameLocalTarball(lockfile: *const Lockfile, declarer: PackageID): bool {
+    const tag = lockfile.packages.items(.resolution)[declarer].tag;
+    return tag == .root || tag == .workspace || tag == .folder || tag == .local_tarball;
+}
+
+fn rejectLocalTarballOfRemotePackage(mgr: *PackageManager, declarer: PackageID, dependency: *const Dependency) {
+    const buf = mgr.lockfile.buffers.string_bytes.items;
+    const packages = &mgr.lockfile.packages;
+    const dep_name = bun.fmt.escapeControlChars(dependency.name.slice(buf));
+    const literal = bun.fmt.escapeControlChars(dependency.version.literal.slice(buf));
+    const declarer_name = bun.fmt.escapeControlChars(packages.items(.name)[declarer].slice(buf));
+    const declarer_res = bun.fmt.redacted(bun.fmt.forTerminal(packages.items(.resolution)[declarer].fmt(buf, .posix)));
+    mgr.log.addErrorFmt(
+        null,
+        logger.Loc.Empty,
+        mgr.allocator,
+        "refusing to resolve \"{f}@{f}\" declared by {f}@{f}: local tarballs are only allowed in this project's package.json files",
+        .{ dep_name, literal, declarer_name, declarer_res },
+    ) catch oom => bun.handleOom(oom);
+}
+
+fn rejectLinkPathOfRemotePackage(mgr: *PackageManager, dependency_id: DependencyID, dependency: *const Dependency, version: *const Dependency.Version) {
+    const buf = mgr.lockfile.buffers.string_bytes.items;
+    const packages = &mgr.lockfile.packages;
+    const dep_name = bun.fmt.escapeControlChars(dependency.name.slice(buf));
+    const literal = bun.fmt.escapeControlChars(version.literal.slice(buf));
+    if (declarer := mgr.lockfile.getParentPkgOfDependency(dependency_id)) {
+        const declarer_name = bun.fmt.escapeControlChars(packages.items(.name)[declarer].slice(buf));
+        const declarer_res = bun.fmt.redacted(bun.fmt.forTerminal(packages.items(.resolution)[declarer].fmt(buf, .posix)));
+        mgr.log.addErrorFmt(
+            null,
+            logger.Loc.Empty,
+            mgr.allocator,
+            "refusing to resolve \"{f}@{f}\" declared by {f}@{f}: {s}",
+            .{ dep_name, literal, declarer_name, declarer_res, Dependency.link_path_rule },
+        ) catch oom => bun.handleOom(oom);
+    } else {
+        mgr.log.addErrorFmt(
+            null,
+            logger.Loc.Empty,
+            mgr.allocator,
+            "refusing to resolve \"{f}@{f}\": {s}",
+            .{ dep_name, literal, Dependency.link_path_rule },
+        ) catch oom => bun.handleOom(oom);
+    }
 }
 
 struct EnqueueClosure {

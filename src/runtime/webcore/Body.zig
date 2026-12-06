@@ -706,8 +706,8 @@ pub fn fromJS(globalThis: *JSGlobalObject, value: JSValue) bun.JSError!Value {
             _ = value.ensureStillAlive();
             if (try jsc.WebCore.ReadableStream.fromJS(value, globalThis)) |readable| {
                 _ = &readable;
-                if (readable.isDisturbed(globalThis)) {
-                    return globalThis.throw("ReadableStream has already been used", .{});
+                if ((readable.isDisturbed(globalThis) or readable.isLocked(globalThis))) {
+                    return globalThis.throwTypeError("Body object should not be disturbed or locked", .{});
                 }
                 switch (readable.ptr) {
 .Blob => |blob| {

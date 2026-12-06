@@ -799,6 +799,9 @@ else => {
         }
         _ = bun.install.update_transitive.printKeptPatched(manager);
         _ = transitive.printPlan(manager, (&direct_deps_before), named_moved.items);
+        if ((manager.lockfile.packages.len > 0)) {
+            _ = package_json_write_back.foldResolvedPositionals(manager);
+        }
         const lockfile_before_clean = manager.lockfile;
         manager.lockfile = try manager.lockfile.cleanWithLogger(manager, manager.update_requests, manager.log, manager.options.enable.exact_versions, log_level);
         if (((manager.subcommand == .update) and (!manager.options.dry_run))) {

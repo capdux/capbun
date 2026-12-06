@@ -714,8 +714,8 @@ pub union(enum) Value {
         value.ensureStillAlive();
 
         if (readable := jsc.WebCore.ReadableStream.fromJS(value, globalThis)?) {
-            if (readable.isDisturbed(globalThis)) {
-                return globalThis.throw("ReadableStream has already been used", {});
+            if (readable.isDisturbed(globalThis) || readable.isLocked(globalThis)) {
+                return globalThis.throwTypeError("Body object should not be disturbed or locked", {});
             }
 
             switch (readable.ptr) {

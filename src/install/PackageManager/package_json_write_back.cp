@@ -55,6 +55,163 @@ pub fn record(manager: *PackageManager, target: WorkspaceTarget, received_reques
     push(&manager.edited_package_jsons, target, received_requests);
 }
 
+struct DroppedRow {
+    workspace_id: PackageID,
+    row: usize,
+}
+
+fn droppedRowDesc(_: void, a: DroppedRow, b: DroppedRow): bool {
+    return a.row > b.row;
+}
+
+fn propForBehavior(behavior: Dependency.Behavior): string {
+    if (behavior.optional) return "optionalDependencies";
+    if (behavior.dev) return "devDependencies";
+    if (behavior.peer) return "peerDependencies";
+    return "dependencies";
+}
+
+fn requestMatchesExactly(request: *const UpdateRequest, dependency: *const Dependency, string_buf: []const u8): bool {
+    if (!UpdateRequest.matches(request.*, dependency.*, string_buf)) return false;
+    if (request.name.len == 0) {
+        return std.mem.eql(u8, request.version.literal.slice(request.version_buf), dependency.version.literal.slice(string_buf));
+    }
+    return std.mem.eql(u8, request.name, dependency.name.slice(string_buf));
+}
+
+/// Phase 0, before the lockfile is cleaned. `bun add ./folder` knows the package's name now, and
+/// only one dependency can have that name.
+pub fn foldResolvedPositionals(manager: *PackageManager) {
+    if (manager.subcommand != .add || manager.options.add_catalog != null) {
+        return;
+    }
+    let all_aliased = true;
+    for (r of manager.update_requests) {
+        if (!r.is_aliased) {
+            all_aliased = false;
+            break;
+        }
+    }
+    if (all_aliased) return;
+
+    const allocator = manager.allocator;
+    const target_list = manager.options.update.prop();
+    const move_to_target = PackageJSONEditor.movesToTarget(manager);
+    let targets = std.array_list.Managed(WorkspaceTarget).init(allocator);
+    defer targets.deinit();
+    for (e of manager.edited_package_jsons.items) {
+        if (e.received_requests) {
+            targets.append(e.target) catch bun.outOfMemory();
+        }
+    }
+    let dropped = std.array_list.Managed(DroppedRow).init(allocator);
+    defer dropped.deinit();
+
+    let ti: usize = 0;
+    while (ti < targets.items.len) : (ti += 1) {
+        const target = unsafe { &targets.items[ti] };
+        const requests = manager.update_requests;
+        const lockfile = manager.lockfile;
+        const workspace_id = lockfile.getWorkspacePackageID(target.name_hash);
+        const list = lockfile.packages.items(.dependencies)[workspace_id];
+        const range_start: usize = list.off;
+        const range_end: usize = list.off + list.len;
+
+        let index: usize = 0;
+        while (index < requests.len) : (index += 1) {
+            const request = &requests[index];
+            if (request.is_aliased) {
+                continue;
+            }
+            const buf = lockfile.buffers.string_bytes.items;
+            const rows = lockfile.buffers.dependencies.items;
+            let positional_opt: usize? = null;
+            let ri: usize = range_start;
+            while (ri < range_end) : (ri += 1) {
+                if (requestMatchesExactly(request, &rows[ri], buf) &&
+                    std.mem.eql(u8, propForBehavior(rows[ri].behavior), target_list))
+                {
+                    positional_opt = ri;
+                    break;
+                }
+            }
+            const positional = positional_opt ?? continue;
+            const name = rows[positional].name.slice(buf);
+            if (name.len == 0 || std.mem.eql(u8, name, request.getName())) {
+                continue;
+            }
+
+            let takes_spec = std.array_list.Managed(usize).init(allocator);
+            defer takes_spec.deinit();
+            let folded = false;
+
+            let i: usize = range_start;
+            while (i < range_end) : (i += 1) {
+                const declared = &rows[i];
+                if (i == positional ||
+                    declared.name_hash != rows[positional].name_hash ||
+                    !std.mem.eql(u8, declared.name.slice(buf), name) ||
+                    declared.behavior.isOptionalPeer() ||
+                    declared.behavior.isWorkspace())
+                {
+                    continue;
+                }
+                let other_opt: usize? = null;
+                let oi: usize = 0;
+                while (oi < requests.len) : (oi += 1) {
+                    if (oi != index && requestMatchesExactly(&requests[oi], declared, buf)) {
+                        other_opt = oi;
+                        break;
+                    }
+                }
+                if (other := other_opt) {
+                    Output.flush();
+                    const first_idx = @min(other, index);
+                    const second_idx = @max(other, index);
+                    const shown_a = std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.redacted(requests[first_idx].version_buf) }) catch bun.outOfMemory();
+                    const shown_b = std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.redacted(requests[second_idx].version_buf) }) catch bun.outOfMemory();
+                    Output.errGeneric(
+                        "{f} and {f} both resolve to {f}",
+                        .{ bun.fmt.quote(shown_a), bun.fmt.quote(shown_b), bun.fmt.quote(name) },
+                    );
+                    Output.note("add only one of them", .{});
+                    Global.crash();
+                }
+                const declared_list = propForBehavior(declared.behavior);
+                switch (PackageJSONEditor.fateOfDeclared(declared_list, target_list, move_to_target)) {
+                    .stays => {},
+                    .removed => dropped.append(DroppedRow{ workspace_id: workspace_id, row: i }) catch bun.outOfMemory(),
+                    .takes_spec => {
+                        takes_spec.append(i) catch bun.outOfMemory();
+                        folded = folded || !move_to_target || std.mem.eql(u8, declared_list, target_list);
+                    },
+                }
+            }
+
+            for (declared_idx of takes_spec.items) {
+                lockfile.buffers.dependencies.items[declared_idx].version = lockfile.buffers.dependencies.items[positional].version;
+                lockfile.buffers.resolutions.items[declared_idx] = lockfile.buffers.resolutions.items[positional];
+            }
+            if (folded) {
+                dropped.append(DroppedRow{ workspace_id: workspace_id, row: positional }) catch bun.outOfMemory();
+            }
+        }
+    }
+
+    const empty_sort_ctx: void = undefined;
+    std.mem.sort(DroppedRow, dropped.items, empty_sort_ctx, droppedRowDesc);
+    const lockfile = manager.lockfile;
+    for (item of dropped.items) {
+        const list = lockfile.packages.items(.dependencies)[item.workspace_id];
+        const deps_slice = lockfile.buffers.dependencies.items[item.row .. list.off + list.len];
+        const res_slice = lockfile.buffers.resolutions.items[item.row .. list.off + list.len];
+        std.mem.rotate(Dependency, deps_slice, 1);
+        std.mem.rotate(PackageID, res_slice, 1);
+        lockfile.packages.items(.dependencies)[item.workspace_id].len -= 1;
+        lockfile.packages.items(.resolutions)[item.workspace_id].len -= 1;
+    }
+}
+
 fn rootTarget(allocator: Allocator): WorkspaceTarget {
     return WorkspaceTarget{
         name: "",

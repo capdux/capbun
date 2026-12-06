@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -185,10 +187,10 @@ pub fn deinit(self: *InternalJSEventCallback) void {
 pub const Request = @This();
 
 url: bun.String = bun.String.empty,
-#headers: ?*FetchHeaders = null,
+@"#headers": ?*FetchHeaders = null,
 signal: ?*AbortSignal = null,
-#body: *Body.Value.HiveRef,
-#js_ref: jsc.JSRef = .empty(),
+@"#body": *Body.Value.HiveRef,
+@"#js_ref": jsc.JSRef = .empty(),
 method: Method = Method.GET,
 flags: Flags = .{},
 request_context: jsc.API.AnyRequestContext = jsc.API.AnyRequestContext.Null,
@@ -197,7 +199,7 @@ reported_estimated_size: usize = 0,
 internal_event_callback: InternalJSEventCallback = .{},
 
 pub fn memoryCost(client: *const Request) usize {
-        return (((@sizeOf(Request) + client.request_context.memoryCost()) + client.url.byteSlice().len) + (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).memoryCost());
+        return (((@sizeOf(Request) + client.request_context.memoryCost()) + client.url.byteSlice().len) + (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).memoryCost());
 }
 
 pub export fn Request__setCookiesOnRequestContext(client: *Request, cookieMap: ?*jsc.WebCore.CookieMap) callconv(.c) void {
@@ -246,16 +248,16 @@ pub fn getContentType(self: *Request) bun.JSError!?ZigString.Slice {
                 return ZigString.Slice.fromUTF8NeverFree(value);
             }
         }
-        if (self.#headers) |headers| {
+        if (self.@"#headers") |headers| {
             _ = &headers;
             if (headers.fastGet(.ContentType)) |value| {
                 _ = &value;
                 return value.toSlice(bun.default_allocator);
             }
         }
-        if (((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value) == .Blob)) {
-            if (((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).Blob.content_type.len > 0)) {
-                return ZigString.Slice.fromUTF8NeverFree((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).Blob.content_type);
+        if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Blob)) {
+            if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Blob.content_type.len > 0)) {
+                return ZigString.Slice.fromUTF8NeverFree((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Blob.content_type);
             }
         }
         return null;
@@ -299,7 +301,7 @@ pub fn getRemoteSocketInfo(client: *Request, globalObject: *jsc.JSGlobalObject) 
 }
 
 pub fn calculateEstimatedByteSize(client: *Request) void {
-        client.reported_estimated_size = (((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).estimatedSize() + client.sizeOfURL()) + @sizeOf(Request));
+        client.reported_estimated_size = (((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).estimatedSize() + client.sizeOfURL()) + @sizeOf(Request));
 }
 
 pub export fn Bun__JSRequest__calculateEstimatedByteSize(client: *Request) callconv(.c) void {
@@ -307,7 +309,7 @@ pub export fn Bun__JSRequest__calculateEstimatedByteSize(client: *Request) callc
 }
 
 pub inline fn getBodyReadableStream(self: *Request, globalObject: *JSGlobalObject) ?jsc.WebCore.ReadableStream {
-        if (self.#js_ref.tryGet()) |js_ref| {
+        if (self.@"#js_ref".tryGet()) |js_ref| {
             _ = &js_ref;
             if (js.gc.stream.get(js_ref)) |stream| {
                 _ = &stream;
@@ -315,29 +317,29 @@ pub inline fn getBodyReadableStream(self: *Request, globalObject: *JSGlobalObjec
                 return null; }); });
             }
         }
-        if (((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value) == .Locked)) {
-            return (if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).Locked.readable.get(globalObject);
+        if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked)) {
+            return (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable.get(globalObject);
         }
         return null;
 }
 
 pub inline fn detachReadableStream(client: *Request, globalObject: *jsc.JSGlobalObject) void {
-        if (client.#js_ref.tryGet()) |js_ref| {
+        if (client.@"#js_ref".tryGet()) |js_ref| {
             _ = &js_ref;
             _ = js.gc.stream.clear(js_ref, globalObject);
         }
-        if (((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .Locked)) {
-            var old = (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Locked.readable;
+        if (((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .Locked)) {
+            var old = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable;
             _ = &old;
             _ = old.deinit();
-            (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Locked.readable = .{};
+            (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable = .{};
         }
 }
 
 pub fn toJS(client: *Request, globalObject: *JSGlobalObject) JSValue {
         _ = client.calculateEstimatedByteSize();
         const js_value = js.toJSUnchecked(globalObject, client);
-        client.#js_ref = .initWeak(js_value);
+        client.@"#js_ref" = .initWeak(js_value);
         _ = client.checkBodyStreamRef(globalObject);
         return js_value;
 }
@@ -353,7 +355,7 @@ pub fn writeFormat(client: *Request, this_value: JSValue, comptime Formatter: ty
 .zero => "Request",
 else => "BunRequest",
 });
-        const body_len = (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).size();
+        const body_len = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).size();
         if ((body_len != Blob.max_size)) {
             _ = try writer.print("{s} ({f}) {{\n", .{ class_label, bun.fmt.size(body_len, .{}) });
         } else {
@@ -388,15 +390,15 @@ else => "BunRequest",
             _ = try formatter.writeIndent(Writer, writer);
             _ = try writer.writeAll((comptime Output.prettyFmt("<r>headers<d>:<r> ", enable_ansi_colors)));
             _ = try formatter.printAs(.Private, Writer, writer, try client.getHeaders(formatter.globalThis), .DOMWrapper, enable_ansi_colors);
-            if (((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .Blob)) {
+            if (((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .Blob)) {
                 _ = try writer.writeAll("\n");
                 _ = try formatter.writeIndent(Writer, writer);
-                _ = try (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Blob.writeFormat(Formatter, formatter, writer, enable_ansi_colors);
+                _ = try (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Blob.writeFormat(Formatter, formatter, writer, enable_ansi_colors);
             } else {
-                if ((((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .InternalBlob) or ((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .WTFStringImpl))) {
+                if ((((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .InternalBlob) or ((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .WTFStringImpl))) {
                     _ = try writer.writeAll("\n");
                     _ = try formatter.writeIndent(Writer, writer);
-                    const size = (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).size();
+                    const size = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).size();
                     if ((size == 0)) {
                         var empty = Blob.initEmpty(undefined);
                         _ = &empty;
@@ -405,7 +407,7 @@ else => "BunRequest",
                         _ = try Blob.writeFormatForSize(false, size, writer, enable_ansi_colors);
                     }
                 } else {
-                    if (((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .Locked)) {
+                    if (((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .Locked)) {
                         if (client.getBodyReadableStream(formatter.globalThis)) |stream| {
                             _ = &stream;
                             _ = try writer.writeAll("\n");
@@ -422,14 +424,14 @@ else => "BunRequest",
 }
 
 pub fn mimeType(client: *const Request) []const u8 {
-        if (client.#headers) |headers| {
+        if (client.@"#headers") |headers| {
             _ = &headers;
             if (try headers.fastGet(.ContentType)) |content_type| {
                 _ = &content_type;
                 return content_type.slice();
             }
         }
-        switch ((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value)) {
+        switch ((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value)) {
 .Blob => |blob| {
 if ((blob.content_type.len > 0)) {
             return blob.content_type;
@@ -437,7 +439,7 @@ if ((blob.content_type.len > 0)) {
         return (if (@typeInfo(@TypeOf(MimeType.other)) == .@"enum") @intFromEnum(MimeType.other) else MimeType.other.value);
 },
 .InternalBlob => {
-return (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).InternalBlob.contentType();
+return (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).InternalBlob.contentType();
 },
 .WTFStringImpl => {
 return (if (@typeInfo(@TypeOf(MimeType.text)) == .@"enum") @intFromEnum(MimeType.text) else MimeType.text.value);
@@ -492,10 +494,10 @@ pub fn getMode(self: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue {
 }
 
 pub fn finalizeWithoutDeinit(client: *Request) void {
-        if (client.#headers) |headers| {
+        if (client.@"#headers") |headers| {
             _ = &headers;
             _ = headers.deref();
-            client.#headers = null;
+            client.@"#headers" = null;
         }
         _ = client.url.deref();
         client.url = bun.String.empty;
@@ -510,9 +512,9 @@ pub fn finalizeWithoutDeinit(client: *Request) void {
 }
 
 pub fn finalize(client: *Request) void {
-        _ = client.#js_ref.finalize();
+        _ = client.@"#js_ref".finalize();
         _ = client.finalizeWithoutDeinit();
-        _ = client.#body.unref();
+        _ = client.@"#body".unref();
         if (client.weak_ptr_data.onFinalize()) {
             _ = bun.destroy(client);
         }
@@ -523,7 +525,7 @@ pub fn getRedirect(self: *Request, globalThis: *jsc.JSGlobalObject) jsc.JSValue 
 }
 
 pub fn getReferrer(self: *Request, globalObject: *jsc.JSGlobalObject) jsc.JSValue {
-        if (self.#headers) |headers_ref| {
+        if (self.@"#headers") |headers_ref| {
             _ = &headers_ref;
             if (headers_ref.get("referrer", globalObject)) |referrer| {
                 _ = &referrer;
@@ -556,6 +558,24 @@ pub fn stripAbsoluteFormSchemeAuthority(req_url: []const u8) StrippedAbsoluteFor
         return StrippedAbsoluteFormURL{ .path_and_query = "/", .needs_leading_slash = false };
 }
 
+pub fn isValidHostHeader(host: []const u8) bool {
+        if ((host.len == 0)) {
+            return false;
+        }
+        for (cp_iter_slice(host)) |c| {
+            _ = &c;
+            switch (c) {
+97...122, 65...90, 48...57, '-', '.', '_', '~', '%', '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=', ':', '[', ']' => {
+
+},
+else => {
+return false;
+},
+}
+        }
+        return true;
+}
+
 pub fn sizeOfURL(client: *const Request) usize {
         if ((client.url.length() > 0)) {
             return client.url.byteSlice().len;
@@ -568,8 +588,10 @@ pub fn sizeOfURL(client: *const Request) usize {
             if ((stripped.needs_leading_slash or ((req_url.len > 0) and (req_url[0] == 47)))) {
                 if (req.header("host")) |host| {
                     _ = &host;
-                    const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
-                    return (((client.getProtocol().len + slash_len) + req_url.len) + std.fmt.count("{f}", .{ fmt }));
+                    if (isValidHostHeader(host)) {
+                        const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
+                        return (((client.getProtocol().len + slash_len) + req_url.len) + std.fmt.count("{f}", .{ fmt }));
+                    }
                 }
             }
             return (slash_len + req_url.len);
@@ -596,54 +618,56 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
             if ((stripped.needs_leading_slash or ((req_url.len > 0) and (req_url[0] == 47)))) {
                 if (req.header("host")) |host| {
                     _ = &host;
-                    const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
-                    const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
-                    if (comptime Environment.allow_assert) {
-                        _ = bun.assert((client.sizeOfURL() == url_bytelength));
-                    }
-                    if ((url_bytelength < 128)) {
-                        var buffer: [128]u8 = undefined;
-                        _ = &buffer;
-                        const url = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) catch |__ce_6| { _ = &__ce_6; @panic("Unexpected error while printing URL"); }); });
+                    if (isValidHostHeader(host)) {
+                        const fmt = bun.fmt.HostFormatter{ .is_https = client.flags.https, .host = host };
+                        const url_bytelength = std.fmt.count("{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
                         if (comptime Environment.allow_assert) {
-                            _ = bun.assert((client.sizeOfURL() == url.len));
+                            _ = bun.assert((client.sizeOfURL() == url_bytelength));
                         }
-                        var href = bun.jsc.URL.hrefFromString(bun.String.fromBytes(url));
-                        _ = &href;
-                        if ((!href.isEmpty())) {
-                            if ((href.byteSlice().ptr == url.ptr)) {
-                                client.url = bun.String.cloneLatin1(url[0..href.length()]);
-                                _ = href.deref();
-                            } else {
-                                client.url = href;
+                        if ((url_bytelength < 128)) {
+                            var buffer: [128]u8 = undefined;
+                            _ = &buffer;
+                            const url = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrint((&buffer), "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) catch |__ce_6| { _ = &__ce_6; @panic("Unexpected error while printing URL"); }); });
+                            if (comptime Environment.allow_assert) {
+                                _ = bun.assert((client.sizeOfURL() == url.len));
                             }
+                            var href = bun.jsc.URL.hrefFromString(bun.String.fromBytes(url));
+                            _ = &href;
+                            if ((!href.isEmpty())) {
+                                if ((href.byteSlice().ptr == url.ptr)) {
+                                    client.url = bun.String.cloneLatin1(url[0..href.length()]);
+                                    _ = href.deref();
+                                } else {
+                                    client.url = href;
+                                }
+                            } else {
+                                client.url = bun.String.cloneUTF8(url);
+                            }
+                            return;
+                        }
+                        if ((strings.isAllASCII(host) and strings.isAllASCII(req_url))) {
+                            const created = bun.String.createUninitialized(.latin1, url_bytelength);
+                            client.url = created[0];
+                            const bytes = created[1];
+                            if (std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) |_| {} else |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
+                                _ = unreachable;
+                            }
+                            _ = unreachable; }
                         } else {
-                            client.url = bun.String.cloneUTF8(url);
+                            const temp_url = try std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
+                            var _temp_url_guard = FreeGuard(@TypeOf(temp_url)){ .alloc = bun.default_allocator, .slice = temp_url };
+                            _ = &_temp_url_guard;
+                            var ___temp_url_guard_moved = false; _ = &___temp_url_guard_moved;
+                            defer if (!___temp_url_guard_moved) { ___temp_url_guard_moved = true; const __T = @TypeOf(_temp_url_guard); if (@typeInfo(__T) == .optional) { if (_temp_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _temp_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _temp_url_guard; _drop_val.__cp_deinit(); } };
+                            client.url = bun.String.cloneUTF8(temp_url);
+                        }
+                        const href = bun.jsc.URL.hrefFromString(client.url);
+                        if ((!href.isEmpty())) {
+                            _ = client.url.deref();
+                            client.url = href;
                         }
                         return;
                     }
-                    if ((strings.isAllASCII(host) and strings.isAllASCII(req_url))) {
-                        const created = bun.String.createUninitialized(.latin1, url_bytelength);
-                        client.url = created[0];
-                        const bytes = created[1];
-                        if (std.fmt.bufPrint(bytes, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url })) |_| {} else |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
-                            _ = unreachable;
-                        }
-                        _ = unreachable; }
-                    } else {
-                        const temp_url = try std.fmt.allocPrint(bun.default_allocator, "{s}{f}{s}{s}", .{ client.getProtocol(), fmt, slash_prefix, req_url });
-                        var _temp_url_guard = FreeGuard(@TypeOf(temp_url)){ .alloc = bun.default_allocator, .slice = temp_url };
-                        _ = &_temp_url_guard;
-                        var ___temp_url_guard_moved = false; _ = &___temp_url_guard_moved;
-                        defer if (!___temp_url_guard_moved) { ___temp_url_guard_moved = true; const __T = @TypeOf(_temp_url_guard); if (@typeInfo(__T) == .optional) { if (_temp_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _temp_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _temp_url_guard; _drop_val.__cp_deinit(); } };
-                        client.url = bun.String.cloneUTF8(temp_url);
-                    }
-                    const href = bun.jsc.URL.hrefFromString(client.url);
-                    if ((!href.isEmpty())) {
-                        _ = client.url.deref();
-                        client.url = href;
-                    }
-                    return;
                 }
             }
             if (stripped.needs_leading_slash) {
@@ -661,15 +685,15 @@ pub fn ensureURL(client: *Request) bun.OOM!void {
 }
 
 pub fn checkBodyStreamRef(client: *Request, globalObject: *JSGlobalObject) void {
-        if (client.#js_ref.tryGet()) |js_value| {
+        if (client.@"#js_ref".tryGet()) |js_value| {
             _ = &js_value;
-            if (((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value) == .Locked)) {
-                if ((if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Locked.readable.get(globalObject)) |stream| {
+            if (((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value) == .Locked)) {
+                if ((if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable.get(globalObject)) |stream| {
                     _ = &stream;
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = js.gc.stream.set(js_value, globalObject, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value));
-                    _ = (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Locked.readable.deinit();
-                    (if (@typeInfo(@TypeOf(client.#body)) == .@"enum") @intFromEnum(client.#body) else client.#body.value).Locked.readable = .{};
+                    _ = (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable.deinit();
+                    (if (@typeInfo(@TypeOf(client.@"#body")) == .@"enum") @intFromEnum(client.@"#body") else client.@"#body".value).Locked.readable = .{};
                 }
             }
         }
@@ -686,9 +710,9 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
         {
             if ((!success)) {
                 _ = req.finalizeWithoutDeinit();
-                _ = req.#body.unref();
+                _ = req.@"#body".unref();
             }
-            if ((req.#body != body)) {
+            if ((req.@"#body" != body)) {
                 _ = body.unref();
             }
         }
@@ -751,7 +775,7 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                     if ((!fields.contains(.headers))) {
                         if (try request.cloneHeaders(globalThis)) |headers| {
                             _ = &headers;
-                            req.#headers = headers;
+                            req.@"#headers" = headers;
                             _ = fields.insert(.headers);
                         }
                         if (globalThis.hasException()) {
@@ -759,12 +783,12 @@ pub fn constructInto(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSV
                         }
                     }
                     if ((!fields.contains(.body))) {
-                        switch ((if (@typeInfo(@TypeOf(request.#body)) == .@"enum") @intFromEnum(request.#body) else request.#body.value)) {
+                        switch ((if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value)) {
 .Null, .Empty, .Used => {
 
 },
 else => {
-(if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value) = try (if (@typeInfo(@TypeOf(request.#body)) == .@"enum") @intFromEnum(request.#body) else request.#body.value).clone(globalThis);
+(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try (if (@typeInfo(@TypeOf(request.@"#body")) == .@"enum") @intFromEnum(request.@"#body") else request.@"#body".value).clone(globalThis);
                         _ = fields.insert(.body);
 },
 }
@@ -779,7 +803,7 @@ else => {
                     if ((!fields.contains(.headers))) {
                         if (response.getInitHeaders()) |headers| {
                             _ = &headers;
-                            req.#headers = try headers.cloneThis(globalThis);
+                            req.@"#headers" = try headers.cloneThis(globalThis);
                             _ = fields.insert(.headers);
                         }
                     }
@@ -797,7 +821,7 @@ else => {
 
 },
 else => {
-(if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value) = try bodyValue.clone(globalThis);
+(if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try bodyValue.clone(globalThis);
                         _ = fields.insert(.body);
 },
 }
@@ -811,7 +835,7 @@ else => {
                 if (try value.fastGet(globalThis, .body)) |body_| {
                     _ = &body_;
                     _ = fields.insert(.body);
-                    (if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value) = try Body.Value.fromJS(globalThis, body_);
+                    (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) = try Body.Value.fromJS(globalThis, body_);
                 }
                 if (globalThis.hasException()) {
                     return error.JSError;
@@ -871,7 +895,7 @@ else => {
                         if (response_init.headers) |headers| {
                             _ = &headers;
                             if ((!fields.contains(.headers))) {
-                                req.#headers = headers;
+                                req.@"#headers" = headers;
                                 _ = fields.insert(.headers);
                             } else {
                                 _ = headers.deref();
@@ -932,8 +956,8 @@ else => {
         }
         _ = req.url.deref();
         req.url = href;
-        if ((((((if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value) == .Blob) and (req.#headers != null)) and ((if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value).Blob.content_type.len > 0)) and (!req.#headers.?.fastHas(.ContentType)))) {
-            _ = try req.#headers.?.put(.ContentType, (if (@typeInfo(@TypeOf(req.#body)) == .@"enum") @intFromEnum(req.#body) else req.#body.value).Blob.content_type, globalThis);
+        if ((((((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value) == .Blob) and (req.@"#headers" != null)) and ((if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type.len > 0)) and (!req.@"#headers".?.fastHas(.ContentType)))) {
+            _ = try req.@"#headers".?.put(.ContentType, (if (@typeInfo(@TypeOf(req.@"#body")) == .@"enum") @intFromEnum(req.@"#body") else req.@"#body".value).Blob.content_type, globalThis);
         }
         _ = req.calculateEstimatedByteSize();
         _ = req.checkBodyStreamRef(globalThis);
@@ -949,7 +973,7 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, t
 }
 
 pub fn getBodyValue(self: *Request) *Body.Value {
-        return (&(if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value));
+        return (&(if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value));
 }
 
 pub fn doClone(self: *Request, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -962,8 +986,8 @@ pub fn doClone(self: *Request, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
                 _ = js.bodySetCached(js_wrapper, globalThis, cloned_stream);
             }
         }
-        if (((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value) == .Locked)) {
-            if ((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).Locked.readable.get(globalThis)) |readable| {
+        if (((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value) == .Locked)) {
+            if ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).Locked.readable.get(globalThis)) |readable| {
                 _ = &readable;
                 _ = js.bodySetCached(this_value, globalThis, (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value));
             }
@@ -973,30 +997,30 @@ pub fn doClone(self: *Request, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
 }
 
 pub fn hasFetchHeaders(client: *Request) bool {
-        return (client.#headers != null);
+        return (client.@"#headers" != null);
 }
 
 pub fn setFetchHeaders(self: *Request, headers: ?*FetchHeaders) void {
-        if (self.#headers) |old_headers| {
+        if (self.@"#headers") |old_headers| {
             _ = &old_headers;
             _ = old_headers.deref();
         }
-        self.#headers = headers;
+        self.@"#headers" = headers;
 }
 
 pub fn ensureFetchHeaders(self: *Request, globalThis: *jsc.JSGlobalObject) bun.JSError!*FetchHeaders {
-        if (self.#headers) |headers| {
+        if (self.@"#headers") |headers| {
             _ = &headers;
             return headers;
         }
         if (self.request_context.getRequest()) |req| {
             _ = &req;
-            self.#headers = FetchHeaders.createFromUWS(req);
+            self.@"#headers" = FetchHeaders.createFromUWS(req);
         } else {
-            self.#headers = FetchHeaders.createEmpty();
+            self.@"#headers" = FetchHeaders.createEmpty();
             var content_type: ?[]const u8 = null;
             _ = &content_type;
-            switch ((if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value)) {
+            switch ((if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value)) {
 .Blob => |blob| {
 content_type = blob.content_type;
 },
@@ -1020,23 +1044,23 @@ else => {
             if (content_type) |content_type_| {
                 _ = &content_type_;
                 if ((content_type_.len > 0)) {
-                    _ = try self.#headers.?.put(.ContentType, content_type_, globalThis);
+                    _ = try self.@"#headers".?.put(.ContentType, content_type_, globalThis);
                 }
             }
         }
-        return self.#headers.?;
+        return self.@"#headers".?;
 }
 
 pub fn getFetchHeadersUnlessEmpty(self: *Request) ?*FetchHeaders {
-        if ((self.#headers == null)) {
+        if ((self.@"#headers" == null)) {
             if (self.request_context.getRequest()) |req| {
                 _ = &req;
-                self.#headers = FetchHeaders.createFromUWS(req);
+                self.@"#headers" = FetchHeaders.createFromUWS(req);
             }
         }
         var headers: *FetchHeaders = undefined;
         _ = &headers;
-        if (self.#headers) |h| {
+        if (self.@"#headers") |h| {
             _ = &h;
             headers = h;
         } else {
@@ -1049,7 +1073,7 @@ pub fn getFetchHeadersUnlessEmpty(self: *Request) ?*FetchHeaders {
 }
 
 pub fn getFetchHeaders(self: *Request) ?*FetchHeaders {
-        return self.#headers;
+        return self.@"#headers";
 }
 
 pub fn getHeaders(self: *Request, globalThis: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue {
@@ -1058,13 +1082,13 @@ pub fn getHeaders(self: *Request, globalThis: *jsc.JSGlobalObject) bun.JSError!j
 }
 
 pub fn cloneHeaders(client: *Request, globalThis: *JSGlobalObject) bun.JSError!?*FetchHeaders {
-        if ((client.#headers == null)) {
+        if ((client.@"#headers" == null)) {
             if (client.request_context.getRequest()) |uws_req| {
                 _ = &uws_req;
-                client.#headers = FetchHeaders.createFromUWS(uws_req);
+                client.@"#headers" = FetchHeaders.createFromUWS(uws_req);
             }
         }
-        if (client.#headers) |head| {
+        if (client.@"#headers") |head| {
             _ = &head;
             if (head.isEmpty()) {
                 return null;
@@ -1079,18 +1103,18 @@ pub fn cloneInto(self: *Request, req: *Request, allocator: std.mem.Allocator, gl
         if (self.ensureURL()) |_| {} else |__ce_8| { _ = &__ce_8;  }
         const vm = globalThis.bunVM();
         var body_ = brk: {
-        if (self.#js_ref.tryGet()) |js_ref| {
+        if (self.@"#js_ref".tryGet()) |js_ref| {
             _ = &js_ref;
             if (js.gc.stream.get(js_ref)) |stream| {
                 _ = &stream;
                 var readable = try jsc.WebCore.ReadableStream.fromJS(stream, globalThis);
                 _ = &readable;
                 if ((readable != null)) {
-                    break :brk try (if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).cloneWithReadableStream(globalThis, (&readable.?));
+                    break :brk try (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).cloneWithReadableStream(globalThis, (&readable.?));
                 }
             }
         }
-        break :brk try (if (@typeInfo(@TypeOf(self.#body)) == .@"enum") @intFromEnum(self.#body) else self.#body.value).clone(globalThis);
+        break :brk try (if (@typeInfo(@TypeOf(self.@"#body")) == .@"enum") @intFromEnum(self.@"#body") else self.@"#body".value).clone(globalThis);
 };
         _ = &body_;
         var _body_guard = DeinitGuard(@TypeOf(body_)){ .val = body_ };

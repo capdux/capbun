@@ -399,6 +399,9 @@ pub fn schedule(self: *AsyncHTTP, _allocator: std.mem.Allocator, batch: *bun.Thr
 }
 
 pub fn sendSync(self: *AsyncHTTP) !bun.picohttp.Response {
+        if ((!self.url.hasHTTPLikeProtocol())) {
+            return error.UnsupportedProtocol;
+        }
         const _init_opts: HTTPThread.InitOpts = .{};
         _ = HTTPThread.init((&_init_opts));
         var ctx = try bun.default_allocator.create(SingleHTTPChannel);

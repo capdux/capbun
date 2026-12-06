@@ -476,6 +476,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         /// destroy RequestContext, should be only called by deref or if defer_deinit_until_callback_completes is ref is set to true
         fn deinit(*_) {
             ctxLog("deinit", .{});
+            _.detachRequestBodyProducer();
             _.detachResponse();
             _.endRequestStreamingAndDrain();
             // TODO: has_marked_complete is doing something?
@@ -541,7 +542,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             const _guard_ctx = DerefGuard<@TypeOf(ctx)>{ val: ctx };
 
             const err = arguments.ptr[0];
-            handleReject(ctx, if (!err.isEmptyOrUndefinedOrNull()) err else .js_undefined);
+            handleReject(ctx, if (err != .zero) err else .js_undefined);
             return JSValue.js_undefined;
         }
 
@@ -615,7 +616,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     resp.writeHeader("content-type", MimeType.html.value);
                     resp.writeHeader("content-encoding", "gzip");
                     resp.writeHeaderInt("content-length", welcome_page_html_gz.len);
-                    ctx.end(welcome_page_html_gz, ctx.shouldCloseConnection());
+                    if (ctx.method == .HEAD) {
+                        resp.writeMark();
+                        ctx.endWithoutBody(ctx.shouldCloseConnection());
+                    } else {
+                        ctx.end(welcome_page_html_gz, ctx.shouldCloseConnection());
+                    }
                     return;
                 }
                 const missing_content = "Welcome to Bun! To get started, return a Response object.";
@@ -623,7 +629,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 resp.writeHeader("content-type", MimeType.text.value);
                 resp.writeHeaderInt("content-length", missing_content.len);
                 ctx.flags.has_written_status = true;
-                ctx.end(missing_content, ctx.shouldCloseConnection());
+                if (ctx.method == .HEAD) {
+                    resp.writeMark();
+                    ctx.endWithoutBody(ctx.shouldCloseConnection());
+                } else {
+                    ctx.end(missing_content, ctx.shouldCloseConnection());
+                }
             }
         }
 
@@ -646,6 +657,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             Output.flush();
 
             if (_.resp == null) {
+                return;
+            }
+            if (_.method == .HEAD) {
+                if (resp := _.resp) {
+                    resp.writeMark();
+                }
+                _.endWithoutBody(_.shouldCloseConnection());
                 return;
             }
 
@@ -776,6 +794,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
 
             if (_.method == .HEAD) {
+                if (resp_ptr := _.resp) resp_ptr.writeMark();
                 _.endWithoutBody(_.shouldCloseConnection());
                 return false;
             }
@@ -1008,6 +1027,14 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         static fn onFileStreamError(ctx: *!, resp: uws.AnyResponse, _: bun.sys.Error) {
             // FileResponseStream already force-closed the socket; just clean up.
             onFileStreamComplete(ctx, resp);
+        }
+
+        fn onWritableResponseStream(*_, write_offset: u64, resp: *App.Response): bool {
+            ctxLog("onWritableResponseStream({d})", .{write_offset});
+            if (sink := _.sink) {
+                return sink.sink.onWritable(write_offset, resp);
+            }
+            return true;
         }
 
         fn onWritableBytes(*_, write_offset: u64, resp: *App.Response): bool {
@@ -1317,6 +1344,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 req_ctx.renderMetadata();
             }
 
+            App.Response.onWritable(resp, req_ctx, onWritableResponseStream);
+
             // Before `pull()` runs, not in `toAsync()`: a `server.stop(true)` inside
             // `pull()` has to reach `onAbort`, and once the stream has completed the
             // response, uWS `markDone()` drops these for good.
@@ -1576,6 +1605,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 readable.value.ensureStillAlive();
                 if (readable.ptr == .Bytes) {
                     const bytes = readable.ptr.Bytes;
+                    bytes.on_drained = null;
+                    bytes.on_drained_ctx = null;
                     if (!bytes.has_received_last_chunk) {
                         let err_val = jsc.WebCore.Body.Value.ValueError{ .AbortReason = .ConnectionClosed };
                         let stream_err = err_val.toStreamError(globalThis);
@@ -1596,6 +1627,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (resp := _.resp) {
                 _.resp = null;
 
+                if (_.flags.request_body_paused) {
+                    _.flags.request_body_paused = false;
+                    resp.@"resume"();
+                }
                 if (_.flags.is_waiting_for_request_body) {
                     _.flags.is_waiting_for_request_body = false;
                     resp.clearOnData();
@@ -1622,6 +1657,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             if (resp := req_ctx.resp) {
                 resp.writeHeaderInt("content-length", pair.size);
+                resp.writeMark();
             }
             req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
             req_ctx.deref();
@@ -1650,16 +1686,30 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             const resp = req_ctx.resp.?;
             req_ctx.setResponse(response);
+            if (HTTPStatusText.isNullBody(response.statusCode())) {
+                req_ctx.doRenderNullBodyStatusCorked();
+                if (srv := req_ctx.server) {
+                    cancelUnreadBody(response, srv.globalThis);
+                }
+                return;
+            }
             const server_opt = req_ctx.server;
             if (server_opt == null) {
                 // server detached?
                 req_ctx.renderMetadata();
                 App.Response.writeHeaderInt(resp, "content-length", 0);
+                App.Response.writeMark(resp);
                 req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 return;
             }
             const globalThis = req_ctx.server.?.globalThis;
-            if (headers := response.getFetchHeaders()) {
+            const bodyValue = response.getBodyValue();
+            bodyValue.toBlobIfPossible();
+            const body_decides_framing = switch (bodyValue.*) {
+                .Used, .Null, .Empty, .Error => false,
+                else => true,
+            };
+            if (!body_decides_framing) if (headers := response.getFetchHeaders()) {
                 // first respect the headers
                 if (comptime !http3) if (transfer_encoding := headers.fastGet(.TransferEncoding)) {
                     // fastGet() borrows the header map's StringImpl; renderMetadata() ->
@@ -1670,6 +1720,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     const _guard_te = DeinitGuard<@TypeOf(transfer_encoding_str)>{ val: transfer_encoding_str };
                     req_ctx.renderMetadata();
                     App.Response.writeHeader(resp, "transfer-encoding", transfer_encoding_str.slice());
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                     cancelUnreadBody(response, globalThis);
 
@@ -1684,14 +1735,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
                     req_ctx.renderMetadata();
                     App.Response.writeHeaderInt(resp, "content-length", len);
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                     cancelUnreadBody(response, globalThis);
                     return;
                 }
             }
             // not content-length or transfer-encoding so we need to respect the body
-            const bodyValue = response.getBodyValue();
-            bodyValue.toBlobIfPossible();
             switch (bodyValue.*) {
                 .InternalBlob, .WTFStringImpl => {
                     let blob = bodyValue.useAsAnyBlobAllowNonUTF8String();
@@ -1704,6 +1754,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     } else {
                         App.Response.writeHeaderInt(resp, "content-length", size);
                     }
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
 
@@ -1728,17 +1779,20 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     } else {
                         App.Response.writeHeaderInt(resp, "content-length", blob.size);
                     }
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
                 .Locked => {
                     req_ctx.renderMetadata();
                     if (comptime !http3) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                     cancelUnreadBody(response, globalThis);
                 },
                 .Used, .Null, .Empty, .Error => {
                     req_ctx.renderMetadata();
                     unsafe { App.Response.writeHeaderInt(resp, "content-length", 0); }
+                    App.Response.writeMark(resp);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
             }
@@ -2456,13 +2510,20 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         _.endWithoutBody(_.shouldCloseConnection());
                     },
                     else => {
+                        const body = "Something went wrong!";
                         if (!_.flags.has_written_status) {
                             resp.writeStatus("500 Internal Server Error");
                             resp.writeHeader("content-type", "text/plain");
                             _.flags.has_written_status = true;
                         }
 
-                        _.end("Something went wrong!", _.shouldCloseConnection());
+                        if (_.method == .HEAD) {
+                            resp.writeHeaderInt("content-length", body.len);
+                            resp.writeMark();
+                            _.endWithoutBody(_.shouldCloseConnection());
+                        } else {
+                            _.end(body, _.shouldCloseConnection());
+                        }
                     },
                 }
             }
@@ -2554,8 +2615,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 discardResponseBody(server.globalThis, result);
                                 return;
                             }
-                            _.render(response);
-                            return;
+                            if (HTTPStatusText.isSendable(response.statusCode())) {
+                                _.render(response);
+                                return;
+                            }
                         }
                     }
                     if (_.didUpgradeWebSocket()) {
@@ -2878,13 +2941,20 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const _guard_el = ExitGuard<@TypeOf(vm.eventLoop())>{ ptr: vm.eventLoop() };
 
                 if (!last) {
-                    readable.ptr.Bytes.onData(
+                    const bytes = readable.ptr.Bytes;
+                    bytes.onData(
                         .{
                             .temporary = bun.ByteList.fromBorrowedSliceDangerous(chunk),
                         },
                         bun.default_allocator,
                     ) catch {}; // TODO: properly propagate exception upwards
+                    if (bytes.buffer_action != null) {
+                        _.resumeRequestBodySocket();
+                    } else if (bytes.bufferedLen() >= request_body_high_water_mark) {
+                        _.pauseRequestBodySocket();
+                    }
                 } else {
+                    _.resumeRequestBodySocket();
                     let strong = _.request_body_readable_stream_ref;
                     _.request_body_readable_stream_ref = .{};
                     const _guard_strong = DeinitGuard<@TypeOf(&strong)>{ val: &strong };
@@ -2894,7 +2964,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
 
                     readable.value.ensureStillAlive();
-                    readable.ptr.Bytes.onData(
+                    const bytes = readable.ptr.Bytes;
+                    bytes.on_drained = null;
+                    bytes.on_drained_ctx = null;
+                    bytes.onData(
                         .{
                             .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(chunk),
                         },
@@ -2947,6 +3020,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 }
 
                 if (last) {
+                    _.resumeRequestBodySocket();
                     let bytes = &_.request_body_buf;
 
                     let old = body.value;
@@ -2995,6 +3069,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     _.request_body_buf.ensureTotalCapacityPrecise(_.allocator, @min(_.request_body_content_len, max_request_body_preallocate_length)) catch @panic("Out of memory while allocating request body buffer");
                 }
                 _.request_body_buf.appendSlice(_.allocator, chunk) catch @panic("Out of memory while allocating request body");
+                if (!_.flags.request_body_buffer_all && _.request_body_buf.items.len >= request_body_high_water_mark) {
+                    _.pauseRequestBodySocket();
+                }
             }
         }
 
@@ -3024,7 +3101,60 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             };
         }
         const max_request_body_preallocate_length = 1024 * 256;
+        const request_body_high_water_mark: usize = 1024 * 1024;
+
+        fn liveResp(*_): (*App.Response)? {
+            if (_.isAbortedOrEnded() || _.flags.has_marked_complete) return null;
+            return _.resp;
+        }
+
+        fn pauseRequestBodySocket(*_) {
+            if (_.flags.request_body_paused || !_.flags.is_waiting_for_request_body) return;
+            if (resp := _.liveResp()) {
+                _.flags.request_body_paused = true;
+                resp.pause();
+            }
+        }
+
+        fn resumeRequestBodySocket(*_) {
+            if (!_.flags.request_body_paused) return;
+            _.flags.request_body_paused = false;
+            if (resp := _.liveResp()) {
+                resp.@"resume"();
+            }
+        }
+
+        fn detachRequestBodyProducer(*_) {
+            if (server := _.server) {
+                if (readable := _.request_body_readable_stream_ref.get(server.globalThis)) {
+                    if (readable.ptr == .Bytes) {
+                        readable.ptr.Bytes.on_drained = null;
+                        readable.ptr.Bytes.on_drained_ctx = null;
+                    }
+                }
+            }
+        }
+
+        static fn onRequestBodyStreamDrainedCallback(ptr: *!) {
+            let req_ctx = bun.cast(RequestContextPtr, ptr);
+            if (req_ctx.isAbortedOrEnded() || req_ctx.flags.has_marked_complete) return;
+            if (!req_ctx.flags.is_waiting_for_request_body) return;
+            if (server := req_ctx.server) {
+                if (readable := req_ctx.request_body_readable_stream_ref.get(server.globalThis)) {
+                    if (readable.ptr == .Bytes) {
+                        const bytes = readable.ptr.Bytes;
+                        if (bytes.buffer_action == null && bytes.bufferedLen() >= request_body_high_water_mark) {
+                            return;
+                        }
+                    }
+                }
+            }
+            req_ctx.resumeRequestBodySocket();
+        }
+
         fn onStartBuffering(*_) {
+            _.flags.request_body_buffer_all = true;
+            _.resumeRequestBodySocket();
             if (server := _.server) {
                 ctxLog("onStartBuffering", .{});
                 // TODO: check if is someone calling onStartBuffering other than onStartBufferingCallback
@@ -3051,6 +3181,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             let req_ctx = bun.cast(RequestContextPtr, ptr);
             bun.debugAssert(req_ctx.request_body_readable_stream_ref.held.impl == null);
             req_ctx.request_body_readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis);
+            if (readable.ptr == .Bytes) {
+                const bytes = readable.ptr.Bytes;
+                bytes.on_drained = onRequestBodyStreamDrainedCallback;
+                bytes.on_drained_ctx = ptr;
+            }
         }
 
         static fn onStartBufferingCallback(req_ctx: *!) {
@@ -3108,7 +3243,7 @@ struct SendfileContext {
     total: Blob.SizeType = 0,
 }
 
-@packed(u16) struct FlagsDebug {
+@packed(u32) struct FlagsDebug {
     has_marked_complete: bool = false,
     has_marked_pending: bool = false,
     has_abort_handler: bool = false,
@@ -3125,10 +3260,12 @@ struct SendfileContext {
     aborted: bool = false,
     has_finalized: bun.DebugOnly(bool) = if (Environment.isDebug) false else @as(void, undefined),
     is_error_promise_pending: bool = false,
-    _padding: std.meta.Int(.unsigned, if (Environment.isDebug) 0 else 1) = 0,
+    request_body_paused: bool = false,
+    request_body_buffer_all: bool = false,
+    _padding: std.meta.Int(.unsigned, if (Environment.isDebug) 14 else 15) = 0,
 }
 
-@packed(u16) struct FlagsRelease {
+@packed(u32) struct FlagsRelease {
     has_marked_complete: bool = false,
     has_marked_pending: bool = false,
     has_abort_handler: bool = false,
@@ -3145,7 +3282,9 @@ struct SendfileContext {
     aborted: bool = false,
     has_finalized: bun.DebugOnly(bool) = if (Environment.isDebug) false else @as(void, undefined),
     is_error_promise_pending: bool = false,
-    _padding: std.meta.Int(.unsigned, if (Environment.isDebug) 1 else 2) = 0,
+    request_body_paused: bool = false,
+    request_body_buffer_all: bool = false,
+    _padding: std.meta.Int(.unsigned, if (Environment.isDebug) 15 else 16) = 0,
 }
 
 fn NewFlags(comptime debug_mode: bool): type {

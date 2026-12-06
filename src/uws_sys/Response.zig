@@ -904,6 +904,10 @@ pub fn resumeResponse(self: *@This()) void {
             _ = uws_res_resume(ssl_flag, self.downcast());
     }
 
+pub fn @"resume"(self: *@This()) void {
+            _ = uws_res_resume(ssl_flag, self.downcast());
+    }
+
 pub fn writeContinue(self: *@This()) void {
             _ = uws_res_write_continue(ssl_flag, self.downcast());
     }

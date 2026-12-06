@@ -69,6 +69,20 @@ struct FreeSliceGuard {
     size_hint: Blob.SizeType = 0,
     buffer_action: BufferAction? = null,
     pending_err: streams.Result.StreamError? = null,
+    on_drained: (*const fn (*!) void)? = null,
+    on_drained_ctx: *!? = null,
+
+    pub fn bufferedLen(*_): usize {
+        return _.buffer.items.len -| _.offset;
+    }
+
+    fn signalDrained(*_) {
+        if (cb := _.on_drained) {
+            if (ctx := _.on_drained_ctx) {
+                cb(ctx);
+            }
+        }
+    }
 
     fn clearPendingErr(*_) {
         if (e := _.pending_err) {
@@ -250,6 +264,8 @@ struct FreeSliceGuard {
             const remaining = chunk[to_copy.len..];
             if (remaining.len > 0 && chunk.len > 0) {
                 _.append(stream, to_copy.len, chunk, allocator) catch @panic("Out of memory while copying request body");
+            } else {
+                _.signalDrained();
             }
 
             log("ByteStream.onData pending.run()", .{});
@@ -348,6 +364,7 @@ struct FreeSliceGuard {
             if (_.offset + to_write == _.buffer.items.len) {
                 _.offset = 0;
                 _.buffer.items.len = 0;
+                _.signalDrained();
             } else {
                 _.offset += to_write;
             }
@@ -462,7 +479,10 @@ struct FreeSliceGuard {
 
     pub fn drain(*_): ByteList {
         if (_.buffer.items.len > 0) {
-            return ByteList.moveFromList(&_.buffer);
+            const drained = ByteList.moveFromList(&_.buffer);
+            _.offset = 0;
+            _.signalDrained();
+            return drained;
         }
         return .{};
     }
@@ -530,6 +550,7 @@ struct FreeSliceGuard {
             .json => .{ .json = .init(globalThis) },
             .text => .{ .text = .init(globalThis) },
         };
+        _.signalDrained();
 
         return _.buffer_action.?.getValue();
     }

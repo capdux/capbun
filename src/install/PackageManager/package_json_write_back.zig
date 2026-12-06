@@ -82,6 +82,11 @@ pub const EditedPackageJson = struct {
     received_requests: bool,
 };
 
+pub const DroppedRow = struct {
+    workspace_id: PackageID,
+    row: usize,
+};
+
 pub const ChangedRow = struct {
     ti: usize,
     si: usize,
@@ -126,6 +131,179 @@ pub fn push(edited: *std.array_list.Managed(EditedPackageJson), target: Workspac
 
 pub fn record(manager: *PackageManager, target: WorkspaceTarget, received_requests: bool) void {
         _ = push((&manager.edited_package_jsons), target, received_requests);
+}
+
+pub fn droppedRowDesc(_: void, a: DroppedRow, b: DroppedRow) bool {
+        return (a.row > b.row);
+}
+
+pub fn propForBehavior(behavior: Dependency.Behavior) []const u8 {
+        if (behavior.optional) {
+            return "optionalDependencies";
+        }
+        if (behavior.dev) {
+            return "devDependencies";
+        }
+        if (behavior.peer) {
+            return "peerDependencies";
+        }
+        return "dependencies";
+}
+
+pub fn requestMatchesExactly(request: *const UpdateRequest, dependency: *const Dependency, string_buf: []const u8) bool {
+        if ((!UpdateRequest.matches(request.*, dependency.*, string_buf))) {
+            return false;
+        }
+        if (((if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name).len == 0)) {
+            return std.mem.eql(u8, request.version.literal.slice(request.version_buf), dependency.version.literal.slice(string_buf));
+        }
+        return std.mem.eql(u8, (if (@typeInfo(@TypeOf(request)) == .@"enum" or @typeInfo(@TypeOf(request)) == .@"union") @tagName(request) else request.name), (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else dependency.name).slice(string_buf));
+}
+
+pub fn foldResolvedPositionals(manager: *PackageManager) void {
+        if (((manager.subcommand != .add) or (manager.options.add_catalog != null))) {
+            return;
+        }
+        var all_aliased = true;
+        _ = &all_aliased;
+        for (cp_iter_slice(manager.update_requests)) |r| {
+            _ = &r;
+            if ((!r.is_aliased)) {
+                all_aliased = false;
+                break;
+            }
+        }
+        if (all_aliased) {
+            return;
+        }
+        const allocator = manager.allocator;
+        const target_list = manager.options.update.prop();
+        const move_to_target = PackageJSONEditor.movesToTarget(manager);
+        var targets = std.array_list.Managed(WorkspaceTarget).init(allocator);
+        _ = &targets;
+        defer {
+        _ = targets.deinit();
+        }
+        for (manager.edited_package_jsons.items) |e| {
+            _ = &e;
+            if (e.received_requests) {
+                if (targets.append(e.target)) |_| {} else |__ce_1| { _ = &__ce_1; _ = bun.outOfMemory(); }
+            }
+        }
+        var dropped = std.array_list.Managed(DroppedRow).init(allocator);
+        _ = &dropped;
+        defer {
+        _ = dropped.deinit();
+        }
+        var ti: usize = 0;
+        _ = &ti;
+        while ((ti < targets.items.len)) : (ti = (ti + 1)) {
+            const target = (blk: {
+            break :blk (&targets.items[@as(usize, @intCast(ti))]);
+
+});
+            const requests = manager.update_requests;
+            const lockfile = manager.lockfile;
+            const workspace_id = lockfile.getWorkspacePackageID(target.name_hash);
+            const list = lockfile.packages.items(.dependencies)[@as(usize, @intCast(workspace_id))];
+            const range_start: usize = list.off;
+            const range_end: usize = (list.off + list.len);
+            var index: usize = 0;
+            _ = &index;
+            while ((index < requests.len)) : (index = (index + 1)) {
+                const request = (&requests[@as(usize, @intCast(index))]);
+                if (request.is_aliased) {
+                    continue;
+                }
+                const buf = lockfile.buffers.string_bytes.items;
+                const rows = lockfile.buffers.dependencies.items;
+                var positional_opt: ?usize = null;
+                _ = &positional_opt;
+                var ri: usize = range_start;
+                _ = &ri;
+                while ((ri < range_end)) : (ri = (ri + 1)) {
+                    if ((requestMatchesExactly(request, (&rows[@as(usize, @intCast(ri))]), buf) and std.mem.eql(u8, propForBehavior(rows[@as(usize, @intCast(ri))].behavior), target_list))) {
+                        positional_opt = ri;
+                        break;
+                    }
+                }
+                const positional = ((positional_opt) orelse continue);
+                const name = (if (@typeInfo(@TypeOf(rows[@as(usize, @intCast(positional))])) == .@"enum" or @typeInfo(@TypeOf(rows[@as(usize, @intCast(positional))])) == .@"union") @tagName(rows[@as(usize, @intCast(positional))]) else rows[@as(usize, @intCast(positional))].name).slice(buf);
+                if (((name.len == 0) or std.mem.eql(u8, name, request.getName()))) {
+                    continue;
+                }
+                var takes_spec = std.array_list.Managed(usize).init(allocator);
+                _ = &takes_spec;
+                defer {
+                _ = takes_spec.deinit();
+                }
+                var folded = false;
+                _ = &folded;
+                var i: usize = range_start;
+                _ = &i;
+                while ((i < range_end)) : (i = (i + 1)) {
+                    const declared = (&rows[@as(usize, @intCast(i))]);
+                    if ((((((i == positional) or (declared.name_hash != rows[@as(usize, @intCast(positional))].name_hash)) or (!std.mem.eql(u8, (if (@typeInfo(@TypeOf(declared)) == .@"enum" or @typeInfo(@TypeOf(declared)) == .@"union") @tagName(declared) else declared.name).slice(buf), name))) or declared.behavior.isOptionalPeer()) or declared.behavior.isWorkspace())) {
+                        continue;
+                    }
+                    var other_opt: ?usize = null;
+                    _ = &other_opt;
+                    var oi: usize = 0;
+                    _ = &oi;
+                    while ((oi < requests.len)) : (oi = (oi + 1)) {
+                        if (((oi != index) and requestMatchesExactly((&requests[@as(usize, @intCast(oi))]), declared, buf))) {
+                            other_opt = oi;
+                            break;
+                        }
+                    }
+                    if (other_opt) |other| {
+                        _ = &other;
+                        _ = Output.flush();
+                        const first_idx = @min(other, index);
+                        const second_idx = @max(other, index);
+                        const shown_a = (blk_catch_2: { break :blk_catch_2 ((std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.redacted(requests[@as(usize, @intCast(first_idx))].version_buf) })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); });
+                        const shown_b = (blk_catch_3: { break :blk_catch_3 ((std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.redacted(requests[@as(usize, @intCast(second_idx))].version_buf) })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
+                        _ = Output.errGeneric("{f} and {f} both resolve to {f}", .{ bun.fmt.quote(shown_a), bun.fmt.quote(shown_b), bun.fmt.quote(name) });
+                        _ = Output.note("add only one of them", .{});
+                        _ = Global.crash();
+                    }
+                    const declared_list = propForBehavior(declared.behavior);
+                    switch (PackageJSONEditor.fateOfDeclared(declared_list, target_list, move_to_target)) {
+.stays => {
+
+},
+.removed => {
+if (dropped.append(DroppedRow{ .workspace_id = workspace_id, .row = i })) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.outOfMemory(); }
+},
+.takes_spec => {
+if (takes_spec.append(i)) |_| {} else |__ce_5| { _ = &__ce_5; _ = bun.outOfMemory(); }
+                    folded = ((folded or (!move_to_target)) or std.mem.eql(u8, declared_list, target_list));
+},
+}
+                }
+                for (takes_spec.items) |declared_idx| {
+                    _ = &declared_idx;
+                    lockfile.buffers.dependencies.items[@as(usize, @intCast(declared_idx))].version = lockfile.buffers.dependencies.items[@as(usize, @intCast(positional))].version;
+                    lockfile.buffers.resolutions.items[cp_cast_int(usize, declared_idx)] = lockfile.buffers.resolutions.items[@as(usize, @intCast(positional))];
+                }
+                if (folded) {
+                    if (dropped.append(DroppedRow{ .workspace_id = workspace_id, .row = positional })) |_| {} else |__ce_6| { _ = &__ce_6; _ = bun.outOfMemory(); }
+                }
+            }
+        }
+        const empty_sort_ctx: void = undefined;
+        _ = std.mem.sort(DroppedRow, dropped.items, empty_sort_ctx, droppedRowDesc);
+        const lockfile = manager.lockfile;
+        for (dropped.items) |item| {
+            _ = &item;
+            const list = lockfile.packages.items(.dependencies)[@as(usize, @intCast(item.workspace_id))];
+            const deps_slice = lockfile.buffers.dependencies.items[item.row..(list.off + list.len)];
+            const res_slice = lockfile.buffers.resolutions.items[item.row..(list.off + list.len)];
+            _ = std.mem.rotate(Dependency, deps_slice, 1);
+            _ = std.mem.rotate(PackageID, res_slice, 1);
+            lockfile.packages.items(.dependencies)[@as(usize, @intCast(item.workspace_id))].len = (lockfile.packages.items(.dependencies)[@as(usize, @intCast(item.workspace_id))].len - 1);
+            lockfile.packages.items(.resolutions)[@as(usize, @intCast(item.workspace_id))].len = (lockfile.packages.items(.resolutions)[@as(usize, @intCast(item.workspace_id))].len - 1);
+        }
 }
 
 pub fn rootTarget(allocator: Allocator) WorkspaceTarget {
@@ -247,7 +425,7 @@ pub fn editUpdateTargets(manager: *PackageManager, targets: []const UpdateTarget
                     continue;
                 }
                 const joined = bun.path.joinAbsStringBuf(top_level, path_buf, (&.{ rel, "package.json" }), .auto);
-                if (selected.append(WorkspaceTarget{ .name = (blk_catch_1: { break :blk_catch_1 ((allocator.dupe(u8, name)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 bun.outOfMemory(); }); }), .name_hash = name_hash, .package_json_path = (blk_catch_2: { break :blk_catch_2 ((allocator.dupe(u8, joined)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 bun.outOfMemory(); }); }) })) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+                if (selected.append(WorkspaceTarget{ .name = (blk_catch_7: { break :blk_catch_7 ((allocator.dupe(u8, name)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); }), .name_hash = name_hash, .package_json_path = (blk_catch_8: { break :blk_catch_8 ((allocator.dupe(u8, joined)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); }) })) |_| {} else |__ce_9| { _ = &__ce_9; _ = bun.outOfMemory(); }
             }
         }
         for (selected.items) |target| {
@@ -368,7 +546,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
         defer {
         _ = scratch.deinit();
         }
-        if (scratch.parseRoot(manager)) |_| {} else |e| { _ = &e; if (scratch.log.print(Output.errorWriter())) |_| {} else |__ce_5| { _ = &__ce_5;  }
+        if (scratch.parseRoot(manager)) |_| {} else |e| { _ = &e; if (scratch.log.print(Output.errorWriter())) |_| {} else |__ce_11| { _ = &__ce_11;  }
         return e; }
         var parsed_pkgs = try allocator.alloc(?Lockfile.Package, edited.len);
         _ = &parsed_pkgs;
@@ -382,7 +560,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
             if ((edited[@as(usize, @intCast(i))].target.name_hash == null)) {
                 parsed_pkgs[cp_cast_int(usize, i)] = scratch.root;
             } else {
-                parsed_pkgs[cp_cast_int(usize, i)] = (blk_catch_6: { break :blk_catch_6 ((scratch.parseMember(manager, (&edited[@as(usize, @intCast(i))].target))) catch |e| { _ = &e; if (scratch.log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
+                parsed_pkgs[cp_cast_int(usize, i)] = (blk_catch_12: { break :blk_catch_12 ((scratch.parseMember(manager, (&edited[@as(usize, @intCast(i))].target))) catch |e| { _ = &e; if (scratch.log.print(Output.errorWriter())) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 return e; }); });
             }
         }
@@ -435,7 +613,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     const ti = ((ti_opt) orelse continue);
                     _ = claimed.set(ti);
                     if ((!std.mem.eql(u8, row_deps[@as(usize, @intCast(ti))].version.literal.slice(lbuf), s.version.literal.slice(sbuf)))) {
-                        if (changed.append(ChangedRow{ .ti = ti, .si = si })) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.outOfMemory(); }
+                        if (changed.append(ChangedRow{ .ti = ti, .si = si })) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
                     }
                 }
             }

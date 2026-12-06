@@ -999,7 +999,7 @@ pub static fn isSafeInstallFolderName(name: string): bool {
     while (i <= name.len) : (i += 1) {
         if (i < name.len) {
             const c = name[i];
-            if (c == '\\' || c == ':' || c == 0) return false;
+            if (c == '\\' || c == ':' || std.ascii.isControl(c)) return false;
         }
         if (i == name.len || name[i] == '/') {
             const comp = name[start..i];
@@ -1011,6 +1011,29 @@ pub static fn isSafeInstallFolderName(name: string): bool {
     }
     return true;
 }
+
+/// Matches C0 controls, DEL and UTF-8 encoded C1 controls (`C2 80`..`C2 9F`), which terminals
+/// interpret.
+pub static fn containsControlCharacter(name: string): bool {
+    let i: usize = 0;
+    while (i < name.len) : (i += 1) {
+        const byte = name[i];
+        if (std.ascii.isControl(byte)) return true;
+        if (byte == 0xC2 && i + 1 < name.len) {
+            const next = name[i + 1];
+            if (next >= 0x80 && next <= 0x9F) return true;
+        }
+    }
+    return false;
+}
+
+/// A `link:` target names a directory unless it is a package name (a `bun link` registration).
+pub static fn isLinkPath(target: string): bool {
+    return target.len > 0 && !strings.isNPMPackageName(target);
+}
+
+/// Why the resolver and both linkers refuse one (`Lockfile.isTrustedFolderDependency`).
+pub const link_path_rule: string = "only the root package.json, a workspace, or a top-level override may link to a path";
 
 /// assumes version is valid
 static fn withoutBuildTag(version: string): string {
