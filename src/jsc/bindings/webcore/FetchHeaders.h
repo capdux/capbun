@@ -83,8 +83,17 @@ public:
 
     String fastGet(HTTPHeaderName name) const { return m_headers.get(name); }
     bool fastHas(HTTPHeaderName name) const { return m_headers.contains(name); }
-    bool fastRemove(HTTPHeaderName name) { return m_headers.remove(name); }
-    void fastSet(HTTPHeaderName name, const String& value) { m_headers.set(name, value); }
+    bool fastRemove(HTTPHeaderName name)
+    {
+        ++m_nativeRemovals;
+        ++m_updateCounter;
+        return m_headers.remove(name);
+    }
+    void fastSet(HTTPHeaderName name, const String& value)
+    {
+        ++m_updateCounter;
+        m_headers.set(name, value);
+    }
 
     const Vector<String, 0>& getSetCookieHeaders() const { return m_headers.getSetCookieHeaders(); }
 
@@ -92,14 +101,27 @@ public:
     public:
         explicit Iterator(FetchHeaders&);
         Iterator(FetchHeaders&, bool lowerCaseKeys);
+        Iterator(Iterator&&) = default;
         std::optional<KeyValuePair<String, String>> next();
 
+        // Points into the headers: valid until they change or nextEntry() is called again.
+        struct Entry {
+            const String* key { nullptr };
+            const String* value { nullptr };
+            std::optional<HTTPHeaderName> name;
+        };
+        const Entry* nextEntry();
+
     private:
+        void collectEntries();
+
         Ref<FetchHeaders> m_headers;
         size_t m_currentIndex { 0 };
-        Vector<String> m_keys;
+        // Sorted by key, then the Set-Cookie headers in the order they were added.
+        Vector<Entry> m_entries;
+        Vector<String> m_lowercasedKeys;
         uint64_t m_updateCounter { 0 };
-        size_t m_cookieIndex { 0 };
+        uint16_t m_nativeRemovals { 0 };
         bool m_lowerCaseKeys { true };
     };
     Iterator createIterator(bool lowerCaseKeys = true)
@@ -112,7 +134,11 @@ public:
         return Iterator(*this, true);
     }
 
-    void setInternalHeaders(HTTPHeaderMap&& headers) { m_headers = WTF::move(headers); }
+    void setInternalHeaders(HTTPHeaderMap&& headers)
+    {
+        ++m_updateCounter;
+        m_headers = WTF::move(headers);
+    }
     const HTTPHeaderMap& internalHeaders() const { return m_headers; }
 
     void setGuard(Guard);
@@ -122,6 +148,7 @@ public:
     explicit FetchHeaders(const FetchHeaders&);
 
     uint64_t m_updateCounter { 0 };
+    uint16_t m_nativeRemovals { 0 };
 
 private:
     Guard m_guard;

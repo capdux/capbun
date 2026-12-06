@@ -164,11 +164,12 @@ pub struct InitFromBytesOptions {
 
             let headers: Headers = .{ .allocator = bun.default_allocator };
             if (h := response.getInitHeaders()) {
-                headers = Headers.from(h, bun.default_allocator, .{
+                headers = Headers.fromFetchHeaders(globalThis, h, bun.default_allocator, .{
                     .body = &blob,
-                }) catch {
-                    blob.detach();
-                    return globalThis.throwOutOfMemory();
+                }) catch e => {
+                    let mut_blob = blob;
+                    mut_blob.detach();
+                    return e;
                 };
             }
 

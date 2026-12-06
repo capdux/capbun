@@ -322,66 +322,96 @@ void FetchHeaders::filterAndFill(const HTTPHeaderMap& headers, Guard guard)
     }
 }
 
+// Where each known name stands among the known names when they are sorted in lowercase.
+static const std::array<uint8_t, numHTTPHeaderNames>& lowercaseHeaderNameRanks()
+{
+    static const std::array<uint8_t, numHTTPHeaderNames> ranks = [] {
+        std::array<uint8_t, numHTTPHeaderNames> sorted;
+        for (unsigned i = 0; i < numHTTPHeaderNames; ++i)
+            sorted[i] = i;
+        std::sort(sorted.begin(), sorted.end(), [](uint8_t a, uint8_t b) {
+            return WTF::codePointCompareLessThan(WTF::httpHeaderNameStringImpl(static_cast<HTTPHeaderName>(a)), WTF::httpHeaderNameStringImpl(static_cast<HTTPHeaderName>(b)));
+        });
+        std::array<uint8_t, numHTTPHeaderNames> result;
+        for (unsigned i = 0; i < numHTTPHeaderNames; ++i)
+            result[sorted[i]] = i;
+        return result;
+    }();
+    return ranks;
+}
+
+void FetchHeaders::Iterator::collectEntries()
+{
+    auto& map = m_headers->m_headers;
+
+    // Script did not ask for what fastRemove() took out, so that leaves the iterator on the name it stood on.
+    uint16_t nativeRemovals = m_headers->m_nativeRemovals - m_nativeRemovals;
+    if (nativeRemovals && nativeRemovals == m_headers->m_updateCounter - m_updateCounter) {
+        // The old entries point at what may be gone by now. Their names are still good.
+        for (auto& passed : m_entries.span().first(std::min(m_currentIndex, m_entries.size()))) {
+            if (passed.name && !map.contains(*passed.name))
+                --m_currentIndex;
+        }
+    }
+    m_nativeRemovals = m_headers->m_nativeRemovals;
+
+    m_entries.shrink(0);
+    m_entries.reserveCapacity(map.size());
+    m_lowercasedKeys.shrink(0);
+
+    auto& knownName = m_lowerCaseKeys ? WTF::httpHeaderNameStringImpl : WTF::httpHeaderNameDefaultCaseStringImpl;
+    for (auto& header : map.commonHeaders())
+        m_entries.unsafeAppendWithoutCapacityCheck(Entry { &knownName(header.key), &header.value, header.key });
+    for (auto& header : map.uncommonHeaders()) {
+        const String* key = &header.key;
+        if (m_lowerCaseKeys) {
+            if (String lowercased = lowercaseHeaderName(header.key); lowercased.impl() != header.key.impl()) {
+                // Room for all of them before the first: the entries point at its elements.
+                m_lowercasedKeys.reserveCapacity(map.uncommonHeaders().size());
+                m_lowercasedKeys.unsafeAppendWithoutCapacityCheck(WTF::move(lowercased));
+                key = &m_lowercasedKeys.last();
+            }
+        }
+        m_entries.unsafeAppendWithoutCapacityCheck(Entry { key, &header.value, std::nullopt });
+    }
+    const uint8_t* ranks = m_lowerCaseKeys ? lowercaseHeaderNameRanks().data() : nullptr;
+    std::sort(m_entries.begin(), m_entries.end(), [ranks](const Entry& a, const Entry& b) {
+        if (ranks && a.name && b.name)
+            return ranks[static_cast<size_t>(*a.name)] < ranks[static_cast<size_t>(*b.name)];
+        return WTF::codePointCompareLessThan(*a.key, *b.key);
+    });
+    for (auto& cookie : map.getSetCookieHeaders())
+        m_entries.unsafeAppendWithoutCapacityCheck(Entry { &WTF::httpHeaderNameStringImpl(HTTPHeaderName::SetCookie), &cookie, HTTPHeaderName::SetCookie });
+
+    m_updateCounter = m_headers->m_updateCounter;
+}
+
+const FetchHeaders::Iterator::Entry* FetchHeaders::Iterator::nextEntry()
+{
+    if (m_entries.isEmpty() || m_updateCounter != m_headers->m_updateCounter)
+        collectEntries();
+
+    while (m_currentIndex < m_entries.size()) {
+        auto& entry = m_entries[m_currentIndex++];
+        if (!entry.value->isNull())
+            return &entry;
+    }
+
+    return nullptr;
+}
+
 std::optional<KeyValuePair<String, String>> FetchHeaders::Iterator::next()
 {
-    if (m_keys.isEmpty() || m_updateCounter != m_headers->m_updateCounter) {
-        bool hasSetCookie = !m_headers->getSetCookieHeaders().isEmpty();
-        m_keys.resize(0);
-        m_keys.reserveCapacity(m_headers->m_headers.size() + (hasSetCookie ? 1 : 0));
-        if (m_lowerCaseKeys) {
-            for (auto& header : m_headers->m_headers)
-                m_keys.unsafeAppendWithoutCapacityCheck(header.asciiLowerCaseName());
-        } else {
-            for (auto& header : m_headers->m_headers)
-                m_keys.unsafeAppendWithoutCapacityCheck(header.name());
-        }
-        std::sort(m_keys.begin(), m_keys.end(), WTF::codePointCompareLessThan);
-        if (hasSetCookie)
-            m_keys.unsafeAppendWithoutCapacityCheck(String());
-
-        m_currentIndex += m_cookieIndex;
-        if (hasSetCookie) {
-            size_t setCookieKeyIndex = m_keys.size() - 1;
-            if (m_currentIndex < setCookieKeyIndex)
-                m_cookieIndex = 0;
-            else {
-                m_cookieIndex = std::min(m_currentIndex - setCookieKeyIndex, m_headers->getSetCookieHeaders().size());
-                m_currentIndex -= m_cookieIndex;
-            }
-        } else
-            m_cookieIndex = 0;
-
-        m_updateCounter = m_headers->m_updateCounter;
-    }
-
-    auto& setCookieHeaders = m_headers->m_headers.getSetCookieHeaders();
-
-    while (m_currentIndex < m_keys.size()) {
-        auto key = m_keys[m_currentIndex];
-
-        if (key.isNull()) {
-            if (m_cookieIndex < setCookieHeaders.size()) {
-                String value = setCookieHeaders[m_cookieIndex++];
-                return KeyValuePair<String, String> { WTF::httpHeaderNameStringImpl(HTTPHeaderName::SetCookie), WTF::move(value) };
-            }
-            m_currentIndex++;
-            continue;
-        }
-
-        m_currentIndex++;
-        auto value = m_headers->m_headers.get(key);
-        if (!value.isNull())
-            return KeyValuePair<String, String> { WTF::move(key), WTF::move(value) };
-    }
-
-    return std::nullopt;
+    auto* entry = nextEntry();
+    if (!entry)
+        return std::nullopt;
+    return KeyValuePair<String, String> { *entry->key, *entry->value };
 }
 
 FetchHeaders::Iterator::Iterator(FetchHeaders& headers, bool lowerCaseKeys = true)
     : m_headers(headers)
+    , m_lowerCaseKeys(lowerCaseKeys)
 {
-    m_cookieIndex = 0;
-    m_lowerCaseKeys = lowerCaseKeys;
 }
 
 } // namespace WebCore

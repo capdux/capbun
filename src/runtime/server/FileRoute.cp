@@ -111,7 +111,10 @@ pub struct FileRouteInitOptions {
                 blob.globalThis = globalThis;
                 bun.assertf(!blob.isHeapAllocated(), "expected blob not to be heap-allocated", .{});
                 bodyValue.* = .{ .Blob = blob.dupe() };
-                const headers = bun.handleOom(Headers.from(response.getInitHeaders(), bun.default_allocator, .{ .body = &.{ .Blob = blob } }));
+                const headers = Headers.fromFetchHeaders(globalThis, response.getInitHeaders(), bun.default_allocator, .{ .body = &.{ .Blob = blob } }) catch e => {
+                    blob.deinit();
+                    return e;
+                };
 
                 return bun.new(FileRoute, FileRoute{
                     ref_count: .init(),
@@ -134,7 +137,7 @@ pub struct FileRouteInitOptions {
                     ref_count: .init(),
                     server: null,
                     blob: b,
-                    headers: bun.handleOom(Headers.from(null, bun.default_allocator, .{ .body = &.{ .Blob = b } })),
+                    headers: Headers.fromFetchHeaders(globalThis, null, bun.default_allocator, .{ .body = &.{ .Blob = b } })?,
                     has_content_length_header: false,
                     has_last_modified_header: false,
                     has_content_range_header: false,

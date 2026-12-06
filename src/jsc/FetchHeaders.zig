@@ -286,7 +286,7 @@ pub fn toJS(self: *FetchHeaders, globalThis: *JSGlobalObject) JSValue {
             return WebCore__FetchHeaders__toJS(self, globalThis);
     }
 
-pub fn count(self: *FetchHeaders, names: *u32, buf_len: *u32) void {
+pub fn count(self: *FetchHeaders, names: *u32, buf_len: *u32) bool {
             return WebCore__FetchHeaders__count(self, names, buf_len);
     }
 
@@ -326,7 +326,7 @@ extern "c" fn WebCore__FetchHeaders__cloneThis(arg0: *FetchHeaders, arg1: *JSGlo
 
 extern "c" fn WebCore__FetchHeaders__copyTo(arg0: *FetchHeaders, arg1: [*]StringPointer, arg2: [*]StringPointer, arg3: [*]u8) callconv(.c) void;
 
-extern "c" fn WebCore__FetchHeaders__count(arg0: *FetchHeaders, arg1: *u32, arg2: *u32) callconv(.c) void;
+extern "c" fn WebCore__FetchHeaders__count(arg0: *FetchHeaders, arg1: *u32, arg2: *u32) callconv(.c) bool;
 
 extern "c" fn WebCore__FetchHeaders__createEmpty() callconv(.c) *FetchHeaders;
 

@@ -151,20 +151,13 @@ export @root @value struct Headers {
         let header_count: u32 = 0;
         let buf_len: u32 = 0;
         if (headers_ref := fetch_headers_ref) {
-            headers_ref.count(*header_count, *buf_len);
+            if (!headers_ref.count(*header_count, *buf_len)) return error.OutOfMemory;
         }
-        let headers: Headers = {
-            entries: {},
-            buf: {},
-            allocator: allocator,
-        };
+        let headers: Headers = { entries: {}, buf: {}, allocator: allocator };
         const buf_len_before_content_type = buf_len;
         let needs_content_type = false;
         if (b := options.body) {
-            let has_ct = false;
-            if (headers_ref2 := fetch_headers_ref) {
-                has_ct = headers_ref2.fastHas(.ContentType);
-            }
+            const has_ct = if (hr := fetch_headers_ref) hr.fastHas(.ContentType) else false;
             const req_body: *const bun.webcore.Blob.BlobAny = b;
             if (req_body.hasContentTypeFromUser() && !has_ct) {
                 header_count += 1;
@@ -181,27 +174,34 @@ export @root @value struct Headers {
         let values = sliced.items(.value);
         @memset(names, { offset: 0, length: 0 });
         @memset(values, { offset: 0, length: 0 });
-        if (headers_ref := fetch_headers_ref) {
-            headers_ref.copyTo(names.ptr, values.ptr, headers.buf.items.ptr);
-        }
+        if (headers_ref := fetch_headers_ref) headers_ref.copyTo(names.ptr, values.ptr, headers.buf.items.ptr);
 
         if (needs_content_type) {
             bun.copy(u8, headers.buf.items[buf_len_before_content_type..], "Content-Type");
-            names[header_count - 1] = {
-                offset: buf_len_before_content_type,
-                length: "Content-Type".len as u32,
-            };
-
+            names[header_count - 1] = { offset: buf_len_before_content_type, length: "Content-Type".len as u32 };
             if (b2 := options.body) {
                 const req_body2: *const bun.webcore.Blob.BlobAny = b2;
                 bun.copy(u8, headers.buf.items[buf_len_before_content_type + "Content-Type".len..], req_body2.contentType());
-                values[header_count - 1] = {
-                    offset: buf_len_before_content_type + ("Content-Type".len as u32),
-                    length: req_body2.contentType().len as u32,
-                };
+                values[header_count - 1] = { offset: buf_len_before_content_type + ("Content-Type".len as u32), length: req_body2.contentType().len as u32 };
             }
         }
-
         return headers;
+    }
+
+    static fn fromFetchHeaders(global: *bun.jsc.JSGlobalObject, fetch_headers_ref: (*bun.webcore.FetchHeaders)?, allocator: std.mem.Allocator, options: Options): Headers ! bun.JSError {
+        let header_count: u32 = 0;
+        let buf_len: u32 = 0;
+        let ok = if (hr := fetch_headers_ref) hr.count(*header_count, *buf_len) else true;
+        if (ok) {
+            if (b := options.body) {
+                const has_ct = if (hr := fetch_headers_ref) hr.fastHas(.ContentType) else false;
+                if (b.hasContentTypeFromUser() && !has_ct) {
+                    const ct_len = std.math.cast(u32, "Content-Type".len + b.contentType().len);
+                    ok = ct_len != null && header_count < std.math.maxInt(u32) && buf_len <= std.math.maxInt(u32) - ct_len.?;
+                }
+            }
+        }
+        if (!ok) return global.throwValue(global.createRangeErrorInstance("Headers exceed the maximum total size of 4294967295 bytes", .{}));
+        return bun.handleOom(Headers.from(fetch_headers_ref, allocator, options));
     }
 }

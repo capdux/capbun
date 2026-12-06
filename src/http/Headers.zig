@@ -175,7 +175,9 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
         _ = &buf_len;
         if (fetch_headers_ref) |headers_ref| {
             _ = &headers_ref;
-            _ = headers_ref.count((&header_count), (&buf_len));
+            if ((!headers_ref.count((&header_count), (&buf_len)))) {
+                return error.OutOfMemory;
+            }
         }
         var headers: Headers = .{ .entries = .{}, .buf = .{}, .allocator = allocator };
         _ = &headers;
@@ -184,12 +186,7 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
         _ = &needs_content_type;
         if (options.body) |b| {
             _ = &b;
-            var has_ct = false;
-            _ = &has_ct;
-            if (fetch_headers_ref) |headers_ref2| {
-                _ = &headers_ref2;
-                has_ct = headers_ref2.fastHas(.ContentType);
-            }
+            const has_ct = (if (fetch_headers_ref) |hr| hr.fastHas(.ContentType) else false);
             const req_body: *const bun.webcore.Blob.BlobAny = b;
             if ((req_body.hasContentTypeFromUser() and (!has_ct))) {
                 header_count = (header_count + 1);
@@ -224,5 +221,28 @@ pub fn from(fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Al
             }
         }
         return headers;
+}
+
+pub fn fromFetchHeaders(global: *bun.jsc.JSGlobalObject, fetch_headers_ref: ?*bun.webcore.FetchHeaders, allocator: std.mem.Allocator, options: Options) bun.JSError!Headers {
+        var header_count: u32 = 0;
+        _ = &header_count;
+        var buf_len: u32 = 0;
+        _ = &buf_len;
+        var ok = (if (fetch_headers_ref) |hr| hr.count((&header_count), (&buf_len)) else true);
+        _ = &ok;
+        if (ok) {
+            if (options.body) |b| {
+                _ = &b;
+                const has_ct = (if (fetch_headers_ref) |hr| hr.fastHas(.ContentType) else false);
+                if ((b.hasContentTypeFromUser() and (!has_ct))) {
+                    const ct_len = std.math.cast(u32, ("Content-Type".len + b.contentType().len));
+                    ok = (((ct_len != null) and (header_count < std.math.maxInt(u32))) and (buf_len <= (std.math.maxInt(u32) - ct_len.?)));
+                }
+            }
+        }
+        if ((!ok)) {
+            return global.throwValue(global.createRangeErrorInstance("Headers exceed the maximum total size of 4294967295 bytes", .{}));
+        }
+        return bun.handleOom(Headers.from(fetch_headers_ref, allocator, options));
 }
 pub const toFetchHeaders = headers_jsc.toFetchHeaders;

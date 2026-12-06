@@ -33,6 +33,9 @@
   - `test/js/web/fetch/fetch-abort-stream-body.test.ts` (73 pass, 3 skip, 0 fail, 2.03s)
   - `test/js/bun/util/highlighter.test.ts` (37 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.16s)
   - 进展（未全绿）：`setTimeout.test.js` 37 pass / 1 fail（`2^31`/`2^32` 64位 timer ID 通过，仅剩 30s GC 压测超时）；`wrapAnsi.test.ts` 0->245 pass（仅剩 6 fail）
+- **2026-12-06 Batch 640A 新增转绿（`release` 实测，累计 `1,806` 绿 + `349` 冻结 = `2,155 / 2,339 (92.1%)`，剩余 `184`）**：
+  - `test/js/web/fetch/headers.test.ts` (143 pass, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 2.05s)
+  - 进展（未全绿）：`wrapAnsi.test.ts` 245->250 pass / 1 fail（C1/DCS/CAN/SUB 全修，仅剩 `32*1024` vs `64*1024` 内存上限常量差）
 - **2026-12-06 Batches 627R–629A 新增转绿（`release` 实测，累计 `1,801` 绿 + `349` 冻结 = `2,150 / 2,339 (91.9%)`，剩余 `189`）**：
   - `test/cli/install/bad-workspace.test.ts` (44 pass, 3 skip, 0 fail, `BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING=1`, 0.66s)
   - 进展（未全绿）：`h2-conformance.test.ts` 104->114 pass（仅剩 8 fail）

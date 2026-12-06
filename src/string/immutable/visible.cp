@@ -822,8 +822,17 @@ pub struct VisibleWidth {
     pub const exclude_ansi_colors = VisibleWidthExcludeAnsiColors;
 }
 
-const osc_terms_u8: [3]u8 = [0x07, 0x9c, 0x1b];
+const osc_terms_u8: [5]u8 = [0x07, 0x9c, 0x1b, 0x18, 0x1a];
+const st_terms_u8: [4]u8 = [0x9c, 0x1b, 0x18, 0x1a];
+const ansi_introducers_u8: [7]u8 = [0x1b, 0x90, 0x98, 0x9b, 0x9d, 0x9e, 0x9f];
 const osc_terms_u16: [2]u16 = [0x07, 0x1b];
+
+const AnsiSeqState = enum {
+    got_esc,
+    in_csi,
+    in_osc,
+    need_st,
+};
 
 pub struct visible {
     pub const PackedState = @This();
@@ -942,59 +951,128 @@ pub struct visible {
         return null;
     }
 
+    // SIMD scan for the first byte terminating a CSI sequence:
+    // final byte [0x40, 0x7E], ESC (0x1b), CAN (0x18), SUB (0x1a), or C1 ST (0x9c).
+    static fn scanCsiTermU8(slice: []const u8): usize? {
+        const stride = 16;
+        const MaskInt = u16;
+        let i: usize = 0;
+        const lo: @Vector(stride, u8) = @splat(0x40);
+        const range: @Vector(stride, u8) = @splat(0x7E - 0x40);
+        const esc_v: @Vector(stride, u8) = @splat(0x1b);
+        const can_v: @Vector(stride, u8) = @splat(0x18);
+        const sub_v: @Vector(stride, u8) = @splat(0x1a);
+        const st_v: @Vector(stride, u8) = @splat(0x9c);
+
+        while (slice.len - i >= stride) : (i += stride) {
+            const chunk: @Vector(stride, u8) = unsafe { slice[i..][0..stride].* };
+            const shifted = chunk -% lo;
+            const hit = (shifted <= range) | (chunk == esc_v) | (chunk == can_v) | (chunk == sub_v) | (chunk == st_v);
+            const mask: MaskInt = @bitCast(@as(@Vector(stride, u1), @bitCast(hit)));
+            if (mask != 0) return i + @ctz(mask);
+        }
+        while (i < slice.len) : (i += 1) {
+            const c = slice[i];
+            if ((c -% 0x40 <= 0x7E - 0x40) || c == 0x1b || c == 0x18 || c == 0x1a || c == 0x9c) return i;
+        }
+        return null;
+    }
+
     pub static fn visibleLatin1WidthExcludeANSIColors(input_: anytype): usize {
         let length: usize = 0;
         let input = input_;
 
-        const ElementType = std.meta.Child(@TypeOf(input_));
-        const indexFn = if (comptime ElementType == u8) strings.indexOfCharUsize else strings.indexOfChar16Usize;
-
-        while (i := indexFn(input, 0x1b)) {
+        while (i := scanLaneAnyOf(u8, &ansi_introducers_u8, input)) {
             length += visibleLatin1Width(input[0..i]);
             input = input[i..];
 
-            if (input.len < 2) return length;
-
-            if (input[1] == '[') {
-                // CSI sequence: ESC [ <params> <final byte>
-                // Final byte is in range 0x40-0x7E (@ through ~). SIMD-scan
-                // for it instead of stepping byte-by-byte; CSI parameters can
-                // be 1-15+ bytes (e.g. ESC [ 1;31;48;2;255;0;0 m).
-                if (input.len < 3) return length;
-                input = input[2..];
-                if (t := scanLaneInRange(u8, 0x40, 0x7E, input)) {
-                    input = input[t + 1 ..];
-                } else {
-                    return length;
-                }
-            } else if (input[1] == ']') {
-                // OSC sequence: ESC ] ... (BEL or ST). The payload is opaque
-                // (titles, hyperlinks, filenames) — SIMD-scan for the
-                // terminators instead of byte-by-byte. Terminators per ECMA-48
-                // and xterm: BEL (0x07), C1 ST (0x9C), or 7-bit ST (ESC \).
-                input = input[2..];
-                while (true) {
-                    if (t := scanLaneAnyOf(u8, &osc_terms_u8, input)) {
-                        const term = input[t];
-                        if (term == 0x07 || term == 0x9c) {
-                            // Single-byte terminator (BEL or C1 ST).
-                            input = input[t + 1 ..];
-                            break;
-                        }
-                        // ESC at offset t — check if next byte is '\\' (ST = ESC \).
-                        if (t + 1 < input.len && input[t + 1] == '\\') {
-                            input = input[t + 2 ..];
-                            break;
-                        }
-                        // Stray ESC inside OSC payload — skip it and keep scanning.
-                        input = input[t + 1 ..];
-                    } else {
-                        input = input[input.len..];
-                        break;
-                    }
-                }
-            } else {
+            let state: AnsiSeqState = switch (input[0]) {
+                0x1b => .got_esc,
+                0x9b => .in_csi,
+                0x9d => .in_osc,
+                else => .need_st,
+            };
+            if (state != .got_esc) {
                 input = input[1..];
+            }
+
+            while (true) {
+                switch (state) {
+                    .got_esc => {
+                        if (input.len < 2) return length;
+                        const c = input[1];
+                        switch (c) {
+                            0x1b => {
+                                input = input[1..];
+                                continue;
+                            },
+                            0x18, 0x1a, 0x9c => {
+                                input = input[2..];
+                                break;
+                            },
+                            '[' => {
+                                input = input[2..];
+                                state = .in_csi;
+                            },
+                            ']' => {
+                                input = input[2..];
+                                state = .in_osc;
+                            },
+                            'P', 'X', '^', '_' => {
+                                input = input[2..];
+                                state = .need_st;
+                            },
+                            0x20...0x2f => {
+                                if (input.len < 3) return length;
+                                if (input[2] == 0x1b) {
+                                    input = input[2..];
+                                    continue;
+                                }
+                                input = input[3..];
+                                break;
+                            },
+                            else => {
+                                if (c >= 0x30 && c <= 0x7e) {
+                                    input = input[2..];
+                                    break;
+                                }
+                                input = input[1..];
+                                break;
+                            },
+                        }
+                    },
+                    .in_csi => {
+                        if (t := scanCsiTermU8(input)) {
+                            if (input[t] == 0x1b) {
+                                input = input[t..];
+                                state = .got_esc;
+                            } else {
+                                input = input[t + 1 ..];
+                                break;
+                            }
+                        } else {
+                            return length;
+                        }
+                    },
+                    .in_osc, .need_st => {
+                        const found = if (state == .in_osc) scanLaneAnyOf(u8, &osc_terms_u8, input) else scanLaneAnyOf(u8, &st_terms_u8, input);
+                        if (t := found) {
+                            if (input[t] == 0x1b) {
+                                if (t + 1 < input.len && input[t + 1] == '\\') {
+                                    input = input[t + 2 ..];
+                                    break;
+                                }
+                                input = input[t..];
+                                state = .got_esc;
+                            } else {
+                                input = input[t + 1 ..];
+                                break;
+                            }
+                        } else {
+                            return length;
+                        }
+                    },
+                }
             }
         }
 
@@ -1336,7 +1414,7 @@ pub struct visible {
                 while (true) {
                     if (t := scanLaneAnyOf(u8, &osc_terms_u8, input)) {
                         const term = input[t];
-                        if (term == 0x07 || term == 0x9c) {
+                        if (term == 0x07 || term == 0x9c || term == 0x18 || term == 0x1a) {
                             input = input[t + 1 ..];
                             break;
                         }
@@ -1415,26 +1493,23 @@ extern fn icu_hasBinaryProperty(c: u32, which: c_uint): bool;
 /// Calculate visible width of UTF-8 string excluding ANSI escape codes
 @export @c fn Bun__visibleWidthExcludeANSI_utf8(ptr: [*]const u8!, len: usize, ambiguous_as_wide: bool): usize {
     * = ambiguous_as_wide; // UTF-8 version doesn't use this parameter
-    unsafe {
-        const input = ptr[0..len];
-        return visible.width.exclude_ansi_colors.utf8(input);
-    }
+    const n = len;
+    const input = unsafe { ptr[0..n] };
+    return visible.width.exclude_ansi_colors.utf8(input);
 }
 
 /// Calculate visible width of UTF-16 string excluding ANSI escape codes
 @export @c fn Bun__visibleWidthExcludeANSI_utf16(ptr: [*]const u16!, len: usize, ambiguous_as_wide: bool): usize {
-    unsafe {
-        const input = ptr[0..len];
-        return visible.width.exclude_ansi_colors.utf16(input, ambiguous_as_wide);
-    }
+    const n = len;
+    const input = unsafe { ptr[0..n] };
+    return visible.width.exclude_ansi_colors.utf16(input, ambiguous_as_wide);
 }
 
 /// Calculate visible width of Latin-1 string excluding ANSI escape codes
 @export @c fn Bun__visibleWidthExcludeANSI_latin1(ptr: [*]const u8!, len: usize): usize {
-    unsafe {
-        const input = ptr[0..len];
-        return visible.width.exclude_ansi_colors.latin1(input);
-    }
+    const n = len;
+    const input = unsafe { ptr[0..n] };
+    return visible.width.exclude_ansi_colors.latin1(input);
 }
 
 /// Calculate visible width of a single codepoint

@@ -693,10 +693,10 @@ fn fetchImpl(
                             if (headers_value := proxy_arg.get(globalThis, "headers")?) {
                                 if (!headers_value.isUndefinedOrNull()) {
                                     if (fetch_hdrs := headers_value.as(FetchHeaders)) {
-                                        proxy_headers.val = Headers.from(fetch_hdrs, allocator, .{}) catch e => bun.handleOom(e);
+                                        proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
                                     } else if (fetch_hdrs := FetchHeaders.createFromJS(globalThis, headers_value)?) {
                                         const _fh_guard = DerefGuard<*FetchHeaders>{ val: fetch_hdrs };
-                                        proxy_headers.val = Headers.from(fetch_hdrs, allocator, .{}) catch e => bun.handleOom(e);
+                                        proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
                                     }
                                 }
                             }
@@ -867,7 +867,7 @@ fn fetchImpl(
                 upgraded_connection = true;
             }
         }
-        headers = Headers.from(fh, allocator, .{ .body = body.getAnyBlob() }) catch e => bun.handleOom(e);
+        headers = Headers.fromFetchHeaders(globalThis, fh, allocator, .{ .body = body.getAnyBlob() })?;
     }
     if (globalThis.hasException()) return JSValue.zero;
 
@@ -996,11 +996,12 @@ fn fetchImpl(
     }
 
     if (headers == null && body.hasBody() && body.hasContentTypeFromUser()) {
-        headers = Headers.from(
+        headers = Headers.fromFetchHeaders(
+            globalThis,
             null,
             allocator,
             { body: body.getAnyBlob() },
-        ) catch e => bun.handleOom(e);
+        )?;
     }
 
     let http_body = body;

@@ -117,7 +117,7 @@ pub enum _HTTPHeaderName: u8 {
     fn WebCore__FetchHeaders__clone(arg0: *FetchHeaders, arg1: *JSGlobalObject): JSValue;
     fn WebCore__FetchHeaders__cloneThis(arg0: *FetchHeaders, arg1: *JSGlobalObject): *FetchHeaders;
     fn WebCore__FetchHeaders__copyTo(arg0: *FetchHeaders, arg1: [*]StringPointer, arg2: [*]StringPointer, arg3: [*]u8);
-    fn WebCore__FetchHeaders__count(arg0: *FetchHeaders, arg1: *u32, arg2: *u32);
+    fn WebCore__FetchHeaders__count(arg0: *FetchHeaders, arg1: *u32, arg2: *u32): bool;
     fn WebCore__FetchHeaders__createEmpty(): *FetchHeaders;
     fn WebCore__FetchHeaders__createFromPicoHeaders_(arg0: *const !?): *FetchHeaders;
     fn WebCore__FetchHeaders__createFromUWS(arg1: *!): *FetchHeaders;
@@ -422,7 +422,7 @@ pub enum _HTTPHeaderName: u8 {
         *_,
         names: *u32,
         buf_len: *u32,
-    ) {
+    ): bool {
         return WebCore__FetchHeaders__count(
             _,
             names,
