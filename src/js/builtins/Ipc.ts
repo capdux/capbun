@@ -150,9 +150,7 @@ export function serialize(message, handle, options) {
   const dgram = require("node:dgram");
   const tls = require("node:tls");
   if (handle instanceof net.Server) {
-    if (!handle._handle) {
-      throw $ERR_INVALID_HANDLE_TYPE();
-    }
+    if (!handle._handle) return null;
     return [handle._handle, { cmd: "NODE_HANDLE", msg: message, type: "net.Server" }];
   } else if (handle instanceof net.Socket) {
     if (handle instanceof tls.TLSSocket) {

@@ -2862,3 +2862,9 @@
 - `src/runtime/crypto/EVP.cp` / `.zig`、`CryptoHasher.cp` / `.zig`、`src/js/node/crypto.ts`、`JSDiffieHellmanConstructor.cpp`: 算法别名与大小写不敏感匹配、`spkac` 移除 `KeyObject` 误放行并改用 `$ERR_INVALID_ARG_TYPE`、DH 构造异常正确抛出并支持子类化（`node-crypto.test.js` 跃升至 `213/217`）。
 - `src/sys_jsc/error_jsc.cp` / `.zig`、`src/jsc/bindings/GeneratedJS2Native.cp` / `.zig`、`src/js/internal-for-testing.ts`、`src/sys/windows/windows.cp` / `.zig`、`src/runtime/node/node_fs.cp` / `.zig`: 导出 `translateNtStatusToE` 并补充 NTSTATUS 映射及 `fs.cp` 目录 `chmod`。
 - **进度**: `test/js/node/fs/rm-windows-ntstatus.test.ts` **1 pass, 2 skip, 0 fail** 全绿通过（累计 `2,207 / 2,339 (94.4%)`）。
+
+## 2026-12-07 Batch 933A
+- `src/js/builtins/Ipc.ts`: 序列化未绑定 `_handle` 的 `net.Server` 时返回 `null` 而非抛 `ERR_INVALID_HANDLE_TYPE`。
+- `src/js/node/net.ts`: `SocketHandlers.connectError` 解构后对 `!req` 判空早退，消除 `{ fd }` 路径 `undefined.dispatching` 崩溃。
+- `src/runtime/node/zlib/NativeZlib.cp` / `.zig`: `setParams` 前改传 `setBuffers(null, null)` 避免吞掉 1 字节压缩输出（`cpc_brief.py` PASS，`ratio: 1.144`）。
+- **进度**: `test/js/node/child_process/child_process_ipc.test.js` **1 pass, 0 fail** 全绿通过（累计 `2,208 / 2,339 (94.4%)`，剩余 `131`）。

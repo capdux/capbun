@@ -78,8 +78,7 @@ pub struct Context {
 
     pub fn setParams(*_, level: c_int, strategy: c_int): Error {
         _.e = .Ok;
-        let dummy: [1]u8 = [0];
-        _.setBuffers(null, dummy[0..1]);
+        _.setBuffers(null, null);
         switch (_.mode) {
             .DEFLATE, .DEFLATERAW, .GZIP => {
                 _.e = c.deflateParams(&_.state, level, strategy);
@@ -305,6 +304,7 @@ pub struct Context {
     pending_reset: bool = false,
     closed: bool = false,
     wasm_in_buf: ([]u8)? = null,
+    ticket: jsc.Ticket? = null,
     task: jsc.WorkPoolTask = { callback: undefined },
 
     pub static fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!*NativeZlib {
@@ -406,6 +406,10 @@ pub struct Context {
     }
 
     fn deinit(*_) {
+        if (*t := _.ticket) {
+            t.deinit();
+            _.ticket = null;
+        }
         if (wasm_buf := _.wasm_in_buf) {
             bun.default_allocator.free(wasm_buf);
             _.wasm_in_buf = null;

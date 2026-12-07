@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 933A 新增转绿（`debug` 实测，累计 `1,862` 绿 + `346` 冻结 = `2,208 / 2,339 (94.4%)`，剩余 `131`）**：
+  - `test/js/node/child_process/child_process_ipc.test.js` (1 pass, 0 fail, 1 snapshot, `debug` 3.88s)
 - **2026-12-07 Batch 929A 新增转绿（`debug` 实测，累计 `1,861` 绿 + `346` 冻结 = `2,207 / 2,339 (94.4%)`，剩余 `132`）**：
   - `test/js/node/fs/rm-windows-ntstatus.test.ts` (1 pass, 2 skip, 0 fail, 2 expect() calls, `debug` 3.34s)
 - **2026-12-07 Batch 923A 新增转绿（`debug` 实测，累计 `1,860` 绿 + `346` 冻结 = `2,206 / 2,339 (94.3%)`，剩余 `133`）**：

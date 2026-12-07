@@ -751,6 +751,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   connectError(socket, error) {
     $debug("Bun.Socket connectError");
     let { self, req } = socket.data;
+    if (!req) return;
     socket[owner_symbol] = self;
     socket.data.req = undefined;
     self[kConnectReq] = undefined;
