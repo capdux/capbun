@@ -8,6 +8,10 @@ comptime {
     return client.isShuttingDown();
 }
 
+@callconv("c") pub export fn Bun__VirtualMachine__scriptAllowed(client: *VirtualMachine): bool {
+    return client.scriptAllowed();
+}
+
 @export @c fn Bun__getVM(): *jsc.VirtualMachine {
     return jsc.VirtualMachine.get();
 }

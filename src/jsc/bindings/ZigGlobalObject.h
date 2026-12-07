@@ -87,6 +87,7 @@ extern "C" void Bun__reportError(JSC::JSGlobalObject*, JSC::EncodedJSValue);
 extern "C" void Bun__reportUnhandledError(JSC::JSGlobalObject*, JSC::EncodedJSValue);
 
 extern "C" bool Bun__VirtualMachine__isShuttingDown(void* /* BunVM */);
+extern "C" bool Bun__VirtualMachine__scriptAllowed(void* /* BunVM */);
 
 #if OS(WINDOWS)
 #include <uv.h>
@@ -112,6 +113,11 @@ public:
     bool isShuttingDown() const
     {
         return Bun__VirtualMachine__isShuttingDown(m_bunVM);
+    }
+
+    bool scriptAllowed() const
+    {
+        return Bun__VirtualMachine__scriptAllowed(m_bunVM);
     }
 
     static const JSC::ClassInfo s_info;

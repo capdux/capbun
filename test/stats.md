@@ -24,6 +24,10 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 869T+–877A 新增转绿（`debug` 实测，累计 `1,851` 绿 + `346` 冻结 = `2,197 / 2,339 (93.9%)`，剩余 `142`）**：
+  - `test/js/web/fetch/fetch.tls.wildcard.test.ts` (234 pass, 0 fail, 254 expect() calls, `debug` 11.10s)
+  - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, 277 expect() calls, `debug` 11.09s)
+  - `test/js/web/workers/worker-terminate-funnels.test.ts` (10 pass, 0 fail, 10 expect() calls, `debug` 15.63s)
 - **2026-12-07 Batches 830A–868A 新增转绿（`debug` 实测，累计 `1,848` 绿 + `346` 冻结 = `2,194 / 2,339 (93.8%)`，剩余 `145`）**：
   - `test/js/bun/http/async-iterator-stream.test.ts` (139 pass, 0 fail, 175 expect() calls, `debug` 9.89s)
   - `test/js/web/fetch/fetch-keepalive.test.ts` (58 pass, 0 fail, 126 expect() calls, `debug` 25.45s)

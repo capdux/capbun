@@ -389,6 +389,12 @@ pub fn autoTick(self: *EventLoop) void {
         var ctx = self.virtual_machine;
         _ = &ctx;
         _ = self.tickImmediateTasks(ctx);
+        if (ctx.worker) |w| {
+            _ = &w;
+            if (w.hasRequestedTerminate()) {
+                return;
+            }
+        }
         if (comptime Environment.isWindows) {
             const has_immediates = (self.immediate_tasks.items.len > 0);
             if (has_immediates) {
@@ -464,6 +470,12 @@ pub fn autoTickActive(self: *EventLoop) void {
         var ctx = self.virtual_machine;
         _ = &ctx;
         _ = self.tickImmediateTasks(ctx);
+        if (ctx.worker) |w| {
+            _ = &w;
+            if (w.hasRequestedTerminate()) {
+                return;
+            }
+        }
         if (comptime Environment.isWindows) {
             const has_immediates = (self.immediate_tasks.items.len > 0);
             if (has_immediates) {
@@ -485,6 +497,12 @@ pub fn autoTickActive(self: *EventLoop) void {
             _ = loop.tickWithTimeout((if (ctx.timer.getTimeout((&timespec), ctx)) (&timespec) else null));
         } else {
             _ = loop.tickWithoutIdle();
+        }
+        if (ctx.worker) |w| {
+            _ = &w;
+            if (w.hasRequestedTerminate()) {
+                return;
+            }
         }
         if (Environment.isPosix) {
             _ = ctx.timer.drainTimers(ctx);

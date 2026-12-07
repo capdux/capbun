@@ -154,6 +154,8 @@ fd: FD = FD.invalid,
 auto_flusher: AutoFlusher = .{},
 run_pending_later: FlushPendingTask = .{},
 readable_stream: WebCore.ReadableStream.Strong = .{},
+teardown_ctx: ?*void = null,
+teardown_fn: ?*const fn (*void) void = null,
 js_sink_ref: Strong.Optional = .empty,
 
 pub fn memoryCost(self_sink: *const FileSink) usize {
@@ -307,16 +309,28 @@ pub fn onClose(self: *FileSink) void {
         defer {
         _ = self.deref();
         }
+        var can_enter_event_loop = false;
+        _ = &can_enter_event_loop;
+        if (self.event_loop_handle.bunVM()) |vm| {
+            _ = &vm;
+            can_enter_event_loop = (vm.scriptAllowed() and (!vm.is_shutting_down));
+        }
         var event_loop = self.eventLoop();
         _ = &event_loop;
-        _ = event_loop.enter();
+        if (can_enter_event_loop) {
+            _ = event_loop.enter();
+        }
         defer {
-        _ = event_loop.exit();
+        {
+            if (can_enter_event_loop) {
+                _ = event_loop.exit();
+            }
+        }
         }
         if (self.readable_stream.has()) {
             if (self.event_loop_handle.globalObject()) |global| {
                 _ = &global;
-                if (global.bunVM().scriptAllowed()) {
+                if (can_enter_event_loop) {
                     if (self.readable_stream.get(global)) |stream| {
                         _ = &stream;
                         _ = stream.done(global);
@@ -328,11 +342,8 @@ pub fn onClose(self: *FileSink) void {
                 _ = self.readable_stream.deinit();
             }
         }
-        if (self.event_loop_handle.bunVM()) |vm| {
-            _ = &vm;
-            if ((vm.scriptAllowed() and (!vm.is_shutting_down))) {
-                _ = self.signal.close(null);
-            }
+        if (can_enter_event_loop) {
+            _ = self.signal.close(null);
         }
         _ = self.clearKeepAliveRef();
 }
@@ -547,6 +558,28 @@ pub fn flushFromJS(self: *FileSink, globalThis: *JSGlobalObject, wait: bool) sys
         return .initResult(to_res.toJS(globalThis));
 }
 
+pub fn setTeardownHook(self: *FileSink, ctx: *void, func: *const fn (*void) void) void {
+        self.teardown_ctx = ctx;
+        self.teardown_fn = func;
+}
+
+pub fn clearTeardownHook(self: *FileSink) void {
+        self.teardown_ctx = null;
+        self.teardown_fn = null;
+}
+
+pub fn runTeardownHook(self: *FileSink) void {
+        if (self.teardown_fn) |func| {
+            _ = &func;
+            if (self.teardown_ctx) |ctx| {
+                _ = &ctx;
+                self.teardown_ctx = null;
+                self.teardown_fn = null;
+                _ = func(ctx);
+            }
+        }
+}
+
 pub fn finalize(self: *FileSink) void {
         _ = self.ref();
         _ = self.js_sink_ref.deinit();
@@ -560,6 +593,7 @@ pub fn finalize(self: *FileSink) void {
                 }
                 _ = self.clearKeepAliveRef();
                 _ = self.clearStreamPromiseRef();
+                _ = self.runTeardownHook();
             }
         }
         _ = self.deref();

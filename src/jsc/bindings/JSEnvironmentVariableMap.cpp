@@ -574,7 +574,7 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
 
     RELEASE_AND_RETURN(scope, result);
 #else
-    return object;
+    RELEASE_AND_RETURN(scope, object);
 #endif
 }
 
@@ -627,6 +627,6 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject, WTF::Hash
         JSC::CustomGetterSetter::create(vm, jsNodeTLSRejectUnauthorizedGetter, jsNodeTLSRejectUnauthorizedSetter),
         attrs);
 
-    return object;
+    RELEASE_AND_RETURN(scope, object);
 }
 }

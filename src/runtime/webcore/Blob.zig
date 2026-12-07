@@ -532,6 +532,7 @@ pub const FileStreamWrapper = struct {
     sink: *jsc.WebCore.FileSink,
 
 pub fn deinit(self: *FileStreamWrapper) void {
+            _ = self.sink.clearTeardownHook();
             _ = self.promise.deinit();
             _ = self.readable_stream_ref.deinit();
             _ = self.sink.deref();
@@ -3244,6 +3245,10 @@ else => {
                 switch (promise.status()) {
 .pending => {
 const wrapper = FileStreamWrapper.new(.{ .promise = jsc.JSPromise.Strong.init(globalThis), .readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable_stream, globalThis), .sink = file_sink });
+                _ = file_sink.setTeardownHook((blk: {
+                break :blk @ptrCast(wrapper);
+
+}), onFileStreamTeardown);
                 const promise_value = wrapper.promise.value();
                 _ = try assignment_result.then(globalThis, wrapper, onFileStreamResolveRequestStream, onFileStreamRejectRequestStream);
                 return promise_value;
@@ -3388,6 +3393,15 @@ pub fn free(_: *anyopaque, buf: []u8, _: std.mem.Alignment, _: usize) void {
     pub const vtable: *const std.mem.Allocator.VTable = (&vtable_);
 } else struct {
 });
+
+pub fn onFileStreamTeardown(ctx: *void) void {
+        var wrapper: *FileStreamWrapper = (blk: {
+        break :blk @ptrCast(@alignCast(ctx));
+
+});
+        _ = &wrapper;
+        _ = wrapper.deinit();
+}
 
 pub fn encodeFormDataComponent(allocator: std.mem.Allocator, bytes: []const u8, component: FormDataComponent) ?[]u8 {
         const escape = (component != .string_value);

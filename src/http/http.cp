@@ -388,9 +388,93 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
     * = writer.write("\r\n") catch 0;
 }
 
+fn isSensitiveAuthHeader(name: string): bool {
+    return strings.eqlCaseInsensitiveASCII(name, "authorization", true) ||
+        strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true);
+}
+
+fn redactAuthValue(allocator: std.mem.Allocator, value: string): string {
+    if (space_idx := std.mem.indexOfScalar(u8, value, ' ')) {
+        return bun.handleOom(std.fmt.allocPrint(allocator, "{s} [redacted]", [value[0..space_idx]]));
+    }
+    return "[redacted]";
+}
+
+struct RedirectUrlResult {
+    url: URL,
+    owned_str: string,
+}
+
+fn isSameOriginUrl(a: URL, b: URL): bool {
+    return strings.eqlCaseInsensitiveASCII(a.displayProtocol(), b.displayProtocol(), true) &&
+        strings.eqlCaseInsensitiveASCII(a.hostname, b.hostname, true) &&
+        a.getPort() == b.getPort();
+}
+
+fn preserveUserinfoIfSameOrigin(prev_url: URL, new_url: URL, new_url_str: string, is_same_origin: bool): RedirectUrlResult {
+    if (is_same_origin && (prev_url.username.len > 0 || prev_url.password.len > 0) && new_url.username.len == 0 && new_url.password.len == 0) {
+        if (scheme_end := strings.indexOf(new_url_str, "://")) {
+            const authority_start = scheme_end + 3;
+            let with_userinfo: string = "";
+            if (prev_url.password.len > 0) {
+                with_userinfo = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}://{s}:{s}@{s}", [
+                    new_url_str[0..scheme_end],
+                    prev_url.username,
+                    prev_url.password,
+                    new_url_str[authority_start..],
+                ]));
+            } else {
+                with_userinfo = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}://{s}@{s}", [
+                    new_url_str[0..scheme_end],
+                    prev_url.username,
+                    new_url_str[authority_start..],
+                ]));
+            }
+            bun.default_allocator.free(new_url_str);
+            return RedirectUrlResult{
+                url: URL.parse(with_userinfo),
+                owned_str: with_userinfo,
+            };
+        }
+    }
+    return RedirectUrlResult{
+        url: new_url,
+        owned_str: new_url_str,
+    };
+}
+
 fn printRequest(protocol: Protocol, request: bun.picohttp.Request, url: string, ignore_insecure: bool, body: string, curl: bool) {
     let request_ = request;
     request_.path = url;
+
+    let arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+    defer arena.deinit();
+    let fba = std.heap.stackFallback(4096, arena.allocator());
+    const alloc = fba.get();
+
+    let has_sensitive = false;
+    for (header of request_.headers) {
+        if (isSensitiveAuthHeader(header.name)) {
+            has_sensitive = true;
+            break;
+        }
+    }
+    if (has_sensitive) {
+        let redacted_headers = bun.handleOom(alloc.alloc(picohttp.Header, request_.headers.len));
+        let i: usize = 0;
+        while (i < request_.headers.len) : (i += 1) {
+            const h = request_.headers[i];
+            if (isSensitiveAuthHeader(h.name)) {
+                redacted_headers[i] = picohttp.Header{
+                    name: h.name,
+                    value: redactAuthValue(alloc, h.value),
+                };
+            } else {
+                redacted_headers[i] = h;
+            }
+        }
+        request_.headers = redacted_headers;
+    }
 
     if (curl) {
         bun.Output.prettyErrorln("{f}", [request_.curl(ignore_insecure, body)]);
@@ -868,7 +952,7 @@ export @root @value struct HTTPClient {
     result_callback: HTTPClientResult.Callback = undefined,
 
     if_modified_since: string = "",
-    request_content_len_buf: [11]u8 = undefined,
+    request_content_len_buf: [20]u8 = undefined,
 
     http_proxy: bun.URL? = null,
     proxy_headers: Headers? = null,
@@ -1387,6 +1471,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             let override_user_agent = false;
             let add_transfer_encoding = true;
             let original_content_length: string? = null;
+            let original_transfer_encoding: picohttp.Header? = null;
 
             const max_default_headers = 6;
             const max_user_headers = max_request_headers - max_default_headers;
@@ -1402,7 +1487,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     original_content_length = _.headerStr(header_values[i]);
                     continue;
                 } else if (hash == transfer_encoding_header_hash) {
-                    if (will_append) add_transfer_encoding = false;
+                    if (will_append) {
+                        add_transfer_encoding = false;
+                        original_transfer_encoding = picohttp.Header{
+                            .name = name,
+                            .value = _.headerStr(header_values[i]),
+                        };
+                    }
+                    continue;
                 } else if (hash == connection_header_hash) {
                     if (will_append) {
                         override_connection_header = true;
@@ -1471,7 +1563,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             if (body_len > 0 || _.method.hasRequestBody()) {
                 if (_.flags.is_streaming_request_body) {
-                    if (content_length := original_content_length) {
+                    if (te := original_transfer_encoding) {
+                        if (_.flags.upgrade_state == .none) {
+                            request_headers_buf[header_count] = te;
+                            header_count += 1;
+                        }
+                    } else if (content_length := original_content_length) {
                         request_headers_buf[header_count] = .{
                             .name = content_length_header_name,
                             .value = content_length,
@@ -1488,12 +1585,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     };
                     header_count += 1;
                 }
-            } else if (content_length := original_content_length) {
-                request_headers_buf[header_count] = .{
-                    .name = content_length_header_name,
-                    .value = content_length,
-                };
-                header_count += 1;
             }
 
             return picohttp.Request{
@@ -3185,14 +3276,15 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     const normalized_url_str = normalized_url.toOwnedSlice(bun.default_allocator)?;
 
                                     const new_url = URL.parse(normalized_url_str);
-                                    is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(new_url.origin), strings.withoutTrailingSlash(_.url.origin), true);
-                                    _.url = new_url;
+                                    is_same_origin = isSameOriginUrl(new_url, _.url);
+                                    const resolved_redirect = preserveUserinfoIfSameOrigin(_.url, new_url, normalized_url_str, is_same_origin);
+                                    _.url = resolved_redirect.url;
                                     // connected_url still borrows from the previous hop's buffer
                                     // until doRedirect releases the socket, so park it in
                                     // prev_redirect for doRedirect to free instead of leaking it.
                                     bun.debugAssert(_.prev_redirect.len == 0);
                                     _.prev_redirect = _.redirect;
-                                    _.redirect = normalized_url_str;
+                                    _.redirect = resolved_redirect.owned_str;
                                 } else if (strings.hasPrefixComptime(location, "//")) {
                                     let string_builder = bun.StringBuilder{};
 
@@ -3230,11 +3322,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                     const normalized_url_str = normalized_url.toOwnedSlice(bun.default_allocator)?;
 
                                     const new_url = URL.parse(normalized_url_str);
-                                    is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(new_url.origin), strings.withoutTrailingSlash(_.url.origin), true);
-                                    _.url = new_url;
+                                    is_same_origin = isSameOriginUrl(new_url, _.url);
+                                    const resolved_redirect = preserveUserinfoIfSameOrigin(_.url, new_url, normalized_url_str, is_same_origin);
+                                    _.url = resolved_redirect.url;
                                     bun.debugAssert(_.prev_redirect.len == 0);
                                     _.prev_redirect = _.redirect;
-                                    _.redirect = normalized_url_str;
+                                    _.redirect = resolved_redirect.owned_str;
                                 } else {
                                     const original_url = _.url;
 
@@ -3257,7 +3350,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                                         return error.UnsupportedRedirectProtocol;
                                     }
                                     _.url = parsed_url;
-                                    is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(_.url.origin), strings.withoutTrailingSlash(original_url.origin), true);
+                                    is_same_origin = isSameOriginUrl(_.url, original_url);
                                     bun.debugAssert(_.prev_redirect.len == 0);
                                     _.prev_redirect = _.redirect;
                                     _.redirect = new_url;

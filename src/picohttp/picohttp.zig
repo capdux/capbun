@@ -92,9 +92,9 @@ pub const HeaderCURLFormatter = struct {
 pub fn format(self: HeaderCURLFormatter, writer: *std.Io.Writer) !void {
             const header = self.header;
             if ((header.value.len > 0)) {
-                _ = try writer.print("-H \"{s}: {s}\"", .{ header.name, header.value });
+                _ = try writer.print("-H \"{f}: {f}\"", .{ bun.fmt.forTerminal(header.name), bun.fmt.forTerminal(header.value) });
             } else {
-                _ = try writer.print("-H \"{s}\"", .{ header.name });
+                _ = try writer.print("-H \"{f}\"", .{ bun.fmt.forTerminal(header.name) });
             }
     }
 };
@@ -285,7 +285,7 @@ pub fn format(self: Response, writer: *std.Io.Writer) !void {
             if (Output.enable_ansi_colors_stderr) {
                 _ = try writer.write(Output.prettyFmt("<r><d>[fetch]<r> ", true));
             }
-            _ = try writer.print("< {f} {s}\n", .{ StatusCodeFormatter{ .code = self.status_code }, self.status });
+            _ = try writer.print("< {f} {f}\n", .{ StatusCodeFormatter{ .code = self.status_code }, bun.fmt.forTerminal(self.status) });
             for (cp_iter_slice(self.headers.list)) |header| {
                 _ = &header;
                 if (Output.enable_ansi_colors_stderr) {

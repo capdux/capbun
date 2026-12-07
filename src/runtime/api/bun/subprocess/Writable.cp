@@ -127,6 +127,7 @@ pub union(enum) Writable {
                                 return event_loop.global.throwValue(e);
                             }
                             promise_for_stream.* = assign_result;
+                            pipe.ref();
                         }
 
                         return Writable{
@@ -205,6 +206,7 @@ pub union(enum) Writable {
                         return event_loop.global.throwValue(e);
                     }
                     promise_for_stream.* = assign_result;
+                    pipe.ref();
                 }
 
                 return Writable{

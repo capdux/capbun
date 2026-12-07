@@ -4092,6 +4092,7 @@ pub struct Resolver {
         }
 
         // Try the path with extensions
+        if (path.len > bufs(.load_as_file).len) return null;
         bun.copy(u8, bufs(.load_as_file), path);
         for (ext of extension_order) {
             if (result := loadExtension(r, base, path, ext, entries)) {
@@ -4129,6 +4130,7 @@ pub struct Resolver {
                 bun.copy(u8, tail, segment);
 
                 for (ext_to_replace of exts) {
+                    if (path.len - base.len + segment.len + ext_to_replace.len > bufs(.load_as_file).len) continue;
                     let buffer = tail[0 .. segment.len + ext_to_replace.len];
                     @memcpy(buffer[segment.len..buffer.len][0..ext_to_replace.len], ext_to_replace);
 
@@ -4182,6 +4184,7 @@ pub struct Resolver {
 
     static fn loadExtension(r: *ThisResolver, base: string, path: string, ext: string, entries: *Fs.FileSystem.DirEntry): LoadResult? {
         const rfs: *Fs.FileSystem.RealFS = &r.fs.fs;
+        if (path.len + ext.len > bufs(.load_as_file).len) return null;
         const buffer = bufs(.load_as_file)[0 .. path.len + ext.len];
         bun.copy(u8, buffer[path.len..], ext);
         const file_name = buffer[path.len - base.len .. buffer.len];

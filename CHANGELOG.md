@@ -2786,3 +2786,16 @@
 - **Fetch / TLS / Sockets / OpenSSL**: `src/runtime/webcore/{fetch.cp,fetch/FetchTasklet.cp}`, `src/http/{http.cp,HTTPContext.cp,ProxyTunnel.cp,session_cache.cp}`, `src/runtime/socket/{uws_dispatch.cp,SSLConfig.cp,tls_socket_functions.cp}`, `src/boringssl/boringssl.cp`, `src/string/immutable.cp`, `src/runtime/dns_jsc/cares_jsc.cp`, `packages/bun-usockets/src/crypto/openssl.c`, `src/js/node/tls.ts`, `src/jsc/bindings/{ncrypto.h,ncrypto.cpp,JSX509CertificatePrototype.cpp,NodeURL.h,NodeURL.cpp,ActiveDOMCallback.cpp,bindings.cpp,ZigGlobalObject.h,ZigGlobalObject.cpp,headers.h,webcore/ReadableStream.cpp}`
 - **JSC / EventLoop / Workers / Env**: `src/jsc/{Exception.cp,JSGlobalObject.cp,VirtualMachine.cp,Task.cp,event_loop.cp,web_worker.cp,virtual_machine_exports.cp}`, `src/codegen/generate-jssink.ts`, `src/jsc/bindings/{JSEnvironmentVariableMap.h,JSEnvironmentVariableMap.cpp,webcore/JSWorker.cpp}`, `src/js/node/worker_threads.ts`
 - **Tests & Docs**: `test/js/bun/http/serve-pending-promise-abort-leak.test.ts`, `test/js/web/workers/worker-late-completion.test.ts`, `test/stats.md`（累计 2,194 / 2,339 = 93.8%，剩余 145）, `SESSION.md`, `CHANGELOG.md`, `DEVLOG.md`
+
+## 2026-12-07 Batches 869R–878R
+- **TLS / HTTP / Fetch / Streams**:
+  - `src/js/node/tls.ts`: 缓存 `kOrigServername` 防止 `net.ts` 二次调用覆盖含 `\0` 串。
+  - `src/http/http.cp` / `.zig`: 扩展 `request_content_len_buf` 至 `[20]u8`（100 GB）；`printRequest` 凭证脱敏；`isSameOriginUrl` 保留同源重定向凭证；`buildRequest` 规范 `Transfer-Encoding` 与无 body `Content-Length` 过滤。
+  - `src/picohttp/picohttp.cp` / `.zig`: `Response.format` 与 `HeaderCURLFormatter` 接入 `bun.fmt.forTerminal`。
+  - `src/runtime/webcore/fetch.cp` / `.zig` & `FetchTasklet.cp` / `.zig`: 流式请求 `Content-Length` / `Transfer-Encoding` 预校验与 `ERR_HTTP_CONTENT_LENGTH_MISMATCH` 检查（含 303 重定向守卫）。
+  - `src/js/builtins/ReadableStreamDefaultReader.ts` & `ReadableStreamInternals.ts`: 锁定异常改为 `$ERR_INVALID_STATE_TypeError`；`type: "direct"` `controller.write` 背压返回 pending Promise。
+- **Resolver / Workers / FileSink / StructuredClone**:
+  - `src/resolver/resolver.cp` / `.zig`: `loadAsFile` / `loadExtension` 增加 `bufs(.load_as_file).len` 边界校验。
+  - `src/jsc/event_loop.cp` / `.zig`、`Task.cp` / `.zig`、`virtual_machine_exports.cp` / `.zig`、`ZigGlobalObject.h/.cpp`、`JSEnvironmentVariableMap.cpp`、`NodeVMScript.cpp`、`Worker.cpp`、`SerializedScriptValue.cpp`: Worker 终止期微任务/任务队列/异常作用域/`NodeVMScript` 守卫、`postMessage` 退出排空、OKP 算法曲线校验与 `prepareStackTrace` 顺序修复。
+  - `src/runtime/webcore/FileSink.cp` / `.zig`、`Blob.cp` / `.zig`、`src/runtime/api/bun/subprocess/Writable.cp` / `.zig`: `Writable` 独立 `pipe.ref()` 配对与 `FileStreamWrapper` teardown hook 消除 `FileSink` 泄漏与 UAF。
+- **进度**: `test/stats.md` 记入 `1,851` 绿（`93.9%`）。

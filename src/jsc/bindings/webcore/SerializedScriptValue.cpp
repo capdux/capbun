@@ -1747,6 +1747,16 @@ private:
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
+                String stack;
+                if (errorInstance->hasProperty(m_lexicalGlobalObject, vm.propertyNames->stack)) {
+                    RETURN_IF_EXCEPTION(scope, false);
+                    auto stackValue = errorInstance->get(m_lexicalGlobalObject, vm.propertyNames->stack);
+                    RETURN_IF_EXCEPTION(scope, false);
+                    if (!stackValue.isUndefined())
+                        stack = stackValue.toWTFString(m_lexicalGlobalObject);
+                }
+                RETURN_IF_EXCEPTION(scope, false);
+
                 unsigned line = 0;
                 PropertyDescriptor lineDescriptor;
                 if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, vm.propertyNames->line, lineDescriptor) && lineDescriptor.isDataDescriptor()) {
@@ -1768,16 +1778,6 @@ private:
                 if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, vm.propertyNames->sourceURL, sourceURLDescriptor) && sourceURLDescriptor.isDataDescriptor()) {
                     scope.assertNoException();
                     sourceURL = sourceURLDescriptor.value().toWTFString(m_lexicalGlobalObject);
-                }
-                RETURN_IF_EXCEPTION(scope, false);
-
-                String stack;
-                if (errorInstance->hasProperty(m_lexicalGlobalObject, vm.propertyNames->stack)) {
-                    RETURN_IF_EXCEPTION(scope, false);
-                    auto stackValue = errorInstance->get(m_lexicalGlobalObject, vm.propertyNames->stack);
-                    RETURN_IF_EXCEPTION(scope, false);
-                    if (!stackValue.isUndefined())
-                        stack = stackValue.toWTFString(m_lexicalGlobalObject);
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
@@ -4303,6 +4303,9 @@ private:
             return false;
         CryptoKeyOKP::NamedCurve namedCurve;
         if (!read(namedCurve))
+            return false;
+        if (!((algorithm == CryptoAlgorithmIdentifier::Ed25519 && namedCurve == CryptoKeyOKP::NamedCurve::Ed25519)
+                || (algorithm == CryptoAlgorithmIdentifier::X25519 && namedCurve == CryptoKeyOKP::NamedCurve::X25519)))
             return false;
         CryptoKeyAsymmetricTypeSubtag type;
         if (!read(type))

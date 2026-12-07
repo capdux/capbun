@@ -251,11 +251,17 @@ pub struct FileStreamWrapper {
     pub const new = bun.TrivialNew(@This());
 
     fn deinit(*_) {
+        _.sink.clearTeardownHook();
         _.promise.deinit();
         _.readable_stream_ref.deinit();
         _.sink.deref();
         bun.destroy(_);
     }
+}
+
+fn onFileStreamTeardown(ctx: *void) {
+    let wrapper: *FileStreamWrapper = unsafe { @ptrCast(@alignCast(ctx)) };
+    wrapper.deinit();
 }
 
 enum FormDataComponent {
@@ -4408,6 +4414,7 @@ pub struct BlobExternalSharedDescriptor {
                             .readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable_stream, globalThis),
                             .sink = file_sink,
                         });
+                        file_sink.setTeardownHook(unsafe { @ptrCast(wrapper) }, onFileStreamTeardown);
                         const promise_value = wrapper.promise.value();
 
                         assignment_result.then(

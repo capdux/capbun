@@ -1467,6 +1467,27 @@ fn fetchImpl(
         }
     }
 
+    if (http_body == .ReadableStream) {
+        if (h := headers) {
+            if (cl := h.get("content-length")) {
+                if (!isValidStreamContentLength(cl)) {
+                    return JSPromise.rejectedPromise(
+                        globalThis,
+                        globalThis.ERR(.HTTP_INVALID_HEADER_VALUE, "Invalid Content-Length header value", .{}).toJS(),
+                    ).toJS();
+                }
+            }
+            if (te := h.get("transfer-encoding")) {
+                if (!isValidStreamTransferEncoding(te)) {
+                    return JSPromise.rejectedPromise(
+                        globalThis,
+                        globalThis.ERR(.HTTP_INVALID_HEADER_VALUE, "Invalid Transfer-Encoding header value", .{}).toJS(),
+                    ).toJS();
+                }
+            }
+        }
+    }
+
     let promise = JSPromise.Strong.init(globalThis);
     let promise_val = promise.value();
 
@@ -1546,6 +1567,39 @@ fn fetchImpl(
 }
 
 pub type OptHeaders = Headers?;
+fn isValidStreamContentLength(val: []const u8): bool {
+    if (val.len == 0) return false;
+    for (ch of val) {
+        if (ch < '0' || ch > '9') return false;
+    }
+    * = std.fmt.parseInt(u64, val, 10) catch return false;
+    return true;
+}
+
+fn isValidStreamTransferEncoding(val: []const u8): bool {
+    let it = std.mem.splitScalar(u8, val, ',');
+    let count: usize = 0;
+    let last_was_chunked = false;
+    while (raw_part := it.next()) {
+        const part = std.mem.trim(u8, raw_part, " \t");
+        if (part.len == 0) return false;
+        if (last_was_chunked) return false;
+        if (bun.strings.eqlCaseInsensitiveASCII(part, "chunked", true)) {
+            last_was_chunked = true;
+        } else if (bun.strings.eqlCaseInsensitiveASCII(part, "gzip", true) ||
+            bun.strings.eqlCaseInsensitiveASCII(part, "x-gzip", true) ||
+            bun.strings.eqlCaseInsensitiveASCII(part, "deflate", true) ||
+            bun.strings.eqlCaseInsensitiveASCII(part, "compress", true))
+        {
+            last_was_chunked = false;
+        } else {
+            return false;
+        }
+        count += 1;
+    }
+    return count > 0 && last_was_chunked;
+}
+
 fn setHeaders(headers: *OptHeaders, new_headers: []const picohttp.Header, allocator: std.mem.Allocator) {
     let old = headers.*;
     headers.* = bun.handleOom(Headers.fromPicoHttpHeaders(unsafe { @constCast(new_headers) }, allocator));

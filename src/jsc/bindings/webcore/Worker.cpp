@@ -526,7 +526,25 @@ bool Worker::dispatchExit(int32_t exitCode)
     // teardown implies process shutdown (or at least that nothing observes the
     // leak), so this is bounded. The proper fix is for a worker to stop+join
     // its sub-workers before tearing down its own context.
-    return postTaskToParent([exitCode, protectedThis = Ref { *this }](ScriptExecutionContext&) {
+    return postTaskToParent([exitCode, protectedThis = Ref { *this }](ScriptExecutionContext& context) {
+        if (!protectedThis->m_terminateRequested.load()) {
+            bool hasPendingToParent = false;
+            {
+                Locker locker { protectedThis->m_toParent.lock };
+                hasPendingToParent = !protectedThis->m_toParent.queue.isEmpty() || protectedThis->m_toParent.drainScheduled.load(std::memory_order_relaxed);
+            }
+            if (hasPendingToParent) {
+                protectedThis->drainToParent(context);
+                bool stillPending = false;
+                {
+                    Locker locker { protectedThis->m_toParent.lock };
+                    stillPending = !protectedThis->m_toParent.queue.isEmpty() || protectedThis->m_toParent.drainScheduled.load(std::memory_order_relaxed);
+                }
+                if (stillPending && protectedThis->dispatchExit(exitCode))
+                    return;
+            }
+        }
+
         // Closing → dispatch 'close' → Closed. The split lets 'close'/'exit'
         // handlers observe threadId == -1 and isOnline() == false while
         // postMessage() (gated only on Closed) still accepts and drops the

@@ -555,9 +555,12 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
 
             if (options.env.has_value()) {
                 HashMap<String, String> map = *std::exchange(options.env, std::nullopt);
+                auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
                 if (JSValue envVal = Bun::createEnvironmentVariablesMap(globalObject, WTF::move(map))) {
                     globalObject->m_processEnvObject.set(vm, globalObject, envVal.getObject());
                 }
+                if (catchScope.exception())
+                    catchScope.clearException();
             }
 
             // Ensure that the TerminationException singleton is constructed. Workers need this so
@@ -3239,6 +3242,7 @@ uint8_t GlobalObject::drainMicrotasks()
 #endif
     }
     scope.assertNoExceptionExceptTermination();
+    if (vm.executionForbidden()) return 1;
 
     if (auto nextTickQueue = this->m_nextTickQueue.get()) {
         nextTickQueue->drain(vm, this);

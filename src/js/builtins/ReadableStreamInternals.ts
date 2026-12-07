@@ -955,11 +955,19 @@ export function assignStreamIntoResumableSink(stream, sink) {
       const controller = {
         write(chunk) {
           if (closed) return 0;
+          const len = typeof chunk === "string" ? chunk.length : (chunk?.byteLength ?? 0);
           const ok = sink?.write(chunk);
           if (!ok) {
             paused = true;
+            return new Promise(resolve => {
+              const prev = drainResolve;
+              drainResolve = () => {
+                prev?.();
+                resolve(len);
+              };
+            });
           }
-          return typeof chunk === "string" ? chunk.length : (chunk?.byteLength ?? 0);
+          return len;
         },
         flush(wait) {
           if (closed) {

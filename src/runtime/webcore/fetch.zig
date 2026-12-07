@@ -1711,6 +1711,23 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 }
             }
         }
+        if ((http_body == .ReadableStream)) {
+            if (headers) |h| {
+                _ = &h;
+                if (h.get("content-length")) |cl| {
+                    _ = &cl;
+                    if ((!isValidStreamContentLength(cl))) {
+                        return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.HTTP_INVALID_HEADER_VALUE, "Invalid Content-Length header value", .{}).toJS()).toJS();
+                    }
+                }
+                if (h.get("transfer-encoding")) |te| {
+                    _ = &te;
+                    if ((!isValidStreamTransferEncoding(te))) {
+                        return JSPromise.rejectedPromise(globalThis, globalThis.ERR(.HTTP_INVALID_HEADER_VALUE, "Invalid Transfer-Encoding header value", .{}).toJS()).toJS();
+                    }
+                }
+            }
+        }
         var promise = JSPromise.Strong.init(globalThis);
         _ = &promise;
         var promise_val = promise.value();
@@ -1750,6 +1767,49 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         unix_socket_path = ZigString.Slice.empty;
         session_hold = null;
         return promise_val;
+}
+
+pub fn isValidStreamContentLength(val: []const u8) bool {
+        if ((val.len == 0)) {
+            return false;
+        }
+        for (cp_iter_slice(val)) |ch| {
+            _ = &ch;
+            if (((ch < 48) or (ch > 57))) {
+                return false;
+            }
+        }
+        if (std.fmt.parseInt(u64, val, 10)) |_| {} else |__ce_22| { _ = &__ce_22; return false; }
+        return true;
+}
+
+pub fn isValidStreamTransferEncoding(val: []const u8) bool {
+        var it = std.mem.splitScalar(u8, val, 44);
+        _ = &it;
+        var count: usize = 0;
+        _ = &count;
+        var last_was_chunked = false;
+        _ = &last_was_chunked;
+        while (it.next()) |raw_part| {
+            const part = std.mem.trim(u8, raw_part, " \t");
+            if ((part.len == 0)) {
+                return false;
+            }
+            if (last_was_chunked) {
+                return false;
+            }
+            if (bun.strings.eqlCaseInsensitiveASCII(part, "chunked", true)) {
+                last_was_chunked = true;
+            } else {
+                if ((((bun.strings.eqlCaseInsensitiveASCII(part, "gzip", true) or bun.strings.eqlCaseInsensitiveASCII(part, "x-gzip", true)) or bun.strings.eqlCaseInsensitiveASCII(part, "deflate", true)) or bun.strings.eqlCaseInsensitiveASCII(part, "compress", true))) {
+                    last_was_chunked = false;
+                } else {
+                    return false;
+                }
+            }
+            count = (count + 1);
+        }
+        return ((count > 0) and last_was_chunked);
 }
 
 pub fn setHeaders(headers: *OptHeaders, new_headers: []const picohttp.Header, allocator: std.mem.Allocator) void {

@@ -115,6 +115,10 @@ pub export fn Bun__VirtualMachine__isShuttingDown(client: *const VirtualMachine)
         return client.isShuttingDown();
 }
 
+pub export fn Bun__VirtualMachine__scriptAllowed(client: *VirtualMachine) callconv(.c) bool {
+        return client.scriptAllowed();
+}
+
 pub export fn Bun__getVM() callconv(.c) *jsc.VirtualMachine {
         return jsc.VirtualMachine.get();
 }

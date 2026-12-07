@@ -3370,6 +3370,9 @@ if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read director
                     return LoadResult{ .path = abs_path, .diff_case = query.diff_case, .dirname_fd = entries.fd, .file_fd = query.entry.cache.fd };
                 }
             }
+            if ((path.len > bufs(.load_as_file).len)) {
+                return null;
+            }
             _ = bun.copy(u8, bufs(.load_as_file), path);
             for (cp_iter_slice(extension_order)) |ext| {
                 _ = &ext;
@@ -3396,6 +3399,9 @@ if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read director
                     _ = bun.copy(u8, tail, segment);
                     for (cp_iter_slice(exts)) |ext_to_replace| {
                         _ = &ext_to_replace;
+                        if (((((path.len - base.len) + segment.len) + ext_to_replace.len) > bufs(.load_as_file).len)) {
+                            continue;
+                        }
                         var buffer = tail[0..(segment.len + ext_to_replace.len)];
                         _ = &buffer;
                         _ = @memcpy(buffer[segment.len..buffer.len][0..ext_to_replace.len], ext_to_replace);
@@ -3442,6 +3448,9 @@ if (r.log.addErrorFmt(null, logger.Loc.Empty, r.allocator, "Cannot read director
 
 pub fn loadExtension(r: *ThisResolver, base: []const u8, path: []const u8, ext: []const u8, entries: *Fs.FileSystem.DirEntry) ?LoadResult {
             const rfs: *Fs.FileSystem.RealFS = (&r.fs.fs);
+            if (((path.len + ext.len) > bufs(.load_as_file).len)) {
+                return null;
+            }
             const buffer = bufs(.load_as_file)[0..(path.len + ext.len)];
             _ = bun.copy(u8, buffer[path.len..], ext);
             const file_name = buffer[(path.len - base.len)..buffer.len];

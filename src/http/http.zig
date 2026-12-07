@@ -303,6 +303,11 @@ pub const ThreadlocalAsyncHTTP = struct {
     pub const deinit = bun.TrivialDeinit(ThreadlocalAsyncHTTP);
 };
 
+pub const RedirectUrlResult = struct {
+    url: URL,
+    owned_str: []const u8,
+};
+
 pub const HTTPClient = @This();
 
 method: Method,
@@ -326,7 +331,7 @@ tls_props: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
 custom_ssl_ctx: ?*HTTPContextTLS = null,
 result_callback: HTTPClientResult.Callback = undefined,
 if_modified_since: []const u8 = "",
-request_content_len_buf: [11]u8 = undefined,
+request_content_len_buf: [20]u8 = undefined,
 http_proxy: ?bun.URL = null,
 proxy_headers: ?Headers = null,
 proxy_authorization: ?[]u8 = null,
@@ -874,6 +879,8 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
         _ = &add_transfer_encoding;
         var original_content_length: ?[]const u8 = null;
         _ = &original_content_length;
+        var original_transfer_encoding: ?picohttp.Header = null;
+        _ = &original_transfer_encoding;
         const max_default_headers: i32 = 6;
         const max_user_headers = (max_request_headers - max_default_headers);
         var i: usize = 0;
@@ -890,7 +897,9 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
                 if ((hash == transfer_encoding_header_hash)) {
                     if (will_append) {
                         add_transfer_encoding = false;
+                        original_transfer_encoding = picohttp.Header{ .name = name, .value = self.headerStr(header_values[@as(usize, @intCast(i))]) };
                     }
+                    continue;
                 } else {
                     if ((hash == connection_header_hash)) {
                         if (will_append) {
@@ -969,24 +978,26 @@ pub fn buildRequest(self: *HTTPClient, body_len: usize) picohttp.Request {
         }
         if (((body_len > 0) or self.method.hasRequestBody())) {
             if (self.flags.is_streaming_request_body) {
-                if (original_content_length) |content_length| {
-                    _ = &content_length;
-                    request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = content_length };
-                    header_count = (header_count + 1);
-                } else {
-                    if ((add_transfer_encoding and (self.flags.upgrade_state == .none))) {
-                        request_headers_buf[cp_cast_int(usize, header_count)] = chunked_encoded_header;
+                if (original_transfer_encoding) |te| {
+                    _ = &te;
+                    if ((self.flags.upgrade_state == .none)) {
+                        request_headers_buf[cp_cast_int(usize, header_count)] = te;
                         header_count = (header_count + 1);
+                    }
+                } else {
+                    if (original_content_length) |content_length| {
+                        _ = &content_length;
+                        request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = content_length };
+                        header_count = (header_count + 1);
+                    } else {
+                        if ((add_transfer_encoding and (self.flags.upgrade_state == .none))) {
+                            request_headers_buf[cp_cast_int(usize, header_count)] = chunked_encoded_header;
+                            header_count = (header_count + 1);
+                        }
                     }
                 }
             } else {
                 request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&self.request_content_len_buf), "{d}", .{ body_len })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 "0"; }); }) };
-                header_count = (header_count + 1);
-            }
-        } else {
-            if (original_content_length) |content_length| {
-                _ = &content_length;
-                request_headers_buf[cp_cast_int(usize, header_count)] = .{ .name = content_length_header_name, .value = content_length };
                 header_count = (header_count + 1);
             }
         }
@@ -2449,11 +2460,12 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                         }
                         const normalized_url_str = try normalized_url.toOwnedSlice(bun.default_allocator);
                         const new_url = URL.parse(normalized_url_str);
-                        is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(new_url.origin), strings.withoutTrailingSlash(self.url.origin), true);
-                        self.url = new_url;
+                        is_same_origin = isSameOriginUrl(new_url, self.url);
+                        const resolved_redirect = preserveUserinfoIfSameOrigin(self.url, new_url, normalized_url_str, is_same_origin);
+                        self.url = resolved_redirect.url;
                         _ = bun.debugAssert((self.prev_redirect.len == 0));
                         self.prev_redirect = self.redirect;
-                        self.redirect = normalized_url_str;
+                        self.redirect = resolved_redirect.owned_str;
                     } else {
                         if (strings.hasPrefixComptime(location, "//")) {
                             var string_builder = bun.StringBuilder{  };
@@ -2486,11 +2498,12 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                             defer if (!___norm_url_guard_moved) { ___norm_url_guard_moved = true; const __T = @TypeOf(_norm_url_guard); if (@typeInfo(__T) == .optional) { if (_norm_url_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _norm_url_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _norm_url_guard; _drop_val.__cp_deinit(); } };
                             const normalized_url_str = try normalized_url.toOwnedSlice(bun.default_allocator);
                             const new_url = URL.parse(normalized_url_str);
-                            is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(new_url.origin), strings.withoutTrailingSlash(self.url.origin), true);
-                            self.url = new_url;
+                            is_same_origin = isSameOriginUrl(new_url, self.url);
+                            const resolved_redirect = preserveUserinfoIfSameOrigin(self.url, new_url, normalized_url_str, is_same_origin);
+                            self.url = resolved_redirect.url;
                             _ = bun.debugAssert((self.prev_redirect.len == 0));
                             self.prev_redirect = self.redirect;
-                            self.redirect = normalized_url_str;
+                            self.redirect = resolved_redirect.owned_str;
                         } else {
                             const original_url = self.url;
                             const new_url_ = bun.jsc.URL.join(bun.String.fromBytes(original_url.href), bun.String.fromBytes(location));
@@ -2508,7 +2521,7 @@ if (((status_code != 303) and (self.state.original_request_body == .stream))) {
                                 return error.UnsupportedRedirectProtocol;
                             }
                             self.url = parsed_url;
-                            is_same_origin = strings.eqlCaseInsensitiveASCII(strings.withoutTrailingSlash(self.url.origin), strings.withoutTrailingSlash(original_url.origin), true);
+                            is_same_origin = isSameOriginUrl(self.url, original_url);
                             _ = bun.debugAssert((self.prev_redirect.len == 0));
                             self.prev_redirect = self.redirect;
                             self.redirect = new_url;
@@ -2891,10 +2904,77 @@ pub fn writeProxyRequest(comptime Writer: type, writer: Writer, request: bun.pic
         if (writer.write("\r\n")) |_| {} else |__ce_71| { _ = &__ce_71; _ = 0; }
 }
 
+pub fn isSensitiveAuthHeader(name: []const u8) bool {
+        return (strings.eqlCaseInsensitiveASCII(name, "authorization", true) or strings.eqlCaseInsensitiveASCII(name, "proxy-authorization", true));
+}
+
+pub fn redactAuthValue(allocator: std.mem.Allocator, value: []const u8) []const u8 {
+        if (std.mem.indexOfScalar(u8, value, 32)) |space_idx| {
+            _ = &space_idx;
+            return bun.handleOom(std.fmt.allocPrint(allocator, "{s} [redacted]", .{ value[0..space_idx] }));
+        }
+        return "[redacted]";
+}
+
+pub fn isSameOriginUrl(a: URL, b: URL) bool {
+        return ((strings.eqlCaseInsensitiveASCII(a.displayProtocol(), b.displayProtocol(), true) and strings.eqlCaseInsensitiveASCII(a.hostname, b.hostname, true)) and (a.getPort() == b.getPort()));
+}
+
+pub fn preserveUserinfoIfSameOrigin(prev_url: URL, new_url: URL, new_url_str: []const u8, is_same_origin: bool) RedirectUrlResult {
+        if ((((is_same_origin and ((prev_url.username.len > 0) or (prev_url.password.len > 0))) and (new_url.username.len == 0)) and (new_url.password.len == 0))) {
+            if (strings.indexOf(new_url_str, "://")) |scheme_end| {
+                _ = &scheme_end;
+                const authority_start = (scheme_end + 3);
+                var with_userinfo: []const u8 = "";
+                _ = &with_userinfo;
+                if ((prev_url.password.len > 0)) {
+                    with_userinfo = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}://{s}:{s}@{s}", .{ new_url_str[0..scheme_end], prev_url.username, prev_url.password, new_url_str[authority_start..] }));
+                } else {
+                    with_userinfo = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}://{s}@{s}", .{ new_url_str[0..scheme_end], prev_url.username, new_url_str[authority_start..] }));
+                }
+                _ = bun.default_allocator.free(new_url_str);
+                return RedirectUrlResult{ .url = URL.parse(with_userinfo), .owned_str = with_userinfo };
+            }
+        }
+        return RedirectUrlResult{ .url = new_url, .owned_str = new_url_str };
+}
+
 pub fn printRequest(protocol: Protocol, request: bun.picohttp.Request, url: []const u8, ignore_insecure: bool, body: []const u8, curl: bool) void {
         var request_ = request;
         _ = &request_;
         request_.path = url;
+        var arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+        _ = &arena;
+        defer {
+        _ = arena.deinit();
+        }
+        var fba = std.heap.stackFallback(4096, arena.allocator());
+        _ = &fba;
+        const alloc = fba.get();
+        var has_sensitive = false;
+        _ = &has_sensitive;
+        for (cp_iter_slice(request_.headers)) |header| {
+            _ = &header;
+            if (isSensitiveAuthHeader((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else header.name))) {
+                has_sensitive = true;
+                break;
+            }
+        }
+        if (has_sensitive) {
+            var redacted_headers = bun.handleOom(alloc.alloc(picohttp.Header, request_.headers.len));
+            _ = &redacted_headers;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < request_.headers.len)) : (i = (i + 1)) {
+                const h = request_.headers[@as(usize, @intCast(i))];
+                if (isSensitiveAuthHeader((if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name))) {
+                    redacted_headers[cp_cast_int(usize, i)] = picohttp.Header{ .name = (if (@typeInfo(@TypeOf(h)) == .@"enum" or @typeInfo(@TypeOf(h)) == .@"union") @tagName(h) else h.name), .value = redactAuthValue(alloc, (if (@typeInfo(@TypeOf(h)) == .@"enum") @intFromEnum(h) else h.value)) };
+                } else {
+                    redacted_headers[cp_cast_int(usize, i)] = h;
+                }
+            }
+            request_.headers = redacted_headers;
+        }
         if (curl) {
             _ = bun.Output.prettyErrorln("{f}", .{ request_.curl(ignore_insecure, body) });
         }

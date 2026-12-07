@@ -338,6 +338,9 @@ pub struct DeinitGuard<T> {
         let ctx = _.virtual_machine;
 
         _.tickImmediateTasks(ctx);
+        if (w := ctx.worker) {
+            if (w.hasRequestedTerminate()) return;
+        }
         if (comptime Environment.isWindows) {
             const has_immediates = _.immediate_tasks.items.len > 0;
             if (has_immediates) {
@@ -419,6 +422,9 @@ pub struct DeinitGuard<T> {
         let ctx = _.virtual_machine;
 
         _.tickImmediateTasks(ctx);
+        if (w := ctx.worker) {
+            if (w.hasRequestedTerminate()) return;
+        }
         if (comptime Environment.isWindows) {
             const has_immediates = _.immediate_tasks.items.len > 0;
             if (has_immediates) {
@@ -443,6 +449,10 @@ pub struct DeinitGuard<T> {
             loop.tickWithTimeout(if (ctx.timer.getTimeout(&timespec, ctx)) &timespec else null);
         } else {
             loop.tickWithoutIdle();
+        }
+
+        if (w := ctx.worker) {
+            if (w.hasRequestedTerminate()) return;
         }
 
         if (Environment.isPosix) {

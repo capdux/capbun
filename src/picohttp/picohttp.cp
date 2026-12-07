@@ -44,9 +44,9 @@ export struct HeaderCURLFormatter {
     pub fn format(writer: *std.Io.Writer): ! {
         const header = _.header;
         if (header.value.len > 0) {
-            writer.print("-H \"{s}: {s}\"", [header.name, header.value])?;
+            writer.print("-H \"{f}: {f}\"", [bun.fmt.forTerminal(header.name), bun.fmt.forTerminal(header.value)])?;
         } else {
-            writer.print("-H \"{s}\"", [header.name])?;
+            writer.print("-H \"{f}\"", [bun.fmt.forTerminal(header.name)])?;
         }
     }
 }
@@ -273,12 +273,12 @@ export struct Response {
         }
 
         writer.print(
-            "< {f} {s}\n",
+            "< {f} {f}\n",
             [
                 StatusCodeFormatter{
                     code: _.status_code,
                 },
-                _.status,
+                bun.fmt.forTerminal(_.status),
             ],
         )?;
         for (header of _.headers.list) {

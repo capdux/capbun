@@ -60,6 +60,21 @@ const log = Output.scoped(.FetchTasklet, .visible);
 
 let empty_u8: [0]u8 = undefined;
 
+fn cloneUrlWithoutUserinfo(raw_url: []const u8): BunString {
+    if (scheme_end := std.mem.indexOf(u8, raw_url, "://")) {
+        const auth_start = scheme_end + 3;
+        const auth_end = std.mem.indexOfAnyPos(u8, raw_url, auth_start, "/?#") ?? raw_url.len;
+        if (at_rel := std.mem.lastIndexOfScalar(u8, raw_url[auth_start..auth_end], '@')) {
+            const host_start = auth_start + at_rel + 1;
+            return BunString.createFormat("{s}{s}", .{
+                raw_url[0..auth_start],
+                raw_url[host_start..],
+            }) catch e => handleOom(e);
+        }
+    }
+    return BunString.cloneUTF8(raw_url);
+}
+
 struct ProgressHolder {
     held: jsc.Strong.Optional,
     promise: jsc.Strong.Optional,
@@ -344,6 +359,8 @@ export class FetchTasklet {
     global_this: *JSGlobalObject = undefined;
     request_body: HTTPRequestBody = undefined;
     request_body_streaming_buffer: (*http.ThreadSafeStreamBuffer)? = null;
+    expected_request_body_len: u64? = null;
+    streamed_request_bytes_written: u64 = 0;
 
     /// buffer being used by AsyncHTTP
     response_buffer: MutableString = undefined;
@@ -1017,9 +1034,9 @@ export class FetchTasklet {
 
         let path: BunString = BunString.empty;
         if (metadata := _.metadata) {
-            path = BunString.cloneUTF8(metadata.url);
+            path = cloneUrlWithoutUserinfo(metadata.url);
         } else if (http_ := _.http) {
-            path = BunString.cloneUTF8(http_.url.href);
+            path = cloneUrlWithoutUserinfo(http_.url.href);
         }
 
         const fail_err = _.result.fail.?;
@@ -1504,6 +1521,11 @@ export class FetchTasklet {
         fetch_tasklet.http.?.client.flags.force_http1 = fetch_options.force_http1;
         fetch_tasklet.is_waiting_request_stream_start = isStream;
         if (isStream) {
+            if (fetch_tasklet.request_headers.get("transfer-encoding") == null) {
+                if (cl_str := fetch_tasklet.request_headers.get("content-length")) {
+                    fetch_tasklet.expected_request_body_len = std.fmt.parseInt(u64, cl_str, 10) catch null;
+                }
+            }
             const buffer = HttpThreadSafeStreamBuffer.new(.{});
             buffer.setDrainCallback(FetchTasklet, FetchTasklet.onWriteRequestDataDrain, fetch_tasklet);
             fetch_tasklet.request_body_streaming_buffer = buffer;
@@ -1591,8 +1613,25 @@ export class FetchTasklet {
             (_.request_headers.get("content-length") != null && _.request_headers.get("transfer-encoding") == null);
     }
 
+    fn failContentLengthMismatch(*_) {
+        if (_.signal_store.aborted.load(.monotonic) || _.abort_reason.has()) {
+            return;
+        }
+        const err_val = _.global_this.ERR(.HTTP_CONTENT_LENGTH_MISMATCH, "Request body does not match Content-Length", .{}).toJS();
+        err_val.ensureStillAlive();
+        _.abort_reason.set(_.global_this, err_val);
+        _.abortTask();
+    }
+
     pub fn writeRequestData(*_, data: []const u8): ResumableSinkBackpressure {
         log("writeRequestData {}", .{data.len});
+        if (expected := _.expected_request_body_len) {
+            if (data.len > expected -| _.streamed_request_bytes_written) {
+                _.failContentLengthMismatch();
+                return .done;
+            }
+            _.streamed_request_bytes_written += data.len;
+        }
         if (data.len == 0) return .want_more;
         if (signal := _.signal) {
             if (signal.aborted()) {
@@ -1646,6 +1685,16 @@ export class FetchTasklet {
             }
             _.abortTask();
         } else {
+            if (expected := _.expected_request_body_len) {
+                const should_check = if (http_ := _.http)
+                    (!http_.client.flags.redirected && !http_.client.state.flags.is_redirect_pending && http_.client.state.original_request_body == .stream)
+                else
+                    false;
+                if (should_check && _.streamed_request_bytes_written != expected) {
+                    _.failContentLengthMismatch();
+                    return;
+                }
+            }
             if (!_.skipChunkedFraming()) {
                 if (_.request_body_streaming_buffer == null) return;
                 const thread_safe_stream_buffer = _.request_body_streaming_buffer.?;

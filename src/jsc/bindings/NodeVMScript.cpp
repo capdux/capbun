@@ -308,6 +308,9 @@ void NodeVMScript::destroy(JSCell* cell)
 static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, NodeVMScript* script, std::optional<double> timeout, JSC::Exception* caughtException = nullptr)
 {
     if (vm.hasTerminationRequest() || vm.hasPendingTerminationException() || (caughtException && vm.isTerminationException(caughtException))) {
+        if (auto* zigGlobal = defaultGlobalObject(globalObject); zigGlobal && (zigGlobal->isShuttingDown() || !zigGlobal->scriptAllowed())) {
+            return false;
+        }
         if (scope.exception() && vm.isTerminationException(scope.exception())) {
             (void)scope.tryClearException();
             DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();

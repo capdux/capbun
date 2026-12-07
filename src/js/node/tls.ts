@@ -570,6 +570,7 @@ const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
 const kerrorEmitted = Symbol("kerrorEmitted");
+const kOrigServername = Symbol("kOrigServername");
 
 function TLSSocket(socket?, options?) {
   this[ksecureContext] = undefined;
@@ -970,12 +971,15 @@ TLSSocket.prototype[buntls] = function (port, host) {
   // RFC 6066 forbids IP literals in SNI. Match Node.js: only default servername to host
   // when host is not an IP. For IP hosts, pass "" so the native layer skips SNI instead of
   // falling back to the connection host.
-  let servername = this.servername || ctx?.servername;
+  let servername = this[kOrigServername] ?? (this.servername || ctx?.servername);
   if (servername === undefined) {
     servername = host && !net.isIP(host) ? host : "";
   }
   const sniNulIdx = typeof servername === "string" ? StringPrototypeIndexOf.$call(servername, "\0") : -1;
-  if (sniNulIdx !== -1) this.servername = servername;
+  if (sniNulIdx !== -1) {
+    this[kOrigServername] = servername;
+    this.servername = servername;
+  }
   const sniServername = sniNulIdx !== -1 ? StringPrototypeSlice.$call(servername, 0, sniNulIdx) : servername;
   const checkServerIdentityBase = this[kcheckServerIdentity];
   const checkServerIdentity =

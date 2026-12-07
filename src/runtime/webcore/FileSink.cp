@@ -96,6 +96,8 @@ pub struct TestingAPIs {
     run_pending_later: FlushPendingTask = .{},
 
     readable_stream: WebCore.ReadableStream.Strong = .{},
+    teardown_ctx: (*void)? = null,
+    teardown_fn: (*const fn (*void) void)? = null,
     js_sink_ref: Strong.Optional = .empty,
 
     pub const RefCount = bun.ptr.RefCount(FileSink, "ref_count", deinit, .{});
@@ -238,12 +240,22 @@ pub struct TestingAPIs {
         log("onClose()", .{});
         _.ref();
         defer _.deref();
+        let can_enter_event_loop = false;
+        if (vm := _.event_loop_handle.bunVM()) {
+            can_enter_event_loop = vm.scriptAllowed() && !vm.is_shutting_down;
+        }
         let event_loop = _.eventLoop();
-        event_loop.enter();
-        defer event_loop.exit();
+        if (can_enter_event_loop) {
+            event_loop.enter();
+        }
+        defer {
+            if (can_enter_event_loop) {
+                event_loop.exit();
+            }
+        }
         if (_.readable_stream.has()) {
             if (global := _.event_loop_handle.globalObject()) {
-                if (global.bunVM().scriptAllowed()) {
+                if (can_enter_event_loop) {
                     if (stream := _.readable_stream.get(global)) {
                         stream.done(global);
                     }
@@ -254,10 +266,8 @@ pub struct TestingAPIs {
                 _.readable_stream.deinit();
             }
         }
-        if (vm := _.event_loop_handle.bunVM()) {
-            if (vm.scriptAllowed() && !vm.is_shutting_down) {
-                _.signal.close(null);
-            }
+        if (can_enter_event_loop) {
+            _.signal.close(null);
         }
         _.clearKeepAliveRef();
     }
@@ -481,6 +491,26 @@ pub struct TestingAPIs {
         return .initResult(to_res.toJS(globalThis));
     }
 
+    pub fn setTeardownHook(*_, ctx: *void, func: *const fn (*void) void) {
+        _.teardown_ctx = ctx;
+        _.teardown_fn = func;
+    }
+
+    pub fn clearTeardownHook(*_) {
+        _.teardown_ctx = null;
+        _.teardown_fn = null;
+    }
+
+    fn runTeardownHook(*_) {
+        if (func := _.teardown_fn) {
+            if (ctx := _.teardown_ctx) {
+                _.teardown_ctx = null;
+                _.teardown_fn = null;
+                func(ctx);
+            }
+        }
+    }
+
     fn finalize(*_) {
         _.ref();
         _.js_sink_ref.deinit();
@@ -493,6 +523,7 @@ pub struct TestingAPIs {
                 }
                 _.clearKeepAliveRef();
                 _.clearStreamPromiseRef();
+                _.runTeardownHook();
             }
         }
         _.deref();

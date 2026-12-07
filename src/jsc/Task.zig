@@ -206,10 +206,12 @@ pub fn tickQueueWithCount(el: *EventLoop, virtual_machine: *VirtualMachine, coun
             if (global_vm.hasTerminationRequest()) {
                 return error.JSTerminated;
             }
-            if (virtual_machine.worker) |w| {
-                _ = &w;
-                if (w.hasRequestedTerminate()) {
-                    return error.JSTerminated;
+            if ((!virtual_machine.is_shutting_down)) {
+                if (virtual_machine.worker) |w| {
+                    _ = &w;
+                    if (w.hasRequestedTerminate()) {
+                        return error.JSTerminated;
+                    }
                 }
             }
             var task = ((el.tasks.readItem()) orelse break);
