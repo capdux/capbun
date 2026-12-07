@@ -2892,3 +2892,7 @@
 - `src/runtime/socket/SSLConfig.cp` / `.zig`、`src/shell/{subproc,IOReader,Yield}.cp` / `.zig`: `SSLConfig.fromJS` 拒绝 `Array`/Proxy 数组并令 `maxVersion=0` 返回 `null`；`deinitInFlightIO` 保活 `pipe.ref()`；`IOReader`/`Yield` 消除同步 `onReaderError` 重入及 `Pipeline` 悬空栈指针。
 - `src/runtime/api/filesystem_router.cp` / `.zig`、`src/url/url.cp` / `.zig`: 校验 `origin`/`assetPrefix` 超长抛出 `ERR_STRING_TOO_LONG`，`MatchedRoute.init` 独立拷贝 `pathname` 并重定位 `query_string`/`params`，`PathnameScanner` 禁用二次 percent 解码。
 - **进度**: 新增 5 文件全绿（`s3-connection-close` 7/7、`s3-networksink-leak` 6/6、`s3-upload-abort` 7/7、`spawn-maxbuf` 16/16、`shell/commands/mv` 15/15+1s），累计 `2,216 / 2,339 (94.7%)`，剩余 `123`。
+
+## 2026-12-07 Batch 946R 8 文件全绿归档 & Socket TLS 校验
+- `src/runtime/socket/Handlers.cp` / `.zig`: `SocketConfig.fromJS` 新增 `SSLConfig.isJSArray` 检查，使 `Bun.listen`/`Bun.connect` 对数组及 `Proxy` 包裹数组正确抛出 `TLSOptions must be an object`（`socket.test.ts` `tls option is an array` 12/12 全绿）。
+- **进度**: `node/http2/` 4 文件（11/11）与 `node/net/` 4 文件（6/6+1s）实测全绿（累计 `2,224 / 2,339 (95.1%)`，剩余 `115`）。

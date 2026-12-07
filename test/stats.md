@@ -24,6 +24,15 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 946R 扫测 & 实测新增转绿（`debug` 实测，累计 `1,878` 绿 + `346` 冻结 = `2,224 / 2,339 (95.1%)`，剩余 `115`）**：
+  - `test/js/node/http2/h2-late-rst-staged.test.ts` (2 pass, 0 fail, `debug` 6.77s 含下三项)
+  - `test/js/node/http2/h2-push-refusal-staged.test.ts` (1 pass, 0 fail)
+  - `test/js/node/http2/node-http2-invalid-padding.test.ts` (7 pass, 0 fail)
+  - `test/js/node/http2/node-http2-settings-ack-ordering.test.ts` (1 pass, 0 fail)
+  - `test/js/node/net/blocklist-gc.test.ts` (1 pass, 0 fail, `debug` 12.72s 含下三项)
+  - `test/js/node/net/connect-autoselectfamily-stale-timer.test.ts` (1 pass, 1 skip, 0 fail)
+  - `test/js/node/net/double-connect.test.ts` (1 pass, 0 fail)
+  - `test/js/node/net/node-net-allowHalfOpen.test.js` (3 pass, 0 fail)
 - **2026-12-07 Batch 941A–945A 新增转绿（`debug` 实测，累计 `1,870` 绿 + `346` 冻结 = `2,216 / 2,339 (94.7%)`，剩余 `123`）**：
   - `test/js/bun/s3/s3-connection-close.test.ts` (7 pass, 0 fail, `debug` 15s 内)
   - `test/js/bun/s3/s3-networksink-leak.test.ts` (6 pass, 0 fail, `debug` 15s 内)

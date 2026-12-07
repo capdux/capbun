@@ -2220,3 +2220,6 @@
 ## 2026-12-07 Batch 941A–945A 技术要点
 - **S3 close-delimited 累积与 `NetworkSink` GC 中止闭环**：`http.cp` 在 `content_length == null` 时每次 `progressUpdate` 后清空 `response_buffer`，`S3HttpSimpleTask` 需通过 `accumulated_body` 跨越多个 `has_more` 分片汇总完整响应体；GC 回收未 `end()` 的 `NetworkSink` 时通过 `cancelOnDrop` 将 `flushPromise`/`endPromise` 移交 `MultiPartUpload` 并经 `ManagedTask` 在事件循环中拒绝，同时通过 `abort_on_create` 覆盖 `CreateMultipartUpload` 在途场景。
 - **`PipeReader` `maxBuffer` 流式消费与单次超读**：触发 `checkMaxBuf` 时跳过 `onReadChunk`/`done()` 会导致 `proc.stdout.bytes()` 永久挂起，而未钳制 `read_buf` 会使单次 `read()` 读入 256KB 超出 `maxBuffer + 64KB` 上界。
+
+## 2026-12-07 Batch 946R 技术要点
+- **`SocketConfig.fromJS` 绕过 `SSLConfig.fromJS` 问题**：`GeneratedSocketConfig.cpp` 直接调用 `GeneratedSSLConfig.fromJS` 跳过了手写 `SSLConfig.fromJS` 的数组拦截；在 `Handlers.cp` `SocketConfig.fromJS` 入口同步调用 `SSLConfig.isJSArray` 后，`Bun.listen` 与 `Bun.connect` 的 12 项数组拒绝测试一次全绿。

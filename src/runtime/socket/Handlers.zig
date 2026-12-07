@@ -482,6 +482,14 @@ ssl = try SSLConfig.fromGenerated(vm, global, (blk: {
     }
 
 pub fn fromJS(vm: *jsc.VirtualMachine, opts: jsc.JSValue, globalObject: *jsc.JSGlobalObject, is_server: bool) bun.JSError!SocketConfig {
+            if (opts.isObject()) {
+                if (try opts.getTruthy(globalObject, "tls")) |tls_v| {
+                    _ = &tls_v;
+                    if (jsc.API.ServerConfig.SSLConfig.isJSArray(tls_v)) {
+                        return globalObject.throwInvalidArguments("TLSOptions must be an object", .{});
+                    }
+                }
+            }
             var generated: jsc.generated.SocketConfig = try jsc.generated.SocketConfig.fromJS(globalObject, opts);
             _ = &generated;
             var _gen_guard = DeinitGuard(jsc.generated.SocketConfig){ .ptr = (blk: {

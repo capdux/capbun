@@ -407,6 +407,9 @@ pub struct SocketConfig {
             globalObject: *jsc.JSGlobalObject,
             is_server: bool,
         ): SocketConfig!bun.JSError {
+            if (opts.isObject()) {
+                if (tls_v := opts.getTruthy(globalObject, "tls")?) { if (jsc.API.ServerConfig.SSLConfig.isJSArray(tls_v)) return globalObject.throwInvalidArguments("TLSOptions must be an object", .{}); }
+            }
             let generated: jsc.generated.SocketConfig = jsc.generated.SocketConfig.fromJS(globalObject, opts)?;
             const _gen_guard = DeinitGuard<jsc.generated.SocketConfig>{ ptr: unsafe { &generated } };
             return SocketConfig.fromGenerated(vm, globalObject, &generated, is_server);
