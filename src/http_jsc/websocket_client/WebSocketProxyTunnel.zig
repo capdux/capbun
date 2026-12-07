@@ -326,7 +326,7 @@ pub fn onClose(self: *WebSocketProxyTunnel) void {
         _ = log("onClose", .{});
         if (self.@"#connected_websocket") |ws| {
             _ = &ws;
-            _ = ws.fail(ErrorCode.ended);
+            _ = ws.handleTunnelClose();
             return;
         }
         if (self.@"#upgrade_client".isNone()) {

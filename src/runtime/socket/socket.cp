@@ -1661,9 +1661,10 @@ pub fn NewSocket(comptime ssl: bool): type {
             return JSValue.js_undefined;
         }
 
-        pub fn terminate(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
+        pub fn terminate(*_, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             _.closeAndDetach(.failure);
+            _.poll_ref.unref(globalObject.bunVM());
             return JSValue.js_undefined;
         }
 

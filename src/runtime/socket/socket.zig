@@ -2424,9 +2424,10 @@ pub fn flush(self: *@This(), _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSEr
             return JSValue.js_undefined;
     }
 
-pub fn terminate(self: *@This(), _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
+pub fn terminate(self: *@This(), globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
             _ = self.closeAndDetach(.failure);
+            _ = self.poll_ref.unref(globalObject.bunVM());
             return JSValue.js_undefined;
     }
 

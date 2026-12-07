@@ -525,7 +525,7 @@ pub fn handleWithoutDeinit(self: *@This()) void {
             _ = &_ws_unref;
             var ___ws_unref_moved = false; _ = &___ws_unref_moved;
             defer if (!___ws_unref_moved) { ___ws_unref_moved = true; const __T = @TypeOf(_ws_unref); if (@typeInfo(__T) == .optional) { if (_ws_unref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _ws_unref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _ws_unref; _drop_val.__cp_deinit(); } };
-            const is_connected = ((!this_socket.tcp.isClosed()) or (this_socket.proxy_tunnel != null));
+            const is_connected = ((((!this_socket.tcp.isClosed()) or (this_socket.proxy_tunnel != null)) or this_socket.pending_close) or this_socket.pending_end);
             if (((this_socket.outgoing_websocket != null) and is_connected)) {
                 _ = this_socket.handleData(this_socket.tcp, self.slice);
             }
@@ -582,7 +582,11 @@ pub fn run(self: *@This()) void {
             }
             if (((!ws.is_paused) and ws.pending_close)) {
                 ws.pending_close = false;
-                _ = ws.handleClose(ws.tcp, 0, null);
+                if ((ws.proxy_tunnel != null)) {
+                    _ = ws.handleTunnelClose();
+                } else {
+                    _ = ws.handleClose(ws.tcp, 0, null);
+                }
             }
     }
     pub const Handle = jsc.AnyTask.New(@This(), run);
@@ -762,7 +766,7 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
 pub fn handleClose(self: *@This(), _: Socket, _: c_int, _: ?*anyopaque) void {
             _ = log("onClose", .{});
             _ = jsc.markBinding(@src());
-            if (self.is_paused) {
+            if (((self.is_paused and (!self.close_received)) and (self.initial_data_handler != null))) {
                 self.pending_close = true;
                 _ = self.tcp.detach();
                 return;
@@ -794,6 +798,40 @@ pub fn handleClose(self: *@This(), _: Socket, _: c_int, _: ?*anyopaque) void {
             _ = self.clearData();
             _ = self.tcp.detach();
             _ = self.deref();
+    }
+
+pub fn handleTunnelClose(self: *@This()) void {
+            _ = log("handleTunnelClose", .{});
+            _ = jsc.markBinding(@src());
+            if (((self.is_paused and (!self.close_received)) and (self.initial_data_handler != null))) {
+                self.pending_close = true;
+                return;
+            }
+            _ = self.ref();
+            var _deref_guard = DerefGuard(WebSocket){ .ptr = self };
+            _ = &_deref_guard;
+            var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+            defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            if (self.initial_data_handler) |initial_handler| {
+                _ = &initial_handler;
+                if ((!self.initial_data_scheduled)) {
+                    _ = initial_handler.handle();
+                } else {
+                    _ = initial_handler.handleWithoutDeinit();
+                }
+            }
+            if ((self.outgoing_websocket != null)) {
+                if (self.close_received) {
+                    var reason = self.close_reason;
+                    _ = &reason;
+                    self.close_reason = bun.String.empty;
+                    const code = self.close_code;
+                    _ = self.dispatchClose(code, (&reason));
+                } else {
+                    _ = self.dispatchAbruptClose(ErrorCode.ended);
+                }
+            }
+            _ = self.clearData();
     }
 
 pub fn failProtocolError(self: *@This(), code: ErrorCode, close_code: u16) void {

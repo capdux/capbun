@@ -273,7 +273,7 @@ comptime {
         log("onClose", .{});
 
         if (ws := _.#connected_websocket) {
-            ws.fail(ErrorCode.ended);
+            ws.handleTunnelClose();
             return;
         }
 

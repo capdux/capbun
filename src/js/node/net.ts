@@ -1525,7 +1525,7 @@ Socket.prototype._destroy = function _destroy(err, callback) {
 
     if (this.resetAndClosing) {
       this.resetAndClosing = false;
-      const err = this._handle.close();
+      const err = this._handle.terminate ? this._handle.terminate() : this._handle.close();
       setImmediate(() => {
         $debug("emit close");
         this.emit("close", isException);

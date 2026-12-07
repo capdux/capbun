@@ -2937,3 +2937,8 @@
 - `src/js/node/{_http_server,_http_client}.ts`, `src/runtime/server/NodeHTTPResponse.cp` (.zig): 修复 `maxHeadersCount`、`HEAD` 请求体识别、`Expect` HTTP/1.1 门禁及 `ServerResponse.end` 流控，`node-http-maxHeadersCount.test.ts` (68/68) 与 `node-http-req-complete.test.ts` (27/27) 全绿。
 - `src/sql/postgres/protocol/FieldMessage.cp` (.zig), `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresSQLQuery,protocol/error_response_jsc}.cp` (.zig), `src/jsc/JSObject.cp` (.zig): 消除 PG `isCell()` 与 `SQLClient.cpp:377` 断言并支持 `FATAL`/`PANIC` 断连。
 - `test/stats.md`: 记录 `fetch-http2-client.test.ts`、`node-http-maxHeadersCount.test.ts`、`node-http-req-complete.test.ts` 全绿，总进度 `2,283 / 2,339 (97.6%)`。
+
+## 2026-12-08 Batch 1275R–1283
+- `src/js/node/net.ts`, `src/runtime/socket/socket.cp` (.zig): `resetAndClosing` 调用 `terminate()` 发送 TCP RST 并 `unref` `poll_ref`，`error-event.test.ts` 16/16 全绿。
+- `src/http_jsc/websocket_client.cp` (.zig), `src/http_jsc/websocket_client/WebSocketProxyTunnel.cp` (.zig): 新增 `handleTunnelClose()`、收窄 `handleClose` 暂停延迟条件并在 `InitialDataHandler` 计入 `pending_close || pending_end`，`websocket-pause.test.ts` 39/39 全绿。
+- `test/stats.md`: 记录 `error-event.test.ts` (16/16) 与 `websocket-pause.test.ts` (39/39) 全绿，总进度 `2,285 / 2,339 (97.7%)`。

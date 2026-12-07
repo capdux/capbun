@@ -366,7 +366,7 @@ fn NewInitialDataHandler(comptime WebSocket: type): type {
             let ws = _.ws;
             const _ws_unref = UnrefGuard<CppWebSocket>{ ptr: unsafe { @as(*CppWebSocket!, ws) } };
 
-            const is_connected = !this_socket.tcp.isClosed() || this_socket.proxy_tunnel != null;
+            const is_connected = !this_socket.tcp.isClosed() || this_socket.proxy_tunnel != null || this_socket.pending_close || this_socket.pending_end;
             if (this_socket.outgoing_websocket != null && is_connected) {
                 this_socket.handleData(this_socket.tcp, _.slice);
             }
@@ -414,7 +414,11 @@ fn NewResumeDrainTask(comptime WebSocket: type): type {
             }
             if (!ws.is_paused && ws.pending_close) {
                 ws.pending_close = false;
-                ws.handleClose(ws.tcp, 0, null);
+                if (ws.proxy_tunnel != null) {
+                    ws.handleTunnelClose();
+                } else {
+                    ws.handleClose(ws.tcp, 0, null);
+                }
             }
         }
     };
@@ -611,7 +615,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         pub fn handleClose(*_, _: Socket, _: c_int, _: *!?) {
             log("onClose", {});
             jsc.markBinding(@src());
-            if (_.is_paused) {
+            if (_.is_paused && !_.close_received && _.initial_data_handler != null) {
                 _.pending_close = true;
                 _.tcp.detach();
                 return;
@@ -642,6 +646,38 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             _.tcp.detach();
 
             _.deref();
+        }
+
+        pub fn handleTunnelClose(*_) {
+            log("handleTunnelClose", {});
+            jsc.markBinding(@src());
+            if (_.is_paused && !_.close_received && _.initial_data_handler != null) {
+                _.pending_close = true;
+                return;
+            }
+            _.ref();
+            const _deref_guard = DerefGuard<WebSocket>{ ptr: _ };
+
+            if (initial_handler := _.initial_data_handler) {
+                if (!_.initial_data_scheduled) {
+                    initial_handler.handle();
+                } else {
+                    initial_handler.handleWithoutDeinit();
+                }
+            }
+
+            if (_.outgoing_websocket != null) {
+                if (_.close_received) {
+                    let reason = _.close_reason;
+                    _.close_reason = bun.String.empty;
+                    const code = _.close_code;
+                    _.dispatchClose(code, &reason);
+                } else {
+                    _.dispatchAbruptClose(ErrorCode.ended);
+                }
+            }
+
+            _.clearData();
         }
 
         fn failProtocolError(*_, code: ErrorCode, close_code: u16) {

@@ -2246,3 +2246,6 @@
 ## [2026-12-08] Batch 1273R–1279A 关键技术攻关纪要
 1. **uSockets TLS 512KB 满缓冲丢密文导致 `ERR_SSL_WRONG_VERSION_NUMBER`**：`us_internal_ssl_on_data` 在 `read == LIBUS_RECV_BUFFER_LENGTH` (524288B) 时直接调用 `us_dispatch_data` 并 `goto restart`，若应用回调内调用 `socket.write()` 会将 `loop_ssl_data->ssl_read_input_length` 清零，丢弃同包剩余密文并破坏 TLS 记录边界；补充 `saved_input`/`saved_length`/`saved_offset` 保存与恢复后，`fetch-http2-client.test.ts` 88/88 全绿。
 2. **`emit("connection")` 外置解析器与 `ServerResponse.end` 竞态**：`attachExternalSocketParser` 同步 `push(chunk)` 触发 `"data"` 时若监听器同步调用 `res.end()`，`req._consuming` 仍为 `false`（`nextTick` 后才由 `_read` 置位），导致 `ServerResponse.end` 误调 `req._dump()` 丢弃后续 chunk；收紧为仅在 `flowing == null` 时 `_dump()` 后 `node-http-req-complete.test.ts` 27/27 全绿。
+
+## [2026-12-08] Batch 1275R–1283 关键技术攻关纪要
+1. **WebSocket `pause()` 期间首包帧与代理隧道关闭竞态**：`WebSocketProxyTunnel.onClose` 直接调用 `ws.fail(ErrorCode.ended)` 会绕过 `is_paused` 与 `initial_data_handler`；直连 `ws`/`wss` 在 `handleClose` 延后时调用 `_.tcp.detach()` 导致 `InitialDataHandler.handleWithoutDeinit` 判断 `!tcp.isClosed()` 为 `false` 丢弃已缓冲首包帧。引入 `handleTunnelClose`（不重复 `deref`）并将 `pending_close || pending_end` 纳入 `is_connected` 后，直连与代理全部路径 39/39 全绿。
