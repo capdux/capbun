@@ -986,6 +986,7 @@ pub fn spawnMaybeSync(
     }
 
     let send_exit_notification = false;
+    let watch_err: bun.sys.Error? = null;
 
     if (comptime !is_sync) {
         // This must go before other things happen so that the exit handler is
@@ -1019,16 +1020,23 @@ pub fn spawnMaybeSync(
 
         switch (subprocess.process.watch()) {
             .result => {},
-            .err => {
+            .err e => {
+                if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
+                    * = subprocess.tryKill(subprocess.killSignal);
+                    watch_err = e;
+                } else {
+                    lazy = false;
+                }
                 send_exit_notification = true;
-                lazy = false;
             },
         }
     }
 
     defer {
         if (send_exit_notification) {
-            if (subprocess.process.hasExited()) {
+            if (e := watch_err) {
+                subprocess.process.onExit(.{ @"err": e }, &std.mem.zeroes(Rusage));
+            } else if (subprocess.process.hasExited()) {
                 // process has already exited, we called wait4(), but we did not call onProcessExit()
                 subprocess.process.onExit(subprocess.process.status, &std.mem.zeroes(Rusage));
             } else {
@@ -1085,7 +1093,7 @@ pub fn spawnMaybeSync(
     }
 
     if (comptime !is_sync) {
-        if (!subprocess.process.hasExited()) {
+        if (watch_err == null && !subprocess.process.hasExited()) {
             jsc_vm.onSubprocessSpawn(subprocess.process);
         }
         return out;

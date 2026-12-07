@@ -268,7 +268,22 @@ struct MutexUnlockGuard {
         return _.cached_hash;
     }
 
+    static fn isJSArray(value: jsc.JSValue): bool {
+        let cur = value;
+        while (cur.isCell()) {
+            const jt = cur.jsType();
+            if (jt.isArray()) return true;
+            if (jt != .ProxyObject) return false;
+            if (cur.getProxyInternalField(.handler).isNull()) return false;
+            cur = cur.getProxyInternalField(.target);
+        }
+        return false;
+    }
+
     pub static fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue): bun.JSError!SSLConfig? {
+        if (isJSArray(value)) {
+            return global.throwInvalidArguments("TLSOptions must be an object", .{});
+        }
         let generated: jsc.generated.SSLConfig = jsc.generated.SSLConfig.fromJS(global, value)?;
         const _gen_guard = DeinitGuard<jsc.generated.SSLConfig>{ ptr: unsafe { &generated } };
         return SSLConfig.fromGenerated(vm, global, &generated);
@@ -288,7 +303,11 @@ struct MutexUnlockGuard {
                 }
                 return global.throwInvalidArguments("Invalid TLS protocol version", .{});
             },
-            .number n => if (n >= 0x0301 && n <= 0x0304) return n else return global.throwInvalidArguments("Invalid TLS protocol version", .{}),
+            .number n => {
+                if (n == 0) return null;
+                if (n >= 0x0301 && n <= 0x0304) return n;
+                return global.throwInvalidArguments("Invalid TLS protocol version", .{});
+            },
         }
     }
 
@@ -564,11 +583,7 @@ fn readFromBlob(
         else => return error.NotAFile,
     };
     let fs: jsc.Node.fs.NodeFS = .{};
-    const maybe = fs.readFileWithOptions(
-        .{ .path = file.pathlike },
-        .sync,
-        .null_terminated,
-    );
+    const maybe = fs.readFileWithOptions(.{ .path = file.pathlike }, .sync, .null_terminated);
     const result = switch (maybe) {
         .result => |res| res,
         .err => |err| return global.throwValue(err.toJS(global)?),
@@ -577,11 +592,7 @@ fn readFromBlob(
     return result.null_terminated;
 }
 
-fn handlePath(
-    global: *jsc.JSGlobalObject,
-    comptime field: []const u8,
-    str_impl: bun.string.WTFStringImpl,
-): bun.JSError![:0]const u8 {
+fn handlePath(global: *jsc.JSGlobalObject, comptime field: []const u8, str_impl: bun.string.WTFStringImpl): bun.JSError![:0]const u8 {
     const raw_name = str_impl.toOwnedSliceZ(bun.default_allocator);
     let _raw_name_guard = FreeSensitiveZGuard{ slice: raw_name };
     if (std.mem.indexOfScalar(u8, raw_name, 0) != null) {
@@ -591,50 +602,26 @@ fn handlePath(
     if (!std.fs.path.isAbsolute(raw_name) && raw_name.len > 0) {
         let cwd_buf: bun.PathBuffer = undefined;
         switch (bun.sys.getcwd(&cwd_buf)) {
-            .result cwd => {
-                resolved_name = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}" ++ std.fs.path.sep_str ++ "{s}", .{ cwd, raw_name }, 0));
-            },
+            .result cwd => resolved_name = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}" ++ std.fs.path.sep_str ++ "{s}", .{ cwd, raw_name }, 0)),
             .err => {},
         }
     }
     const name = resolved_name ?? raw_name;
     let _resolved_guard = FreeSensitiveZGuard{ slice: resolved_name };
     if (std.posix.system.access(name, std.posix.F_OK) != 0) {
-        return global.throwInvalidArguments(
-            std.fmt.comptimePrint("Unable to access {s} path", .{field}),
-            .{},
-        );
+        return global.throwInvalidArguments(std.fmt.comptimePrint("Unable to access {s} path", .{field}), .{});
     }
-    if (resolved_name != null) {
-        _resolved_guard.slice = null;
-    } else {
-        _raw_name_guard.slice = null;
-    }
+    if (resolved_name != null) _resolved_guard.slice = null else _raw_name_guard.slice = null;
     return name;
 }
 
-fn handleFileForField(
-    global: *jsc.JSGlobalObject,
-    comptime field: []const u8,
-    file: *const jsc.generated.SSLConfigFile,
-): bun.JSError!([][*:0]const u8)? {
+fn handleFileForField(global: *jsc.JSGlobalObject, comptime field: []const u8, file: *const jsc.generated.SSLConfigFile): bun.JSError!([][*:0]const u8)? {
     return handleFile(global, file) catch e => {
         if (e == error.JSError) return error.JSError;
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.JSTerminated) return error.JSTerminated;
-        if (e == error.EmptyFile) {
-            return global.throwInvalidArguments(
-                std.fmt.comptimePrint("TLSOptions.{s} is an empty file", .{field}),
-                .{},
-            );
-        }
-        return global.throwInvalidArguments(
-            std.fmt.comptimePrint(
-                "TLSOptions.{s} is not a valid BunFile (non-BunFile `Blob`s are not supported)",
-                .{field},
-            ),
-            .{},
-        );
+        if (e == error.EmptyFile) return global.throwInvalidArguments(std.fmt.comptimePrint("TLSOptions.{s} is an empty file", .{field}), .{});
+        return global.throwInvalidArguments(std.fmt.comptimePrint("TLSOptions.{s} is not a valid BunFile (non-BunFile `Blob`s are not supported)", .{field}), .{});
     };
 }
 
@@ -644,10 +631,7 @@ pub union(enum) SingleFileInput {
     file: *bun.webcore.Blob,
 }
 
-fn handleFile(
-    global: *jsc.JSGlobalObject,
-    file: *const jsc.generated.SSLConfigFile,
-): !([][*:0]const u8)? {
+fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigFile): !([][*:0]const u8)? {
     const single = handleSingleFile(global, switch (file.*) {
         .none => return null,
         .string => |*val| SingleFileInput{ .string = val.get() },
@@ -662,10 +646,7 @@ fn handleFile(
     return result;
 }
 
-fn handleFileArray(
-    global: *jsc.JSGlobalObject,
-    elements: []const jsc.generated.SSLConfigSingleFile,
-): !([][*:0]const u8)? {
+fn handleFileArray(global: *jsc.JSGlobalObject, elements: []const jsc.generated.SSLConfigSingleFile): !([][*:0]const u8)? {
     if (elements.len == 0) return null;
     let result: bun.collections.ArrayListDefault(CString) = .initCapacity(elements.len)?;
     let _result_guard = SensitiveListGuard<bun.collections.ArrayListDefault(CString)>{ ptr: unsafe { &result } };
@@ -681,10 +662,7 @@ fn handleFileArray(
     return owned;
 }
 
-fn handleSingleFile(
-    global: *jsc.JSGlobalObject,
-    file: SingleFileInput,
-): ![:0]const u8 {
+fn handleSingleFile(global: *jsc.JSGlobalObject, file: SingleFileInput): ![:0]const u8 {
     return switch (file) {
         .string => |s| s.toOwnedSliceZ(bun.default_allocator),
         .buffer => |jsc_buffer| ({

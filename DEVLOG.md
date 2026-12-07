@@ -2216,3 +2216,7 @@
 ## 2026-12-07 Batch 939A & `cli/open.cp` 技术要点
 - **Detached 线程生命周期隔离（`open-in-editor-gc`）**：`Editor.open` 将 `binary` 切片直接存入 `SpawnedEditorContext.buf` 后脱离线程执行 `spawnPosix`，当 JS 连续切换不同 `editor` 路径时主线程释放旧 `edit.name` 会触发后台线程 ASan `use-after-poison`。改为在 `Editor.open` 独立 `dupe` `binary_owned` 并由 `autoClose` 析构释放后，`open-in-editor-gc` 5/5 全绿。
 - **`RefString` 构造求值顺序**：`VirtualMachine.refCountedStringWithWasNew` 原先在结构体字面量内部直接调用 `String.createExternal`，当超过 `String.max_length()` 时 `createExternal` 会立即回调 `freeRefString` 访问尚未赋值的 `0xaa` 字段。改为先初始化结构体字段再调用 `createExternal`，彻底消除 SEGV。
+
+## 2026-12-07 Batch 941A–945A 技术要点
+- **S3 close-delimited 累积与 `NetworkSink` GC 中止闭环**：`http.cp` 在 `content_length == null` 时每次 `progressUpdate` 后清空 `response_buffer`，`S3HttpSimpleTask` 需通过 `accumulated_body` 跨越多个 `has_more` 分片汇总完整响应体；GC 回收未 `end()` 的 `NetworkSink` 时通过 `cancelOnDrop` 将 `flushPromise`/`endPromise` 移交 `MultiPartUpload` 并经 `ManagedTask` 在事件循环中拒绝，同时通过 `abort_on_create` 覆盖 `CreateMultipartUpload` 在途场景。
+- **`PipeReader` `maxBuffer` 流式消费与单次超读**：触发 `checkMaxBuf` 时跳过 `onReadChunk`/`done()` 会导致 `proc.stdout.bytes()` 永久挂起，而未钳制 `read_buf` 会使单次 `read()` 读入 256KB 超出 `maxBuffer + 64KB` 上界。

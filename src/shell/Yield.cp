@@ -120,16 +120,20 @@ pub union(enum) Yield {
                 .pipeline x => {
                     if (x.state == .done) {
                         // remove it from the pipeline stack as calling `.next()` will now deinit it
-                        if (idx := std.mem.indexOfScalar(PipelinePtr, stack_guard.stack.items, x)) {
-                            * = stack_guard.stack.orderedRemove(idx);
+                        if (p_stack := x.pipeline_stack) {
+                            if (idx := std.mem.indexOfScalar(PipelinePtr, p_stack.items, x)) {
+                                * = p_stack.orderedRemove(idx);
+                            }
+                            x.pipeline_stack = null;
                         }
-                        x.pipeline_stack = null;
                         cur = x.next();
                         continue;
                     }
-                    bun.assert_eql(std.mem.indexOfScalar(PipelinePtr, stack_guard.stack.items, x), null);
-                    x.pipeline_stack = &stack_guard.stack;
-                    bun.handleOom(stack_guard.stack.append(x));
+                    if (x.pipeline_stack == null) {
+                        bun.assert_eql(std.mem.indexOfScalar(PipelinePtr, stack_guard.stack.items, x), null);
+                        x.pipeline_stack = &stack_guard.stack;
+                        bun.handleOom(stack_guard.stack.append(x));
+                    }
                     cur = x.next();
                 },
                 .cmd x => cur = x.next(),

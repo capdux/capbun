@@ -24,6 +24,12 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 941A–945A 新增转绿（`debug` 实测，累计 `1,870` 绿 + `346` 冻结 = `2,216 / 2,339 (94.7%)`，剩余 `123`）**：
+  - `test/js/bun/s3/s3-connection-close.test.ts` (7 pass, 0 fail, `debug` 15s 内)
+  - `test/js/bun/s3/s3-networksink-leak.test.ts` (6 pass, 0 fail, `debug` 15s 内)
+  - `test/js/bun/s3/s3-upload-abort.test.ts` (7 pass, 0 fail, 7 expect() calls, `debug` 4.96s)
+  - `test/js/bun/spawn/spawn-maxbuf.test.ts` (16 pass, 0 fail, `debug` < 20s)
+  - `test/js/bun/shell/commands/mv.test.ts` (15 pass, 1 skip, 0 fail, 67 expect() calls, `debug` 7.16s)
 - **2026-12-07 Batch 939A & `open.cp` 新增转绿（`debug` 实测，累计 `1,865` 绿 + `346` 冻结 = `2,211 / 2,339 (94.5%)`，剩余 `128`）**：
   - `test/js/bun/util/open-in-editor-gc.test.ts` (5 pass, 0 fail, 36 expect() calls, `debug` 11.42s)
 - **2026-12-07 NativeZlib.cp 新增转绿（`debug` 实测，累计 `1,864` 绿 + `346` 冻结 = `2,210 / 2,339 (94.5%)`，剩余 `129`）**：

@@ -195,6 +195,9 @@ export class MultiPartUpload {
     currentPartNumber: u16 = 1;
     ref_count: RefCount;
     ended: bool = false;
+    abort_on_create: bool = false;
+    dropped_flush_promise: bun.jsc.JSPromise.Strong = .{};
+    dropped_end_promise: bun.jsc.JSPromise.Strong = .{};
 
     options: MultiPartUploadOptions = .{};
     acl: ACL? = null;
@@ -401,7 +404,72 @@ export class MultiPartUpload {
             _.callback(.{ .failure = s3_err }, _.callback_context)?;
 
             if (old_state == .multipart_completed) {
-                _.rollbackMultiPartRequest()?;
+                _.rollbackMultiPartRequest() catch e => {
+                    _.deref();
+                    return e;
+                };
+            } else if (old_state == .multipart_started) {
+                _.abort_on_create = true;
+            } else {
+                _.deref();
+            }
+        }
+    }
+
+    pub fn rejectDroppedPromises(*_) {
+        if (!_.dropped_flush_promise.hasValue() && !_.dropped_end_promise.hasValue()) return;
+        let event_loop = _.globalThis.bunVM().eventLoop();
+        event_loop.enter();
+        defer event_loop.exit();
+        const s3_err = S3Error{
+            .code = "UnknownError",
+            .message = "S3 writer was garbage collected before end() was called",
+        };
+        const js_err = s3_err.toJS(_.globalThis, _.path);
+        if (_.dropped_flush_promise.hasValue()) {
+            _.dropped_flush_promise.reject(_.globalThis, js_err) catch {};
+        }
+        if (_.dropped_end_promise.hasValue()) {
+            _.dropped_end_promise.reject(_.globalThis, js_err) catch {};
+        }
+    }
+
+    static fn onDroppedPromisesTask(upload: *MultiPartUpload) {
+        upload.rejectDroppedPromises();
+        upload.deref();
+    }
+
+    pub fn cancelOnDrop(*_, flush_promise: bun.jsc.JSPromise.Strong, end_promise: bun.jsc.JSPromise.Strong) {
+        if (flush_promise.hasValue()) {
+            _.dropped_flush_promise = flush_promise;
+        }
+        if (end_promise.hasValue()) {
+            _.dropped_end_promise = end_promise;
+        }
+        if (flush_promise.hasValue() || end_promise.hasValue()) {
+            _.ref();
+            _.vm.eventLoop().enqueueTaskConcurrent(bun.jsc.ConcurrentTask.create(bun.jsc.ManagedTask.New(MultiPartUpload, onDroppedPromisesTask).init(_)));
+        }
+        log("cancelOnDrop", .{});
+        _.ended = true;
+        _.buffered.deinit();
+        _.buffered = .{};
+        if (queue := _.queue) {
+            for (*task of queue) {
+                if (task.state != .not_assigned) {
+                    task.cancel();
+                }
+            }
+        }
+        if (_.state != .finished) {
+            let old_state = _.state;
+            _.state = .finished;
+            if (old_state == .multipart_completed) {
+                _.rollbackMultiPartRequest() catch {
+                    _.deref();
+                };
+            } else if (old_state == .multipart_started) {
+                _.abort_on_create = true;
             } else {
                 _.deref();
             }
@@ -437,9 +505,15 @@ export class MultiPartUpload {
     static fn startMultiPartRequestResult(result: S3SimpleRequest.S3DownloadResult, self_any: *!): JSTerminatedError!void {
         const upload: *MultiPartUpload = unsafe { @ptrCast(@alignCast(self_any)) };
         let upload_guard = DerefGuard<MultiPartUpload>{ ptr: upload };
-        if (upload.state == .finished) return;
+        if (upload.state == .finished && !upload.abort_on_create) return;
         switch (result) {
             .failure(s3_err) => {
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    upload.rejectDroppedPromises();
+                    upload.deref();
+                    return;
+                }
                 const s_path = upload.path;
                 const err_msg = s3_err.message;
                 log("startMultiPartRequestResult {s} failed {s}: {s}", .{ s_path, err_msg, err_msg });
@@ -465,6 +539,11 @@ export class MultiPartUpload {
                     }
                 }
                 if (upload.upload_id.len == 0 || has_invalid_upload_id_char) {
+                    if (upload.abort_on_create) {
+                        upload.abort_on_create = false;
+                        upload.deref();
+                        return;
+                    }
                     log("startMultiPartRequestResult {s} failed invalid id", .{ upload.path });
                     upload.fail(.{
                         .code = "UnknownError",
@@ -472,11 +551,27 @@ export class MultiPartUpload {
                     })?;
                     return;
                 }
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    log("startMultiPartRequestResult {s} abort_on_create id: {s}", .{ upload.path, upload.upload_id });
+                    upload.rollbackMultiPartRequest() catch e => {
+                        upload.rejectDroppedPromises();
+                        upload.deref();
+                        return e;
+                    };
+                    return;
+                }
                 log("startMultiPartRequestResult {s} success id: {s}", .{ upload.path, upload.upload_id });
                 upload.state = .multipart_completed;
                 upload.drainEnqueuedParts(0)?;
             },
             .not_found => {
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    upload.rejectDroppedPromises();
+                    upload.deref();
+                    return;
+                }
                 upload.fail(.{
                     .code = "UnknownError",
                     .message = "Failed to initiate multipart upload",
@@ -507,7 +602,7 @@ export class MultiPartUpload {
         }
     }
 
-    static fn onRollbackMultiPartRequest(result: S3SimpleRequest.S3UploadResult, self_any: *!): JSTerminatedError!void {
+    static fn onRollbackMultiPartRequest(result: S3SimpleRequest.S3DeleteResult, self_any: *!): JSTerminatedError!void {
         const upload: *MultiPartUpload = unsafe { @ptrCast(@alignCast(self_any)) };
         log("onRollbackMultiPartRequest {s}", .{ upload.upload_id });
         switch (result) {
@@ -517,9 +612,11 @@ export class MultiPartUpload {
                     upload.rollbackMultiPartRequest()?;
                     return;
                 }
+                upload.rejectDroppedPromises();
                 upload.deref();
             },
-            .success => {
+            .success, .not_found => {
+                upload.rejectDroppedPromises();
                 upload.deref();
             },
         }
@@ -558,7 +655,7 @@ export class MultiPartUpload {
             .body = "",
             .search_params = search_params,
             .request_payer = _.request_payer,
-        }, .{ .upload = unsafe { @constCast(@ptrCast(&onRollbackMultiPartRequest)) } }, _)?;
+        }, .{ .delete = unsafe { @constCast(@ptrCast(&onRollbackMultiPartRequest)) } }, _)?;
     }
 
     fn enqueuePart(*_, chunk: string, allocated_size: usize, needs_clone: bool): JSTerminatedError!bool {

@@ -395,7 +395,29 @@ pub fn contentHash(self: *SSLConfig) u64 {
         return self.cached_hash;
 }
 
+pub fn isJSArray(value: jsc.JSValue) bool {
+        var cur = value;
+        _ = &cur;
+        while (cur.isCell()) {
+            const jt = cur.jsType();
+            if (jt.isArray()) {
+                return true;
+            }
+            if ((jt != .ProxyObject)) {
+                return false;
+            }
+            if (cur.getProxyInternalField(.handler).isNull()) {
+                return false;
+            }
+            cur = cur.getProxyInternalField(.target);
+        }
+        return false;
+}
+
 pub fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?SSLConfig {
+        if (isJSArray(value)) {
+            return global.throwInvalidArguments("TLSOptions must be an object", .{});
+        }
         var generated: jsc.generated.SSLConfig = try jsc.generated.SSLConfig.fromJS(global, value);
         _ = &generated;
         var _gen_guard = DeinitGuard(jsc.generated.SSLConfig){ .ptr = (blk: {
@@ -433,7 +455,13 @@ const s = val.get();
         return global.throwInvalidArguments("Invalid TLS protocol version", .{});
 },
 .number => |n| {
-_ = (if (((n >= 769) and (n <= 772))) return n else return global.throwInvalidArguments("Invalid TLS protocol version", .{}));
+if ((n == 0)) {
+            return null;
+        }
+        if (((n >= 769) and (n <= 772))) {
+            return n;
+        }
+        return global.throwInvalidArguments("Invalid TLS protocol version", .{});
 },
 }
 }

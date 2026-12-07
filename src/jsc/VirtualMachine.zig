@@ -1204,11 +1204,11 @@ pub fn loadExtraEnvAndSourceCodePrinter(client: *VirtualMachine) void {
         if ((map.get("BUN_FEATURE_FLAG_INTERNAL_FOR_TESTING") != null)) {
             ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
         }
+        if ((map.get("BUN_FEATURE_FLAG_FORCE_WAITER_THREAD") != null)) {
+            _ = bun.spawn.process.WaiterThread.setShouldUseWaiterThread();
+        }
         if (map.get("BUN_GARBAGE_COLLECTOR_LEVEL")) |gc_level| {
             _ = &gc_level;
-            if ((map.get("BUN_FEATURE_FLAG_FORCE_WAITER_THREAD") != null)) {
-                _ = bun.spawn.process.WaiterThread.setShouldUseWaiterThread();
-            }
             if (strings.eqlComptime(gc_level, "1")) {
                 client.aggressive_garbage_collection = .mild;
                 has_bun_garbage_collector_flag_enabled = true;

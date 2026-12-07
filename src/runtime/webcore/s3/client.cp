@@ -533,6 +533,16 @@ pub fn uploadStream(
     if (readable_stream.isDisturbed(globalThis)) {
         return JSPromise.rejectedPromise(globalThis, bun.String.static("ReadableStream is already disturbed").toErrorInstance(globalThis)).toJS();
     }
+    const is_locked_fn = WebCore.ReadableStream.isLocked;
+    if (is_locked_fn(readable_stream, globalThis)) {
+        const err = jsc.SystemError{
+            .code = bun.String.static("ERR_INVALID_STATE"),
+            .message = bun.String.static("ReadableStream is locked"),
+        };
+        const err_instance = err.toErrorInstance(globalThis);
+        err_instance.ensureStillAlive();
+        return JSPromise.rejectedPromise(globalThis, err_instance).toJS();
+    }
 
     switch (readable_stream.ptr) {
         .Invalid => {

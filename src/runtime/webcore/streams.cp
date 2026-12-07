@@ -746,6 +746,13 @@ export class NetworkSink {
     fn detachWritable(*_) {
         if (task := _.task) {
             _.task = null;
+            if (!_.ended) {
+                const fp = _.flushPromise;
+                const ep = _.endPromise;
+                _.flushPromise = .{};
+                _.endPromise = .{};
+                task.cancelOnDrop(fp, ep);
+            }
             task.deref();
         }
     }

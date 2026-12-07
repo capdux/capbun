@@ -897,6 +897,8 @@ pub struct ShellSubprocess {
         inline for (slot of .{ &_.stdout, &_.stderr }) {
             if (slot.* == .pipe) {
                 let pipe = slot.pipe;
+                pipe.ref();
+                defer pipe.deref();
                 if (pipe.state == .pending) {
                     pipe.close();
                     pipe.state = { err: null };

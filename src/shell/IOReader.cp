@@ -101,6 +101,8 @@ concurrent_task: jsc.EventLoopTask,
 async_deinit: AsyncDeinitReader,
 is_reading: if (bun.Environment.isWindows) bool else u0 = if (bun.Environment.isWindows) false else 0,
 started: bool = false,
+in_start: bool = false,
+sync_done_pending: bool = false,
 
 pub const ChildPtr = IOReaderChildPtr;
 pub const ReaderImpl = bun.io.BufferedReader;
@@ -157,18 +159,23 @@ pub fn start(*_): Yield {
     _.started = true;
     if (bun.Environment.isPosix) {
         if (_.reader.handle == .closed || !_.reader.handle.poll.isRegistered()) {
-            if (e := _.reader.start(_.fd, true).asErr()) {
+            _.in_start = true;
+            _.sync_done_pending = false;
+            const start_res = _.reader.start(_.fd, true);
+            _.in_start = false;
+            if (e := start_res.asErr()) {
                 log("IOReader(0x{x}.start error({f})", .{ unsafe { @intFromPtr(_) }, e });
                 _.setReading(false);
                 _.e = e.toShellSystemError();
+                _.sync_done_pending = true;
+            }
+            if (_.sync_done_pending) {
+                _.sync_done_pending = false;
                 if (_.readers.len() == 1) {
                     const r = _.readers.slice()[0];
                     return r.onReaderDone(_.cloneErr());
                 }
-                for (r of _.readers.slice()) {
-                    let done_y = r.onReaderDone(_.cloneErr());
-                    done_y.run();
-                }
+                _.dispatchReaderDone();
             }
         }
         return .suspended;
@@ -176,8 +183,20 @@ pub fn start(*_): Yield {
 
     if (_.is_reading) return .suspended;
     _.is_reading = true;
-    if (e := _.reader.startWithCurrentPipe().asErr()) {
+    _.in_start = true;
+    _.sync_done_pending = false;
+    const win_res = _.reader.startWithCurrentPipe();
+    _.in_start = false;
+    if (e := win_res.asErr()) {
         _.onReaderError(e);
+    }
+    if (_.sync_done_pending) {
+        _.sync_done_pending = false;
+        if (_.readers.len() == 1) {
+            const r = _.readers.slice()[0];
+            return r.onReaderDone(_.cloneErr());
+        }
+        _.dispatchReaderDone();
         return .failed;
     }
     return .suspended;
@@ -261,10 +280,7 @@ pub static fn onReadChunk(ptr: *!, chunk: []const u8, has_more: bun.io.ReadState
     return should_continue;
 }
 
-pub fn onReaderError(*_, e: bun.sys.Error) {
-    log("IOReader(0x{x}.onReaderError({f}) ", .{ unsafe { @intFromPtr(_) }, e });
-    _.setReading(false);
-    _.e = e.toShellSystemError();
+fn dispatchReaderDone(*_) {
     for (r of _.readers.slice()) {
         let err_copy: jsc.SystemError? = null;
         if (_.e != null) {
@@ -277,19 +293,25 @@ pub fn onReaderError(*_, e: bun.sys.Error) {
     }
 }
 
+pub fn onReaderError(*_, e: bun.sys.Error) {
+    log("IOReader(0x{x}.onReaderError({f}) ", .{ unsafe { @intFromPtr(_) }, e });
+    _.setReading(false);
+    _.e = e.toShellSystemError();
+    if (_.in_start) {
+        _.sync_done_pending = true;
+        return;
+    }
+    _.dispatchReaderDone();
+}
+
 pub fn onReaderDone(*_) {
     log("IOReader(0x{x}) done", .{unsafe { @intFromPtr(_) }});
     _.setReading(false);
-    for (r of _.readers.slice()) {
-        let err_copy: jsc.SystemError? = null;
-        if (_.e != null) {
-            let ev = _.e.?;
-            ev.ref();
-            err_copy = ev;
-        }
-        let done_y = r.onReaderDone(err_copy);
-        done_y.run();
+    if (_.in_start) {
+        _.sync_done_pending = true;
+        return;
     }
+    _.dispatchReaderDone();
 }
 
 fn asyncDeinit(*_) {

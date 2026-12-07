@@ -134,6 +134,12 @@ pub struct FileSystemRouter {
 
             const asset_slice = asset_prefix.toSlice(globalThis, allocator)?;
             asset_prefix_slice = asset_slice.cloneIfBorrowed(allocator)?;
+            if (asset_prefix_slice.len > bun.String.max_length()) {
+                origin_str.deinit();
+                arena_.deinit();
+                globalThis.allocator().destroy(arena_);
+                return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
+            }
         }
         const orig_log = vm.transpiler.resolver.log;
         let log = Log.Log.init(allocator);
@@ -182,6 +188,12 @@ pub struct FileSystemRouter {
                 return globalThis.throwInvalidArguments("FileSystemRouterOptions.origin must be a string", {});
             }
             origin_str = origin.toSlice(globalThis, globalThis.allocator())?;
+            if (origin_str.len > bun.String.max_length()) {
+                origin_str.deinit();
+                arena_.deinit();
+                globalThis.allocator().destroy(arena_);
+                return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
+            }
         }
 
         if (log.errors + log.warnings > 0) {
@@ -348,13 +360,12 @@ pub struct FileSystemRouter {
             let prev_path = path;
             const prev_path_guard = DeinitGuard<ZigString.Slice>{ ptr: &prev_path };
             const parsed = URL.parse(path.slice());
-            if (parsed.search.len > 0) {
-                const joined = std.fmt.allocPrint(globalThis.allocator(), "{s}{s}", .{ parsed.pathname, parsed.search })?;
-                defer globalThis.allocator().free(joined);
-                path = ZigString.Slice.initDupe(globalThis.allocator(), joined)?;
-            } else {
-                path = ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname)?;
-            }
+            path = ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname)?;
+        }
+
+        if (path.len > 0 && path.ptr[0] != '/') {
+            path.deinit();
+            return JSValue.jsNull();
         }
 
         const url_path = URLPath.parse(path.slice()) catch (e) {
@@ -519,8 +530,7 @@ pub struct MatchedRoute {
         asset_prefix: (*jsc.RefString)? ,
         base_dir: *jsc.RefString,
     ): !*MatchedRoute {
-        const params_list = match_.params.clone(allocator)?;
-
+        let params_list = match_.params.clone(allocator)?;
         let route = allocator.create(MatchedRoute)?;
 
         route.* = MatchedRoute{
@@ -530,6 +540,19 @@ pub struct MatchedRoute {
             origin: origin,
             base_dir: base_dir,
         };
+        if (match_.pathname.len > 0) {
+            const owned_pathname = allocator.dupe(u8, match_.pathname)?;
+            if (r := bun.rangeOfSliceInBuffer(match_.query_string, match_.pathname)) {
+                route.route_holder.query_string = owned_pathname[r[0]..][0..r[1]];
+            }
+            let values = params_list.items(.value);
+            for (idx of 0..values.len) {
+                if (r := bun.rangeOfSliceInBuffer(values[idx], match_.pathname)) {
+                    values[idx] = owned_pathname[r[0]..][0..r[1]];
+                }
+            }
+            route.route_holder.pathname = owned_pathname;
+        }
         base_dir.ref();
         route.params_list_holder = params_list;
         route.route = &route.route_holder;

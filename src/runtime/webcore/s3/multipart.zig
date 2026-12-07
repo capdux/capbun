@@ -45,21 +45,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -205,7 +207,7 @@ _ = log("onPartResponse {} success", .{ part.partNumber });
             var sent = part.data.len;
             _ = &sent;
             _ = part.freeAllocatedSlice();
-            _ = (blk_catch_0: { break :blk_catch_0 ((part.ctx.multipart_etags.append(default_allocator, .{ .number = part.partNumber, .etag = handleOom(default_allocator.dupe(u8, etag)) })) catch |oom_err| { _ = &oom_err; break :blk_catch_0 handleOom(oom_err); }); });
+            if (part.ctx.multipart_etags.append(default_allocator, .{ .number = part.partNumber, .etag = handleOom(default_allocator.dupe(u8, etag)) })) |_| {} else |oom_err| { _ = &oom_err; _ = handleOom(oom_err); }
             part.state = .not_assigned;
             var ctx_guard = DerefGuard(MultiPartUpload){ .ptr = part.ctx };
             _ = &ctx_guard;
@@ -263,6 +265,9 @@ pub const MultiPartUpload = struct {
     currentPartNumber: u16 = 1,
     ref_count: RefCount,
     ended: bool = false,
+    abort_on_create: bool = false,
+    dropped_flush_promise: bun.jsc.JSPromise.Strong = .{},
+    dropped_end_promise: bun.jsc.JSPromise.Strong = .{},
     options: MultiPartUploadOptions = .{},
     acl: ?ACL = null,
     storage_class: ?StorageClass = null,
@@ -286,13 +291,17 @@ pub const MultiPartUpload = struct {
     onWritable: ?OnWritableFn = null,
     callback_context: *anyopaque,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.queue = null; self_ptr.available = IntegerBitSet(MAX_QUEUE_SIZE).initFull(); self_ptr.currentPartNumber = 1; self_ptr.ended = false; self_ptr.options = .{}; self_ptr.acl = null; self_ptr.storage_class = null; self_ptr.request_payer = false; self_ptr.poll_ref = KeepAlive.init(); self_ptr.buffered = .{}; self_ptr.content_type = null; self_ptr.content_disposition = null; self_ptr.content_encoding = null; self_ptr.upload_id = ""; self_ptr.uploadid_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }; self_ptr.multipart_etags = .{}; self_ptr.multipart_upload_list = .{}; self_ptr.state = .not_started; self_ptr.onWritable = null; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.queue = null; self_ptr.available = IntegerBitSet(MAX_QUEUE_SIZE).initFull(); self_ptr.currentPartNumber = 1; self_ptr.ended = false; self_ptr.abort_on_create = false; self_ptr.dropped_flush_promise = .{}; self_ptr.dropped_end_promise = .{}; self_ptr.options = .{}; self_ptr.acl = null; self_ptr.storage_class = null; self_ptr.request_payer = false; self_ptr.poll_ref = KeepAlive.init(); self_ptr.buffered = .{}; self_ptr.content_type = null; self_ptr.content_disposition = null; self_ptr.content_encoding = null; self_ptr.upload_id = ""; self_ptr.uploadid_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }; self_ptr.multipart_etags = .{}; self_ptr.multipart_upload_list = .{}; self_ptr.state = .not_started; self_ptr.onWritable = null; return self_ptr; }
 
-pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitSet(MAX_QUEUE_SIZE), currentPartNumber: u16, ref_count: RefCount, ended: bool, options: MultiPartUploadOptions, acl: ?ACL, storage_class: ?StorageClass, request_payer: bool, credentials: *S3Credentials, poll_ref: KeepAlive, vm: *VirtualMachine, globalThis: *JSGlobalObject, buffered: StreamBuffer, path: []const u8, proxy: []const u8, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, upload_id: []const u8, uploadid_buffer: MutableString, multipart_etags: std.ArrayListUnmanaged(UploadPartResult), multipart_upload_list: ByteList, state: MultiPartUploadState, callback: *const fn (S3SimpleRequest.S3UploadResult, *anyopaque) JSTerminatedError!void, onWritable: ?OnWritableFn, callback_context: *anyopaque) void {
+pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitSet(MAX_QUEUE_SIZE), currentPartNumber: u16, ref_count: RefCount, ended: bool, abort_on_create: bool, dropped_flush_promise: bun.jsc.JSPromise.Strong, dropped_end_promise: bun.jsc.JSPromise.Strong, options: MultiPartUploadOptions, acl: ?ACL, storage_class: ?StorageClass, request_payer: bool, credentials: *S3Credentials, poll_ref: KeepAlive, vm: *VirtualMachine, globalThis: *JSGlobalObject, buffered: StreamBuffer, path: []const u8, proxy: []const u8, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, upload_id: []const u8, uploadid_buffer: MutableString, multipart_etags: std.ArrayListUnmanaged(UploadPartResult), multipart_upload_list: ByteList, state: MultiPartUploadState, callback: *const fn (S3SimpleRequest.S3UploadResult, *anyopaque) JSTerminatedError!void, onWritable: ?OnWritableFn, callback_context: *anyopaque) void {
         var __available_moved = false; _ = &__available_moved;
         defer if (!__available_moved) { __available_moved = true; const __T = @TypeOf(available); if (@typeInfo(__T) == .optional) { if (available) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { available.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = available; _drop_val.__cp_deinit(); } };
         var __ref_count_moved = false; _ = &__ref_count_moved;
         defer if (!__ref_count_moved) { __ref_count_moved = true; const __T = @TypeOf(ref_count); if (@typeInfo(__T) == .optional) { if (ref_count) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ref_count.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ref_count; _drop_val.__cp_deinit(); } };
+        var __dropped_flush_promise_moved = false; _ = &__dropped_flush_promise_moved;
+        defer if (!__dropped_flush_promise_moved) { __dropped_flush_promise_moved = true; const __T = @TypeOf(dropped_flush_promise); if (@typeInfo(__T) == .optional) { if (dropped_flush_promise) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dropped_flush_promise.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dropped_flush_promise; _drop_val.__cp_deinit(); } };
+        var __dropped_end_promise_moved = false; _ = &__dropped_end_promise_moved;
+        defer if (!__dropped_end_promise_moved) { __dropped_end_promise_moved = true; const __T = @TypeOf(dropped_end_promise); if (@typeInfo(__T) == .optional) { if (dropped_end_promise) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { dropped_end_promise.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = dropped_end_promise; _drop_val.__cp_deinit(); } };
         var __options_moved = false; _ = &__options_moved;
         defer if (!__options_moved) { __options_moved = true; const __T = @TypeOf(options); if (@typeInfo(__T) == .optional) { if (options) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { options.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = options; _drop_val.__cp_deinit(); } };
         var __poll_ref_moved = false; _ = &__poll_ref_moved;
@@ -312,6 +321,9 @@ pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitS
             self.currentPartNumber = currentPartNumber;
             self.ref_count = ref_count;
             self.ended = ended;
+            self.abort_on_create = abort_on_create;
+            self.dropped_flush_promise = dropped_flush_promise;
+            self.dropped_end_promise = dropped_end_promise;
             self.options = options;
             self.acl = acl;
             self.storage_class = storage_class;
@@ -508,9 +520,79 @@ pub fn fail(self: *MultiPartUpload, s3_err: S3Error) JSTerminatedError!void {
                 self.state = .finished;
                 _ = try self.callback(.{ .failure = s3_err }, self.callback_context);
                 if ((old_state == .multipart_completed)) {
-                    _ = try self.rollbackMultiPartRequest();
+                    if (self.rollbackMultiPartRequest()) |_| {} else |e| { _ = &e; _ = self.deref();
+                    return e; }
                 } else {
-                    _ = self.deref();
+                    if ((old_state == .multipart_started)) {
+                        self.abort_on_create = true;
+                    } else {
+                        _ = self.deref();
+                    }
+                }
+            }
+    }
+
+pub fn rejectDroppedPromises(self: *MultiPartUpload) void {
+            if (((!self.dropped_flush_promise.hasValue()) and (!self.dropped_end_promise.hasValue()))) {
+                return;
+            }
+            var event_loop = self.globalThis.bunVM().eventLoop();
+            _ = &event_loop;
+            _ = event_loop.enter();
+            defer {
+            _ = event_loop.exit();
+            }
+            const s3_err = S3Error{ .code = "UnknownError", .message = "S3 writer was garbage collected before end() was called" };
+            const js_err = s3_err.toJS(self.globalThis, self.path);
+            if (self.dropped_flush_promise.hasValue()) {
+                if (self.dropped_flush_promise.reject(self.globalThis, js_err)) |_| {} else |__ce_3| { _ = &__ce_3;  }
+            }
+            if (self.dropped_end_promise.hasValue()) {
+                if (self.dropped_end_promise.reject(self.globalThis, js_err)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            }
+    }
+
+pub fn onDroppedPromisesTask(upload: *MultiPartUpload) void {
+            _ = upload.rejectDroppedPromises();
+            _ = upload.deref();
+    }
+
+pub fn cancelOnDrop(self: *MultiPartUpload, flush_promise: bun.jsc.JSPromise.Strong, end_promise: bun.jsc.JSPromise.Strong) void {
+            if (flush_promise.hasValue()) {
+                self.dropped_flush_promise = flush_promise;
+            }
+            if (end_promise.hasValue()) {
+                self.dropped_end_promise = end_promise;
+            }
+            if ((flush_promise.hasValue() or end_promise.hasValue())) {
+                _ = self.ref();
+                _ = self.vm.eventLoop().enqueueTaskConcurrent(bun.jsc.ConcurrentTask.create(bun.jsc.ManagedTask.New(MultiPartUpload, onDroppedPromisesTask).init(self)));
+            }
+            _ = log("cancelOnDrop", .{});
+            self.ended = true;
+            _ = self.buffered.deinit();
+            self.buffered = .{};
+            if (self.queue) |queue| {
+                _ = &queue;
+                for (cp_mut_slice(&queue)) |*task| {
+                    _ = &task;
+                    if (((task.*).state != .not_assigned)) {
+                        _ = (task.*).cancel();
+                    }
+                }
+            }
+            if ((self.state != .finished)) {
+                var old_state = self.state;
+                _ = &old_state;
+                self.state = .finished;
+                if ((old_state == .multipart_completed)) {
+                    if (self.rollbackMultiPartRequest()) |_| {} else |__ce_5| { _ = &__ce_5; _ = self.deref(); }
+                } else {
+                    if ((old_state == .multipart_started)) {
+                        self.abort_on_create = true;
+                    } else {
+                        _ = self.deref();
+                    }
                 }
             }
     }
@@ -550,12 +632,18 @@ pub fn startMultiPartRequestResult(result: S3SimpleRequest.S3DownloadResult, sel
             _ = &upload_guard;
             var __upload_guard_moved = false; _ = &__upload_guard_moved;
             defer if (!__upload_guard_moved) { __upload_guard_moved = true; const __T = @TypeOf(upload_guard); if (@typeInfo(__T) == .optional) { if (upload_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { upload_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = upload_guard; _drop_val.__cp_deinit(); } };
-            if ((upload.state == .finished)) {
+            if (((upload.state == .finished) and (!upload.abort_on_create))) {
                 return;
             }
             switch (result) {
 .failure => |s3_err| {
-const s_path = upload.path;
+if (upload.abort_on_create) {
+                upload.abort_on_create = false;
+                _ = upload.rejectDroppedPromises();
+                _ = upload.deref();
+                return;
+            }
+            const s_path = upload.path;
             const err_msg = s3_err.message;
             _ = log("startMultiPartRequestResult {s} failed {s}: {s}", .{ s_path, err_msg, err_msg });
             _ = try upload.fail(s3_err);
@@ -584,8 +672,21 @@ var slice: []const u8 = response.body.list.items;
                 }
             }
             if (((upload.upload_id.len == 0) or has_invalid_upload_id_char)) {
+                if (upload.abort_on_create) {
+                    upload.abort_on_create = false;
+                    _ = upload.deref();
+                    return;
+                }
                 _ = log("startMultiPartRequestResult {s} failed invalid id", .{ upload.path });
                 _ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
+                return;
+            }
+            if (upload.abort_on_create) {
+                upload.abort_on_create = false;
+                _ = log("startMultiPartRequestResult {s} abort_on_create id: {s}", .{ upload.path, upload.upload_id });
+                if (upload.rollbackMultiPartRequest()) |_| {} else |e| { _ = &e; _ = upload.rejectDroppedPromises();
+                _ = upload.deref();
+                return e; }
                 return;
             }
             _ = log("startMultiPartRequestResult {s} success id: {s}", .{ upload.path, upload.upload_id });
@@ -593,7 +694,13 @@ var slice: []const u8 = response.body.list.items;
             _ = try upload.drainEnqueuedParts(0);
 },
 .not_found => {
-_ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
+if (upload.abort_on_create) {
+                upload.abort_on_create = false;
+                _ = upload.rejectDroppedPromises();
+                _ = upload.deref();
+                return;
+            }
+            _ = try upload.fail(.{ .code = "UnknownError", .message = "Failed to initiate multipart upload" });
 },
 }
     }
@@ -629,7 +736,7 @@ var upload_guard = DerefGuard(MultiPartUpload){ .ptr = upload };
 }
     }
 
-pub fn onRollbackMultiPartRequest(result: S3SimpleRequest.S3UploadResult, self_any: *anyopaque) JSTerminatedError!void {
+pub fn onRollbackMultiPartRequest(result: S3SimpleRequest.S3DeleteResult, self_any: *anyopaque) JSTerminatedError!void {
             const upload: *MultiPartUpload = (blk: {
             break :blk @ptrCast(@alignCast(self_any));
 
@@ -642,10 +749,12 @@ if ((upload.options.retry > 0)) {
                 _ = try upload.rollbackMultiPartRequest();
                 return;
             }
+            _ = upload.rejectDroppedPromises();
             _ = upload.deref();
 },
-.success => {
-_ = upload.deref();
+.success, .not_found => {
+_ = upload.rejectDroppedPromises();
+            _ = upload.deref();
 },
 }
     }
@@ -670,7 +779,7 @@ pub fn rollbackMultiPartRequest(self: *MultiPartUpload) JSTerminatedError!void {
             _ = &params_buffer;
             var search_params = ((bufPrint((&params_buffer), "?uploadId={s}", .{ self.upload_id })) catch unreachable);
             _ = &search_params;
-            _ = try executeSimpleS3Request(self.credentials, .{ .path = self.path, .method = bun.http.Method.DELETE, .proxy_url = self.proxyUrl(), .body = "", .search_params = search_params, .request_payer = self.request_payer }, .{ .upload = (blk: {
+            _ = try executeSimpleS3Request(self.credentials, .{ .path = self.path, .method = bun.http.Method.DELETE, .proxy_url = self.proxyUrl(), .body = "", .search_params = search_params, .request_payer = self.request_payer }, .{ .delete = (blk: {
             break :blk @constCast(@ptrCast((&onRollbackMultiPartRequest)));
 
 }) }, self);
@@ -760,9 +869,9 @@ pub fn processBuffered(self: *MultiPartUpload, part_size: usize) void {
                 break :blk @constCast(@ptrCast((&singleSendUploadResponse)));
 
 }) };
-                _ = (blk_catch_4: { break :blk_catch_4 ((executeSimpleS3Request(self.credentials, req_opts, cb, self)) catch |__ce_4| { _ = &__ce_4;  }); });
+                if (executeSimpleS3Request(self.credentials, req_opts, cb, self)) |_| {} else |__ce_9| { _ = &__ce_9;  }
             } else {
-                _ = (blk_catch_5: { break :blk_catch_5 ((self.processMultiPart(part_size)) catch |__ce_5| { _ = &__ce_5;  }); });
+                if (self.processMultiPart(part_size)) |_| {} else |__ce_10| { _ = &__ce_10;  }
             }
     }
 

@@ -2883,3 +2883,12 @@
 - `src/runtime/api/BunObject.cp` / `.zig`: `openInEditor` 对 `edit.name` 使用 `bun.default_allocator.dupe` 持久存储并安全释放旧值（`cpc_brief.py` PASS，`ratio: 1.185`）。
 - `src/jsc/VirtualMachine.cp` / `.zig`: `refCountedStringWithWasNew` 先初始化 `ref_str.*` 并注册后再调用 `String.createExternal`（`cpc_brief.py` PASS，`ratio: 1.166`），消除超长字符串触发立即回调 `freeRefString` 时的未初始化内存崩溃。
 - **进度**: `test/js/bun/util/open-in-editor-gc.test.ts` **5 pass, 0 fail**（`11.42s`）全绿通过（累计 `2,211 / 2,339 (94.5%)`，剩余 `128`）。
+
+## 2026-12-07 Batch 941A–945A S3/Spawn/Shell/Router 收官
+- `src/runtime/webcore/s3/simple_request.cp` / `.zig`: `S3HttpSimpleTask` 新增 `accumulated_body` 累积 `has_more` 阶段的响应体，修复 close-delimited 响应在 `is_done` 时被 `http.cp` 清空的问题。
+- `src/runtime/webcore/s3/multipart.cp` / `.zig`、`src/runtime/webcore/streams.cp` / `.zig`、`src/runtime/webcore/s3/client.cp` / `.zig`: `rollbackMultiPartRequest` 改用 `.delete` 回调视 200/204/404 为终态；新增 `abort_on_create`、`cancelOnDrop` 与 `ManagedTask` `rejectDroppedPromises`；`uploadStream` 前置 `isLocked` 检查抛出 `ERR_INVALID_STATE`。
+- `src/io/PipeReader.cp` / `.zig`、`src/runtime/api/bun/subprocess.cp` / `.zig`: `onMaxBuffer` 移除多余 `closeReadablePipes()`；`checkMaxBuf` 交付当前 chunk 后再 `closeWithoutReporting` + `done()`，并将单次读取长度钳制到 `remaining_bytes + 64KB`。
+- `src/jsc/VirtualMachine.cp` / `.zig`、`src/runtime/api/bun/js_bun_spawn_bindings.cp` / `.zig`: `BUN_FEATURE_FLAG_FORCE_WAITER_THREAD` 移出 `BUN_GARBAGE_COLLECTOR_LEVEL` 块，`watch()` 失败时不再回退 `wait()` 而直接传播退出错误。
+- `src/runtime/socket/SSLConfig.cp` / `.zig`、`src/shell/{subproc,IOReader,Yield}.cp` / `.zig`: `SSLConfig.fromJS` 拒绝 `Array`/Proxy 数组并令 `maxVersion=0` 返回 `null`；`deinitInFlightIO` 保活 `pipe.ref()`；`IOReader`/`Yield` 消除同步 `onReaderError` 重入及 `Pipeline` 悬空栈指针。
+- `src/runtime/api/filesystem_router.cp` / `.zig`、`src/url/url.cp` / `.zig`: 校验 `origin`/`assetPrefix` 超长抛出 `ERR_STRING_TOO_LONG`，`MatchedRoute.init` 独立拷贝 `pathname` 并重定位 `query_string`/`params`，`PathnameScanner` 禁用二次 percent 解码。
+- **进度**: 新增 5 文件全绿（`s3-connection-close` 7/7、`s3-networksink-leak` 6/6、`s3-upload-abort` 7/7、`spawn-maxbuf` 16/16、`shell/commands/mv` 15/15+1s），累计 `2,216 / 2,339 (94.7%)`，剩余 `123`。

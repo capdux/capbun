@@ -839,13 +839,11 @@ pub fn loadExtraEnvAndSourceCodePrinter(client: *VirtualMachine) {
         ModuleLoader.is_allowed_to_use_internal_testing_apis = true;
     }
 
+    if (map.get("BUN_FEATURE_FLAG_FORCE_WAITER_THREAD") != null) {
+        bun.spawn.process.WaiterThread.setShouldUseWaiterThread();
+    }
+
     if (gc_level := map.get("BUN_GARBAGE_COLLECTOR_LEVEL")) {
-        // Reuse this flag for other things to avoid unnecessary hashtable
-        // lookups on start for obscure flags which we do not want others to
-        // depend on.
-        if (map.get("BUN_FEATURE_FLAG_FORCE_WAITER_THREAD") != null) {
-            bun.spawn.process.WaiterThread.setShouldUseWaiterThread();
-        }
 
         if (strings.eqlComptime(gc_level, "1")) {
             client.aggressive_garbage_collection = .mild;

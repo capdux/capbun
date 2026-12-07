@@ -215,6 +215,12 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 }
                 const asset_slice = try asset_prefix.toSlice(globalThis, allocator);
                 asset_prefix_slice = try asset_slice.cloneIfBorrowed(allocator);
+                if ((asset_prefix_slice.len > bun.String.max_length())) {
+                    _ = origin_str.deinit();
+                    _ = arena_.deinit();
+                    _ = globalThis.allocator().destroy(arena_);
+                    return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
+                }
             }
             const orig_log = vm.transpiler.resolver.log;
             var log = Log.Log.init(allocator);
@@ -252,6 +258,12 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                     return globalThis.throwInvalidArguments("FileSystemRouterOptions.origin must be a string", .{});
                 }
                 origin_str = try origin.toSlice(globalThis, globalThis.allocator());
+                if ((origin_str.len > bun.String.max_length())) {
+                    _ = origin_str.deinit();
+                    _ = arena_.deinit();
+                    _ = globalThis.allocator().destroy(arena_);
+                    return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ bun.String.max_length() }).throw();
+                }
             }
             if (((log.errors + log.warnings) > 0)) {
                 const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
@@ -388,15 +400,11 @@ pub fn @"match"(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfr
                 var __prev_path_guard_moved = false; _ = &__prev_path_guard_moved;
                 defer if (!__prev_path_guard_moved) { __prev_path_guard_moved = true; const __T = @TypeOf(prev_path_guard); if (@typeInfo(__T) == .optional) { if (prev_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { prev_path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = prev_path_guard; _drop_val.__cp_deinit(); } };
                 const parsed = URL.parse(path.slice());
-                if ((parsed.search.len > 0)) {
-                    const joined = try std.fmt.allocPrint(globalThis.allocator(), "{s}{s}", .{ parsed.pathname, parsed.search });
-                    defer {
-                    _ = globalThis.allocator().free(joined);
-                    }
-                    path = try ZigString.Slice.initDupe(globalThis.allocator(), joined);
-                } else {
-                    path = try ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname);
-                }
+                path = try ZigString.Slice.initDupe(globalThis.allocator(), parsed.pathname);
+            }
+            if (((path.len > 0) and (path.ptr[0] != 47))) {
+                _ = path.deinit();
+                return JSValue.jsNull();
             }
             const url_path = (blk_catch_16: { break :blk_catch_16 ((URLPath.parse(path.slice())) catch |e| { _ = &e; return globalThis.throw("{s} parsing path: {s}", .{ @errorName(e), path.slice() }); }); });
             var params = Router.Param.List{  };
@@ -556,10 +564,32 @@ pub fn getName(self: *MatchedRoute, globalThis: *jsc.JSGlobalObject) JSValue {
     }
 
 pub fn init(allocator: std.mem.Allocator, match_: Router.Match, origin: ?*jsc.RefString, asset_prefix: ?*jsc.RefString, base_dir: *jsc.RefString) !*MatchedRoute {
-            const params_list = try match_.params.clone(allocator);
+            var params_list = try match_.params.clone(allocator);
+            _ = &params_list;
             var route = try allocator.create(MatchedRoute);
             _ = &route;
             route.* = MatchedRoute{ .route_holder = match_, .route = undefined, .asset_prefix = asset_prefix, .origin = origin, .base_dir = base_dir };
+            if ((match_.pathname.len > 0)) {
+                const owned_pathname = try allocator.dupe(u8, match_.pathname);
+                if (bun.rangeOfSliceInBuffer(match_.query_string, match_.pathname)) |r| {
+                    _ = &r;
+                    route.route_holder.query_string = owned_pathname[r[0]..][0..r[1]];
+                }
+                var values = params_list.items(.value);
+                _ = &values;
+                {
+                    var idx: i32 = 0;
+                    _ = &idx;
+                    const __end_2 = values.len;
+                    while (idx < __end_2) : (idx += 1) {
+                        if (bun.rangeOfSliceInBuffer(values[@as(usize, @intCast(idx))], match_.pathname)) |r| {
+                            _ = &r;
+                            values[cp_cast_int(usize, idx)] = owned_pathname[r[0]..][0..r[1]];
+                        }
+                    }
+                }
+                route.route_holder.pathname = owned_pathname;
+            }
             _ = base_dir.ref();
             route.params_list_holder = params_list;
             route.route = (&route.route_holder);

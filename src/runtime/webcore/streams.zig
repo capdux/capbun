@@ -903,6 +903,13 @@ pub fn detachWritable(self: *NetworkSink) void {
             if (self.task) |task| {
                 _ = &task;
                 self.task = null;
+                if ((!self.ended)) {
+                    const fp = self.flushPromise;
+                    const ep = self.endPromise;
+                    self.flushPromise = .{};
+                    self.endPromise = .{};
+                    _ = task.cancelOnDrop(fp, ep);
+                }
                 _ = task.deref();
             }
     }

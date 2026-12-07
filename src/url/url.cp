@@ -1010,7 +1010,7 @@ export struct PathnameScanner {
             .name = stringPointerFromStrings(_.routename, param.name),
             .name_needs_decoding = false,
             .value = stringPointerFromStrings(_.pathname, param.value),
-            .value_needs_decoding = strings.containsChar(param.value, '%'),
+            .value_needs_decoding = false,
         };
     }
 }

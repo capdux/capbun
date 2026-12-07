@@ -548,7 +548,7 @@ struct PosixBufferedReader {
 
                 switch (_.readPipeNowait(fd, read_buf)) {
                     .result bytes_read => {
-                        if (_.checkMaxBuf(bytes_read)) return;
+                        const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
 
                         if (bytes_read == 0) {
                             _.closeWithoutReporting();
@@ -558,13 +558,19 @@ struct PosixBufferedReader {
                         }
 
                         if (streaming) {
-                            const is_eof = received_hup && bytes_read < read_buf.len;
+                            const is_eof = (received_hup && bytes_read < read_buf.len) || maxbuf_exceeded;
                             if (!_.vtable.onReadChunk(read_buf[0..bytes_read], if (is_eof) .eof else .progress) && !is_eof) {
                                 _.stopAtBackstop();
                                 return;
                             }
                         } else {
                             bun.handleOom(_._buffer.appendSlice(read_buf[0..bytes_read]));
+                        }
+                        if (maxbuf_exceeded) {
+                            _.closeWithoutReporting();
+                            if (!_.flags.is_done)
+                                _.done();
+                            return;
                         }
                     },
                     .err e => {
@@ -593,7 +599,7 @@ struct PosixBufferedReader {
                     .result bytes_read => {
                         _._offset += bytes_read;
                         _._buffer.items.len += bytes_read;
-                        if (_.checkMaxBuf(bytes_read)) return;
+                        const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
 
                         if (bytes_read == 0) {
                             _.closeWithoutReporting();
@@ -604,7 +610,8 @@ struct PosixBufferedReader {
 
                         if (streaming) {
                             const prev_len = _._buffer.items.len;
-                            const ok = _.vtable.onReadChunk(buf[0..bytes_read], if (received_hup && bytes_read < buf.len) .eof else .progress);
+                            const is_eof = (received_hup && bytes_read < buf.len) || maxbuf_exceeded;
+                            const ok = _.vtable.onReadChunk(buf[0..bytes_read], if (is_eof) .eof else .progress);
                             if (_._buffer.items.len > prev_len) {
                                 const reentered = _._buffer.items[prev_len..];
                                 std.mem.copyForwards(u8, _._buffer.items[0..reentered.len], reentered);
@@ -612,10 +619,16 @@ struct PosixBufferedReader {
                             } else if (_._buffer.items.len == prev_len) {
                                 _._buffer.items.len = 0;
                             }
-                            if (!ok) {
+                            if (!ok && !is_eof) {
                                 _.stopAtBackstop();
                                 return;
                             }
+                        }
+                        if (maxbuf_exceeded) {
+                            _.closeWithoutReporting();
+                            if (!_.flags.is_done)
+                                _.done();
+                            return;
                         }
                     },
                     .err e => {
@@ -685,6 +698,12 @@ struct PosixBufferedReader {
                             hit_max_read = true;
                         }
                     }
+                    if (l := _.maxbuf) {
+                        const maxbuf_cap = @as(usize, @intCast(@max(0, l.remaining_bytes) + 64 * 1024));
+                        if (maxbuf_cap < buf.len) {
+                            buf = buf[0..maxbuf_cap];
+                        }
+                    }
 
                     switch (sys_fn(
                         fd,
@@ -693,12 +712,12 @@ struct PosixBufferedReader {
                     )) {
                         .result bytes_read => {
                             _._offset += bytes_read;
-                            if (_.checkMaxBuf(bytes_read)) return;
+                            const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
                             const read_full_limit = hit_max_read && bytes_read == buf.len;
                             buf = stack_buffer_head[0..bytes_read];
                             stack_buffer_head = stack_buffer_head[bytes_read..];
 
-                            if (bytes_read == 0) {
+                            if (bytes_read == 0 || maxbuf_exceeded) {
                                 _.closeWithoutReporting();
                                 if (stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len].len > 0)
                                     * = _.vtable.onReadChunk(stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len], .eof);
@@ -761,6 +780,12 @@ struct PosixBufferedReader {
                     read_buf = read_buf[0..max_read];
                 }
             }
+            if (l := _.maxbuf) {
+                const maxbuf_cap = @as(usize, @intCast(@max(0, l.remaining_bytes) + 64 * 1024));
+                if (maxbuf_cap < read_buf.len) {
+                    read_buf = read_buf[0..maxbuf_cap];
+                }
+            }
             bun.debugAssert(!streaming);
 
             switch (sys_fn(fd, read_buf, 0)) {
@@ -769,9 +794,9 @@ struct PosixBufferedReader {
                         bun.handleOom(_._buffer.appendSlice(read_buf[0..bytes_read]));
                     }
                     _._offset += bytes_read;
-                    if (_.checkMaxBuf(bytes_read)) return;
+                    const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
 
-                    if (bytes_read == 0) {
+                    if (bytes_read == 0 || maxbuf_exceeded) {
                         _.closeWithoutReporting();
                         * = _.drainChunk(_._buffer.items, .eof);
                         if (!_.flags.is_done)
@@ -807,17 +832,30 @@ struct PosixBufferedReader {
                     buf = buf[0..max_read];
                 }
             }
+            if (l := _.maxbuf) {
+                const maxbuf_cap = @as(usize, @intCast(@max(0, l.remaining_bytes) + 64 * 1024));
+                if (maxbuf_cap < buf.len) {
+                    buf = buf[0..maxbuf_cap];
+                }
+            }
 
             switch (sys_fn(fd, buf, _._offset)) {
                 .result bytes_read => {
                     _._offset += bytes_read;
                     _._buffer.items.len += bytes_read;
-                    if (_.checkMaxBuf(bytes_read)) return;
+                    const maxbuf_exceeded = _.checkMaxBuf(bytes_read);
                     buf = buf[0..bytes_read];
 
-                    if (bytes_read == 0) {
+                    if (bytes_read == 0 || maxbuf_exceeded) {
                         _.closeWithoutReporting();
-                        * = _.drainChunk(_._buffer.items, .eof);
+                        if (_.vtable.isStreamingEnabled()) {
+                            if (_._buffer.items.len > 0) {
+                                const _clear_guard = ClearBufGuard{ buf: unsafe { &_._buffer } };
+                                * = _.vtable.onReadChunk(_._buffer.items, .eof);
+                            }
+                        } else {
+                            * = _.drainChunk(_._buffer.items, .eof);
+                        }
                         if (!_.flags.is_done)
                             _.done();
                         return;

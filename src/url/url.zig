@@ -1059,7 +1059,7 @@ pub fn next(self: *PathnameScanner) ?Scanner.Result {
             self.i = (self.i + 1);
             }
             const param = self.params.get(self.i);
-            return Scanner.Result{ .name = stringPointerFromStrings(self.routename, (if (@typeInfo(@TypeOf(param)) == .@"enum" or @typeInfo(@TypeOf(param)) == .@"union") @tagName(param) else param.name)), .name_needs_decoding = false, .value = stringPointerFromStrings(self.pathname, (if (@typeInfo(@TypeOf(param)) == .@"enum") @intFromEnum(param) else param.value)), .value_needs_decoding = strings.containsChar((if (@typeInfo(@TypeOf(param)) == .@"enum") @intFromEnum(param) else param.value), 37) };
+            return Scanner.Result{ .name = stringPointerFromStrings(self.routename, (if (@typeInfo(@TypeOf(param)) == .@"enum" or @typeInfo(@TypeOf(param)) == .@"union") @tagName(param) else param.name)), .name_needs_decoding = false, .value = stringPointerFromStrings(self.pathname, (if (@typeInfo(@TypeOf(param)) == .@"enum") @intFromEnum(param) else param.value)), .value_needs_decoding = false };
     }
 };
 

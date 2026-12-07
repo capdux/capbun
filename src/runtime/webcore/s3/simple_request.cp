@@ -95,62 +95,13 @@ export enum S3HttpSimpleTaskCallback {
 
     pub fn fail(code: []const u8, message: []const u8, context: *!): JSTerminatedError!void {
         switch (_) {
-            .upload(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .download(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .stat(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .delete(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .listObjects(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .commit(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
-            .part(cb) => {
-                cb(.{
-                    .failure = .{
-                        .code = code,
-                        .message = message,
-                    },
-                }, context)?;
-            },
+            .upload(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .download(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .stat(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .delete(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .listObjects(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .commit(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
+            .part(cb) => cb(.{ .failure = .{ .code = code, .message = message } }, context)?,
         }
     }
 
@@ -212,6 +163,7 @@ export class S3HttpSimpleTask {
             .capacity = 0,
         },
     };
+    accumulated_body: bun.MutableString = .{ .allocator = bun.default_allocator, .list = .{} };
     result: bun.http.HTTPClientResult = .{};
     concurrent_task: jsc.ConcurrentTask = .{};
     range: ([]const u8)? = null;
@@ -224,6 +176,7 @@ export class S3HttpSimpleTask {
         }
         _.poll_ref.unref(_.vm);
         _.response_buffer.deinit();
+        _.accumulated_body.deinit();
         _.headers.deinit();
         _.sign_result.deinit();
         _.http.clearData();
@@ -443,9 +396,25 @@ export class S3HttpSimpleTask {
             let old_meta = prev_metadata.?;
             old_meta.deinit(bun.default_allocator);
         }
+        if (!is_done) {
+            if (body := result.body) {
+                if (body.list.items.len > 0) bun.handleOom(_.accumulated_body.appendSlice(body.list.items));
+            }
+        }
         _.http = async_http.*;
         _.response_buffer = async_http.response_buffer.*;
         if (is_done) {
+            if (_.accumulated_body.list.items.len > 0) {
+                if (body := result.body) {
+                    if (body.list.items.len > 0) bun.handleOom(_.accumulated_body.appendSlice(body.list.items));
+                } else if (_.response_buffer.list.items.len > 0) {
+                    bun.handleOom(_.accumulated_body.appendSlice(_.response_buffer.list.items));
+                }
+                if (_.response_buffer.list.items.ptr != _.accumulated_body.list.items.ptr) _.response_buffer.deinit();
+                _.response_buffer = _.accumulated_body;
+                _.accumulated_body = .{ .allocator = bun.default_allocator, .list = .{} };
+                _.result.body = unsafe { &_.response_buffer };
+            }
             _.vm.eventLoop().enqueueTaskConcurrent(_.concurrent_task.from(_, .manual_deinit));
         }
     }
