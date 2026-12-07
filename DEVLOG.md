@@ -2206,3 +2206,6 @@
 
 ## 2026-12-07 Batch 933A 技术要点
 - **IPC 传递未监听 `net.Server`**：与 `net.Socket` / `dgram.Socket` 一致，未绑定的句柄在 `Ipc.serialize` 应返回 `null` 而非抛出 `ERR_INVALID_HANDLE_TYPE`，修正后 `child_process_ipc` snapshot 一次全绿。
+
+## 2026-12-07 Batch 935A 技术要点
+- **DNS PendingCache 长域名 `u9` 截断门控导致 `HiveArray` 槽位泄漏与 SEGV**：`dns.cp` 4 处 `.init` 仅在 `name.len <= 511` 时初始化 `cache.@"new".lookup` 并设 `pending_cache = true`，导致超长域名先占位后泄漏、`lookup` 保持 `0xaa` 并在下次命中时触发 ASan SEGV。移除长度限制并同步补齐 `dns.ts` `null` 选项与 `\0` 字节异步报错后，全文件 172/172 全绿。

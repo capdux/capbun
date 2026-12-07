@@ -252,11 +252,11 @@ function translateLookupOptions(options) {
   order ??= defaultResultOrder();
 
   return {
-    family,
-    flags,
-    all,
+    family: family ?? undefined,
+    flags: flags ?? undefined,
+    all: all ?? undefined,
     order,
-    verbatim,
+    verbatim: verbatim ?? undefined,
     backend: "getaddrinfo",
   };
 }
@@ -292,7 +292,8 @@ function lookup(hostname, options, callback) {
   validateLookupOptions(options);
 
   if (hostname && hostname.includes("\0")) {
-    throw $ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes");
+    process.nextTick(callback, $ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes"));
+    return;
   }
 
   if (!hostname) {
@@ -741,7 +742,7 @@ const promises = {
     validateLookupOptions(options);
 
     if (hostname && hostname.includes("\0")) {
-      throw $ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes");
+      return Promise.$reject($ERR_INVALID_ARG_VALUE("hostname", hostname, "must be a string without null bytes"));
     }
 
     if (!hostname) {

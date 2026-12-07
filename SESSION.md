@@ -1550,3 +1550,5 @@
 - **[2026-12-07 11:11] Batch 931R–933A 里程碑（`child_process_ipc.test.js` 全绿，累计 `1,862` 绿 + `346` 冻结 = `2,208 / 2,339 (94.4%)`，剩余 `131`）**：
   - [用户指令] 询问当前/上次/昨天剩余未通过测试数 -> [主智能体回应] 如实对照 `test/stats.md` 汇报当前剩余 `131`（刚才 `132`，上次汇报 `133`，昨天收盘 `163`）。
   - 接收 `Batch 931R`（`node/zlib+child_process` 19 文件 13 全绿）并派发 `Batch 933A` 修复 `Ipc.ts` 未绑定 `net.Server` 句柄返回 `null`、`net.ts` `connectError` `req` 判空与 `NativeZlib.cp` `setParams`，验证 `child_process_ipc.test.js` **1/1 全绿**（3.88s）。当前保持 `Batch 932R` 与 `Batch 934R` 2 路并发。
+- **[2026-12-07 11:18] Batch 934R–935A & `node-dns` 172/172 全绿里程碑（累计 `1,863` 绿 + `346` 冻结 = `2,209 / 2,339 (94.4%)`，剩余 `130`）**：
+  - `Batch 934R`（`node/dns+dgram` 6 文件 5 全绿）定位 `dns.cp` 4 处 `PendingCache` 槽位 `name.len > 511` 未初始化 `lookup`；`Batch 935A`（提交 `a742a4c67f6`）修复后消除 ASan SEGV 并推至 `168/172`，主线随即修复 `dns.ts` `{ hints: null }` 选项归一化与 `\0` 字节域名异步拒绝，验证 `node-dns.test.js` **172 pass, 0 fail**（15.19s），`node/dns` 与 `node/dgram` 全目录 6/6 收官！当前保持 `Batch 932R`（`bun/spawn`）与 `Batch 936R`（`bun/util`）2 路并发。
