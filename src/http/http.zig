@@ -325,6 +325,7 @@ redirect: []const u8 = "",
 prev_redirect: []const u8 = "",
 progress_node: ?*bun.Progress.Node = null,
 flags: Flags = .{},
+timeout_seconds: u32 = 0,
 receive_paused: bool = false,
 state: InternalState = .{},
 tls_props: ?bun.api.server.ServerConfig.SSLConfig.SharedPtr = null,
@@ -1611,19 +1612,21 @@ pub fn startProxyHandshake(self: *HTTPClient, comptime is_ssl: bool, socket: New
 }
 
 pub inline fn handleShortRead(self: *HTTPClient, comptime is_ssl: bool, incoming_data: []const u8, socket: NewHTTPContext(is_ssl).HTTPSocket, needs_move: bool) void {
+    _ = socket;
         if (needs_move) {
             const to_copy = incoming_data;
             if ((to_copy.len > 0)) {
                 _ = bun.handleOom(self.state.response_message_buffer.append(to_copy));
             }
         }
-        _ = self.setTimeout(socket);
 }
 
 pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_data: []const u8, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket) void {
         _ = log("handleOnDataHeader data: {s}", .{ incoming_data });
         var to_read = incoming_data;
         _ = &to_read;
+        var unconsumed_incoming = incoming_data;
+        _ = &unconsumed_incoming;
         var needs_move = true;
         _ = &needs_move;
         if ((self.state.response_message_buffer.list.items.len > 0)) {
@@ -1637,7 +1640,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             self.state.pending_response = picohttp.Response{  };
             if ((to_read.len < 16)) {
                 _ = log("handleShortRead", .{});
-                _ = self.handleShortRead(is_ssl, incoming_data, socket, needs_move);
+                _ = self.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
                 return;
             }
             const response = (blk_catch_15: { break :blk_catch_15 ((picohttp.Response.parseParts(to_read, (&shared_response_headers_buf), (&amount_read))) catch |e| { _ = &e; if ((e == error.ShortRead)) {
@@ -1646,7 +1649,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
                     _ = self.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                     return;
                 }
-                _ = self.handleShortRead(is_ssl, incoming_data, socket, needs_move);
+                _ = self.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
             } else {
                 _ = self.closeAndFail(e, is_ssl, socket);
             }
@@ -1671,7 +1674,15 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
                     _ = log("information headers", .{});
                     self.state.pending_response = null;
                     if ((to_read.len == 0)) {
+                        _ = self.state.response_message_buffer.deinit();
                         return;
+                    }
+                    if ((!needs_move)) {
+                        _ = std.mem.copyForwards(u8, self.state.response_message_buffer.list.items[0..to_read.len], to_read);
+                        self.state.response_message_buffer.list.items.len = to_read.len;
+                        to_read = self.state.response_message_buffer.list.items;
+                    } else {
+                        unconsumed_incoming = to_read;
                     }
                     continue;
                 }
@@ -1790,11 +1801,12 @@ pub fn closeAndAbort(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
 }
 
 pub fn setTimeout(self: HTTPClient, socket: anytype) void {
-        if ((self.flags.disable_timeout or (idle_timeout_seconds == 0))) {
+        if (self.flags.disable_timeout) {
             _ = socket.setTimeout(0);
             return;
         }
-        _ = socket.setTimeout(idle_timeout_seconds);
+        const timeout_secs = (if ((self.timeout_seconds > 0)) self.timeout_seconds else idle_timeout_seconds);
+        _ = socket.setTimeout(timeout_secs);
 }
 
 pub fn maybePauseReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
@@ -1994,6 +2006,9 @@ pub fn handleResponseBody(self: *HTTPClient, incoming_data: []const u8, is_only_
         _ = assert((self.state.transfer_encoding == .identity));
         const content_length = self.state.content_length;
         if (((is_only_buffer and (content_length != null)) and (incoming_data.len >= content_length.?))) {
+            if ((incoming_data.len > content_length.?)) {
+                self.state.flags.allow_keepalive = false;
+            }
             _ = try self.handleResponseBodyFromSinglePacket(incoming_data[0..content_length.?]);
             return true;
         } else {
@@ -2040,6 +2055,9 @@ pub fn handleResponseBodyFromMultiplePackets(self: *HTTPClient, incoming_data: [
         _ = &remainder;
         if ((content_length != null)) {
             const remaining_content_length = (content_length.? -| self.state.total_body_received);
+            if ((incoming_data.len > remaining_content_length)) {
+                self.state.flags.allow_keepalive = false;
+            }
             remainder = incoming_data[0..@min(incoming_data.len, remaining_content_length)];
         } else {
             remainder = incoming_data;

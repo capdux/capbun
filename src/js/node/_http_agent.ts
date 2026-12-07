@@ -12,6 +12,7 @@ const { isIP } = require("internal/net/isIP");
 
 const kOnKeylog = Symbol("onkeylog");
 const kRequestOptions = Symbol("requestOptions");
+const kOrigPush = Symbol("origPush");
 
 function freeSocketErrorListener(err) {
   const socket = this;
@@ -73,7 +74,7 @@ function Agent(options): void {
 
     // TODO: socket.destroy(err) might have been called before coming here and have an 'error' scheduled.
     // In the case of socket.destroy() below this 'error' has no handler and could cause unhandled exception.
-    if (!socket.writable) {
+    if (!socket.writable || socket.readableLength > 0) {
       socket.destroy();
       return;
     }
@@ -115,6 +116,18 @@ function Agent(options): void {
     this.removeSocket(socket, options);
 
     socket.once("error", freeSocketErrorListener);
+    if (socket[kOrigPush] === undefined) {
+      const origPush = socket.push;
+      socket[kOrigPush] = origPush;
+      socket.push = function freeSocketPush(chunk, encoding) {
+        if (chunk !== null) {
+          this.destroy();
+          this.emit("agentRemove");
+          return false;
+        }
+        return origPush.$call(this, chunk, encoding);
+      };
+    }
     freeSockets.push(socket);
   });
 
@@ -402,6 +415,10 @@ Agent.prototype.keepSocketAlive = function keepSocketAlive(socket) {
 Agent.prototype.reuseSocket = function reuseSocket(socket, req) {
   $debug("have free socket");
   socket.removeListener("error", freeSocketErrorListener);
+  if (socket[kOrigPush] !== undefined) {
+    socket.push = socket[kOrigPush];
+    socket[kOrigPush] = undefined;
+  }
   req.reusedSocket = true;
   socket.ref();
 };

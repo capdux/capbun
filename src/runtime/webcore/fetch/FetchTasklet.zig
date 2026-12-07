@@ -284,6 +284,7 @@ pub const FetchTaskletOptions = struct {
     headers: Headers,
     body: FetchHTTPRequestBody,
     disable_timeout: bool,
+    timeout_seconds: ?u32 = null,
     disable_keepalive: bool,
     disable_decompression: bool,
     reject_unauthorized: bool,
@@ -1585,7 +1586,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             } else {
                 fetch_tasklet.signals.cert_errors = null;
             }
-            (fetch_tasklet.http.?).* = HttpAsyncHTTP.init(default_allocator, fetch_options.method, url, fetch_options.headers.entries, fetch_options.headers.buf.items, (&fetch_tasklet.response_buffer), fetch_tasklet.request_body.slice(), HttpHTTPClientResult.Callback.New(*FetchTasklet, FetchTasklet.callback).init(fetch_tasklet), fetch_options.redirect_type, .{ .http_proxy = proxy, .proxy_headers = fetch_options.proxy_headers, .hostname = fetch_options.hostname, .signals = fetch_tasklet.signals, .unix_socket_path = fetch_options.unix_socket_path, .disable_timeout = fetch_options.disable_timeout, .disable_keepalive = fetch_options.disable_keepalive, .disable_decompression = fetch_options.disable_decompression, .reject_unauthorized = fetch_options.reject_unauthorized, .verbose = fetch_options.verbose, .tls_props = fetch_options.ssl_config, .compress = fetch_options.compress, .pool = fetch_options.pool, .bypass_pool = fetch_options.bypass_pool });
+            (fetch_tasklet.http.?).* = HttpAsyncHTTP.init(default_allocator, fetch_options.method, url, fetch_options.headers.entries, fetch_options.headers.buf.items, (&fetch_tasklet.response_buffer), fetch_tasklet.request_body.slice(), HttpHTTPClientResult.Callback.New(*FetchTasklet, FetchTasklet.callback).init(fetch_tasklet), fetch_options.redirect_type, .{ .http_proxy = proxy, .proxy_headers = fetch_options.proxy_headers, .hostname = fetch_options.hostname, .signals = fetch_tasklet.signals, .unix_socket_path = fetch_options.unix_socket_path, .disable_timeout = fetch_options.disable_timeout, .timeout_seconds = fetch_options.timeout_seconds, .disable_keepalive = fetch_options.disable_keepalive, .disable_decompression = fetch_options.disable_decompression, .reject_unauthorized = fetch_options.reject_unauthorized, .verbose = fetch_options.verbose, .tls_props = fetch_options.ssl_config, .compress = fetch_options.compress, .pool = fetch_options.pool, .bypass_pool = fetch_options.bypass_pool });
             const isStream = (fetch_tasklet.request_body == .ReadableStream);
             if (fetch_options.has_per_request_check_server_identity) {
                 fetch_tasklet.http.?.client.flags.pool_bypass = .not_this_hop;

@@ -451,6 +451,8 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
         _ = &body;
         var disable_timeout = false;
         _ = &disable_timeout;
+        var timeout_seconds: ?u32 = null;
+        _ = &timeout_seconds;
         var disable_keepalive = false;
         _ = &disable_keepalive;
         var disable_decompression = false;
@@ -845,7 +847,16 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                     break;
                 } else {
                     if (timeout_value.isNumber()) {
-                        disable_timeout = (timeout_value.to(i32) == 0);
+                        const num = timeout_value.asNumber();
+                        if ((std.math.isNan(num) or (num < 0))) {
+                        } else {
+                            if (((num == 0) or (!std.math.isFinite(num)))) {
+                                disable_timeout = true;
+                            } else {
+                                const secs_f = @ceil((num / 1000.0));
+                                timeout_seconds = @max((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else cp_cast_int(u32, 1)), @as(u32, @intFromFloat(@min(secs_f, @as(f64, @floatFromInt(std.math.maxInt(u32)))))));
+                            }
+                        }
                         break;
                     }
                 }
@@ -1741,7 +1752,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         }
         break :brk 0;
 };
-        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .max_redirects = max_redirects, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .has_per_request_check_server_identity = has_per_request_check_server_identity, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+        if (FetchTasklet.queue(allocator, globalThis, (&.{ .method = method, .url = url, .headers = ((headers) orelse (Headers{ .allocator = allocator })), .body = http_body, .disable_keepalive = disable_keepalive, .disable_timeout = disable_timeout, .timeout_seconds = timeout_seconds, .disable_decompression = disable_decompression, .reject_unauthorized = reject_unauthorized, .redirect_type = redirect_type, .max_redirects = max_redirects, .verbose = verbose, .proxy = proxy, .proxy_headers = proxy_headers.val, .url_proxy_buffer = url_proxy_buffer, .signal = signal, .globalThis = globalThis, .ssl_config = ssl_config, .hostname = hostname, .upgraded_connection = upgraded_connection, .force_http2 = force_http2, .force_http3 = force_http3, .force_http1 = force_http1, .compress = compress, .check_server_identity = (if (check_server_identity.isEmptyOrUndefinedOrNull()) .empty else .create(check_server_identity, globalThis)), .unix_socket_path = unix_socket_path, .pool = (if (session_hold) |hold| hold.pool() else .{}), .bypass_pool = bypass_pool, .has_per_request_check_server_identity = has_per_request_check_server_identity, .fetch_session = session_hold }), promise)) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
         if (Environment.isDebug) {
             if (body.store()) |store| {
                 _ = &store;

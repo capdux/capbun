@@ -583,6 +583,95 @@ function ClientRequest(input, options, cb) {
       return this[kFetchRequest];
     };
 
+    const reqOptions = {
+      ...options,
+      protocol: this[kProtocol],
+      host,
+      port: this[kPort],
+      path: this[kSocketPath] || undefined,
+    };
+
+    const customAddRequest =
+      typeof this[kAgent]?.addRequest === "function" &&
+      this[kAgent].addRequest !== Agent.prototype.addRequest;
+
+    if (customAddRequest) {
+      const [url, proxy] = getURL(host);
+      this.onSocket = once((socket, err) => {
+        if (err || !socket) {
+          if (!!$debug) globalReportError(err);
+          try {
+            this.emit("error", err || new Error("No socket"));
+          } catch (_err) {
+            void _err;
+          }
+          maybeEmitClose();
+          return;
+        }
+        go(url, proxy, false);
+      });
+      try {
+        this[kAgent].addRequest(this, reqOptions);
+      } catch (err) {
+        if (!!$debug) globalReportError(err);
+        process.nextTick(
+          (self, err) => {
+            try {
+              self.emit("error", err);
+            } catch (_err) {
+              void _err;
+            }
+            maybeEmitClose();
+          },
+          this,
+          err,
+        );
+      }
+      return true;
+    }
+
+    const customCreateSocket =
+      typeof this[kAgent]?.createSocket === "function" &&
+      this[kAgent].createSocket !== Agent.prototype.createSocket;
+
+    if (customCreateSocket) {
+      const [url, proxy] = getURL(host);
+      try {
+        this[kAgent].createSocket(
+          this,
+          reqOptions,
+          once((err, _socket) => {
+            if (err) {
+              if (!!$debug) globalReportError(err);
+              try {
+                this.emit("error", err);
+              } catch (_err) {
+                void _err;
+              }
+              maybeEmitClose();
+              return;
+            }
+            go(url, proxy, false);
+          }),
+        );
+      } catch (err) {
+        if (!!$debug) globalReportError(err);
+        process.nextTick(
+          (self, err) => {
+            try {
+              self.emit("error", err);
+            } catch (_err) {
+              void _err;
+            }
+            maybeEmitClose();
+          },
+          this,
+          err,
+        );
+      }
+      return true;
+    }
+
     const customCreateConnection =
       typeof this[kAgent]?.createConnection === "function" &&
       this[kAgent].createConnection !== Agent.prototype.createConnection;
@@ -591,12 +680,7 @@ function ClientRequest(input, options, cb) {
       const [url, proxy] = getURL(host);
       try {
         this[kAgent].createConnection(
-          {
-            host,
-            port: this[kPort],
-            path: this[kSocketPath],
-            ...options,
-          },
+          reqOptions,
           once((err, _socket) => {
             if (err) {
               if (!!$debug) globalReportError(err);
@@ -887,10 +971,6 @@ function ClientRequest(input, options, cb) {
   }
   this.joinDuplicateHeaders = joinDuplicateHeaders;
 
-  if (options.pfx) {
-    throw new Error("pfx is not supported");
-  }
-
   // Merge TLS options using spread operator, matching Node.js behavior in createSocket:
   //   options = { __proto__: null, ...options, ...this.options };
   // https://github.com/nodejs/node/blob/v23.6.0/lib/_http_agent.js#L242
@@ -917,6 +997,9 @@ function ClientRequest(input, options, cb) {
   if (mergedTlsOptions.key) {
     throwOnInvalidTLSArray("options.key", mergedTlsOptions.key);
     this._ensureTls().key = mergedTlsOptions.key;
+  }
+  if (mergedTlsOptions.pfx) {
+    this._ensureTls().pfx = mergedTlsOptions.pfx;
   }
   if (mergedTlsOptions.passphrase) {
     validateString(mergedTlsOptions.passphrase, "options.passphrase");

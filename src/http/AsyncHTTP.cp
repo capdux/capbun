@@ -44,6 +44,7 @@ export struct Options {
     signals: HTTPClient.Signals? = null,
     unix_socket_path: bun.jsc.ZigString.Slice? = null,
     disable_timeout: bool? = null,
+    timeout_seconds: u32? = null,
     verbose: HTTPClient.HTTPVerboseLevel? = null,
     disable_keepalive: bool? = null,
     disable_decompression: bool? = null,
@@ -280,6 +281,9 @@ export @root @value struct AsyncHTTP {
         }
         if (val := options.disable_timeout) {
             async_http.client.flags.disable_timeout = val;
+        }
+        if (val := options.timeout_seconds) {
+            async_http.client.timeout_seconds = val;
         }
         if (val := options.verbose) {
             async_http.client.verbose = val;

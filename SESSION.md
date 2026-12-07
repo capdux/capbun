@@ -1522,3 +1522,5 @@
   - **3h 自动审计**：`agy-comm.service` `active`，`task_queue.py unacked --agent bun_agy --json` `[]`。
 - **[2026-12-07 07:13] Batch 879T 里程碑（`structured-clone.test.ts` 252/252 全绿，累计 `1,852` 绿 + `346` 冻结 = `2,198 / 2,339 (94.0%)`，剩余 `141`）**：
   - 修复 `SerializedScriptValue.cpp` 中 `readTerminal()` `ErrorTag` 回退死循环、`consumeCollectionDataTerminationIfPossible` EOF 守卫及空 DER X509 拒绝逻辑。
+- **[2026-12-07 07:30] Batch 880A & Fetch Cluster 2 里程碑**：
+  - [用户指令] 配额恢复后要求重开 2 路子智能体与主智能体并行、提交推进并保持 3h 审计 -> [主智能体回应] 保持 `Batch 861R` 与 `Batch 881R` 2 路子智能体并行研究，完成 `fetch.test.ts` Cluster 2 6 项修复验证（`explicit numeric timeout`、`idle timer absolute deadline`、`keep-alive Content-Length mismatch`、`1xx interim release`、`redirect on closed socket`、`URL fragment stripping`），并落地 `node/_http_client.ts`、`https.ts`、`node/_http_agent.ts` 的 Agent 透传/守卫改造。

@@ -944,6 +944,7 @@ export @root @value struct HTTPClient {
     progress_node: (*bun.Progress.Node)? = null,
 
     flags: Flags = {},
+    timeout_seconds: u32 = 0,
     receive_paused: bool = false,
 
     state: InternalState = {},
@@ -2301,7 +2302,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     bun.handleOom(_.state.response_message_buffer.append(to_copy));
                 }
             }
-            _.setTimeout(socket);
         }
 
         pub fn handleOnDataHeaders(
@@ -2313,6 +2313,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         )  {
             log("handleOnDataHeader data: {s}", .{incoming_data});
             let to_read = incoming_data;
+            let unconsumed_incoming = incoming_data;
             let needs_move = true;
             if (_.state.response_message_buffer.list.items.len > 0) {
                 bun.handleOom(_.state.response_message_buffer.appendSliceExact(incoming_data));
@@ -2326,7 +2327,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
                 if (to_read.len < 16) {
                     log("handleShortRead", .{});
-                    _.handleShortRead(is_ssl, incoming_data, socket, needs_move);
+                    _.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
                     return;
                 }
 
@@ -2341,7 +2342,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             _.closeAndFail(error.ResponseHeadersTooLarge, is_ssl, socket);
                             return;
                         }
-                        _.handleShortRead(is_ssl, incoming_data, socket, needs_move);
+                        _.handleShortRead(is_ssl, unconsumed_incoming, socket, needs_move);
                     } else {
                         _.closeAndFail(e, is_ssl, socket);
                     }
@@ -2369,7 +2370,15 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         log("information headers", .{});
                         _.state.pending_response = null;
                         if (to_read.len == 0) {
+                            _.state.response_message_buffer.deinit();
                             return;
+                        }
+                        if (!needs_move) {
+                            std.mem.copyForwards(u8, _.state.response_message_buffer.list.items[0..to_read.len], to_read);
+                            _.state.response_message_buffer.list.items.len = to_read.len;
+                            to_read = _.state.response_message_buffer.list.items;
+                        } else {
+                            unconsumed_incoming = to_read;
                         }
                         continue;
                     }
@@ -2519,11 +2528,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
 
         pub fn setTimeout(socket: anytype)  {
-            if (_.flags.disable_timeout || idle_timeout_seconds == 0) {
+            if (_.flags.disable_timeout) {
                 socket.setTimeout(0);
                 return;
             }
-            socket.setTimeout(idle_timeout_seconds);
+            const timeout_secs = if (_.timeout_seconds > 0) _.timeout_seconds else idle_timeout_seconds;
+            socket.setTimeout(timeout_secs);
         }
 
         fn maybePauseReceive(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
@@ -2764,6 +2774,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             const content_length = _.state.content_length;
             // is it exactly as much as we need?
             if (is_only_buffer && content_length != null && incoming_data.len >= content_length.?) {
+                if (incoming_data.len > content_length.?) {
+                    _.state.flags.allow_keepalive = false;
+                }
                 _.handleResponseBodyFromSinglePacket(incoming_data[0..content_length.?])?;
                 return true;
             } else {
@@ -2810,6 +2823,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             let remainder: []const u8 = undefined;
             if (content_length != null) {
                 const remaining_content_length = content_length.? -| _.state.total_body_received;
+                if (incoming_data.len > remaining_content_length) {
+                    _.state.flags.allow_keepalive = false;
+                }
                 remainder = incoming_data[0..@min(incoming_data.len, remaining_content_length)];
             } else {
                 remainder = incoming_data;

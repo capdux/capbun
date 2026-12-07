@@ -64,6 +64,137 @@ function Agent(options) {
 }
 $toClass(Agent, "Agent", http.Agent);
 
+const objectIds = new WeakMap();
+let nextObjectId = 1;
+function getObjectId(obj) {
+  let id = objectIds.get(obj);
+  if (id === undefined) {
+    id = nextObjectId++;
+    objectIds.set(obj, id);
+  }
+  return id;
+}
+
+function normalizeTlsValue(val) {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string") return val;
+  if (Buffer.isBuffer(val)) return val.toString();
+  if (val instanceof ArrayBuffer) return Buffer.from(val).toString();
+  if (val instanceof DataView) return Buffer.from(val.buffer, val.byteOffset, val.byteLength).toString();
+  if (typeof Blob !== "undefined" && val instanceof Blob) {
+    return typeof (val as any).name === "string" ? (val as any).name : `blob:${getObjectId(val)}`;
+  }
+  if (typeof val === "object" && "pem" in val) {
+    return normalizeTlsValue(val.pem);
+  }
+  return String(val);
+}
+
+function normalizeTlsOption(val) {
+  if (Array.isArray(val)) {
+    let res = "";
+    for (let i = 0; i < val.length; i++) {
+      if (i > 0) res += ",";
+      res += normalizeTlsValue(val[i]);
+    }
+    return res;
+  }
+  return normalizeTlsValue(val);
+}
+
+function getPfxAgentKey(pfx, defaultPassphrase) {
+  if (!Array.isArray(pfx)) {
+    if (pfx && typeof pfx === "object" && "buf" in pfx) {
+      return `${normalizeTlsValue(pfx.buf)}:${pfx.passphrase ?? defaultPassphrase}`;
+    }
+    return normalizeTlsValue(pfx);
+  }
+  let key = "";
+  for (let i = 0; i < pfx.length; i++) {
+    const entry = pfx[i];
+    if (entry && typeof entry === "object" && "buf" in entry) {
+      key += `:${normalizeTlsValue(entry.buf)}:${entry.passphrase ?? defaultPassphrase}`;
+    } else {
+      key += `:${normalizeTlsValue(entry)}:${defaultPassphrase}`;
+    }
+  }
+  return key;
+}
+
+Agent.prototype.getName = function getName(options = {}) {
+  let name = http.Agent.prototype.getName.$call(this, options);
+
+  name += ":";
+  if (options.ca) name += normalizeTlsOption(options.ca);
+
+  name += ":";
+  if (options.cert) name += normalizeTlsOption(options.cert);
+
+  name += ":";
+  if (options.clientCertEngine) name += options.clientCertEngine;
+
+  name += ":";
+  if (options.ciphers) name += options.ciphers;
+
+  name += ":";
+  if (options.key) name += normalizeTlsOption(options.key);
+
+  name += ":";
+  if (options.pfx) name += getPfxAgentKey(options.pfx, options.passphrase);
+
+  name += ":";
+  if (options.rejectUnauthorized !== undefined) name += options.rejectUnauthorized;
+
+  name += ":";
+  if (options.servername) name += options.servername;
+
+  name += ":";
+  if (options.minVersion) name += options.minVersion;
+
+  name += ":";
+  if (options.maxVersion) name += options.maxVersion;
+
+  name += ":";
+  if (options.secureProtocol) name += options.secureProtocol;
+
+  name += ":";
+  if (options.crl) name += normalizeTlsOption(options.crl);
+
+  name += ":";
+  if (options.honorCipherOrder !== undefined) name += options.honorCipherOrder;
+
+  name += ":";
+  if (options.ecdhCurve) name += options.ecdhCurve;
+
+  name += ":";
+  if (options.dhparam) name += normalizeTlsValue(options.dhparam);
+
+  name += ":";
+  if (options.secureOptions !== undefined) name += options.secureOptions;
+
+  name += ":";
+  if (options.sessionIdContext) name += options.sessionIdContext;
+
+  name += ":";
+  if (options.sigalgs) name += options.sigalgs;
+
+  name += ":";
+  if (options.privateKeyIdentifier) name += options.privateKeyIdentifier;
+
+  name += ":";
+  if (options.privateKeyEngine) name += options.privateKeyEngine;
+
+  if (options.certFile) name += `:certFile=${JSON.stringify(String(options.certFile))}`;
+  if (options.keyFile) name += `:keyFile=${JSON.stringify(String(options.keyFile))}`;
+  if (options.caFile) name += `:caFile=${JSON.stringify(String(options.caFile))}`;
+  if (options.allowPartialTrustChain) name += ":allowPartialTrustChain";
+  if (options.secureContext && typeof options.secureContext === "object") {
+    name += `:secureContext=${getObjectId(options.secureContext)}`;
+  }
+
+  return name;
+};
+
 // HTTPS agents.
 // See ProxyConfig in internal/http.ts for how the connection should be handled
 // when the agent is configured to use a proxy server. Port of Node.js's
@@ -228,7 +359,7 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
 function createConnection(...args) {
   let options;
   if (args[0] !== null && typeof args[0] === "object") {
-    options = args[0];
+    options = { ...args[0] };
   } else if (args[1] !== null && typeof args[1] === "object") {
     options = { ...args[1] };
   } else if (args[2] === null || typeof args[2] !== "object") {
@@ -241,6 +372,11 @@ function createConnection(...args) {
   }
   if (typeof args[1] === "string") {
     options.host = args[1];
+  }
+  if (options.socketPath) {
+    options.path = options.socketPath;
+  } else if (options.path !== undefined && (options.host !== undefined || options.port !== undefined)) {
+    options.path = undefined;
   }
   let cb;
   const lastArg = args[args.length - 1];

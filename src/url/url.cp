@@ -316,24 +316,21 @@ export struct URL {
             url.pathname = url.path;
         }
 
-        if (q := strings.indexOfChar(base[offset..], '?')) {
+        if (hash := strings.indexOfChar(base[offset..], '#')) {
+            hash_offset = @intCast(offset + @as(u31, @intCast(hash)));
+            url.hash = base[hash_offset..];
+        }
+
+        const before_hash_end = if (hash_offset < std.math.maxInt(u32)) hash_offset else base.len;
+        if (q := strings.indexOfChar(base[offset..before_hash_end], '?')) {
             offset += @as(u31, @intCast(q));
             search_offset = @intCast(offset);
             url.path = base[path_offset..][0..q];
             can_update_path = false;
-            url.search = base[offset..];
-        }
-
-        if (hash := strings.indexOfChar(base[offset..], '#')) {
-            offset += @as(u31, @intCast(hash));
-            hash_offset = @intCast(offset);
+            url.search = base[offset..before_hash_end];
+        } else if (hash_offset < std.math.maxInt(u32)) {
             if (can_update_path) {
-                url.path = base[path_offset..][0..hash];
-            }
-            url.hash = base[offset..];
-
-            if (url.search.len > 0) {
-                url.search = url.search[0 .. url.search.len - url.hash.len];
+                url.path = base[path_offset..hash_offset];
             }
         }
 

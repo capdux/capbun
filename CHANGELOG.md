@@ -2803,3 +2803,8 @@
 ## 2026-12-07 Batch 879T
 - `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: `readX509Certificate` 拒绝空 DER、`consumeCollectionDataTerminationIfPossible` 增加 EOF 守卫、`readTerminal()` 显式处理 `ErrorTag` 避免 `m_ptr--` 回退循环。
 - **进度**: `test/js/web/workers/structured-clone.test.ts` **252 pass, 0 fail**（901 expect() calls），累计 `1,852` 绿（`94.0%`）。
+
+## 2026-12-07 Batch 880A & Fetch Cluster 2
+- `src/http/AsyncHTTP.cp` / `.zig`、`http.cp` / `.zig`、`src/runtime/webcore/fetch.cp` / `.zig`、`FetchTasklet.cp` / `.zig`: 修复 `explicit numeric timeout`、`idle timer` 绝对截止、`Content-Length` 溢出禁止复用 keep-alive、1xx 响应头与余量字节释放（`copyForwards` + `unconsumed_incoming`）。
+- `src/url/url.cp` / `.zig`: 先扫描 `#` 再在 `[offset..hash_offset]` 内扫描 `?`，修复 `#frag?x=1` 被误判为 query 导致请求行携带 fragment 的问题。
+- `src/js/node/_http_client.ts`、`https.ts`、`node/_http_agent.ts`: `reqOptions` 中 `...options` 前置避免覆盖 `host`/`port`/`path`、优先委托自定义 `addRequest`/`createConnection`、补齐 `https.Agent.prototype.getName` 与 `pfx`、`on("free")` 脏 socket 销毁守卫。

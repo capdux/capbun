@@ -111,6 +111,7 @@ pub const Options = struct {
     signals: ?HTTPClient.Signals = null,
     unix_socket_path: ?bun.jsc.ZigString.Slice = null,
     disable_timeout: ?bool = null,
+    timeout_seconds: ?u32 = null,
     verbose: ?HTTPClient.HTTPVerboseLevel = null,
     disable_keepalive: ?bool = null,
     disable_decompression: ?bool = null,
@@ -262,6 +263,10 @@ pub fn init(allocator: std.mem.Allocator, method: HTTPClient.Method, url: bun.UR
         if (options.disable_timeout) |val| {
             _ = &val;
             async_http.client.flags.disable_timeout = val;
+        }
+        if (options.timeout_seconds) |val| {
+            _ = &val;
+            async_http.client.timeout_seconds = val;
         }
         if (options.verbose) |val| {
             _ = &val;

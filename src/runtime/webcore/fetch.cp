@@ -364,6 +364,7 @@ fn fetchImpl(
 
     let body: FetchTasklet.HTTPRequestBody = FetchTasklet.HTTPRequestBody.Empty;
     let disable_timeout = false;
+    let timeout_seconds: u32? = null;
     let disable_keepalive = false;
     let disable_decompression = false;
     let compress: fetch_compress_body.CompressOption? = null;
@@ -652,7 +653,14 @@ fn fetchImpl(
                 disable_timeout = !timeout_value.asBoolean();
                 break;
             } else if (timeout_value.isNumber()) {
-                disable_timeout = timeout_value.to(i32) == 0;
+                const num = timeout_value.asNumber();
+                if (std.math.isNan(num) || num < 0) {
+                } else if (num == 0 || !std.math.isFinite(num)) {
+                    disable_timeout = true;
+                } else {
+                    const secs_f = @ceil(num / 1000.0);
+                    timeout_seconds = @max(@as(u32, 1), @as(u32, @intFromFloat(@min(secs_f, @as(f64, @floatFromInt(std.math.maxInt(u32)))))));
+                }
                 break;
             }
         }
@@ -1511,6 +1519,7 @@ fn fetchImpl(
             .body = http_body,
             .disable_keepalive = disable_keepalive,
             .disable_timeout = disable_timeout,
+            .timeout_seconds = timeout_seconds,
             .disable_decompression = disable_decompression,
             .reject_unauthorized = reject_unauthorized,
             .redirect_type = redirect_type,

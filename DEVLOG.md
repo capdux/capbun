@@ -2160,3 +2160,7 @@
 
 ## 2026-12-07 Batch 879T 技术要点
 - **截断 Set/Map 反序列化死循环根因**：`readTag()` 在 `m_ptr >= m_end` 时返回 `ErrorTag` 且不推进 `m_ptr`，但 `consumeCollectionDataTerminationIfPossible` 与 `readTerminal()` 的 `default:` 均无条件执行 `m_ptr--`，导致指针不断回退到 `SetObjectTag`/`MapObjectTag` 触发 `StackOverflowError`。
+
+## 2026-12-07 Batch 880A & Fetch Cluster 2 技术要点
+- **URL fragment 含 `?` 导致 request-target 泄露**：`src/url/url.cp` 原先先查找 `?` 再从 `?` 之后查找 `#`，导致 `/p#frag?x=1` 把 `#frag` 划入 `pathname`、把 `?x=1` 划入 `search`。改为先定位 `#` 并限制 `?` 搜索范围至 `hash_offset` 前，确保 `url.pathname` 永不携带 fragment。
+- **1xx 响应缓冲就地压缩**：`http.cp` 在消费 1xx 响应后若后续字节仍位于 `response_message_buffer` 且非外借切片，通过 `std.mem.copyForwards` 前移并重设 `len`，避免与后续 200 响应粘包错位。
