@@ -3520,6 +3520,7 @@ class ServerHttp2Session extends Http2Session {
   #connections: number = 0;
   #socket_proxy: Proxy<TLSSocket | Socket>;
   #parser: typeof H2FrameParser | null;
+  #lastState: Record<string, number> | undefined = undefined;
   #url: URL;
   #isServer: boolean = false;
   #alpnProtocol: string | undefined = undefined;
@@ -3800,6 +3801,7 @@ class ServerHttp2Session extends Http2Session {
   #onClose() {
     const parser = this.#parser;
     if (parser) {
+      this.#lastState = parser.getCurrentState();
       parser.emitAbortToAllStreams();
       parser.forEachStream(streamSocketClosed);
       parser.detach();
@@ -4021,7 +4023,13 @@ class ServerHttp2Session extends Http2Session {
     return this.#socket_proxy;
   }
   get state() {
-    return this.#parser?.getCurrentState();
+    return this.#parser ? this.#parser.getCurrentState() : this.#lastState;
+  }
+  get goawayCode() {
+    return this.state?.goawayCode ?? 0;
+  }
+  get goawayLastStreamID() {
+    return this.state?.goawayLastStreamID ?? 0;
   }
 
   get [bunHTTP2Native]() {
@@ -4081,14 +4089,18 @@ class ServerHttp2Session extends Http2Session {
     parser.ping(payload);
     return true;
   }
-  goaway(code = NGHTTP2_NO_ERROR, lastStreamID = 0, opaqueData) {
+  goaway(code = NGHTTP2_NO_ERROR, lastStreamID?: number, opaqueData?) {
     if (this.destroyed) throw $ERR_HTTP2_INVALID_SESSION();
 
     if (opaqueData !== undefined) {
       validateBuffer(opaqueData, "opaqueData");
     }
     validateInteger(code, "code", 0, kMaxUint32);
-    validateNumber(lastStreamID, "lastStreamID");
+    if (lastStreamID === undefined) {
+      lastStreamID = this.state?.lastProcStreamID ?? 0;
+    } else {
+      validateNumber(lastStreamID, "lastStreamID");
+    }
     return this.#parser?.goaway(code, lastStreamID, opaqueData);
   }
 
@@ -4187,6 +4199,7 @@ class ServerHttp2Session extends Http2Session {
     }
     const parser = this.#parser;
     if (parser) {
+      this.#lastState = parser.getCurrentState();
       // Like Node's Http2Stream._destroy: a received GOAWAY's code takes
       // precedence over the destroy code when streams are torn down.
       parser.emitErrorToAllStreams(this[kGoawayCode] || code || constants.NGHTTP2_NO_ERROR);
@@ -4252,6 +4265,7 @@ class ClientHttp2Session extends Http2Session {
 
   #socket_proxy: Proxy<TLSSocket | Socket>;
   #parser: typeof H2FrameParser | null;
+  #lastState: Record<string, number> | undefined = undefined;
   #url: URL;
   #authority: string;
   #alpnProtocol: string | undefined = undefined;
@@ -4635,6 +4649,7 @@ class ClientHttp2Session extends Http2Session {
     const parser = this.#parser;
     const err = this.connecting ? $ERR_SOCKET_CLOSED() : null;
     if (parser) {
+      this.#lastState = parser.getCurrentState();
       parser.forEachStream(streamCancel);
       parser.forEachStream(streamSocketClosed);
       parser.detach();
@@ -4773,8 +4788,11 @@ class ClientHttp2Session extends Http2Session {
     parser.ping(payload);
     return true;
   }
-  goaway(errorCode = constants.NGHTTP2_NO_ERROR, lastStreamId = 0, opaqueData) {
+  goaway(errorCode = constants.NGHTTP2_NO_ERROR, lastStreamId?: number, opaqueData?) {
     if (this.destroyed) throw $ERR_HTTP2_INVALID_SESSION();
+    if (lastStreamId === undefined) {
+      lastStreamId = this.state?.lastProcStreamID ?? 0;
+    }
     return this.#parser?.goaway(errorCode, lastStreamId, opaqueData);
   }
 
@@ -4792,7 +4810,13 @@ class ClientHttp2Session extends Http2Session {
     return this.#socket_proxy;
   }
   get state() {
-    return this.#parser?.getCurrentState();
+    return this.#parser ? this.#parser.getCurrentState() : this.#lastState;
+  }
+  get goawayCode() {
+    return this.state?.goawayCode ?? 0;
+  }
+  get goawayLastStreamID() {
+    return this.state?.goawayLastStreamID ?? 0;
   }
 
   settings(settings: Settings, callback?) {
@@ -5019,6 +5043,7 @@ class ClientHttp2Session extends Http2Session {
     }
     const parser = this.#parser;
     if (parser) {
+      this.#lastState = parser.getCurrentState();
       // node cancels streams still open when their session is destroyed: each gets
       // ERR_HTTP2_STREAM_CANCEL (or the session error when one was provided), with the CANCEL
       // rst code.
