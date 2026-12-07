@@ -274,6 +274,9 @@ const IncomingMessagePrototype = {
       if (!internalRequest.ondata) {
         internalRequest.ondata = onDataIncomingMessage.bind(this);
         internalRequest.hasCustomOnData = false;
+        if (this.upgrade) {
+          internalRequest.resume();
+        }
       }
 
       return true;

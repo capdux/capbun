@@ -264,8 +264,8 @@ private:
 
         HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
 
-        /* Do not accept any data while in shutdown state */
-        if (us_socket_is_shut_down((us_socket_t *) s)) {
+        /* Do not accept any data while in shutdown state unless half-open is allowed */
+        if (us_socket_is_shut_down((us_socket_t *) s) && !s->flags.allow_half_open) {
             /* Balance the us_socket_ref above — every other return path
              * reaches the unref via returnedData. */
             us_socket_unref(s);
@@ -342,6 +342,7 @@ private:
                 }
 
                 httpResponseData->fromAncientRequest = httpRequest->isAncient();
+                httpResponseData->isUpgradeRequest = httpRequest->isUpgradeRequest();
             }
 
             /* Bun.serve: every request of this read is dispatched corked, not only
@@ -374,8 +375,8 @@ private:
                 return nullptr;
             }
 
-            /* We absolutely have to terminate parsing if shutdown */
-            if (us_socket_is_shut_down((us_socket_t *) s)) {
+            /* We absolutely have to terminate parsing if shutdown unless half-open is allowed */
+            if (us_socket_is_shut_down((us_socket_t *) s) && !((us_socket_t *) s)->flags.allow_half_open) {
                 return nullptr;
             }
 
@@ -429,8 +430,8 @@ private:
                     return nullptr;
                 }
 
-                /* We absolutely have to terminate parsing if shutdown */
-                if (us_socket_is_shut_down((us_socket_t *) user)) {
+                /* We absolutely have to terminate parsing if shutdown unless half-open is allowed */
+                if (us_socket_is_shut_down((us_socket_t *) user) && !((us_socket_t *) user)->flags.allow_half_open) {
                     return nullptr;
                 }
 
@@ -438,6 +439,9 @@ private:
                  * requests on the same socket won't trigger any previously registered behavior */
                 if (fin) {
                     httpResponseData->inStream = nullptr;
+                    if (httpResponseData->isUpgradeRequest && httpResponseData->socketData && httpContextData->onSocketData) {
+                        httpResponseData->isConnectRequest = true;
+                    }
                 }
             }
             return user;

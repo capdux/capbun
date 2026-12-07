@@ -1181,7 +1181,7 @@ public:
         if (remainingStreamingBytes == 0 && isClosing) {
             return HttpParserResult::success(0, user);
         }
-        if (remainingStreamingBytes) {
+        if (remainingStreamingBytes || isConnectRequest) {
             if (isConnectRequest) {
                 dataHandler(user, std::string_view(data, length), false);
                 return HttpParserResult::success(0, user);

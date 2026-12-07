@@ -2532,7 +2532,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 socket.setTimeout(0);
                 return;
             }
-            const timeout_secs = if (_.timeout_seconds > 0) _.timeout_seconds else idle_timeout_seconds;
+            const timeout_secs = if (_.timeout_seconds > 0) _.timeout_seconds + 4 else idle_timeout_seconds;
             socket.setTimeout(timeout_secs);
         }
 

@@ -2804,7 +2804,9 @@
 - `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: `readX509Certificate` 拒绝空 DER、`consumeCollectionDataTerminationIfPossible` 增加 EOF 守卫、`readTerminal()` 显式处理 `ErrorTag` 避免 `m_ptr--` 回退循环。
 - **进度**: `test/js/web/workers/structured-clone.test.ts` **252 pass, 0 fail**（901 expect() calls），累计 `1,852` 绿（`94.0%`）。
 
-## 2026-12-07 Batch 880A & Fetch Cluster 2
-- `src/http/AsyncHTTP.cp` / `.zig`、`http.cp` / `.zig`、`src/runtime/webcore/fetch.cp` / `.zig`、`FetchTasklet.cp` / `.zig`: 修复 `explicit numeric timeout`、`idle timer` 绝对截止、`Content-Length` 溢出禁止复用 keep-alive、1xx 响应头与余量字节释放（`copyForwards` + `unconsumed_incoming`）。
-- `src/url/url.cp` / `.zig`: 先扫描 `#` 再在 `[offset..hash_offset]` 内扫描 `?`，修复 `#frag?x=1` 被误判为 query 导致请求行携带 fragment 的问题。
-- `src/js/node/_http_client.ts`、`https.ts`、`node/_http_agent.ts`: `reqOptions` 中 `...options` 前置避免覆盖 `host`/`port`/`path`、优先委托自定义 `addRequest`/`createConnection`、补齐 `https.Agent.prototype.getName` 与 `pfx`、`on("free")` 脏 socket 销毁守卫。
+## 2026-12-07 Batch 882A & Fetch 4s Sweep Fix
+- `src/http/http.cp` / `.zig`: `setTimeout` 在 `timeout_seconds > 0` 时增加 `+ 4` 秒，避免 uSockets 4s sweep tick 在不足 `timeout_seconds` 时提前超时。
+- `src/js/internal/http.ts`、`https.ts`、`_http_client.ts`: 导出 `kBuiltInHttpsCreateConnection` 标记内置 `https.Agent.prototype.createConnection`，防止所有 `https.request`/`https.get` 误走双连接分支；为真正自定义 `createConnection` 补挂 `"error"` 监听。
+- `packages/bun-uws/src/HttpResponseData.h`、`HttpContext.h`、`HttpParser.h`、`src/js/node/_http_server.ts`、`_http_incoming.ts`: 支持 `allow_half_open` 半关闭读端接收隧道数据、`upgrade` 请求体完成后切换 `onSocketData` / `kEnableStreaming(true)` 与 `IncomingMessage._read` 显式 `resume()`。
+- `src/js/node/_http_server.ts`、`src/jsc/bindings/NodeVMScript.cpp`: `NodeHTTPServerSocket` 持有 `kBunServer` 防止 `server.close()` 后提前 GC；`checkForTermination` 清理 pending `TerminationException` 与 `hasTerminationRequest()`。
+- **进度**: `test/js/node/http/node-https-checkServerIdentity.test.ts` 新增全绿，`node-http-incoming-socket.test.ts` 与 `node-http-upgrade-body.test.ts` 回归全绿，累计 `1,853` 绿（`94.0%`）。

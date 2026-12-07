@@ -811,12 +811,14 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
 const kBytesWritten = Symbol("kBytesWritten");
 const kEnableStreaming = Symbol("kEnableStreaming");
 const kDestroySoon = Symbol("kDestroySoon");
+const kBunServer = Symbol("kBunServer");
 const NodeHTTPServerSocket = class Socket extends Duplex {
   bytesRead = 0;
   connecting = false;
   timeout = 0;
   [kBytesWritten] = 0;
   [kHandle];
+  [kBunServer];
   server: Server;
   _httpMessage;
   _secureEstablished = false;
@@ -831,6 +833,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   constructor(server: Server, handle, encrypted) {
     super();
     this.server = server;
+    this[kBunServer] = server?.[serverSymbol];
     this[kHandle] = handle;
     this._secureEstablished = !!handle?.secureEstablished;
     handle.onclose = this.#onClose.bind(this);
@@ -907,6 +910,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     if (this.#closeHandled) return;
     this.#closeHandled = true;
     this[kHandle] = null;
+    this[kBunServer] = undefined;
 
     const message = this._httpMessage;
     const req = message?.req;
@@ -971,6 +975,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
   #onCloseForDestroy(closeCallback, err, handle) {
     this.#closingHandle = undefined;
+    this[kBunServer] = undefined;
     this.#onClose(handle);
     if ($isCallable(closeCallback)) closeCallback(err);
   }
@@ -1754,6 +1759,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_req.push(null);
       http_req.complete = true;
     }
+    socket[kEnableStreaming](true);
     server.emit("upgrade", http_req, socket, kEmptyBuffer);
   } else if (http_req.headers.expect !== undefined) {
     if (http_req[noBodySymbol]) {

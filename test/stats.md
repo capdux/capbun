@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 882A 新增转绿（`debug` 实测，累计 `1,853` 绿 + `346` 冻结 = `2,199 / 2,339 (94.0%)`，剩余 `140`）**：
+  - `test/js/node/http/node-https-checkServerIdentity.test.ts`（`debug` 全绿通过；同时回归验证 `node-http-incoming-socket.test.ts` 与 `node-http-upgrade-body.test.ts` 共 3 套件 0 fail）
 - **2026-12-07 Batch 869T+–879T 新增转绿（`debug` 实测，累计 `1,852` 绿 + `346` 冻结 = `2,198 / 2,339 (94.0%)`，剩余 `141`）**：
   - `test/js/web/fetch/fetch.tls.wildcard.test.ts` (234 pass, 0 fail, 254 expect() calls, `debug` 11.10s)
   - `test/js/bun/util/wrapAnsi.test.ts` (251 pass, 0 fail, 277 expect() calls, `debug` 11.09s)

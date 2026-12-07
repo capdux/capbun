@@ -2164,3 +2164,7 @@
 ## 2026-12-07 Batch 880A & Fetch Cluster 2 技术要点
 - **URL fragment 含 `?` 导致 request-target 泄露**：`src/url/url.cp` 原先先查找 `?` 再从 `?` 之后查找 `#`，导致 `/p#frag?x=1` 把 `#frag` 划入 `pathname`、把 `?x=1` 划入 `search`。改为先定位 `#` 并限制 `?` 搜索范围至 `hash_offset` 前，确保 `url.pathname` 永不携带 fragment。
 - **1xx 响应缓冲就地压缩**：`http.cp` 在消费 1xx 响应后若后续字节仍位于 `response_message_buffer` 且非外借切片，通过 `std.mem.copyForwards` 前移并重设 `len`，避免与后续 200 响应粘包错位。
+
+## 2026-12-07 Batch 882A & Fetch 4s Sweep Fix 技术要点
+- **`https.Agent.prototype.createConnection` 误判双连接**：`_http_client.ts` 将 `https.Agent.prototype.createConnection` 与 `http.Agent.prototype.createConnection` 比较导致所有 `https.request` 先走 `tls.connect` 再走 `nodeHttpClient`。通过 `kBuiltInHttpsCreateConnection` 排除内置实现后，TLS 校验与 `checkServerIdentity` 单路径一次触发。
+- **uSockets 4s sweep tick 提前触发**：`us_socket_timeout` 采用 `((seconds + 3) >> 2)` 粗粒度 tick，距下次 tick 不足 4s 时 `timeout_seconds = 1` 会在几百毫秒内触发。在 `http.cp` `setTimeout` 对显式 `timeout_seconds > 0` 增加 `+ 4` 秒保障至少经过完整预算时间。

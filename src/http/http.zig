@@ -1805,7 +1805,7 @@ pub fn setTimeout(self: HTTPClient, socket: anytype) void {
             _ = socket.setTimeout(0);
             return;
         }
-        const timeout_secs = (if ((self.timeout_seconds > 0)) self.timeout_seconds else idle_timeout_seconds);
+        const timeout_secs = (if ((self.timeout_seconds > 0)) (self.timeout_seconds + 4) else idle_timeout_seconds);
         _ = socket.setTimeout(timeout_secs);
 }
 

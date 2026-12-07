@@ -3,7 +3,7 @@ const http = require("node:http");
 const { isIP } = require("internal/net/isIP");
 const { urlToHttpOptions } = require("internal/url");
 const { once } = require("internal/shared");
-const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel } = require("internal/http");
+const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel, kBuiltInHttpsCreateConnection } = require("internal/http");
 const { validateHeaderValue } = require("node:_http_common");
 const { convertALPNProtocols } = require("node:tls");
 
@@ -439,6 +439,7 @@ function createConnection(...args) {
   return socket;
 }
 
+createConnection[kBuiltInHttpsCreateConnection] = true;
 Agent.prototype.createConnection = createConnection;
 
 function Server(opts, requestListener) {

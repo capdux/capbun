@@ -89,6 +89,7 @@ const kPendingCallbacks = Symbol("pendingCallbacks");
 const kRequest = Symbol("request");
 const kCloseCallback = Symbol("closeCallback");
 const kDeferredTimeouts = Symbol("deferredTimeouts");
+const kBuiltInHttpsCreateConnection = Symbol("kBuiltInHttpsCreateConnection");
 
 const kEmptyObject = Object.freeze(Object.create(null));
 
@@ -512,6 +513,7 @@ export {
   kAbortController,
   kAgent,
   kBodyChunks,
+  kBuiltInHttpsCreateConnection,
   kClearTimeout,
   kCloseCallback,
   kDeferredTimeouts,

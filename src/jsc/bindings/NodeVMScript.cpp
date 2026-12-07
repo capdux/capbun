@@ -313,6 +313,8 @@ static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, 
         }
         if (scope.exception() && vm.isTerminationException(scope.exception())) {
             (void)scope.tryClearException();
+        }
+        if (vm.hasPendingTerminationException()) {
             DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
         }
         vm.clearHasTerminationRequest();
@@ -377,7 +379,8 @@ struct WatchdogScope {
         if (active) {
             active = false;
             if (auto* dog = vm.watchdog()) {
-                dog->setTimeLimit(WTF::Seconds::fromMilliseconds(oldLimit));
+                auto restoredLimit = WTF::Seconds::fromMilliseconds(oldLimit);
+                dog->setTimeLimit(restoredLimit);
             }
         }
     }

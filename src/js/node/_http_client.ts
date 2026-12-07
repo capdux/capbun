@@ -54,6 +54,7 @@ const {
   emitCloseNTAndComplete,
   kProxyConfig,
   checkShouldUseProxy,
+  kBuiltInHttpsCreateConnection,
 } = require("internal/http");
 
 const { Agent, globalAgent } = require("node:_http_agent");
@@ -674,27 +675,42 @@ function ClientRequest(input, options, cb) {
 
     const customCreateConnection =
       typeof this[kAgent]?.createConnection === "function" &&
-      this[kAgent].createConnection !== Agent.prototype.createConnection;
+      this[kAgent].createConnection !== Agent.prototype.createConnection &&
+      !this[kAgent].createConnection[kBuiltInHttpsCreateConnection];
 
     if (customCreateConnection) {
       const [url, proxy] = getURL(host);
       try {
-        this[kAgent].createConnection(
-          reqOptions,
-          once((err, _socket) => {
-            if (err) {
-              if (!!$debug) globalReportError(err);
-              try {
-                this.emit("error", err);
-              } catch (_err) {
-                void _err;
-              }
-              maybeEmitClose();
-              return;
+        let socket;
+        let settled = false;
+        const onSocketError = err => {
+          cleanupSocket();
+          onCreateConnection(err);
+        };
+        const cleanupSocket = () => {
+          if (socket && typeof socket.removeListener === "function") {
+            socket.removeListener("error", onSocketError);
+          }
+        };
+        const onCreateConnection = once((err, _socket) => {
+          settled = true;
+          cleanupSocket();
+          if (err) {
+            if (!!$debug) globalReportError(err);
+            try {
+              this.emit("error", err);
+            } catch (_err) {
+              void _err;
             }
-            go(url, proxy, false);
-          }),
-        );
+            maybeEmitClose();
+            return;
+          }
+          go(url, proxy, false);
+        });
+        socket = this[kAgent].createConnection(reqOptions, onCreateConnection);
+        if (!settled && socket && typeof socket.on === "function") {
+          socket.on("error", onSocketError);
+        }
       } catch (err) {
         if (!!$debug) globalReportError(err);
         process.nextTick(
