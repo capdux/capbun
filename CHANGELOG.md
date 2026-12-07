@@ -2799,3 +2799,7 @@
   - `src/jsc/event_loop.cp` / `.zig`、`Task.cp` / `.zig`、`virtual_machine_exports.cp` / `.zig`、`ZigGlobalObject.h/.cpp`、`JSEnvironmentVariableMap.cpp`、`NodeVMScript.cpp`、`Worker.cpp`、`SerializedScriptValue.cpp`: Worker 终止期微任务/任务队列/异常作用域/`NodeVMScript` 守卫、`postMessage` 退出排空、OKP 算法曲线校验与 `prepareStackTrace` 顺序修复。
   - `src/runtime/webcore/FileSink.cp` / `.zig`、`Blob.cp` / `.zig`、`src/runtime/api/bun/subprocess/Writable.cp` / `.zig`: `Writable` 独立 `pipe.ref()` 配对与 `FileStreamWrapper` teardown hook 消除 `FileSink` 泄漏与 UAF。
 - **进度**: `test/stats.md` 记入 `1,851` 绿（`93.9%`）。
+
+## 2026-12-07 Batch 879T
+- `src/jsc/bindings/webcore/SerializedScriptValue.cpp`: `readX509Certificate` 拒绝空 DER、`consumeCollectionDataTerminationIfPossible` 增加 EOF 守卫、`readTerminal()` 显式处理 `ErrorTag` 避免 `m_ptr--` 回退循环。
+- **进度**: `test/js/web/workers/structured-clone.test.ts` **252 pass, 0 fail**（901 expect() calls），累计 `1,852` 绿（`94.0%`）。

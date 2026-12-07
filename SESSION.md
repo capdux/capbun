@@ -1520,3 +1520,5 @@
   - **新增全绿**：`fetch.tls.wildcard.test.ts`（234/234，修 `tls.ts` `kOrigServername` 缓存含 `\0` 串）、`wrapAnsi.test.ts`（251/251）、`worker-terminate-funnels.test.ts`（10/10，修 `Task.cp` `is_shutting_down` 排空守卫）。
   - **大套件攻坚**：`fetch.test.ts` Cluster 1（16/16）、Cluster 3（4/4）、Cluster 5（1/1）已全通；`serve.test.ts` 修复 `resolver.cp` 超长路径溢出断言；`worker-terminate-lifetime.test.ts` 全部 3 个非超时崩溃/泄漏（`JSEnvironmentVariableMap.cpp`、`event_loop.cp`、`FileSink.cp`/`Writable.cp`/`Blob.cp`）全部通过；`structured-clone.test.ts` 修复 `Ed25519+X25519` 校验与 `Error.prepareStackTrace` 断言跃升至 241/252；`worker.test.ts` 修复 `NodeVMScript.cpp` `!scriptAllowed()` 与 `Worker.cpp` 退出排空。
   - **3h 自动审计**：`agy-comm.service` `active`，`task_queue.py unacked --agent bun_agy --json` `[]`。
+- **[2026-12-07 07:13] Batch 879T 里程碑（`structured-clone.test.ts` 252/252 全绿，累计 `1,852` 绿 + `346` 冻结 = `2,198 / 2,339 (94.0%)`，剩余 `141`）**：
+  - 修复 `SerializedScriptValue.cpp` 中 `readTerminal()` `ErrorTag` 回退死循环、`consumeCollectionDataTerminationIfPossible` EOF 守卫及空 DER X509 拒绝逻辑。

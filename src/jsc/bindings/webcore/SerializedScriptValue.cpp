@@ -4809,7 +4809,8 @@ private:
         }
 
         if (buffer.size() == 0) {
-            return Bun::JSX509Certificate::create(m_lexicalGlobalObject->vm(), defaultGlobalObject(m_globalObject)->m_JSX509CertificateClassStructure.get(m_globalObject));
+            fail();
+            return JSValue();
         }
         ncrypto::ClearErrorOnReturn clear_error_on_return;
         X509* ptr = nullptr;
@@ -5470,6 +5471,10 @@ private:
             // case Bun__NodePerformanceHooksHistogramTag:
             // ?
 
+        case ErrorTag:
+            fail();
+            return JSValue();
+
         default:
             m_ptr--; // Push the tag back
             return JSValue();
@@ -5479,6 +5484,8 @@ private:
     template<SerializationTag Tag>
     bool consumeCollectionDataTerminationIfPossible()
     {
+        if (m_ptr >= m_end)
+            return false;
         if (readTag() == Tag)
             return true;
         m_ptr--;

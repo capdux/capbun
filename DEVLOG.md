@@ -2157,3 +2157,6 @@
 - **TLSSocket 二次 `bunTLS` 调用覆盖**：`net.ts` 在 `Socket.prototype.connect` 与 `internalConnect` 中会二次调用 `[buntls]` 并回写 `this.servername`，截断 `\0` 必须通过 `kOrigServername` 缓存原值。
 - **同源判定与 `URL.origin`**：`src/url/url.cp` 中 `url.origin` 包含 `userinfo@`，HTTP 重定向同源判定需比较 `displayProtocol` + `hostname` + `getPort()`。
 - **Worker Teardown `FileSink` 生命周期**：`Writable` (`Subprocess.stdin`) 需独立持有 `pipe.ref()` 才不会在 `~JSFileSinkController()` 时提前释放；`Bun.write(path, new Response(stream))` 挂在 Promise 上的 `FileStreamWrapper` 需注册 `FileSink` teardown hook 避免 VM 提前终止时泄漏。
+
+## 2026-12-07 Batch 879T 技术要点
+- **截断 Set/Map 反序列化死循环根因**：`readTag()` 在 `m_ptr >= m_end` 时返回 `ErrorTag` 且不推进 `m_ptr`，但 `consumeCollectionDataTerminationIfPossible` 与 `readTerminal()` 的 `default:` 均无条件执行 `m_ptr--`，导致指针不断回退到 `SetObjectTag`/`MapObjectTag` 触发 `StackOverflowError`。
