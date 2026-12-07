@@ -24,6 +24,10 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 902A–903R 新增转绿（`debug` 实测，累计 `1,856` 绿 + `346` 冻结 = `2,202 / 2,339 (94.1%)`，剩余 `137`）**：
+  - `test/js/bun/http/bun-connect-x509.test.ts` (3 pass, 0 fail, `debug` 7.84s 含下项)
+  - `test/js/bun/http/bun-serve-propagate-errors.test.ts` (16 pass, 0 fail, `debug` 7.84s 含上项；共 29 expect() calls)
+  - `test/js/bun/http/bun-serve-html.test.ts` (38 pass, 2 skip, 0 fail, 9 snapshots, 147 expect() calls, `debug` 40.30s — 此前仅 `release` 实测，现 `debug` 同绿)
 - **2026-12-07 Batch 888A 新增转绿（`debug` 实测，累计 `1,854` 绿 + `346` 冻结 = `2,200 / 2,339 (94.1%)`，剩余 `139`）**：
   - `test/js/web/workers/worker-terminate-lifetime.test.ts` (27 pass, 0 fail, 73 expect() calls, `debug` 223.10s)
 - **2026-12-07 Batch 882A 新增转绿（`debug` 实测，累计 `1,853` 绿 + `346` 冻结 = `2,199 / 2,339 (94.0%)`，剩余 `140`）**：

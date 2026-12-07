@@ -2182,3 +2182,6 @@
 
 ## 2026-12-07 Batch 893R 技术要点
 - **`HEAD` 请求 `ReadableStream` `cancel()` 静默跳过根因**：`doRenderHeadResponse` 原先先调用 `endWithoutBody` 再调用 `cancelUnreadBody`，`endWithoutBody` 内的 `DerefGuard` 立即触发 `finalizeWithoutDeinit` 将流从 `Response` detach 并置为 `.Used`，致使后续 `cancelUnreadBody` 取不到流而跳过 `cancelWithReason`。前移至 `endWithoutBody` 之前后与 `GET /204` 时序一致。
+
+## 2026-12-07 Batch 903R 技术要点
+- **`DevServer` `other.html` `AllocationScope` 泄漏**：当插件将 HTML 路由解析到另一份文件且 `htmlRouteBundleIndex(client_index)` 返回 `null` 时，`finalizeBundle` 直接 `continue` 跳过了 `compile_result.code` 释放，导致 `DevServer.deinit` 时 `lol_html::TagTokenOutline` 所属作用域未释放 panic。补齐释放后 `debug` 全绿。

@@ -695,7 +695,7 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
 
     let dev = bun.new(DevServer, {
         allocation_scope: .initDefault(),
-        root: options.root,
+        root: bun.strings.withoutTrailingSlash(options.root),
         vm: options.vm,
         server: null,
         directory_watchers: .empty,
@@ -3070,7 +3070,12 @@ pub fn finalizeBundle(
         )?;
         const client_index = ctx.getCachedIndex(.client, index).unwrap() ?? @panic("unresolved index");
         // Not the file of a route: a plugin resolved a route's file to it, or loaded it as html.
-        const route_bundle_index = dev.client_graph.htmlRouteBundleIndex(client_index) ?? continue;
+        const route_bundle_index_opt = dev.client_graph.htmlRouteBundleIndex(client_index);
+        if (route_bundle_index_opt == null) {
+            dev.allocator().free(compile_result.code);
+            continue;
+        }
+        const route_bundle_index = route_bundle_index_opt.?;
         const route_bundle = dev.routeBundlePtr(route_bundle_index);
         assert(route_bundle.data.html.bundled_file == client_index);
         let html = &route_bundle.data.html;

@@ -2830,3 +2830,7 @@
 ## 2026-12-07 Batch 893R
 - `src/runtime/server/RequestContext.cp` / `.zig`: 将 `doRenderHeadResponse` 中 `isNullBody`、`TransferEncoding`、`ContentLength` 与 `.Locked` 4 条分支的 `cancelUnreadBody` 前移至 `endWithoutBody` / `doRenderNullBodyStatusCorked` 之前，确保在 `finalizeWithoutDeinit` 提前解绑 `Response` 流之前正确触发 `ReadableStream.cancel()`。
 - **进度**: `test/js/bun/http/serve.test.ts` `HEAD request with a ReadableStream body`（sync & async，52 expect()）全绿通过，全套件推进至 `334/335`（仅余 UID 0 root 端口 `#7187`）。
+
+## 2026-12-07 Batch 903R
+- `src/bake/DevServer.cp` / `.zig`: `DevServer.init` 对 `options.root` 去尾斜杠（`withoutTrailingSlash`）修复 `process.chdir()` 断言；`finalizeBundle` 在 `htmlRouteBundleIndex(client_index) == null` 分支 `continue` 前释放 `compile_result.code`，修复 `other.html` 重建时的 `AllocationScope` 泄漏（`cpc_brief.py` PASS，`ratio: 1.152`）。
+- **进度**: `test/js/bun/http/bun-serve-html.test.ts` 在 `debug` 模式下验证 **38 pass, 2 skip, 0 fail**（40.30s）；`bun-connect-x509.test.ts`（3/3）与 `bun-serve-propagate-errors.test.ts`（16/16）同步全绿（累计 `2,202 / 2,339`）。
