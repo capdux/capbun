@@ -34,6 +34,7 @@ pub fn WorkTask(comptime Context: type): type {
 
         // This is a poll because we want it to enter the uSockets loop
         ref: Async.KeepAlive = .{},
+        ticket: jsc.Ticket? = null,
 
         pub static fn createOnJSThread(allocator: std.mem.Allocator, globalThis: *jsc.JSGlobalObject, value: *Context): *This {
             let vm = globalThis.bunVM();
@@ -50,6 +51,10 @@ pub fn WorkTask(comptime Context: type): type {
         }
 
         pub fn deinit(*_) {
+            if (*t := _.ticket) {
+                t.deinit();
+                _.ticket = null;
+            }
             _.ref.unref(_.event_loop.virtual_machine);
             bun.destroy(_);
         }
@@ -75,12 +80,21 @@ pub fn WorkTask(comptime Context: type): type {
         pub fn schedule(*_) {
             const vm = _.event_loop.virtual_machine;
             _.ref.ref(vm);
+            if (vm.handle != null) {
+                _.ticket = vm.ticket(@src());
+            }
             _.async_task_tracker.didSchedule(_.globalThis);
             WorkPool.schedule(&_.task);
         }
 
         pub fn onFinish(*_) {
-            _.event_loop.enqueueTaskConcurrent(_.concurrent_task.from(_, .manual_deinit));
+            const ct = _.concurrent_task.from(_, .manual_deinit);
+            if (*t := _.ticket) {
+                t.post(ct);
+                _.ticket = null;
+            } else {
+                _.event_loop.enqueueTaskConcurrent(ct);
+            }
         }
     };
 }
