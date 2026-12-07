@@ -2851,3 +2851,8 @@
 - `src/js/node/net.ts`: `Socket.prototype.connect` 重连前重置 `this._readableState.reading = false`，避免旧连接残留标志跳过 `afterConnect` 中的 `self._handle?.pause()`。
 - `src/jsc/bindings/BunIDLConvert.h`、`src/codegen/bindgenv2/internal/dictionary.ts`: 为 `IDLArrayBufferRef` 补充 `isShared()` 拦截与 `ArrayBufferView` 偏移切片；为 `bindgenv2` 字典生成接入 `getIfPropertyExistsPrototypePollutionMitigation` 防止原型链污染。
 - **进度**: `test/js/node/net/socket-reconnect-live.test.ts` **3 pass, 0 fail** 全绿通过（累计 `2,205 / 2,339 (94.3%)`）。
+
+## 2026-12-07 Batch 923A
+- `src/runtime/api/bun/h2_frame_parser.cp` / `.zig`: `rewriteRead` 在 `dispatch_depth > 1` 时延后关闭至 `deferred_closes` 避免重入 `read()` 提前释放 `in-use stream`；`handleReceivedStreamID` 重查 `_.streams.get(...)`；`H2FrameParser` 记录 `receivedGoawayCode` / `receivedGoawayLastStreamID`（`cpc_brief.py` PASS，`ratio: 1.195`）。
+- `src/js/node/http2.ts`、`src/js/node/_http2_upgrade.ts`: 缓存 `#lastState` 并提供 `goawayCode`/`goawayLastStreamID` getter；`upgradeRawSocketToH2` 透传服务器 TLS 配置并在 `onTlsClose` 销毁 `raw` socket。
+- **进度**: `test/js/node/http2/node-http2-streams-rehash.test.ts` **5 pass, 0 fail** 全绿通过（累计 `2,206 / 2,339 (94.3%)`）。

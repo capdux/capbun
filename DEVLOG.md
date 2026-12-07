@@ -2196,3 +2196,6 @@
 
 ## 2026-12-07 Batch 918A 技术要点
 - **`Socket` 复用重连 `reading` 残留**：首次连接 `afterConnect` 调用 `read(0)` 置位 `_readableState.reading = true`，后续 `pause()` 仅置 `readableFlowing = false` 而未清 `reading`，导致重连 `afterConnect` 跳过 `_handle.pause()`。重连前清零 `reading` 后 `socket-reconnect-live` 全绿。
+
+## 2026-12-07 Batch 923A 技术要点
+- **HTTP/2 重入 `read()` `use-after-poison`**：`handleReceivedStreamID` 在 `onStreamStart` 返回前若回调触发 `rstStream` + 重入 `read()`，`rewriteRead` 未判断 `dispatch_depth > 1` 直接销毁 `stream`。推迟至最外层 `leaveDispatch()` 后 `node-http2-streams-rehash` 全绿。

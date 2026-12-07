@@ -22,9 +22,7 @@ pub struct DeinitWithAllocGuard<T> {
 pub struct OptDeinitGuard<T> {
     val: T?,
     ~init() {
-        if (v := _.val) {
-            v.deinit();
-        }
+        if (v := _.val) { v.deinit(); }
     }
 }
 
@@ -286,9 +284,7 @@ inline fn u32FromBytes(src: []const u8): u32 {
 
     inline fn write(comptime Writer: type, writer: Writer): bool {
         let value: u32 = @as(u32, _.uint31);
-        if (_.reserved) {
-            value |= 0x80000000;
-        }
+        if (_.reserved) { value |= 0x80000000; }
 
         value = @byteSwap(value);
         return (writer.write(std.mem.asBytes(&value)) catch 0) != 0;
@@ -327,9 +323,7 @@ inline fn u32FromBytes(src: []const u8): u32 {
 
     static inline fn @"from"(dst: *FrameHeader, src: []const u8, offset: usize, comptime end: bool) {
         @memcpy(std.mem.asBytes(dst)[offset .. src.len + offset], src);
-        if (comptime end) {
-            std.mem.byteSwapAllFields(FrameHeader, dst);
-        }
+        if (comptime end) { std.mem.byteSwapAllFields(FrameHeader, dst); }
     }
 }
 
@@ -339,9 +333,7 @@ inline fn u32FromBytes(src: []const u8): u32 {
     const byteSize: usize = 6;
     static inline fn @"from"(dst: *SettingsPayloadUnit, src: []const u8, offset: usize, comptime end: bool) {
         @memcpy(std.mem.asBytes(dst)[offset .. src.len + offset], src);
-        if (comptime end) {
-            std.mem.byteSwapAllFields(SettingsPayloadUnit, dst);
-        }
+        if (comptime end) { std.mem.byteSwapAllFields(SettingsPayloadUnit, dst); }
     }
 }
 
@@ -462,9 +454,7 @@ const HeaderValueBytes = struct {
     }
 
     ~init() {
-        if (buf := _.owned) {
-            bun.default_allocator.free(buf);
-        }
+        if (buf := _.owned) { bun.default_allocator.free(buf); }
     }
 };
 const SingleValueHeaders = bun.ComptimeStringMap(void, .{
@@ -514,9 +504,7 @@ pub fn jsGetUnpackedSettings(globalObject: *jsc.JSGlobalObject, callframe: *jsc.
     jsc.markBinding(@src());
     let settings: FullSettingsPayload = {};
     const args_list = callframe.arguments_old(1);
-    if (args_list.len < 1) {
-        return settings.toJS(globalObject);
-    }
+    if (args_list.len < 1) { return settings.toJS(globalObject); }
 
     const data_arg = args_list.ptr[0];
     if (array_buffer := data_arg.asArrayBuffer(globalObject)) {
@@ -951,16 +939,12 @@ struct PendingQueue {
     }
 
     fn peek(*_): (*PendingFrame)? {
-        if (_.len == 0) {
-            return null;
-        }
+        if (_.len == 0) { return null; }
         return &_.data.items[0];
     }
 
     fn peekLast(*_): (*PendingFrame)? {
-        if (_.len == 0) {
-            return null;
-        }
+        if (_.len == 0) { return null; }
         return &_.data.items[_.data.items.len - 1];
     }
 
@@ -1445,6 +1429,8 @@ pub struct H2FrameParser {
     streamResetRate: u32 = 33,
     strictFieldWhitespaceValidation: bool = true,
     goaway_sent: bool = false,
+    receivedGoawayCode: i32 = 0,
+    receivedGoawayLastStreamID: u32 = 0,
 
     /// Encodes a single header into the ArrayList, growing if needed.
     /// Returns the number of bytes written, or error on failure.
@@ -1480,9 +1466,7 @@ pub struct H2FrameParser {
     const HeaderValue = lshpack.HPACK.DecodeResult;
 
     fn decode(*_, src_buffer: []const u8): !HeaderValue {
-        if (hpack := _.hpack) {
-            return hpack.decode(src_buffer)?;
-        }
+        if (hpack := _.hpack) { return hpack.decode(src_buffer)?; }
         return error.UnableToDecode;
     }
 
@@ -1596,9 +1580,7 @@ pub struct H2FrameParser {
 
     fn endStream(*_, stream: *Stream, rstCode: ErrorCode) {
         log("HTTP_FRAME_RST_STREAM id: {} code: {}", .{ stream.id, @intFromEnum(rstCode) });
-        if (stream.state == .CLOSED) {
-            return;
-        }
+        if (stream.state == .CLOSED) { return; }
         let buffer: [FRAME_PLUS_4]u8 = undefined;
         @memset(&buffer, 0);
         let writerStream = std.io.fixedBufferStream(&buffer);
@@ -1665,9 +1647,7 @@ pub struct H2FrameParser {
         * = writer.write(std.mem.asBytes(&value)) catch 0;
 
         * = _.write(&buffer);
-        if (debug_data.len > 0) {
-            * = _.write(debug_data);
-        }
+        if (debug_data.len > 0) { * = _.write(debug_data); }
         const chunk = _.handlers.binary_type.toJS(debug_data, _.handlers.globalObject) catch e => {
             _.dispatch(.onError, _.globalThis.takeException(e));
             return;
@@ -1698,12 +1678,8 @@ pub struct H2FrameParser {
         * = frame.write(@TypeOf(writer), writer);
         * = writer.writeInt(u16, @intCast(origin_str.len), .big) catch 0;
         * = _.write(&buffer);
-        if (origin_str.len > 0) {
-            * = _.write(origin_str);
-        }
-        if (alt.len > 0) {
-            * = _.write(alt);
-        }
+        if (origin_str.len > 0) { * = _.write(origin_str); }
+        if (alt.len > 0) { * = _.write(alt); }
     }
 
     fn sendPing(*_, ack: bool, payload: []const u8) {
@@ -1713,9 +1689,7 @@ pub struct H2FrameParser {
         @memset(&buffer, 0);
         let stream = std.io.fixedBufferStream(&buffer);
         const writer = stream.writer();
-        if (!ack) {
-            _.outStandingPings += 1;
-        }
+        if (!ack) { _.outStandingPings += 1; }
         let frame = FrameHeader{
             @"type": @intFromEnum(FrameType.HTTP_FRAME_PING),
             flags: if (ack) @intFromEnum(PingFrameFlags.ACK) else 0,
@@ -2018,9 +1992,7 @@ pub struct H2FrameParser {
             },
         };
         // if no backpressure flush data queue
-        if (!_.hasBackpressure()) {
-            written += _.flushStreamQueue();
-        }
+        if (!_.hasBackpressure()) { written += _.flushStreamQueue(); }
         return written;
     }
 
@@ -2081,9 +2053,7 @@ pub struct H2FrameParser {
             CORK_OFFSET = 0;
             CORKED_H2 = null;
 
-            if (bytes.len > 0) {
-                * = corked._write(bytes);
-            }
+            if (bytes.len > 0) { * = corked._write(bytes); }
         }
     }
 
@@ -2198,9 +2168,7 @@ pub struct H2FrameParser {
 
         let offset: usize = 0;
         const globalObject = _.handlers.globalObject;
-        if (_.handlers.vm.isShuttingDown()) {
-            return null;
-        }
+        if (_.handlers.vm.isShuttingDown()) { return null; }
 
         const stream_id = stream.id;
         const headers = jsc.JSValue.createEmptyArray(globalObject, 0)?;
@@ -2346,9 +2314,7 @@ pub struct H2FrameParser {
                 js_header_value.ensureStillAlive();
             }
 
-            if (offset >= payload.len) {
-                break;
-            }
+            if (offset >= payload.len) { break; }
         }
 
         if (_.isServer && !is_trailer && !malformed) {
@@ -2360,9 +2326,7 @@ pub struct H2FrameParser {
                         malformed = true;
                     }
                 } else {
-                    if (has_scheme || has_path || !has_authority) {
-                        malformed = true;
-                    }
+                    if (has_scheme || has_path || !has_authority) { malformed = true; }
                 }
             } else {
                 if (has_protocol || !has_scheme || !has_path || path_empty || (!has_authority && !has_host)) {
@@ -2538,6 +2502,9 @@ pub struct H2FrameParser {
         if (content := _.handleIncommingPayload(data, frame.streamIdentifier)) {
             const payload = content.data;
             const error_code = u32FromBytes(payload[4..8]);
+            const last_stream_id = u32FromBytes(payload[0..4]) & 0x7FFFFFFF;
+            _.receivedGoawayCode = @as(i32, @bitCast(error_code));
+            _.receivedGoawayLastStreamID = last_stream_id;
             const chunk = _.handlers.binary_type.toJS(payload[8..], _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
             _.readBuffer.reset();
             _.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(_.lastStreamID), chunk);
@@ -2547,9 +2514,7 @@ pub struct H2FrameParser {
     }
 
     fn stringOrEmptyToJS(*_, payload: []const u8): bun.JSError!jsc.JSValue {
-        if (payload.len == 0) {
-            return bun.String.empty.toJS(_.handlers.globalObject);
-        }
+        if (payload.len == 0) { return bun.String.empty.toJS(_.handlers.globalObject); }
         return bun.String.createUTF8ForJS(_.handlers.globalObject, payload);
     }
 
@@ -2785,9 +2750,7 @@ pub struct H2FrameParser {
             bun.handleOom(stream.headerBlockBuffer.appendSlice(bun.default_allocator, payload));
             const end_headers = (frame.flags & @intFromEnum(HeadersFrameFlags.END_HEADERS)) != 0;
             stream.isWaitingMoreHeaders = !end_headers;
-            if (!end_headers) {
-                return content.end;
-            }
+            if (!end_headers) { return content.end; }
             const owned_block = bun.handleOom(stream.headerBlockBuffer.toOwnedSlice(bun.default_allocator));
             defer bun.default_allocator.free(owned_block);
             const combined_flags: u8 = if (stream.endAfterHeaders)
@@ -2883,9 +2846,7 @@ pub struct H2FrameParser {
                 stream.isWaitingMoreHeaders = true;
                 stream.headerBlockBuffer.clearRetainingCapacity();
                 bun.handleOom(stream.headerBlockBuffer.appendSlice(bun.default_allocator, payload[offset..end]));
-                if (stream.endAfterHeaders) {
-                    stream.state = .HALF_CLOSED_REMOTE;
-                }
+                if (stream.endAfterHeaders) { stream.state = .HALF_CLOSED_REMOTE; }
                 return content.end;
             }
             if (_sv_2491 := (_.decodeHeaderBlock(payload[offset..end], stream, frame.flags)?)) {
@@ -3021,18 +2982,12 @@ pub struct H2FrameParser {
     /// Returned *Stream is heap-allocated and stable for the lifetime of this H2FrameParser.
     fn handleReceivedStreamID(*_, streamIdentifier: u32): (*Stream)? {
         // connection stream
-        if (streamIdentifier == 0) {
-            return null;
-        }
+        if (streamIdentifier == 0) { return null; }
 
         // already exists
-        if (stream := _.streams.get(streamIdentifier)) {
-            return stream;
-        }
+        if (stream := _.streams.get(streamIdentifier)) { return stream; }
 
-        if (streamIdentifier > _.lastStreamID) {
-            _.lastStreamID = streamIdentifier;
-        }
+        if (streamIdentifier > _.lastStreamID) { _.lastStreamID = streamIdentifier; }
 
         // new stream open
         // Per RFC 7540 Section 6.5.1: The sender of SETTINGS can only rely on the
@@ -3070,8 +3025,12 @@ pub struct H2FrameParser {
             _.handlers.globalObject.reportActiveExceptionAsUnhandled(e);
             break :blk JSValue.js_undefined;
         };
-        if (result.isObject() && stream.state != .CLOSED) stream.setContext(result, _.handlers.globalObject);
-        return stream;
+        if (result.isObject()) {
+            if (s := _.streams.get(streamIdentifier)) {
+                if (s.state != .CLOSED) s.setContext(result, _.handlers.globalObject);
+            }
+        }
+        return _.streams.get(streamIdentifier);
     }
 
     fn lookupInboundStream(*_, streamIdentifier: u32, frameType: u8): (*Stream)? {
@@ -3415,9 +3374,7 @@ pub struct H2FrameParser {
         let it = _.streams.valueIterator();
         while (item := it.next()) {
             let stream = item.*;
-            if (stream.usedWindowSize > windowSizeValue) {
-                continue;
-            }
+            if (stream.usedWindowSize > windowSizeValue) { continue; }
             stream.windowSize = windowSizeValue;
         }
         return JSValue.js_undefined;
@@ -3425,7 +3382,7 @@ pub struct H2FrameParser {
 
     fn getCurrentState(*_, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
         jsc.markBinding(@src());
-        let result = JSValue.createEmptyObject(globalObject, 9);
+        let result = JSValue.createEmptyObject(globalObject, 11);
         result.put(globalObject, jsc.ZigString.static("effectiveLocalWindowSize"), jsc.JSValue.jsNumber(_.windowSize));
         result.put(globalObject, jsc.ZigString.static("effectiveRecvDataLength"), jsc.JSValue.jsNumber(_.windowSize - _.usedWindowSize));
         result.put(globalObject, jsc.ZigString.static("nextStreamID"), jsc.JSValue.jsNumber(_.getNextStreamID()));
@@ -3437,6 +3394,8 @@ pub struct H2FrameParser {
         result.put(globalObject, jsc.ZigString.static("deflateDynamicTableSize"), jsc.JSValue.jsNumber(_.localSettings.headerTableSize));
         result.put(globalObject, jsc.ZigString.static("inflateDynamicTableSize"), jsc.JSValue.jsNumber(_.localSettings.headerTableSize));
         result.put(globalObject, jsc.ZigString.static("outboundQueueSize"), jsc.JSValue.jsNumber(_.outboundQueueSize));
+        result.put(globalObject, jsc.ZigString.static("goawayCode"), jsc.JSValue.jsNumber(_.receivedGoawayCode));
+        result.put(globalObject, jsc.ZigString.static("goawayLastStreamID"), jsc.JSValue.jsNumber(_.receivedGoawayLastStreamID));
         return result;
     }
 
@@ -3550,9 +3509,7 @@ pub struct H2FrameParser {
             * = frame.write(@TypeOf(writer), writer);
             * = writer.writeInt(u16, @intCast(slice.len), .big) catch 0;
             * = _.write(&buffer);
-            if (slice.len > 0) {
-                * = _.write(slice);
-            }
+            if (slice.len > 0) { * = _.write(slice); }
         } else if (origin_arg.isArray()) {
             let buffer: [FRAME_PLUS_16384]u8 = undefined;
             @memset(&buffer, 0);
@@ -3628,9 +3585,7 @@ pub struct H2FrameParser {
         }
         if (stream_id > 0) {
             // dont error but dont send frame to invalid stream id
-            if (_.streams.get(stream_id) == null) {
-                return JSValue.js_undefined;
-            }
+            if (_.streams.get(stream_id) == null) { return JSValue.js_undefined; }
         }
         _.sendAltSvc(stream_id, origin_str, value_str);
         return JSValue.js_undefined;
@@ -3687,9 +3642,7 @@ pub struct H2FrameParser {
             return globalObject.throw("Invalid stream id", {});
         }
 
-        if (signal_ref := stream.signal) {
-            return jsc.JSValue.jsBoolean(signal_ref.isAborted());
-        }
+        if (signal_ref := stream.signal) { return jsc.JSValue.jsBoolean(signal_ref.isAborted()); }
         // closed with cancel = aborted
         return jsc.JSValue.jsBoolean(stream.state == .CLOSED && stream.rstCode == @intFromEnum(ErrorCode.CANCEL));
     }
@@ -3757,9 +3710,7 @@ pub struct H2FrameParser {
             return globalObject.throw("Invalid stream id", {});
         }
 
-        if (!stream.canSendData() && !stream.canReceiveData()) {
-            return JSValue.false;
-        }
+        if (!stream.canSendData() && !stream.canReceiveData()) { return JSValue.false; }
 
         if (!options.isObject()) {
             return globalObject.throw("Invalid priority", {});
@@ -3788,9 +3739,7 @@ pub struct H2FrameParser {
             }
         }
 
-        if (js_exclusive := options.get(globalObject, "exclusive")?) {
-            exclusive = js_exclusive.toBoolean();
-        }
+        if (js_exclusive := options.get(globalObject, "exclusive")?) { exclusive = js_exclusive.toBoolean(); }
 
         if (js_silent := options.get(globalObject, "silent")?) {
             if (js_silent.isBoolean()) {
@@ -4029,9 +3978,7 @@ pub struct H2FrameParser {
                 } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~') {
                 } else if (c == ':') {
                     // only allow pseudoheaders at the beginning
-                    if (i != 0 || has_upper) {
-                        return error.InvalidHeaderName;
-                    }
+                    if (i != 0 || has_upper) { return error.InvalidHeaderName; }
                     continue;
                 } else {
                     return error.InvalidHeaderName;
@@ -4336,9 +4283,7 @@ pub struct H2FrameParser {
         }
 
         const encoding: jsc.Node.Encoding = brk: {
-            if (encoding_arg.isUndefined()) {
-                break :brk .utf8;
-            }
+            if (encoding_arg.isUndefined()) { break :brk .utf8; }
 
             if (!encoding_arg.isString()) {
                 return globalObject.throwInvalidArgumentTypeValue("write", "encoding", encoding_arg);
@@ -4417,12 +4362,8 @@ pub struct H2FrameParser {
         jsc.markBinding(@src());
 
         const id = _.getNextStreamID();
-        if (id > MAX_STREAM_ID) {
-            return jsc.JSValue.jsNumber(-1);
-        }
-        if (_.handleReceivedStreamID(id) == null) {
-            return jsc.JSValue.jsNumber(-1);
-        }
+        if (id > MAX_STREAM_ID) { return jsc.JSValue.jsNumber(-1); }
+        if (_.handleReceivedStreamID(id) == null) { return jsc.JSValue.jsNumber(-1); }
 
         return jsc.JSValue.jsNumber(id);
     }
@@ -4483,9 +4424,7 @@ pub struct H2FrameParser {
     fn forEachStream(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         jsc.markBinding(@src());
         const args = callframe.arguments();
-        if (args.len < 1 || !args[0].isCallable()) {
-            return JSValue.js_undefined;
-        }
+        if (args.len < 1 || !args[0].isCallable()) { return JSValue.js_undefined; }
         const callback = args[0];
         const thisValue: JSValue = if (args.len > 1) args[1] else .js_undefined;
         let count: u32 = 0;
@@ -4597,9 +4536,7 @@ pub struct H2FrameParser {
         let name_buffer: [4096]u8 = undefined;
         @memset(&name_buffer, 0);
         const stream_id: u32 = if (!stream_id_arg.isEmptyOrUndefinedOrNull() && stream_id_arg.isNumber()) stream_id_arg.to(u32) else _.getNextStreamID();
-        if (stream_id > MAX_STREAM_ID) {
-            return jsc.JSValue.jsNumber(-1);
-        }
+        if (stream_id > MAX_STREAM_ID) { return jsc.JSValue.jsNumber(-1); }
 
         // we iterate twice, because pseudo headers must be sent first, but can appear anywhere in the headers object
         let iter_guard = DeinitGuard<JSPropIter>{
@@ -4813,9 +4750,7 @@ pub struct H2FrameParser {
                     if (end_stream_js.asBoolean()) {
                         end_stream = true;
                         // will end the stream after trailers
-                        if (!waitForTrailers || _.isServer) {
-                            flags |= @intFromEnum(HeadersFrameFlags.END_STREAM);
-                        }
+                        if (!waitForTrailers || _.isServer) { flags |= @intFromEnum(HeadersFrameFlags.END_STREAM); }
                     }
                 } else {
                     return globalObject.throwInvalidArgumentTypeValue("options.endStream", "boolean", end_stream_js);
@@ -4952,9 +4887,7 @@ pub struct H2FrameParser {
             const payload_size = encoded_size + priority_overhead + padding_overhead;
             log("padding: {d} size: {d} max_size: {d} payload_size: {d}", .{ padding, encoded_size, encoded_data.len, payload_size });
 
-            if (padding != 0) {
-                flags |= @intFromEnum(HeadersFrameFlags.PADDED);
-            }
+            if (padding != 0) { flags |= @intFromEnum(HeadersFrameFlags.PADDED); }
 
             let frame: FrameHeader = {
                 @"type": @intFromEnum(FrameType.HTTP_FRAME_HEADERS),
@@ -5185,9 +5118,7 @@ pub struct H2FrameParser {
         }
         const context_obj = _context_obj_opt_4710.?;
         let handler_js = jsc.JSValue.zero;
-        if (handlers_ := options.get(globalObject, "handlers")?) {
-            handler_js = handlers_;
-        }
+        if (handlers_ := options.get(globalObject, "handlers")?) { handler_js = handlers_; }
         const handlers = Handlers.fromJS(globalObject, handler_js, thisValue)?;
 
         let parser = brk: {
@@ -5244,24 +5175,18 @@ pub struct H2FrameParser {
                 parser.loadSettingsFromJSValue(globalObject, settings_js)?;
 
                 if (max_pings := settings_js.get(globalObject, "maxOutstandingPings")?) {
-                    if (max_pings.isNumber()) {
-                        parser.maxOutstandingPings = max_pings.to(u64);
-                    }
+                    if (max_pings.isNumber()) { parser.maxOutstandingPings = max_pings.to(u64); }
                 }
                 if (max_memory := settings_js.get(globalObject, "maxSessionMemory")?) {
                     if (max_memory.isNumber()) {
                         parser.maxSessionMemory = @intCast(@min(max_memory.to(u64), std.math.maxInt(u32)));
-                        if (parser.maxSessionMemory < 1) {
-                            parser.maxSessionMemory = 1;
-                        }
+                        if (parser.maxSessionMemory < 1) { parser.maxSessionMemory = 1; }
                     }
                 }
                 if (max_header_list_pairs := settings_js.get(globalObject, "maxHeaderListPairs")?) {
                     if (max_header_list_pairs.isNumber()) {
                         parser.maxHeaderListPairs = @intCast(@min(max_header_list_pairs.to(u64), std.math.maxInt(u32)));
-                        if (parser.maxHeaderListPairs < 4) {
-                            parser.maxHeaderListPairs = 4;
-                        }
+                        if (parser.maxHeaderListPairs < 4) { parser.maxHeaderListPairs = 4; }
                     }
                 }
                 if (max_rejected_streams := settings_js.get(globalObject, "maxSessionRejectedStreams")?) {
@@ -5305,9 +5230,7 @@ pub struct H2FrameParser {
                     }
                 }
                 if (strict := settings_js.get(globalObject, "strictFieldWhitespaceValidation")?) {
-                    if (strict.isBoolean()) {
-                        parser.strictFieldWhitespaceValidation = strict.asBoolean();
-                    }
+                    if (strict.isBoolean()) { parser.strictFieldWhitespaceValidation = strict.asBoolean(); }
                 }
             }
         }
@@ -5383,9 +5306,7 @@ pub struct H2FrameParser {
     }
 
     fn rewriteStreamCtx(stream_id: u32): JSValue {
-        if (stream := _.streams.get(stream_id)) {
-            if (ctx := stream.jsContext.get()) return ctx;
-        }
+        if (stream := _.streams.get(stream_id)) { if (ctx := stream.jsContext.get()) return ctx; }
         return .js_undefined;
     }
 
@@ -5434,11 +5355,15 @@ pub struct H2FrameParser {
                 }
             }
             _.pending_stream_send_consumed.shrinkRetainingCapacity(write_idx);
-            for (id of _.pending_engine_stream_closes.items) {
+            const pending_closes_len = _.pending_engine_stream_closes.items.len;
+            let pending_idx: usize = 0;
+            while (pending_idx < pending_closes_len) : (pending_idx += 1) {
+                const id = _.pending_engine_stream_closes.items[pending_idx];
                 eng.closeStream(id);
-                if (entry := _.streams.fetchRemove(id)) {
-                    entry.value.freeResources(_, true);
-                    bun.destroy(entry.value);
+                if (_.dispatch_depth <= 1) {
+                    _.closeStreamEntry(id);
+                } else {
+                    _.deferred_closes.append(_.allocator, id) catch {};
                 }
             }
             _.pending_engine_stream_closes.clearRetainingCapacity();
@@ -5446,9 +5371,7 @@ pub struct H2FrameParser {
 
         if (_.rewrite_tail.items.len == 0) {
             let feed = h2.Feed{ consumed: 0, fatal: false };
-            if (*eng := _.engine) {
-                feed = eng.receive(_, bytes);
-            }
+            if (*eng := _.engine) { feed = eng.receive(_, bytes); }
             if (feed.fatal) {
                 _.rewrite_tail.clearRetainingCapacity();
                 * = _.flush();
@@ -5462,9 +5385,7 @@ pub struct H2FrameParser {
             let combined = _.rewrite_tail.toOwnedSlice(_.allocator) catch return;
             defer _.allocator.free(combined);
             let feed = h2.Feed{ consumed: 0, fatal: false };
-            if (*eng := _.engine) {
-                feed = eng.receive(_, combined);
-            }
+            if (*eng := _.engine) { feed = eng.receive(_, combined); }
             if (feed.fatal) {
                 _.rewrite_tail.clearRetainingCapacity();
                 * = _.flush();
@@ -5479,9 +5400,7 @@ pub struct H2FrameParser {
             let pending = _.rewrite_tail.toOwnedSlice(_.allocator) catch break;
             defer _.allocator.free(pending);
             let feed = h2.Feed{ consumed: 0, fatal: false };
-            if (*eng := _.engine) {
-                feed = eng.receive(_, pending);
-            }
+            if (*eng := _.engine) { feed = eng.receive(_, pending); }
             if (feed.fatal) {
                 _.rewrite_tail.clearRetainingCapacity();
                 * = _.flush();
@@ -5542,14 +5461,14 @@ pub struct H2FrameParser {
     }
 
     fn sinkOnPing(*_, payload: []const u8, is_ack: bool) {
-        if (is_ack) {
-            _.outStandingPings -|= 1;
-        }
+        if (is_ack) { _.outStandingPings -|= 1; }
         const buffer = _.handlers.binary_type.toJS(payload, _.globalThis) catch return;
         _.dispatchWithExtra(.onPing, buffer, JSValue.jsBoolean(is_ack));
     }
 
     fn sinkOnGoAway(*_, code: u32, last: u32, debug: []const u8) {
+        _.receivedGoawayCode = @as(i32, @bitCast(code));
+        _.receivedGoawayLastStreamID = last;
         const chunk = _.handlers.binary_type.toJS(debug, _.globalThis) catch JSValue.js_undefined;
         _.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
     }
@@ -5586,9 +5505,7 @@ pub struct H2FrameParser {
     }
 
     fn sinkIsStreamReading(stream_id: u32): bool {
-        if (stream := _.streams.get(stream_id)) {
-            return !stream.reading_paused && stream.state != .CLOSED;
-        }
+        if (stream := _.streams.get(stream_id)) { return !stream.reading_paused && stream.state != .CLOSED; }
         return true;
     }
 
@@ -5609,9 +5526,7 @@ pub struct H2FrameParser {
         }
         if (reading) {
             if (!_.engine_busy) {
-                if (*eng := _.engine) {
-                    eng.replenishStream(_, stream_id);
-                }
+                if (*eng := _.engine) { eng.replenishStream(_, stream_id); }
             }
             * = _.flush();
         }
@@ -5732,9 +5647,7 @@ pub struct H2FrameParser {
                 }
             } else {
                 const existing = headers_obj.getOwn(g, entry.name)?;
-                if (existing == null) {
-                    headers_obj.put(g, entry.name, js_val);
-                }
+                if (existing == null) { headers_obj.put(g, entry.name, js_val); }
             }
         }
 
@@ -5747,9 +5660,7 @@ pub struct H2FrameParser {
     }
 
     fn sinkOnHeadersComplete(*_, stream_id: u32, end_stream: bool, f: u8) {
-        if (stream := _.streams.get(stream_id)) {
-            stream.endAfterHeaders = end_stream;
-        }
+        if (stream := _.streams.get(stream_id)) { stream.endAfterHeaders = end_stream; }
         const tuple = _.materializeHeadersTuple() catch return;
         if (_.rewrite_pending_push == stream_id && stream_id != 0) {
             _.rewrite_pending_push = 0;
@@ -5781,9 +5692,7 @@ pub struct H2FrameParser {
         const stream_ctx = _.rewriteStreamCtx(stream_id);
         _.dispatchWithExtra(.onStreamEnd, stream_ctx, JSValue.jsNumber(effective));
         if (effective == 7) {
-            if (stream := _.streams.get(stream_id)) {
-                stream.freeResources(_, false);
-            }
+            if (stream := _.streams.get(stream_id)) { stream.freeResources(_, false); }
         }
     }
 
@@ -5796,9 +5705,7 @@ pub struct H2FrameParser {
 
     fn sinkOnStreamReset(*_, stream_id: u32, code: u32) {
         _.clearHdrEntries();
-        if (_.rewrite_pending_push == stream_id && stream_id != 0) {
-            _.rewrite_pending_push = 0;
-        }
+        if (_.rewrite_pending_push == stream_id && stream_id != 0) { _.rewrite_pending_push = 0; }
         let old_state: u8 = @intFromEnum(StreamState.OPEN);
         if (stream := _.streams.get(stream_id)) {
             old_state = @intFromEnum(stream.state);
@@ -5811,9 +5718,7 @@ pub struct H2FrameParser {
         } else {
             _.dispatchWithExtra(.onStreamError, stream_ctx, JSValue.jsNumber(code));
         }
-        if (stream := _.streams.get(stream_id)) {
-            stream.freeResources(_, false);
-        }
+        if (stream := _.streams.get(stream_id)) { stream.freeResources(_, false); }
     }
 
     fn pushPromise(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
@@ -5829,9 +5734,7 @@ pub struct H2FrameParser {
         const promised_id = args_list.ptr[1].toU32();
         const headers_arg = args_list.ptr[2];
         const sensitive_arg = args_list.ptr[3];
-        if (promised_id > h2.MAX_STREAM_ID) {
-            return JSValue.jsNumber(-1);
-        }
+        if (promised_id > h2.MAX_STREAM_ID) { return JSValue.jsNumber(-1); }
         const headers_obj = headers_arg.getObject() ?? return globalObject.throw("Expected headers to be an object", {});
         _.ensureEngine();
         if (*eng := _.engine) {

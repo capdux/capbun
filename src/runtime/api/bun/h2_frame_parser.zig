@@ -1157,6 +1157,8 @@ pub const H2FrameParser = struct {
     streamResetRate: u32 = 33,
     strictFieldWhitespaceValidation: bool = true,
     goaway_sent: bool = false,
+    receivedGoawayCode: i32 = 0,
+    receivedGoawayLastStreamID: u32 = 0,
 
 pub fn encodeHeaderIntoList(self: *H2FrameParser, encoded_headers: *std.ArrayListUnmanaged(u8), alloc: std.mem.Allocator, name: []const u8, value: []const u8, never_index: bool) !usize {
             const required = (((encoded_headers.items.len + name.len) + value.len) + HPACK_ENTRY_OVERHEAD);
@@ -2233,6 +2235,9 @@ pub fn handleGoAwayFrame(self: *H2FrameParser, frame: FrameHeader, data: []const
                 _ = &content;
                 const payload = content.data;
                 const error_code = u32FromBytes(payload[4..8]);
+                const last_stream_id = (u32FromBytes(payload[0..4]) & 2147483647);
+                self.receivedGoawayCode = @as(i32, @bitCast(error_code));
+                self.receivedGoawayLastStreamID = last_stream_id;
                 const chunk = (blk_catch_24: { break :blk_catch_24 ((self.handlers.binary_type.toJS(payload[8..], self.handlers.globalObject)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 .zero; }); });
                 _ = self.readBuffer.reset();
                 _ = self.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(self.lastStreamID), chunk);
@@ -2740,10 +2745,15 @@ pub fn handleReceivedStreamID(self: *H2FrameParser, streamIdentifier: u32) ?*Str
             _ = self.handlers.globalObject.reportActiveExceptionAsUnhandled(e);
             break :blk JSValue.js_undefined;
 }; }); });
-            if ((result.isObject() and (stream.state != .CLOSED))) {
-                _ = stream.setContext(result, self.handlers.globalObject);
+            if (result.isObject()) {
+                if (self.streams.get(streamIdentifier)) |s| {
+                    _ = &s;
+                    if ((s.state != .CLOSED)) {
+                        _ = s.setContext(result, self.handlers.globalObject);
+                    }
+                }
             }
-            return stream;
+            return self.streams.get(streamIdentifier);
     }
 
 pub fn lookupInboundStream(self: *H2FrameParser, streamIdentifier: u32, frameType: u8) ?*Stream {
@@ -3104,7 +3114,7 @@ pub fn setLocalWindowSize(self: *H2FrameParser, globalObject: *jsc.JSGlobalObjec
 
 pub fn getCurrentState(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
-            var result = JSValue.createEmptyObject(globalObject, 9);
+            var result = JSValue.createEmptyObject(globalObject, 11);
             _ = &result;
             _ = result.put(globalObject, jsc.ZigString.static("effectiveLocalWindowSize"), jsc.JSValue.jsNumber(self.windowSize));
             _ = result.put(globalObject, jsc.ZigString.static("effectiveRecvDataLength"), jsc.JSValue.jsNumber((self.windowSize - self.usedWindowSize)));
@@ -3116,6 +3126,8 @@ pub fn getCurrentState(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, 
             _ = result.put(globalObject, jsc.ZigString.static("deflateDynamicTableSize"), jsc.JSValue.jsNumber(self.localSettings.headerTableSize));
             _ = result.put(globalObject, jsc.ZigString.static("inflateDynamicTableSize"), jsc.JSValue.jsNumber(self.localSettings.headerTableSize));
             _ = result.put(globalObject, jsc.ZigString.static("outboundQueueSize"), jsc.JSValue.jsNumber(self.outboundQueueSize));
+            _ = result.put(globalObject, jsc.ZigString.static("goawayCode"), jsc.JSValue.jsNumber(self.receivedGoawayCode));
+            _ = result.put(globalObject, jsc.ZigString.static("goawayLastStreamID"), jsc.JSValue.jsNumber(self.receivedGoawayLastStreamID));
             return result;
     }
 
@@ -4936,13 +4948,16 @@ pub fn rewriteRead(self: *H2FrameParser, bytes: []const u8) void {
                     }
                 }
                 _ = self.pending_stream_send_consumed.shrinkRetainingCapacity(write_idx);
-                for (self.pending_engine_stream_closes.items) |id| {
-                    _ = &id;
+                const pending_closes_len = self.pending_engine_stream_closes.items.len;
+                var pending_idx: usize = 0;
+                _ = &pending_idx;
+                while ((pending_idx < pending_closes_len)) : (pending_idx = (pending_idx + 1)) {
+                    const id = self.pending_engine_stream_closes.items[@as(usize, @intCast(pending_idx))];
                     _ = (eng.*).closeStream(id);
-                    if (self.streams.fetchRemove(id)) |entry| {
-                        _ = &entry;
-                        _ = (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value).freeResources(self, true);
-                        _ = bun.destroy((if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value));
+                    if ((self.dispatch_depth <= 1)) {
+                        _ = self.closeStreamEntry(id);
+                    } else {
+                        if (self.deferred_closes.append(self.allocator, id)) |_| {} else |__ce_59| { _ = &__ce_59;  }
                     }
                 }
                 _ = self.pending_engine_stream_closes.clearRetainingCapacity();
@@ -4960,11 +4975,11 @@ pub fn rewriteRead(self: *H2FrameParser, bytes: []const u8) void {
                     return;
                 }
                 if ((feed.consumed < bytes.len)) {
-                    if (self.rewrite_tail.insertSlice(self.allocator, 0, bytes[feed.consumed..])) |_| {} else |__ce_59| { _ = &__ce_59;  }
+                    if (self.rewrite_tail.insertSlice(self.allocator, 0, bytes[feed.consumed..])) |_| {} else |__ce_60| { _ = &__ce_60;  }
                 }
             } else {
-                if (self.rewrite_tail.appendSlice(self.allocator, bytes)) |_| {} else |__ce_60| { _ = &__ce_60;  }
-                var combined = (blk_catch_61: { break :blk_catch_61 ((self.rewrite_tail.toOwnedSlice(self.allocator)) catch |__ce_61| { _ = &__ce_61; return; }); });
+                if (self.rewrite_tail.appendSlice(self.allocator, bytes)) |_| {} else |__ce_61| { _ = &__ce_61;  }
+                var combined = (blk_catch_62: { break :blk_catch_62 ((self.rewrite_tail.toOwnedSlice(self.allocator)) catch |__ce_62| { _ = &__ce_62; return; }); });
                 _ = &combined;
                 defer {
                 _ = self.allocator.free(combined);
@@ -4981,11 +4996,11 @@ pub fn rewriteRead(self: *H2FrameParser, bytes: []const u8) void {
                     return;
                 }
                 if ((feed.consumed < combined.len)) {
-                    if (self.rewrite_tail.insertSlice(self.allocator, 0, combined[feed.consumed..])) |_| {} else |__ce_62| { _ = &__ce_62;  }
+                    if (self.rewrite_tail.insertSlice(self.allocator, 0, combined[feed.consumed..])) |_| {} else |__ce_63| { _ = &__ce_63;  }
                 }
             }
             while ((self.rewrite_tail.items.len > 0)) {
-                var pending = (blk_catch_63: { break :blk_catch_63 ((self.rewrite_tail.toOwnedSlice(self.allocator)) catch |__ce_63| { _ = &__ce_63; break; }); });
+                var pending = (blk_catch_64: { break :blk_catch_64 ((self.rewrite_tail.toOwnedSlice(self.allocator)) catch |__ce_64| { _ = &__ce_64; break; }); });
                 _ = &pending;
                 defer {
                 _ = self.allocator.free(pending);
@@ -5002,7 +5017,7 @@ pub fn rewriteRead(self: *H2FrameParser, bytes: []const u8) void {
                     return;
                 }
                 if ((feed.consumed < pending.len)) {
-                    if (self.rewrite_tail.insertSlice(self.allocator, 0, pending[feed.consumed..])) |_| {} else |__ce_64| { _ = &__ce_64;  }
+                    if (self.rewrite_tail.insertSlice(self.allocator, 0, pending[feed.consumed..])) |_| {} else |__ce_65| { _ = &__ce_65;  }
                 }
                 if ((feed.consumed == 0)) {
                     break;
@@ -5020,7 +5035,7 @@ pub fn sinkWrite(self: *H2FrameParser, bytes: []const u8) h2.WriteResult {
 
 pub fn sinkOnError(self: *H2FrameParser, code: i32, _last: u32, debug: []const u8) void {
             _ = &_last;
-            const chunk = (blk_catch_65: { break :blk_catch_65 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_65| { _ = &__ce_65; break :blk_catch_65 JSValue.js_undefined; }); });
+            const chunk = (blk_catch_66: { break :blk_catch_66 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_66| { _ = &__ce_66; break :blk_catch_66 JSValue.js_undefined; }); });
             if ((code != 0)) {
                 _ = self.dispatchWith2Extra(.onError, JSValue.jsNumber(code), JSValue.jsNumber(self.lastStreamID), chunk);
             }
@@ -5066,12 +5081,14 @@ pub fn sinkOnPing(self: *H2FrameParser, payload: []const u8, is_ack: bool) void 
             if (is_ack) {
                 self.outStandingPings = (self.outStandingPings -| 1);
             }
-            const buffer = (blk_catch_66: { break :blk_catch_66 ((self.handlers.binary_type.toJS(payload, self.globalThis)) catch |__ce_66| { _ = &__ce_66; return; }); });
+            const buffer = (blk_catch_67: { break :blk_catch_67 ((self.handlers.binary_type.toJS(payload, self.globalThis)) catch |__ce_67| { _ = &__ce_67; return; }); });
             _ = self.dispatchWithExtra(.onPing, buffer, JSValue.jsBoolean(is_ack));
     }
 
 pub fn sinkOnGoAway(self: *H2FrameParser, code: u32, last: u32, debug: []const u8) void {
-            const chunk = (blk_catch_67: { break :blk_catch_67 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_67| { _ = &__ce_67; break :blk_catch_67 JSValue.js_undefined; }); });
+            self.receivedGoawayCode = @as(i32, @bitCast(code));
+            self.receivedGoawayLastStreamID = last;
+            const chunk = (blk_catch_68: { break :blk_catch_68 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_68| { _ = &__ce_68; break :blk_catch_68 JSValue.js_undefined; }); });
             _ = self.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
     }
 
@@ -5174,13 +5191,13 @@ pub fn sinkOnOrigin(self: *H2FrameParser, payload: []const u8) void {
                     _ = origin_value.ensureStillAlive();
                 } else {
                     if ((count == 1)) {
-                        const array = (blk_catch_68: { break :blk_catch_68 ((JSValue.createEmptyArray(self.globalThis, 0)) catch |__ce_68| { _ = &__ce_68; return; }); });
+                        const array = (blk_catch_69: { break :blk_catch_69 ((JSValue.createEmptyArray(self.globalThis, 0)) catch |__ce_69| { _ = &__ce_69; return; }); });
                         _ = array.ensureStillAlive();
-                        if (array.push(self.globalThis, origin_value)) |_| {} else |__ce_69| { _ = &__ce_69;  }
-                        if (array.push(self.globalThis, origin_js)) |_| {} else |__ce_70| { _ = &__ce_70;  }
+                        if (array.push(self.globalThis, origin_value)) |_| {} else |__ce_70| { _ = &__ce_70;  }
+                        if (array.push(self.globalThis, origin_js)) |_| {} else |__ce_71| { _ = &__ce_71;  }
                         origin_value = array;
                     } else {
-                        if (origin_value.push(self.globalThis, origin_js)) |_| {} else |__ce_71| { _ = &__ce_71;  }
+                        if (origin_value.push(self.globalThis, origin_js)) |_| {} else |__ce_72| { _ = &__ce_72;  }
                     }
                 }
                 count = (count + 1);
@@ -5198,10 +5215,10 @@ pub fn sinkOnStreamOpen(self: *H2FrameParser, stream_id: u32) void {
 
 pub fn sinkOnHeader(self: *H2FrameParser, _stream_id: u32, name: []const u8, value: []const u8, never_index: bool) void {
             _ = &_stream_id;
-            const name_copy = (blk_catch_72: { break :blk_catch_72 ((self.allocator.dupe(u8, name)) catch |__ce_72| { _ = &__ce_72; return; }); });
-            const value_copy = (blk_catch_73: { break :blk_catch_73 ((self.allocator.dupe(u8, value)) catch |__ce_73| { _ = &__ce_73; _ = self.allocator.free(name_copy);
+            const name_copy = (blk_catch_73: { break :blk_catch_73 ((self.allocator.dupe(u8, name)) catch |__ce_73| { _ = &__ce_73; return; }); });
+            const value_copy = (blk_catch_74: { break :blk_catch_74 ((self.allocator.dupe(u8, value)) catch |__ce_74| { _ = &__ce_74; _ = self.allocator.free(name_copy);
             return; }); });
-            if (self.hdr_entries.append(self.allocator, HdrEntry{ .name = name_copy, .value = value_copy, .never_index = never_index })) |_| {} else |__ce_74| { _ = &__ce_74; _ = self.allocator.free(name_copy);
+            if (self.hdr_entries.append(self.allocator, HdrEntry{ .name = name_copy, .value = value_copy, .never_index = never_index })) |_| {} else |__ce_75| { _ = &__ce_75; _ = self.allocator.free(name_copy);
             _ = self.allocator.free(value_copy); }
     }
 
@@ -5241,7 +5258,7 @@ pub fn materializeHeadersTuple(self: *H2FrameParser) !JSValue {
                 if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else entry.name), ":status")) {
                     const existing = try headers_obj.getOwn(g, ":status");
                     if ((existing == null)) {
-                        const status_num = (blk_catch_75: { break :blk_catch_75 ((std.fmt.parseInt(i32, (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value), 10)) catch |__ce_75| { _ = &__ce_75; break :blk_catch_75 0; }); });
+                        const status_num = (blk_catch_76: { break :blk_catch_76 ((std.fmt.parseInt(i32, (if (@typeInfo(@TypeOf(entry)) == .@"enum") @intFromEnum(entry) else entry.value), 10)) catch |__ce_76| { _ = &__ce_76; break :blk_catch_76 0; }); });
                         _ = headers_obj.put(g, ":status", JSValue.jsNumber(status_num));
                     }
                 } else {
@@ -5295,7 +5312,7 @@ pub fn sinkOnHeadersComplete(self: *H2FrameParser, stream_id: u32, end_stream: b
                 _ = &stream;
                 stream.endAfterHeaders = end_stream;
             }
-            const tuple = (blk_catch_77: { break :blk_catch_77 ((self.materializeHeadersTuple()) catch |__ce_77| { _ = &__ce_77; return; }); });
+            const tuple = (blk_catch_78: { break :blk_catch_78 ((self.materializeHeadersTuple()) catch |__ce_78| { _ = &__ce_78; return; }); });
             if (((self.rewrite_pending_push == stream_id) and (stream_id != 0))) {
                 self.rewrite_pending_push = 0;
                 _ = self.dispatchWith2Extra(.onStreamPush, JSValue.jsNumber(stream_id), tuple, JSValue.jsNumber(f));
@@ -5307,7 +5324,7 @@ pub fn sinkOnHeadersComplete(self: *H2FrameParser, stream_id: u32, end_stream: b
 
 pub fn sinkOnData(self: *H2FrameParser, stream_id: u32, data: []const u8) void {
             const stream_ctx = self.rewriteStreamCtx(stream_id);
-            const chunk = (blk_catch_78: { break :blk_catch_78 ((self.handlers.binary_type.toJS(data, self.globalThis)) catch |__ce_78| { _ = &__ce_78; return; }); });
+            const chunk = (blk_catch_79: { break :blk_catch_79 ((self.handlers.binary_type.toJS(data, self.globalThis)) catch |__ce_79| { _ = &__ce_79; return; }); });
             _ = self.dispatchWithExtra(.onStreamData, stream_ctx, chunk);
     }
 
@@ -5409,7 +5426,7 @@ pub fn pushPromise(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
                     defer {
                     _ = name_slice.deinit();
                     }
-                    const validated_name = (blk_catch_79: { break :blk_catch_79 ((H2FrameParser.toValidHeaderName(name_slice.slice(), (&name_buf))) catch |__ce_79| { _ = &__ce_79; const exception = globalObject.toTypeError(.INVALID_HTTP_TOKEN, "The arguments Header name is invalid. Received \"{s}\"", .{ name_slice.slice() });
+                    const validated_name = (blk_catch_80: { break :blk_catch_80 ((H2FrameParser.toValidHeaderName(name_slice.slice(), (&name_buf))) catch |__ce_80| { _ = &__ce_80; const exception = globalObject.toTypeError(.INVALID_HTTP_TOKEN, "The arguments Header name is invalid. Received \"{s}\"", .{ name_slice.slice() });
                     return globalObject.throwValue(exception); }); });
                     const js_val = (if (@typeInfo(@TypeOf(iter)) == .@"enum") @intFromEnum(iter) else iter.value);
                     if (js_val.isEmptyOrUndefinedOrNull()) {
