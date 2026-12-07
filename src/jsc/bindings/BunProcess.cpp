@@ -59,6 +59,7 @@
 #include "NodeValidator.h"
 #include "NodeModuleModule.h"
 #include "JSX509Certificate.h"
+#include "JSEventListener.h"
 
 #include "AsyncContextFrame.h"
 #include "ErrorCode.h"
@@ -80,6 +81,10 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
+#if OS(LINUX)
+#include <charconv>
+#include <sched.h>
+#endif
 #else
 #include <uv.h>
 #include <io.h>
@@ -92,6 +97,8 @@ typedef int mode_t;
 #include "JSNextTickQueue.h"
 #include "ProcessBindingUV.h"
 #include "ProcessBindingNatives.h"
+#include "ProcessBindingFs.h"
+#include "ProcessBindingHTTPParser.h"
 
 #if OS(LINUX)
 #include <features.h>
@@ -132,6 +139,11 @@ typedef int mode_t;
 #include <cstring>
 extern "C" bool Bun__Node__ProcessNoDeprecation;
 extern "C" bool Bun__Node__ProcessThrowDeprecation;
+extern "C" bool Bun__Node__ProcessTraceWarnings;
+extern "C" bool Bun__Node__ProcessTraceDeprecation;
+extern "C" bool Bun__Node__ProcessPendingDeprecation;
+extern "C" bool Bun__Node__ProcessNoWarnings;
+extern "C" bool Bun__Node__isWarningDisabled(const char* namePtr, size_t nameLen, const char* codePtr, size_t codeLen);
 extern "C" int32_t bun_stdio_tty[3];
 
 namespace Bun {
@@ -139,6 +151,7 @@ namespace Bun {
 using namespace JSC;
 
 #define processObjectBindingCodeGenerator processObjectInternalsBindingCodeGenerator
+#define processObjectLoadEnvFileCodeGenerator processObjectInternalsLoadEnvFileCodeGenerator
 #define setProcessObjectInternalsMainModuleCodeGenerator processObjectInternalsSetMainModuleCodeGenerator
 #define setProcessObjectMainModuleCodeGenerator setMainModuleCodeGenerator
 
@@ -259,6 +272,7 @@ static JSValue constructVersions(VM& vm, JSObject* processObject)
     object->putDirect(vm, JSC::Identifier::fromString(vm, "icu"_s), JSValue(JSC::jsOwnedString(vm, String(ASCIILiteral::fromLiteralUnsafe(U_ICU_VERSION)))), 0);
     object->putDirect(vm, JSC::Identifier::fromString(vm, "unicode"_s), JSValue(JSC::jsOwnedString(vm, String(ASCIILiteral::fromLiteralUnsafe(U_UNICODE_VERSION)))), 0);
     object->putDirect(vm, JSC::Identifier::fromString(vm, "sqlite"_s), JSValue(JSC::jsOwnedString(vm, String(ASCIILiteral::fromLiteralUnsafe(Bun__sqlite3_version())))), 0);
+    object->putDirect(vm, JSC::Identifier::fromString(vm, "typescript"_s), JSValue(JSC::jsOwnedString(vm, String("6.0.2"_s))), 0);
 
 #define STRINGIFY_IMPL(x) #x
 #define STRINGIFY(x) STRINGIFY_IMPL(x)
@@ -296,10 +310,12 @@ static JSValue constructProcessReleaseObject(VM& vm, JSObject* processObject)
     return release;
 }
 
+static bool suppressExitEvent = false;
+
 static void dispatchExitInternal(JSC::JSGlobalObject* globalObject, Process* process, int exitCode)
 {
     static bool processIsExiting = false;
-    if (processIsExiting)
+    if (processIsExiting || suppressExitEvent)
         return;
     processIsExiting = true;
     auto& emitter = process->wrapped();
@@ -543,6 +559,15 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
             return {};
         }
         utf8 = *utf8_filename;
+    }
+
+#if OS(WINDOWS)
+    if (utf8.length() >= 32767) {
+#else
+    if (utf8.length() >= PATH_MAX) {
+#endif
+        tryToDeleteIfNecessary();
+        return throwError(globalObject, scope, ErrorCode::ERR_DLOPEN_FAILED, "File name too long"_s);
     }
 
     Bun__process_dlopen_count++;
@@ -872,11 +897,12 @@ extern "C" void Process__dispatchOnBeforeExit(Zig::GlobalObject* globalObject, u
     auto* process = globalObject->processObject();
     MarkedArgumentBuffer arguments;
     arguments.append(jsNumber(exitCode));
-    Bun__VirtualMachine__exitDuringUncaughtException(bunVM(vm));
     auto fired = process->wrapped().emit(Identifier::fromString(vm, "beforeExit"_s), arguments);
     if (fired) {
-        if (globalObject->m_nextTickQueue) {
-            auto nextTickQueue = globalObject->m_nextTickQueue.get();
+        if (!globalObject->m_nextTickQueue) {
+            vm.drainMicrotasks();
+        }
+        if (auto nextTickQueue = globalObject->m_nextTickQueue.get()) {
             nextTickQueue->drain(vm, globalObject);
         }
     }
@@ -918,9 +944,14 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionExit, (JSC::JSGlobalObject * globalObje
     // process.reallyExit(process.exitCode) — re-read: an 'exit' listener may have set it.
     auto reallyExitVal = process->get(globalObject, Identifier::fromString(vm, "reallyExit"_s));
     RETURN_IF_EXCEPTION(throwScope, {});
+    auto callData = JSC::getCallData(reallyExitVal);
+    if (callData.type == JSC::CallData::Type::None) {
+        throwTypeError(globalObject, throwScope, "process.reallyExit is not a function"_s);
+        return {};
+    }
     MarkedArgumentBuffer args;
     args.append(jsNumber(Bun__getExitCode(bunVM(zigGlobal))));
-    JSC::call(globalObject, reallyExitVal, args, ""_s);
+    JSC::call(globalObject, reallyExitVal, callData, process, args);
     RETURN_IF_EXCEPTION(throwScope, {});
 
     return JSC::JSValue::encode(jsUndefined());
@@ -1358,14 +1389,19 @@ void signalHandler(uv_signal_t* signal, int signalNumber)
 
 extern "C" void Bun__logUnhandledException(JSC::EncodedJSValue exception);
 
-extern "C" int Bun__handleUncaughtException(JSC::JSGlobalObject* lexicalGlobalObject, JSC::JSValue exception, int isRejection)
+JSC_DEFINE_HOST_FUNCTION(Process_functionFatalException, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
 {
-    if (!lexicalGlobalObject->inherits(Zig::GlobalObject::info()))
-        return false;
-    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+    auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    if (!globalObject)
+        return JSC::JSValue::encode(jsBoolean(false));
     auto* process = globalObject->processObject();
     auto& wrapped = process->wrapped();
-    auto& vm = JSC::getVM(globalObject);
+
+    JSValue exception = callFrame->argument(0);
+    bool isRejection = callFrame->argument(1).toBoolean(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(throwScope, {});
 
     MarkedArgumentBuffer args;
     args.append(exception);
@@ -1375,31 +1411,78 @@ extern "C" int Bun__handleUncaughtException(JSC::JSGlobalObject* lexicalGlobalOb
         args.append(jsString(vm, String("uncaughtException"_s)));
     }
 
-    auto uncaughtExceptionMonitor = Identifier::fromString(JSC::getVM(globalObject), "uncaughtExceptionMonitor"_s);
+    auto uncaughtExceptionMonitor = Identifier::fromString(vm, "uncaughtExceptionMonitor"_s);
     if (wrapped.listenerCount(uncaughtExceptionMonitor) > 0) {
         wrapped.emit(uncaughtExceptionMonitor, args);
+        RETURN_IF_EXCEPTION(throwScope, {});
     }
 
-    auto uncaughtExceptionIdent = Identifier::fromString(JSC::getVM(globalObject), "uncaughtException"_s);
+    auto uncaughtExceptionIdent = Identifier::fromString(vm, "uncaughtException"_s);
 
     // if there is an uncaughtExceptionCaptureCallback, call it and consider the exception handled
     auto capture = process->getUncaughtExceptionCaptureCallback();
     if (!capture.isEmpty() && !capture.isUndefinedOrNull()) {
-        auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
         (void)call(lexicalGlobalObject, capture, args, "uncaughtExceptionCaptureCallback"_s);
-        if (auto ex = scope.exception()) {
-            (void)scope.tryClearException();
+        if (auto ex = throwScope.exception()) {
+            if (vm.hasPendingTerminationException())
+                return JSC::JSValue::encode(jsBoolean(true));
+            (void)throwScope.tryClearException();
             // if an exception is thrown in the uncaughtException handler, we abort
             Bun__logUnhandledException(JSValue::encode(JSValue(ex)));
             Bun__Process__exit(lexicalGlobalObject, 1);
         }
     } else if (wrapped.listenerCount(uncaughtExceptionIdent) > 0) {
         wrapped.emit(uncaughtExceptionIdent, args);
+        RETURN_IF_EXCEPTION(throwScope, {});
     } else {
-        return false;
+        return JSC::JSValue::encode(jsBoolean(false));
     }
 
-    return true;
+    return JSC::JSValue::encode(jsBoolean(true));
+}
+
+extern "C" int Bun__handleUncaughtException(JSC::JSGlobalObject* lexicalGlobalObject, JSC::JSValue exception, int isRejection)
+{
+    if (!lexicalGlobalObject->inherits(Zig::GlobalObject::info()))
+        return false;
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto* process = globalObject->processObject();
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+
+    auto fatalExceptionVal = process->get(globalObject, Identifier::fromString(vm, "_fatalException"_s));
+    if (vm.hasPendingTerminationException()) {
+        return true;
+    }
+    if (auto ex = scope.exception()) {
+        (void)scope.tryClearException();
+        Bun__logUnhandledException(JSValue::encode(JSValue(ex)));
+        Bun__Process__exit(lexicalGlobalObject, 7);
+        return true;
+    }
+
+    if (!fatalExceptionVal.isCallable()) {
+        Bun__logUnhandledException(JSValue::encode(exception));
+        Bun__Process__exit(lexicalGlobalObject, 6);
+        return true;
+    }
+
+    MarkedArgumentBuffer args;
+    args.append(exception);
+    args.append(jsBoolean(isRejection != 0));
+    auto callData = JSC::getCallData(fatalExceptionVal);
+    JSValue result = JSC::call(globalObject, fatalExceptionVal, callData, process, args);
+    if (auto ex = scope.exception()) {
+        if (vm.hasPendingTerminationException()) {
+            return true;
+        }
+        (void)scope.tryClearException();
+        Bun__logUnhandledException(JSValue::encode(JSValue(ex)));
+        Bun__Process__exit(lexicalGlobalObject, 7);
+        return true;
+    }
+
+    return result.toBoolean(globalObject);
 }
 extern "C" bool Bun__promises__isErrorLike(JSC::JSGlobalObject* globalObject, JSC::JSValue obj)
 {
@@ -1672,25 +1755,138 @@ Process::~Process()
 
 extern "C" bool Bun__NODE_NO_WARNINGS();
 
+#if OS(WINDOWS)
+#ifndef getpid
+#define getpid _getpid
+#endif
+#endif
+
+JSC_DEFINE_HOST_FUNCTION(jsFunction_onWarning, (JSC::JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
+{
+    if (Bun__NODE_NO_WARNINGS() || Bun__Node__ProcessNoWarnings)
+        return JSValue::encode(jsUndefined());
+
+    auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    auto* process = globalObject->processObject();
+    if (process) {
+        JSValue noWarnings = process->getIfPropertyExists(globalObject, Identifier::fromString(vm, "noProcessWarnings"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (noWarnings && noWarnings.toBoolean(globalObject))
+            return JSValue::encode(jsUndefined());
+    }
+
+    JSValue warning = callFrame->argument(0);
+    if (!warning.isObject())
+        return JSValue::encode(jsUndefined());
+
+    JSValue nameVal = warning.get(globalObject, vm.propertyNames->name);
+    RETURN_IF_EXCEPTION(scope, {});
+    WTF::String nameStr = nameVal.isUndefined() ? "Error"_s : nameVal.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    bool isDeprecation = nameStr == "DeprecationWarning"_s;
+    if (isDeprecation && process) {
+        JSValue noDep = process->getIfPropertyExists(globalObject, Identifier::fromString(vm, "noDeprecation"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (noDep && noDep.toBoolean(globalObject))
+            return JSValue::encode(jsUndefined());
+    }
+
+    bool trace = Bun__Node__ProcessTraceWarnings;
+    if (!trace && isDeprecation && process) {
+        JSValue traceDep = process->getIfPropertyExists(globalObject, Identifier::fromString(vm, "traceDeprecation"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (traceDep && traceDep.toBoolean(globalObject))
+            trace = true;
+    }
+
+    JSValue messageVal = warning.get(globalObject, vm.propertyNames->message);
+    RETURN_IF_EXCEPTION(scope, {});
+    WTF::String messageStr = messageVal.isUndefined() ? emptyString() : messageVal.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSValue codeVal = warning.get(globalObject, builtinNames(vm).codePublicName());
+    RETURN_IF_EXCEPTION(scope, {});
+    WTF::String codeStr;
+    if (!codeVal.isUndefinedOrNull()) {
+        codeStr = codeVal.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    {
+        auto nameUtf8 = nameStr.utf8();
+        auto codeUtf8 = codeStr.utf8();
+        if (Bun__Node__isWarningDisabled(
+                nameUtf8.length() ? nameUtf8.data() : "", nameUtf8.length(),
+                codeUtf8.length() ? codeUtf8.data() : "", codeUtf8.length()))
+            return JSValue::encode(jsUndefined());
+    }
+
+    JSValue detailVal = warning.get(globalObject, vm.propertyNames->detail);
+    RETURN_IF_EXCEPTION(scope, {});
+    WTF::String detailStr;
+    if (detailVal.isString()) {
+        detailStr = detailVal.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    JSValue stackVal = jsUndefined();
+    if (trace) {
+        // Check truthiness first then read .stack (matches Node's `if (trace && warning.stack)`).
+        JSValue hasStack = warning.get(globalObject, vm.propertyNames->stack);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (hasStack.toBoolean(globalObject)) {
+            stackVal = warning.get(globalObject, vm.propertyNames->stack);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+    }
+
+    WTF::StringBuilder msg;
+    msg.append("(node:"_s, getpid(), ") "_s);
+    if (!codeStr.isEmpty())
+        msg.append('[', codeStr, "] "_s);
+
+    if (!stackVal.isUndefined()) {
+        WTF::String stackStr = stackVal.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        msg.append(stackStr);
+    } else {
+        msg.append(nameStr, ": "_s, messageStr);
+    }
+
+    if (!detailStr.isEmpty())
+        msg.append('\n', detailStr);
+
+    if (!trace) {
+        JSValue execPathVal = JSValue::decode(Bun__Process__getExecPath(globalObject));
+        WTF::String execPathStr = execPathVal.isString() ? execPathVal.toWTFString(globalObject) : "bun"_s;
+        RETURN_IF_EXCEPTION(scope, {});
+        msg.append("\n(Use `"_s, execPathStr, " --trace-warnings ...` to show where the warning was created)"_s);
+    }
+
+    if (auto consoleClient = globalObject->consoleClient()) {
+        auto jsArgs = JSValue::encode(jsString(vm, msg.toString()));
+        Bun__ConsoleObject__messageWithTypeAndLevel(reinterpret_cast<Bun::ConsoleObject*>(consoleClient.get())->m_client, static_cast<uint32_t>(MessageType::Log), static_cast<uint32_t>(MessageLevel::Warning), globalObject, &jsArgs, 1);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    return JSValue::encode(jsUndefined());
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsFunction_emitWarning, (JSC::JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
 {
     auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
     auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
     auto* process = globalObject->processObject();
     auto value = callFrame->argument(0);
 
     auto ident = builtinNames(vm).warningPublicName();
-    if (process->wrapped().hasEventListeners(ident)) {
-        JSC::MarkedArgumentBuffer args;
-        args.append(value);
-        process->wrapped().emit(ident, args);
-        return JSValue::encode(jsUndefined());
-    } else if (!Bun__NODE_NO_WARNINGS()) {
-        auto jsArgs = JSValue::encode(value);
-        Bun__ConsoleObject__messageWithTypeAndLevel(reinterpret_cast<Bun::ConsoleObject*>(globalObject->consoleClient().get())->m_client, static_cast<uint32_t>(MessageType::Log), static_cast<uint32_t>(MessageLevel::Warning), globalObject, &jsArgs, 1);
-        RETURN_IF_EXCEPTION(scope, {});
-    }
+    JSC::MarkedArgumentBuffer args;
+    args.append(value);
+    process->wrapped().emit(ident, args);
     return JSValue::encode(jsUndefined());
 }
 
@@ -2223,16 +2419,25 @@ static JSValue constructReportObjectComplete(VM& vm, Zig::GlobalObject* globalOb
 
         getrusage(RUSAGE_SELF, &usage);
 
+        size_t current_rss = 0;
+        if (getRSS(&current_rss) != 0)
+            current_rss = 0;
+
+        uint64_t max_rss = static_cast<uint64_t>(usage.ru_maxrss);
+#if OS(LINUX)
+        max_rss *= 1024;
+#endif
+
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "free_memory"_s), JSC::jsNumber(usage.ru_maxrss), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "total_memory"_s), JSC::jsNumber(usage.ru_maxrss), 0);
-        resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "rss"_s), JSC::jsNumber(usage.ru_maxrss), 0);
+        resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "rss"_s), JSC::jsNumber(current_rss), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "available_memory"_s), JSC::jsNumber(usage.ru_maxrss), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "userCpuSeconds"_s), JSC::jsNumber(usage.ru_utime.tv_sec), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "kernelCpuSeconds"_s), JSC::jsNumber(usage.ru_stime.tv_sec), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "cpuConsumptionPercent"_s), JSC::jsNumber(usage.ru_utime.tv_sec), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "userCpuConsumptionPercent"_s), JSC::jsNumber(usage.ru_utime.tv_sec), 0);
         resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "kernelCpuConsumptionPercent"_s), JSC::jsNumber(usage.ru_utime.tv_sec), 0);
-        resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "maxRss"_s), JSC::jsNumber(usage.ru_maxrss), 0);
+        resourceUsage->putDirect(vm, JSC::Identifier::fromString(vm, "maxRss"_s), JSC::jsNumber(max_rss), 0);
 
         JSC::JSObject* pageFaults = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype(), 2);
         RETURN_IF_EXCEPTION(scope, {});
@@ -2433,7 +2638,7 @@ static JSValue constructReportObjectComplete(VM& vm, Zig::GlobalObject* globalOb
             WTF::String stackProperty = Bun::formatStackTrace(
                 vm, globalObject, globalObject, name, message,
                 line, column,
-                sourceURL, stackFrames, nullptr);
+                sourceURL, stackFrames, nullptr, Zig::FinalizerSafety::NotInFinalizer);
 
             WTF::String stack;
             // first line after "Error:"
@@ -2646,6 +2851,7 @@ static JSValue constructProcessConfigObject(VM& vm, JSObject* processObject)
     variables->putDirect(vm, JSC::Identifier::fromString(vm, "node_builtin_shareable_builtins"_s), JSC::constructEmptyArray(globalObject, nullptr), 0);
     variables->putDirect(vm, JSC::Identifier::fromString(vm, "node_byteorder"_s), JSC::jsString(vm, String("little"_s)), 0);
     variables->putDirect(vm, JSC::Identifier::fromString(vm, "clang"_s), JSC::jsNumber(0), 0);
+    variables->putDirect(vm, JSC::Identifier::fromString(vm, "node_without_node_options"_s), JSC::jsBoolean(true), 0);
 
     config->putDirect(vm, JSC::Identifier::fromString(vm, "target_defaults"_s), JSC::constructEmptyObject(globalObject), 0);
     config->putDirect(vm, JSC::Identifier::fromString(vm, "variables"_s), variables, 0);
@@ -2819,16 +3025,6 @@ static JSValue constructStdin(VM& vm, JSObject* processObject)
     return result;
 }
 
-JSC_DEFINE_CUSTOM_GETTER(processThrowDeprecation, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName name))
-{
-    return JSValue::encode(jsBoolean(Bun__Node__ProcessThrowDeprecation));
-}
-
-JSC_DEFINE_CUSTOM_SETTER(setProcessThrowDeprecation, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue encodedValue, JSC::PropertyName))
-{
-    return true;
-}
-
 static JSValue constructProcessSend(VM& vm, JSObject* processObject)
 {
     auto* globalObject = processObject->globalObject();
@@ -2912,7 +3108,14 @@ JSC_DEFINE_CUSTOM_SETTER(setProcessPpid, (JSC::JSGlobalObject * globalObject, JS
         return false;
     }
     auto& vm = JSC::getVM(globalObject);
-    thisObject->putDirect(vm, propertyName, JSValue::decode(encodedValue), 0);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::PropertyDescriptor descriptor(JSValue::decode(encodedValue), 0);
+    bool result = thisObject->methodTable()->defineOwnProperty(thisObject, globalObject, propertyName, descriptor, true);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (!result) {
+        throwTypeError(globalObject, scope, "Cannot define property"_s);
+        return false;
+    }
     return true;
 }
 
@@ -3292,6 +3495,67 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionsetgroups, (JSGlobalObject * globalObje
     return JSValue::encode(jsNumber(result));
 }
 
+JSC_DEFINE_HOST_FUNCTION(Process_functioninitgroups, (JSGlobalObject * globalObject, CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto user = callFrame->argument(0);
+    auto extraGroup = callFrame->argument(1);
+
+    const char* userName = nullptr;
+    CString userUtf8;
+    struct passwd pwd;
+    struct passwd* pp = nullptr;
+    char buf[8192];
+
+    if (user.isNumber()) {
+        uint32_t uid = 0;
+        Bun::V::validateUint32(scope, globalObject, user, "user"_s, jsUndefined(), &uid);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (getpwuid_r(static_cast<uid_t>(uid), &pwd, buf, sizeof(buf), &pp) != 0 || pp == nullptr) {
+            auto message = makeString("User identifier does not exist: "_s, uid);
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_UNKNOWN_CREDENTIAL, message));
+            return {};
+        }
+        userName = pp->pw_name;
+    } else if (user.isString()) {
+        auto str = user.getString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        auto utf8 = str.tryGetUTF8();
+        if (!utf8) {
+            auto message = makeString("User identifier does not exist: "_s, str);
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_UNKNOWN_CREDENTIAL, message));
+            return {};
+        }
+        userUtf8 = WTF::move(*utf8);
+        userName = userUtf8.data();
+    } else {
+        return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "user"_s, "number or string"_s, user);
+    }
+
+    gid_t extraGid = 0;
+    if (extraGroup.isNumber()) {
+        uint32_t gid = 0;
+        Bun::V::validateUint32(scope, globalObject, extraGroup, "extraGroup"_s, jsUndefined(), &gid);
+        RETURN_IF_EXCEPTION(scope, {});
+        extraGid = static_cast<gid_t>(gid);
+    } else if (extraGroup.isString()) {
+        JSValue resolved = maybe_gid_by_name(scope, globalObject, extraGroup);
+        RETURN_IF_EXCEPTION(scope, {});
+        extraGid = static_cast<gid_t>(resolved.toUInt32(globalObject));
+        RETURN_IF_EXCEPTION(scope, {});
+    } else {
+        return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "extraGroup"_s, "number or string"_s, extraGroup);
+    }
+
+    auto result = callWithoutThreadSuspension([&] { return initgroups(userName, extraGid); });
+    if (result != 0) {
+        throwSystemError(scope, globalObject, "initgroups"_s, errno);
+        return {};
+    }
+    return JSValue::encode(jsUndefined());
+}
+
 #endif
 
 JSC_DEFINE_HOST_FUNCTION(Process_functionAssert, (JSGlobalObject * globalObject, CallFrame* callFrame))
@@ -3369,24 +3633,44 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionBinding, (JSGlobalObject * jsGlobalObje
     auto throwScope = DECLARE_THROW_SCOPE(vm);
     auto globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
     auto process = globalObject->processObject();
+    if (Bun__Node__ProcessPendingDeprecation && !Bun__Node__ProcessNoDeprecation && !globalObject->hasWarnedBindingDeprecation) {
+        globalObject->hasWarnedBindingDeprecation = true;
+        Process::emitWarning(
+            globalObject,
+            jsString(vm, String("process.binding() is deprecated. Please use public APIs instead."_s)),
+            jsString(vm, String("DeprecationWarning"_s)),
+            jsString(vm, String("DEP0111"_s)),
+            jsUndefined());
+        RETURN_IF_EXCEPTION(throwScope, {});
+    }
     auto moduleName = callFrame->argument(0).toWTFString(globalObject);
     RETURN_IF_EXCEPTION(throwScope, {});
 
     if (moduleName == "async_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("async_wrap");
-    if (moduleName == "buffer"_s) return JSValue::encode(globalObject->processBindingBuffer());
+    if (moduleName == "buffer"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(globalObject->processBindingBuffer()));
     if (moduleName == "cares_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("cares_wrap");
-    if (moduleName == "config"_s) return JSValue::encode(processBindingConfig(globalObject, vm));
-    if (moduleName == "constants"_s) return JSValue::encode(globalObject->processBindingConstants());
+    if (moduleName == "config"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(processBindingConfig(globalObject, vm)));
+    if (moduleName == "constants"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(globalObject->processBindingConstants()));
     if (moduleName == "contextify"_s) PROCESS_BINDING_NOT_IMPLEMENTED("contextify");
     if (moduleName == "crypto"_s) PROCESS_BINDING_NOT_IMPLEMENTED("crypto");
-    if (moduleName == "crypto/x509"_s) return JSValue::encode(createCryptoX509Object(globalObject));
-    if (moduleName == "fs"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(globalObject->processBindingFs()));
+    if (moduleName == "crypto/x509"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(createCryptoX509Object(globalObject)));
+    if (moduleName == "fs"_s) {
+        auto* binding = static_cast<ProcessBindingFs*>(globalObject->processBindingFs());
+        initProcessBindingFsProperties(globalObject, binding);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        RELEASE_AND_RETURN(throwScope, JSValue::encode(binding));
+    }
     if (moduleName == "fs_event_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("fs_event_wrap");
-    if (moduleName == "http_parser"_s) return JSValue::encode(globalObject->processBindingHTTPParser());
+    if (moduleName == "http_parser"_s) {
+        auto* binding = static_cast<ProcessBindingHTTPParser*>(globalObject->processBindingHTTPParser());
+        initProcessBindingHTTPParserProperties(globalObject, binding);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        RELEASE_AND_RETURN(throwScope, JSValue::encode(binding));
+    }
     if (moduleName == "icu"_s) PROCESS_BINDING_NOT_IMPLEMENTED("icu");
     if (moduleName == "inspector"_s) PROCESS_BINDING_NOT_IMPLEMENTED("inspector");
     if (moduleName == "js_stream"_s) PROCESS_BINDING_NOT_IMPLEMENTED("js_stream");
-    if (moduleName == "natives"_s) return JSValue::encode(process->bindingNatives());
+    if (moduleName == "natives"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(process->bindingNatives()));
     if (moduleName == "os"_s) PROCESS_BINDING_NOT_IMPLEMENTED("os");
     if (moduleName == "pipe_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("pipe_wrap");
     if (moduleName == "process_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("process_wrap");
@@ -3395,11 +3679,11 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionBinding, (JSGlobalObject * jsGlobalObje
     if (moduleName == "stream_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED_ISSUE("stream_wrap", "4957");
     if (moduleName == "tcp_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("tcp_wrap");
     if (moduleName == "tls_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("tls_wrap");
-    if (moduleName == "tty_wrap"_s) return JSValue::encode(Bun::createNodeTTYWrapObject(globalObject));
+    if (moduleName == "tty_wrap"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(Bun::createNodeTTYWrapObject(globalObject)));
     if (moduleName == "udp_wrap"_s) PROCESS_BINDING_NOT_IMPLEMENTED("udp_wrap");
     if (moduleName == "url"_s) PROCESS_BINDING_NOT_IMPLEMENTED("url");
     if (moduleName == "util"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(processBindingUtil(globalObject, vm)));
-    if (moduleName == "uv"_s) return JSValue::encode(process->bindingUV());
+    if (moduleName == "uv"_s) RELEASE_AND_RETURN(throwScope, JSValue::encode(process->bindingUV()));
     if (moduleName == "v8"_s) PROCESS_BINDING_NOT_IMPLEMENTED("v8");
     if (moduleName == "zlib"_s) PROCESS_BINDING_NOT_IMPLEMENTED("zlib");
 
@@ -3419,6 +3703,7 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionReallyExit, (JSGlobalObject * globalObj
     }
 
     auto* zigGlobal = defaultGlobalObject(globalObject);
+    suppressExitEvent = true;
     Bun__Process__exit(zigGlobal, exitCode);
     // Main-thread Bun__Process__exit is noreturn. In a worker it returns; the
     // Zig WebWorker.exit() it called requests JSC termination (guarded so it's a
@@ -3524,9 +3809,262 @@ static Process* getProcessObject(JSC::JSGlobalObject* lexicalGlobalObject, JSVal
     return process;
 }
 
+#if OS(LINUX)
+namespace {
+
+struct CgroupInfo {
+    std::string v2Path;
+    std::string v1CpuControllers;
+    std::string v1CpuPath;
+    std::string v1MemoryControllers;
+    std::string v1MemoryPath;
+    bool hasV2 { false };
+    bool hasV1Cpu { false };
+    bool hasV1Memory { false };
+};
+
+static bool readSmallCgroupFile(const char* path, char* buf, size_t bufSize, size_t& outLen)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    size_t total = 0;
+    while (total < bufSize - 1) {
+        ssize_t n = read(fd, buf + total, bufSize - 1 - total);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            close(fd);
+            return false;
+        }
+        if (n == 0)
+            break;
+        total += static_cast<size_t>(n);
+    }
+    close(fd);
+    buf[total] = '\0';
+    outLen = total;
+    return total > 0;
+}
+
+static bool parseCgroupUInt64(std::string_view sv, uint64_t& out)
+{
+    while (!sv.empty() && (sv.back() == '\n' || sv.back() == '\r' || sv.back() == ' ' || sv.back() == '\t'))
+        sv.remove_suffix(1);
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t'))
+        sv.remove_prefix(1);
+    if (sv.empty() || sv == "max")
+        return false;
+    uint64_t val = 0;
+    auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), val);
+    if (ec != std::errc {} || ptr != sv.data() + sv.size())
+        return false;
+    out = val;
+    return true;
+}
+
+static bool parseCgroupInt64(std::string_view sv, int64_t& out)
+{
+    while (!sv.empty() && (sv.back() == '\n' || sv.back() == '\r' || sv.back() == ' ' || sv.back() == '\t'))
+        sv.remove_suffix(1);
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t'))
+        sv.remove_prefix(1);
+    if (sv.empty())
+        return false;
+    int64_t val = 0;
+    auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), val);
+    if (ec != std::errc {} || ptr != sv.data() + sv.size())
+        return false;
+    out = val;
+    return true;
+}
+
+static std::string normalizeCgroupSubpath(std::string_view p)
+{
+    while (!p.empty() && (p.back() == '\r' || p.back() == '\n'))
+        p.remove_suffix(1);
+    if (p == "/")
+        return "";
+    return std::string(p);
+}
+
+static bool containsControllerToken(std::string_view controllers, std::string_view target)
+{
+    size_t start = 0;
+    while (start <= controllers.size()) {
+        size_t comma = controllers.find(',', start);
+        std::string_view token = comma == std::string_view::npos
+            ? controllers.substr(start)
+            : controllers.substr(start, comma - start);
+        if (token == target)
+            return true;
+        if (comma == std::string_view::npos)
+            break;
+        start = comma + 1;
+    }
+    return false;
+}
+
+static CgroupInfo parseProcSelfCgroup()
+{
+    CgroupInfo info;
+    char buf[8192];
+    size_t len = 0;
+    if (!readSmallCgroupFile("/proc/self/cgroup", buf, sizeof(buf), len))
+        return info;
+
+    std::string_view content(buf, len);
+    size_t pos = 0;
+    while (pos < content.size()) {
+        size_t nl = content.find('\n', pos);
+        std::string_view line = nl == std::string_view::npos
+            ? content.substr(pos)
+            : content.substr(pos, nl - pos);
+        pos = nl == std::string_view::npos ? content.size() : nl + 1;
+
+        size_t c1 = line.find(':');
+        if (c1 == std::string_view::npos)
+            continue;
+        size_t c2 = line.find(':', c1 + 1);
+        if (c2 == std::string_view::npos)
+            continue;
+
+        std::string_view hierarchy = line.substr(0, c1);
+        std::string_view controllers = line.substr(c1 + 1, c2 - c1 - 1);
+        std::string_view path = line.substr(c2 + 1);
+
+        if (hierarchy == "0" && controllers.empty()) {
+            info.hasV2 = true;
+            info.v2Path = normalizeCgroupSubpath(path);
+        } else if (!controllers.empty()) {
+            if (containsControllerToken(controllers, "cpu")) {
+                info.hasV1Cpu = true;
+                info.v1CpuControllers = std::string(controllers);
+                info.v1CpuPath = normalizeCgroupSubpath(path);
+            }
+            if (containsControllerToken(controllers, "memory")) {
+                info.hasV1Memory = true;
+                info.v1MemoryControllers = std::string(controllers);
+                info.v1MemoryPath = normalizeCgroupSubpath(path);
+            }
+        }
+    }
+    return info;
+}
+
+} // namespace
+#endif
+
+unsigned getAvailableProcessorCount()
+{
+    unsigned cores = WTF::numberOfProcessorCores();
+#if OS(LINUX)
+    cpu_set_t cs;
+    CPU_ZERO(&cs);
+    if (sched_getaffinity(0, sizeof(cs), &cs) == 0) {
+        int count = CPU_COUNT(&cs);
+        if (count > 0)
+            cores = std::min(cores, static_cast<unsigned>(count));
+    }
+
+    CgroupInfo info = parseProcSelfCgroup();
+    char buf[256];
+    size_t len = 0;
+
+    auto readV1Cpu = [&](const std::string& baseDir, int64_t& quota, int64_t& period) -> bool {
+        if (!readSmallCgroupFile((baseDir + "/cpu.cfs_quota_us").c_str(), buf, sizeof(buf), len))
+            return false;
+        if (!parseCgroupInt64(std::string_view(buf, len), quota))
+            return false;
+        if (!readSmallCgroupFile((baseDir + "/cpu.cfs_period_us").c_str(), buf, sizeof(buf), len))
+            return false;
+        if (!parseCgroupInt64(std::string_view(buf, len), period))
+            return false;
+        return true;
+    };
+
+    if (info.hasV1Cpu) {
+        int64_t quota = -1;
+        int64_t period = 0;
+        bool ok = readV1Cpu("/sys/fs/cgroup/cpu" + info.v1CpuPath, quota, period);
+        if (!ok && info.v1CpuControllers != "cpu")
+            ok = readV1Cpu("/sys/fs/cgroup/" + info.v1CpuControllers + info.v1CpuPath, quota, period);
+        if (ok && quota > 0 && period > 0) {
+            unsigned cgroupCores = static_cast<unsigned>(std::max<int64_t>(1, quota / period));
+            cores = std::min(cores, cgroupCores);
+        }
+    } else if (info.hasV2) {
+        std::string cur = info.v2Path;
+        for (;;) {
+            if (readSmallCgroupFile(("/sys/fs/cgroup" + cur + "/cpu.max").c_str(), buf, sizeof(buf), len)) {
+                std::string_view sv(buf, len);
+                while (!sv.empty() && (sv.back() == '\n' || sv.back() == '\r' || sv.back() == ' '))
+                    sv.remove_suffix(1);
+                size_t sp = sv.find(' ');
+                if (sp != std::string_view::npos) {
+                    uint64_t quota = 0;
+                    uint64_t period = 0;
+                    if (parseCgroupUInt64(sv.substr(0, sp), quota)
+                        && parseCgroupUInt64(sv.substr(sp + 1), period)
+                        && quota > 0 && period > 0) {
+                        unsigned cgroupCores = static_cast<unsigned>(std::max<uint64_t>(1, quota / period));
+                        cores = std::min(cores, cgroupCores);
+                    }
+                }
+            }
+            if (cur.empty())
+                break;
+            size_t slash = cur.rfind('/');
+            if (slash == std::string::npos)
+                cur.clear();
+            else
+                cur.resize(slash);
+        }
+    }
+#endif
+    return std::max(1u, cores);
+}
+
 JSC_DEFINE_HOST_FUNCTION(Process_functionConstrainedMemory, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
-    return JSValue::encode(jsNumber(WTF::ramSize()));
+    uint64_t limit = static_cast<uint64_t>(WTF::ramSize());
+#if OS(LINUX)
+    CgroupInfo info = parseProcSelfCgroup();
+    char buf[256];
+    size_t len = 0;
+
+    auto tryReadMemoryFile = [&](const std::string& path) -> bool {
+        if (readSmallCgroupFile(path.c_str(), buf, sizeof(buf), len)) {
+            uint64_t val = 0;
+            if (parseCgroupUInt64(std::string_view(buf, len), val) && val > 0) {
+                limit = std::min(limit, val);
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (info.hasV1Memory) {
+        if (!tryReadMemoryFile("/sys/fs/cgroup/memory" + info.v1MemoryPath + "/memory.limit_in_bytes")
+            && info.v1MemoryControllers != "memory") {
+            tryReadMemoryFile("/sys/fs/cgroup/" + info.v1MemoryControllers + info.v1MemoryPath + "/memory.limit_in_bytes");
+        }
+    } else if (info.hasV2) {
+        std::string cur = info.v2Path;
+        for (;;) {
+            tryReadMemoryFile("/sys/fs/cgroup" + cur + "/memory.max");
+            tryReadMemoryFile("/sys/fs/cgroup" + cur + "/memory.high");
+            if (cur.empty())
+                break;
+            size_t slash = cur.rfind('/');
+            if (slash == std::string::npos)
+                cur.clear();
+            else
+                cur.resize(slash);
+        }
+    }
+#endif
+    return JSValue::encode(jsNumber(limit));
 }
 
 JSC_DEFINE_HOST_FUNCTION(Process_functionResourceUsage, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
@@ -3778,11 +4316,16 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionMemoryUsage, (JSC::JSGlobalObject * glo
     // }
 
     result->putDirectOffset(vm, 0, JSC::jsNumber(current_rss));
-    result->putDirectOffset(vm, 1, JSC::jsNumber(vm.heap.blockBytesAllocated()));
+    size_t heapTotal = vm.heap.blockBytesAllocated();
+    result->putDirectOffset(vm, 1, JSC::jsNumber(heapTotal));
 
-    // heap.size() loops through every cell...
-    // TODO: add a binding for heap.sizeAfterLastCollection()
-    result->putDirectOffset(vm, 2, JSC::jsNumber(vm.heap.sizeAfterLastEdenCollection()));
+    size_t heapUsed = heapTotal;
+    if (auto scope = WebCore::clientData(vm)->lastCollectionScope()) {
+        heapUsed = *scope == JSC::CollectionScope::Full
+            ? vm.heap.sizeAfterLastFullCollection()
+            : vm.heap.sizeAfterLastEdenCollection();
+    }
+    result->putDirectOffset(vm, 2, JSC::jsNumber(heapUsed));
 
     result->putDirectOffset(vm, 3, JSC::jsNumber(vm.heap.extraMemorySize() + vm.heap.externalMemorySize()));
 
@@ -3942,10 +4485,18 @@ static JSValue Process_stubEmptyArray(VM& vm, JSObject* processObject)
     return JSC::constructEmptyArray(processObject->globalObject(), nullptr);
 }
 
-static JSValue Process_stubEmptySet(VM& vm, JSObject* processObject)
+static JSValue constructAllowedNodeEnvironmentFlags(VM& vm, JSObject* processObject)
 {
     auto* globalObject = processObject->globalObject();
-    return JSSet::create(vm, globalObject->setStructure());
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::JSFunction* createFlags = JSC::JSFunction::create(vm, globalObject, processObjectInternalsCreateAllowedNodeEnvironmentFlagsCodeGenerator(vm), globalObject);
+    JSC::MarkedArgumentBuffer args;
+    JSC::CallData callData = JSC::getCallData(createFlags);
+
+    auto result = JSC::profiledCall(globalObject, ProfilingReason::API, createFlags, callData, globalObject->globalThis(), args);
+    RETURN_IF_EXCEPTION(scope, {});
+    return result;
 }
 
 static JSValue constructMemoryUsage(VM& vm, JSObject* processObject)
@@ -4143,17 +4694,6 @@ static JSValue constructProcessNextTickFn(VM& vm, JSObject* processObject)
     JSGlobalObject* lexicalGlobalObject = processObject->globalObject();
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     return uncheckedDowncast<Process>(processObject)->constructNextTickFn(JSC::getVM(globalObject), globalObject);
-}
-
-JSC_DEFINE_CUSTOM_GETTER(processNoDeprecation, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName name))
-{
-    return JSValue::encode(jsBoolean(Bun__Node__ProcessNoDeprecation));
-}
-
-JSC_DEFINE_CUSTOM_SETTER(setProcessNoDeprecation, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue encodedValue, JSC::PropertyName))
-{
-    Bun__Node__ProcessNoDeprecation = JSC::JSValue::decode(encodedValue).toBoolean(globalObject);
-    return true;
 }
 
 static JSValue constructFeatures(VM& vm, JSObject* processObject)
@@ -4497,7 +5037,7 @@ extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValu
   _debugEnd                        Process_stubEmptyFunction                           Function 0
   _debugProcess                    Process_stubEmptyFunction                           Function 0
   _eval                            processGetEval                                      CustomAccessor
-  _fatalException                  Process_stubEmptyFunction                           Function 1
+  _fatalException                  Process_functionFatalException                      Function 1
   _getActiveHandles                Process_stubFunctionReturningArray                  Function 0
   _getActiveRequests               Process_stubFunctionReturningArray                  Function 0
   _kill                            Process_functionReallyKill                          Function 2
@@ -4508,7 +5048,7 @@ extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValu
   _stopProfilerIdleNotifier        Process_stubEmptyFunction                           Function 0
   _tickCallback                    Process_stubEmptyFunction                           Function 0
   abort                            Process_functionAbort                               Function 1
-  allowedNodeEnvironmentFlags      Process_stubEmptySet                                PropertyCallback
+  allowedNodeEnvironmentFlags      constructAllowedNodeEnvironmentFlags                PropertyCallback
   arch                             constructArch                                       PropertyCallback
   argv                             processArgv                                         CustomAccessor
   argv0                            constructArgv0                                      PropertyCallback
@@ -4541,11 +5081,11 @@ extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValu
   hrtime                           constructProcessHrtimeObject                        PropertyCallback
   isBun                            constructIsBun                                      PropertyCallback
   kill                             Process_functionKill                                Function 2
+  loadEnvFile                      JSBuiltin                                           Builtin|Function 0
   mainModule                       constructMainModuleProperty                         PropertyCallback
   memoryUsage                      constructMemoryUsage                                PropertyCallback
   moduleLoadList                   Process_stubEmptyArray                              PropertyCallback
   nextTick                         constructProcessNextTickFn                          PropertyCallback
-  noDeprecation                    processNoDeprecation                                CustomAccessor
   openStdin                        Process_functionOpenStdin                           Function 0
   pid                              constructPid                                        PropertyCallback
   platform                         constructPlatform                                   PropertyCallback
@@ -4562,7 +5102,6 @@ extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValu
   stderr                           constructStderr                                     PropertyCallback
   stdin                            constructStdin                                      PropertyCallback
   stdout                           constructStdout                                     PropertyCallback
-  throwDeprecation                 processThrowDeprecation                             CustomAccessor
   title                            processTitle                                        CustomAccessor
   umask                            Process_functionUmask                               Function 1
   unref                            Process_unref                                       Function 1
@@ -4576,6 +5115,7 @@ extern "C" void Process__emitErrorEvent(Zig::GlobalObject* global, EncodedJSValu
   getgid                           Process_functiongetgid                              Function 0
   getgroups                        Process_functiongetgroups                           Function 0
   getuid                           Process_functiongetuid                              Function 0
+  initgroups                       Process_functioninitgroups                          Function 2
 
   setegid                          Process_functionsetegid                             Function 1
   seteuid                          Process_functionseteuid                             Function 1
@@ -4621,6 +5161,25 @@ void Process::finishCreation(JSC::VM& vm)
 
     putDirect(vm, vm.propertyNames->toStringTagSymbol, jsString(vm, String("process"_s)), 0);
     putDirect(vm, Identifier::fromString(vm, "_exiting"_s), jsBoolean(false), 0);
+    if (Bun__Node__ProcessNoDeprecation)
+        putDirect(vm, Identifier::fromString(vm, "noDeprecation"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    else
+        putDirect(vm, Identifier::fromString(vm, "noDeprecation"_s), jsBoolean(false), 0);
+    if (Bun__Node__ProcessThrowDeprecation)
+        putDirect(vm, Identifier::fromString(vm, "throwDeprecation"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    if (Bun__Node__ProcessTraceDeprecation)
+        putDirect(vm, Identifier::fromString(vm, "traceDeprecation"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    if (Bun__Node__ProcessTraceWarnings)
+        putDirect(vm, Identifier::fromString(vm, "traceProcessWarnings"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    if (Bun__Node__ProcessPendingDeprecation)
+        putDirect(vm, Identifier::fromString(vm, "pendingDeprecation"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    if (Bun__Node__ProcessNoWarnings)
+        putDirect(vm, Identifier::fromString(vm, "noProcessWarnings"_s), jsBoolean(true), static_cast<unsigned>(JSC::PropertyAttribute::ReadOnly));
+    if (!Bun__NODE_NO_WARNINGS() && !Bun__Node__ProcessNoWarnings) {
+        auto* onWarningFn = JSFunction::create(vm, globalObject(), 1, "onWarning"_s, jsFunction_onWarning, ImplementationVisibility::Private);
+        wrapped().addListener(builtinNames(vm).warningPublicName(), WebCore::JSEventListener::create(*onWarningFn, *this, false, globalObject()->world()), false, false);
+        vm.writeBarrier(this, onWarningFn);
+    }
 }
 
 } // namespace Bun

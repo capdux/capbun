@@ -57,21 +57,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 fn cp_index_of(__container: anytype, __needle: anytype) i32 { const __cp_slice = cp_iter_slice(__container); const __SliceT = @TypeOf(__cp_slice); if (comptime is_string_like(__SliceT) and is_string_like(@TypeOf(__needle))) { if (std.mem.indexOf(u8, to_string_slice(__cp_slice), to_string_slice(__needle))) |__idx| return @intCast(__idx); return -1; } for (__cp_slice, 0..) |__item, __idx| { if (cp_eq(__item, __needle)) return @intCast(__idx); } return -1; }
@@ -361,7 +363,7 @@ pub fn fromAddress(addr: usize, name_bytes: []u8) ?StackLine {
                 const slash_idx = std.mem.lastIndexOfAny(u16, name, (&slash_chars_u16));
                 const start_idx = (if ((slash_idx != null)) (slash_idx.? + 1) else 0);
                 const basename = name[start_idx..];
-                break :name_blk (blk_catch_0: { break :blk_catch_0 ((bun.strings.convertUTF16toUTF8InBuffer(name_bytes, basename)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 null; }); });
+                break :name_blk ((bun.strings.convertUTF16toUTF8InBuffer(name_bytes, basename)) catch null);
 } else null) };
             }
 },
@@ -426,7 +428,7 @@ else => {
 {
                 var ctx = DlIterateContext{ .address = (addr -| 1) };
                 _ = &ctx;
-                _ = (blk_catch_1: { break :blk_catch_1 ((std.posix.dl_iterate_phdr((&ctx), DlIterateError, DlIterateContext.callback)) catch |__ce_1| { _ = &__ce_1;  }); });
+                if (std.posix.dl_iterate_phdr((&ctx), DlIterateError, DlIterateContext.callback)) |_| {} else |__ce_1| { _ = &__ce_1;  }
                 return ctx.result;
             }
 },
@@ -468,7 +470,7 @@ pub const TraceString = struct {
     action: TraceStringAction,
 
 pub fn format(self_ts: TraceString, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-            _ = (blk_catch_2: { break :blk_catch_2 ((encodeTraceString(self_ts, writer)) catch |__ce_2| { _ = &__ce_2; return; }); });
+            if (encodeTraceString(self_ts, writer)) |_| {} else |__ce_2| { _ = &__ce_2; return; }
     }
     pub const Action = TraceStringAction;
 };
@@ -567,6 +569,8 @@ threadlocal var panic_stage: usize = 0;
 threadlocal var inside_native_plugin: ?[*:0]const u8 = null;
 threadlocal var unsupported_uv_function: ?[*:0]const u8 = null;
 pub threadlocal var current_action: ?Action = null;
+threadlocal var prev_dlopen_actions: [4]?Action = .{ null, null, null, null };
+threadlocal var prev_dlopen_depth: usize = 0;
 var before_crash_handlers: std.ArrayListUnmanaged(BeforeCrashHandlerEntry) = .{};
 var before_crash_handlers_mutex: bun.Mutex = .{};
 var suppress_reporting: bool = false;
@@ -671,41 +675,41 @@ _ = bun.maybeHandlePanicDuringProcessReload();
             if ((!has_printed_message)) {
                 _ = Output.flush();
                 _ = Output.Source.Stdio.restore();
-                _ = (blk_catch_3: { break :blk_catch_3 ((writer.writeAll(sep_line)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 std.posix.abort(); }); });
-                _ = (blk_catch_4: { break :blk_catch_4 ((printMetadata(writer)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 @as(void, std.posix.abort()); }); });
+                if (writer.writeAll(sep_line)) |_| {} else |__ce_3| { _ = &__ce_3; _ = std.posix.abort(); }
+                if (printMetadata(writer)) |_| {} else |__ce_4| { _ = &__ce_4; _ = std.posix.abort(); }
                 if (inside_native_plugin) |name| {
                     _ = &name;
                     const fmt: []const u8 = "\nBun has encountered a crash while running the <red><d>\"{s}\"<r> native plugin.\n\nThis indicates either a bug in the native plugin or in Bun.\n";
-                    _ = (blk_catch_5: { break :blk_catch_5 ((writer.print(Output.prettyFmt(fmt, true), .{ name })) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 std.posix.abort(); }); });
+                    if (writer.print(Output.prettyFmt(fmt, true), .{ name })) |_| {} else |__ce_5| { _ = &__ce_5; _ = std.posix.abort(); }
                 } else {
                     if ((bun.analytics.Features.unsupported_uv_function > 0)) {
                         const name = ((unsupported_uv_function) orelse ("<unknown>"));
                         const fmt: []const u8 = "Bun encountered a crash when running a NAPI module that tried to call\nthe <red>{s}<r> libuv function.\n\nBun is actively working on supporting all libuv functions for POSIX\nsystems, please see this issue to track our progress:\n\n<cyan>https://github.com/oven-sh/bun/issues/18546<r>\n\n";
-                        _ = (blk_catch_6: { break :blk_catch_6 ((writer.print(Output.prettyFmt(fmt, true), .{ name })) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 std.posix.abort(); }); });
+                        if (writer.print(Output.prettyFmt(fmt, true), .{ name })) |_| {} else |__ce_6| { _ = &__ce_6; _ = std.posix.abort(); }
                         has_printed_message = true;
                     }
                 }
             } else {
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_7: { break :blk_catch_7 ((writer.writeAll(Output.prettyFmt("<red>", true))) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt("<red>", true))) |_| {} else |__ce_7| { _ = &__ce_7; _ = std.posix.abort(); }
                 }
-                _ = (blk_catch_8: { break :blk_catch_8 ((writer.writeAll("oh no")) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 std.posix.abort(); }); });
+                if (writer.writeAll("oh no")) |_| {} else |__ce_8| { _ = &__ce_8; _ = std.posix.abort(); }
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_9: { break :blk_catch_9 ((writer.writeAll(Output.prettyFmt("<r><d>: multiple threads are crashing<r>\n", true))) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt("<r><d>: multiple threads are crashing<r>\n", true))) |_| {} else |__ce_9| { _ = &__ce_9; _ = std.posix.abort(); }
                 } else {
-                    _ = (blk_catch_10: { break :blk_catch_10 ((writer.writeAll(Output.prettyFmt(": multiple threads are crashing\n", true))) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt(": multiple threads are crashing\n", true))) |_| {} else |__ce_10| { _ = &__ce_10; _ = std.posix.abort(); }
                 }
             }
             if (((reason != .out_of_memory) or debug_trace)) {
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_11: { break :blk_catch_11 ((writer.writeAll(Output.prettyFmt("<red>", true))) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt("<red>", true))) |_| {} else |__ce_11| { _ = &__ce_11; _ = std.posix.abort(); }
                 }
-                _ = (blk_catch_12: { break :blk_catch_12 ((writer.writeAll("panic")) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 std.posix.abort(); }); });
+                if (writer.writeAll("panic")) |_| {} else |__ce_12| { _ = &__ce_12; _ = std.posix.abort(); }
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_13: { break :blk_catch_13 ((writer.writeAll(Output.prettyFmt("<r><d>", true))) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt("<r><d>", true))) |_| {} else |__ce_13| { _ = &__ce_13; _ = std.posix.abort(); }
                 }
                 if (bun.cli.Cli.is_main_thread) {
-                    _ = (blk_catch_14: { break :blk_catch_14 ((writer.writeAll("(main thread)")) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 std.posix.abort(); }); });
+                    if (writer.writeAll("(main thread)")) |_| {} else |__ce_14| { _ = &__ce_14; _ = std.posix.abort(); }
                 } else {
                     switch (bun.Environment.os) {
 .windows => {
@@ -716,9 +720,9 @@ var name: std.os.windows.PWSTR = undefined;
                     break :blk (name[0] != 0);
 
 }))) {
-                        _ = (blk_catch_15: { break :blk_catch_15 ((writer.print("({f})", .{ bun.fmt.utf16(bun.span(name)) })) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 std.posix.abort(); }); });
+                        if (writer.print("({f})", .{ bun.fmt.utf16(bun.span(name)) })) |_| {} else |__ce_15| { _ = &__ce_15; _ = std.posix.abort(); }
                     } else {
-                        _ = (blk_catch_16: { break :blk_catch_16 ((writer.print("(thread {d})", .{ bun.c.GetCurrentThreadId() })) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 std.posix.abort(); }); });
+                        if (writer.print("(thread {d})", .{ bun.c.GetCurrentThreadId() })) |_| {} else |__ce_16| { _ = &__ce_16; _ = std.posix.abort(); }
                     }
 },
 .mac, .linux, .freebsd => {
@@ -729,15 +733,15 @@ _ = @compileError("TODO");
 },
 }
                 }
-                _ = (blk_catch_17: { break :blk_catch_17 ((writer.writeAll(": ")) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 std.posix.abort(); }); });
+                if (writer.writeAll(": ")) |_| {} else |__ce_17| { _ = &__ce_17; _ = std.posix.abort(); }
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_18: { break :blk_catch_18 ((writer.writeAll(Output.prettyFmt("<r>", true))) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 std.posix.abort(); }); });
+                    if (writer.writeAll(Output.prettyFmt("<r>", true))) |_| {} else |__ce_18| { _ = &__ce_18; _ = std.posix.abort(); }
                 }
-                _ = (blk_catch_19: { break :blk_catch_19 ((writer.print("{f}\n", .{ reason })) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 std.posix.abort(); }); });
+                if (writer.print("{f}\n", .{ reason })) |_| {} else |__ce_19| { _ = &__ce_19; _ = std.posix.abort(); }
             }
             if (current_action) |action| {
                 _ = &action;
-                _ = (blk_catch_20: { break :blk_catch_20 ((writer.print("Crashed while {f}\n", .{ action })) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 std.posix.abort(); }); });
+                if (writer.print("Crashed while {f}\n", .{ action })) |_| {} else |__ce_20| { _ = &__ce_20; _ = std.posix.abort(); }
             }
             var addr_buf: [20]usize = undefined;
             _ = &addr_buf;
@@ -772,45 +776,45 @@ _ = @compileError("TODO");
                 break :blk trace.*;
 
 }), WriteStackTraceLimits{  });
-                _ = (blk_catch_21: { break :blk_catch_21 ((trace_str_buf.writer().print("{f}", .{ TraceString{ .trace = trace, .reason = reason, .action = .view_trace } })) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 std.posix.abort(); }); });
+                if (trace_str_buf.writer().print("{f}", .{ TraceString{ .trace = trace, .reason = reason, .action = .view_trace } })) |_| {} else |__ce_21| { _ = &__ce_21; _ = std.posix.abort(); }
             } else {
                 if ((!has_printed_message)) {
                     has_printed_message = true;
-                    _ = (blk_catch_22: { break :blk_catch_22 ((writer.writeAll("oh no")) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 std.posix.abort(); }); });
+                    if (writer.writeAll("oh no")) |_| {} else |__ce_22| { _ = &__ce_22; _ = std.posix.abort(); }
                     if (Output.enable_ansi_colors_stderr) {
-                        _ = (blk_catch_23: { break :blk_catch_23 ((writer.writeAll(Output.prettyFmt("<r><d>:<r> ", true))) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 std.posix.abort(); }); });
+                        if (writer.writeAll(Output.prettyFmt("<r><d>:<r> ", true))) |_| {} else |__ce_23| { _ = &__ce_23; _ = std.posix.abort(); }
                     } else {
-                        _ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll(Output.prettyFmt(": ", true))) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 std.posix.abort(); }); });
+                        if (writer.writeAll(Output.prettyFmt(": ", true))) |_| {} else |__ce_24| { _ = &__ce_24; _ = std.posix.abort(); }
                     }
                     if (inside_native_plugin) |name| {
                         _ = &name;
-                        _ = (blk_catch_25: { break :blk_catch_25 ((writer.print(Output.prettyFmt("Bun has encountered a crash while running the <red><d>\"{s}\"<r> native plugin.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n", true), .{ name })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 std.posix.abort(); }); });
+                        if (writer.print(Output.prettyFmt("Bun has encountered a crash while running the <red><d>\"{s}\"<r> native plugin.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n", true), .{ name })) |_| {} else |__ce_25| { _ = &__ce_25; _ = std.posix.abort(); }
                     } else {
                         if ((bun.analytics.Features.unsupported_uv_function > 0)) {
                             const name = ((unsupported_uv_function) orelse ("<unknown>"));
                             const fmt: []const u8 = "Bun encountered a crash when running a NAPI module that tried to call\nthe <red>{s}<r> libuv function.\n\nBun is actively working on supporting all libuv functions for POSIX\nsystems, please see this issue to track our progress:\n\n<cyan>https://github.com/oven-sh/bun/issues/18546<r>\n\n";
-                            _ = (blk_catch_26: { break :blk_catch_26 ((writer.print(Output.prettyFmt(fmt, true), .{ name })) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 std.posix.abort(); }); });
+                            if (writer.print(Output.prettyFmt(fmt, true), .{ name })) |_| {} else |__ce_26| { _ = &__ce_26; _ = std.posix.abort(); }
                         } else {
                             if ((reason == .out_of_memory)) {
-                                _ = (blk_catch_27: { break :blk_catch_27 ((writer.writeAll("Bun has run out of memory.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n")) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 std.posix.abort(); }); });
+                                if (writer.writeAll("Bun has run out of memory.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n")) |_| {} else |__ce_27| { _ = &__ce_27; _ = std.posix.abort(); }
                             } else {
-                                _ = (blk_catch_28: { break :blk_catch_28 ((writer.writeAll("Bun has crashed. This indicates a bug in Bun, not your code.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n")) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 std.posix.abort(); }); });
+                                if (writer.writeAll("Bun has crashed. This indicates a bug in Bun, not your code.\n\nTo send a redacted crash report to Bun's team,\nplease file a GitHub issue using the link below:\n\n")) |_| {} else |__ce_28| { _ = &__ce_28; _ = std.posix.abort(); }
                             }
                         }
                     }
                 }
                 if (Output.enable_ansi_colors_stderr) {
-                    _ = (blk_catch_29: { break :blk_catch_29 ((writer.print(Output.prettyFmt("<cyan>", true), .{})) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 std.posix.abort(); }); });
+                    if (writer.print(Output.prettyFmt("<cyan>", true), .{})) |_| {} else |__ce_29| { _ = &__ce_29; _ = std.posix.abort(); }
                 }
-                _ = (blk_catch_30: { break :blk_catch_30 ((writer.writeAll(" ")) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 std.posix.abort(); }); });
-                _ = (blk_catch_31: { break :blk_catch_31 ((trace_str_buf.writer().print("{f}", .{ TraceString{ .trace = trace, .reason = reason, .action = .open_issue } })) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 std.posix.abort(); }); });
-                _ = (blk_catch_32: { break :blk_catch_32 ((writer.writeAll(trace_str_buf.slice())) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 std.posix.abort(); }); });
-                _ = (blk_catch_33: { break :blk_catch_33 ((writer.writeAll("\n")) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 std.posix.abort(); }); });
+                if (writer.writeAll(" ")) |_| {} else |__ce_30| { _ = &__ce_30; _ = std.posix.abort(); }
+                if (trace_str_buf.writer().print("{f}", .{ TraceString{ .trace = trace, .reason = reason, .action = .open_issue } })) |_| {} else |__ce_31| { _ = &__ce_31; _ = std.posix.abort(); }
+                if (writer.writeAll(trace_str_buf.slice())) |_| {} else |__ce_32| { _ = &__ce_32; _ = std.posix.abort(); }
+                if (writer.writeAll("\n")) |_| {} else |__ce_33| { _ = &__ce_33; _ = std.posix.abort(); }
             }
             if (Output.enable_ansi_colors_stderr) {
-                _ = (blk_catch_34: { break :blk_catch_34 ((writer.writeAll(Output.prettyFmt("<r>\n", true))) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 std.posix.abort(); }); });
+                if (writer.writeAll(Output.prettyFmt("<r>\n", true))) |_| {} else |__ce_34| { _ = &__ce_34; _ = std.posix.abort(); }
             } else {
-                _ = (blk_catch_35: { break :blk_catch_35 ((writer.writeAll("\n")) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 std.posix.abort(); }); });
+                if (writer.writeAll("\n")) |_| {} else |__ce_35| { _ = &__ce_35; _ = std.posix.abort(); }
             }
         }
         _ = waitForOtherThreadToFinishPanicking();
@@ -833,8 +837,8 @@ if ((panic_stage == 1)) {
         var stderr_w = std.fs.File.stderr().writerStreaming(empty_u8_slice);
         _ = &stderr_w;
         const stderr = (&stderr_w.interface);
-        _ = (blk_catch_36: { break :blk_catch_36 ((stderr.print("\npanic: {f}\n", .{ reason })) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 std.posix.abort(); }); });
-        _ = (blk_catch_37: { break :blk_catch_37 ((stderr.print("panicked during a panic. Aborting.\n", .{})) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 std.posix.abort(); }); });
+        if (stderr.print("\npanic: {f}\n", .{ reason })) |_| {} else |__ce_36| { _ = &__ce_36; _ = std.posix.abort(); }
+        if (stderr.print("panicked during a panic. Aborting.\n", .{})) |_| {} else |__ce_37| { _ = &__ce_37; _ = std.posix.abort(); }
 },
 3 => {
 panic_stage = 4;
@@ -866,7 +870,7 @@ _ = Output.errGeneric("The current working directory was deleted, so that comman
 },
 error.SystemFdQuotaExceeded => {
 if (comptime bun.Environment.isPosix) {
-            const limit_res = (blk_catch_38: { break :blk_catch_38 ((std.posix.getrlimit(.NOFILE)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 null; }); });
+            const limit_res = ((std.posix.getrlimit(.NOFILE)) catch null);
             const limit = (if ((limit_res != null)) limit_res.?.cur else null);
             if (comptime bun.Environment.isMac) {
                 _ = Output.prettyError("<r><red>error<r>: Your computer ran out of file descriptors <d>(<red>SystemFdQuotaExceeded<r><d>)<r>\n\n<d>Current limit: {f}<r>\n\nTo fix this, try running:\n\n  <cyan>sudo launchctl limit maxfiles 2147483646<r>\n  <cyan>ulimit -n 2147483646<r>\n\nThat will only work until you reboot.\n", .{ bun.fmt.nullableFallback(limit, "<unknown>") });
@@ -889,7 +893,7 @@ if (comptime bun.Environment.isPosix) {
 },
 error.ProcessFdQuotaExceeded => {
 if (comptime bun.Environment.isPosix) {
-            const limit_res = (blk_catch_39: { break :blk_catch_39 ((std.posix.getrlimit(.NOFILE)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 null; }); });
+            const limit_res = ((std.posix.getrlimit(.NOFILE)) catch null);
             const limit = (if ((limit_res != null)) limit_res.?.cur else null);
             if (comptime bun.Environment.isMac) {
                 _ = Output.prettyError("\n<r><red>error<r>: bun ran out of file descriptors <d>(<red>ProcessFdQuotaExceeded<r><d>)<r>\n\n<d>Current limit: {f}<r>\n\nTo fix this, try running:\n\n  <cyan>ulimit -n 2147483646<r>\n\nYou may also need to run:\n\n  <cyan>sudo launchctl limit maxfiles 2147483646<r>\n", .{ bun.fmt.nullableFallback(limit, "<unknown>") });
@@ -1038,7 +1042,7 @@ pub fn resetOnPosix() void {
         }
         var act = bun.sys.Sigaction{ .handler = .{ .sigaction = handleSegfaultPosix }, .mask = bun.sys.sigemptyset(), .flags = ((std.posix.SA.SIGINFO | std.posix.SA.RESTART) | std.posix.SA.RESETHAND) };
         _ = &act;
-        _ = (blk_catch_41: { break :blk_catch_41 ((updatePosixSegfaultHandler((&act))) catch |__ce_41| { _ = &__ce_41;  }); });
+        if (updatePosixSegfaultHandler((&act))) |_| {} else |__ce_41| { _ = &__ce_41;  }
 }
 
 pub fn init() void {
@@ -1076,7 +1080,7 @@ pub fn resetSegfaultHandler() void {
         }
         var act = bun.sys.Sigaction{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = bun.sys.sigemptyset(), .flags = 0 };
         _ = &act;
-        _ = (blk_catch_42: { break :blk_catch_42 ((updatePosixSegfaultHandler((&act))) catch |__ce_42| { _ = &__ce_42;  }); });
+        if (updatePosixSegfaultHandler((&act))) |_| {} else |__ce_42| { _ = &__ce_42;  }
 }
 
 pub fn handleSegfaultWindows(info: *windows.EXCEPTION_POINTERS) callconv(.winapi) c_long {
@@ -1328,8 +1332,8 @@ var process: std.os.windows.PROCESS_INFORMATION = undefined;
             const encoded = bun.strings.convertUTF8toUTF16InBuffer(cmd_line.unusedCapacitySlice(), url);
             cmd_line.len = (cmd_line.len + (if (comptime @typeInfo(@TypeOf(encoded.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(encoded.len)) else cp_cast_int(u32, encoded.len)));
         }
-        _ = (blk_catch_43: { break :blk_catch_43 ((cmd_line.appendSlice(std.unicode.utf8ToUtf16LeStringLiteral("/ack'|out-null}catch{}\""))) catch |__ce_43| { _ = &__ce_43; return; }); });
-        _ = (blk_catch_44: { break :blk_catch_44 ((cmd_line.append(0)) catch |__ce_44| { _ = &__ce_44; return; }); });
+        if (cmd_line.appendSlice(std.unicode.utf8ToUtf16LeStringLiteral("/ack'|out-null}catch{}\""))) |_| {} else |__ce_43| { _ = &__ce_43; return; }
+        if (cmd_line.append(0)) |_| {} else |__ce_44| { _ = &__ce_44; return; }
         const cmd_line_slice = cmd_line.buffer[0..(cmd_line.len - 1) :0];
         const spawn_result = std.os.windows.kernel32.CreateProcessW(null, cmd_line_slice, null, null, 1, .{}, null, null, (&startup_info), (&process));
         _ = &spawn_result;
@@ -1352,9 +1356,9 @@ var buf: bun.PathBuffer = undefined;
         const curl = curl_opt.?;
         var cmd_line = CmdLineU8{  };
         _ = &cmd_line;
-        _ = (blk_catch_46: { break :blk_catch_46 ((cmd_line.appendSlice(url)) catch |__ce_46| { _ = &__ce_46; return; }); });
-        _ = (blk_catch_47: { break :blk_catch_47 ((cmd_line.appendSlice("/ack")) catch |__ce_47| { _ = &__ce_47; return; }); });
-        _ = (blk_catch_48: { break :blk_catch_48 ((cmd_line.append(0)) catch |__ce_48| { _ = &__ce_48; return; }); });
+        if (cmd_line.appendSlice(url)) |_| {} else |__ce_46| { _ = &__ce_46; return; }
+        if (cmd_line.appendSlice("/ack")) |_| {} else |__ce_47| { _ = &__ce_47; return; }
+        if (cmd_line.append(0)) |_| {} else |__ce_48| { _ = &__ce_48; return; }
         var argv: [4]?[*:0]const u8 = undefined;
         _ = &argv;
         argv[cp_cast_int(usize, 0)] = curl;
@@ -1455,20 +1459,19 @@ pub fn dumpStackTrace(trace: std.builtin.StackTrace, limits: WriteStackTraceLimi
         _ = &stderr_w;
         const stderr = (&stderr_w.interface);
         if ((!bun.Environment.show_crash_trace)) {
-            _ = (blk_catch_49: { break :blk_catch_49 ((stderr.print("View Debug Trace: {f}\n", .{ TraceString{ .action = .view_trace, .reason = CrashReason{ .zig_error = error.DumpStackTrace }, .trace = (&trace) } })) catch |__ce_49| { _ = &__ce_49;  }); });
+            if (stderr.print("View Debug Trace: {f}\n", .{ TraceString{ .action = .view_trace, .reason = CrashReason{ .zig_error = error.DumpStackTrace }, .trace = (&trace) } })) |_| {} else |__ce_49| { _ = &__ce_49;  }
             return;
         }
         switch (bun.Environment.os) {
 .windows => {
 var dumped = false;
         _ = &dumped;
-        if ((blk_catch_50: { break :blk_catch_50 ((debug.getSelfDebugInfo()) catch |e| { _ = &e; _ = (blk_catch_51: { break :blk_catch_51 ((stderr.print("Unable to dump stack trace: Unable to open debug info: {s}\nFallback trace:\n", .{ @errorName(e) })) catch |__ce_51| { _ = &__ce_51; return; }); });
+        if ((blk_catch_50: { break :blk_catch_50 ((debug.getSelfDebugInfo()) catch |e| { _ = &e; if (stderr.print("Unable to dump stack trace: Unable to open debug info: {s}\nFallback trace:\n", .{ @errorName(e) })) |_| {} else |__ce_51| { _ = &__ce_51; return; }
         break :blk_catch_50 null; }); })) |debug_info| {
             _ = &debug_info;
             dumped = true;
-            _ = (blk_catch_52: { break :blk_catch_52 ((writeStackTrace(trace, stderr, debug_info, std.io.tty.detectConfig(std.fs.File.stderr()), limits)) catch |e| { _ = &e; _ = (blk_catch_53: { break :blk_catch_53 ((stderr.print("Unable to dump stack trace: {s}\nFallback trace:\n", .{ @errorName(e) })) catch |__ce_53| { _ = &__ce_53; return; }); });
-            dumped = false;
-            break :blk_catch_52 @as(void, {}); }); });
+            if (writeStackTrace(trace, stderr, debug_info, std.io.tty.detectConfig(std.fs.File.stderr()), limits)) |_| {} else |e| { _ = &e; if (stderr.print("Unable to dump stack trace: {s}\nFallback trace:\n", .{ @errorName(e) })) |_| {} else |__ce_53| { _ = &__ce_53; return; }
+            dumped = false; }
         }
         if (dumped) {
             return;
@@ -1483,10 +1486,10 @@ if ((!bun.Environment.isDebug)) {
         }
 },
 else => {
-const debug_info = (blk_catch_54: { break :blk_catch_54 ((debug.getSelfDebugInfo()) catch |e| { _ = &e; _ = (blk_catch_55: { break :blk_catch_55 ((stderr.print("Unable to dump stack trace: Unable to open debug info: {s}\n", .{ @errorName(e) })) catch |__ce_55| { _ = &__ce_55; return; }); });
+const debug_info = (blk_catch_54: { break :blk_catch_54 ((debug.getSelfDebugInfo()) catch |e| { _ = &e; if (stderr.print("Unable to dump stack trace: Unable to open debug info: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_55| { _ = &__ce_55; return; }
         return; }); });
-        _ = (blk_catch_56: { break :blk_catch_56 ((writeStackTrace(trace, stderr, debug_info, std.io.tty.detectConfig(std.fs.File.stderr()), limits)) catch |e| { _ = &e; _ = (blk_catch_57: { break :blk_catch_57 ((stderr.print("Unable to dump stack trace: {s}", .{ @errorName(e) })) catch |__ce_57| { _ = &__ce_57; return; }); });
-        return; }); });
+        if (writeStackTrace(trace, stderr, debug_info, std.io.tty.detectConfig(std.fs.File.stderr()), limits)) |_| {} else |e| { _ = &e; if (stderr.print("Unable to dump stack trace: {s}", .{ @errorName(e) })) |_| {} else |__ce_57| { _ = &__ce_57; return; }
+        return; }
         return;
 },
 }
@@ -1502,9 +1505,9 @@ else => posix_programs,
             defer if (!__arena_guard_moved) { __arena_guard_moved = true; const __T = @TypeOf(arena_guard); if (@typeInfo(__T) == .optional) { if (arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = arena_guard; _drop_val.__cp_deinit(); } };
             var sfa = std.heap.stackFallback(16384, arena_guard.val.allocator());
             _ = &sfa;
-            _ = (blk_catch_58: { break :blk_catch_58 ((spawnSymbolizer(program, sfa.get(), (&trace))) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+            if (spawnSymbolizer(program, sfa.get(), (&trace))) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
                 continue;
-            } }); });
+            } }
             return;
         }
 }
@@ -1540,13 +1543,13 @@ else => try bun.selfExePath(),
         var stderr_writer = std.fs.File.stderr().writerStreaming(empty_u8_slice);
         _ = &stderr_writer;
         const stderr = (&stderr_writer.interface);
-        const result = (blk_catch_59: { break :blk_catch_59 ((child.spawnAndWait()) catch |e| { _ = &e; _ = (blk_catch_60: { break :blk_catch_60 ((stderr.print("Failed to invoke command: {f}\n", .{ bun.fmt.fmtSlice(argv.items, " ") })) catch |__ce_60| { _ = &__ce_60;  }); });
+        const result = (blk_catch_59: { break :blk_catch_59 ((child.spawnAndWait()) catch |e| { _ = &e; if (stderr.print("Failed to invoke command: {f}\n", .{ bun.fmt.fmtSlice(argv.items, " ") })) |_| {} else |__ce_60| { _ = &__ce_60;  }
         if (bun.Environment.isWindows) {
-            _ = (blk_catch_61: { break :blk_catch_61 ((stderr.print("(You can compile pdb-addr2line from https://github.com/oven-sh/bun.report, cd pdb-addr2line && cargo build)\n", .{})) catch |__ce_61| { _ = &__ce_61;  }); });
+            if (stderr.print("(You can compile pdb-addr2line from https://github.com/oven-sh/bun.report, cd pdb-addr2line && cargo build)\n", .{})) |_| {} else |__ce_61| { _ = &__ce_61;  }
         }
         return e; }); });
         if (((result != .Exited) or (result.Exited != 0))) {
-            _ = (blk_catch_62: { break :blk_catch_62 ((stderr.print("Failed to invoke command: {f}\n", .{ bun.fmt.fmtSlice(argv.items, " ") })) catch |__ce_62| { _ = &__ce_62;  }); });
+            if (stderr.print("Failed to invoke command: {f}\n", .{ bun.fmt.fmtSlice(argv.items, " ") })) |_| {} else |__ce_62| { _ = &__ce_62;  }
         }
 }
 
@@ -1565,7 +1568,7 @@ pub fn suppressCoreDumpsIfNecessary() void {
             _ = &existing_limit;
             if (((existing_limit.cur > 0) or (existing_limit.cur == std.posix.RLIM.INFINITY))) {
                 existing_limit.cur = 0;
-                _ = (blk_catch_64: { break :blk_catch_64 ((std.posix.setrlimit(.CORE, existing_limit)) catch |__ce_64| { _ = &__ce_64;  }); });
+                if (std.posix.setrlimit(.CORE, existing_limit)) |_| {} else |__ce_64| { _ = &__ce_64;  }
             }
         }
 }
@@ -1580,7 +1583,7 @@ pub fn PreCrashWrapper(comptime T: type, comptime handler: *const fn (*T) anyerr
 
 pub fn onCrash(opaque_ptr: *anyopaque) void {
             {
-                _ = (blk_catch_0: { break :blk_catch_0 ((handler(@as(*T, @ptrCast(@alignCast(opaque_ptr))))) catch |err| { _ = &err; break :blk_catch_0 bun.handleErrorReturnTrace(err, @errorReturnTrace()); }); });
+                if (handler(@as(*T, @ptrCast(@alignCast(opaque_ptr))))) |_| {} else |err| { _ = &err; _ = bun.handleErrorReturnTrace(err, @errorReturnTrace()); }
             }
     }
 };
@@ -1693,17 +1696,17 @@ pub fn writeStackTrace(stack_trace: std.builtin.StackTrace, out_stream: *std.Io.
         }
         if ((stack_trace.index > stack_trace.instruction_addresses.len)) {
             const dropped_frames = (stack_trace.index - stack_trace.instruction_addresses.len);
-            _ = (blk_catch_65: { break :blk_catch_65 ((tty_config.setColor(out_stream, .bold)) catch |__ce_65| { _ = &__ce_65;  }); });
+            if (tty_config.setColor(out_stream, .bold)) |_| {} else |__ce_65| { _ = &__ce_65;  }
             _ = try out_stream.print("({d} additional stack frames not recorded...)\n", .{ dropped_frames });
-            _ = (blk_catch_66: { break :blk_catch_66 ((tty_config.setColor(out_stream, .reset)) catch |__ce_66| { _ = &__ce_66;  }); });
+            if (tty_config.setColor(out_stream, .reset)) |_| {} else |__ce_66| { _ = &__ce_66;  }
         } else {
             if ((frames_left != 0)) {
-                _ = (blk_catch_67: { break :blk_catch_67 ((tty_config.setColor(out_stream, .bold)) catch |__ce_67| { _ = &__ce_67;  }); });
+                if (tty_config.setColor(out_stream, .bold)) |_| {} else |__ce_67| { _ = &__ce_67;  }
                 _ = try out_stream.print("({d} additional stack frames skipped...)\n", .{ frames_left });
-                _ = (blk_catch_68: { break :blk_catch_68 ((tty_config.setColor(out_stream, .reset)) catch |__ce_68| { _ = &__ce_68;  }); });
+                if (tty_config.setColor(out_stream, .reset)) |_| {} else |__ce_68| { _ = &__ce_68;  }
             }
         }
-        _ = (blk_catch_69: { break :blk_catch_69 ((out_stream.writeAll("\n")) catch |__ce_69| { _ = &__ce_69;  }); });
+        if (out_stream.writeAll("\n")) |_| {} else |__ce_69| { _ = &__ce_69;  }
 }
 
 pub fn getSourceAtAddress(debug_info: *debug.SelfInfo, address: usize) !?SourceAtAddress {
@@ -1760,16 +1763,15 @@ pub fn printLineInfo(out_stream: *std.Io.Writer, source_location: ?SourceLocatio
             _ = &sl;
             var line_printed = true;
             _ = &line_printed;
-            _ = (blk_catch_72: { break :blk_catch_72 ((printLineFromFileAnyOs(out_stream, tty_config, sl)) catch |e| { _ = &e; line_printed = false;
-            break :blk_catch_72 @as(void, (switch (e) {
+            if (printLineFromFileAnyOs(out_stream, tty_config, sl)) |_| {} else |e| { _ = &e; line_printed = false;
+            switch (e) {
 error.EndOfFile, error.FileNotFound, error.BadPathName, error.AccessDenied => {
-{
-            }
+
 },
 else => {
 return e;
 },
-})); }); });
+} }
             if (((line_printed and (sl.column > 0)) and (tty_config == .no_color))) {
                 const space_needed = (if (comptime @typeInfo(@TypeOf((sl.column - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((sl.column - 1))) else cp_cast_int(usize, (sl.column - 1)));
                 _ = try out_stream.splatByteAll(32, space_needed);
@@ -1824,23 +1826,23 @@ pub fn printLineFromFileAnyOs(out_stream: anytype, tty_config: std.io.tty.Config
             _ = &pos;
             const line = slice[0..pos];
             _ = std.mem.replaceScalar(u8, line, 9, 32);
-            _ = (blk_catch_73: { break :blk_catch_73 ((fbs.writer().writeAll(line)) catch |__ce_73| { _ = &__ce_73;  }); });
+            if (fbs.writer().writeAll(line)) |_| {} else |__ce_73| { _ = &__ce_73;  }
             break :read_line;
         } else {
             _ = std.mem.replaceScalar(u8, slice, 9, 32);
-            _ = (blk_catch_74: { break :blk_catch_74 ((fbs.writer().writeAll(slice)) catch |__ce_74| { _ = &__ce_74; break :read_line; }); });
+            if (fbs.writer().writeAll(slice)) |_| {} else |__ce_74| { _ = &__ce_74; break :read_line; }
             while ((amt_read == buf.len)) {
                 amt_read = try f_guard.val.read(buf[0..]);
                 if (bun.strings.indexOfChar(buf[0..amt_read], 10)) |pos| {
                     _ = &pos;
                     const line = buf[0..pos];
                     _ = std.mem.replaceScalar(u8, line, 9, 32);
-                    _ = (blk_catch_75: { break :blk_catch_75 ((fbs.writer().writeAll(line)) catch |__ce_75| { _ = &__ce_75; break :read_line; }); });
+                    if (fbs.writer().writeAll(line)) |_| {} else |__ce_75| { _ = &__ce_75; break :read_line; }
                     break :read_line;
                 } else {
                     const line = buf[0..amt_read];
                     _ = std.mem.replaceScalar(u8, line, 9, 32);
-                    _ = (blk_catch_76: { break :blk_catch_76 ((fbs.writer().writeAll(line)) catch |__ce_76| { _ = &__ce_76; break :read_line; }); });
+                    if (fbs.writer().writeAll(line)) |_| {} else |__ce_76| { _ = &__ce_76; break :read_line; }
                 }
             }
             break :read_line;
@@ -1928,20 +1930,31 @@ pub export fn CrashHandler__unsupportedUVFunction(name: ?[*:0]const u8) callconv
 }
 
 pub export fn Bun__crashHandler(message_ptr: [*]u8, message_len: usize) noreturn {
-        _ = crashHandler(CrashReason{ .panic = (blk: {
-        break :blk message_ptr[0..message_len];
+        const len = message_len;
+        const msg = (blk: {
+        break :blk message_ptr[0..len];
 
-}) }, null, @returnAddress());
+});
+        _ = crashHandler(CrashReason{ .panic = msg }, null, @returnAddress());
 }
 
 pub export fn CrashHandler__setDlOpenAction(action: ?[*:0]const u8) void {
         if (action) |str| {
             _ = &str;
-            _ = bun.debugAssert((current_action == null));
+            if ((prev_dlopen_depth < 4)) {
+                prev_dlopen_actions[cp_cast_int(usize, prev_dlopen_depth)] = current_action;
+                prev_dlopen_depth = (prev_dlopen_depth + 1);
+            }
             current_action = Action{ .dlopen = bun.sliceTo(str, 0) };
         } else {
             _ = bun.debugAssert(((current_action != null) and (current_action.? == .dlopen)));
-            current_action = null;
+            if ((prev_dlopen_depth > 0)) {
+                prev_dlopen_depth = (prev_dlopen_depth - 1);
+                current_action = prev_dlopen_actions[@as(usize, @intCast(prev_dlopen_depth))];
+                prev_dlopen_actions[cp_cast_int(usize, prev_dlopen_depth)] = null;
+            } else {
+                current_action = null;
+            }
         }
 }
 

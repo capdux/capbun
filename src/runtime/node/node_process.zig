@@ -561,7 +561,11 @@ else => unreachable,
 }
 
 pub export fn Bun__NODE_NO_WARNINGS() callconv(.c) bool {
-        return bun.feature_flag.NODE_NO_WARNINGS.get();
+        if (bun.getenvZ("NODE_NO_WARNINGS")) |val| {
+            _ = &val;
+            return strings.eqlComptime(val, "1");
+        }
+        return false;
 }
 
 pub export fn Bun__suppressCrashOnProcessKillSelfIfDesired() callconv(.c) void {

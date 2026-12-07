@@ -1022,7 +1022,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 return true;
             }
             let total_written: u64 = 0;
-            const to_write = if (_.end_len > 0) @min(@as(Blob.SizeType, @truncate(write_offset)), @as(Blob.SizeType, _.buffer.len - 1)) else 0;
+            const to_write = if (_.end_len > 0) @min(@as(Blob.SizeType, @truncate(write_offset)), @as(Blob.SizeType, @truncate(_.readableSlice().len - 1))) else 0;
             const chunk = _.readableSlice()[to_write..];
             if (chunk.len == 0) {
                 if (_.done) {
@@ -1039,6 +1039,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
                 total_written = chunk.len;
                 if (_.requested_end) {
                     if (res := _.res) { res.clearOnWritable(); }
+                    _.markDone();
                     _.signal.close(null);
                     _.flushPromise() catch {};
                     _.pending.result = .{ .owned = _.pending.consumed };
@@ -1150,6 +1151,11 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 
         fn write(*_, data: Result): Result.Writable {
             if (_.done || _.requested_end) { return .{ .owned = 0 }; }
+            if (_.res == null || _.res.?.hasResponded()) {
+                _.signal.close(null);
+                _.markDone();
+                return .done;
+            }
             const bytes = data.slice();
             const len = @as(Blob.SizeType, @truncate(bytes.len));
             log("write({d})", .{bytes.len});
@@ -1286,6 +1292,9 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.end_len = readable.len;
             if (readable.len > 0) {
                 if (!_.send(readable)) {
+                    if (prom := _.pending_flush) {
+                        return .{ .result = prom.toJS() };
+                    }
                     _.pending_flush = jsc.JSPromise.create(globalThis);
                     _.globalThis = globalThis;
                     const value = _.pending_flush.?.toJS();
@@ -1328,7 +1337,10 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             _.pending.deinit();
             _.finalize();
             if (!_.signal.isDead()) {
-                _.signal.close(null);
+                const ptr = unsafe { @as(JSValue, @enumFromInt(@intFromPtr(_.signal.ptr.?))) };
+                _.signal.clear();
+                let reason: CommonAbortReason = .ConnectionClosed;
+                JSSink.onClose(ptr, reason.toJS(_.globalThis));
             }
         }
 

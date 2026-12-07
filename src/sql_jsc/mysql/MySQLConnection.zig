@@ -435,6 +435,33 @@ pub fn upgradeToTLS(self: *MySQLConnection) FlushQueueError!void {
             {
                 (new_socket.ext(@TypeOf(_js_mysql_conn_ptr_sample))).* = self.getJSConnection();
             }
+            if ((((self.@"#ssl_mode" == .verify_ca) or (self.@"#ssl_mode" == .verify_full)) and (self.@"#tls_config".reject_unauthorized != 0))) {
+                const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+                break :blk @ptrCast(new_socket.getNativeHandle());
+
+});
+                _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+            }
+            if (((self.@"#ssl_mode" == .verify_full) and (self.@"#tls_config".reject_unauthorized != 0))) {
+                if (((sni) orelse (self.@"#tls_config".server_name))) |host_cstr| {
+                    _ = &host_cstr;
+                    const host = std.mem.span(host_cstr);
+                    if ((host.len > 0)) {
+                        const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+                        break :blk @ptrCast(new_socket.getNativeHandle());
+
+});
+                        if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                            _ = &param;
+                            if ((((std.net.Address.parseIp(host, 0)) catch null) != null)) {
+                                _ = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, host_cstr);
+                            } else {
+                                _ = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, host_cstr, host.len);
+                            }
+                        }
+                    }
+                }
+            }
             self.@"#socket" = Socket{ .SocketTLS = .{ .socket = .{ .connected = new_socket } } };
             _ = new_socket.startTLSHandshake();
         }
@@ -463,7 +490,13 @@ pub fn doHandshake(self: *MySQLConnection, success: i32, ssl_error: uws.us_bun_v
             self.@"#tls_status" = .ssl_ok;
             if ((self.@"#tls_config".reject_unauthorized != 0)) {
                 switch (self.@"#ssl_mode") {
-.verify_ca, .verify_full => {
+.verify_ca => {
+if ((ssl_error.error_no != 0)) {
+                    self.@"#tls_status" = .ssl_failed;
+                    return false;
+                }
+},
+.verify_full => {
 if ((ssl_error.error_no != 0)) {
                     self.@"#tls_status" = .ssl_failed;
                     return false;
@@ -527,7 +560,7 @@ pub fn readAndProcessData(self: *MySQLConnection, data: []const u8) anyerror!voi
                 self.@"#read_buffer".head = 0;
                 self.@"#last_message_start" = 0;
                 self.@"#read_buffer".byte_list.len = 0;
-                if (self.@"#read_buffer".write(bun.default_allocator, data[offset..])) |_| {} else |__ce_2| { _ = &__ce_2; @panic("failed to write to read buffer"); }
+                if (self.@"#read_buffer".write(bun.default_allocator, data[offset..])) |_| {} else |__ce_3| { _ = &__ce_3; @panic("failed to write to read buffer"); }
             } else {
                 if (comptime bun.Environment.allow_assert) {
                     _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
@@ -537,7 +570,7 @@ pub fn readAndProcessData(self: *MySQLConnection, data: []const u8) anyerror!voi
             return;
         }
         self.@"#read_buffer".head = self.@"#last_message_start";
-        if (self.@"#read_buffer".write(bun.default_allocator, data)) |_| {} else |__ce_3| { _ = &__ce_3; @panic("failed to write to read buffer"); }
+        if (self.@"#read_buffer".write(bun.default_allocator, data)) |_| {} else |__ce_4| { _ = &__ce_4; @panic("failed to write to read buffer"); }
         if (self.processPackets(Reader, self.bufferedReader())) |_| {} else |e| { _ = &e; _ = debug("processPackets with buffer: {s}", .{ @errorName(e) });
         if ((e != error.ShortRead)) {
             if (comptime bun.Environment.allow_assert) {
@@ -567,7 +600,7 @@ pub fn processPackets(self: *MySQLConnection, comptime Context: type, reader: Ne
             const header_length = header.length;
             const packet_length: usize = (header_length + PacketHeader.size);
             _ = debug("sequence_id: {d} header: {d}", .{ self.@"#sequence_id", header_length });
-            if (reader.ensureCapacity(packet_length)) |_| {} else |__ce_5| { _ = &__ce_5; return AnyMySQLError.Error.ShortRead; }
+            if (reader.ensureCapacity(packet_length)) |_| {} else |__ce_6| { _ = &__ce_6; return AnyMySQLError.Error.ShortRead; }
             defer {
             _ = reader.setOffsetFromStart(packet_length);
             }
@@ -859,7 +892,7 @@ _ = try self.handleResultSet(Context, reader, header_length);
 .failed => {
 defer {
             {
-                if (self.flushQueue()) |_| {} else |__ce_6| { _ = &__ce_6;  }
+                if (self.flushQueue()) |_| {} else |__ce_7| { _ = &__ce_7;  }
             }
             }
             self.@"#flags".is_ready_for_query = true;
@@ -1075,7 +1108,7 @@ pub fn handleResultSetOK(self: *MySQLConnection, request: *JSMySQLQuery, stateme
         _ = debug("handleResultSetOK: {d} {}", .{ status_flags.toInt(), is_last_result });
         defer {
         {
-            if (self.flushQueue()) |_| {} else |__ce_7| { _ = &__ce_7;  }
+            if (self.flushQueue()) |_| {} else |__ce_8| { _ = &__ce_8;  }
         }
         }
         self.@"#flags".is_ready_for_query = is_last_result;
@@ -1121,7 +1154,7 @@ var err_pkt = ErrorPacket{  };
         defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
         defer {
         {
-            if (self.flushQueue()) |_| {} else |__ce_8| { _ = &__ce_8;  }
+            if (self.flushQueue()) |_| {} else |__ce_9| { _ = &__ce_9;  }
         }
         }
         if (request.getStatement()) |statement| {

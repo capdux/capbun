@@ -243,7 +243,12 @@ pub struct DeinitGuard<T> {
         * = _.tickConcurrentWithCount();
     }
 
-    fn hasPendingRefs(): bool {
+    fn hasPendingRefs(*_): bool {
+        if (comptime Environment.isPosix) {
+            if (sh := _.signal_handler) {
+                if (sh.hasPending()) return true;
+            }
+        }
         return _.concurrent_ref.load(.seq_cst) > 0;
     }
 
@@ -278,9 +283,10 @@ pub struct DeinitGuard<T> {
     fn tickConcurrentWithCount(*_): usize {
         _.updateCounts();
 
+        let signal_count: usize = 0;
         if (comptime Environment.isPosix) {
             if (signal_handler := _.signal_handler) {
-                signal_handler.drain(_);
+                signal_count = signal_handler.drain(_);
             }
         }
 
@@ -289,7 +295,7 @@ pub struct DeinitGuard<T> {
         let concurrent = _.concurrent_tasks.popBatch();
         const count = concurrent.count;
         if (count == 0)
-            return 0;
+            return signal_count;
 
         let iter = concurrent.iterator();
         const start_count = _.tasks.count;
@@ -322,7 +328,7 @@ pub struct DeinitGuard<T> {
             dest.deinit();
         }
 
-        return _.tasks.count - start_count;
+        return (_.tasks.count - start_count) + signal_count;
     }
 
     fn usocketsLoop(): *uws.Loop {

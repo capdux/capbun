@@ -343,7 +343,15 @@ JSC_DEFINE_CUSTOM_SETTER(jsRequireCacheSetter,
     if (!thisObject)
         return false;
 
-    thisObject->putDirect(globalObject->vm(), propertyName, JSValue::decode(value), 0);
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::PropertyDescriptor descriptor(JSValue::decode(value), 0);
+    bool result = thisObject->methodTable()->defineOwnProperty(thisObject, globalObject, propertyName, descriptor, true);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (!result) {
+        throwTypeError(globalObject, scope, "Cannot define property"_s);
+        return false;
+    }
     return true;
 }
 
@@ -361,7 +369,15 @@ JSC_DEFINE_CUSTOM_SETTER(jsRequireExtensionsSetter,
     if (!thisObject)
         return false;
 
-    thisObject->putDirect(globalObject->vm(), propertyName, JSValue::decode(value), 0);
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::PropertyDescriptor descriptor(JSValue::decode(value), 0);
+    bool result = thisObject->methodTable()->defineOwnProperty(thisObject, globalObject, propertyName, descriptor, true);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (!result) {
+        throwTypeError(globalObject, scope, "Cannot define property"_s);
+        return false;
+    }
     return true;
 }
 

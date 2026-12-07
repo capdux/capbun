@@ -37,10 +37,13 @@ extern "C" void Request__setInternalEventCallback(void*, EncodedJSValue, JSC::JS
 extern "C" void Request__setTimeout(void*, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" bool NodeHTTPResponse__setTimeout(void*, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
+extern "C" void Bun__NodeHTTPResponse_markUpgradedDisplaced(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_setQueued(void* zigResponse, bool queued);
+extern "C" void Bun__NodeHTTPResponse_onTrailer(void* response, const char* name, size_t nameLen, const char* value, size_t valueLen);
 extern "C" void Server__setIdleTimeout(EncodedJSValue, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" EncodedJSValue Server__setAppFlags(JSC::JSGlobalObject*, EncodedJSValue, bool require_host_header, bool use_strict_method_validation);
 extern "C" EncodedJSValue Server__setOnClientError(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
+extern "C" EncodedJSValue Server__setOnTlsClientError(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setOnConnection(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setMaxHTTPHeaderSize(JSC::JSGlobalObject*, EncodedJSValue, uint64_t);
 extern "C" EncodedJSValue Server__setMaxHeadersCount(JSC::JSGlobalObject*, EncodedJSValue, uint64_t);
@@ -386,10 +389,10 @@ static EncodedJSValue assignHeadersFromUWebSockets(uWS::HttpRequest* request, JS
 template<bool isSSL>
 static void assignOnNodeJSCompat(uWS::TemplatedApp<isSSL>* app)
 {
-    app->setOnSocketClosed([](void* socketData, int is_ssl, struct us_socket_t* rawSocket) -> void {
+    app->setOnSocketClosed([](void* socketData, int is_ssl, struct us_socket_t* rawSocket, int closeReason) -> void {
         auto* socket = reinterpret_cast<JSNodeHTTPServerSocket*>(socketData);
         ASSERT(rawSocket == socket->socket || socket->socket == nullptr);
-        socket->onClose();
+        socket->onClose(closeReason);
     });
     app->setOnSocketDrain([](void* socketData, int is_ssl, struct us_socket_t* rawSocket) -> void {
         auto* socket = reinterpret_cast<JSNodeHTTPServerSocket*>(socketData);
@@ -407,10 +410,16 @@ static void assignOnNodeJSCompat(uWS::TemplatedApp<isSSL>* app)
         socket->socket = rawSocket;
         socket->upgraded = true;
         if (auto* res = socket->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
-            Bun__NodeHTTPResponse_markDisplaced(res->m_ctx);
+            Bun__NodeHTTPResponse_markUpgradedDisplaced(res->m_ctx);
         }
         socket->clearPipelinedResponses();
     });
+    app->setOnHeadersStart([](void* socketData, int is_ssl, struct us_socket_t* rawSocket) -> void {
+        auto* socket = reinterpret_cast<JSNodeHTTPServerSocket*>(socketData);
+        ASSERT(rawSocket == socket->socket || socket->socket == nullptr);
+        socket->onHeadersStart();
+    });
+    app->setOnTrailer(Bun__NodeHTTPResponse_onTrailer);
 }
 
 extern "C" void NodeHTTP_assignOnNodeJSCompat(bool is_ssl, void* uws_app)
@@ -738,6 +747,22 @@ extern "C" bool NodeHTTPServer__writeHead_https(
     return NodeHTTPServer__writeHead<true>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response);
 }
 
+extern "C" void NodeHTTPResponse__writeInformational_http(
+    const char* data,
+    size_t length,
+    uWS::HttpResponse<false>* response)
+{
+    response->uWS::AsyncSocket<false>::write(data, static_cast<int>(length));
+}
+
+extern "C" void NodeHTTPResponse__writeInformational_https(
+    const char* data,
+    size_t length,
+    uWS::HttpResponse<true>* response)
+{
+    response->uWS::AsyncSocket<true>::write(data, static_cast<int>(length));
+}
+
 template<bool isSSL>
 static void NodeHTTPResponse__resetForPipelineImpl(
     uWS::HttpResponse<isSSL>* response,
@@ -981,6 +1006,7 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPSetCustomOptions, (JSGlobalObject * globalObject,
     JSValue maxHeaderSize = callFrame->uncheckedArgument(3);
     JSValue callback = callFrame->uncheckedArgument(4);
     JSValue onConnectionCallback = callFrame->argumentCount() >= 6 ? callFrame->argument(5) : JSValue{};
+    JSValue onTlsClientErrorCallback = callFrame->argumentCount() >= 7 ? callFrame->argument(6) : JSValue{};
 
     double maxHeaderSizeNumber = maxHeaderSize.toNumber(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
@@ -1005,6 +1031,11 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPSetCustomOptions, (JSGlobalObject * globalObject,
 
     if (onConnectionCallback && onConnectionCallback.isCallable()) {
         Server__setOnConnection(globalObject, JSValue::encode(serverValue), JSValue::encode(onConnectionCallback));
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    if (onTlsClientErrorCallback && onTlsClientErrorCallback.isCallable()) {
+        Server__setOnTlsClientError(globalObject, JSValue::encode(serverValue), JSValue::encode(onTlsClientErrorCallback));
         RETURN_IF_EXCEPTION(scope, {});
     }
 

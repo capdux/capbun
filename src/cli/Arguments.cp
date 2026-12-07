@@ -153,6 +153,11 @@ pub const runtime_params_ = [
     clap.parseParam("--expose-internals") catch unreachable,
     clap.parseParam("--no-deprecation                  Suppress all reporting of the custom deprecation.") catch unreachable,
     clap.parseParam("--throw-deprecation               Determine whether or not deprecation warnings result in errors.") catch unreachable,
+    clap.parseParam("--trace-deprecation               Print stack traces for deprecations.") catch unreachable,
+    clap.parseParam("--trace-warnings                  Print stack traces for process warnings (including deprecations).") catch unreachable,
+    clap.parseParam("--pending-deprecation             Emit pending deprecation warnings.") catch unreachable,
+    clap.parseParam("--no-warnings                     Silence all process warnings.") catch unreachable,
+    clap.parseParam("--disable-warning <STR>...        Silence specific process warnings by code or type.") catch unreachable,
     clap.parseParam("--title <STR>                     Set the process title") catch unreachable,
     clap.parseParam("--zero-fill-buffers                Boolean to force Buffer.allocUnsafe(size) to be zero-filled.") catch unreachable,
     clap.parseParam("--use-system-ca                   Use the system's trusted certificate authorities") catch unreachable,
@@ -1162,6 +1167,30 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.flag("--throw-deprecation")) {
             Bun__Node__ProcessThrowDeprecation = true;
         }
+        if (args.flag("--trace-deprecation")) {
+            Bun__Node__ProcessTraceDeprecation = true;
+        }
+        if (args.flag("--trace-warnings")) {
+            Bun__Node__ProcessTraceWarnings = true;
+        }
+        if (args.flag("--pending-deprecation")) {
+            Bun__Node__ProcessPendingDeprecation = true;
+        }
+        if (args.flag("--no-warnings")) {
+            Bun__Node__ProcessNoWarnings = true;
+        }
+        const disable_warning_opts = args.options("--disable-warning");
+        if (disable_warning_opts.len > 0) {
+            disabled_warnings.clearRetainingCapacity();
+            for (entry of disable_warning_opts) {
+                let it = std.mem.splitScalar(u8, entry, ',');
+                while (part := it.next()) {
+                    if (part.len > 0) {
+                        disabled_warnings.append(bun.default_allocator, part) catch bun.outOfMemory();
+                    }
+                }
+            }
+        }
         if (title := args.option("--title")) {
             CLI.Bun__Node__ProcessTitle = title;
         }
@@ -1875,6 +1904,23 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 export let Bun__Node__ZeroFillBuffers = false;
 export let Bun__Node__ProcessNoDeprecation = false;
 export let Bun__Node__ProcessThrowDeprecation = false;
+export let Bun__Node__ProcessTraceDeprecation = false;
+export let Bun__Node__ProcessTraceWarnings = false;
+export let Bun__Node__ProcessPendingDeprecation = false;
+export let Bun__Node__ProcessNoWarnings = false;
+
+let disabled_warnings: std.ArrayListUnmanaged([]const u8) = .empty;
+
+@export pub fn Bun__Node__isWarningDisabled(name_ptr: [*]const u8, name_len: usize, code_ptr: [*]const u8, code_len: usize): bool {
+    if (disabled_warnings.items.len == 0) return false;
+    const name = if (name_len > 0) unsafe { name_ptr[0..name_len] } else "";
+    const code = if (code_len > 0) unsafe { code_ptr[0..code_len] } else "";
+    for (item of disabled_warnings.items) {
+        if (name.len > 0 && strings.eql(item, name)) return true;
+        if (code.len > 0 && strings.eql(item, code)) return true;
+    }
+    return false;
+}
 
 pub enum BunCAStore: u8 { bundled, openssl, system }
 pub export let Bun__Node__CAStore: BunCAStore = .bundled;

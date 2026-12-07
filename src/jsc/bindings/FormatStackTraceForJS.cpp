@@ -208,7 +208,8 @@ WTF::String formatStackTrace(
     OrdinalNumber& column,
     WTF::String& sourceURL,
     Vector<JSC::StackFrame>& stackTrace,
-    JSC::JSObject* errorInstance)
+    JSC::JSObject* errorInstance,
+    std::optional<Zig::FinalizerSafety> finalizerSafety)
 {
     WTF::StringBuilder sb;
 
@@ -365,7 +366,7 @@ WTF::String formatStackTrace(
             }
         }
 
-        WTF::String functionName = Zig::functionName(vm, globalObjectForFrame, frame, errorInstance ? Zig::FinalizerSafety::NotInFinalizer : Zig::FinalizerSafety::MustNotTriggerGC, &flags);
+        WTF::String functionName = Zig::functionName(vm, globalObjectForFrame, frame, finalizerSafety.value_or(errorInstance ? Zig::FinalizerSafety::NotInFinalizer : Zig::FinalizerSafety::MustNotTriggerGC), &flags);
         OrdinalNumber originalLine = {};
         OrdinalNumber originalColumn = {};
         OrdinalNumber displayLine = {};

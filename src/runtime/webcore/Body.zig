@@ -1066,6 +1066,7 @@ pub fn toErrorInstance(self: *Value, e: ValueError, global: *JSGlobalObject) bun
                     _ = onReceiveValue(locked.task.?, self);
                 }
                 if (was_disturbed) {
+                    _ = self.Error.deinit();
                     self.* = .Used;
                 }
                 return;

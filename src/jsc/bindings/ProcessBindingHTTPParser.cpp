@@ -6,34 +6,40 @@ namespace Bun {
 
 using namespace JSC;
 
-static JSValue ProcessBindingHTTPParser_methods(VM& vm, JSObject* binding)
+void initProcessBindingHTTPParserProperties(JSGlobalObject* globalObject, ProcessBindingHTTPParser* binding)
 {
-    JSGlobalObject* globalObject = binding->globalObject();
+    VM& vm = JSC::getVM(globalObject);
+    auto methodsId = Identifier::fromString(vm, "methods"_s);
+    if (binding->getDirect(vm, methodsId))
+        return;
+
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
 
     JSArray* methods = constructEmptyArray(globalObject, nullptr, 35);
+    RETURN_IF_EXCEPTION(throwScope, );
 
     int index = 0;
 #define FOR_EACH_METHOD(num, name, string) \
-    methods->putDirectIndex(globalObject, index++, jsString(vm, #string##_str));
+    methods->putDirectIndex(globalObject, index++, jsString(vm, #string##_str)); \
+    RETURN_IF_EXCEPTION(throwScope, );
     HTTP_METHOD_MAP(FOR_EACH_METHOD)
 #undef FOR_EACH_METHOD
 
-    return methods;
-}
+    JSArray* allMethods = constructEmptyArray(globalObject, nullptr, 47);
+    RETURN_IF_EXCEPTION(throwScope, );
 
-static JSValue ProcessBindingHTTPParser_allMethods(VM& vm, JSObject* binding)
-{
-    JSGlobalObject* globalObject = binding->globalObject();
-
-    JSArray* methods = constructEmptyArray(globalObject, nullptr, 47);
-
-    int index = 0;
+    int allIndex = 0;
 #define FOR_EACH_METHOD(num, name, string) \
-    methods->putDirectIndex(globalObject, index++, jsString(vm, #string##_str));
+    allMethods->putDirectIndex(globalObject, allIndex++, jsString(vm, #string##_str)); \
+    RETURN_IF_EXCEPTION(throwScope, );
     HTTP_ALL_METHOD_MAP(FOR_EACH_METHOD)
 #undef FOR_EACH_METHOD
 
-    return methods;
+    constexpr unsigned attributes = PropertyAttribute::ReadOnly | PropertyAttribute::DontDelete;
+    binding->putDirect(vm, methodsId, methods, attributes);
+    binding->putDirect(vm, Identifier::fromString(vm, "allMethods"_s), allMethods, attributes);
+
+    throwScope.release();
 }
 
 static JSValue ProcessBindingHTTPParser_HTTPParser(VM& vm, JSObject* binding)
@@ -52,8 +58,6 @@ static JSValue ProcessBindingHTTPParser_ConnectionsList(VM& vm, JSObject* bindin
 
 /* Source for ProcessBindingHTTPParser.lut.h
 @begin processBindingHTTPParserTable
-    methods                     ProcessBindingHTTPParser_methods            PropertyCallback
-    allMethods                  ProcessBindingHTTPParser_allMethods         PropertyCallback
     HTTPParser                  ProcessBindingHTTPParser_HTTPParser         PropertyCallback
     ConnectionsList             ProcessBindingHTTPParser_ConnectionsList    PropertyCallback
 @end

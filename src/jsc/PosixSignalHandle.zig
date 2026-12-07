@@ -95,13 +95,22 @@ pub fn dequeue(self: *PosixSignalHandle) ?u8 {
         return signal;
 }
 
-pub fn drain(self: *PosixSignalHandle, event_loop: *jsc.EventLoop) void {
+pub fn drain(self: *PosixSignalHandle, event_loop: *jsc.EventLoop) usize {
+        var count: usize = 0;
+        _ = &count;
         while (self.dequeue()) |signal| {
             var task = jsc.Task.init((&dummy_posix_signal_task));
             _ = &task;
             _ = task.setUintptr(signal);
             _ = event_loop.enqueueTask(task);
+            count = (count + 1);
         }
+        return count;
+}
+
+pub fn hasPending(self: *PosixSignalHandle) bool {
+        const cur = self.state.load(.acquire);
+        return (@as(u16, @truncate(cur)) != @as(u16, @truncate(cp_shr(cur, 16))));
 }
 
 pub fn release(self: *PosixSignalHandle) void {

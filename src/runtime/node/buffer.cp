@@ -10,13 +10,14 @@ pub struct BufferVectorized {
     ): bool {
         if (str.len == 0) return true;
 
-        let buf = unsafe { buf_ptr[0..fill_length] };
+        const buf_len = fill_length;
+        let buf = unsafe { buf_ptr[0..buf_len] };
 
         const written = switch (encoding) {
             .utf8 => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .utf8, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .utf8),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .utf8, true),
             // Per Node docs, `'ascii'` on encode is equivalent to `'latin1'` (verbatim
             // byte copy, no 7-bit masking). The shared writeU8(.ascii) helper masks
             // because the ascii decode path reuses it; fold ascii -> latin1 here so
@@ -24,27 +25,27 @@ pub struct BufferVectorized {
             .ascii, .latin1 => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .latin1, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .latin1),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .latin1, true),
             .buffer => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .buffer, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .buffer),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .buffer, true),
             .utf16le, .ucs2 => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .utf16le, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .utf16le),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .utf16le, true),
             .base64 => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .base64, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .base64),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .base64, true),
             .base64url => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .base64url, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .base64url),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .base64url, true),
             .hex => if (str.is16Bit())
                 Encoder.writeU16(str.utf16SliceAligned().ptr, str.utf16SliceAligned().len, buf.ptr, buf.len, .hex, true)
             else
-                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .hex),
+                Encoder.writeU8(str.slice().ptr, str.slice().len, buf.ptr, buf.len, .hex, true),
         } catch return false;
 
         if (written == 0 && str.length() > 0) return false;
@@ -62,7 +63,7 @@ pub struct BufferVectorized {
                 const memset_fn: MemsetFn = @field(bun.c, fn_name);
                 memset_fn(buf.ptr, pattern.ptr, buf.len);
                 return true;
-            },
+            } else @as(void, undefined),
             else => {},
         }
 

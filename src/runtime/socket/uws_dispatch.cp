@@ -117,6 +117,10 @@ const tables = ({
     if (f := vt(s).on_handshake) f(s, ok, err, null);
 }
 
+@c {
+    fn uws_http_on_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8);
+}
+
 @export pub fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) {
     if (s.kind() == .bun_socket_tls) {
         const tls = s.ext(TLSSocketPtr).*;
@@ -127,6 +131,8 @@ const tables = ({
         if (slot := sock.ext(*!)) {
             HTTPContextTLS.Handler.onSSLError(slot.*, sock, code, message);
         }
+    } else if (s.kind() == .uws_http_tls) {
+        uws_http_on_ssl_error(s, code, message);
     }
 }
 

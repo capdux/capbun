@@ -11,6 +11,7 @@
 extern "C" EncodedJSValue us_socket_buffered_js_write(void* socket, bool is_ssl, bool ended, us_socket_stream_buffer_t* streamBuffer, JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue data, JSC::EncodedJSValue encoding);
 extern "C" uint64_t uws_res_get_remote_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
 extern "C" uint64_t uws_res_get_local_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
+extern "C" JSC::EncodedJSValue Bun__SSL_getPeerCertificate(void* ssl, bool is_server, bool detailed, JSC::JSGlobalObject* globalObject);
 
 namespace Bun {
 
@@ -25,6 +26,8 @@ JSC_DECLARE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnClose);
 JSC_DECLARE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnDrain);
 JSC_DECLARE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnData);
 JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterOnData);
+JSC_DECLARE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnHeadersStart);
+JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterOnHeadersStart);
 JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterBytesWritten);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketClose);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketPause);
@@ -39,6 +42,11 @@ JSC_DECLARE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterDuplex);
 JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterServername);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketIsSessionReused);
 JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterIsSecureEstablished);
+JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterAuthorized);
+JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterAuthorizationError);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetCipher);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetProtocol);
+JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetPeerCertificate);
 JSC_DECLARE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterUpgraded);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketStartPipelinedResponse);
 
@@ -54,6 +62,7 @@ static const JSC::HashTableValue JSNodeHTTPServerSocketPrototypeTableValues[] = 
     { "onclose"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterOnClose, jsNodeHttpServerSocketSetterOnClose } },
     { "ondrain"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterOnDrain, jsNodeHttpServerSocketSetterOnDrain } },
     { "ondata"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterOnData, jsNodeHttpServerSocketSetterOnData } },
+    { "onheadersstart"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterOnHeadersStart, jsNodeHttpServerSocketSetterOnHeadersStart } },
     { "bytesWritten"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterBytesWritten, noOpSetter } },
     { "closed"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterClosed, noOpSetter } },
     { "response"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterResponse, noOpSetter } },
@@ -68,6 +77,11 @@ static const JSC::HashTableValue JSNodeHTTPServerSocketPrototypeTableValues[] = 
     { "secureEstablished"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterIsSecureEstablished, noOpSetter } },
     { "servername"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterServername, noOpSetter } },
     { "isSessionReused"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum), JSC::NoIntrinsic, { JSC::HashTableValue::NativeFunctionType, jsFunctionNodeHTTPServerSocketIsSessionReused, 0 } },
+    { "authorized"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterAuthorized, noOpSetter } },
+    { "authorizationError"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterAuthorizationError, noOpSetter } },
+    { "getCipher"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum), JSC::NoIntrinsic, { JSC::HashTableValue::NativeFunctionType, jsFunctionNodeHTTPServerSocketGetCipher, 0 } },
+    { "getProtocol"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum), JSC::NoIntrinsic, { JSC::HashTableValue::NativeFunctionType, jsFunctionNodeHTTPServerSocketGetProtocol, 0 } },
+    { "getPeerCertificate"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum), JSC::NoIntrinsic, { JSC::HashTableValue::NativeFunctionType, jsFunctionNodeHTTPServerSocketGetPeerCertificate, 0 } },
     { "upgraded"_s, static_cast<unsigned>(JSC::PropertyAttribute::CustomAccessor | JSC::PropertyAttribute::ReadOnly), JSC::NoIntrinsic, { JSC::HashTableValue::GetterSetterType, jsNodeHttpServerSocketGetterUpgraded, noOpSetter } },
     { "startPipelinedResponse"_s, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum), JSC::NoIntrinsic, { JSC::HashTableValue::NativeFunctionType, jsFunctionNodeHTTPServerSocketStartPipelinedResponse, 3 } },
 };
@@ -317,6 +331,38 @@ JSC_DEFINE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnData, (JSC::JSGlobalObjec
     return true;
 }
 
+JSC_DEFINE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterOnHeadersStart, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
+{
+    auto* thisObject = uncheckedDowncast<JSNodeHTTPServerSocket>(JSC::JSValue::decode(thisValue));
+
+    if (thisObject->functionToCallOnHeadersStart) {
+        return JSValue::encode(thisObject->functionToCallOnHeadersStart.get());
+    }
+
+    return JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnHeadersStart, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue encodedValue, JSC::PropertyName propertyName))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    auto* thisObject = uncheckedDowncast<JSNodeHTTPServerSocket>(JSC::JSValue::decode(thisValue));
+    JSValue value = JSC::JSValue::decode(encodedValue);
+
+    if (value.isUndefined() || value.isNull()) {
+        thisObject->functionToCallOnHeadersStart.clear();
+        return true;
+    }
+
+    if (!value.isCallable()) {
+        return false;
+    }
+
+    thisObject->functionToCallOnHeadersStart.set(vm, thisObject, value.getObject());
+    return true;
+}
+
 JSC_DEFINE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnClose, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue encodedValue, JSC::PropertyName propertyName))
 {
     auto& vm = globalObject->vm();
@@ -388,6 +434,118 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketIsSessionReused, (JSC::JS
         return JSValue::encode(JSC::jsBoolean(false));
     }
     return JSValue::encode(JSC::jsBoolean(SSL_session_reused(ssl) == 1));
+}
+
+JSC_DEFINE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterAuthorized, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
+{
+    auto* thisObject = uncheckedDowncast<JSNodeHTTPServerSocket>(JSC::JSValue::decode(thisValue));
+    if (!thisObject->is_ssl || !thisObject->socket || thisObject->isClosed() || !thisObject->isAuthorized()) {
+        return JSValue::encode(JSC::jsBoolean(false));
+    }
+    SSL* ssl = reinterpret_cast<SSL*>(us_socket_get_native_handle(thisObject->socket));
+    if (!ssl || (SSL_get_verify_mode(ssl) & SSL_VERIFY_PEER) == 0) {
+        return JSValue::encode(JSC::jsBoolean(false));
+    }
+    struct us_bun_verify_error_t verify_error = us_socket_verify_error(thisObject->socket);
+    return JSValue::encode(JSC::jsBoolean(verify_error.error == 0));
+}
+
+JSC_DEFINE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterAuthorizationError, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
+{
+    auto* thisObject = uncheckedDowncast<JSNodeHTTPServerSocket>(JSC::JSValue::decode(thisValue));
+    if (!thisObject->is_ssl || !thisObject->socket || thisObject->isClosed()) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    SSL* ssl = reinterpret_cast<SSL*>(us_socket_get_native_handle(thisObject->socket));
+    if (!ssl || (SSL_get_verify_mode(ssl) & SSL_VERIFY_PEER) == 0) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    struct us_bun_verify_error_t verify_error = us_socket_verify_error(thisObject->socket);
+    if (verify_error.error == 0) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    const char* errStr = verify_error.code ? verify_error.code : verify_error.reason;
+    if (!errStr) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    return JSValue::encode(JSC::jsString(globalObject->vm(), WTF::String::fromUTF8(errStr)));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetCipher, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto* thisObject = dynamicDowncast<JSNodeHTTPServerSocket>(callFrame->thisValue());
+    if (!thisObject || !thisObject->is_ssl || !thisObject->socket || thisObject->isClosed()) {
+        return JSValue::encode(JSC::jsUndefined());
+    }
+    SSL* ssl = reinterpret_cast<SSL*>(us_socket_get_native_handle(thisObject->socket));
+    if (!ssl) {
+        return JSValue::encode(JSC::jsUndefined());
+    }
+    const SSL_CIPHER* cipher = SSL_get_current_cipher(ssl);
+    JSC::JSObject* result = JSC::constructEmptyObject(globalObject);
+    if (!cipher) {
+        result->putDirect(vm, JSC::Identifier::fromString(vm, "name"_s), JSC::jsNull());
+        result->putDirect(vm, JSC::Identifier::fromString(vm, "standardName"_s), JSC::jsNull());
+        result->putDirect(vm, JSC::Identifier::fromString(vm, "version"_s), JSC::jsNull());
+        return JSValue::encode(result);
+    }
+    const char* name = SSL_CIPHER_get_name(cipher);
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "name"_s),
+        name ? JSC::jsString(vm, WTF::String::fromUTF8(name)) : JSC::jsNull());
+    const char* standardName = SSL_CIPHER_standard_name(cipher);
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "standardName"_s),
+        standardName ? JSC::jsString(vm, WTF::String::fromUTF8(standardName)) : JSC::jsNull());
+    const char* version = SSL_CIPHER_get_version(cipher);
+    result->putDirect(vm, JSC::Identifier::fromString(vm, "version"_s),
+        version ? JSC::jsString(vm, WTF::String::fromUTF8(version)) : JSC::jsNull());
+    return JSValue::encode(result);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetProtocol, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto* thisObject = dynamicDowncast<JSNodeHTTPServerSocket>(callFrame->thisValue());
+    if (!thisObject || !thisObject->is_ssl || !thisObject->socket || thisObject->isClosed()) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    SSL* ssl = reinterpret_cast<SSL*>(us_socket_get_native_handle(thisObject->socket));
+    if (!ssl) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    const char* version = SSL_get_version(ssl);
+    if (!version || !*version) {
+        return JSValue::encode(JSC::jsNull());
+    }
+    return JSValue::encode(JSC::jsString(globalObject->vm(), WTF::String::fromUTF8(version)));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketGetPeerCertificate, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisObject = dynamicDowncast<JSNodeHTTPServerSocket>(callFrame->thisValue());
+    if (!thisObject || !thisObject->is_ssl || !thisObject->socket || thisObject->isClosed()) {
+        return JSValue::encode(JSC::jsUndefined());
+    }
+    bool detailed = false;
+    if (callFrame->argumentCount() > 0) {
+        JSC::JSValue arg = callFrame->argument(0);
+        if (!arg.isBoolean()) {
+            throwTypeError(globalObject, scope, "Expected detailed to be a boolean"_s);
+            return {};
+        }
+        detailed = arg.asBoolean();
+    }
+    void* ssl = us_socket_get_native_handle(thisObject->socket);
+    if (!ssl) {
+        return JSValue::encode(JSC::jsUndefined());
+    }
+    JSC::EncodedJSValue result = Bun__SSL_getPeerCertificate(ssl, true, detailed, globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (!result) {
+        return JSValue::encode(JSC::jsUndefined());
+    }
+    return result;
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsNodeHttpServerSocketGetterUpgraded, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))

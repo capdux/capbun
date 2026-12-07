@@ -156,6 +156,7 @@ pub fn shouldForceText(tag: types.Tag, value: JSValue) bool {
             if ((std.math.isNan(ts) or std.math.isInf(ts))) {
                 return true;
             }
+            return false;
         }
         if (value.isCell()) {
             const js_type = value.jsType();
@@ -477,8 +478,6 @@ pub fn parseAndBindAndExecute(globalObject: *jsc.JSGlobalObject, query: []const 
 
 pub fn executeQuery(query: []const u8, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
         _ = try protocol.writeQuery(query, Context, writer);
-        const sync = protocol.Sync;
-        _ = try writer.write((&sync));
 }
 
 pub fn onData(connection: *PostgresSQLConnection, comptime Context: type, reader: protocol.NewReader(Context)) !void {

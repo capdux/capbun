@@ -30,4 +30,6 @@ private:
     }
 };
 
+void initProcessBindingHTTPParserProperties(JSC::JSGlobalObject* globalObject, ProcessBindingHTTPParser* binding);
+
 } // namespace Bun

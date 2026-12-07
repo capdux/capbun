@@ -472,6 +472,14 @@ pub fn getTaggedFromSocket(socket: HTTPSocket) ActiveSocket {
                 return ActiveSocket.init(dead_socket);
         }
 
+pub fn scheduleDeinit(self: *@This()) void {
+                if (comptime ssl) {
+                    _ = bun.http.http_thread.scheduleSslContextFree(self);
+                } else {
+                    _ = self.deinit();
+                }
+        }
+
 pub fn context() *HTTPContext(ssl) {
                 if (ssl) {
                     return (&bun.http.http_thread.https_context);
@@ -724,14 +732,14 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                         const host_header_hash = client.proxyAuthHash();
                         for (self.active_h2_sessions.items) |session| {
                             _ = &session;
-                            if ((session.hasHeadroom() and session.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash))) {
+                            if ((session.hasHeadroom() and session.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id))) {
                                 _ = session.adopt(client);
                                 return null;
                             }
                         }
                         for (self.pending_h2_connects.items) |pc| {
                             _ = &pc;
-                            if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash)) {
+                            if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id)) {
                                 _ = bun.handleOom(pc.waiters.append(bun.default_allocator, client));
                                 return null;
                             }
@@ -782,7 +790,7 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                 client.allow_retry = false;
                 if (ssl) {
                     if (client.canOfferH2()) {
-                        const pc = bun.http.H2.PendingConnect.new(.{ .hostname = bun.handleOom(bun.default_allocator.dupe(u8, hostname)), .port = port, .ssl_config = bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), .verification = client.socketVerification(), .host_header_hash = client.proxyAuthHash() });
+                        const pc = bun.http.H2.PendingConnect.new(.{ .hostname = bun.handleOom(bun.default_allocator.dupe(u8, hostname)), .port = port, .ssl_config = bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), .verification = client.socketVerification(), .host_header_hash = client.proxyAuthHash(), .pool_id = client.pool.id });
                         _ = bun.handleOom(self.pending_h2_connects.append(bun.default_allocator, pc));
                         client.pending_h2 = pc;
                     }
@@ -860,7 +868,6 @@ pub fn deinit(self: *@This()) void {
                             _ = session.deref();
                         }
                         pooled.h2_session = null;
-                        _ = @This().markSocketAsDead(pooled.http_socket);
                         _ = pooled.http_socket.close(.failure);
                     }
                 }
@@ -883,8 +890,14 @@ pub fn deinit(self: *@This()) void {
                             _ = bun.default_allocator.free(pooled.target_hostname);
                             pooled.target_hostname = "";
                         }
-                        _ = @This().markSocketAsDead(pooled.http_socket);
                         _ = pooled.http_socket.close(.failure);
+                    }
+                }
+                if (comptime ssl) {
+                    while ((self.active_h2_sessions.items.len > 0)) {
+                        var s = self.active_h2_sessions.items[@as(usize, @intCast((self.active_h2_sessions.items.len - 1)))];
+                        _ = &s;
+                        _ = s.failAll(error.ConnectionClosed);
                     }
                 }
                 _ = self.active_h2_sessions.deinit(bun.default_allocator);
@@ -949,6 +962,19 @@ pub fn closeIdleSockets(self: *@This(), pool_id: u64) void {
                     const uentry = self.pending_unix_sockets.at(@as(u16, @intCast(uidx)));
                     if ((uentry.pool_id == pool_id)) {
                         _ = @This().closeSocket(uentry.http_socket);
+                    }
+                }
+                if (comptime ssl) {
+                    var i: usize = 0;
+                    _ = &i;
+                    while ((i < self.active_h2_sessions.items.len)) {
+                        var s = self.active_h2_sessions.items[@as(usize, @intCast(i))];
+                        _ = &s;
+                        if ((((s.pool_id == pool_id) and (s.streams.count() == 0)) and (s.pending_attach.items.len == 0))) {
+                            _ = s.failAll(error.ConnectionClosed);
+                        } else {
+                            i = (i + 1);
+                        }
                     }
                 }
         }
@@ -1138,7 +1164,7 @@ pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handsh
         pub const PooledUnixSocketHiveAllocator = bun.HiveArray(PooledUnixSocket, unix_pool_size);
         pub const Handler = _Handler(ssl);
         pub const ActiveSocketHandler = Handler;
-        pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
+        pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", scheduleDeinit, .{});
         pub const ref = RefCount.ref;
         pub const deref = RefCount.deref;
         const kind: bun.uws.SocketKind = (if (ssl) .http_client_tls else .http_client);

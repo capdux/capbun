@@ -133,6 +133,7 @@ fn onOpen(*_, ws: uws.AnyWebSocket) {
     handler.active_connections = handler.active_connections +| 1;
     const globalObject = handler.globalObject;
     const onOpenHandler = handler.onOpen;
+    const onErrorHandler = handler.onError;
     if (vm.isShuttingDown()) {
         log("onOpen called after script execution", .{});
         ws.close();
@@ -158,6 +159,7 @@ fn onOpen(*_, ws: uws.AnyWebSocket) {
         callback: onOpenHandler,
     };
     ws.cork(&corker, Corker.run);
+    onErrorHandler.ensureStillAlive();
     const result = corker.result;
     _.#flags.opened = true;
     if (err_value := result.toError()) {
@@ -169,11 +171,11 @@ fn onOpen(*_, ws: uws.AnyWebSocket) {
             // we don't want any event handlers to fire after this for anything other than error()
             // https://github.com/oven-sh/bun/issues/1480
             _.websocket().close();
-            handler.active_connections = handler.active_connections -| 1;
+            handler.decrementActiveConnections();
             this_value.unprotect();
         }
 
-        handler.runErrorCallback(vm, globalObject, err_value, this_value);
+        WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, this_value, onErrorHandler);
     }
 }
 
@@ -189,6 +191,7 @@ fn onMessage(
     });
     const onMessageHandler = _.#handler.onMessage;
     if (onMessageHandler.isEmptyOrUndefinedOrNull()) return;
+    const onErrorHandler = _.#handler.onError;
     let globalObject = _.#handler.globalObject;
     // This is the start of a task.
     const vm = _.#handler.vm;
@@ -227,12 +230,13 @@ fn onMessage(
     };
 
     ws.cork(&corker, Corker.run);
+    onErrorHandler.ensureStillAlive();
     const result = corker.result;
 
     if (result.isEmptyOrUndefinedOrNull()) return;
 
     if (err_value := result.toError()) {
-        _.#handler.runErrorCallback(vm, globalObject, err_value, arguments[0]);
+        WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, arguments[0], onErrorHandler);
         return;
     }
 
@@ -264,6 +268,7 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
 
     if (handler.onDrain != .zero) {
         const globalObject = handler.globalObject;
+        const onErrorHandler = handler.onError;
 
         const drain_args: [1]jsc.JSValue = [_.#this_value.tryGet() ?? .js_undefined];
         let corker = Corker{
@@ -276,10 +281,11 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
         loop.enter();
         const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
         _.websocket().cork(&corker, Corker.run);
+        onErrorHandler.ensureStillAlive();
         const result = corker.result;
 
         if (err_value := result.toError()) {
-            handler.runErrorCallback(vm, globalObject, err_value, drain_args[0]);
+            WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, drain_args[0], onErrorHandler);
             return;
         }
 
@@ -290,9 +296,10 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
                 callback: handler.onDrain,
             };
             _.websocket().cork(&retry_corker, Corker.run);
+            onErrorHandler.ensureStillAlive();
             const retry_result = retry_corker.result;
             if (retry_err := retry_result.toError()) {
-                handler.runErrorCallback(vm, globalObject, retry_err, drain_args[0]);
+                WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, retry_err, drain_args[0], onErrorHandler);
             }
         }
     }
@@ -325,6 +332,7 @@ fn onPing(*_, _ws: uws.AnyWebSocket, data: []const u8) {
     let cb = handler.onPing;
     const vm = handler.vm;
     if (cb.isEmptyOrUndefinedOrNull() || vm.isShuttingDown()) return;
+    const onErrorHandler = handler.onError;
     const globalThis = handler.globalObject;
 
     // This is the start of a task.
@@ -338,10 +346,13 @@ fn onPing(*_, _ws: uws.AnyWebSocket, data: []const u8) {
         .js_undefined,
         &ping_args, // TODO: properly propagate exception upwards
     ) catch e => {
+        onErrorHandler.ensureStillAlive();
         const err_val = globalThis.takeException(e);
         log("onPing error", .{});
-        handler.runErrorCallback(vm, globalThis, err_val, ping_args[0]);
+        WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalThis, err_val, ping_args[0], onErrorHandler);
+        return;
     };
+    onErrorHandler.ensureStillAlive();
 }
 
 fn onPong(*_, _ws: uws.AnyWebSocket, data: []const u8) {
@@ -351,6 +362,7 @@ fn onPong(*_, _ws: uws.AnyWebSocket, data: []const u8) {
     const handler = _.#handler;
     let cb = handler.onPong;
     if (cb.isEmptyOrUndefinedOrNull()) return;
+    const onErrorHandler = handler.onError;
 
     const globalThis = handler.globalObject;
     const vm = handler.vm;
@@ -368,10 +380,13 @@ fn onPong(*_, _ws: uws.AnyWebSocket, data: []const u8) {
         .js_undefined,
         &pong_args, // TODO: properly propagate exception upwards
     ) catch e => {
+        onErrorHandler.ensureStillAlive();
         const err_val = globalThis.takeException(e);
         log("onPong error", .{});
-        handler.runErrorCallback(vm, globalThis, err_val, pong_args[0]);
+        WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalThis, err_val, pong_args[0], onErrorHandler);
+        return;
     };
+    onErrorHandler.ensureStillAlive();
 }
 
 fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
@@ -383,7 +398,7 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
     _.#flags.closed = true;
     defer {
         if (!was_closed) {
-            handler.active_connections = handler.active_connections -| 1;
+            handler.decrementActiveConnections();
         }
     }
     const signal = _.#signal;
@@ -414,6 +429,7 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
 
     if (!handler.onClose.isEmptyOrUndefinedOrNull()) {
         const globalObject = handler.globalObject;
+        const onErrorHandler = handler.onError;
         const loop = vm.eventLoop();
 
         loop.enter();
@@ -426,19 +442,22 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
         }
 
         const message_js = bun.String.createUTF8ForJS(globalObject, message) catch e => {
+            onErrorHandler.ensureStillAlive();
             const err_val = globalObject.takeException(e);
             log("onClose error (message) {}", .{_.#this_value.isNotEmpty()});
-            handler.runErrorCallback(vm, globalObject, err_val, _.#this_value.tryGet() ?? .js_undefined);
+            WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_val, _.#this_value.tryGet() ?? .js_undefined, onErrorHandler);
             return;
         };
 
         const close_args: [3]jsc.JSValue = [ _.#this_value.tryGet() ?? .js_undefined, JSValue.jsNumber(code), message_js ];
         * = handler.onClose.call(globalObject, .js_undefined, &close_args) catch e => {
+            onErrorHandler.ensureStillAlive();
             const err_val = globalObject.takeException(e);
             log("onClose error {}", .{_.#this_value.isNotEmpty()});
-            handler.runErrorCallback(vm, globalObject, err_val, close_args[0]);
+            WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_val, close_args[0], onErrorHandler);
             return;
         };
+        onErrorHandler.ensureStillAlive();
     } else if (sig := signal) {
         const loop = vm.eventLoop();
 
@@ -1264,7 +1283,7 @@ fn terminate(
 
     _.#paused = false;
     _.#flags.closed = true;
-    _.#handler.active_connections = _.#handler.active_connections -| 1;
+    _.#handler.decrementActiveConnections();
     _.websocket().close();
 
     return JSValue.js_undefined;

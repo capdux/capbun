@@ -54,7 +54,9 @@ JSHeapData::~JSHeapData() = default;
 #define CLIENT_ISO_SUBSPACE_INIT(subspace) subspace(m_heapData->subspace)
 
 JSVMClientData::JSVMClientData(VM& vm, RefPtr<JSC::SourceProvider> sourceProvider)
-    : m_builtinNames(vm)
+    : m_vm(vm)
+    , m_heapUsedObserver(*this)
+    , m_builtinNames(vm)
     , m_builtinFunctions(makeUnique<JSBuiltinFunctions>(vm, sourceProvider, m_builtinNames))
     , m_heapData(JSHeapData::ensureHeapData(vm.heap))
     , CLIENT_ISO_SUBSPACE_INIT(m_domBuiltinConstructorSpace)
@@ -98,6 +100,7 @@ void JSVMClientData::JSHeapDataDeleter::operator()(JSHeapData* heapData) const
 
 JSVMClientData::~JSVMClientData()
 {
+    m_vm.heap.removeObserver(&m_heapUsedObserver);
     m_clients.forEach([](auto& client) {
         client.willDestroyVM();
     });
@@ -126,6 +129,7 @@ void JSVMClientData::create(VM* vm, void* bunVM)
 
     vm->heap.addMarkingConstraint(makeUnique<WebCore::DOMGCOutputConstraint>(*vm, clientData->heapData()));
     vm->heap.addMarkingConstraint(Bun::createStrongRootBlockConstraint(*vm, *clientData));
+    vm->heap.addObserver(&clientData->m_heapUsedObserver);
     vm->m_typedArrayController = adoptRef(new WebCoreTypedArrayController(true));
     clientData->builtinFunctions().exportNames();
 }

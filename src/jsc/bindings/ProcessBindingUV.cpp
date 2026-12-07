@@ -1,4 +1,5 @@
 #include "ProcessBindingUV.h"
+#include "BunProcess.h"
 #include "JavaScriptCore/ArrayAllocationProfile.h"
 #include "JavaScriptCore/JSCJSValue.h"
 #include "JavaScriptCore/ThrowScope.h"
@@ -342,12 +343,27 @@
   macro(EUNATCH, "protocol driver not attached")
 
 // clang-format on
+extern "C" bool Bun__Node__ProcessNoDeprecation;
+extern "C" bool Bun__Node__ProcessPendingDeprecation;
+
 namespace Bun {
 namespace ProcessBindingUV {
 
 JSC_DEFINE_HOST_FUNCTION(jsErrname, (JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);
+    auto* zigGlobal = defaultGlobalObject(globalObject);
+    if (Bun__Node__ProcessPendingDeprecation && !Bun__Node__ProcessNoDeprecation && zigGlobal && !zigGlobal->hasWarnedBindingUVErrnameDeprecation) {
+        zigGlobal->hasWarnedBindingUVErrnameDeprecation = true;
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        Process::emitWarning(
+            zigGlobal,
+            jsString(vm, String("uv.errname() is deprecated. Use util.getSystemErrorName() instead."_s)),
+            jsString(vm, String("DeprecationWarning"_s)),
+            jsString(vm, String("DEP0119"_s)),
+            jsUndefined());
+        RETURN_IF_EXCEPTION(scope, {});
+    }
     auto arg0 = callFrame->argument(0);
 
     // Node.js crashes here:

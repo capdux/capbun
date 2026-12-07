@@ -266,6 +266,7 @@ queued_response_body_drains_lock: bun.Mutex = .{},
 queued_receive_resumes_lock: bun.Mutex = .{},
 queued_cert_verified_lock: bun.Mutex = .{},
 queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = .{},
+queued_ssl_context_frees: std.ArrayListUnmanaged(*HTTPContextTLS) = .{},
 has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 timer: std.time.Timer,
 lazy_libdeflater: ?*LibdeflateState = null,
@@ -837,6 +838,8 @@ pub fn deallocInFlightForExit(self: *HTTPThread) void {
         }
         _ = self.in_flight.deinit(bun.default_allocator);
         self.in_flight = .{};
+        _ = self.drainQueuedSslContextFrees();
+        _ = self.queued_ssl_context_frees.deinit(bun.default_allocator);
 }
 
 pub fn processEvents(self: *HTTPThread) noreturn {
@@ -867,6 +870,7 @@ pub fn processEvents(self: *HTTPThread) noreturn {
             _ = self.loop.loop.tick();
             _ = self.loop.loop.dec();
             _ = self.loop.onAfterEventLoop();
+            _ = self.drainQueuedSslContextFrees();
         }
 }
 
@@ -964,6 +968,18 @@ pub fn scheduleProxyDeref(self: *HTTPThread, proxy: *ProxyTunnel) void {
         if (self.has_awoken.load(.monotonic)) {
             _ = self.loop.loop.wakeup();
         }
+}
+
+pub fn scheduleSslContextFree(self: *HTTPThread, ctx: *HTTPContextTLS) void {
+        _ = bun.handleOom(self.queued_ssl_context_frees.append(bun.default_allocator, ctx));
+}
+
+pub fn drainQueuedSslContextFrees(self: *HTTPThread) void {
+        for (self.queued_ssl_context_frees.items) |ctx| {
+            _ = &ctx;
+            _ = ctx.deinit();
+        }
+        _ = self.queued_ssl_context_frees.clearRetainingCapacity();
 }
 
 pub fn schedulePoolClose(pool_id: u64) void {

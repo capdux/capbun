@@ -666,6 +666,9 @@ pub fn sendProgressUpdateMultiplexed(self: *HTTPClient) void {
         }
         (result.body.?).* = body;
         _ = callback.run(@fieldParentPtr("client", self), result);
+        if ((!is_done)) {
+            _ = out_str.list.clearRetainingCapacity();
+        }
 }
 
 pub fn doRedirectMultiplexed(self: *HTTPClient) void {
@@ -1267,18 +1270,27 @@ pub fn writeToStreamUsingBuffer(self: *HTTPClient, comptime is_ssl: bool, socket
             if ((socket.isClosed() or socket.isShutdown())) {
                 return error.ConnectionClosed;
             }
+            if (proxy.write_buffer.isNotEmpty()) {
+                if ((data.len > 0)) {
+                    _ = bun.handleOom(buffer.write(data));
+                }
+                proxy.has_backpressure = true;
+                return true;
+            }
             const pending = buffer.slice();
             if ((pending.len > 0)) {
                 const n = (blk_catch_6: { break :blk_catch_6 ((proxy.write(pending)) catch |__ce_6| { _ = &__ce_6; if ((data.len > 0)) {
                     _ = bun.handleOom(buffer.write(data));
                 }
+                proxy.has_backpressure = true;
                 return true; }); });
                 self.state.request_sent_len = (self.state.request_sent_len + n);
                 buffer.cursor = (buffer.cursor + n);
-                if ((n < pending.len)) {
+                if (((n < pending.len) or proxy.write_buffer.isNotEmpty())) {
                     if ((data.len > 0)) {
                         _ = bun.handleOom(buffer.write(data));
                     }
+                    proxy.has_backpressure = true;
                     return true;
                 }
                 if (buffer.isEmpty()) {
@@ -1287,10 +1299,16 @@ pub fn writeToStreamUsingBuffer(self: *HTTPClient, comptime is_ssl: bool, socket
             }
             if ((data.len > 0)) {
                 const n = (blk_catch_7: { break :blk_catch_7 ((proxy.write(data)) catch |__ce_7| { _ = &__ce_7; _ = bun.handleOom(buffer.write(data));
+                proxy.has_backpressure = true;
                 return true; }); });
                 self.state.request_sent_len = (self.state.request_sent_len + n);
                 if ((n < data.len)) {
                     _ = bun.handleOom(buffer.write(data[n..]));
+                    proxy.has_backpressure = true;
+                    return true;
+                }
+                if (proxy.write_buffer.isNotEmpty()) {
+                    proxy.has_backpressure = true;
                     return true;
                 }
             }
@@ -1334,6 +1352,14 @@ pub fn writeToStream(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
         const buffer = stream_buffer.acquire();
         const wasEmpty = (buffer.isEmpty() and (data.len == 0));
         if ((wasEmpty and self.state.original_request_body.stream.ended)) {
+            if (self.proxy_tunnel) |proxy| {
+                _ = &proxy;
+                if (proxy.write_buffer.isNotEmpty()) {
+                    _ = stream_buffer.release();
+                    return;
+                }
+                proxy.has_backpressure = false;
+            }
             _ = stream_buffer.release();
             _ = self.state.original_request_body.stream.detach();
             if ((self.flags.upgrade_state == .upgraded)) {
@@ -1348,6 +1374,15 @@ pub fn writeToStream(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
         if (has_backpressure) {
             _ = stream_buffer.release();
         } else {
+            var proxy_drained = false;
+            _ = &proxy_drained;
+            if (self.proxy_tunnel) |proxy| {
+                _ = &proxy;
+                if (proxy.has_backpressure) {
+                    proxy.has_backpressure = false;
+                    proxy_drained = true;
+                }
+            }
             if (self.state.original_request_body.stream.ended) {
                 self.state.request_stage = .done;
                 _ = stream_buffer.release();
@@ -1356,7 +1391,7 @@ pub fn writeToStream(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
                     _ = socket.shutdown();
                 }
             } else {
-                if ((!wasEmpty)) {
+                if (((!wasEmpty) or proxy_drained)) {
                     _ = stream_buffer.reportDrain();
                 }
                 _ = stream_buffer.release();
@@ -1810,7 +1845,7 @@ pub fn setTimeout(self: HTTPClient, socket: anytype) void {
 }
 
 pub fn maybePauseReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
-        if ((((((self.receive_paused or (self.proxy_tunnel != null)) or (self.flags.upgrade_state == .upgraded)) or (!self.signals.isReceivePaused())) or socket.isClosed()) or socket.isShutdown())) {
+        if (((((self.receive_paused or (self.flags.upgrade_state == .upgraded)) or (!self.signals.isReceivePaused())) or socket.isClosed()) or socket.isShutdown())) {
             return;
         }
         self.receive_paused = true;
@@ -1830,6 +1865,10 @@ pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
         _ = socket.resumeStream();
         _ = log("resume receive {}", .{ self.async_http_id });
         _ = self.setTimeout(socket);
+        if (self.proxy_tunnel) |proxy| {
+            _ = &proxy;
+            _ = proxy.resumeTraffic();
+        }
 }
 
 pub fn drainResponseBody(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {

@@ -473,12 +473,14 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->flags.is_closed = 0;
                         s->flags.adopted = 0;
                         s->poll_stopped_on_pause = 0;
+                        s->no_defer_eof_on_pause = 0;
                         s->ssl_handshake_state = 0;
                         s->ssl_write_wants_read = 0;
                         s->ssl_read_wants_write = 0;
                         s->ssl_fatal_error = 0;
                         s->ssl_is_server = 0;
                         s->ssl_raw_tap = 0;
+                        s->ssl_received_eof = 0;
 
                         /* We always use nodelay */
                         bsd_socket_nodelay(client_fd, 1);
@@ -729,7 +731,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     s = us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
                     return;
                 }
-                if (s->flags.is_paused) {
+                if (s->flags.is_paused && !s->no_defer_eof_on_pause) {
                     /* Socket is paused (e.g. pauseOnConnect): defer on_end until
                      * resume() drains any unread kernel data, and stop polling so
                      * level-triggered EPOLLHUP does not spin the loop while paused. */

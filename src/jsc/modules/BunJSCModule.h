@@ -52,6 +52,10 @@ extern "C" char* mi_heap_dump_json(bool include_blocks, bool hash_addresses);
 
 #include <JavaScriptCore/ControlFlowProfiler.h>
 
+#if OS(LINUX)
+#include <sys/resource.h>
+#endif
+
 #if OS(DARWIN)
 #if ASSERT_ENABLED
 #if !__has_feature(address_sanitizer)
@@ -412,6 +416,11 @@ JSC_DEFINE_HOST_FUNCTION(functionCreateMemoryFootprint,
 
     // mi_process_info produces incorrect rss size on linux.
     Bun::getRSS(&current_rss);
+#if OS(LINUX)
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) == 0)
+        peak_rss = static_cast<size_t>(usage.ru_maxrss) * 1024;
+#endif
 
     VM& vm = globalObject->vm();
     JSC::JSObject* object = JSC::constructEmptyObject(

@@ -238,6 +238,51 @@ pub fn __cp_deinit(self: *SslErrGuard) void {
                     if (self.args.ssl_config) |*conf| {
                         _ = &conf;
                         _ = (conf.*).deinit();
+                        self.args.ssl_config = null;
+                    }
+                }
+            }
+    }
+};
+
+pub const SniErrGuard = struct {
+    args: *ServerConfig,
+    armed: bool = true,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *SniErrGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.armed) {
+                {
+                    if (self.args.sni) |*sni| {
+                        _ = &sni;
+                        for (cp_mut_slice(&(sni.*).slice())) |*cfg| {
+                            _ = &cfg;
+                            _ = (cfg.*).deinit();
+                        }
+                        _ = (sni.*).deinit(bun.default_allocator);
+                        self.args.sni = null;
+                    }
+                }
+            }
+    }
+};
+
+pub const WebsocketErrGuard = struct {
+    args: *ServerConfig,
+    armed: bool = true,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *WebsocketErrGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.armed) {
+                {
+                    if (self.args.websocket) |*ws| {
+                        _ = &ws;
+                        _ = (ws.*).unprotect();
+                        self.args.websocket = null;
                     }
                 }
             }
@@ -518,9 +563,31 @@ pub fn release(self: *ServerConfig) void {
             _ = bun.default_allocator.free(route);
         }
         _ = self.negative_routes.clearAndFree();
+        const base_uri_overlaps_href = (((self.base_uri.len > 0) and (self.base_url.href.len > 0)) and (blk: {
+        const uri_start = @intFromPtr(self.base_uri.ptr);
+        const uri_end = (uri_start + self.base_uri.len);
+        const href_start = @intFromPtr(self.base_url.href.ptr);
+        const href_end = (href_start + self.base_url.href.len);
+        break :blk (!((uri_end <= href_start) or (href_end <= uri_start)));
+
+}));
         if ((self.base_url.href.len > 0)) {
             _ = bun.default_allocator.free(self.base_url.href);
             self.base_url = URL{  };
+        }
+        if ((self.base_uri.len > 0)) {
+            if ((!base_uri_overlaps_href)) {
+                {
+                    _ = bun.default_allocator.free(@constCast(self.base_uri));
+                }
+            }
+            self.base_uri = "";
+        }
+        if ((self.id.len > 0)) {
+            {
+                _ = bun.default_allocator.free(@constCast(self.id));
+            }
+            self.id = "";
         }
         if (self.ssl_config) |*ssl_config| {
             _ = &ssl_config;
@@ -674,6 +741,14 @@ pub fn fromJS(global: *jsc.JSGlobalObject, args: *ServerConfig, arguments: *jsc.
         _ = &_guard_exc_ssl;
         var ___guard_exc_ssl_moved = false; _ = &___guard_exc_ssl_moved;
         defer if (!___guard_exc_ssl_moved) { ___guard_exc_ssl_moved = true; const __T = @TypeOf(_guard_exc_ssl); if (@typeInfo(__T) == .optional) { if (_guard_exc_ssl) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_exc_ssl.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_exc_ssl; _drop_val.__cp_deinit(); } };
+        var _guard_ws = WebsocketErrGuard{ .args = args, .armed = false };
+        _ = &_guard_ws;
+        var ___guard_ws_moved = false; _ = &___guard_ws_moved;
+        defer if (!___guard_ws_moved) { ___guard_ws_moved = true; const __T = @TypeOf(_guard_ws); if (@typeInfo(__T) == .optional) { if (_guard_ws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws; _drop_val.__cp_deinit(); } };
+        var _guard_sni = SniErrGuard{ .args = args };
+        _ = &_guard_sni;
+        var ___guard_sni_moved = false; _ = &___guard_sni_moved;
+        defer if (!___guard_sni_moved) { ___guard_sni_moved = true; const __T = @TypeOf(_guard_sni); if (@typeInfo(__T) == .optional) { if (_guard_sni) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sni.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sni; _drop_val.__cp_deinit(); } };
         if (arguments.next()) |arg| {
             _ = &arg;
             if ((!arg.isObject())) {
@@ -897,6 +972,7 @@ else => {
                     if (args.ssl_config) |*conf| {
                         _ = &conf;
                         _ = (conf.*).deinit();
+                        args.ssl_config = null;
                     }
                     return global.throwInvalidArguments("Expected websocket to be an object", .{});
                 }
@@ -906,6 +982,7 @@ else => {
                 defer if (!___guard_ws_ssl_moved) { ___guard_ws_ssl_moved = true; const __T = @TypeOf(_guard_ws_ssl); if (@typeInfo(__T) == .optional) { if (_guard_ws_ssl) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws_ssl.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws_ssl; _drop_val.__cp_deinit(); } };
                 args.websocket = try WebSocketServerContext.onCreate(global, websocket_object);
                 _guard_ws_ssl.armed = false;
+                _guard_ws.armed = true;
             }
             if (global.hasException()) {
                 return error.JSError;
@@ -1262,6 +1339,8 @@ else => {
             args.base_uri = "";
             return global.throwInvalidArguments("baseURI can't have a username or password", .{});
         }
+        _guard_ws.armed = false;
+        _guard_sni.armed = false;
         return;
 }
 pub const DevelopmentOption = _DevelopmentOption;

@@ -61,6 +61,8 @@ let panic_mutex = bun.Mutex{};
 @tls let inside_native_plugin: cstr? = null;
 @tls let unsupported_uv_function: cstr? = null;
 pub @tls let current_action: Action? = null;
+@tls let prev_dlopen_actions: [4]Action? = [ null, null, null, null ];
+@tls let prev_dlopen_depth: usize = 0;
 
 type OnBeforeCrash = fn (opaque_ptr: *!) void;
 
@@ -1922,16 +1924,27 @@ fn printLineFromFileAnyOs(out_stream: auto, tty_config: std.io.tty.Config, sourc
 }
 
 @export pub fn Bun__crashHandler(message_ptr: [*]u8!, message_len: usize): noreturn {
-    crashHandler(CrashReason{ panic: unsafe { message_ptr[0..message_len] } }, null, @returnAddress());
+    const len = message_len;
+    const msg = unsafe { message_ptr[0..len] };
+    crashHandler(CrashReason{ panic: msg }, null, @returnAddress());
 }
 
 @export pub fn CrashHandler__setDlOpenAction(action: cstr?) {
     if (str := action) {
-        bun.debugAssert(current_action == null);
+        if (prev_dlopen_depth < 4) {
+            prev_dlopen_actions[prev_dlopen_depth] = current_action;
+            prev_dlopen_depth += 1;
+        }
         current_action = Action{ dlopen: bun.sliceTo(str, 0) };
     } else {
         bun.debugAssert(current_action != null && current_action.? == .dlopen);
-        current_action = null;
+        if (prev_dlopen_depth > 0) {
+            prev_dlopen_depth -= 1;
+            current_action = prev_dlopen_actions[prev_dlopen_depth];
+            prev_dlopen_actions[prev_dlopen_depth] = null;
+        } else {
+            current_action = null;
+        }
     }
 }
 

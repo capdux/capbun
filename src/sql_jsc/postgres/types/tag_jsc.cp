@@ -63,7 +63,7 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!Ta
             return Tag.timestamptz;
         }
 
-        if (tag.isTypedArrayOrArrayBuffer()) {
+        if (tag == .DataView || tag.isTypedArrayOrArrayBuffer()) {
             if (tag == .Int32Array) {
                 return Tag.int4_array;
             }
@@ -89,6 +89,10 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!Ta
             return globalObject.ERR(.INVALID_ARG_TYPE, "Boolean object is ambiguous and cannot be used as a PostgreSQL type", .{}).throw();
         }
 
+        if (value.implementsToString(globalObject)?) {
+            return Tag.text;
+        }
+
         if (!tag.isIndexable()) {
             return globalObject.ERR(.INVALID_ARG_TYPE, "Unknown object is not a valid PostgreSQL type", .{}).throw();
         }
@@ -111,6 +115,16 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!Ta
     }
 
     if (value.isNumber()) {
+        const n = value.asNumber();
+        if (n == 0.0 && std.math.signbit(n)) {
+            return Tag.float8;
+        }
+        if (std.math.isFinite(n) && @trunc(n) == n && n >= -9007199254740991.0 && n <= 9007199254740991.0) {
+            if (n >= @as(f64, @floatFromInt(std.math.minInt(i32))) && n <= @as(f64, @floatFromInt(std.math.maxInt(i32)))) {
+                return Tag.int4;
+            }
+            return Tag.int8;
+        }
         return Tag.float8;
     }
 

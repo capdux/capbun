@@ -22,6 +22,8 @@ class DOMWrapperWorld;
 #include <wtf/WeakHashSet.h>
 #include <wtf/RefPtr.h>
 #include "JSVMClientDataClient.h"
+#include <JavaScriptCore/CollectionScope.h>
+#include <JavaScriptCore/HeapObserver.h>
 #include <JavaScriptCore/WeakInlines.h>
 #include <wtf/StdLibExtras.h>
 #include "JSCTaskScheduler.h"
@@ -141,6 +143,8 @@ public:
 
     void reconcileWeakReferencesAtGCEnd(JSC::VM&, JSC::CollectionScope);
 
+    std::optional<JSC::CollectionScope> lastCollectionScope() const { return m_lastCollectionScope; }
+
     void addClient(JSVMClientDataClient& client) { m_clients.add(client); }
 
 private:
@@ -154,6 +158,27 @@ private:
     struct JSHeapDataDeleter {
         void operator()(JSHeapData*) const;
     };
+
+    class HeapUsedObserver final : public JSC::HeapObserver {
+    public:
+        explicit HeapUsedObserver(JSVMClientData& clientData)
+            : m_clientData(clientData)
+        {
+        }
+
+        void willGarbageCollect() final {}
+        void didGarbageCollect(JSC::CollectionScope scope) final
+        {
+            m_clientData.m_lastCollectionScope = scope;
+        }
+
+    private:
+        JSVMClientData& m_clientData;
+    };
+
+    JSC::VM& m_vm;
+    std::optional<JSC::CollectionScope> m_lastCollectionScope;
+    HeapUsedObserver m_heapUsedObserver;
 
     BunBuiltinNames m_builtinNames;
     std::unique_ptr<JSBuiltinFunctions> m_builtinFunctions;

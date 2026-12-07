@@ -27,6 +27,9 @@ const {
   webRequestOrResponseHasBodyValue,
   getCompleteWebRequestOrResponseBodyValueAsArrayBuffer,
   kAbortController,
+  kPausedByReadStop,
+  kRawTrailers,
+  NodeHTTPResponseFlags,
 } = require("internal/http");
 
 const { FakeSocket } = require("internal/http/FakeSocket");
@@ -93,7 +96,9 @@ function assignHeaders(object, req) {
 function onIncomingMessagePauseNodeHTTPResponse(this: IncomingMessage) {
   const handle = this[kHandle];
   if (handle && !this.destroyed) {
-    handle.pause();
+    if (this.readableLength >= this.readableHighWaterMark || this._readableState?.needDrain) {
+      handle.pause();
+    }
   }
 }
 
@@ -130,9 +135,14 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     this[kHandle] = arguments[5];
     this[noBodySymbol] = !arguments[6];
     this.socket = arguments[7];
-    Readable.$call(this);
+    Readable.$call(this, arguments[8]);
 
     if (!this[noBodySymbol]) {
+      const handle = this[kHandle];
+      if (handle) {
+        handle.ondata = onDataIncomingMessage.bind(this);
+        handle.hasCustomOnData = false;
+      }
       // If there's a body, pay attention to pause/resume events
       this.on("pause", onIncomingMessagePauseNodeHTTPResponse);
       this.on("resume", onIncomingMessageResumeNodeHTTPResponse);
@@ -189,11 +199,29 @@ function onDataIncomingMessage(
     return;
   }
 
+  this.socket?._unrefTimer?.();
+
   if (isLast) {
     this[eofInProgress] = true;
   }
 
-  if (chunk && !this._dumped) this.push(chunk);
+  if (chunk && !this._dumped) {
+    if (!this.push(chunk) && !this.destroyed) {
+      const wasFlowing = this.socket?._readableState?.flowing;
+      const isUpgrade = Boolean(this.upgrade || this.socket?.[kHandle]?.upgraded);
+      if (!(wasFlowing === true && isUpgrade)) {
+        readStop(this.socket);
+        if (this.socket) {
+          this.socket[kPausedByReadStop] = true;
+        }
+        if (!isLast) {
+          this[kHandle]?.pause();
+        } else if (wasFlowing === true && !isUpgrade) {
+          readStart(this.socket);
+        }
+      }
+    }
+  }
 
   if (isLast) {
     emitEOFIncomingMessage(this);
@@ -225,10 +253,7 @@ const IncomingMessagePrototype = {
       // If there is buffered data, it may trigger 'data' events.
       // Remove 'data' event listeners explicitly.
       this.removeAllListeners("data");
-      const handle = this[kHandle];
-      if (handle) {
-        handle.ondata = undefined;
-      }
+      this[kHandle]?.dumpRequestBody?.();
       this.resume();
     }
   },
@@ -256,14 +281,6 @@ const IncomingMessagePrototype = {
     } else if ((internalRequest = this[kHandle])) {
       const bodyReadState = internalRequest.hasBody;
 
-      if (
-        (bodyReadState & NodeHTTPBodyReadState.done) !== 0 ||
-        bodyReadState === NodeHTTPBodyReadState.none ||
-        this._dumped
-      ) {
-        emitEOFIncomingMessage(this);
-      }
-
       if ((bodyReadState & NodeHTTPBodyReadState.hasBufferedDataDuringPause) !== 0) {
         const drained = internalRequest.drainRequestBody();
         if (drained && !this._dumped) {
@@ -271,11 +288,28 @@ const IncomingMessagePrototype = {
         }
       }
 
+      if (
+        (bodyReadState & NodeHTTPBodyReadState.done) !== 0 ||
+        bodyReadState === NodeHTTPBodyReadState.none ||
+        this._dumped
+      ) {
+        emitEOFIncomingMessage(this);
+        return;
+      }
+
       if (!internalRequest.ondata) {
         internalRequest.ondata = onDataIncomingMessage.bind(this);
         internalRequest.hasCustomOnData = false;
-        if (this.upgrade) {
-          internalRequest.resume();
+      }
+
+      const resumed = internalRequest.resume();
+      if (resumed && resumed !== true) {
+        const afterState = internalRequest.hasBody;
+        const pushed = this.push(resumed);
+        if ((afterState & NodeHTTPBodyReadState.done) !== 0) {
+          emitEOFIncomingMessage(this);
+        } else if (!pushed && !this.destroyed) {
+          internalRequest.pause();
         }
       }
 
@@ -328,11 +362,13 @@ const IncomingMessagePrototype = {
     if (nodeHTTPResponse) {
       this[kHandle] = undefined;
       nodeHTTPResponse.onabort = nodeHTTPResponse.ondata = undefined;
-      if (!nodeHTTPResponse.finished && shouldEmitAborted) {
+      const socket = this.socket;
+      const isPipelined = Boolean(socket && socket._httpMessage && socket._httpMessage.req !== this);
+      const isUpgraded = Boolean(socket?.[kHandle]?.upgraded);
+      if (!isUpgraded && !isPipelined && socket && !nodeHTTPResponse.finished && shouldEmitAborted) {
         nodeHTTPResponse.abort();
       }
-      const socket = this.socket;
-      if (socket && !socket.destroyed && shouldEmitAborted) {
+      if (!isUpgraded && !isPipelined && socket && !socket.destroyed && shouldEmitAborted) {
         socket.destroy(err);
       }
     } else {
@@ -345,7 +381,7 @@ const IncomingMessagePrototype = {
       }
 
       const socket = this.socket;
-      if (socket && !socket.destroyed && shouldEmitAborted) {
+      if (socket && !socket.destroyed && socket[kHandle] && shouldEmitAborted) {
         socket.destroy(err);
       }
     }
@@ -442,13 +478,33 @@ const IncomingMessagePrototype = {
     // noop
   },
   get rawTrailers() {
-    return [];
+    if (this[kRawTrailers] === undefined) {
+      if (!this.complete) {
+        return [];
+      }
+      this[kRawTrailers] = this[kHandle]?.rawTrailers ?? [];
+    }
+    return this[kRawTrailers];
   },
   set rawTrailers(value) {
-    // noop
+    this[kRawTrailers] = value;
   },
   get trailers() {
-    return kEmptyObject;
+    const raw = this.rawTrailers;
+    if (!raw || raw.length === 0) {
+      return kEmptyObject;
+    }
+    const out = Object.create(null);
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const key = String(raw[i]).toLowerCase();
+      const value = String(raw[i + 1]);
+      if (out[key] === undefined) {
+        out[key] = value;
+      } else {
+        out[key] += ", " + value;
+      }
+    }
+    return out;
   },
   set trailers(value) {
     // noop
@@ -458,7 +514,11 @@ const IncomingMessagePrototype = {
     if (socket && !(socket instanceof FakeSocket)) {
       socket.setTimeout(msecs);
       if (callback !== undefined) {
-        this.on("timeout", callback);
+        if (msecs === 0) {
+          this.removeListener("timeout", callback);
+        } else {
+          this.once("timeout", callback);
+        }
       }
       return this;
     }
@@ -468,7 +528,13 @@ const IncomingMessagePrototype = {
 
     if (req) {
       setRequestTimeout(req, Math.ceil(msecs / 1000));
-      if (typeof callback === "function") this.once("timeout", callback);
+      if (typeof callback === "function") {
+        if (msecs === 0) {
+          this.removeListener("timeout", callback);
+        } else {
+          this.once("timeout", callback);
+        }
+      }
     }
     return this;
   },

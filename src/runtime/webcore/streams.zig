@@ -1338,7 +1338,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             }
             var total_written: u64 = 0;
             _ = &total_written;
-            const to_write = (if ((self.end_len > 0)) @min(@as(Blob.SizeType, @truncate(write_offset)), (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf((self.buffer.len - 1))) == .int or @typeInfo(@TypeOf((self.buffer.len - 1))) == .comptime_int)) @as(Blob.SizeType, @enumFromInt((self.buffer.len - 1))) else @as(Blob.SizeType, (self.buffer.len - 1)))) else 0);
+            const to_write = (if ((self.end_len > 0)) @min(@as(Blob.SizeType, @truncate(write_offset)), @as(Blob.SizeType, @truncate((self.readableSlice().len - 1)))) else 0);
             const chunk = self.readableSlice()[to_write..];
             if ((chunk.len == 0)) {
                 if (self.done) {
@@ -1360,6 +1360,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                         _ = &res;
                         _ = res.clearOnWritable();
                     }
+                    _ = self.markDone();
                     _ = self.signal.close(null);
                     if (self.flushPromise()) |_| {} else |__ce_4| { _ = &__ce_4;  }
                     self.pending.result = .{ .owned = self.pending.consumed };
@@ -1488,6 +1489,11 @@ pub fn flush(self: *@This()) bun.sys.Maybe(void) {
 pub fn write(self: *@This(), data: Result) Result.Writable {
             if ((self.done or self.requested_end)) {
                 return .{ .owned = 0 };
+            }
+            if (((self.res == null) or self.res.?.hasResponded())) {
+                _ = self.signal.close(null);
+                _ = self.markDone();
+                return .done;
             }
             const bytes = data.slice();
             const len = @as(Blob.SizeType, @truncate(bytes.len));
@@ -1635,6 +1641,10 @@ pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sy
             self.end_len = readable.len;
             if ((readable.len > 0)) {
                 if ((!self.send(readable))) {
+                    if (self.pending_flush) |prom| {
+                        _ = &prom;
+                        return .{ .result = prom.toJS() };
+                    }
                     self.pending_flush = jsc.JSPromise.create(globalThis);
                     self.globalThis = globalThis;
                     const value = self.pending_flush.?.toJS();
@@ -1678,7 +1688,14 @@ pub fn abort(self: *@This()) void {
             _ = self.pending.deinit();
             _ = self.finalize();
             if ((!self.signal.isDead())) {
-                _ = self.signal.close(null);
+                const ptr = (blk: {
+                break :blk @as(JSValue, @enumFromInt(@intFromPtr(self.signal.ptr.?)));
+
+});
+                _ = self.signal.clear();
+                var reason: CommonAbortReason = .ConnectionClosed;
+                _ = &reason;
+                _ = JSSink.onClose(ptr, reason.toJS(self.globalThis));
             }
     }
 

@@ -93,6 +93,8 @@ const kRequest = Symbol("request");
 const kCloseCallback = Symbol("closeCallback");
 const kDeferredTimeouts = Symbol("deferredTimeouts");
 const kBuiltInHttpsCreateConnection = Symbol("kBuiltInHttpsCreateConnection");
+const kPausedByReadStop = Symbol("kPausedByReadStop");
+const kRawTrailers = Symbol("kRawTrailers");
 
 const kEmptyObject = Object.freeze(Object.create(null));
 
@@ -189,6 +191,9 @@ function emitCloseNTAndComplete(self) {
 }
 
 function emitEOFIncomingMessageOuter(self) {
+  if (self[kRawTrailers] === undefined && self[kHandle]?.rawTrailers !== undefined) {
+    self[kRawTrailers] = self[kHandle].rawTrailers;
+  }
   self.push(null);
   self.complete = true;
 }
@@ -311,10 +316,9 @@ const STATUS_CODES = {
 
 function hasServerResponseFinished(self, chunk, callback) {
   const finished = self.finished;
+  const destroyed = self.destroyed;
 
-  if (chunk) {
-    const destroyed = self.destroyed;
-
+  if (chunk !== undefined) {
     if (finished || destroyed) {
       let err;
       if (finished) {
@@ -340,6 +344,8 @@ function hasServerResponseFinished(self, chunk, callback) {
       }
     }
 
+    return true;
+  } else if (destroyed) {
     return true;
   }
 
@@ -545,10 +551,12 @@ export {
   kOutHeaders,
   kParser,
   kPath,
+  kPausedByReadStop,
   kPendingCallbacks,
   kPort,
   kProtocol,
   kProxyConfig,
+  kRawTrailers,
   kRealListen,
   kRequest,
   kRes,

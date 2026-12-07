@@ -73,6 +73,7 @@ public:
     /* There needs to be a maxBackpressure which will force close everything over that limit */
     size_t maxBackpressure = 0;
     bool closeOnBackpressureLimit;
+    bool omitOOMCloseReason = false;
     bool resetIdleTimeoutOnSend;
     bool sendPingsAutomatically;
     unsigned short maxLifetime;

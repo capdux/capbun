@@ -400,7 +400,7 @@ using namespace JSC;
 
 static JSC::EncodedJSValue writeToBuffer(JSC::JSGlobalObject* lexicalGlobalObject, JSArrayBufferView* castedThis, JSString* str, size_t offset, size_t length, BufferEncodingType encoding)
 {
-    if (str->length() == 0) [[unlikely]]
+    if (length == 0 || str->length() == 0) [[unlikely]]
         return JSC::JSValue::encode(JSC::jsNumber(0));
 
     const auto& view = str->view(lexicalGlobalObject);
@@ -673,8 +673,9 @@ static JSC::EncodedJSValue jsBufferConstructorFunction_allocBody(JSC::JSGlobalOb
             WebCore::BufferEncodingType encoding = WebCore::BufferEncodingType::utf8;
             if (callFrame->argumentCount() > 2) {
                 EnsureStillAliveScope arg2 = callFrame->uncheckedArgument(2);
-                if (!arg2.value().isUndefined()) {
-                    encoding = parseEncoding(scope, lexicalGlobalObject, arg2.value(), true);
+                auto encodingArg = arg2.value();
+                if (!encodingArg.isUndefined() && !encodingArg.isNull() && !(encodingArg.isString() && JSC::asString(encodingArg)->length() == 0)) {
+                    encoding = parseEncoding(scope, lexicalGlobalObject, encodingArg, true);
                     RETURN_IF_EXCEPTION(scope, {});
                 }
             }
@@ -693,11 +694,6 @@ static JSC::EncodedJSValue jsBufferConstructorFunction_allocBody(JSC::JSGlobalOb
                 return Bun::ERR::INVALID_ARG_VALUE(scope, lexicalGlobalObject, "value"_s, value);
             }
         } else if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
-            if (view->isDetached()) [[unlikely]] {
-                throwVMTypeError(lexicalGlobalObject, scope, "Uint8Array is detached"_s);
-                return {};
-            }
-
             size_t length = view->byteLength();
             if (length == 0) [[unlikely]] {
                 return Bun::ERR::INVALID_ARG_VALUE(scope, lexicalGlobalObject, "value"_s, value);
@@ -1545,16 +1541,36 @@ static int64_t indexOf(const uint8_t* thisPtr, int64_t thisLength, const uint8_t
 
 static int64_t indexOf16(const uint8_t* thisPtr, int64_t thisLength, const uint8_t* valuePtr, int64_t valueLength, int64_t byteOffset)
 {
-    if (thisLength == 1) return -1;
-    if (valueLength == 1) return -1;
-    thisLength /= 2;
-    valueLength /= 2;
-    byteOffset /= 2;
-    auto haystack = std::span<const uint16_t>((const uint16_t*)(thisPtr), thisLength).subspan(byteOffset);
-    auto needle = std::span<const uint16_t>((const uint16_t*)(valuePtr), valueLength);
+    if (thisLength <= 1) return -1;
+    if (valueLength <= 1) return -1;
+    int64_t thisUnits = thisLength / 2;
+    int64_t valueUnits = valueLength / 2;
+    int64_t unitOffset = (byteOffset + 1) / 2;
+    if (unitOffset > thisUnits) return -1;
+    auto haystack = std::span<const uint16_t>((const uint16_t*)(thisPtr), thisUnits).subspan(unitOffset);
+    auto needle = std::span<const uint16_t>((const uint16_t*)(valuePtr), valueUnits);
     auto it = std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end());
     if (it == haystack.end()) return -1;
-    auto idx = byteOffset + std::distance(haystack.begin(), it);
+    auto idx = unitOffset + std::distance(haystack.begin(), it);
+    return idx * 2;
+}
+
+static int64_t lastIndexOf16(const uint8_t* thisPtr, int64_t thisLength, const uint8_t* valuePtr, int64_t valueLength, int64_t byteOffset)
+{
+    if (thisLength <= 1) return -1;
+    if (valueLength <= 1) return -1;
+    int64_t thisUnits = thisLength / 2;
+    int64_t valueUnits = valueLength / 2;
+    int64_t unitOffset = byteOffset / 2;
+    int64_t endUnits = std::min(thisUnits, unitOffset + valueUnits);
+    if (endUnits < valueUnits) {
+        return -1;
+    }
+    auto haystack = std::span<const uint16_t>((const uint16_t*)(thisPtr), static_cast<size_t>(endUnits));
+    auto needle = std::span<const uint16_t>((const uint16_t*)(valuePtr), static_cast<size_t>(valueUnits));
+    auto it = std::find_end(haystack.begin(), haystack.end(), needle.begin(), needle.end());
+    if (it == haystack.end()) return -1;
+    auto idx = std::distance(haystack.begin(), it);
     return idx * 2;
 }
 
@@ -1692,9 +1708,10 @@ static inline bool isUTF16Encoding(BufferEncodingType encoding)
 
 static int64_t indexOfString(JSC::JSGlobalObject* lexicalGlobalObject, bool last, const uint8_t* typedVector, size_t byteLength, double byteOffsetD, JSString* str, BufferEncodingType encoding)
 {
-    ssize_t byteOffset = indexOfOffset(byteLength, byteOffsetD, str->length(), !last);
-    if (byteOffset == -1) return -1;
-    if (str->length() == 0) return byteOffset;
+    const size_t searchLength = isUTF16Encoding(encoding) ? (byteLength & ~1) : byteLength;
+    if (str->length() == 0) {
+        return indexOfOffset(searchLength, byteOffsetD, 0, !last);
+    }
 
     VM& vm = lexicalGlobalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -1706,10 +1723,16 @@ static int64_t indexOfString(JSC::JSGlobalObject* lexicalGlobalObject, bool last
 
     auto* arrayValue = uncheckedDowncast<JSC::JSUint8Array>(JSC::JSValue::decode(encodedBuffer));
     auto lengthValue = static_cast<int64_t>(arrayValue->byteLength());
+
+    ssize_t byteOffset = indexOfOffset(searchLength, byteOffsetD, lengthValue, !last);
+    if (byteOffset == -1) return -1;
     if (lengthValue == 0) return byteOffset;
 
     const uint8_t* typedVectorValue = arrayValue->typedVector();
     if (last) {
+        if (isUTF16Encoding(encoding)) {
+            return lastIndexOf16(typedVector, byteLength, typedVectorValue, lengthValue, byteOffset);
+        }
         return lastIndexOf(typedVector, byteLength, typedVectorValue, lengthValue, byteOffset);
     }
     if (isUTF16Encoding(encoding)) {
@@ -1724,9 +1747,17 @@ static int64_t indexOfBuffer(JSC::JSGlobalObject* lexicalGlobalObject, bool last
     size_t lengthValue = array->byteLength();
     ssize_t byteOffset = indexOfOffset(byteLength, byteOffsetD, lengthValue, !last);
     if (byteOffset == -1) return -1;
-    if (lengthValue == 0) return byteOffset;
+    if (lengthValue == 0) {
+        if (last && isUTF16Encoding(encoding)) {
+            return std::min<ssize_t>(byteOffset, byteLength & ~1);
+        }
+        return byteOffset;
+    }
     const uint8_t* typedVectorValue = array->typedVector();
     if (last) {
+        if (isUTF16Encoding(encoding)) {
+            return lastIndexOf16(typedVector, byteLength, typedVectorValue, lengthValue, byteOffset);
+        }
         return lastIndexOf(typedVector, byteLength, typedVectorValue, lengthValue, byteOffset);
     }
     if (isUTF16Encoding(encoding)) {
@@ -1926,6 +1957,16 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_lastIndexOfBody(JSC::JSGlob
     return JSC::JSValue::encode(jsNumber(index));
 }
 
+static void throwInvalidBufferSizeError(JSC::JSGlobalObject* lexicalGlobalObject, JSC::ThrowScope& scope, ASCIILiteral message)
+{
+    auto* error = JSC::createRangeError(lexicalGlobalObject, message);
+    if (error) [[likely]] {
+        auto& vm = JSC::getVM(lexicalGlobalObject);
+        error->putDirect(vm, Bun::builtinNames(vm).codePublicName(), JSC::jsString(vm, String("ERR_INVALID_BUFFER_SIZE"_s)));
+        scope.throwException(lexicalGlobalObject, error);
+    }
+}
+
 static JSC::EncodedJSValue jsBufferPrototypeFunction_swap16Body(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame, typename IDLOperation<JSArrayBufferView>::ClassParameter castedThis)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
@@ -1934,7 +1975,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_swap16Body(JSC::JSGlobalObj
     constexpr size_t elemSize = 2;
     size_t length = castedThis->byteLength();
     if (length % elemSize != 0) {
-        throwNodeRangeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 16-bits"_s);
+        throwInvalidBufferSizeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 16-bits"_s);
         return {};
     }
 
@@ -1963,7 +2004,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_swap32Body(JSC::JSGlobalObj
     constexpr int elemSize = 4;
     int64_t length = static_cast<int64_t>(castedThis->byteLength());
     if (length % elemSize != 0) {
-        throwNodeRangeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 32-bits"_s);
+        throwInvalidBufferSizeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 32-bits"_s);
         return {};
     }
 
@@ -1997,7 +2038,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_swap64Body(JSC::JSGlobalObj
     constexpr size_t elemSize = 8;
     size_t length = castedThis->byteLength();
     if (length % elemSize != 0) {
-        throwNodeRangeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 64-bits"_s);
+        throwInvalidBufferSizeError(lexicalGlobalObject, scope, "Buffer size must be a multiple of 64-bits"_s);
         return {};
     }
 
@@ -2130,6 +2171,16 @@ JSC::EncodedJSValue jsBufferToString(JSC::JSGlobalObject* lexicalGlobalObject, T
 
     if (offset + length > byteLength) {
         length = byteLength - offset;
+    }
+
+    if (length > 0 && castedThis->isShared()) [[unlikely]] {
+        WTF::Vector<uint8_t, 1024> copy;
+        if (!copy.tryGrow(length)) [[unlikely]] {
+            throwOutOfMemoryError(lexicalGlobalObject, scope);
+            return {};
+        }
+        memcpy(copy.begin(), castedThis->span().subspan(offset, length).data(), length);
+        return jsBufferToStringFromBytes(lexicalGlobalObject, scope, { copy.begin(), length }, encoding);
     }
 
     return jsBufferToStringFromBytes(lexicalGlobalObject, scope, castedThis->span().subspan(offset, length), encoding);
@@ -2390,7 +2441,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_SliceWithEncoding(JSC::JSGl
 // Only utf8Write/latin1Write/asciiWrite go through this strict JS wrapper in node;
 // the other encodings use jsBufferPrototypeFunction_StringWriteWithEncoding below.
 template<BufferEncodingType encoding>
-static JSC::EncodedJSValue jsBufferPrototypeFunction_writeEncodingBody(JSC::VM& vm, JSC::JSGlobalObject* lexicalGlobalObject, JSArrayBufferView* castedThis, JSString* str, JSValue offsetValue, JSValue lengthValue)
+static JSC::EncodedJSValue jsBufferPrototypeFunction_writeEncodingBody(JSC::VM& vm, JSC::JSGlobalObject* lexicalGlobalObject, JSArrayBufferView* castedThis, JSValue strValue, JSValue offsetValue, JSValue lengthValue)
 {
     auto scope = DECLARE_THROW_SCOPE(vm);
 
@@ -2418,13 +2469,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_writeEncodingBody(JSC::VM& 
         }
     }
 
-    // Re-check if detached after potential JS execution
-    if (castedThis->isDetached()) [[unlikely]] {
-        throwTypeError(lexicalGlobalObject, scope, "ArrayBufferView is detached"_s);
-        return {};
-    }
-
-    // Now safe to cache byteLength after all JS calls
+    // Now safe to cache byteLength after all JS calls (detached views return 0)
     size_t byteLength = castedThis->byteLength();
 
     // Node.js JS wrapper checks: if (offset < 0 || offset > this.byteLength)
@@ -2456,6 +2501,11 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_writeEncodingBody(JSC::VM& 
         maxLength = std::min(byteLength - safeOffset, static_cast<size_t>(intLength));
     }
 
+    if (!strValue.isString()) [[unlikely]] {
+        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "argument must be a string"_s);
+    }
+    JSString* str = asString(strValue);
+
     RELEASE_AND_RETURN(scope, writeToBuffer(lexicalGlobalObject, castedThis, str, safeOffset, maxLength, encoding));
 }
 
@@ -2467,10 +2517,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunctionWriteWithEncoding(JSC::JSGlo
 
     auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->thisValue());
 
-    auto arg0 = callFrame->argument(0);
-    JSString* text = arg0.toStringOrNull(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-
+    JSValue strValue = callFrame->argument(0);
     JSValue offsetValue = callFrame->argument(1);
     JSValue lengthValue = callFrame->argument(2);
 
@@ -2479,12 +2526,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunctionWriteWithEncoding(JSC::JSGlo
         return {};
     }
 
-    if (castedThis->isDetached()) [[unlikely]] {
-        throwTypeError(lexicalGlobalObject, scope, "ArrayBufferView is detached"_s);
-        return {};
-    }
-
-    RELEASE_AND_RETURN(scope, jsBufferPrototypeFunction_writeEncodingBody<encoding>(vm, lexicalGlobalObject, castedThis, text, offsetValue, lengthValue));
+    RELEASE_AND_RETURN(scope, jsBufferPrototypeFunction_writeEncodingBody<encoding>(vm, lexicalGlobalObject, castedThis, strValue, offsetValue, lengthValue));
 }
 
 // https://github.com/nodejs/node/blob/v26.3.0/src/node_buffer.cc#L711-L741
@@ -2507,17 +2549,21 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_StringWriteWithEncoding(JSC
     const JSValue offsetValue = callFrame->argument(1);
     const JSValue lengthValue = callFrame->argument(2);
 
-    JSString* text = strValue.toStringOrNull(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
+    if (!strValue.isString()) [[unlikely]] {
+        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "argument must be a string"_s);
+    }
+    JSString* text = asString(strValue);
+
+    bool wasDetached = castedThis->isDetached();
 
     size_t offset = 0;
     if (!parseArrayIndex(scope, lexicalGlobalObject, offsetValue, offset)) [[unlikely]] {
         return {};
     }
 
-    // toStringOrNull/toNumber only run user-overridable code for object arguments, and
+    // parseArrayIndex/toNumber only run user-overridable code for object arguments, and
     // that code can detach or resize the view, so re-validate only when it could have run.
-    if ((strValue.isObject() || offsetValue.isObject()) && castedThis->isDetached()) [[unlikely]] {
+    if (!wasDetached && offsetValue.isObject() && castedThis->isDetached()) [[unlikely]] {
         throwTypeError(lexicalGlobalObject, scope, "ArrayBufferView is detached"_s);
         return {};
     }
@@ -2534,7 +2580,7 @@ static JSC::EncodedJSValue jsBufferPrototypeFunction_StringWriteWithEncoding(JSC
 
     // A length argument that is an object may have detached or resized the view too.
     if (lengthValue.isObject()) {
-        if (castedThis->isDetached()) [[unlikely]] {
+        if (!wasDetached && castedThis->isDetached()) [[unlikely]] {
             throwTypeError(lexicalGlobalObject, scope, "ArrayBufferView is detached"_s);
             return {};
         }
@@ -2999,33 +3045,104 @@ template<typename I> void write_int64_be(uint8_t* buffer, I value)
     buffer[7] = val[0];
 }
 
+static bool validateBigInt64OffsetAndReceiver(JSGlobalObject* lexicalGlobalObject, JSC::ThrowScope& scope, CallFrame* callFrame, size_t& outOffset, uint8_t*& outData)
+{
+    auto offsetVal = callFrame->argument(1);
+    if (offsetVal.isUndefined())
+        offsetVal = jsNumber(0);
+    else if (!offsetVal.isInt32()) {
+        if (!offsetVal.isNumber()) [[unlikely]] {
+            Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "offset"_s, "number"_s, offsetVal);
+            return false;
+        }
+        double offsetD = offsetVal.asNumber();
+        if (std::isnan(offsetD) || (!std::isinf(offsetD) && std::trunc(offsetD) != offsetD)) [[unlikely]] {
+            Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "offset"_s, "an integer"_s, offsetVal);
+            return false;
+        }
+    }
+
+    auto thisVal = callFrame->thisValue();
+    auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(thisVal);
+    if (!castedThis) [[unlikely]] {
+        if (thisVal.isCell() && thisVal.asCell()->inherits<JSC::JSScope>())
+            thisVal = jsUndefined();
+        Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "buf"_s, "Buffer"_s, thisVal);
+        return false;
+    }
+    if (castedThis->type() == JSC::DataViewType) [[unlikely]] {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "offset"_s, ">= 0 and <= NaN"_s, offsetVal);
+        return false;
+    }
+
+    size_t byteLength = castedThis->length();
+    size_t offset = validateOffsetBigInt64(lexicalGlobalObject, scope, offsetVal, byteLength);
+    RETURN_IF_EXCEPTION(scope, false);
+    outOffset = offset;
+    outData = static_cast<uint8_t*>(castedThis->vector()) + offset;
+    return true;
+}
+
+static bool validateBigInt64Value(JSGlobalObject* lexicalGlobalObject, JSC::ThrowScope& scope, JSValue valueVal, int64_t& outValue)
+{
+    if (!valueVal.isBigInt()) [[unlikely]] {
+        Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
+        return false;
+    }
+    auto* bigint = valueVal.asHeapBigInt();
+    if (bigint->length() > 1) [[unlikely]] {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
+        return false;
+    }
+    auto limb = valueVal.toBigUInt64(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (!bigint->sign() && limb > 0x7fffffffffffffff) {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
+        return false;
+    }
+    if (bigint->sign() && limb - 0x8000000000000000 > 0x7fffffffffffffff) {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
+        return false;
+    }
+    outValue = static_cast<int64_t>(limb);
+    return true;
+}
+
+static bool validateBigUInt64Value(JSGlobalObject* lexicalGlobalObject, JSC::ThrowScope& scope, JSValue valueVal, uint64_t& outValue)
+{
+    if (!valueVal.isBigInt()) [[unlikely]] {
+        Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
+        return false;
+    }
+    auto* bigint = valueVal.asHeapBigInt();
+    if (bigint->sign()) [[unlikely]] {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
+        return false;
+    }
+    if (bigint->length() > 1) [[unlikely]] {
+        Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
+        return false;
+    }
+    outValue = valueVal.toBigUInt64(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(scope, false);
+    return true;
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsBufferPrototypeFunction_writeBigInt64LE, (JSGlobalObject * lexicalGlobalObject, CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->thisValue());
-    if (!castedThis) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "buf"_s, "Buffer"_s, callFrame->thisValue());
-    auto byteLength = castedThis->length();
+    int64_t value;
+    if (!validateBigInt64Value(lexicalGlobalObject, scope, callFrame->argument(0), value)) [[unlikely]]
+        return {};
 
-    auto valueVal = callFrame->argument(0);
-    auto offsetVal = callFrame->argument(1);
+    size_t offset;
+    uint8_t* data;
+    if (!validateBigInt64OffsetAndReceiver(lexicalGlobalObject, scope, callFrame, offset, data)) [[unlikely]]
+        return {};
 
-    if (!valueVal.isBigInt()) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
-    auto* bigint = valueVal.asHeapBigInt();
-    if (bigint->length() > 1) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    auto limb = valueVal.toBigUInt64(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-    if (!bigint->sign() && limb > 0x7fffffffffffffff) return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    if (bigint->sign() && limb - 0x8000000000000000 > 0x7fffffffffffffff) return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    int64_t value = static_cast<int64_t>(limb);
-
-    size_t offset = validateOffsetBigInt64(lexicalGlobalObject, scope, offsetVal, byteLength);
-    RETURN_IF_EXCEPTION(scope, {});
-    write_int64_le(static_cast<uint8_t*>(castedThis->vector()) + offset, value);
+    write_int64_le(data, value);
     return JSValue::encode(jsNumber(offset + 8));
 }
 
@@ -3034,28 +3151,16 @@ JSC_DEFINE_HOST_FUNCTION(jsBufferPrototypeFunction_writeBigInt64BE, (JSGlobalObj
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->thisValue());
-    if (!castedThis) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "buf"_s, "Buffer"_s, callFrame->thisValue());
-    auto byteLength = castedThis->length();
+    int64_t value;
+    if (!validateBigInt64Value(lexicalGlobalObject, scope, callFrame->argument(0), value)) [[unlikely]]
+        return {};
 
-    auto valueVal = callFrame->argument(0);
-    auto offsetVal = callFrame->argument(1);
+    size_t offset;
+    uint8_t* data;
+    if (!validateBigInt64OffsetAndReceiver(lexicalGlobalObject, scope, callFrame, offset, data)) [[unlikely]]
+        return {};
 
-    if (!valueVal.isBigInt()) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
-    auto* bigint = valueVal.asHeapBigInt();
-    if (bigint->length() > 1) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    auto limb = valueVal.toBigUInt64(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-    if (!bigint->sign() && limb > 0x7fffffffffffffff) return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    if (bigint->sign() && limb - 0x8000000000000000 > 0x7fffffffffffffff) return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= -(2n ** 63n) and < 2n ** 63n"_s, valueVal);
-    int64_t value = static_cast<int64_t>(limb);
-
-    size_t offset = validateOffsetBigInt64(lexicalGlobalObject, scope, offsetVal, byteLength);
-    RETURN_IF_EXCEPTION(scope, {});
-    write_int64_be(static_cast<uint8_t*>(castedThis->vector()) + offset, value);
+    write_int64_be(data, value);
     return JSValue::encode(jsNumber(offset + 8));
 }
 
@@ -3064,27 +3169,16 @@ JSC_DEFINE_HOST_FUNCTION(jsBufferPrototypeFunction_writeBigUInt64LE, (JSGlobalOb
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->thisValue());
-    if (!castedThis) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "buf"_s, "Buffer"_s, callFrame->thisValue());
-    auto byteLength = castedThis->length();
+    uint64_t value;
+    if (!validateBigUInt64Value(lexicalGlobalObject, scope, callFrame->argument(0), value)) [[unlikely]]
+        return {};
 
-    auto valueVal = callFrame->argument(0);
-    auto offsetVal = callFrame->argument(1);
+    size_t offset;
+    uint8_t* data;
+    if (!validateBigInt64OffsetAndReceiver(lexicalGlobalObject, scope, callFrame, offset, data)) [[unlikely]]
+        return {};
 
-    if (!valueVal.isBigInt()) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
-    auto* bigint = valueVal.asHeapBigInt();
-    if (bigint->sign()) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
-    if (bigint->length() > 1) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
-    uint64_t value = valueVal.toBigUInt64(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-
-    size_t offset = validateOffsetBigInt64(lexicalGlobalObject, scope, offsetVal, byteLength);
-    RETURN_IF_EXCEPTION(scope, {});
-    write_int64_le(static_cast<uint8_t*>(castedThis->vector()) + offset, value);
+    write_int64_le(data, value);
     return JSValue::encode(jsNumber(offset + 8));
 }
 
@@ -3093,27 +3187,16 @@ JSC_DEFINE_HOST_FUNCTION(jsBufferPrototypeFunction_writeBigUInt64BE, (JSGlobalOb
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    auto* castedThis = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->thisValue());
-    if (!castedThis) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "buf"_s, "Buffer"_s, callFrame->thisValue());
-    auto byteLength = castedThis->length();
+    uint64_t value;
+    if (!validateBigUInt64Value(lexicalGlobalObject, scope, callFrame->argument(0), value)) [[unlikely]]
+        return {};
 
-    auto valueVal = callFrame->argument(0);
-    auto offsetVal = callFrame->argument(1);
+    size_t offset;
+    uint8_t* data;
+    if (!validateBigInt64OffsetAndReceiver(lexicalGlobalObject, scope, callFrame, offset, data)) [[unlikely]]
+        return {};
 
-    if (!valueVal.isBigInt()) [[unlikely]]
-        return Bun::ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "value"_s, "bigint"_s, valueVal);
-    auto* bigint = valueVal.asHeapBigInt();
-    if (bigint->sign()) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
-    if (bigint->length() > 1) [[unlikely]]
-        return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "value"_s, ">= 0n and < 2n ** 64n"_s, valueVal);
-    uint64_t value = valueVal.toBigUInt64(lexicalGlobalObject);
-    RETURN_IF_EXCEPTION(scope, {});
-
-    size_t offset = validateOffsetBigInt64(lexicalGlobalObject, scope, offsetVal, byteLength);
-    RETURN_IF_EXCEPTION(scope, {});
-    write_int64_be(static_cast<uint8_t*>(castedThis->vector()) + offset, value);
+    write_int64_be(data, value);
     return JSValue::encode(jsNumber(offset + 8));
 }
 

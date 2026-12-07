@@ -16,6 +16,7 @@
 extern "C" void Bun__NodeHTTPResponse_setClosed(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_onClose(void* zigResponse, JSC::EncodedJSValue jsValue);
 extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
+extern "C" void Bun__NodeHTTPResponse_markUpgradedDisplaced(void* zigResponse);
 extern "C" bool Bun__NodeHTTPResponse_activatePipeline(void* zigResponse, bool isConnectionClose, bool fromAncientRequest);
 extern "C" bool Bun__NodeHTTPResponse_isClosedOrCompleted(void* zigResponse);
 extern "C" void us_socket_free_stream_buffer(us_socket_stream_buffer_t* streamBuffer);
@@ -184,7 +185,11 @@ void JSNodeHTTPServerSocket::clearPipelinedResponses()
 {
     for (auto& entry : this->pipelineQueue) {
         if (auto* res = entry.get(); res != nullptr && res->m_ctx != nullptr) {
-            Bun__NodeHTTPResponse_markDisplaced(res->m_ctx);
+            if (this->upgraded) {
+                Bun__NodeHTTPResponse_markUpgradedDisplaced(res->m_ctx);
+            } else {
+                Bun__NodeHTTPResponse_markDisplaced(res->m_ctx);
+            }
         }
     }
     this->pipelineQueue.clear();
@@ -218,7 +223,7 @@ bool JSNodeHTTPServerSocket::startPipelinedResponse(JSC::VM& vm, WebCore::JSNode
     return false;
 }
 
-void JSNodeHTTPServerSocket::onClose()
+void JSNodeHTTPServerSocket::onClose(int closeReason)
 {
     this->socket = nullptr;
     if (auto* res = this->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
@@ -240,7 +245,7 @@ void JSNodeHTTPServerSocket::onClose()
 
     if (scriptExecutionContext) {
         auto& vm = globalObject->vm();
-        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this)](ScriptExecutionContext& context) {
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this), closeReason](ScriptExecutionContext& context) {
             auto* globalObject = defaultGlobalObject(context.globalObject());
             auto* thisObject = protectedThis.get();
             auto* callbackObject = thisObject->functionToCallOnClose.get();
@@ -252,14 +257,15 @@ void JSNodeHTTPServerSocket::onClose()
                 return;
             }
             MarkedArgumentBuffer args;
+            args.append(JSC::jsNumber(closeReason));
             EnsureStillAliveScope ensureStillAlive(thisObject);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
+
                 if (auto* res = thisObject->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
                     Bun__NodeHTTPResponse_onClose(res->m_ctx, JSValue::encode(res));
                 }
-
-                callStoredCallback(globalObject, callbackObject, thisObject, args);
             }
             thisObject->detach();
         });
@@ -375,6 +381,47 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
     }
 }
 
+void JSNodeHTTPServerSocket::onHeadersStart()
+{
+    Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(this->globalObject());
+    auto* callbackObject = functionToCallOnHeadersStart.get();
+    if (!callbackObject) {
+        return;
+    }
+
+    WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
+    if (!scriptExecutionContext) {
+        return;
+    }
+
+    auto& vm = globalObject->vm();
+    if (vm.heap.currentThreadIsDoingGCWork()) {
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this)](ScriptExecutionContext& context) {
+            auto* globalObject = defaultGlobalObject(context.globalObject());
+            auto* thisObject = protectedThis.get();
+            auto* callbackObject = thisObject->functionToCallOnHeadersStart.get();
+            if (!callbackObject) {
+                return;
+            }
+
+            MarkedArgumentBuffer args;
+            EnsureStillAliveScope ensureStillAlive(thisObject);
+
+            if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
+                callStoredCallback(globalObject, callbackObject, thisObject, args);
+            }
+        });
+        return;
+    }
+
+    MarkedArgumentBuffer args;
+    EnsureStillAliveScope ensureStillAlive(this);
+
+    if (globalObject->scriptExecutionStatus(globalObject, this) == ScriptExecutionStatus::Running) {
+        callStoredCallback(globalObject, callbackObject, this, args);
+    }
+}
+
 JSC::Structure* JSNodeHTTPServerSocket::createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject)
 {
     auto* structure = JSC::Structure::create(vm, globalObject, globalObject->objectPrototype(), JSC::TypeInfo(JSC::ObjectType, StructureFlags), JSNodeHTTPServerSocketPrototype::info());
@@ -398,6 +445,7 @@ void JSNodeHTTPServerSocket::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     visitor.append(fn->functionToCallOnClose);
     visitor.append(fn->functionToCallOnDrain);
     visitor.append(fn->functionToCallOnData);
+    visitor.append(fn->functionToCallOnHeadersStart);
     visitor.append(fn->m_remoteAddress);
     visitor.append(fn->m_localAddress);
     visitor.append(fn->m_duplex);
@@ -431,12 +479,38 @@ static WebCore::JSNodeHTTPResponse* getNodeHTTPResponse(us_socket_t* socket)
     return serverSocket->currentResponseObject.get();
 }
 
+template<bool SSL>
+static WebCore::JSNodeHTTPResponse* getNodeHTTPResponseByCtx(us_socket_t* socket, void* ctx)
+{
+    auto* serverSocket = getNodeHTTPServerSocket<SSL>(socket);
+    if (!serverSocket) {
+        return nullptr;
+    }
+    if (auto* current = serverSocket->currentResponseObject.get(); current && current->m_ctx == ctx) {
+        return current;
+    }
+    for (auto& entry : serverSocket->pipelineQueue) {
+        if (auto* res = entry.get(); res && res->m_ctx == ctx) {
+            return res;
+        }
+    }
+    return nullptr;
+}
+
 extern "C" JSC::EncodedJSValue Bun__getNodeHTTPResponseThisValue(bool is_ssl, us_socket_t* socket)
 {
     if (is_ssl) {
         return JSValue::encode(getNodeHTTPResponse<true>(socket));
     }
     return JSValue::encode(getNodeHTTPResponse<false>(socket));
+}
+
+extern "C" JSC::EncodedJSValue Bun__getNodeHTTPResponseThisValueByCtx(bool is_ssl, us_socket_t* socket, void* ctx)
+{
+    if (is_ssl) {
+        return JSValue::encode(getNodeHTTPResponseByCtx<true>(socket, ctx));
+    }
+    return JSValue::encode(getNodeHTTPResponseByCtx<false>(socket, ctx));
 }
 
 extern "C" JSC::EncodedJSValue Bun__getNodeHTTPServerSocketThisValue(bool is_ssl, us_socket_t* socket)

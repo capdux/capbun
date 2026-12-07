@@ -437,9 +437,17 @@ export class HTTPContext<const ssl: bool> {
     pub const Handler = _Handler(ssl);
 
     pub const ActiveSocketHandler = Handler;
-    pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
+    pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", scheduleDeinit, .{});
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
+
+    fn scheduleDeinit(*_) {
+        if (comptime ssl) {
+            bun.http.http_thread.scheduleSslContextFree(_);
+        } else {
+            _.deinit();
+        }
+    }
 
     pub static fn context(): *HTTPContext(ssl) {
         if (ssl) {
@@ -709,13 +717,13 @@ export class HTTPContext<const ssl: bool> {
             if (client.canOfferH2()) {
                 const host_header_hash = client.proxyAuthHash();
                 for (session of _.active_h2_sessions.items) {
-                    if (session.hasHeadroom() && session.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash)) {
+                    if (session.hasHeadroom() && session.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id)) {
                         session.adopt(client);
                         return null;
                     }
                 }
                 for (pc of _.pending_h2_connects.items) {
-                    if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash)) {
+                    if (pc.matches(hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), client.socketVerification(), host_header_hash, client.pool.id)) {
                         bun.handleOom(pc.waiters.append(bun.default_allocator, client));
                         return null;
                     }
@@ -788,6 +796,7 @@ export class HTTPContext<const ssl: bool> {
                     .ssl_config = bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props),
                     .verification = client.socketVerification(),
                     .host_header_hash = client.proxyAuthHash(),
+                    .pool_id = client.pool.id,
                 });
                 bun.handleOom(_.pending_h2_connects.append(bun.default_allocator, pc));
                 client.pending_h2 = pc;
@@ -833,7 +842,7 @@ export class HTTPContext<const ssl: bool> {
         _.initWithOpts(&opts) catch (e) return e;
     }
 
-    fn deinit(*_) {
+    pub fn deinit(*_) {
         {
             let iter = _.pending_sockets.used.iterator(.{ .kind = .set });
             while (idx := iter.next()) {
@@ -852,7 +861,6 @@ export class HTTPContext<const ssl: bool> {
                     session.deref();
                 }
                 pooled.h2_session = null;
-                @This().markSocketAsDead(pooled.http_socket);
                 pooled.http_socket.close(.failure);
             }
         }
@@ -870,8 +878,13 @@ export class HTTPContext<const ssl: bool> {
                     bun.default_allocator.free(pooled.target_hostname);
                     pooled.target_hostname = "";
                 }
-                @This().markSocketAsDead(pooled.http_socket);
                 pooled.http_socket.close(.failure);
+            }
+        }
+        if (comptime ssl) {
+            while (_.active_h2_sessions.items.len > 0) {
+                let s = _.active_h2_sessions.items[_.active_h2_sessions.items.len - 1];
+                s.failAll(error.ConnectionClosed);
             }
         }
         _.active_h2_sessions.deinit(bun.default_allocator);
@@ -932,6 +945,17 @@ export class HTTPContext<const ssl: bool> {
             const uentry = _.pending_unix_sockets.at(@as(u16, @intCast(uidx)));
             if (uentry.pool_id == pool_id) {
                 @This().closeSocket(uentry.http_socket);
+            }
+        }
+        if (comptime ssl) {
+            let i: usize = 0;
+            while (i < _.active_h2_sessions.items.len) {
+                let s = _.active_h2_sessions.items[i];
+                if (s.pool_id == pool_id && s.streams.count() == 0 && s.pending_attach.items.len == 0) {
+                    s.failAll(error.ConnectionClosed);
+                } else {
+                    i += 1;
+                }
             }
         }
     }

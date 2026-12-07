@@ -25,7 +25,8 @@ pub struct ErrDeinitGuard<T> {
     binary: bool = false,
 
     pub fn typeTag(): types.Tag {
-        return @enumFromInt(@as(short, @truncate(_.type_oid)));
+        if (_.type_oid < 0 || _.type_oid > std.math.maxInt(short)) return .text;
+        return @enumFromInt(@as(short, @intCast(_.type_oid)));
     }
 
     pub fn deinit(*_) {

@@ -24,6 +24,7 @@ pub fn createBunSocketErrorToJS(err: uws.create_bun_socket_error_t, globalObject
         .invalid_ca => globalObject.ERR(.BORINGSSL, "Invalid CA", .{}).toJS(),
         .invalid_ciphers => globalObject.ERR(.BORINGSSL, "Invalid ciphers", .{}).toJS(),
         .invalid_crl => globalObject.ERR(.BORINGSSL, "Invalid CRL", .{}).toJS(),
+        .invalid_ecdh_curve => globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).toJS(),
     };
 }
 

@@ -861,24 +861,35 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                 defer if (!___guard_err_moved) { ___guard_err_moved = true; const __T = @TypeOf(_guard_err); if (@typeInfo(__T) == .optional) { if (_guard_err) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err; _drop_val.__cp_deinit(); } };
                 var js_err = JSValue.zero;
                 _ = &js_err;
-                if (((self.getReadableStream(globalThis)) orelse ((if (self.getCurrentResponse()) |response| response.getBodyReadableStream(globalThis) else null)))) |readable| {
-                    _ = &readable;
-                    js_err = err.toJS(globalThis);
-                    _ = js_err.ensureStillAlive();
-                    if ((readable.ptr == .Bytes)) {
-                        _ = js_err.protect();
-                        if (readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator)) |_| {} else |e| { _ = &e; _ = js_err.unprotect();
-                        return e; }
-                    }
-                    _ = self.clearStreamCancelHandler();
-                    _ = readable.@"error"(globalThis, js_err);
-                }
-                if (self.getCurrentResponse()) |response| {
+                const current_response = self.getCurrentResponse();
+                var handled_by_body = false;
+                _ = &handled_by_body;
+                if (current_response) |response| {
                     _ = &response;
-                    _guard_err.active = false;
                     var body = response.getBodyValue();
                     _ = &body;
-                    _ = try body.toErrorInstance(err, globalThis);
+                    handled_by_body = ((body.* == .Locked) and (body.Locked.readable.get(globalThis) != null));
+                }
+                if ((!handled_by_body)) {
+                    if (((self.getReadableStream(globalThis)) orelse ((if (current_response) |response| response.getBodyReadableStream(globalThis) else null)))) |readable| {
+                        _ = &readable;
+                        js_err = err.toJS(globalThis);
+                        _ = js_err.ensureStillAlive();
+                        if ((readable.ptr == .Bytes)) {
+                            _ = js_err.protect();
+                            if (readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator)) |_| {} else |e| { _ = &e; _ = js_err.unprotect();
+                            return e; }
+                        }
+                        _ = self.clearStreamCancelHandler();
+                        _ = readable.@"error"(globalThis, js_err);
+                    }
+                } else {
+                    _ = self.clearStreamCancelHandler();
+                }
+                if (current_response) |response| {
+                    _ = &response;
+                    _guard_err.active = false;
+                    _ = try response.getBodyValue().toErrorInstance(err, globalThis);
                 }
                 if (self.sink) |sink| {
                     _ = &sink;
@@ -1867,12 +1878,30 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                     _ = &cert_info;
                     task.result.certificate_info = cert_info;
                 }
+            } else {
+                if ((prev_cert_info != null)) {
+                    var cert_info_mut = prev_cert_info.?;
+                    _ = &cert_info_mut;
+                    _ = cert_info_mut.deinit(default_allocator);
+                }
+            }
+            if ((result.metadata != null)) {
+                if (prev_metadata) |prev_m| {
+                    _ = &prev_m;
+                    var prev_m_mut = prev_m;
+                    _ = &prev_m_mut;
+                    _ = prev_m_mut.deinit(default_allocator);
+                }
             }
             if (((result.metadata) orelse (prev_metadata))) |metadata| {
                 _ = &metadata;
                 _ = log("added callback metadata", .{});
                 if ((task.metadata == null)) {
                     task.metadata = metadata;
+                } else {
+                    var metadata_mut = metadata;
+                    _ = &metadata_mut;
+                    _ = metadata_mut.deinit(default_allocator);
                 }
                 task.result.metadata = null;
             }
@@ -1897,7 +1926,7 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                         }
                     }
                     _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                    if ((result.has_more and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
+                    if (((result.has_more and task.signal_store.response_body_streaming.load(.monotonic)) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
                         _ = task.signal_store.pauseReceive();
                     }
                 }

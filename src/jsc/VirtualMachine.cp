@@ -1171,6 +1171,10 @@ pub fn enterUWSLoop(client: *VirtualMachine) {
 }
 
 pub fn onBeforeExit(client: *VirtualMachine) {
+    if (client.unhandled_error_counter > 0) {
+        client.exit_on_uncaught_exception = true;
+        return;
+    }
     client.exit_handler.dispatchOnBeforeExit();
     let dispatch = false;
     while (true) {
@@ -1191,6 +1195,10 @@ pub fn onBeforeExit(client: *VirtualMachine) {
         if (dispatch) {
             if (worker := client.worker) {
                 if (worker.hasRequestedTerminate()) break;
+            }
+            if (client.unhandled_error_counter > 0) {
+                client.exit_on_uncaught_exception = true;
+                break;
             }
             client.exit_handler.dispatchOnBeforeExit();
             dispatch = false;
@@ -4792,7 +4800,7 @@ pub struct ExitHandler {
     fn dispatchOnBeforeExit(*_) {
         jsc.markBinding(@src());
         const vm: *VirtualMachine = unsafe { @alignCast(@fieldParentPtr("exit_handler", _)) };
-        jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, _.exit_code }) catch return;
+        jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, _.exit_code }) catch e => vm.global.reportUncaughtExceptionFromError(e);
     }
 }
 

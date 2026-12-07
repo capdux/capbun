@@ -90,6 +90,7 @@ struct AsyncSocketData {
      * across every open/close path (TLS sockets that RST before the handshake,
      * rejectUnauthorized failures, etc. never fire +1). */
     bool filteredOpen = false;
+    bool inPreHandshakeFilter = false;
 };
 
 }

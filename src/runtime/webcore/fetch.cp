@@ -1256,6 +1256,7 @@ fn fetchImpl(
                 let old = body;
                 defer old.detach();
                 body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis) };
+                http_body = body;
                 break :prepare_body;
             }
             const rejected_value = JSPromise.rejectedPromise(globalThis, globalThis.createErrorInstance("Failed to start s3 stream", .{})).toJS();
@@ -1444,7 +1445,7 @@ fn fetchImpl(
             defer allocator.free(old_buffer);
             let buffer = bun.handleOom(allocator.alloc(u8, result.url.len + proxy_.href.len));
             bun.copy(u8, buffer[0..result.url.len], result.url);
-            bun.copy(u8, buffer[proxy_.href.len..], proxy_.href);
+            bun.copy(u8, buffer[result.url.len..], proxy_.href);
             url_proxy_buffer = buffer;
 
             url = ZigURL.parse(url_proxy_buffer[0..result.url.len]);
@@ -1568,7 +1569,6 @@ fn fetchImpl(
     signal = null;
     ssl_config = null;
     hostname = null;
-    range = null;
     unix_socket_path = ZigString.Slice.empty;
     session_hold = null;
 

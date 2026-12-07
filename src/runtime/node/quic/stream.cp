@@ -963,6 +963,9 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
     while (true) {
         const n = ffi.lsquic_stream_read(s, unsafe { &buf as *! }, buf.len);
         if (n > 0) {
+            if (!claimHeaderSets(qs, s)) {
+                return;
+            }
             qs.pushInbound(buf[0..@intCast(n)], false);
             got_any = true;
         } else if (n == 0) {
@@ -988,6 +991,8 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
                     sp.pushStreamReset(qs.key, H3_REQUEST_REJECTED);
                 }
                 got_any = true;
+            } else if (!claimHeaderSets(qs, s)) {
+                return;
             }
             break;
         }

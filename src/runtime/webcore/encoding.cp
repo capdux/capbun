@@ -36,14 +36,14 @@ pub struct Types {
 
 @export @c fn Bun__encoding__writeLatin1(input: [*]const u8, len: usize, to: [*]u8, to_len: usize, encoding: u8): usize {
     return switch (@as(Encoding, @enumFromInt(encoding))) {
-        .utf8 => writeU8(input, len, to, to_len, .utf8),
-        .latin1 => writeU8(input, len, to, to_len, .latin1),
-        .ascii => writeU8(input, len, to, to_len, .ascii),
-        .ucs2 => writeU8(input, len, to, to_len, .utf16le),
-        .utf16le => writeU8(input, len, to, to_len, .utf16le),
-        .base64 => writeU8(input, len, to, to_len, .base64),
-        .base64url => writeU8(input, len, to, to_len, .base64url),
-        .hex => writeU8(input, len, to, to_len, .hex),
+        .utf8 => writeU8(input, len, to, to_len, .utf8, false),
+        .latin1 => writeU8(input, len, to, to_len, .latin1, false),
+        .ascii => writeU8(input, len, to, to_len, .ascii, false),
+        .ucs2 => writeU8(input, len, to, to_len, .utf16le, false),
+        .utf16le => writeU8(input, len, to, to_len, .utf16le, false),
+        .base64 => writeU8(input, len, to, to_len, .base64, false),
+        .base64url => writeU8(input, len, to, to_len, .base64url, false),
+        .hex => writeU8(input, len, to, to_len, .hex, false),
         else => unreachable,
     } catch 0;
 }
@@ -67,7 +67,8 @@ pub struct Types {
 }
 
 @export @c fn Bun__encoding__byteLengthUTF16AsUTF8(input: [*]const u16, len: usize): usize {
-    return strings.elementLengthUTF16IntoUTF8(unsafe { input[0..len] });
+    const n = len;
+    return strings.elementLengthUTF16IntoUTF8(unsafe { input[0..n] });
 }
 
 @export @c fn Bun__encoding__constructFromLatin1(globalObject: *JSGlobalObject, input: [*]const u8, len: usize, encoding: u8): JSValue {
@@ -100,11 +101,13 @@ pub struct Types {
 }
 
 @export @c fn Bun__encoding__toStringUTF8(input: [*]const u8, len: usize, globalObject: *JSGlobalObject): JSValue {
-    return toStringComptime(unsafe { input[0..len] }, globalObject, .utf8) catch return .zero;
+    const n = len;
+    return toStringComptime(unsafe { input[0..n] }, globalObject, .utf8) catch return .zero;
 }
 
 @export @c fn Bun__encoding__toString(input: [*]const u8, len: usize, globalObject: *JSGlobalObject, encoding: u8): JSValue {
-    return toString(unsafe { input[0..len] }, globalObject, @enumFromInt(encoding)) catch return .zero;
+    const n = len;
+    return toString(unsafe { input[0..n] }, globalObject, @enumFromInt(encoding)) catch return .zero;
 }
 
 pub fn toString(input: []const u8, globalObject: *JSGlobalObject, encoding: Encoding): JSValue ! JSError {
@@ -298,7 +301,7 @@ pub fn toBunStringComptime(input: []const u8, comptime encoding: Encoding): BunS
     }
 }
 
-pub fn writeU8(input: [*]const u8, len: usize, to_ptr: [*]u8, to_len: usize, comptime encoding: Encoding): usize! {
+pub fn writeU8(input: [*]const u8, len: usize, to_ptr: [*]u8, to_len: usize, comptime encoding: Encoding, comptime allow_partial_write: bool): usize! {
     if (len == 0 || to_len == 0)
         return 0;
 
@@ -322,25 +325,36 @@ pub fn writeU8(input: [*]const u8, len: usize, to_ptr: [*]u8, to_len: usize, com
             return written;
         },
         .utf8 => {
-            return strings.copyLatin1IntoUTF8(unsafe { to_ptr[0..to_len] }, unsafe { input[0..len] }).written;
+            return strings.copyLatin1IntoUTF8AllowPartial(unsafe { to_ptr[0..to_len] }, unsafe { input[0..len] }, allow_partial_write).written;
         },
         .ucs2, .utf16le => {
-            if (to_len < 2)
+            if (to_len < 2) {
+                if (comptime allow_partial_write) {
+                    unsafe { to_ptr[0] = input[0]; }
+                    return 1;
+                }
                 return 0;
+            }
 
+            let written: usize = 0;
             if (mem.isAligned(unsafe { @intFromPtr(to_ptr) }, @alignOf([*]u16))) {
                 const buf = unsafe { input[0..len] };
                 const output_ptr: [*]u16 = unsafe { @ptrCast(@alignCast(to_ptr)) };
                 const output = unsafe { output_ptr[0 .. to_len / 2] };
-                const written = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, output, buf).written;
-                return written * 2;
+                written = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, output, buf).written;
             } else {
                 const buf = unsafe { input[0..len] };
                 const output_ptr: Types.U16Ptr = unsafe { @ptrCast(to_ptr) };
                 const output = unsafe { output_ptr[0 .. to_len / 2] };
-                const written = strings.copyLatin1IntoUTF16(Types.U16Slice, output, buf).written;
-                return written * 2;
+                written = strings.copyLatin1IntoUTF16(Types.U16Slice, output, buf).written;
             }
+            if (comptime allow_partial_write) {
+                if ((to_len & 1) != 0 && len > written) {
+                    unsafe { to_ptr[to_len - 1] = input[written]; }
+                    return written * 2 + 1;
+                }
+            }
+            return written * 2;
         },
 
         .hex => {
@@ -382,7 +396,7 @@ pub fn encodeIntoFrom16(input: []const u16, to: []u8, comptime encoding: Encodin
 }
 
 pub fn encodeIntoFrom8(input: []const u8, to: []u8, comptime encoding: Encoding): usize! {
-    return writeU8(input.ptr, input.len, to.ptr, to.len, encoding);
+    return writeU8(input.ptr, input.len, to.ptr, to.len, encoding, false);
 }
 
 pub fn writeU16(input: [*]const u16, len: usize, to: [*]u8, to_len: usize, comptime encoding: Encoding, comptime allow_partial_write: bool): usize! {
@@ -432,7 +446,7 @@ pub fn writeU16(input: [*]const u16, len: usize, to: [*]u8, to_len: usize, compt
             const narrowed = default_allocator.alloc(u8, len) catch return 0;
             const _narrowed_guard = FreeGuard<u8>{ slice: narrowed, allocator: default_allocator };
             strings.copyU16IntoU8(narrowed, unsafe { input[0..len] });
-            return writeU8(narrowed.ptr, narrowed.len, to, to_len, encoding);
+            return writeU8(narrowed.ptr, narrowed.len, to, to_len, encoding, false);
         },
     }
 }

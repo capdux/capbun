@@ -142,6 +142,7 @@ socket: ProxyTunnelSocket = .{ .none = {} },
 write_buffer: bun.io.StreamBuffer = .{},
 did_have_handshaking_error: bool = false,
 verification: bun.http.PeerVerification = .none,
+has_backpressure: bool = false,
 ref_count: RefCount = .init(),
 
 pub fn onOpen(client: *HTTPClient) void {
@@ -198,6 +199,20 @@ _ = client.progressUpdate(false, (&bun.http.http_thread.http_context), socket);
 }
 }
 
+pub fn maybePauseReceiveForProxySocket(client: *HTTPClient, proxy: *ProxyTunnel) void {
+        switch (proxy.socket) {
+.ssl => |socket| {
+_ = client.maybePauseReceive(true, socket);
+},
+.tcp => |socket| {
+_ = client.maybePauseReceive(false, socket);
+},
+.none => {
+
+},
+}
+}
+
 pub fn onData(client: *HTTPClient, decoded_data: []const u8) void {
         if ((decoded_data.len == 0)) {
             return;
@@ -224,6 +239,7 @@ if ((decoded_data.len == 0)) {
                 _ = ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                 return;
             }
+            _ = ProxyTunnel.maybePauseReceiveForProxySocket(client, proxy);
 },
 .body_chunk => {
 if ((decoded_data.len == 0)) {
@@ -235,6 +251,7 @@ if ((decoded_data.len == 0)) {
                 _ = ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                 return;
             }
+            _ = ProxyTunnel.maybePauseReceiveForProxySocket(client, proxy);
 },
 .proxy_headers => {
 switch (proxy.socket) {
@@ -348,6 +365,10 @@ pub fn writeEncrypted(client: *HTTPClient, encoded_data: []const u8) void {
 .tcp => |socket| socket.write(encoded_data),
 .none => 0,
 });
+            if ((written < 0)) {
+                _ = proxy.close(error.ConnectionClosed);
+                return;
+            }
             const pending = encoded_data[(if (comptime @typeInfo(@TypeOf(written)) == .@"enum") cp_cast_int(usize, @intFromEnum(written)) else cp_cast_int(usize, written))..];
             if ((pending.len > 0)) {
                 _ = bun.handleOom(proxy.write_buffer.write(pending));
@@ -370,6 +391,21 @@ pub fn onClose(client: *HTTPClient) void {
             _ = &proxy;
             _ = proxy.ref();
             const in_progress = (((client.state.stage != .done) and (client.state.stage != .fail)) and (!client.state.flags.is_redirect_pending));
+            if (client.state.flags.is_redirect_pending) {
+                switch (proxy.socket) {
+.ssl => |socket| {
+_ = client.doRedirect(true, client.getSslCtx(true), socket);
+},
+.tcp => |socket| {
+_ = client.doRedirect(false, (&bun.http.http_thread.http_context), socket);
+},
+.none => {
+
+},
+}
+                _ = bun.http.http_thread.scheduleProxyDeref(proxy);
+                return;
+            }
             if (in_progress) {
                 if (client.state.isChunkedEncoding()) {
                     switch (client.state.chunked_decoder._state) {
@@ -386,6 +422,22 @@ else => {
                 } else {
                     if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
                         client.state.flags.received_last_chunk = true;
+                        if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
+                            if (client.state.processBodyBuffer(client.state.compressed_body, true)) |_| {} else |e| { _ = &e; switch (proxy.socket) {
+.ssl => |socket| {
+_ = client.closeAndFail(e, true, socket);
+},
+.tcp => |socket| {
+_ = client.closeAndFail(e, false, socket);
+},
+.none => {
+
+},
+}
+                            _ = proxy.detachSocket();
+                            _ = bun.http.http_thread.scheduleProxyDeref(proxy);
+                            return; }
+                        }
                         _ = ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                         _ = bun.http.http_thread.scheduleProxyDeref(proxy);
                         return;
@@ -434,7 +486,7 @@ pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_op
         var proxy_tunnel = bun.new(ProxyTunnel, .{ .ref_count = RefCount.init() });
         _ = &proxy_tunnel;
         const custom_options = ssl_options.forClientVerification();
-        proxy_tunnel.wrapper = (blk_catch_3: { break :blk_catch_3 ((ProxyTunnelWrapper.init(custom_options, true, .{ .onOpen = ProxyTunnel.onOpen, .onData = ProxyTunnel.onData, .onHandshake = ProxyTunnel.onHandshake, .onClose = ProxyTunnel.onClose, .onSSLError = ProxyTunnel.onSSLError, .write = ProxyTunnel.writeEncrypted, .ctx = client })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        proxy_tunnel.wrapper = (blk_catch_4: { break :blk_catch_4 ((ProxyTunnelWrapper.init(custom_options, true, .{ .onOpen = ProxyTunnel.onOpen, .onData = ProxyTunnel.onData, .onHandshake = ProxyTunnel.onHandshake, .onClose = ProxyTunnel.onClose, .onSSLError = ProxyTunnel.onSSLError, .write = ProxyTunnel.writeEncrypted, .ctx = client })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         _ = proxy_tunnel.detachAndDeref();
@@ -490,10 +542,29 @@ pub fn onWritable(self: *ProxyTunnel, comptime is_ssl: bool, socket: anytype) vo
             return;
         }
         const written: i32 = socket.write(encoded_data);
+        if ((written < 0)) {
+            _ = self.close(error.ConnectionClosed);
+            return;
+        }
         if ((written == encoded_data.len)) {
             _ = self.write_buffer.reset();
         } else {
             self.write_buffer.cursor = (self.write_buffer.cursor + (if (comptime @typeInfo(@TypeOf(written)) == .@"enum") cp_cast_int(usize, @intFromEnum(written)) else cp_cast_int(usize, written)));
+        }
+}
+
+pub fn resumeTraffic(self: *ProxyTunnel) void {
+        _ = self.ref();
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk: {
+        break :blk @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+
+}) };
+        _ = &_deref_guard;
+        var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+        defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+        if (self.wrapper) |*wrapper| {
+            _ = &wrapper;
+            _ = (wrapper.*).handleTraffic();
         }
 }
 

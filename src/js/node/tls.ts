@@ -761,6 +761,13 @@ function TLSSocket(socket?, options?) {
               self.destroy();
               return;
             }
+            if (!success && !verifyError) {
+              self._securePending = false;
+              self.secureConnecting = false;
+              self._secureEstablished = false;
+              self.destroy();
+              return;
+            }
             self._securePending = false;
             self.secureConnecting = false;
             self._secureEstablished = !!success;

@@ -225,18 +225,23 @@ pub fn drainSendBody(session: *ClientSession, stream: *Stream, cap: usize) {
     }
 }
 
-pub fn drainSendBodies(session: *ClientSession) {
+pub fn drainSendBodies(session: *ClientSession): bool {
     const slice: usize = session.remote_max_frame_size;
+    let any_progress = false;
     while (session.conn_send_window > 0 && session.write_buffer.size() < bun.http.H2.write_buffer_high_water) {
         let progressed = false;
         for (stream of session.streams.values()) {
             if (stream.localClosed() || stream.send_window <= 0) continue;
             const before = session.conn_send_window;
             drainSendBody(session, stream, slice);
-            if (session.conn_send_window != before || stream.localClosed()) progressed = true;
+            if (session.conn_send_window != before || stream.localClosed()) {
+                progressed = true;
+                any_progress = true;
+            }
         }
         if (!progressed) break;
     }
+    return any_progress;
 }
 
 pub fn encodeHeader(hpack: *HPACK, encoded: *std.ArrayListUnmanaged(u8), name: string, value: string, never_index: bool): ! {

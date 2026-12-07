@@ -36,6 +36,7 @@ export @root struct Stream {
     data_bytes_received: u64 = 0,
     send_window: i32,
     pending_body: string = "",
+    created_ns: u64 = 0,
 
     pub fn release(*_) {
         bun.http.H2.live_streams.fetchSub(1, .monotonic);

@@ -107,6 +107,10 @@ export default [
       writeContinue: {
         fn: "writeContinue",
       },
+      writeInformational: {
+        fn: "writeInformational",
+        length: 1,
+      },
       write: {
         fn: "write",
         length: 3,
@@ -154,6 +158,10 @@ export default [
         fn: "pauseReads",
         length: 0,
       },
+      resumeReads: {
+        fn: "resumeReads",
+        length: 0,
+      },
       notifyWhenReadParsed: {
         fn: "notifyWhenReadParsed",
         length: 0,
@@ -179,6 +187,9 @@ export default [
       },
       flags: {
         getter: "getFlags",
+      },
+      rawTrailers: {
+        getter: "getRawTrailers",
       },
       finished: {
         getter: "getFinished",

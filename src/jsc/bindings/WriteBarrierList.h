@@ -1,6 +1,7 @@
 #pragma once
 
 #include <type_traits>
+#include <wtf/HashMap.h>
 #include <wtf/Vector.h>
 #include <JavaScriptCore/WriteBarrier.h>
 
@@ -77,6 +78,72 @@ public:
 
 private:
     WTF::Vector<JSC::WriteBarrier<T>> m_list;
+};
+
+/**
+ * A WriteBarrierList variant with O(1) deduplicated append and O(1) tombstone
+ * removal via a mutator-only HashMap index, preserving FIFO insertion order
+ * and GC visit safety under owner->cellLock().
+ */
+template<typename T>
+class IndexedWriteBarrierList {
+public:
+    IndexedWriteBarrierList() = default;
+
+    void append(JSC::VM& vm, JSC::JSCell* owner, T* value)
+    {
+        if (!value) [[unlikely]]
+            return;
+        WTF::Locker locker { owner->cellLock() };
+        if (m_indexByValue.add(value, m_list.size()).isNewEntry)
+            m_list.append(JSC::WriteBarrier<T>(vm, owner, value));
+    }
+
+    bool remove(JSC::JSCell* owner, T* value)
+    {
+        if (!value) [[unlikely]]
+            return false;
+        auto it = m_indexByValue.find(value);
+        if (it == m_indexByValue.end())
+            return false;
+        const size_t idx = it->value;
+        m_indexByValue.remove(it);
+        WTF::Locker locker { owner->cellLock() };
+        m_list[idx].clear();
+        if (m_indexByValue.isEmpty())
+            m_list.clear();
+        return true;
+    }
+
+    bool isEmpty() const
+    {
+        return m_indexByValue.isEmpty();
+    }
+
+    void drainTo(JSC::JSCell* owner, JSC::MarkedArgumentBuffer& arguments)
+    {
+        WTF::Locker locker { owner->cellLock() };
+        arguments.ensureCapacity(arguments.size() + m_indexByValue.size());
+        m_indexByValue.clear();
+        for (JSC::WriteBarrier<T>& value : m_list) {
+            if (auto* cell = value.get())
+                arguments.append(cell);
+        }
+        m_list.clear();
+    }
+
+    template<typename Visitor>
+    void visit(JSC::JSCell* owner, Visitor& visitor)
+    {
+        WTF::Locker locker { owner->cellLock() };
+        for (auto& value : m_list) {
+            visitor.append(value);
+        }
+    }
+
+private:
+    WTF::Vector<JSC::WriteBarrier<T>> m_list;
+    WTF::HashMap<T*, size_t> m_indexByValue;
 };
 
 }

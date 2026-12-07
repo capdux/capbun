@@ -111,35 +111,41 @@ PROCESS_BINDING_NOT_IMPLEMENTED(writeFileUtf8)
 
 PROCESS_BINDING_NOT_IMPLEMENTED(writeString)
 
-static JSValue ProcessBindingFs_statValues(VM& vm, JSObject* object)
+void initProcessBindingFsProperties(JSGlobalObject* globalObject, ProcessBindingFs* binding)
 {
-    auto* globalObject = object->globalObject();
-    return JSC::JSFloat64Array::create(globalObject, globalObject->m_typedArrayFloat64.get(globalObject), 36);
-}
+    auto& vm = JSC::getVM(globalObject);
+    auto statValuesId = Identifier::fromString(vm, "statValues"_s);
+    if (binding->getDirect(vm, statValuesId))
+        return;
 
-static JSValue ProcessBindingFs_bigintStatValues(VM& vm, JSObject* object)
-{
-    auto* globalObject = object->globalObject();
-    return JSC::JSBigInt64Array::create(globalObject, globalObject->m_typedArrayBigInt64.get(globalObject), 36);
-}
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
 
-static JSValue ProcessBindingFs_statFsValues(VM& vm, JSObject* object)
-{
-    auto* globalObject = object->globalObject();
-    return JSC::JSFloat64Array::create(globalObject, globalObject->m_typedArrayFloat64.get(globalObject), 7);
-}
+    auto* float64Structure = globalObject->m_typedArrayFloat64.get(globalObject);
+    RETURN_IF_EXCEPTION(throwScope, );
+    auto* bigInt64Structure = globalObject->m_typedArrayBigInt64.get(globalObject);
+    RETURN_IF_EXCEPTION(throwScope, );
 
-static JSValue ProcessBindingFs_bigintStatFsValues(VM& vm, JSObject* object)
-{
-    auto* globalObject = object->globalObject();
-    return JSC::JSBigInt64Array::create(globalObject, globalObject->m_typedArrayBigInt64.get(globalObject), 7);
+    auto* statValues = JSC::JSFloat64Array::create(globalObject, float64Structure, 36);
+    RETURN_IF_EXCEPTION(throwScope, );
+    auto* bigintStatValues = JSC::JSBigInt64Array::create(globalObject, bigInt64Structure, 36);
+    RETURN_IF_EXCEPTION(throwScope, );
+    auto* statFsValues = JSC::JSFloat64Array::create(globalObject, float64Structure, 7);
+    RETURN_IF_EXCEPTION(throwScope, );
+    auto* bigintStatFsValues = JSC::JSBigInt64Array::create(globalObject, bigInt64Structure, 7);
+    RETURN_IF_EXCEPTION(throwScope, );
+
+    constexpr unsigned attributes = PropertyAttribute::ReadOnly | PropertyAttribute::DontDelete;
+    binding->putDirect(vm, statValuesId, statValues, attributes);
+    binding->putDirect(vm, Identifier::fromString(vm, "bigintStatValues"_s), bigintStatValues, attributes);
+    binding->putDirect(vm, Identifier::fromString(vm, "statFsValues"_s), statFsValues, attributes);
+    binding->putDirect(vm, Identifier::fromString(vm, "bigintStatFsValues"_s), bigintStatFsValues, attributes);
+
+    throwScope.release();
 }
 
 /* Source for ProcessBindingFs.lut.h
 @begin processBindingFsTable
     access                          ProcessBinding_Fs_access                        Function 1
-    bigintStatFsValues              ProcessBindingFs_bigintStatFsValues             PropertyCallback
-    bigintStatValues                ProcessBindingFs_bigintStatValues               PropertyCallback
     chmod                           ProcessBinding_Fs_chmod                         Function 1
     chown                           ProcessBinding_Fs_chown                         Function 1
     close                           ProcessBinding_Fs_close                         Function 1
@@ -176,8 +182,6 @@ static JSValue ProcessBindingFs_bigintStatFsValues(VM& vm, JSObject* object)
     rmSync                          ProcessBinding_Fs_rmSync                        Function 1
     stat                            ProcessBinding_Fs_stat                          Function 1
     statfs                          ProcessBinding_Fs_statfs                        Function 1
-    statFsValues                    ProcessBindingFs_statFsValues                   PropertyCallback
-    statValues                      ProcessBindingFs_statValues                     PropertyCallback
     StatWatcher                     ProcessBinding_Fs_StatWatcher                   Function 1
     symlink                         ProcessBinding_Fs_symlink                       Function 1
     unlink                          ProcessBinding_Fs_unlink                        Function 1
@@ -206,7 +210,6 @@ Structure* ProcessBindingFs::createStructure(VM& vm, JSGlobalObject* globalObjec
 
 void ProcessBindingFs::finishCreation(JSC::VM& vm)
 {
-    auto scope = DECLARE_THROW_SCOPE(vm);
     Base::finishCreation(vm);
     ASSERT(inherits(info()));
 }

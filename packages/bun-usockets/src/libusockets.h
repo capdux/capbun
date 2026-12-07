@@ -432,6 +432,8 @@ struct us_bun_socket_context_options_t {
     const char * const *crl;
     unsigned int crl_count;
     const char *sigalgs;
+    const char *ecdh_curve;
+    unsigned int session_timeout;
 };
 
 enum create_bun_socket_error_t {
@@ -441,6 +443,7 @@ enum create_bun_socket_error_t {
     CREATE_BUN_SOCKET_ERROR_INVALID_CA,
     CREATE_BUN_SOCKET_ERROR_INVALID_CIPHERS,
     CREATE_BUN_SOCKET_ERROR_INVALID_CRL,
+    CREATE_BUN_SOCKET_ERROR_INVALID_ECDH_CURVE,
 };
 
 /* Build an SSL_CTX from options. Returns the BoringSSL SSL_CTX*; caller owns

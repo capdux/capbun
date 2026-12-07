@@ -204,6 +204,7 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
         handler.active_connections = (handler.active_connections +| 1);
         const globalObject = handler.globalObject;
         const onOpenHandler = handler.onOpen;
+        const onErrorHandler = handler.onError;
         if (vm.isShuttingDown()) {
             _ = log("onOpen called after script execution", .{});
             _ = ws.close();
@@ -225,6 +226,7 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
         var corker = Corker{ .args = (&args), .globalObject = globalObject, .callback = onOpenHandler };
         _ = &corker;
         _ = ws.cork((&corker), Corker.run);
+        _ = onErrorHandler.ensureStillAlive();
         const result = corker.result;
         self.@"#flags".opened = true;
         if (result.toError()) |err_value| {
@@ -233,10 +235,10 @@ pub fn onOpen(self: *ServerWebSocket, ws: uws.AnyWebSocket) void {
             if ((!self.@"#flags".closed)) {
                 self.@"#flags".closed = true;
                 _ = self.websocket().close();
-                handler.active_connections = (handler.active_connections -| 1);
+                _ = handler.decrementActiveConnections();
                 _ = this_value.unprotect();
             }
-            _ = handler.runErrorCallback(vm, globalObject, err_value, this_value);
+            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, this_value, onErrorHandler);
         }
 }
 
@@ -246,6 +248,7 @@ pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const 
         if (onMessageHandler.isEmptyOrUndefinedOrNull()) {
             return;
         }
+        const onErrorHandler = self.@"#handler".onError;
         var globalObject = self.@"#handler".globalObject;
         _ = &globalObject;
         const vm = self.@"#handler".vm;
@@ -277,13 +280,14 @@ pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const 
         var corker = Corker{ .args = (&arguments), .globalObject = globalObject, .callback = onMessageHandler };
         _ = &corker;
         _ = ws.cork((&corker), Corker.run);
+        _ = onErrorHandler.ensureStillAlive();
         const result = corker.result;
         if (result.isEmptyOrUndefinedOrNull()) {
             return;
         }
         if (result.toError()) |err_value| {
             _ = &err_value;
-            _ = self.@"#handler".runErrorCallback(vm, globalObject, err_value, arguments[0]);
+            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, arguments[0], onErrorHandler);
             return;
         }
         if (result.asAnyPromise()) |p| {
@@ -316,6 +320,7 @@ pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
         }
         if ((handler.onDrain != .zero)) {
             const globalObject = handler.globalObject;
+            const onErrorHandler = handler.onError;
             const drain_args: [1]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)) };
             var corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain, .server_ws = self };
             _ = &corker;
@@ -326,20 +331,22 @@ pub fn onDrain(self: *ServerWebSocket, _ws: uws.AnyWebSocket) void {
             var ___loop_guard_moved = false; _ = &___loop_guard_moved;
             defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
             _ = self.websocket().cork((&corker), Corker.run);
+            _ = onErrorHandler.ensureStillAlive();
             const result = corker.result;
             if (result.toError()) |err_value| {
                 _ = &err_value;
-                _ = handler.runErrorCallback(vm, globalObject, err_value, drain_args[0]);
+                _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, drain_args[0], onErrorHandler);
                 return;
             }
             if (((((corker.buffered_before_uncork > 0) and (!self.isClosed())) and (!vm.isShuttingDown())) and (self.websocket().getBufferedAmount() == 0))) {
                 var retry_corker = Corker{ .args = (&drain_args), .globalObject = globalObject, .callback = handler.onDrain };
                 _ = &retry_corker;
                 _ = self.websocket().cork((&retry_corker), Corker.run);
+                _ = onErrorHandler.ensureStillAlive();
                 const retry_result = retry_corker.result;
                 if (retry_result.toError()) |retry_err| {
                     _ = &retry_err;
-                    _ = handler.runErrorCallback(vm, globalObject, retry_err, drain_args[0]);
+                    _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, retry_err, drain_args[0], onErrorHandler);
                 }
             }
         }
@@ -363,6 +370,7 @@ pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         if ((cb.isEmptyOrUndefinedOrNull() or vm.isShuttingDown())) {
             return;
         }
+        const onErrorHandler = handler.onError;
         const globalThis = handler.globalObject;
         const loop = vm.eventLoop();
         _ = loop.enter();
@@ -371,9 +379,12 @@ pub fn onPing(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
         const ping_args: [2]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (blk_catch_3: { break :blk_catch_3 ((self.binaryToJS(globalThis, data)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 @as(jsc.JSValue, .zero); }); }) };
-        if (cb.call(globalThis, .js_undefined, (&ping_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
+        if (cb.call(globalThis, .js_undefined, (&ping_args))) |_| {} else |e| { _ = &e; _ = onErrorHandler.ensureStillAlive();
+        const err_val = globalThis.takeException(e);
         _ = log("onPing error", .{});
-        _ = handler.runErrorCallback(vm, globalThis, err_val, ping_args[0]); }
+        _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalThis, err_val, ping_args[0], onErrorHandler);
+        return; }
+        _ = onErrorHandler.ensureStillAlive();
 }
 
 pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) void {
@@ -385,6 +396,7 @@ pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         if (cb.isEmptyOrUndefinedOrNull()) {
             return;
         }
+        const onErrorHandler = handler.onError;
         const globalThis = handler.globalObject;
         const vm = handler.vm;
         if (vm.isShuttingDown()) {
@@ -397,9 +409,12 @@ pub fn onPong(self: *ServerWebSocket, _ws: uws.AnyWebSocket, data: []const u8) v
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
         const pong_args: [2]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (blk_catch_5: { break :blk_catch_5 ((self.binaryToJS(globalThis, data)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 @as(jsc.JSValue, .zero); }); }) };
-        if (cb.call(globalThis, .js_undefined, (&pong_args))) |_| {} else |e| { _ = &e; const err_val = globalThis.takeException(e);
+        if (cb.call(globalThis, .js_undefined, (&pong_args))) |_| {} else |e| { _ = &e; _ = onErrorHandler.ensureStillAlive();
+        const err_val = globalThis.takeException(e);
         _ = log("onPong error", .{});
-        _ = handler.runErrorCallback(vm, globalThis, err_val, pong_args[0]); }
+        _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalThis, err_val, pong_args[0], onErrorHandler);
+        return; }
+        _ = onErrorHandler.ensureStillAlive();
 }
 
 pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message: []const u8) void {
@@ -412,7 +427,7 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
         defer {
         {
             if ((!was_closed)) {
-                handler.active_connections = (handler.active_connections -| 1);
+                _ = handler.decrementActiveConnections();
             }
         }
         }
@@ -439,6 +454,7 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
         }
         if ((!handler.onClose.isEmptyOrUndefinedOrNull())) {
             const globalObject = handler.globalObject;
+            const onErrorHandler = handler.onError;
             const loop = vm.eventLoop();
             _ = loop.enter();
             var _loop_guard = ExitGuard(@TypeOf(loop)){ .ptr = loop };
@@ -451,15 +467,18 @@ pub fn onClose(self: *ServerWebSocket, _ws: uws.AnyWebSocket, code: i32, message
                     _ = sig.signal(handler.globalObject, .ConnectionClosed);
                 }
             }
-            const message_js = (blk_catch_7: { break :blk_catch_7 ((bun.String.createUTF8ForJS(globalObject, message)) catch |e| { _ = &e; const err_val = globalObject.takeException(e);
+            const message_js = (blk_catch_7: { break :blk_catch_7 ((bun.String.createUTF8ForJS(globalObject, message)) catch |e| { _ = &e; _ = onErrorHandler.ensureStillAlive();
+            const err_val = globalObject.takeException(e);
             _ = log("onClose error (message) {}", .{ self.@"#this_value".isNotEmpty() });
-            _ = handler.runErrorCallback(vm, globalObject, err_val, ((self.@"#this_value".tryGet()) orelse (.js_undefined)));
+            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_val, ((self.@"#this_value".tryGet()) orelse (.js_undefined)), onErrorHandler);
             return; }); });
             const close_args: [3]jsc.JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), JSValue.jsNumber(code), message_js };
-            if (handler.onClose.call(globalObject, .js_undefined, (&close_args))) |_| {} else |e| { _ = &e; const err_val = globalObject.takeException(e);
+            if (handler.onClose.call(globalObject, .js_undefined, (&close_args))) |_| {} else |e| { _ = &e; _ = onErrorHandler.ensureStillAlive();
+            const err_val = globalObject.takeException(e);
             _ = log("onClose error {}", .{ self.@"#this_value".isNotEmpty() });
-            _ = handler.runErrorCallback(vm, globalObject, err_val, close_args[0]);
+            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_val, close_args[0], onErrorHandler);
             return; }
+            _ = onErrorHandler.ensureStillAlive();
         } else {
             if (signal) |sig| {
                 _ = &sig;
@@ -1170,7 +1189,7 @@ pub fn terminate(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFra
         }
         self.@"#paused" = false;
         self.@"#flags".closed = true;
-        self.@"#handler".active_connections = (self.@"#handler".active_connections -| 1);
+        _ = self.@"#handler".decrementActiveConnections();
         _ = self.websocket().close();
         return JSValue.js_undefined;
 }

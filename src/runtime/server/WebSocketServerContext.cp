@@ -5,6 +5,8 @@ const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;
 const ZigString = jsc.ZigString;
 
+pub const OnConnectionClosedFn = *const fn (*!) void;
+
 @packed(u8) pub struct HandlerFlags {
     ssl: bool = false,
     publish_to_self: bool = false,
@@ -21,6 +23,8 @@ pub @value class Handler {
     onPong: jsc.JSValue = .zero;
 
     app: *!? = null;
+    server_ptr: *!? = null;
+    on_connection_closed: OnConnectionClosedFn? = null;
 
     vm: *jsc.VirtualMachine = undefined;
     globalObject: *jsc.JSGlobalObject = undefined;
@@ -28,17 +32,31 @@ pub @value class Handler {
 
     flags: HandlerFlags = .{};
 
+    pub fn decrementActiveConnections(*_) {
+        _.active_connections = _.active_connections -| 1;
+        if (_.active_connections == 0) {
+            if (cb := _.on_connection_closed) {
+                if (sp := _.server_ptr) {
+                    cb(sp);
+                }
+            }
+        }
+    }
+
     pub fn runErrorCallback(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_value: jsc.JSValue, ws_value: jsc.JSValue) {
+        runErrorCallbackWithFn(vm, globalObject, error_value, ws_value, _.onError);
+    }
+
+    pub static fn runErrorCallbackWithFn(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_value: jsc.JSValue, ws_value: jsc.JSValue, onError: jsc.JSValue) {
         // Termination raised inside the preceding callback.call() cannot be
         // cleared; entering JS again trips executeCallImpl's assertNoException.
         if (globalObject.hasException()) {
             return;
         }
         const err_arg = error_value.toError() ?? error_value;
-        const onError = _.onError;
         if (!onError.isEmptyOrUndefinedOrNull()) {
             * = onError.call(globalObject, .js_undefined, &.{ err_arg, ws_value }) catch e =>
-                _.globalObject.reportActiveExceptionAsUnhandled(e);
+                globalObject.reportActiveExceptionAsUnhandled(e);
             return;
         }
 
@@ -107,6 +125,7 @@ export @root struct WebSocketServerContext {
     sendPingsAutomatically: bool = true,
     resetIdleTimeoutOnSend: bool = true,
     closeOnBackpressureLimit: bool = false,
+    omitOOMCloseReason: bool = false,
 
     pub fn toBehavior(): uws.WebSocketBehavior {
         return .{
@@ -118,6 +137,7 @@ export @root struct WebSocketServerContext {
             .maxLifetime = _.maxLifetime,
             .resetIdleTimeoutOnSend = _.resetIdleTimeoutOnSend,
             .closeOnBackpressureLimit = _.closeOnBackpressureLimit,
+            .omitOOMCloseReason = _.omitOOMCloseReason,
         };
     }
 
@@ -263,6 +283,16 @@ export @root struct WebSocketServerContext {
                 }
 
                 server.closeOnBackpressureLimit = value.toBoolean();
+            }
+        }
+
+        if (value := object.get(globalObject, "__omitOOMCloseReason")?) {
+            if (!value.isUndefinedOrNull()) {
+                if (!value.isBoolean()) {
+                    return globalObject.throwInvalidArguments("websocket expects __omitOOMCloseReason to be a boolean", .{});
+                }
+
+                server.omitOOMCloseReason = value.toBoolean();
             }
         }
 

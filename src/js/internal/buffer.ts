@@ -10,6 +10,10 @@ function boundsError(value, length, type?) {
 }
 
 function checkBounds(buf, offset, byteLength) {
+  if (!ArrayBuffer.isView(buf)) {
+    $checkBufferRead(buf, offset, byteLength);
+    return;
+  }
   validateNumber(offset, "offset");
   if (buf[offset] === undefined || buf[offset + byteLength - 1] === undefined)
     boundsError(offset, buf.length - byteLength);
@@ -35,6 +39,10 @@ function checkInt(buf, value, offset, min, max, byteLength) {
 
 function writeU_Int8(buf, value, offset, min, max) {
   // `checkInt()` can not be used here because it checks two entries.
+  if (!ArrayBuffer.isView(buf)) {
+    $checkBufferRead(buf, offset, 1);
+    return;
+  }
   validateNumber(offset, "offset");
   if (value > max || value < min) {
     throw $ERR_OUT_OF_RANGE("value", `>= ${min} and <= ${max}`, value);

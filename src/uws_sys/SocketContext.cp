@@ -29,6 +29,8 @@ export @extern @value class BunSocketContextOptions {
     crl: OptCstrArr? = null,
     crl_count: u32 = 0,
     sigalgs: cstr? = null,
+    ecdh_curve: cstr? = null,
+    session_timeout: u32 = 0,
 
     pub type SSLCtxPtr = *bun.BoringSSL.c.SSL_CTX;
     pub static fn createSSLContext(options: BunSocketContextOptions, err: *auto): SSLCtxPtr? {
@@ -119,6 +121,8 @@ export @extern @value class BunSocketContextOptions {
         h.update(std.mem.asBytes(&_.client_renegotiation_window));
         feedArr(&h, _.crl, _.crl_count);
         feedZ(&h, _.sigalgs);
+        feedZ(&h, _.ecdh_curve);
+        h.update(std.mem.asBytes(&_.session_timeout));
         let out: [32]u8 = undefined;
         h.final(&out);
         return out;

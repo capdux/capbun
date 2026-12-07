@@ -163,9 +163,20 @@ namespace uWS {
         return state == STATE_IS_EXTENSION_TOO_LARGE;
     }
 
+    inline bool isParsingChunkTrailers(uint64_t state) {
+        return ((state & STATE_IS_CHUNKED) == 0) && hasChunkSize(state) && chunkSize(state) == 0;
+    }
+
     /* Returns next chunk (empty or not), or if all data was consumed, nullopt is returned. */
     static std::optional<std::string_view> getNextChunk(std::string_view &data, uint64_t &state, bool trailer = false, uint16_t *chunkExtensionBytes = nullptr) {
+        if (state == 0) {
+            return std::nullopt;
+        }
         while (data.length()) {
+
+            if (isParsingChunkTrailers(state)) {
+                return std::nullopt;
+            }
 
             // if in "drop trailer mode", consume the terminator bytes after the
             // zero-chunk. This is 2 bytes (\r\n) with no trailer, or 4 bytes
@@ -203,17 +214,13 @@ namespace uWS {
                     return std::nullopt;
                 }
                 if (hasChunkSize(state) && chunkSize(state) == 2) {
-
-                    //printf("Setting state to trailer-parsing and emitting empty chunk\n");
-
-                    // set trailer state and increase size to 4
                     if (trailer) {
-                        state = 4 /*| STATE_IS_CHUNKED*/ | STATE_HAS_SIZE;
+                        state = STATE_HAS_SIZE;
+                        return std::nullopt;
                     } else {
                         state = 2 /*| STATE_IS_CHUNKED*/ | STATE_HAS_SIZE;
+                        return std::string_view(nullptr, 0);
                     }
-
-                    return std::string_view(nullptr, 0);
                 }
                 if (!hasChunkSize(state)) [[unlikely]] {
                     /* Incomplete chunk-size line — need more data from the network. */
@@ -350,6 +357,10 @@ namespace uWS {
         }
 
         ChunkIterator &operator++() {
+            if (*state == 0) {
+                chunk = std::nullopt;
+                return *this;
+            }
             chunk = uWS::getNextChunk(*data, *state, trailer, chunkExtensionBytes);
             return *this;
         }

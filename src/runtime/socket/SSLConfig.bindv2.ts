@@ -67,6 +67,14 @@ export const SSLConfig = b.dictionary(
     key: SSLConfigFile,
     crl: SSLConfigFile,
     sigalgs: b.String.nullable,
+    ecdhCurve: {
+      type: b.String.nullable,
+      internalName: "ecdh_curve",
+    },
+    sessionTimeout: {
+      type: b.u32.nullable,
+      internalName: "session_timeout",
+    },
     secureOptions: {
       type: b.u32,
       default: 0,

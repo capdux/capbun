@@ -11,7 +11,10 @@ const kHasCustomCheckServerIdentity = Symbol("kHasCustomCheckServerIdentity");
 let nextCheckServerIdentityId = 1;
 
 function hasCustomCheckServerIdentity(agent, options) {
-  const fn = options?.checkServerIdentity ?? agent?.options?.checkServerIdentity;
+  if (typeof agent?.options?.checkServerIdentity === "function") {
+    return false;
+  }
+  const fn = options?.checkServerIdentity;
   return typeof fn === "function" && fn !== defaultCheckServerIdentity;
 }
 
@@ -329,14 +332,19 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
     afterSocket(err, socket);
   }
 
-  let buffer = "";
+  const chunks: Buffer[] = [];
+  let totalLength = 0;
   function onProxyData(chunk) {
-    const str = chunk.toString();
-    $debug("onProxyData", str);
-    buffer += str;
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    $debug("onProxyData", buf.toString());
+    chunks.push(buf);
+    totalLength += buf.length;
+    const buffer = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalLength);
     const headerEndIndex = buffer.indexOf("\r\n\r\n");
     if (headerEndIndex === -1) return headerEndIndex;
-    const statusLine = buffer.substring(0, buffer.indexOf("\r\n"));
+    const headerStr = buffer.subarray(0, headerEndIndex).toString();
+    const firstLineEnd = headerStr.indexOf("\r\n");
+    const statusLine = firstLineEnd === -1 ? headerStr : headerStr.substring(0, firstLineEnd);
     const statusCode = statusLine.split(" ")[1];
     if (statusCode !== "200") {
       $debug(`onProxyData receives ${statusCode}, cleaning up`);
@@ -349,6 +357,10 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
     } else {
       $debug("onProxyData receives 200, establishing tunnel");
       cleanup();
+      const restStart = headerEndIndex + 4;
+      if (restStart < buffer.length) {
+        socket.unshift(buffer.subarray(restStart));
+      }
 
       const { requestOptions } = tunnelConfig;
       tunnelConfig.requestOptions = null;

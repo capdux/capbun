@@ -65,19 +65,37 @@ pub const Handler = struct {
     onPing: jsc.JSValue = .zero,
     onPong: jsc.JSValue = .zero,
     app: ?*anyopaque = null,
+    server_ptr: ?*anyopaque = null,
+    on_connection_closed: ?OnConnectionClosedFn = null,
     vm: *jsc.VirtualMachine = undefined,
     globalObject: *jsc.JSGlobalObject = undefined,
     active_connections: usize = 0,
     flags: HandlerFlags = .{},
 
+pub fn decrementActiveConnections(self: *Handler) void {
+            self.active_connections = (self.active_connections -| 1);
+            if ((self.active_connections == 0)) {
+                if (self.on_connection_closed) |cb| {
+                    _ = &cb;
+                    if (self.server_ptr) |sp| {
+                        _ = &sp;
+                        _ = cb(sp);
+                    }
+                }
+            }
+    }
+
 pub fn runErrorCallback(self: Handler, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_value: jsc.JSValue, ws_value: jsc.JSValue) void {
+            _ = Handler.runErrorCallbackWithFn(vm, globalObject, error_value, ws_value, self.onError);
+    }
+
+pub fn runErrorCallbackWithFn(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_value: jsc.JSValue, ws_value: jsc.JSValue, onError: jsc.JSValue) void {
             if (globalObject.hasException()) {
                 return;
             }
             const err_arg = ((error_value.toError()) orelse (error_value));
-            const onError = self.onError;
             if ((!onError.isEmptyOrUndefinedOrNull())) {
-                if (onError.call(globalObject, .js_undefined, (&.{ err_arg, ws_value }))) |_| {} else |e| { _ = &e; _ = self.globalObject.reportActiveExceptionAsUnhandled(e); }
+                if (onError.call(globalObject, .js_undefined, (&.{ err_arg, ws_value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
                 return;
             }
             _ = vm.uncaughtException(globalObject, err_arg, false);
@@ -136,9 +154,10 @@ backpressureLimit: u32 = ((1024 * 1024) * 16),
 sendPingsAutomatically: bool = true,
 resetIdleTimeoutOnSend: bool = true,
 closeOnBackpressureLimit: bool = false,
+omitOOMCloseReason: bool = false,
 
 pub fn toBehavior(self: WebSocketServerContext) uws.WebSocketBehavior {
-        return .{ .maxPayloadLength = self.maxPayloadLength, .idleTimeout = self.idleTimeout, .compression = self.compression, .maxBackpressure = self.backpressureLimit, .sendPingsAutomatically = self.sendPingsAutomatically, .maxLifetime = self.maxLifetime, .resetIdleTimeoutOnSend = self.resetIdleTimeoutOnSend, .closeOnBackpressureLimit = self.closeOnBackpressureLimit };
+        return .{ .maxPayloadLength = self.maxPayloadLength, .idleTimeout = self.idleTimeout, .compression = self.compression, .maxBackpressure = self.backpressureLimit, .sendPingsAutomatically = self.sendPingsAutomatically, .maxLifetime = self.maxLifetime, .resetIdleTimeoutOnSend = self.resetIdleTimeoutOnSend, .closeOnBackpressureLimit = self.closeOnBackpressureLimit, .omitOOMCloseReason = self.omitOOMCloseReason };
 }
 
 pub fn protect(self: WebSocketServerContext) void {
@@ -259,6 +278,15 @@ pub fn onCreate(globalObject: *jsc.JSGlobalObject, object: JSValue) bun.JSError!
                 server.closeOnBackpressureLimit = value.toBoolean();
             }
         }
+        if (try object.get(globalObject, "__omitOOMCloseReason")) |value| {
+            _ = &value;
+            if ((!value.isUndefinedOrNull())) {
+                if ((!value.isBoolean())) {
+                    return globalObject.throwInvalidArguments("websocket expects __omitOOMCloseReason to be a boolean", .{});
+                }
+                server.omitOOMCloseReason = value.toBoolean();
+            }
+        }
         if (try object.get(globalObject, "sendPings")) |value| {
             _ = &value;
             if ((!value.isUndefinedOrNull())) {
@@ -287,3 +315,4 @@ const uws = bun.uws;
 const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;
 const ZigString = jsc.ZigString;
+pub const OnConnectionClosedFn = *const fn(*anyopaque) void;

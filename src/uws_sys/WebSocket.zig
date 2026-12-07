@@ -262,6 +262,7 @@ pub const WebSocketBehavior = extern struct {
     idleTimeout: u16 = 120,
     maxBackpressure: u32 = (1024 * 1024),
     closeOnBackpressureLimit: bool = false,
+    omitOOMCloseReason: bool = false,
     resetIdleTimeoutOnSend: bool = true,
     sendPingsAutomatically: bool = true,
     maxLifetime: u16 = 0,
@@ -275,7 +276,7 @@ pub const WebSocketBehavior = extern struct {
 
 pub fn wrap(comptime ServerType: type, comptime Type: type, comptime ssl: bool, behavior: WebSocketBehavior) WebSocketBehavior {
             const Wrap = WsBehaviorWrap(ServerType, Type, ssl);
-            return WebSocketBehavior{ .compression = behavior.compression, .maxPayloadLength = behavior.maxPayloadLength, .idleTimeout = behavior.idleTimeout, .maxBackpressure = behavior.maxBackpressure, .closeOnBackpressureLimit = behavior.closeOnBackpressureLimit, .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend, .sendPingsAutomatically = behavior.sendPingsAutomatically, .maxLifetime = behavior.maxLifetime, .upgrade = Wrap.onUpgrade, .open = Wrap.onOpen, .message = (if (@hasDecl(Type, "onMessage")) Wrap.onMessage else null), .drain = (if (@hasDecl(Type, "onDrain")) Wrap.onDrain else null), .ping = (if (@hasDecl(Type, "onPing")) Wrap.onPing else null), .pong = (if (@hasDecl(Type, "onPong")) Wrap.onPong else null), .close = Wrap.onClose };
+            return WebSocketBehavior{ .compression = behavior.compression, .maxPayloadLength = behavior.maxPayloadLength, .idleTimeout = behavior.idleTimeout, .maxBackpressure = behavior.maxBackpressure, .closeOnBackpressureLimit = behavior.closeOnBackpressureLimit, .omitOOMCloseReason = behavior.omitOOMCloseReason, .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend, .sendPingsAutomatically = behavior.sendPingsAutomatically, .maxLifetime = behavior.maxLifetime, .upgrade = Wrap.onUpgrade, .open = Wrap.onOpen, .message = (if (@hasDecl(Type, "onMessage")) Wrap.onMessage else null), .drain = (if (@hasDecl(Type, "onDrain")) Wrap.onDrain else null), .ping = (if (@hasDecl(Type, "onPing")) Wrap.onPing else null), .pong = (if (@hasDecl(Type, "onPong")) Wrap.onPong else null), .close = Wrap.onClose };
     }
 };
 

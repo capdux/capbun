@@ -406,7 +406,10 @@ comptime {
 }
 
 @export @c fn Bun__NODE_NO_WARNINGS(): bool {
-    return bun.feature_flag.NODE_NO_WARNINGS.get();
+    if (val := bun.getenvZ("NODE_NO_WARNINGS")) {
+        return strings.eqlComptime(val, "1");
+    }
+    return false;
 }
 
 @export @c fn Bun__suppressCrashOnProcessKillSelfIfDesired() {

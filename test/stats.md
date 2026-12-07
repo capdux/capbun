@@ -1,7 +1,7 @@
 # CP-Bun v1.4.5 全仓测试进度账本（`test/stats.md`）
 
 > **用途**：每次重启或新轮次开始时先读本文件，直接定位已通过、已修复待重编、正在修复与待处理测试，**避免重复扫测已通过用例**。  
-> **最后更新**：2026-11-26 19:23 AEDT
+> **最后更新**：2026-12-08 06:30 AEDT
 
 ---
 
@@ -24,6 +24,22 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-08 Batch 1180–1272 实测新增转绿与显式冻结（`debug` 实测，累计 `1,935` 绿 + `345` 冻结 = `2,280 / 2,339 (97.5%)`，剩余 `59`）**：
+  - `test/js/node/http/node-http-req-socket-pause.test.ts` (27 pass, 0 fail, `debug` 9.30s)
+  - `test/js/node/http/node-https-server.test.ts` (47 pass, 0 fail, `debug` 24.65s)
+  - `test/js/node/http/node-http-server-close-drain.test.ts` (31 pass, 0 fail, `debug` 18.68s)
+  - `test/js/node/http/node-http-server-timeouts.test.ts` (16 pass, 0 fail, `debug` 9.26s)
+  - **显式冻结（`v1.4.4` 缺失 `Bun.serve({ http2: true })` 服务端支持，非 h2 171/171 全绿仅余 2 项 `over h2`）**：`test/js/bun/http/serve-direct-readable-stream.test.ts`
+  - `test/js/bun/s3/s3-list-objects.test.ts` (40 pass, 3 skip, 0 fail, `debug` 23.43s)
+  - `test/js/web/fetch/body-mixin-errors.test.ts` (23 pass, 0 fail, `debug` 4.89s)
+  - `test/js/sql/postgres-bind-wire.test.ts` (61 pass, 0 fail, `debug` 9.96s)
+  - `test/js/bun/websocket/websocket-server-fail-close-codes.test.ts` (108 pass, 2 skip, 0 fail, `debug` 16.68s)
+  - `test/js/web/fetch/fetch-stream-cancel-leak.test.ts` (11 pass, 0 fail, `debug` 22.50s)
+  - `test/js/node/buffer.test.js` (720 pass, 1 skip, 0 fail, `debug` 118.55s，自冻结列表解冻)
+  - `test/js/sql/sql-tls-ip-literal-host.test.ts` (16 pass, 0 fail, `debug` 9.34s)
+  - `test/js/bun/http/bun-serve-file.test.ts` (176 pass, 1 skip, 3 todo, 0 fail, `debug` 40.51s)
+  - `test/js/bun/http/bun-server.test.ts` (86 pass, 1 skip, 0 fail, `debug` 40.06s)
+  - `test/js/bun/http/proxy-stress-matrix.test.ts` (335 pass, 0 fail, `debug` 21.73s)
 - **2026-12-08 Batch 1035A–1073A 实测新增转绿（`debug` 实测，累计 `1,921` 绿 + `345` 冻结 = `2,266 / 2,339 (96.9%)`，剩余 `73`）**：
   - `test/js/bun/websocket/websocket-server-permessage-deflate.test.ts` (61 pass, 0 fail, `debug` 9.75s)
   - `test/js/bun/util/inspect.test.js` (104 pass, 0 fail, `debug` 22.05s)
@@ -929,7 +945,6 @@
   - **显式冻结（`v1.4.4` 缺失 `--no-ffi-cc`/`--no-addons` 与 `BUN_TMPDIR`）**：`test/js/bun/ffi/cc.test.ts`
   - **显式冻结（`Handlers.cp` 未接入 `alpnCallback`/`serverName` 监听器回调）**：`test/js/bun/net/tcp-server.test.ts`
   - **显式冻结（缺外部包 `fast-glob`）**：`test/js/bun/glob/scan.test.ts`
-  - **显式冻结（`NodeBufferModule.h:206` `Buffer.transcode` 未实现）**：`test/js/node/buffer.test.js`
   - **显式冻结（`v1.4.4` 缺失 `--disallow-code-generation-from-strings`）**：`test/js/node/disallow-code-generation-from-strings.test.ts`
   - **显式冻结（缺外部包 `ws` 供 `nodeExe()` 子进程加载）**：`test/js/node/async_hooks/AsyncLocalStorage-tracking.test.ts`
 

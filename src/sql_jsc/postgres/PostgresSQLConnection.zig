@@ -722,10 +722,13 @@ pub fn setupTLS(self: *PostgresSQLConnection) void {
         const tls_group = self.vm.rareData().postgresGroup(self.vm, true);
         var sni: ?[*:0]const u8 = self.tls_config.server_name;
         _ = &sni;
+        var is_ip = false;
+        _ = &is_ip;
         if (sni) |sn| {
             _ = &sn;
             if ((((std.net.Address.parseIp(std.mem.span(sn), 0)) catch null) != null)) {
                 sni = null;
+                is_ip = true;
             }
         }
         const new_socket_opt = self.socket.SocketTCP.socket.connected.adoptTLS(tls_group, .postgres_tls, secure, sni, @sizeOf(*PostgresSQLConnection), @sizeOf(*PostgresSQLConnection));
@@ -736,6 +739,25 @@ pub fn setupTLS(self: *PostgresSQLConnection) void {
         const new_socket = new_socket_opt.?;
         {
             (new_socket.ext(*PostgresSQLConnection)).* = self;
+        }
+        if ((((self.ssl_mode == .verify_ca) or (self.ssl_mode == .verify_full)) and (self.tls_config.reject_unauthorized != 0))) {
+            const ssl_ptr: *BoringSSL.c.SSL = (blk: {
+            break :blk @ptrCast(new_socket.getNativeHandle());
+
+});
+            _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+            if ((self.ssl_mode == .verify_full)) {
+                if (((sni) orelse (self.tls_config.server_name))) |host_cstr| {
+                    _ = &host_cstr;
+                    const host = std.mem.span(host_cstr);
+                    if ((host.len > 0)) {
+                        if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                            _ = &param;
+                            _ = (if (is_ip) BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, host_cstr) else BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, host_cstr, host.len));
+                        }
+                    }
+                }
+            }
         }
         self.socket = Socket{ .SocketTLS = .{ .socket = .{ .connected = new_socket } } };
         _ = new_socket.startTLSHandshake();
@@ -996,15 +1018,29 @@ pub fn onOpen(self: *PostgresSQLConnection, socket: Socket) void {
         _ = self.start();
 }
 
+pub fn failSSLError(self: *PostgresSQLConnection, ssl_error: uws.us_bun_verify_error_t) void {
+        if (((ssl_error.error_no == BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH) or (ssl_error.error_no == BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) {
+            _ = self.failWithJSValue(self.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames", .{}).toJS());
+        } else {
+            _ = self.failWithJSValue((blk_catch_5: { break :blk_catch_5 ((ssl_error.toJS(self.globalObject)) catch |__ce_5| { _ = &__ce_5; return; }); }));
+        }
+}
+
 pub fn onHandshake(self: *PostgresSQLConnection, success: i32, ssl_error: uws.us_bun_verify_error_t) void {
         _ = debug("onHandshake: {d} {d}", .{ success, ssl_error.error_no });
         const handshake_success = (if ((success == 1)) true else false);
         if (handshake_success) {
             if ((self.tls_config.reject_unauthorized != 0)) {
                 switch (self.ssl_mode) {
-.verify_ca, .verify_full => {
+.verify_ca => {
 if ((ssl_error.error_no != 0)) {
-                    _ = self.failWithJSValue((blk_catch_5: { break :blk_catch_5 ((ssl_error.toJS(self.globalObject)) catch |__ce_5| { _ = &__ce_5; return; }); }));
+                    _ = self.failWithJSValue((blk_catch_6: { break :blk_catch_6 ((ssl_error.toJS(self.globalObject)) catch |__ce_6| { _ = &__ce_6; return; }); }));
+                    return;
+                }
+},
+.verify_full => {
+if ((ssl_error.error_no != 0)) {
+                    _ = self.failSSLError(ssl_error);
                     return;
                 }
                 const ssl_ptr: *BoringSSL.c.SSL = (blk: {
@@ -1028,11 +1064,8 @@ if ((ssl_error.error_no != 0)) {
                 if (verify_host) |hostname| {
                     _ = &hostname;
                     if (((hostname.len > 0) and (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)))) {
-                        if ((ssl_error.error_no != 0)) {
-                            _ = self.failWithJSValue((blk_catch_6: { break :blk_catch_6 ((ssl_error.toJS(self.globalObject)) catch |__ce_6| { _ = &__ce_6; return; }); }));
-                        } else {
-                            _ = self.fail("Hostname/IP does not match certificate's altnames", error.TLSUpgradeFailed);
-                        }
+                        _ = self.failWithJSValue(self.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{ hostname }).toJS());
+                        return;
                     }
                 }
 },
@@ -1042,7 +1075,7 @@ if ((ssl_error.error_no != 0)) {
 }
             }
         } else {
-            _ = self.failWithJSValue((blk_catch_7: { break :blk_catch_7 ((ssl_error.toJS(self.globalObject)) catch |__ce_7| { _ = &__ce_7; return; }); }));
+            _ = self.failSSLError(ssl_error);
         }
 }
 
@@ -1111,14 +1144,14 @@ pub fn onData(self: *PostgresSQLConnection, data: []const u8) void {
                 self.read_buffer.head = 0;
                 self.last_message_start = 0;
                 self.read_buffer.byte_list.len = 0;
-                if (self.read_buffer.write(bun.default_allocator, data[offset..])) |_| {} else |__ce_9| { _ = &__ce_9; @panic("failed to write to read buffer"); }
+                if (self.read_buffer.write(bun.default_allocator, data[offset..])) |_| {} else |__ce_8| { _ = &__ce_8; @panic("failed to write to read buffer"); }
             } else {
                 _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = self.fail("Failed to read data", e);
             } }
             return;
         }
-        if (self.read_buffer.write(bun.default_allocator, data)) |_| {} else |__ce_10| { _ = &__ce_10; @panic("failed to write to read buffer"); }
+        if (self.read_buffer.write(bun.default_allocator, data)) |_| {} else |__ce_9| { _ = &__ce_9; @panic("failed to write to read buffer"); }
         if (PostgresRequest.onData(self, Reader, self.bufferedReader())) |_| {} else |e| { _ = &e; if ((e != error.ShortRead)) {
             _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = self.fail("Failed to read data", e);
@@ -1184,7 +1217,7 @@ else => .disable,
                 tls_config = .{};
             } else {
                 if (tls_object.isObject()) {
-                    const maybe_tls = (blk_catch_12: { break :blk_catch_12 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_12| { _ = &__ce_12; return JSValue.zero; }); });
+                    const maybe_tls = (blk_catch_11: { break :blk_catch_11 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_11| { _ = &__ce_11; return JSValue.zero; }); });
                     if (maybe_tls) |cfg| {
                         _ = &cfg;
                         tls_config = cfg;
@@ -1244,7 +1277,7 @@ else => .disable,
         var b = bun.StringBuilder{  };
         _ = &b;
         b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
-        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_12| { _ = &__ce_12;  }
         {
             var u = username_str.toUTF8WithoutRef(bun.default_allocator);
             _ = &u;
@@ -1323,7 +1356,7 @@ else => .disable,
             defer if (!___hostname_deinit_guard_moved) { ___hostname_deinit_guard_moved = true; const __T = @TypeOf(_hostname_deinit_guard); if (@typeInfo(__T) == .optional) { if (_hostname_deinit_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _hostname_deinit_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _hostname_deinit_guard; _drop_val.__cp_deinit(); } };
             const group = vm.rareData().postgresGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .postgres, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false));
-            ptr.socket = .{ .SocketTCP = (blk_catch_14: { break :blk_catch_14 ((result) catch |e| { _ = &e; _ = ptr.deinit();
+            ptr.socket = .{ .SocketTCP = (blk_catch_13: { break :blk_catch_13 ((result) catch |e| { _ = &e; _ = ptr.deinit();
             return globalObject.throwError(e, "failed to connect to postgresql"); }); }) };
         }
         _ = ptr.updateHasPendingActivity();
@@ -1731,7 +1764,7 @@ if ((!self.canPrepareQuery())) {
                         const thisValue = thisValue_opt.?;
                         const binding_value = ((PostgresSQLQuery.js.bindingGetCached(thisValue)) orelse (.zero));
                         const columns_value = ((PostgresSQLQuery.js.columnsGetCached(thisValue)) orelse (.zero));
-                        const needs_param_types = (if ((statement.parameters.len == 0)) (blk_catch_19: { break :blk_catch_19 ((PostgresRequest.needsParameterTypes(self.globalObject, binding_value)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                        const needs_param_types = (if ((statement.parameters.len == 0)) (blk_catch_18: { break :blk_catch_18 ((PostgresRequest.needsParameterTypes(self.globalObject, binding_value)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                             _ = &err_;
                             _ = req.onJSError(err_, self.globalObject);
                         } else {
@@ -1972,7 +2005,7 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         const thisValue = thisValue_opt.?;
         const pending_value = ((PostgresSQLQuery.js.pendingValueGetCached(thisValue)) orelse (.zero));
         _ = pending_value.ensureStillAlive();
-        const result = (blk_catch_24: { break :blk_catch_24 ((putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure)) catch |e| { _ = &e; _ = self.rejectInFlightDecodeError(request, e);
+        const result = (blk_catch_23: { break :blk_catch_23 ((putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure)) catch |e| { _ = &e; _ = self.rejectInFlightDecodeError(request, e);
         return; }); });
         if ((pending_value == .zero)) {
             _ = PostgresSQLQuery.js.pendingValueSetCached(thisValue, self.globalObject, result);
@@ -2130,13 +2163,13 @@ var description: protocol.RowDescription = undefined;
                     _ = &idx_buf;
                     const name_slice: []const u8 = (switch (description.fields[@as(usize, @intCast(i))].name_or_index) {
 .name => |n| n.slice(),
-.index => |idx| (blk_catch_25: { break :blk_catch_25 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 ""; }); }),
+.index => |idx| (blk_catch_24: { break :blk_catch_24 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 ""; }); }),
 .duplicate => continue,
 });
-                    const js_name = (blk_catch_26: { break :blk_catch_26 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_26| { _ = &__ce_26; return error.JSError; }); });
+                    const js_name = (blk_catch_25: { break :blk_catch_25 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_25| { _ = &__ce_25; return error.JSError; }); });
                     const call_args: [1]JSValue = .{ js_name };
-                    const transformed_js = (blk_catch_27: { break :blk_catch_27 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_27| { _ = &__ce_27; return error.JSError; }); });
-                    const transformed_str = (blk_catch_28: { break :blk_catch_28 ((transformed_js.toBunString(self.globalObject)) catch |__ce_28| { _ = &__ce_28; return error.JSError; }); });
+                    const transformed_js = (blk_catch_26: { break :blk_catch_26 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_26| { _ = &__ce_26; return error.JSError; }); });
+                    const transformed_str = (blk_catch_27: { break :blk_catch_27 ((transformed_js.toBunString(self.globalObject)) catch |__ce_27| { _ = &__ce_27; return error.JSError; }); });
                     var _t_guard = DerefGuard(@TypeOf(transformed_str)){ .val = transformed_str };
                     _ = &_t_guard;
                     var ___t_guard_moved = false; _ = &___t_guard_moved;
@@ -2148,7 +2181,7 @@ var description: protocol.RowDescription = undefined;
                     defer if (!___u_guard_moved) { ___u_guard_moved = true; const __T = @TypeOf(_u_guard); if (@typeInfo(__T) == .optional) { if (_u_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _u_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _u_guard; _drop_val.__cp_deinit(); } };
                     var new_data = try Data.create(utf8.slice(), bun.default_allocator);
                     _ = &new_data;
-                    const new_col_id = (blk_catch_29: { break :blk_catch_29 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
+                    const new_col_id = (blk_catch_28: { break :blk_catch_28 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
                     return e; }); });
                     _ = description.fields[@as(usize, @intCast(i))].name_or_index.deinit();
                     description.fields[@as(usize, @intCast(i))].name_or_index = new_col_id;
@@ -2212,7 +2245,7 @@ var sasl_cont = auth.SASLContinue;
         }
         _ = debug("SASLContinue", .{});
         const iteration_count = try cont.iterationCount();
-        const server_salt_decoded_base64 = (blk_catch_31: { break :blk_catch_31 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
+        const server_salt_decoded_base64 = (blk_catch_30: { break :blk_catch_30 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
             return error.SASL_SIGNATURE_INVALID_BASE64;
         } else {
             return error.OutOfMemory;

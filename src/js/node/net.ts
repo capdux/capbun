@@ -242,10 +242,12 @@ function onConnectEnd() {
     const error = new ConnResetException(
       "Client network socket disconnected before secure TLS connection was established",
     );
-    error.path = options.path;
-    error.host = options.host;
-    error.port = options.port;
-    error.localAddress = options.localAddress;
+    if (options) {
+      error.path = options.path;
+      error.host = options.host;
+      error.port = options.port;
+      error.localAddress = options.localAddress;
+    }
     this.destroy(error);
   }
 }
@@ -779,8 +781,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
     self.read(0);
-    if (!self.destroyed && (err || self._hadError || self.secureConnecting)) {
-      self.destroy(self._hadError ? undefined : err);
+    if (!self.destroyed) {
+      if (self.secureConnecting && !self._hadError && !err) {
+        onConnectEnd.$call(self);
+      } else if (err || self._hadError || self.secureConnecting) {
+        self.destroy(self._hadError ? undefined : err);
+      }
     }
   },
   handshake(socket, success, verifyError) {

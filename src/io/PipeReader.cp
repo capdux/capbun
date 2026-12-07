@@ -232,11 +232,25 @@ struct PosixBufferedReader {
         _.closeHandle();
     }
 
+    fn releasePoll(*_) {
+        if (_.handle == .poll) {
+            if (_.handle.poll.isRegistered()) {
+                * = _.handle.poll.unregister(_.loop(), false);
+            }
+            _.handle.poll.deinit();
+            _.handle = .closed;
+        }
+    }
+
     fn closeWithoutReporting(*_) {
         if (_.getFd() != bun.invalid_fd) {
             bun.assert(!_.flags.closed_without_reporting);
             _.flags.closed_without_reporting = true;
-            if (_.flags.close_handle) _.handle.close(_, {});
+            if (_.flags.close_handle) {
+                _.handle.close(_, {});
+            } else {
+                _.releasePoll();
+            }
         }
     }
 
@@ -327,7 +341,11 @@ struct PosixBufferedReader {
     fn deinit(*_) {
         MaxBuf.removeFromPipereader(&_.maxbuf);
         _.buffer().clearAndFree();
-        _.closeWithoutReporting();
+        if (!_.flags.closed_without_reporting) {
+            _.closeWithoutReporting();
+        } else if (!_.flags.close_handle) {
+            _.releasePoll();
+        }
     }
 
     fn onError(*_, err_val: bun.sys.Error) {

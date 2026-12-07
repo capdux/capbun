@@ -66,12 +66,21 @@ const buffer_size: usize = 8192;
 
     /// Drain as many signals as possible and enqueue them as tasks in the event loop.
     /// Called by the main thread.
-    pub fn drain(_: *PosixSignalHandle, event_loop: *jsc.EventLoop) {
+    pub fn drain(_: *PosixSignalHandle, event_loop: *jsc.EventLoop): usize {
+        let count: usize = 0;
         while (signal := _.dequeue()) {
             let task = jsc.Task.init(&dummy_posix_signal_task);
             task.setUintptr(signal);
             event_loop.enqueueTask(task);
+            count += 1;
         }
+        return count;
+    }
+
+    /// Returns `true` if there are any pending signals in the ring buffer.
+    pub fn hasPending(*_): bool {
+        const cur = _.state.load(.acquire);
+        return @as(u16, @truncate(cur)) != @as(u16, @truncate(cur >> 16));
     }
 
     pub fn release(*_) {

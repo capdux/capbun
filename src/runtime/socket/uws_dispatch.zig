@@ -219,6 +219,8 @@ pub export fn us_dispatch_handshake(s: *us_socket_t, ok: i32, err: uws.us_bun_ve
         }
 }
 
+extern "c" fn uws_http_on_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) callconv(.c) void;
+
 pub export fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) void {
         if ((s.kind() == .bun_socket_tls)) {
             const tls = (s.ext(TLSSocketPtr)).*;
@@ -230,6 +232,10 @@ pub export fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, messag
                 if (sock.ext(*anyopaque)) |slot| {
                     _ = &slot;
                     _ = HTTPContextTLS.Handler.onSSLError(slot.*, sock, code, message);
+                }
+            } else {
+                if ((s.kind() == .uws_http_tls)) {
+                    _ = uws_http_on_ssl_error(s, code, message);
                 }
             }
         }

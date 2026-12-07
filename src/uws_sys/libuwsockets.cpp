@@ -380,17 +380,17 @@ extern "C"
     }
   }
 
-  void uws_app_close_idle(int ssl, uws_app_t *app, bool close_when_idle)
+  uint32_t uws_app_close_idle(int ssl, uws_app_t *app, bool close_when_idle)
   {
     if (ssl)
     {
       uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
-      uwsApp->closeIdle(close_when_idle);
+      return (uint32_t)uwsApp->closeIdleCount(close_when_idle);
     }
     else
     {
       uWS::App *uwsApp = (uWS::App *)app;
-      uwsApp->closeIdle(close_when_idle);
+      return (uint32_t)uwsApp->closeIdleCount(close_when_idle);
     }
   }
 
@@ -418,6 +418,37 @@ extern "C"
         handler(user_data, is_ssl, rawSocket, errorCode, rawPacket, rawPacketLength);
       });
     }
+  }
+
+  void uws_app_set_on_tls_clienterror(int ssl, uws_app_t *app, void (*handler)(void *user_data, struct us_socket_t *rawSocket, const char *code, const char *message), void *user_data)
+  {
+    if (ssl)
+    {
+      uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
+      if (handler == nullptr) {
+        uwsApp->setOnTlsClientError(nullptr);
+        return;
+      }
+      uwsApp->setOnTlsClientError([handler, user_data](struct us_socket_t *rawSocket, const char *code, const char *message) {
+        handler(user_data, rawSocket, code, message);
+      });
+    }
+    else
+    {
+      uWS::App *uwsApp = (uWS::App *)app;
+      if (handler == nullptr) {
+        uwsApp->setOnTlsClientError(nullptr);
+        return;
+      }
+      uwsApp->setOnTlsClientError([handler, user_data](struct us_socket_t *rawSocket, const char *code, const char *message) {
+        handler(user_data, rawSocket, code, message);
+      });
+    }
+  }
+
+  void uws_http_on_ssl_error(struct us_socket_t *s, const char *code, const char *message)
+  {
+    uWS::HttpContext<true>::onSSLError(s, code, message);
   }
 
   void uws_app_listen(int ssl, uws_app_t *app, int port,
@@ -719,6 +750,7 @@ extern "C"
           .idleTimeout = behavior.idleTimeout,
           .maxBackpressure = behavior.maxBackpressure,
           .closeOnBackpressureLimit = behavior.closeOnBackpressureLimit,
+          .omitOOMCloseReason = behavior.omitOOMCloseReason,
           .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend,
           .sendPingsAutomatically = behavior.sendPingsAutomatically,
           .maxLifetime = behavior.maxLifetime,
@@ -777,6 +809,7 @@ extern "C"
           .idleTimeout = behavior.idleTimeout,
           .maxBackpressure = behavior.maxBackpressure,
           .closeOnBackpressureLimit = behavior.closeOnBackpressureLimit,
+          .omitOOMCloseReason = behavior.omitOOMCloseReason,
           .resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend,
           .sendPingsAutomatically = behavior.sendPingsAutomatically,
           .maxLifetime = behavior.maxLifetime,
@@ -1313,19 +1346,33 @@ extern "C"
     {
       uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
       auto *data = uwsRes->getHttpResponseData();
+      if (close_connection)
+      {
+        data->state |= uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE;
+      }
       data->offset = offset;
       data->state |= uWS::HttpResponseData<true>::HTTP_END_CALLED;
-      data->markDone(uwsRes);
       uwsRes->resetTimeout();
+      data->markDone(uwsRes);
+      if (uwsRes->uncorkCompletedResponse()) {
+        uwsRes->closeIfDoneAndMarked(data);
+      }
     }
     else
     {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       auto *data = uwsRes->getHttpResponseData();
+      if (close_connection)
+      {
+        data->state |= uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE;
+      }
       data->offset = offset;
       data->state |= uWS::HttpResponseData<false>::HTTP_END_CALLED;
-      data->markDone(uwsRes);
       uwsRes->resetTimeout();
+      data->markDone(uwsRes);
+      if (uwsRes->uncorkCompletedResponse()) {
+        uwsRes->closeIfDoneAndMarked(data);
+      }
     }
   }
   void uws_res_reset_timeout(int ssl, uws_res_r res) {
@@ -1366,8 +1413,11 @@ extern "C"
         uwsRes->AsyncSocket<true>::write("\r\n", 2);
       }
       data->state |= uWS::HttpResponseData<true>::HTTP_END_CALLED;
-      data->markDone(uwsRes);
       uwsRes->resetTimeout();
+      data->markDone(uwsRes);
+      if (uwsRes->uncorkCompletedResponse()) {
+        uwsRes->closeIfDoneAndMarked(data);
+      }
     }
     else
     {
@@ -1388,8 +1438,11 @@ extern "C"
         uwsRes->AsyncSocket<false>::write("\r\n", 2);
       }
       data->state |= uWS::HttpResponseData<false>::HTTP_END_CALLED;
-      data->markDone(uwsRes);
       uwsRes->resetTimeout();
+      data->markDone(uwsRes);
+      if (uwsRes->uncorkCompletedResponse()) {
+        uwsRes->closeIfDoneAndMarked(data);
+      }
     }
   }
 

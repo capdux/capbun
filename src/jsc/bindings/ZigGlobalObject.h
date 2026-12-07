@@ -70,6 +70,8 @@ struct node_module;
 #include <node_api.h>
 #include "BakeAdditionsToGlobalObject.h"
 #include "WriteBarrierList.h"
+#include <optional>
+#include <wtf/HashSet.h>
 
 namespace Bun {
 class JSCommonJSExtensions;
@@ -805,6 +807,8 @@ public:
     // process-wide statics: each worker thread has its own realm and warns independently.
     bool hasWarnedCryptoKeyDeprecation = false;
     bool hasWarnedNonExtractableCryptoKeyDeprecation = false;
+    bool hasWarnedBindingDeprecation = false;
+    bool hasWarnedBindingUVErrnameDeprecation = false;
 
     // WeakGCMap<uint64_t, JSObject> — JS-level dedup of SecureContext by
     // config digest. WeakGCMap self-registers with the heap, so no
@@ -826,7 +830,7 @@ private:
     DOMGuardedObjectSet m_guardedObjects WTF_GUARDED_BY_LOCK(m_gcLock);
     WebCore::SubtleCrypto* m_subtleCrypto = nullptr;
 
-    Bun::WriteBarrierList<JSC::JSPromise> m_aboutToBeNotifiedRejectedPromises;
+    Bun::IndexedWriteBarrierList<JSC::JSPromise> m_aboutToBeNotifiedRejectedPromises;
 
 public:
     // While handleRejectedPromises() is iterating its drained snapshot, this
@@ -838,6 +842,7 @@ public:
         JSC::MarkedArgumentBuffer* buffer;
         size_t index;
         InFlightRejections* outer;
+        std::optional<WTF::HashSet<JSC::JSPromise*>> pendingSet {};
     };
 
 private:

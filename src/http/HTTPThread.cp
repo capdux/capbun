@@ -185,6 +185,7 @@ export @root @value struct HTTPThread {
     queued_cert_verified_lock: bun.Mutex = {},
 
     queued_threadlocal_proxy_derefs: std.ArrayListUnmanaged(*ProxyTunnel) = {},
+    queued_ssl_context_frees: std.ArrayListUnmanaged(*HTTPContextTLS) = {},
 
     has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     timer: std.time.Timer,
@@ -710,6 +711,8 @@ export @root @value struct HTTPThread {
         }
         _.in_flight.deinit(bun.default_allocator);
         _.in_flight = .{};
+        _.drainQueuedSslContextFrees();
+        _.queued_ssl_context_frees.deinit(bun.default_allocator);
     }
 
     fn processEvents(*_): noreturn {
@@ -739,6 +742,7 @@ export @root @value struct HTTPThread {
             _.loop.loop.tick();
             _.loop.loop.dec();
             _.loop.onAfterEventLoop();
+            _.drainQueuedSslContextFrees();
         }
     }
 
@@ -817,6 +821,17 @@ export @root @value struct HTTPThread {
         if (_.has_awoken.load(.monotonic)) {
             _.loop.loop.wakeup();
         }
+    }
+
+    pub fn scheduleSslContextFree(*_, ctx: *HTTPContextTLS) {
+        bun.handleOom(_.queued_ssl_context_frees.append(bun.default_allocator, ctx));
+    }
+
+    fn drainQueuedSslContextFrees(*_) {
+        for (ctx of _.queued_ssl_context_frees.items) {
+            ctx.deinit();
+        }
+        _.queued_ssl_context_frees.clearRetainingCapacity();
     }
 
     pub static fn schedulePoolClose(pool_id: u64) {

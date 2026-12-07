@@ -33,4 +33,6 @@ private:
     }
 };
 
+void initProcessBindingFsProperties(JSC::JSGlobalObject* globalObject, ProcessBindingFs* binding);
+
 } // namespace Bun

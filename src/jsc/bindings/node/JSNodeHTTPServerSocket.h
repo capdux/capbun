@@ -76,6 +76,7 @@ public:
     mutable JSC::WriteBarrier<JSC::JSObject> functionToCallOnClose;
     mutable JSC::WriteBarrier<JSC::JSObject> functionToCallOnDrain;
     mutable JSC::WriteBarrier<JSC::JSObject> functionToCallOnData;
+    mutable JSC::WriteBarrier<JSC::JSObject> functionToCallOnHeadersStart;
     mutable JSC::WriteBarrier<WebCore::JSNodeHTTPResponse> currentResponseObject;
     mutable JSC::WriteBarrier<JSC::JSObject> m_remoteAddress;
     mutable JSC::WriteBarrier<JSC::JSObject> m_localAddress;
@@ -104,9 +105,10 @@ public:
     bool startPipelinedResponse(JSC::VM& vm, WebCore::JSNodeHTTPResponse* response, bool isConnectionClose, bool fromAncientRequest);
     void clearPipelinedResponses();
     bool hasPipelinedResponses() const { return !pipelineQueue.isEmpty(); }
-    void onClose();
+    void onClose(int closeReason = 0);
     void onDrain();
     void onData(const char* data, int length, bool last);
+    void onHeadersStart();
 
     static JSC::Structure* createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject);
     void finishCreation(JSC::VM& vm);

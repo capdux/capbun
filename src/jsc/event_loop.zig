@@ -294,7 +294,15 @@ pub fn tickConcurrent(self: *EventLoop) void {
         _ = self.tickConcurrentWithCount();
 }
 
-pub fn hasPendingRefs(self: EventLoop) bool {
+pub fn hasPendingRefs(self: *EventLoop) bool {
+        if (comptime Environment.isPosix) {
+            if (self.signal_handler) |sh| {
+                _ = &sh;
+                if (sh.hasPending()) {
+                    return true;
+                }
+            }
+        }
         return (self.concurrent_ref.load(.seq_cst) > 0);
 }
 
@@ -330,10 +338,12 @@ pub fn runImminentGCTimer(self: *EventLoop) void {
 
 pub fn tickConcurrentWithCount(self: *EventLoop) usize {
         _ = self.updateCounts();
+        var signal_count: usize = 0;
+        _ = &signal_count;
         if (comptime Environment.isPosix) {
             if (self.signal_handler) |signal_handler| {
                 _ = &signal_handler;
-                _ = signal_handler.drain(self);
+                signal_count = signal_handler.drain(self);
             }
         }
         _ = self.runImminentGCTimer();
@@ -341,7 +351,7 @@ pub fn tickConcurrentWithCount(self: *EventLoop) usize {
         _ = &concurrent;
         const count = concurrent.count;
         if ((count == 0)) {
-            return 0;
+            return signal_count;
         }
         var iter = concurrent.iterator();
         _ = &iter;
@@ -374,7 +384,7 @@ pub fn tickConcurrentWithCount(self: *EventLoop) usize {
             _ = &dest;
             _ = dest.deinit();
         }
-        return (self.tasks.count - start_count);
+        return ((self.tasks.count - start_count) + signal_count);
 }
 
 pub fn usocketsLoop(self: *const EventLoop) *uws.Loop {

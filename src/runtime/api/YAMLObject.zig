@@ -305,7 +305,12 @@ pub fn findAnchorsAndAliases(self: *Stringifier, global: *JSGlobalObject, value:
 },
 .prop_value => {
 const prop_name = (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.prop_name;
-                const utf8 = prop_name.toUTF8(self.allocator).slice();
+                var utf8_slice = prop_name.toUTF8(self.allocator);
+                _ = &utf8_slice;
+                defer {
+                _ = utf8_slice.deinit();
+                }
+                const utf8 = utf8_slice.slice();
                 if (((!isValidAnchorName(prop_name)) or isReservedAnchorName(utf8))) {
                     (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = try self.nextUniqueAnchor("value", (blk: {
                     break :blk (&self.value_anchor_counter);
@@ -314,17 +319,23 @@ const prop_name = (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or
                     (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.use_value_fallback = true;
                     return;
                 }
-                const name_entry = try self.prop_names.getOrPut(utf8);
-                if (((!name_entry.found_existing) and (!self.used_anchor_names.contains(utf8)))) {
-                    name_entry.value_ptr.* = 0;
-                    _ = try self.used_anchor_names.put(utf8, unit_val);
-                    (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = 0;
-                } else {
-                    if ((!name_entry.found_existing)) {
-                        name_entry.value_ptr.* = 0;
-                    }
+                if (self.prop_names.getEntry(utf8)) |name_entry| {
+                    _ = &name_entry;
                     name_entry.value_ptr.* = (name_entry.value_ptr.* + 1);
-                    (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = try self.nextUniqueAnchor(utf8, name_entry.value_ptr);
+                    (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = try self.nextUniqueAnchor(name_entry.key_ptr.*, name_entry.value_ptr);
+                } else {
+                    const owned = try self.allocator.dupe(u8, utf8);
+                    if (self.owned_anchor_names.append(self.allocator, owned)) |_| {} else |e| { _ = &e; _ = self.allocator.free(owned);
+                    return e; }
+                    const name_entry = try self.prop_names.getOrPut(owned);
+                    if ((!self.used_anchor_names.contains(owned))) {
+                        name_entry.value_ptr.* = 0;
+                        _ = try self.used_anchor_names.put(owned, unit_val);
+                        (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = 0;
+                    } else {
+                        name_entry.value_ptr.* = 1;
+                        (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.counter = try self.nextUniqueAnchor(owned, name_entry.value_ptr);
+                    }
                 }
                 (if (@typeInfo(@TypeOf(object_entry.value_ptr)) == .@"enum" or @typeInfo(@TypeOf(object_entry.value_ptr)) == .@"union") @tagName(object_entry.value_ptr) else object_entry.value_ptr.name).prop_value.use_value_fallback = false;
 },
@@ -947,7 +958,7 @@ pub fn deinit(ctx: *ParserCtx) void {
     }
 
 pub fn run(ctx: *ParserCtx, args: *MarkedArgumentBuffer) callconv(.c) void {
-            const parsed = (blk_catch_4: { break :blk_catch_4 ((ctx.toJS(args, ctx.root)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            const parsed = (blk_catch_5: { break :blk_catch_5 ((ctx.toJS(args, ctx.root)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 ctx.result = ctx.global.throwOutOfMemoryValue();
                 return;
             } else {
@@ -966,7 +977,7 @@ pub fn run(ctx: *ParserCtx, args: *MarkedArgumentBuffer) callconv(.c) void {
             unreachable; }); });
             for (ctx.pending.items) |p| {
                 _ = &p;
-                var key_str = (blk_catch_5: { break :blk_catch_5 ((p.key.toBunString(ctx.global)) catch |e| { _ = &e; _ = &e;
+                var key_str = (blk_catch_6: { break :blk_catch_6 ((p.key.toBunString(ctx.global)) catch |e| { _ = &e; _ = &e;
                 ctx.result = .zero;
                 return; }); });
                 _ = &key_str;
@@ -1384,7 +1395,7 @@ pub fn parse(global: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) bun.JSError
         var ___log_guard_moved = false; _ = &___log_guard_moved;
         defer if (!___log_guard_moved) { ___log_guard_moved = true; const __T = @TypeOf(_log_guard); if (@typeInfo(__T) == .optional) { if (_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _log_guard; _drop_val.__cp_deinit(); } };
         const source = (&logger.Source.initPathString("input.yaml", input_bytes));
-        const root = (blk_catch_7: { break :blk_catch_7 ((bun.interchange.yaml.YAML.parse(source, (&log), arena_allocator.allocator())) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const root = (blk_catch_8: { break :blk_catch_8 ((bun.interchange.yaml.YAML.parse(source, (&log), arena_allocator.allocator())) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
         if ((e == error.StackOverflow)) {

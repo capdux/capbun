@@ -82,6 +82,8 @@ namespace uWS {
         const char * const *crl = nullptr;
         unsigned int crl_count = 0;
         const char *sigalgs = nullptr;
+        const char *ecdh_curve = nullptr;
+        unsigned int session_timeout = 0;
 
         /* Conversion operator used internally */
         operator struct us_bun_socket_context_options_t() const {
@@ -353,6 +355,7 @@ public:
         /* 64kb backpressure is probably good */
         unsigned int maxBackpressure = 64 * 1024;
         bool closeOnBackpressureLimit = false;
+        bool omitOOMCloseReason = false;
         /* This one depends on kernel timeouts and is a bad default */
         bool resetIdleTimeoutOnSend = false;
         /* A good default, esp. for newcomers */
@@ -393,7 +396,8 @@ public:
     }
 
     /** Closes all connections connected to this server which are not sending a request or waiting for a response. Does not close the listen socket. */
-    TemplatedApp &&closeIdle(bool closeWhenIdle = false) {
+    size_t closeIdleCount(bool closeWhenIdle = false) {
+        size_t closed = 0;
         auto *group = httpContext->getSocketGroup();
         struct us_socket_t *s = group->head_sockets;
         while (s) {
@@ -401,11 +405,26 @@ public:
              * adopted into its own group), so the ext block is an HttpResponseData. */
             auto *data = (HttpResponseData<SSL> *) ((AsyncSocket<SSL> *) s)->getAsyncSocketData();
             struct us_socket_t *next = s->next;
-            if (!((HttpResponse<SSL> *) s)->closeIfIdle() && closeWhenIdle) {
+            if (((HttpResponse<SSL> *) s)->closeIfIdle()) {
+                closed++;
+            } else if (closeWhenIdle) {
                 data->state |= HttpResponseData<SSL>::HTTP_CLOSE_WHEN_IDLE;
             }
             s = next;
         }
+        if (closeWhenIdle && group->low_prio_count) {
+            for (struct us_socket_t *q = group->loop->data.low_prio_head; q; q = q->next) {
+                if (q->group == group) {
+                    auto *data = (HttpResponseData<SSL> *) ((AsyncSocket<SSL> *) q)->getAsyncSocketData();
+                    data->state |= HttpResponseData<SSL>::HTTP_CLOSE_WHEN_IDLE;
+                }
+            }
+        }
+        return closed;
+    }
+
+    TemplatedApp &&closeIdle(bool closeWhenIdle = false) {
+        closeIdleCount(closeWhenIdle);
         return std::move(*this);
     }
 
@@ -541,6 +560,7 @@ public:
         webSocketContext->getExt()->maxPayloadLength = behavior.maxPayloadLength;
         webSocketContext->getExt()->maxBackpressure = behavior.maxBackpressure;
         webSocketContext->getExt()->closeOnBackpressureLimit = behavior.closeOnBackpressureLimit;
+        webSocketContext->getExt()->omitOOMCloseReason = behavior.omitOOMCloseReason;
         webSocketContext->getExt()->resetIdleTimeoutOnSend = behavior.resetIdleTimeoutOnSend;
         webSocketContext->getExt()->sendPingsAutomatically = behavior.sendPingsAutomatically;
         webSocketContext->getExt()->maxLifetime = behavior.maxLifetime;
@@ -774,8 +794,20 @@ public:
         httpContext->getSocketContextData()->onClientError = std::move(onClientError);
     }
 
+    void setOnTlsClientError(HttpContextData<SSL>::OnTlsClientErrorCallback onTlsClientError) {
+        httpContext->getSocketContextData()->onTlsClientError = std::move(onTlsClientError);
+    }
+
     void setOnSocketUpgraded(HttpContextData<SSL>::OnSocketUpgradedCallback onUpgraded) {
         httpContext->getSocketContextData()->onSocketUpgraded = onUpgraded;
+    }
+
+    void setOnHeadersStart(HttpContextData<SSL>::OnHeadersStartCallback onHeadersStart) {
+        httpContext->getSocketContextData()->onHeadersStart = onHeadersStart;
+    }
+
+    void setOnTrailer(typename HttpContextData<SSL>::OnTrailerCallback onTrailer) {
+        httpContext->getSocketContextData()->onTrailer = onTrailer;
     }
 
     TemplatedApp &&run() {

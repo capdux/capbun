@@ -93,7 +93,9 @@ public:
                 return;
             }
             static const int MAX_CLOSE_PAYLOAD = 123;
-            size_t length = std::min<size_t>(MAX_CLOSE_PAYLOAD, reason.length());
+            size_t length = (closeCode == 1011 && getExtS((us_socket_t *) s)->omitOOMCloseReason)
+                ? 0
+                : std::min<size_t>(MAX_CLOSE_PAYLOAD, reason.length());
             char closePayload[MAX_CLOSE_PAYLOAD + 2];
             size_t closePayloadLength = protocol::formatClosePayload(closePayload, closeCode, reason.data(), length);
             ws->send(std::string_view(closePayload, closePayloadLength), OpCode::CLOSE);
@@ -361,7 +363,7 @@ public:
         /* For whatever reason, if we already have emitted close event, do not emit it again */
         WebSocketData *webSocketData = (WebSocketData *) (us_socket_ext(s));
         if (webSocketData->socketData && webSocketData->onSocketClosed) {
-            webSocketData->onSocketClosed(webSocketData->socketData, SSL, (us_socket_t *) s);
+            webSocketData->onSocketClosed(webSocketData->socketData, SSL, (us_socket_t *) s, 0);
         }
         if (!webSocketData->isShuttingDown) {
             /* Emit close event */

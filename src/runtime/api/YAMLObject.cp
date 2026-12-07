@@ -327,21 +327,25 @@ pub struct Stringifier {
                 },
                 .prop_value => {
                     const prop_name = object_entry.value_ptr.name.prop_value.prop_name;
-                    const utf8 = prop_name.toUTF8(_.allocator).slice();
+                    let utf8_slice = prop_name.toUTF8(_.allocator); defer utf8_slice.deinit();
+                    const utf8 = utf8_slice.slice();
                     if (!isValidAnchorName(prop_name) || isReservedAnchorName(utf8)) {
                         object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor("value", unsafe { &_.value_anchor_counter })?;
                         object_entry.value_ptr.name.prop_value.use_value_fallback = true;
                         return;
                     }
-                    const name_entry = _.prop_names.getOrPut(utf8)?;
-                    if (!name_entry.found_existing && !_.used_anchor_names.contains(utf8)) {
-                        name_entry.value_ptr.* = 0;
-                        _.used_anchor_names.put(utf8, unit_val)?;
-                        object_entry.value_ptr.name.prop_value.counter = 0;
-                    } else {
-                        if (!name_entry.found_existing) name_entry.value_ptr.* = 0;
+                    if (name_entry := _.prop_names.getEntry(utf8)) {
                         name_entry.value_ptr.* += 1;
-                        object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(utf8, name_entry.value_ptr)?;
+                        object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(name_entry.key_ptr.*, name_entry.value_ptr)?;
+                    } else {
+                        const owned = _.allocator.dupe(u8, utf8)?;
+                        _.owned_anchor_names.append(_.allocator, owned) catch e => { _.allocator.free(owned); return e; };
+                        const name_entry = _.prop_names.getOrPut(owned)?;
+                        if (!_.used_anchor_names.contains(owned)) {
+                            name_entry.value_ptr.* = 0; _.used_anchor_names.put(owned, unit_val)?; object_entry.value_ptr.name.prop_value.counter = 0;
+                        } else {
+                            name_entry.value_ptr.* = 1; object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(owned, name_entry.value_ptr)?;
+                        }
                     }
                     object_entry.value_ptr.name.prop_value.use_value_fallback = false;
                 },

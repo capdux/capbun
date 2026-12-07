@@ -579,28 +579,27 @@ export class FetchTasklet {
             let err = _.onReject();
             let _guard_err = CondDeinitGuard<Body.Value.ValueError>{ ptr: &err };
             let js_err = JSValue.zero;
-            if (readable := _.getReadableStream(globalThis) ?? (if (response := _.getCurrentResponse()) response.getBodyReadableStream(globalThis) else null)) {
-                js_err = err.toJS(globalThis);
-                js_err.ensureStillAlive();
-                if (readable.ptr == .Bytes) {
-                    js_err.protect();
-                    readable.ptr.Bytes.onData(
-                        .{
-                            .err = .{ .JSValue = js_err },
-                        },
-                        default_allocator,
-                    ) catch e => {
-                        js_err.unprotect();
-                        return e;
-                    };
-                }
-                _.clearStreamCancelHandler();
-                readable.@"error"(globalThis, js_err);
-            }
-            if (response := _.getCurrentResponse()) {
-                _guard_err.active = false;
+            const current_response = _.getCurrentResponse();
+            let handled_by_body = false;
+            if (response := current_response) {
                 let body = response.getBodyValue();
-                body.toErrorInstance(err, globalThis)?;
+                handled_by_body = body.* == .Locked && body.Locked.readable.get(globalThis) != null;
+            }
+            if (!handled_by_body) {
+                if (readable := _.getReadableStream(globalThis) ?? (if (response := current_response) response.getBodyReadableStream(globalThis) else null)) {
+                    js_err = err.toJS(globalThis);
+                    js_err.ensureStillAlive();
+                    if (readable.ptr == .Bytes) {
+                        js_err.protect();
+                        readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                    }
+                    _.clearStreamCancelHandler();
+                    readable.@"error"(globalThis, js_err);
+                }
+            } else _.clearStreamCancelHandler();
+            if (response := current_response) {
+                _guard_err.active = false;
+                response.getBodyValue().toErrorInstance(err, globalThis)?;
             }
             if (sink := _.sink) {
                 if (js_err == .zero) {
@@ -1310,9 +1309,7 @@ export class FetchTasklet {
                 .status_code = status_code,
                 .status_text = BunString.createAtomIfPossible(http_response.status),
             },
-            Body{
-                .value = body_value,
-            },
+            Body{ .value = body_value },
             BunString.createAtomIfPossible(metadata.url),
             _.result.redirected,
         );
@@ -1636,11 +1633,7 @@ export class FetchTasklet {
             handleOom(stream_buffer.write(data));
         } else {
             let formated_size_buffer: [u8; 18] = undefined;
-            const formated_size = fmt.bufPrint(
-                formated_size_buffer[0..],
-                "{x}\r\n",
-                .{data.len},
-            ) catch unreachable;
+            const formated_size = fmt.bufPrint(formated_size_buffer[0..], "{x}\r\n", .{data.len}) catch unreachable;
             handleOom(stream_buffer.ensureUnusedCapacity(formated_size.len + data.len + 2));
             stream_buffer.writeAssumeCapacity(formated_size);
             stream_buffer.writeAssumeCapacity(data);
@@ -1654,19 +1647,14 @@ export class FetchTasklet {
         log("writeEndRequest hasError? {}", .{err != null});
         const _guard_deref = DerefGuard<FetchTasklet>{ ptr: _ };
         if (jsError := err) {
-            if (_.signal_store.aborted.load(.monotonic) || _.abort_reason.has()) {
-                return;
-            }
+            if (_.signal_store.aborted.load(.monotonic) || _.abort_reason.has()) return;
             if (!jsError.isUndefinedOrNull()) {
                 _.abort_reason.set(_.global_this, jsError);
             }
             _.abortTask();
         } else {
             if (expected := _.expected_request_body_len) {
-                const should_check = if (http_ := _.http)
-                    (!http_.client.flags.redirected && !http_.client.state.flags.is_redirect_pending && http_.client.state.original_request_body == .stream)
-                else
-                    false;
+                const should_check = if (http_ := _.http) (!http_.client.flags.redirected && !http_.client.state.flags.is_redirect_pending && http_.client.state.original_request_body == .stream) else false;
                 if (should_check && _.streamed_request_bytes_written != expected) {
                     _.failContentLengthMismatch();
                     return;
@@ -1737,23 +1725,29 @@ export class FetchTasklet {
         task.result.can_stream = task.result.can_stream || prev_can_stream;
 
         if (task.result.dns_hostname == null) {
-            if (dns_hostname := prev_dns_hostname) {
-                task.result.dns_hostname = dns_hostname;
-            }
-        } else if (prev_dns_hostname != null) {
-            default_allocator.free(prev_dns_hostname.?);
-        }
+            if (dns_hostname := prev_dns_hostname) task.result.dns_hostname = dns_hostname;
+        } else if (prev_dns_hostname != null) default_allocator.free(prev_dns_hostname.?);
 
         if (task.result.certificate_info == null) {
-            if (cert_info := prev_cert_info) {
-                task.result.certificate_info = cert_info;
-            }
+            if (cert_info := prev_cert_info) task.result.certificate_info = cert_info;
+        } else if (prev_cert_info != null) {
+            let cert_info_mut = prev_cert_info.?;
+            cert_info_mut.deinit(default_allocator);
         }
 
+        if (result.metadata != null) {
+            if (prev_m := prev_metadata) {
+                let prev_m_mut = prev_m;
+                prev_m_mut.deinit(default_allocator);
+            }
+        }
         if (metadata := (result.metadata ?? prev_metadata)) {
             log("added callback metadata", .{});
             if (task.metadata == null) {
                 task.metadata = metadata;
+            } else {
+                let metadata_mut = metadata;
+                metadata_mut.deinit(default_allocator);
             }
 
             task.result.metadata = null;
@@ -1787,7 +1781,7 @@ export class FetchTasklet {
                     if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
                 }
                 * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                if (result.has_more && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                if (result.has_more && task.signal_store.response_body_streaming.load(.monotonic) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
                     task.signal_store.pauseReceive();
                 }
             }

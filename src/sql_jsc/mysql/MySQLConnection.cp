@@ -409,6 +409,29 @@ export struct Reader {
             unsafe {
                 new_socket.ext(@TypeOf(_js_mysql_conn_ptr_sample)).* = _.getJSConnection();
             }
+            if ((_.@"#ssl_mode" == .verify_ca || _.@"#ssl_mode" == .verify_full) && _.@"#tls_config".reject_unauthorized != 0) {
+                const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(new_socket.getNativeHandle()) };
+                BoringSSL.c.SSL_set_verify(
+                    ssl_ptr,
+                    BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                    BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
+                );
+            }
+            if (_.@"#ssl_mode" == .verify_full && _.@"#tls_config".reject_unauthorized != 0) {
+                if (host_cstr := (sni ?? _.@"#tls_config".server_name)) {
+                    const host = std.mem.span(host_cstr);
+                    if (host.len > 0) {
+                        const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(new_socket.getNativeHandle()) };
+                        if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                            if ((std.net.Address.parseIp(host, 0) catch null) != null) {
+                                * = BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, host_cstr);
+                            } else {
+                                * = BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, host_cstr, host.len);
+                            }
+                        }
+                    }
+                }
+            }
             _.@"#socket" = Socket{ SocketTLS: { socket: { connected: new_socket } } };
             new_socket.startTLSHandshake();
         }
@@ -437,7 +460,13 @@ export struct Reader {
             _.@"#tls_status" = .ssl_ok;
             if (_.@"#tls_config".reject_unauthorized != 0) {
                 switch (_.@"#ssl_mode") {
-                    .verify_ca, .verify_full => {
+                    .verify_ca => {
+                        if (ssl_error.error_no != 0) {
+                            _.@"#tls_status" = .ssl_failed;
+                            return false;
+                        }
+                    },
+                    .verify_full => {
                         if (ssl_error.error_no != 0) {
                             _.@"#tls_status" = .ssl_failed;
                             return false;

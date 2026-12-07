@@ -442,10 +442,10 @@ pub fn onHandshake_(conn: *JSMySQLConnection, s: anytype, success: i32, ssl_erro
             _ = &s;
             const handshakeWasSuccessful = (blk_catch_0: { break :blk_catch_0 ((conn.@"#connection".doHandshake(success, ssl_error)) catch |e| { _ = &e; return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{}); }); });
             if ((!handshakeWasSuccessful)) {
-                if ((ssl_error.error_no != 0)) {
+                if ((((ssl_error.error_no != 0) and (ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH)) and (ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) {
                     _ = conn.failWithJSValue((blk_catch_1: { break :blk_catch_1 ((ssl_error.toJS(conn.@"#globalObject")) catch |__ce_1| { _ = &__ce_1; return; }); }));
                 } else {
-                    _ = conn.fail("Hostname/IP does not match certificate's altnames", error.UnknownError);
+                    _ = conn.failWithJSValue(conn.@"#globalObject".ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames", .{}).toJS());
                 }
             }
     }

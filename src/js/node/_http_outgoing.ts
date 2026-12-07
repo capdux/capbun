@@ -391,7 +391,9 @@ const OutgoingMessagePrototype = {
   },
 
   get socket() {
-    this[fakeSocketSymbol] = this[fakeSocketSymbol] ?? new FakeSocket(this);
+    if (this[fakeSocketSymbol] === undefined) {
+      this[fakeSocketSymbol] = new FakeSocket(this);
+    }
     return this[fakeSocketSymbol];
   },
 
@@ -496,10 +498,10 @@ const OutgoingMessagePrototype = {
   },
   set writableCorked(value) {},
   cork() {
-    this.socket.cork();
+    this.socket?.cork();
   },
   uncork() {
-    this.socket.uncork();
+    this.socket?.uncork();
   },
   destroy(_err?: Error) {
     if (this.destroyed) return this;

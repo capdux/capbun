@@ -1072,6 +1072,7 @@ pub union(enum) Value {
             }
 
             if (was_disturbed) {
+                _.Error.deinit();
                 _.* = .Used;
             }
             return;

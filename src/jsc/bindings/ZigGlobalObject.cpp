@@ -1103,10 +1103,8 @@ void GlobalObject::promiseRejectionTracker(JSGlobalObject* obj, JSC::JSPromise* 
         globalObj->m_aboutToBeNotifiedRejectedPromises.append(obj->vm(), globalObj, promise);
         break;
     case JSPromiseRejectionOperation::Handle:
-        bool removed = globalObj->m_aboutToBeNotifiedRejectedPromises.removeFirstMatching(globalObj, [&](JSC::WriteBarrier<JSC::JSPromise>& unhandledPromise) {
-            return unhandledPromise.get() == promise;
-        });
-        if (removed) break;
+        if (globalObj->m_aboutToBeNotifiedRejectedPromises.remove(globalObj, promise))
+            break;
         // handleRejectedPromises() drains the list into a local buffer before
         // running any handler. A handler may .catch() a later still-queued
         // promise; that promise is no longer in m_aboutToBeNotifiedRejectedPromises
@@ -1114,9 +1112,23 @@ void GlobalObject::promiseRejectionTracker(JSGlobalObject* obj, JSC::JSPromise* 
         // 'rejectionHandled'. Check every in-flight tail (handlers can re-enter
         // handleRejectedPromises(), so there may be more than one).
         for (auto* inflight = globalObj->m_rejectedPromisesBeingProcessed; inflight; inflight = inflight->outer) {
-            for (size_t i = inflight->index, n = inflight->buffer->size(); i < n; ++i) {
-                if (inflight->buffer->at(i).asCell() == promise)
+            const size_t n = inflight->buffer->size();
+            if (inflight->pendingSet.has_value()) {
+                if (inflight->pendingSet->contains(promise))
                     return;
+            } else if (n > inflight->index && n - inflight->index > 32) {
+                auto& set = inflight->pendingSet.emplace();
+                set.reserveInitialCapacity(n - inflight->index);
+                for (size_t i = inflight->index; i < n; ++i) {
+                    set.add(static_cast<JSC::JSPromise*>(inflight->buffer->at(i).asCell()));
+                }
+                if (set.contains(promise))
+                    return;
+            } else {
+                for (size_t i = inflight->index; i < n; ++i) {
+                    if (inflight->buffer->at(i).asCell() == promise)
+                        return;
+                }
             }
         }
         // The promise rejection has already been notified, now we need to queue it for the rejectionHandled event
@@ -1244,7 +1256,7 @@ JSC_DEFINE_HOST_FUNCTION(navigatorPlatformGetter, (JSC::JSGlobalObject * lexical
 
 JSC_DEFINE_HOST_FUNCTION(navigatorHardwareConcurrencyGetter, (JSC::JSGlobalObject*, JSC::CallFrame*))
 {
-    return JSValue::encode(JSC::jsNumber(WTF::numberOfProcessorCores()));
+    return JSValue::encode(JSC::jsNumber(Bun::getAvailableProcessorCount()));
 }
 
 WebCore::EventTarget& GlobalObject::eventTarget()
@@ -2920,6 +2932,9 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionCheckBufferRead, (JSC::JSGlobalObject * globa
     Bun::V::validateInteger(scope, globalObject, offsetVal, "offset"_s, jsUndefined(), jsUndefined(), &offset);
     RETURN_IF_EXCEPTION(scope, {});
 
+    if (bufVal.isCell() && bufVal.asCell()->inherits<JSC::JSScope>()) {
+        bufVal = JSC::jsUndefined();
+    }
     if (!bufVal.isCell()) return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "buf"_s, "Buffer"_s, bufVal);
     auto* buf = dynamicDowncast<JSC::JSArrayBufferView>(bufVal.asCell());
     if (!buf) return Bun::ERR::INVALID_ARG_TYPE(scope, globalObject, "buf"_s, "Buffer"_s, bufVal);
@@ -3423,6 +3438,8 @@ void GlobalObject::handleRejectedPromises()
             if (promise->isHandled())
                 continue;
             inflight.index = i + 1;
+            if (inflight.pendingSet)
+                inflight.pendingSet->remove(promise);
 
             Bun__handleRejectedPromise(this, promise);
             if (auto ex = scope.exception()) {

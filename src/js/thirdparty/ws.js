@@ -896,6 +896,12 @@ class BunWebSocketMocked extends EventEmitter {
     this.#state = ReadyState_CLOSED;
     this.#ws = null;
 
+    if (code === 1006 && reason === "Received message that does not fit in memory") {
+      const err = new RangeError("Out of memory");
+      err.code = "ERR_MEMORY_ALLOCATION_FAILED";
+      this.emit("error", err);
+    }
+
     this.emit("close", code, reason);
   }
 

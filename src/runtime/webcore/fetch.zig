@@ -1548,6 +1548,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 _ = old.detach();
                 }
                 body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis) };
+                http_body = body;
                 break :prepare_body;
             }
             const rejected_value = JSPromise.rejectedPromise(globalThis, globalThis.createErrorInstance("Failed to start s3 stream", .{})).toJS();
@@ -1691,7 +1692,7 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                 var buffer = bun.handleOom(allocator.alloc(u8, (result.url.len + proxy_.href.len)));
                 _ = &buffer;
                 _ = bun.copy(u8, buffer[0..result.url.len], result.url);
-                _ = bun.copy(u8, buffer[proxy_.href.len..], proxy_.href);
+                _ = bun.copy(u8, buffer[result.url.len..], proxy_.href);
                 url_proxy_buffer = buffer;
                 url = ZigURL.parse(url_proxy_buffer[0..result.url.len]);
                 proxy = ZigURL.parse(url_proxy_buffer[result.url.len..]);
@@ -1774,7 +1775,6 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
         signal = null;
         ssl_config = null;
         hostname = null;
-        range = null;
         unix_socket_path = ZigString.Slice.empty;
         session_hold = null;
         return promise_val;

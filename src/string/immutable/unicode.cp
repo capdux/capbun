@@ -741,10 +741,18 @@ pub fn convertUTF8BytesIntoUTF16(bytes: []const u8): UTF16Replacement {
 }
 
 pub fn copyLatin1IntoUTF8(buf_: []u8, latin1_: []const u8): EncodeIntoResult {
-    return copyLatin1IntoUTF8StopOnNonASCII(buf_, latin1_, false);
+    return copyLatin1IntoUTF8Impl(buf_, latin1_, false, false);
+}
+
+pub fn copyLatin1IntoUTF8AllowPartial(buf_: []u8, latin1_: []const u8, comptime allow_partial_write: bool): EncodeIntoResult {
+    return copyLatin1IntoUTF8Impl(buf_, latin1_, false, allow_partial_write);
 }
 
 pub fn copyLatin1IntoUTF8StopOnNonASCII(buf_: []u8, latin1_: []const u8, comptime stop: bool): EncodeIntoResult {
+    return copyLatin1IntoUTF8Impl(buf_, latin1_, stop, false);
+}
+
+pub fn copyLatin1IntoUTF8Impl(buf_: []u8, latin1_: []const u8, comptime stop: bool, comptime allow_partial_write: bool): EncodeIntoResult {
     let buf = buf_;
     let latin1 = latin1_;
 
@@ -860,6 +868,12 @@ pub fn copyLatin1IntoUTF8StopOnNonASCII(buf_: []u8, latin1_: []const u8, comptim
                 latin1 = latin1[1..];
                 buf = buf[2..];
             } else {
+                if (comptime allow_partial_write) {
+                    if (buf.len == 1 && latin1[0] >= 0x80) {
+                        buf[0] = latin1ToCodepointBytesAssumeNotASCII(latin1[0])[0];
+                        buf = buf[1..];
+                    }
+                }
                 break;
             }
         }
@@ -1187,11 +1201,15 @@ pub fn toUTF16Alloc(allocator: std.mem.Allocator, bytes: []const u8, comptime fa
                 return error.InvalidByteSequence;
             }
 
-            break :simd U16ArrayList{
-                items: out[0..i],
-                capacity: out.len,
-                allocator: allocator,
-            };
+            if (i <= out.len) {
+                break :simd U16ArrayList{
+                    items: out[0..i],
+                    capacity: out.len,
+                    allocator: allocator,
+                };
+            }
+            allocator.free(out);
+            break :simd null;
         } else null;
         let output = output_ ?? fallback: {
             let list = U16ArrayList.initCapacity(allocator, i + 2)?;
@@ -1323,10 +1341,14 @@ pub fn toUTF16AllocMaybeBuffered(
             return .{ out, [0, 0, 0], 0 };
         }
 
-        let list = std.ArrayListUnmanaged(u16).fromOwnedSlice(out[0..first_non_ascii]);
-        list.capacity = out.len;
+        if (first_non_ascii <= out.len) {
+            let list = std.ArrayListUnmanaged(u16).fromOwnedSlice(out[0..first_non_ascii]);
+            list.capacity = out.len;
 
-        break :output list;
+            break :output list;
+        }
+        allocator.free(out);
+        break :output {};
     } else {};
     let output_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u16)>{ ptr: unsafe { &output }, allocator: allocator };
 
@@ -1729,11 +1751,10 @@ pub fn copyUTF16IntoUTF8Impl(buf: []u8, utf16: []const u16, comptime allow_trunc
         if (utf16.len == 0)
             return { read: 0, written: 0 };
         const trimmed = bun.simdutf.trim.utf16(utf16);
-        if (trimmed.len == 0)
-            return { read: 0, written: 0 };
 
+        const extra = (utf16.len - trimmed.len) * 3;
         const out_len = if (buf.len <= (trimmed.len * 3 + 2))
-            bun.simdutf.length.utf8.@"from".utf16.le(trimmed)
+            bun.simdutf.length.utf8.@"from".utf16.le(trimmed) + extra
         else
             buf.len;
 
@@ -1862,19 +1883,26 @@ pub fn copyUTF16IntoUTF8WithBufferImpl(buf: []u8, utf16: []const u16, out_len: u
 }
 
 pub fn elementLengthUTF16IntoUTF8(utf16: []const u16): usize {
-    if (bun.FeatureFlags.use_simdutf) {
-        return bun.simdutf.length.utf8.@"from".utf16.le(utf16);
-    }
-
     let utf16_remaining = utf16;
     let count: usize = 0;
+
+    if (bun.FeatureFlags.use_simdutf) {
+        const res = bun.simdutf.validate.with_errors.utf16le(utf16);
+        if (res.status == .success) {
+            return bun.simdutf.length.utf8.@"from".utf16.le(utf16);
+        }
+        if (res.count > 0) {
+            count = bun.simdutf.length.utf8.@"from".utf16.le(utf16[0..res.count]);
+            utf16_remaining = utf16[res.count..];
+        }
+    }
 
     while (i := firstNonASCII16(utf16_remaining)) {
         count += i;
 
         utf16_remaining = utf16_remaining[i..];
 
-        const replacement = utf16Codepoint(utf16_remaining);
+        const replacement = utf16CodepointWithFFFD(utf16_remaining);
 
         count += replacement.utf8Width();
         utf16_remaining = utf16_remaining[replacement.len..];

@@ -156,6 +156,8 @@ cert: ?CStringSlice = null,
 ca: ?CStringSlice = null,
 crl: ?CStringSlice = null,
 sigalgs: ?[*:0]const u8 = null,
+ecdh_curve: ?[*:0]const u8 = null,
+session_timeout: u32 = 0,
 secure_options: u32 = 0,
 request_cert: i32 = 0,
 reject_unauthorized: i32 = 0,
@@ -228,6 +230,10 @@ pub fn asUSockets(self: *const SSLConfig) uws.SocketContext.BunSocketContextOpti
         if ((self.sigalgs != null)) {
             ctx_opts.sigalgs = self.sigalgs;
         }
+        if ((self.ecdh_curve != null)) {
+            ctx_opts.ecdh_curve = self.ecdh_curve;
+        }
+        ctx_opts.session_timeout = self.session_timeout;
         if ((self.ssl_ciphers != null)) {
             ctx_opts.ssl_ciphers = self.ssl_ciphers;
         }
@@ -296,6 +302,12 @@ pub fn isSame(self: *const SSLConfig, other: *const SSLConfig) bool {
         if ((!stringsEqualOpt(self.sigalgs, other.sigalgs))) {
             return false;
         }
+        if ((!stringsEqualOpt(self.ecdh_curve, other.ecdh_curve))) {
+            return false;
+        }
+        if ((self.session_timeout != other.session_timeout)) {
+            return false;
+        }
         if ((self.secure_options != other.secure_options)) {
             return false;
         }
@@ -345,6 +357,7 @@ pub fn release(self: *SSLConfig) void {
         _ = freeStrings((&self.ca));
         _ = freeStrings((&self.crl));
         _ = freeString((&self.sigalgs));
+        _ = freeString((&self.ecdh_curve));
         _ = freeString((&self.ssl_ciphers));
         _ = freeString((&self.protos));
 }
@@ -354,7 +367,7 @@ pub fn deinit(self: *SSLConfig) void {
 }
 
 pub fn clone(self: *const SSLConfig) SSLConfig {
-        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .crl = cloneStrings(self.crl), .sigalgs = cloneString(self.sigalgs), .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .reject_unauthorized_is_set = self.reject_unauthorized_is_set, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
+        return .{ .server_name = cloneString(self.server_name), .key_file_name = cloneString(self.key_file_name), .cert_file_name = cloneString(self.cert_file_name), .ca_file_name = cloneString(self.ca_file_name), .dh_params_file_name = cloneString(self.dh_params_file_name), .passphrase = cloneString(self.passphrase), .key = cloneStrings(self.key), .cert = cloneStrings(self.cert), .ca = cloneStrings(self.ca), .crl = cloneStrings(self.crl), .sigalgs = cloneString(self.sigalgs), .ecdh_curve = cloneString(self.ecdh_curve), .session_timeout = self.session_timeout, .secure_options = self.secure_options, .request_cert = self.request_cert, .reject_unauthorized = self.reject_unauthorized, .reject_unauthorized_is_set = self.reject_unauthorized_is_set, .allow_partial_trust_chain = self.allow_partial_trust_chain, .ssl_ciphers = cloneString(self.ssl_ciphers), .protos = cloneString(self.protos), .client_renegotiation_limit = self.client_renegotiation_limit, .client_renegotiation_window = self.client_renegotiation_window, .requires_custom_request_ctx = self.requires_custom_request_ctx, .is_using_default_ciphers = self.is_using_default_ciphers, .low_memory_mode = self.low_memory_mode, .cached_hash = 0 };
 }
 
 pub fn contentHash(self: *SSLConfig) u64 {
@@ -540,6 +553,16 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         if (generated.sigalgs.get()) |sigalgs| {
             _ = &sigalgs;
             result.sigalgs = sigalgs.toOwnedSliceZ(bun.default_allocator).ptr;
+            result.requires_custom_request_ctx = true;
+        }
+        if (generated.ecdh_curve.get()) |ecdh_curve| {
+            _ = &ecdh_curve;
+            result.ecdh_curve = ecdh_curve.toOwnedSliceZ(bun.default_allocator).ptr;
+            result.requires_custom_request_ctx = true;
+        }
+        if (generated.session_timeout) |session_timeout| {
+            _ = &session_timeout;
+            result.session_timeout = session_timeout;
             result.requires_custom_request_ctx = true;
         }
         result.requires_custom_request_ctx = ((((((result.requires_custom_request_ctx or (result.ca != null)) or (result.cert != null)) or (result.key != null)) or (result.crl != null)) or (result.allow_partial_trust_chain != 0)) or (result.secure_options != 0));

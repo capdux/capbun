@@ -259,7 +259,10 @@ fn onWritable(_: *FileResponseStream, _: u64, _: AnyResponse): bool {
     _.ref();
     const _guard = DerefGuard(*FileResponseStream){ .val = _ };
 
-    if (_.mode == .sendfile) return _.onSendfile();
+    if (_.mode == .sendfile) {
+        _.resp.timeout(_.idle_timeout);
+        return _.onSendfile();
+    }
 
     if (_.reader.isDone()) {
         _.finish();

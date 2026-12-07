@@ -36,6 +36,8 @@ pub type OptListenSocket = (*UwsListenSocket)?;
 
 pub const ClientErrorHandlerFn = *const fn (data: *!?, code: i32, socket: *us_socket_t, err_code: u8, raw_pkt: [*c]u8, len: i32) callconv(.c) void;
 pub type ClientErrorHandler = ClientErrorHandlerFn?;
+pub const TlsClientErrorHandlerFn = *const fn (data: *!?, socket: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) callconv(.c) void;
+pub type TlsClientErrorHandler = TlsClientErrorHandlerFn?;
 pub const RouteHandlerFn = *const fn (res: *uws_res, req: *Request, ud: *!?) callconv(.c) void;
 pub type RouteHandler = RouteHandlerFn?;
 pub const ListenHandlerFn = *const fn (socket: OptListenSocket, conf: uws_app_listen_config_t, data: *!?) callconv(.c) void;
@@ -53,8 +55,10 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_create_app(ssl: i32, opts: BunSocketContextOptions): *uws_app_t?;
     fn uws_app_destroy(ssl: i32, app: *uws_app_s);
     fn uws_app_close(ssl: i32, app: *uws_app_s);
-    fn uws_app_close_idle(ssl: i32, app: *uws_app_s, close_when_idle: bool);
+    fn uws_app_close_idle(ssl: i32, app: *uws_app_s, close_when_idle: bool): u32;
     fn uws_app_set_on_clienterror(ssl: i32, app: *uws_app_s, handler: ClientErrorHandler, user_data: *!?);
+    fn uws_app_set_on_tls_clienterror(ssl: i32, app: *uws_app_s, handler: TlsClientErrorHandler, user_data: *!?);
+    fn uws_http_on_ssl_error(s: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8);
     fn uws_app_get(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
     fn uws_app_post(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
     fn uws_app_put(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
@@ -134,6 +138,14 @@ fn AppClientErrorWrapper(comptime handler: auto): type {
     };
 }
 
+fn AppTlsClientErrorWrapper(comptime handler: auto): type {
+    return struct {
+        static fn handle(data: *!?, socket: *us_socket_t, code: [*:0]const u8, message: [*:0]const u8) callconv(.c) {
+            unsafe { handler(@ptrCast(@alignCast(data)), socket, bun.span(code), bun.span(message)); }
+        }
+    };
+}
+
 fn AppListenWithConfigWrapper(comptime handler: auto): type {
     return struct {
         static fn handle(socket: (*UwsListenSocket)?, data: *!?) callconv(.c) {
@@ -166,8 +178,8 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_close(ssl_flag, bun.cast(*uws_app_s, _));
         }
 
-        fn closeIdleConnections(*_, close_when_idle: bool) {
-            uws_app_close_idle(ssl_flag, bun.cast(*uws_app_s, _), close_when_idle);
+        fn closeIdleConnections(*_, close_when_idle: bool): u32 {
+            return uws_app_close_idle(ssl_flag, bun.cast(*uws_app_s, _), close_when_idle);
         }
 
         static fn create(opts: BunSocketContextOptions): (*@This())? {
@@ -357,6 +369,14 @@ pub fn NewApp(comptime ssl: bool): type {
             comptime handler: auto,
         ) {
             uws_app_set_on_clienterror(ssl_flag, bun.cast(*uws_app_s, _), AppClientErrorWrapper(handler).handle, @ptrCast(user_data));
+        }
+
+        fn onTlsClientError(
+            *_,
+            user_data: auto,
+            comptime handler: auto,
+        ) {
+            uws_app_set_on_tls_clienterror(ssl_flag, bun.cast(*uws_app_s, _), AppTlsClientErrorWrapper(handler).handle, @ptrCast(user_data));
         }
 
         fn listenWithConfig(

@@ -366,12 +366,14 @@ static void us_internal_init_listen_socket(struct us_listen_socket_t *ls,
     s->connect_state = NULL;
     s->connect_next = NULL;
     s->poll_stopped_on_pause = 0;
+    s->no_defer_eof_on_pause = 0;
     s->ssl_handshake_state = 0;
     s->ssl_write_wants_read = 0;
     s->ssl_read_wants_write = 0;
     s->ssl_fatal_error = 0;
     s->ssl_is_server = 0;
     s->ssl_raw_tap = 0;
+    s->ssl_received_eof = 0;
 
     ls->accept_group = group;
     ls->accept_kind = kind;
@@ -529,12 +531,14 @@ static inline void us_internal_init_connect_socket(struct us_socket_t *s,
     s->connect_state = NULL;
     s->connect_next = NULL;
     s->poll_stopped_on_pause = 0;
+    s->no_defer_eof_on_pause = 0;
     s->ssl_handshake_state = 0;
     s->ssl_write_wants_read = 0;
     s->ssl_read_wants_write = 0;
     s->ssl_fatal_error = 0;
     s->ssl_is_server = 0;
     s->ssl_raw_tap = 0;
+    s->ssl_received_eof = 0;
 }
 
 static struct us_socket_t *us_internal_finish_connect_fd(struct us_socket_group_t *group,

@@ -512,6 +512,8 @@ namespace uWS
          /* This guy really has only 30 bits since we reserve two highest bits to chunked encoding parsing state */
         uint64_t remainingStreamingBytes = 0;
         uint16_t chunkExtensionBytes = 0;
+        uint32_t trailerCount = 0;
+        size_t trailerBytes = 0;
 
         const size_t MAX_FALLBACK_SIZE = BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
 
@@ -956,9 +958,199 @@ namespace uWS
             return HttpParserResult::error(HTTP_ERROR_431_REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
         }
 
+    enum class TrailerStatus {
+        NEED_MORE_DATA,
+        DONE,
+        ERROR_400,
+        ERROR_431,
+    };
+
+    static inline bool parseTrailerLine(std::string_view line, std::string_view &name, std::string_view &value) {
+        size_t colonPos = 0;
+        while (colonPos < line.length()) {
+            unsigned char c = static_cast<unsigned char>(line[colonPos]);
+            if (!isFieldNameByteFastLowercased(c)) {
+                break;
+            }
+            colonPos++;
+        }
+        if (colonPos == 0 || colonPos >= line.length() || line[colonPos] != ':') {
+            return false;
+        }
+        std::string_view rawValue = line.substr(colonPos + 1);
+        for (unsigned char c : rawValue) {
+            if ((c < 0x20 && c != '\t') || c == 0x7f) {
+                return false;
+            }
+        }
+        while (!rawValue.empty() && (rawValue.front() == ' ' || rawValue.front() == '\t')) {
+            rawValue.remove_prefix(1);
+        }
+        while (!rawValue.empty() && (rawValue.back() == ' ' || rawValue.back() == '\t')) {
+            rawValue.remove_suffix(1);
+        }
+        name = line.substr(0, colonPos);
+        value = rawValue;
+        return true;
+    }
+
+    TrailerStatus consumeTrailers(std::string_view &data, uint64_t maxHeaderSize, uint64_t maxHeadersCount, MoveOnlyFunction<void(std::string_view, std::string_view)> &trailerHandler) {
+        const size_t maxAllowedTrailerBytes = maxHeaderSize
+            ? static_cast<size_t>(std::min<uint64_t>(maxHeaderSize, std::numeric_limits<size_t>::max()))
+            : MAX_FALLBACK_SIZE;
+        const uint64_t effectiveMaxHeadersCount = maxHeadersCount ? maxHeadersCount : UWS_HTTP_MAX_HEADERS_COUNT;
+
+        if (!fallback.empty()) {
+            size_t nlPos = data.find('\n');
+            if (nlPos == std::string_view::npos) {
+                if (trailerBytes + fallback.length() + data.length() > maxAllowedTrailerBytes) {
+                    fallback.clear();
+                    return TrailerStatus::ERROR_431;
+                }
+                fallback.append(data.data(), data.length());
+                data.remove_prefix(data.length());
+                return TrailerStatus::NEED_MORE_DATA;
+            }
+            if (trailerBytes + fallback.length() + nlPos + 1 > maxAllowedTrailerBytes) {
+                fallback.clear();
+                return TrailerStatus::ERROR_431;
+            }
+            fallback.append(data.data(), nlPos + 1);
+            data.remove_prefix(nlPos + 1);
+
+            if (fallback.length() < 2 || fallback[fallback.length() - 2] != '\r') {
+                fallback.clear();
+                return TrailerStatus::ERROR_400;
+            }
+            trailerBytes += fallback.length();
+            if (fallback.length() == 2) {
+                fallback.clear();
+                trailerCount = 0;
+                trailerBytes = 0;
+                return TrailerStatus::DONE;
+            }
+            if (trailerCount >= effectiveMaxHeadersCount) {
+                fallback.clear();
+                return TrailerStatus::ERROR_431;
+            }
+            std::string_view line(fallback.data(), fallback.length() - 2);
+            std::string_view name;
+            std::string_view value;
+            if (!parseTrailerLine(line, name, value)) {
+                fallback.clear();
+                return TrailerStatus::ERROR_400;
+            }
+            trailerCount++;
+            if (trailerHandler) {
+                trailerHandler(name, value);
+            }
+            fallback.clear();
+        }
+
+        while (!data.empty()) {
+            size_t nlPos = data.find('\n');
+            if (nlPos == std::string_view::npos) {
+                if (trailerBytes + data.length() > maxAllowedTrailerBytes) {
+                    return TrailerStatus::ERROR_431;
+                }
+                fallback.append(data.data(), data.length());
+                data.remove_prefix(data.length());
+                return TrailerStatus::NEED_MORE_DATA;
+            }
+            if (nlPos == 0 || data[nlPos - 1] != '\r') {
+                return TrailerStatus::ERROR_400;
+            }
+            trailerBytes += nlPos + 1;
+            if (trailerBytes > maxAllowedTrailerBytes) {
+                return TrailerStatus::ERROR_431;
+            }
+            if (nlPos == 1) {
+                data.remove_prefix(2);
+                trailerCount = 0;
+                trailerBytes = 0;
+                return TrailerStatus::DONE;
+            }
+            if (trailerCount >= effectiveMaxHeadersCount) {
+                return TrailerStatus::ERROR_431;
+            }
+            std::string_view line = data.substr(0, nlPos - 1);
+            std::string_view name;
+            std::string_view value;
+            if (!parseTrailerLine(line, name, value)) {
+                return TrailerStatus::ERROR_400;
+            }
+            trailerCount++;
+            if (trailerHandler) {
+                trailerHandler(name, value);
+            }
+            data.remove_prefix(nlPos + 1);
+        }
+
+        return TrailerStatus::NEED_MORE_DATA;
+    }
+
+    HttpParserResult consumeChunkedWithTrailers(
+        std::string_view &dataToConsume,
+        uint64_t maxHeaderSize,
+        uint64_t maxHeadersCount,
+        void *user,
+        unsigned int errorOffset,
+        MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler,
+        MoveOnlyFunction<void(std::string_view, std::string_view)> &trailerHandler)
+    {
+        for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, true, &chunkExtensionBytes)) {
+            if (!chunk.empty()) {
+                void *returnedUser = dataHandler(user, chunk, false);
+                if (returnedUser != user) {
+                    return HttpParserResult::success(errorOffset, returnedUser);
+                }
+            }
+        }
+        if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
+            return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
+        }
+        if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) [[unlikely]] {
+            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
+        }
+        if (isParsingChunkTrailers(remainingStreamingBytes)) {
+            TrailerStatus status = consumeTrailers(dataToConsume, maxHeaderSize, maxHeadersCount, trailerHandler);
+            switch (status) {
+                case TrailerStatus::NEED_MORE_DATA:
+                    break;
+                case TrailerStatus::DONE: {
+                    remainingStreamingBytes = 0;
+                    void *returnedUser = dataHandler(user, {}, true);
+                    if (returnedUser != user) {
+                        return HttpParserResult::success(errorOffset, returnedUser);
+                    }
+                    break;
+                }
+                case TrailerStatus::ERROR_400:
+                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN);
+                case TrailerStatus::ERROR_431:
+                    return HttpParserResult::error(HTTP_ERROR_431_REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
+            }
+        }
+        return HttpParserResult::success(0, user);
+    }
+
+    static HttpParserResult forwardConnectTrailingBytes(
+        char *data,
+        unsigned int length,
+        unsigned int consumedOffset,
+        void *user,
+        MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler)
+    {
+        if (length > 0) {
+            void *returnedUser = dataHandler(user, std::string_view(data, length), false);
+            return HttpParserResult::success(consumedOffset, returnedUser);
+        }
+        return HttpParserResult::success(consumedOffset, user);
+    }
+
     /* This is the only caller of getHeaders and is thus the deepest part of the parser. */
     template <bool ConsumeMinimally>
-    HttpParserResult fenceAndConsumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, HttpRequest *req, MoveOnlyFunction<void *(void *, HttpRequest *)> &requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler) {
+    HttpParserResult fenceAndConsumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, HttpRequest *req, MoveOnlyFunction<void *(void *, HttpRequest *)> &requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler, MoveOnlyFunction<void(std::string_view, std::string_view)> &trailerHandler) {
 
         /* How much data we CONSUMED (to throw away) */
         unsigned int consumedTotal = 0;
@@ -972,6 +1164,18 @@ namespace uWS
             if (isClosing) {
                 consumedTotal += length;
                 break;
+            }
+            /* RFC 9112 §2.2: ignore empty CRLF lines at request boundary before request-line */
+            while (length >= 2 && data[0] == '\r' && data[1] == '\n') {
+                data += 2;
+                length -= 2;
+                consumedTotal += 2;
+            }
+            if (length == 0) {
+                break;
+            }
+            if (length == 1 && data[0] == '\r') {
+                return HttpParserResult::success(consumedTotal, user);
             }
             auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize, maxHeadersCount);
             if(result.isError()) {
@@ -1071,7 +1275,12 @@ namespace uWS
             req->querySeparator = (unsigned int) ((querySeparatorPtr ? querySeparatorPtr : req->headers->value.data() + req->headers->value.length()) - req->headers->value.data());
 
             // lets check if content len is valid before calling requestHandler
-            if(contentLengthStringLen) {
+            if (!isConnectRequest && transferEncoding.has) {
+                /* We already validated that chunked is last if present, before calling the handler */
+                remainingStreamingBytes = STATE_IS_CHUNKED;
+                trailerCount = 0;
+                trailerBytes = 0;
+            } else if(contentLengthStringLen) {
                 remainingStreamingBytes = toUnsignedInteger(contentLengthString);
                 /* remainingStreamingBytes is overloaded: for Content-Length it holds the raw byte
                  * count, for Transfer-Encoding: chunked it holds the ChunkedEncoding state word.
@@ -1107,38 +1316,33 @@ namespace uWS
             /* RFC 9112 6.3
              * If a message is received with both a Transfer-Encoding and a Content-Length header field,
              * the Transfer-Encoding overrides the Content-Length. */
-            if (!isHandoffRequest && transferEncoding.has) {
-                /* We already validated that chunked is last if present, before calling the handler */
-                remainingStreamingBytes = STATE_IS_CHUNKED;
+            if (!isConnectRequest && transferEncoding.has) {
                 /* If consume minimally, we do not want to consume anything but we want to mark this as being chunked */
                 if constexpr (!ConsumeMinimally) {
                     /* Go ahead and parse it (todo: better heuristics for emitting FIN to the app level) */
                     std::string_view dataToConsume(data, length);
-                    for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
-                        void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
-                        if (returnedUser != user) {
-                            /* The data handler closed or shut down the socket; stop parsing
-                             * so we do not dispatch pipelined requests on a dead socket. */
-                            return HttpParserResult::success(consumedTotal, returnedUser);
-                        }
-                    }
-                    if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
-                        return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
-                    }
-                    if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) [[unlikely]] {
-                        // TODO: what happen if we already responded?
-                        return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
+                    HttpParserResult chunkResult = consumeChunkedWithTrailers(dataToConsume, maxHeaderSize, maxHeadersCount, user, consumedTotal, dataHandler, trailerHandler);
+                    if (chunkResult.isError() || chunkResult.returnedData != user) {
+                        return chunkResult;
                     }
                     unsigned int consumed = (length - (unsigned int) dataToConsume.length());
                     data = (char *) dataToConsume.data();
                     length = (unsigned int) dataToConsume.length();
                     consumedTotal += consumed;
+                    if (isConnectRequest) {
+                        HttpParserResult res = forwardConnectTrailingBytes(data, length, consumedTotal + length, user, dataHandler);
+                        if (res.returnedData != user) {
+                            return res;
+                        }
+                        consumedTotal += length;
+                        break;
+                    }
                 }
             } else if (!isConnectRequest && contentLengthStringLen) {
                 if constexpr (!ConsumeMinimally) {
                     unsigned int emittable = (unsigned int) std::min<uint64_t>(remainingStreamingBytes, length);
-                    void *returnedUser = dataHandler(user, std::string_view(data, emittable), emittable == remainingStreamingBytes);
                     remainingStreamingBytes -= emittable;
+                    void *returnedUser = dataHandler(user, std::string_view(data, emittable), remainingStreamingBytes == 0);
 
                     data += emittable;
                     length -= emittable;
@@ -1147,12 +1351,22 @@ namespace uWS
                     if (returnedUser != user) {
                         return HttpParserResult::success(consumedTotal, returnedUser);
                     }
+                    if (isConnectRequest) {
+                        HttpParserResult res = forwardConnectTrailingBytes(data, length, consumedTotal + length, user, dataHandler);
+                        if (res.returnedData != user) {
+                            return res;
+                        }
+                        consumedTotal += length;
+                        break;
+                    }
                 }
             } else if(isConnectRequest) {
                 // This only serves to mark that the connect request read all headers
                 // and can start emitting data. Don't try to parse remaining data as HTTP -
                 // it's pipelined data that we've already captured in req->head.
                 remainingStreamingBytes = STATE_IS_CHUNKED;
+                trailerCount = 0;
+                trailerBytes = 0;
                 // Mark remaining data as consumed and break - it's not HTTP
                 consumedTotal += length;
                 break;
@@ -1164,6 +1378,8 @@ namespace uWS
                 }
                 if (isConnectRequest) {
                     remainingStreamingBytes = STATE_IS_CHUNKED;
+                trailerCount = 0;
+                trailerBytes = 0;
                     consumedTotal += length;
                     break;
                 }
@@ -1179,7 +1395,7 @@ namespace uWS
     }
 
 public:
-    HttpParserResult consumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, MoveOnlyFunction<void *(void *, HttpRequest *)> &&requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &&dataHandler) {
+    HttpParserResult consumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, MoveOnlyFunction<void *(void *, HttpRequest *)> &&requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &&dataHandler, MoveOnlyFunction<void(std::string_view, std::string_view)> &&trailerHandler = {}) {
         const size_t maxFallbackSize = maxHeaderSize > BUN_DEFAULT_MAX_HTTP_HEADER_SIZE
             ? static_cast<size_t>(std::min<uint64_t>(maxHeaderSize, std::numeric_limits<size_t>::max()))
             : BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
@@ -1197,41 +1413,39 @@ public:
             } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                  /* It's either chunked or with a content-length */
                 std::string_view dataToConsume(data ? data : "", length);
-                for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
-                    void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
-                    if (returnedUser != user) {
-                        return HttpParserResult::success(0, returnedUser);
-                    }
-                }
-                if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
-                    return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
-                }
-                if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
-                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
+                HttpParserResult chunkResult = consumeChunkedWithTrailers(dataToConsume, maxHeaderSize, maxHeadersCount, user, 0, dataHandler, trailerHandler);
+                if (chunkResult.isError() || chunkResult.returnedData != user) {
+                    return chunkResult;
                 }
                 unsigned int chunkConsumed = length - (unsigned int) dataToConsume.length();
                 packetOffset += chunkConsumed;
                 data = (char *) dataToConsume.data();
                 length = (unsigned int) dataToConsume.length();
+                if (isConnectRequest) {
+                    return forwardConnectTrailingBytes(data, length, 0, user, dataHandler);
+                }
             } else {
 
                 // this is exactly the same as below!
                 // todo: refactor this
                 if (remainingStreamingBytes >= length) {
-                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == length);
                     remainingStreamingBytes -= length;
+                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == 0);
                     return HttpParserResult::success(0, returnedUser);
                 } else {
-                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", remainingStreamingBytes), true);
-
-                    packetOffset += (unsigned int) remainingStreamingBytes;
-                    data += (unsigned int) remainingStreamingBytes;
-                    length -= (unsigned int) remainingStreamingBytes;
-
+                    unsigned int emittable = (unsigned int) remainingStreamingBytes;
                     remainingStreamingBytes = 0;
+                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", emittable), remainingStreamingBytes == 0);
+
+                    packetOffset += emittable;
+                    data += emittable;
+                    length -= emittable;
 
                     if (returnedUser != user) {
                         return HttpParserResult::success(packetOffset, returnedUser);
+                    }
+                    if (isConnectRequest) {
+                        return forwardConnectTrailingBytes(data, length, 0, user, dataHandler);
                     }
                 }
             }
@@ -1248,7 +1462,9 @@ public:
             }
 
             // break here on break
-            HttpParserResult consumed = fenceAndConsumePostPadded<true>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, fallback.data(), (unsigned int) fallback.length(), user, reserved, &req, requestHandler, dataHandler);
+            std::string buf = std::move(fallback);
+            fallback.clear();
+            HttpParserResult consumed = fenceAndConsumePostPadded<true>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, buf.data(), (unsigned int) buf.length(), user, reserved, &req, requestHandler, dataHandler, trailerHandler);
             /* Return data will be different than user if we are upgraded to WebSocket or have an error */
             if (consumed.returnedData != user) {
                 if (!consumed.httpErrorStatusCode()) {
@@ -1258,7 +1474,6 @@ public:
                         consumed.errorStatusCodeOrConsumedBytes = 0;
                     }
                 }
-                fallback.clear();
                 return consumed;
             }
             /* safe to call consumed.consumedBytes() because consumed.returnedData == user */
@@ -1268,7 +1483,6 @@ public:
                 /* This logic assumes that we consumed everything in fallback buffer.
                 * This is critically important, as we will get an integer overflow in case
                 * of "had" being larger than what we consumed, and that we would drop data */
-                fallback.clear();
                 unsigned int delta = consumedBytes - had;
                 packetOffset += delta;
                 data += delta;
@@ -1281,45 +1495,44 @@ public:
                     } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                         /* It's either chunked or with a content-length */
                         std::string_view dataToConsume(data ? data : "", length);
-                        for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
-                            void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
-                            if (returnedUser != user) {
-                                return HttpParserResult::success(packetOffset, returnedUser);
-                            }
-                        }
-                        if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
-                            return HttpParserResult::error(HTTP_ERROR_413_CONTENT_TOO_LARGE, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
-                        }
-                        if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
-                            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
+                        HttpParserResult chunkResult = consumeChunkedWithTrailers(dataToConsume, maxHeaderSize, maxHeadersCount, user, packetOffset, dataHandler, trailerHandler);
+                        if (chunkResult.isError() || chunkResult.returnedData != user) {
+                            return chunkResult;
                         }
                         unsigned int chunkConsumed = length - (unsigned int) dataToConsume.length();
                         packetOffset += chunkConsumed;
                         data = (char *) dataToConsume.data();
                         length = (unsigned int) dataToConsume.length();
+                        if (isConnectRequest) {
+                            return forwardConnectTrailingBytes(data, length, 0, user, dataHandler);
+                        }
                     } else {
                         // this is exactly the same as above!
                         if (remainingStreamingBytes >= (unsigned int) length) {
-                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == (unsigned int) length);
                             remainingStreamingBytes -= length;
+                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == 0);
                             return HttpParserResult::success(0, returnedUser);
                         } else {
-                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", remainingStreamingBytes), true);
-
-                            packetOffset += (unsigned int) remainingStreamingBytes;
-                            data += (unsigned int) remainingStreamingBytes;
-                            length -= (unsigned int) remainingStreamingBytes;
-
+                            unsigned int emittable = (unsigned int) remainingStreamingBytes;
                             remainingStreamingBytes = 0;
+                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", emittable), remainingStreamingBytes == 0);
+
+                            packetOffset += emittable;
+                            data += emittable;
+                            length -= emittable;
 
                             if (returnedUser != user) {
                                 return HttpParserResult::success(packetOffset, returnedUser);
+                            }
+                            if (isConnectRequest) {
+                                return forwardConnectTrailingBytes(data, length, 0, user, dataHandler);
                             }
                         }
                     }
                 }
 
             } else {
+                fallback = std::move(buf);
                 if (fallback.length() == maxFallbackSize) {
                     return HttpParserResult::error(HTTP_ERROR_431_REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
                 }
@@ -1331,7 +1544,7 @@ public:
             return HttpParserResult::success(0, user);
         }
 
-        HttpParserResult consumed = fenceAndConsumePostPadded<false>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, data, length, user, reserved, &req, requestHandler, dataHandler);
+        HttpParserResult consumed = fenceAndConsumePostPadded<false>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, data, length, user, reserved, &req, requestHandler, dataHandler, trailerHandler);
         /* Return data will be different than user if we are upgraded to WebSocket or have an error */
         if (consumed.returnedData != user) {
             if (!consumed.httpErrorStatusCode()) {
@@ -1355,6 +1568,14 @@ public:
 
         // added for now
         return HttpParserResult::success(0, user);
+    }
+
+    bool hasIncompleteMessage() const {
+        return remainingStreamingBytes != 0 || !fallback.empty();
+    }
+
+    bool hasIncompleteHeaders() const {
+        return remainingStreamingBytes == 0 && !fallback.empty();
     }
 };
 

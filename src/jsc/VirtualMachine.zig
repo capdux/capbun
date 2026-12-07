@@ -885,7 +885,7 @@ pub fn dispatchOnBeforeExit(self: *ExitHandler) void {
             break :blk @alignCast(@fieldParentPtr("exit_handler", self));
 
 });
-            if (jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, self.exit_code })) |_| {} else |__ce_7| { _ = &__ce_7; return; }
+            if (jsc.fromJSHostCallGeneric(vm.global, @src(), Process__dispatchOnBeforeExit, .{ vm.global, self.exit_code })) |_| {} else |e| { _ = &e; _ = vm.global.reportUncaughtExceptionFromError(e); }
     }
 };
 
@@ -1540,6 +1540,10 @@ pub fn enterUWSLoop(client: *VirtualMachine) void {
 }
 
 pub fn onBeforeExit(client: *VirtualMachine) void {
+        if ((client.unhandled_error_counter > 0)) {
+            client.exit_on_uncaught_exception = true;
+            return;
+        }
         _ = client.exit_handler.dispatchOnBeforeExit();
         var dispatch = false;
         _ = &dispatch;
@@ -1572,6 +1576,10 @@ pub fn onBeforeExit(client: *VirtualMachine) void {
                     if (worker.hasRequestedTerminate()) {
                         break;
                     }
+                }
+                if ((client.unhandled_error_counter > 0)) {
+                    client.exit_on_uncaught_exception = true;
+                    break;
                 }
                 _ = client.exit_handler.dispatchOnBeforeExit();
                 dispatch = false;

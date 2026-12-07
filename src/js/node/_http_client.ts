@@ -16,6 +16,16 @@ const { validateHeaderName, _checkInvalidHeaderChar: checkInvalidHeaderChar } = 
 const { getTimerDuration } = require("internal/timers");
 const { ConnResetException, getLazy, once } = require("internal/shared");
 const tlsModule = getLazy(() => require("node:tls"));
+const httpsModule = getLazy(() => require("node:https"));
+const onClientRequestErrorChannel = getLazy(() =>
+  require("node:diagnostics_channel").channel("http.client.request.error"),
+);
+function publishRequestError(req, err) {
+  const ch = onClientRequestErrorChannel();
+  if (ch.hasSubscribers) {
+    ch.publish({ request: req, error: err });
+  }
+}
 const {
   kBodyChunks,
   abortedSymbol,
@@ -59,7 +69,7 @@ const {
   kWaitForProxyTunnel,
 } = require("internal/http");
 
-const { Agent, globalAgent, kRequestOptions, installListeners } = require("node:_http_agent");
+const { Agent, globalAgent, kRequestOptions, kFetchSession, installListeners } = require("node:_http_agent");
 const { IncomingMessage } = require("node:_http_incoming");
 const { OutgoingMessage, FakeSocket } = require("node:_http_outgoing");
 
@@ -90,6 +100,7 @@ function emitClientCloseNTAndComplete(self) {
 
 function emitErrorEventNT(self, err) {
   if (self.destroyed) return;
+  publishRequestError(self, err);
   if (self.listenerCount("error") > 0) {
     self.emit("error", err);
   }
@@ -111,6 +122,11 @@ function ClientRequest(input, options, cb) {
       encoding = undefined;
     } else if (!$isCallable(callback)) {
       callback = undefined;
+    }
+
+    if (this.finished) {
+      emitErrorNextTickIfErrorListenerNT(this, $ERR_STREAM_WRITE_AFTER_END(), callback);
+      return false;
     }
 
     return write_(chunk, encoding, callback);
@@ -167,8 +183,10 @@ function ClientRequest(input, options, cb) {
     let bodySize = 0;
     if (!canSkipReEncodingData) {
       chunk = Buffer.from(chunk, encoding);
+      bodySize = chunk.length;
+    } else {
+      bodySize = typeof chunk === "string" ? Buffer.byteLength(chunk, encoding) : chunk.byteLength;
     }
-    bodySize = chunk.length;
     const expectedLength = getStrictContentLength();
     if (expectedLength !== undefined) {
       const total = bytesWritten + bodySize;
@@ -225,7 +243,11 @@ function ClientRequest(input, options, cb) {
       throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
     }
 
-    if (chunk) {
+    if (chunk === null) {
+      throw $ERR_STREAM_NULL_VALUES();
+    }
+
+    if (chunk !== undefined) {
       if (this.finished) {
         emitErrorNextTickIfErrorListenerNT(this, $ERR_STREAM_WRITE_AFTER_END(), callback);
         return this;
@@ -363,6 +385,10 @@ function ClientRequest(input, options, cb) {
       typeof connectionHeader === "string" && connectionHeader.toLowerCase() === "close";
     if (this[kAgent]?.keepAlive && this.shouldKeepAlive && !serverClose && !this.destroyed) {
       s.emit("free");
+      const fakeSocket = this[fakeSocketSymbol];
+      if (fakeSocket instanceof FakeSocket) {
+        fakeSocket.emit("free");
+      }
     } else if (typeof s.destroy === "function") {
       s.destroy();
     }
@@ -383,6 +409,15 @@ function ClientRequest(input, options, cb) {
     if (!this[kAbortController]) {
       this[kAbortController] = new AbortController();
       this[kAbortController].signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    if (this[kSignal]?.aborted) {
+      fetching = false;
+      this[kAbortController].abort(this[kSignal].reason);
+      this[kClearTimeout]?.();
+      this.destroy(this[kSignal].reason);
+      maybeEmitClose();
+      return false;
     }
 
     const method = this[kMethod];
@@ -424,12 +459,15 @@ function ClientRequest(input, options, cb) {
       }
     };
 
-    const go = (url, proxy, softFail = false) => {
+    const go = (url, proxy, softFail = false, disableKeepalive = false, skipCheckServerIdentity = false) => {
       const tls =
         protocol === "https:"
           ? {
               ...this[kTls],
               serverName: this[kTls]?.servername,
+              ...(skipCheckServerIdentity && typeof this[kTls]?.checkServerIdentity === "function"
+                ? { checkServerIdentity: () => undefined }
+                : undefined),
             }
           : undefined;
 
@@ -442,7 +480,7 @@ function ClientRequest(input, options, cb) {
         timeout: false,
         // Disable auto gzip/deflate
         decompress: false,
-        keepalive,
+        keepalive: disableKeepalive ? false : keepalive,
       };
       let keepOpen = false;
       // no body and not finished
@@ -513,6 +551,15 @@ function ClientRequest(input, options, cb) {
         fetchOptions.unix = socketPath;
       }
 
+      const agent = this[kAgent];
+      if (
+        agent &&
+        agent !== globalAgent &&
+        !(agent.createConnection?.[kBuiltInHttpsCreateConnection] && agent === httpsModule().globalAgent)
+      ) {
+        fetchOptions.session = agent[kFetchSession] ??= new Bun.FetchSession();
+      }
+
       if (proxy && protocol === "https:") {
         pendingProxyTunnel = true;
       }
@@ -540,7 +587,10 @@ function ClientRequest(input, options, cb) {
           setIsNextIncomingMessageHTTPS(prevIsHTTPS);
           if (isHTTPS && res.socket) {
             res.socket.authorized = this[kTls]?.rejectUnauthorized !== false;
-            if (typeof res.socket.isSessionReused !== "function") {
+            if (typeof agentSocket?.isSessionReused === "function") {
+              const sock = agentSocket;
+              res.socket.isSessionReused = () => sock.isSessionReused();
+            } else if (typeof res.socket.isSessionReused !== "function") {
               res.socket.isSessionReused = () => false;
             }
           }
@@ -621,6 +671,7 @@ function ClientRequest(input, options, cb) {
 
             if (!!$debug) globalReportError(err);
 
+            publishRequestError(this, err);
             try {
               this.emit("error", err);
             } catch (_err) {
@@ -656,6 +707,7 @@ function ClientRequest(input, options, cb) {
         if (err.proxyTunnelTimeout) {
           this.emit("timeout");
         } else {
+          publishRequestError(this, err);
           try {
             this.emit("error", err);
           } catch (_err) {
@@ -671,6 +723,7 @@ function ClientRequest(input, options, cb) {
       } else {
         process.nextTick(
           (self, err) => {
+            publishRequestError(self, err);
             try {
               self.emit("error", err);
             } catch (_err) {
@@ -706,7 +759,7 @@ function ClientRequest(input, options, cb) {
           return;
         }
         agentSocket = socket;
-        go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false);
+        go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false, false, true);
         flushDeferredSocketEvents();
       });
       this[kAgent].requests[name] ||= [];
@@ -749,6 +802,7 @@ function ClientRequest(input, options, cb) {
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
+            publishRequestError(self, err);
             try {
               self.emit("error", err);
             } catch (_err) {
@@ -811,6 +865,7 @@ function ClientRequest(input, options, cb) {
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
+            publishRequestError(self, err);
             try {
               self.emit("error", err);
             } catch (_err) {
@@ -827,20 +882,70 @@ function ClientRequest(input, options, cb) {
       return true;
     }
 
+    const isBuiltInHttps = !!this[kAgent]?.createConnection?.[kBuiltInHttpsCreateConnection];
+    const hasCustomCheckServerIdentity = typeof this[kTls]?.checkServerIdentity === "function";
     const customCreateConnection =
       typeof this[kAgent]?.createConnection === "function" &&
       this[kAgent].createConnection !== Agent.prototype.createConnection &&
-      !this[kAgent].createConnection[kBuiltInHttpsCreateConnection];
+      (!isBuiltInHttps || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity);
 
     if (customCreateConnection) {
       const agent = this[kAgent];
       const name = typeof agent.getName === "function" ? agent.getName(reqOptions) : undefined;
-      const maxSockets = agent.maxSockets ?? Infinity;
-      if (name !== undefined && (agent.sockets?.[name]?.length || 0) >= maxSockets) {
-        enqueueAgentRequest(name);
-        return true;
-      }
+      reqOptions._agentKey = name;
       const [url, proxy] = getURL(host);
+      const freeList = name !== undefined ? agent.freeSockets?.[name] : undefined;
+      if (Array.isArray(freeList) && freeList.length > 0) {
+        const socket = agent.scheduling === "fifo" ? freeList.shift() : freeList.pop();
+        if (freeList.length === 0) {
+          delete agent.freeSockets[name];
+        }
+        if (socket) {
+          agent.reuseSocket?.(socket, this);
+          this.reusedSocket = true;
+          if (agent.sockets) {
+            agent.sockets[name] ||= [];
+            agent.sockets[name].push(socket);
+          }
+          socket._httpMessage = this;
+          agentSocket = socket;
+          go(url, undefined, false, !this.reusedSocket, true);
+          flushDeferredSocketEvents();
+          return true;
+        }
+      }
+      const maxSockets = agent.maxSockets ?? Infinity;
+      const maxTotalSockets = agent.maxTotalSockets ?? Infinity;
+      const atPerHostLimit = name !== undefined && (agent.sockets?.[name]?.length || 0) >= maxSockets;
+      const atTotalLimit = typeof agent.totalSocketCount === "number" && agent.totalSocketCount >= maxTotalSockets;
+      if (atPerHostLimit || atTotalLimit) {
+        if (!atPerHostLimit && atTotalLimit && agent.freeSockets) {
+          const keys = Object.keys(agent.freeSockets);
+          for (let i = 0; i < keys.length; i++) {
+            const key = keys[i];
+            const list = agent.freeSockets[key];
+            if (Array.isArray(list) && list.length > 0) {
+              const s = list.shift();
+              if (list.length === 0) {
+                delete agent.freeSockets[key];
+              }
+              if (s && typeof s.destroy === "function") {
+                s.destroy();
+              }
+              break;
+            }
+          }
+        }
+        if (
+          (name !== undefined && (agent.sockets?.[name]?.length || 0) >= maxSockets) ||
+          (typeof agent.totalSocketCount === "number" && agent.totalSocketCount >= maxTotalSockets)
+        ) {
+          if (name !== undefined) {
+            enqueueAgentRequest(name);
+            return true;
+          }
+        }
+      }
       pendingSocket = true;
       this[kPendingSocket] = true;
       try {
@@ -861,30 +966,42 @@ function ClientRequest(input, options, cb) {
           settled = true;
           cleanupSocket();
           if (err) {
+            if (name !== undefined && agent.sockets?.[name]?.length === 0) {
+              delete agent.sockets[name];
+            }
             emitConnectionError(err);
             return;
           }
           if (this.destroyed || this.aborted) {
+            if (name !== undefined && agent.sockets?.[name]?.length === 0) {
+              delete agent.sockets[name];
+            }
             if (_socket && typeof _socket.destroy === "function") {
               _socket.destroy();
             }
             maybeEmitClose();
             return;
           }
-          if (_socket && typeof _socket === "object" && name !== undefined && agent.sockets) {
-            agent.sockets[name] ||= [];
-            agent.sockets[name].push(_socket);
-            if (typeof agent.totalSocketCount === "number") {
-              agent.totalSocketCount++;
-            }
-            if (typeof agent.removeSocket === "function") {
-              installListeners(agent, _socket, reqOptions);
+          if (_socket && typeof _socket === "object") {
+            _socket._httpMessage = this;
+            if (name !== undefined && agent.sockets) {
+              agent.sockets[name] ||= [];
+              agent.sockets[name].push(_socket);
+              if (typeof agent.totalSocketCount === "number") {
+                agent.totalSocketCount++;
+              }
+              if (typeof agent.removeSocket === "function") {
+                installListeners(agent, _socket, reqOptions);
+              }
             }
           }
           agentSocket = _socket;
-          go(url, undefined, false);
+          go(url, undefined, false, false, true);
           flushDeferredSocketEvents();
         });
+        if (name !== undefined && agent.sockets) {
+          agent.sockets[name] ||= [];
+        }
         socket = agent.createConnection(reqOptions, onCreateConnection);
         if (socket && !socket[kWaitForProxyTunnel]) {
           onCreateConnection(null, socket);
@@ -893,6 +1010,9 @@ function ClientRequest(input, options, cb) {
           socket.on("error", onSocketError);
         }
       } catch (err) {
+        if (name !== undefined && agent.sockets?.[name]?.length === 0) {
+          delete agent.sockets[name];
+        }
         pendingSocket = false;
         this[kPendingSocket] = false;
         connectionFailed = true;
@@ -900,6 +1020,7 @@ function ClientRequest(input, options, cb) {
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
+            publishRequestError(self, err);
             try {
               self.emit("error", err);
             } catch (_err) {
@@ -923,11 +1044,30 @@ function ClientRequest(input, options, cb) {
       return true;
     }
 
+    const failLookup = err => {
+      if (!!$debug) globalReportError(err);
+      fetching = false;
+      this[kFetchRequest] = null;
+      this[kClearTimeout]?.();
+      process.nextTick(
+        (self, err) => {
+          publishRequestError(self, err);
+          try {
+            self.emit("error", err);
+          } catch (_err) {
+            void _err;
+          }
+          maybeEmitClose();
+        },
+        this,
+        err,
+      );
+    };
+
     try {
       options.lookup(host, { all: true }, (err, results) => {
         if (err) {
-          if (!!$debug) globalReportError(err);
-          process.nextTick((self, err) => self.emit("error", err), this, err);
+          failLookup(err);
           return;
         }
 
@@ -938,8 +1078,7 @@ function ClientRequest(input, options, cb) {
           error.name = name;
           error.code = code;
           error.syscall = syscall;
-          if (!!$debug) globalReportError(error);
-          process.nextTick((self, err) => self.emit("error", err), this, error);
+          failLookup(error);
         };
 
         if (candidates.length === 0) {
@@ -978,8 +1117,7 @@ function ClientRequest(input, options, cb) {
 
       return true;
     } catch (err) {
-      if (!!$debug) globalReportError(err);
-      process.nextTick((self, err) => self.emit("error", err), this, err);
+      failLookup(err);
       return false;
     }
   };
@@ -1016,6 +1154,7 @@ function ClientRequest(input, options, cb) {
       };
     } catch (err) {
       if (!!$debug) globalReportError(err);
+      publishRequestError(this, err);
       this.emit("error", err);
     } finally {
       process.nextTick(emitFinishAndDeferredCloseNT);
@@ -1139,15 +1278,24 @@ function ClientRequest(input, options, cb) {
 
   const signal = options.signal;
   if (signal) {
-    //We still want to control abort function and timeout so signal call our AbortController
-    signal.addEventListener(
-      "abort",
-      () => {
-        this[kAbortController]?.abort();
-      },
-      { once: true },
-    );
     this[kSignal] = signal;
+    if (signal.aborted) {
+      this[kAbortController] = new AbortController();
+      this[kAbortController].signal.addEventListener("abort", onAbort, { once: true });
+      this[kAbortController].abort(signal.reason);
+      this[kClearTimeout]?.();
+      this.destroy(signal.reason);
+      maybeEmitClose();
+    } else {
+      //We still want to control abort function and timeout so signal call our AbortController
+      signal.addEventListener(
+        "abort",
+        () => {
+          this[kAbortController]?.abort(signal.reason);
+        },
+        { once: true },
+      );
+    }
   }
   let method = options.method;
   const methodIsString = typeof method === "string";

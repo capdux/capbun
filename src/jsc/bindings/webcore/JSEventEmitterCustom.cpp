@@ -78,7 +78,13 @@ JSEventEmitter* jsEventEmitterCastFast(VM& vm, JSC::JSGlobalObject* lexicalGloba
     auto result = toJSNewlyCreated<IDLInterface<EventEmitter>>(*lexicalGlobalObject, *globalObject, throwScope, WTF::move(impl));
     RETURN_IF_EXCEPTION(throwScope, nullptr);
 
-    thisObject->putDirect(vm, name, result, 0);
+    JSC::PropertyDescriptor descriptor(result, 0);
+    bool defined = thisObject->methodTable()->defineOwnProperty(thisObject, lexicalGlobalObject, name, descriptor, true);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+    if (!defined) {
+        throwTypeError(lexicalGlobalObject, throwScope, "Cannot define property"_s);
+        return nullptr;
+    }
 
     return uncheckedDowncast<JSEventEmitter>(asObject(result));
 }

@@ -86,6 +86,10 @@ export @root struct ClientSession {
     conn_send_window: i32 = H2FrameParser.DEFAULT_WINDOW_SIZE,
     conn_unacked_bytes: u32 = 0,
     registry_index: u32 = 4294967295,
+    last_rx_ns: u64 = 0,
+    awaiting_ping_ack: bool = false,
+    liveness_ping_used: bool = false,
+    pool_id: u64 = 0,
 
     fn release(*_) {
         bun.http.H2.live_sessions.fetchSub(1, .monotonic);
@@ -129,6 +133,8 @@ export @root struct ClientSession {
             did_have_handshaking_error: client.flags.did_have_handshaking_error,
             verification: client.socketVerification(),
             host_header_hash: client.proxyAuthHash(),
+            last_rx_ns: bun.http.http_thread.timer.read(),
+            pool_id: client.pool.id,
         });
         bun.http.H2.live_sessions.fetchAdd(1, .monotonic);
         ctx.registerH2(session);
@@ -137,14 +143,15 @@ export @root struct ClientSession {
 
     fn hasHeadroom(): bool {
         return !_.goaway_received &&
+            !_.awaiting_ping_ack &&
             !_.encoder_poisoned &&
             _.fatal_error == null &&
             _.streams.count() < _.remote_max_concurrent_streams &&
             _.next_stream_id < H2FrameParser.MAX_STREAM_ID;
     }
 
-    fn matches(hostname: string, port: u16, ssl_config: *SSLConfig?, verification: PeerVerification, host_header_hash: u64): bool {
-        return _.port == port && bun.api.server.ServerConfig.SSLConfig.rawPtr(_.ssl_config) == ssl_config && verification.allows(_.verification) && _.host_header_hash == host_header_hash && bun.strings.eqlLong(_.hostname, hostname, true);
+    fn matches(hostname: string, port: u16, ssl_config: *SSLConfig?, verification: PeerVerification, host_header_hash: u64, pool_id: u64): bool {
+        return _.pool_id == pool_id && _.port == port && bun.api.server.ServerConfig.SSLConfig.rawPtr(_.ssl_config) == ssl_config && verification.allows(_.verification) && _.host_header_hash == host_header_hash && bun.strings.eqlLong(_.hostname, hostname, true);
     }
 
     fn adopt(*_, client: *HTTPClient) {
@@ -194,6 +201,7 @@ export @root struct ClientSession {
     fn canPool(): bool {
         return _.streams.count() == 0 &&
             !_.goaway_received &&
+            !_.awaiting_ping_ack &&
             !_.encoder_poisoned &&
             _.fatal_error == null &&
             _.expecting_continuation == 0 &&
@@ -227,6 +235,7 @@ export @root struct ClientSession {
             session: _,
             client: client,
             send_window: @intCast(@min(_.remote_initial_window_size, @as(u32, H2FrameParser.MAX_WINDOW_SIZE))),
+            created_ns: bun.http.http_thread.timer.read(),
         });
         bun.http.H2.live_streams.fetchAdd(1, .monotonic);
         _.next_stream_id += 2;
@@ -267,7 +276,7 @@ export @root struct ClientSession {
         }
         client.state.response_stage = .headers;
 
-        _.flush() catch (e) {
+        _.flushAndDrainSendBodies() catch (e) {
             _.failAll(e);
             return;
         };
@@ -302,28 +311,30 @@ export @root struct ClientSession {
     }
 
     fn rearmTimeout(*_) {
-        let want = false;
+        let max_timeout: u32 = 0;
         for (s of _.streams.values()) {
             if (c := s.client) {
-                if (!c.flags.disable_timeout) {
-                    want = true;
-                    break;
+                if (!_.awaiting_ping_ack && (c.flags.disable_timeout || (c.timeout_seconds == 0 && bun.http.idle_timeout_seconds == 0))) {
+                    _.socket.setTimeout(0);
+                    return;
                 }
+                const eff: u32 = if (c.timeout_seconds > 0) c.timeout_seconds + 4 else bun.http.idle_timeout_seconds;
+                max_timeout = @max(max_timeout, eff);
             }
         }
-        if (!want) {
-            for (c of _.pending_attach.items) {
-                if (!c.flags.disable_timeout) {
-                    want = true;
-                    break;
-                }
+        for (c of _.pending_attach.items) {
+            if (!_.awaiting_ping_ack && (c.flags.disable_timeout || (c.timeout_seconds == 0 && bun.http.idle_timeout_seconds == 0))) {
+                _.socket.setTimeout(0);
+                return;
             }
+            const eff: u32 = if (c.timeout_seconds > 0) c.timeout_seconds + 4 else bun.http.idle_timeout_seconds;
+            max_timeout = @max(max_timeout, eff);
         }
-        let timeout: u32 = 0;
-        if (want) {
-            timeout = bun.http.idle_timeout_seconds;
+        if (_.awaiting_ping_ack) {
+            const ping_timeout: u32 = if (bun.http.idle_timeout_seconds > 0) @min(bun.http.idle_timeout_seconds, 16) else 16;
+            max_timeout = if (max_timeout > 0) @min(max_timeout, ping_timeout) else ping_timeout;
         }
-        _.socket.setTimeout(timeout);
+        _.socket.setTimeout(max_timeout);
     }
 
     fn drainResponseBodyByHttpId(*_, async_http_id: u32) {
@@ -348,7 +359,7 @@ export @root struct ClientSession {
                 client.state.original_request_body.stream.ended = ended;
                 _.rearmTimeout();
                 encode.drainSendBody(_, stream, std.math.maxInt(usize));
-                _.flush() catch (e) {
+                _.flushAndDrainSendBodies() catch (e) {
                     _.failAll(e);
                     return;
                 };
@@ -405,9 +416,18 @@ export @root struct ClientSession {
         return true;
     }
 
+    fn flushAndDrainSendBodies(*_): ! {
+        while (true) {
+            const backpressure = _.flush()?;
+            if (backpressure) return;
+            if (!encode.drainSendBodies(_)) return;
+        }
+    }
+
     fn onData(*_, incoming: string) {
         _.ref();
         let _deref_guard = DerefGuard<ClientSession>{ ptr: _ };
+        _.last_rx_ns = bun.http.http_thread.timer.read();
         _.stream_progressed = false;
         if (_.read_buffer.items.len == 0) {
             const consumed = dispatch.parseFrames(_, incoming);
@@ -437,8 +457,7 @@ export @root struct ClientSession {
         if (_.fatal_error != null) {
             return;
         }
-        encode.drainSendBodies(_);
-        _.flush() catch (e) {
+        _.flushAndDrainSendBodies() catch (e) {
             _.failAll(e);
             return;
         };
@@ -484,12 +503,7 @@ export @root struct ClientSession {
     fn onWritable(*_) {
         _.ref();
         let _deref_guard = DerefGuard<ClientSession>{ ptr: _ };
-        _.flush() catch (e) {
-            _.failAll(e);
-            return;
-        };
-        encode.drainSendBodies(_);
-        _.flush() catch (e) {
+        _.flushAndDrainSendBodies() catch (e) {
             _.failAll(e);
             return;
         };
@@ -551,7 +565,27 @@ export @root struct ClientSession {
         sock.close(.failure);
     }
 
+    fn maybeSendLivenessPing(*_, stream_created_ns: u64) {
+        if (!_.awaiting_ping_ack && !_.goaway_received && !_.socket.isClosedOrHasError()) {
+            const now = bun.http.http_thread.timer.read();
+            if (now -| stream_created_ns >= std.time.ns_per_s && now -| _.last_rx_ns >= std.time.ns_per_s) {
+                if (_.liveness_ping_used) {
+                    _.goaway_received = true;
+                    return;
+                }
+                const ping_payload: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0];
+                _.writeFrame(.HTTP_FRAME_PING, 0, 0, &ping_payload);
+                _.awaiting_ping_ack = true;
+                _.liveness_ping_used = true;
+                _.rearmTimeout();
+                _.flush() catch {};
+            }
+        }
+    }
+
     fn abortByHttpId(*_, async_http_id: u32) {
+        _.ref();
+        let _deref_guard = DerefGuard<ClientSession>{ ptr: _ };
         let i: usize = 0;
         while (i < _.pending_attach.items.len) {
             let client = _.pending_attach.items[i];
@@ -564,27 +598,38 @@ export @root struct ClientSession {
             }
             i += 1;
         }
+        let cancelled = false;
+        let cancelled_created_ns: u64 = 0;
         let it = _.streams.iterator();
         while (e := it.next()) {
             let stream = e.value_ptr.*;
             if (client := stream.client) {
                 if (client.async_http_id == async_http_id) {
+                    cancelled_created_ns = stream.created_ns;
                     _.detachWithFailure(stream, error.Aborted);
+                    cancelled = true;
                     break;
                 }
             }
+        }
+        if (cancelled) {
+            _.maybeSendLivenessPing(cancelled_created_ns);
         }
         _.rearmTimeout();
         _.maybeRelease();
     }
 
     fn reapAborted(*_) {
+        let cancelled = false;
+        let oldest_created_ns: u64 = std.math.maxInt(u64);
         let i: usize = 0;
         while (i < _.streams.count()) {
             let stream = _.streams.values()[i];
             if (client := stream.client) {
                 if (client.signals.get(.aborted)) {
+                    oldest_created_ns = @min(oldest_created_ns, stream.created_ns);
                     _.detachWithFailure(stream, error.Aborted);
+                    cancelled = true;
                 } else {
                     i += 1;
                 }
@@ -592,10 +637,16 @@ export @root struct ClientSession {
                 i += 1;
             }
         }
+        if (cancelled) {
+            _.maybeSendLivenessPing(oldest_created_ns);
+        }
     }
 
     fn maybeRelease(*_) {
         if (_.streams.count() > 0 || _.pending_attach.items.len > 0) {
+            return;
+        }
+        if (_.awaiting_ping_ack && !_.goaway_received && !_.encoder_poisoned && _.fatal_error == null && !_.socket.isClosedOrHasError()) {
             return;
         }
         if (_.registry_index == 4294967295) {
@@ -603,7 +654,7 @@ export @root struct ClientSession {
         }
         _.ctx.unregisterH2(_);
         if (_.canPool() && !_.socket.isClosedOrHasError()) {
-            _.ctx.releaseSocket(
+            _.ctx.releaseSocketWithPool(
                 _.socket,
                 _.did_have_handshaking_error,
                 _.verification,
@@ -616,6 +667,7 @@ export @root struct ClientSession {
                 _.host_header_hash,
                 _,
                 "",
+                .{ .id = _.pool_id },
             );
         } else {
             HTTPContextTLS.closeSocket(_.socket);

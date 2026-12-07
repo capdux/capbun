@@ -2924,3 +2924,9 @@
 - `src/url/url.cp`, `src/http_types/URLPath.cp`, `src/router/router.cp`, `src/runtime/api/filesystem_router.cp`, `src/resolver/fs.cp`: 修复 `FileSystemRouter` 二次 percent 解码、query 异常回滚、超长 URL `i16->isize`、尾斜杠、`reload()` 深拷贝及 `ReentrantEntriesMutex` 消除并发竞争。
 - `src/js/node/http2.ts`, `net.ts`, `_http_server.ts`, `_http_client.ts`, `_http_agent.ts`, `dgram.ts`, `cluster.ts` & `src/js/builtins/ReadableStreamInternals.ts`, `ReadableByteStreamInternals.ts`: 修复 `http2` `pending` 与 `pushStream` 关闭事件、代理 TLS 握手错误传播、`ReadableStream` 终态 GC 滞留及 `cluster` P0。
 - `src/sql_jsc/` (`PostgresRequest.cp`, `PostgresSQLQuery.cp`, `PostgresSQLConnection.cp`, `JSMySQLConnection.cp`, `MySQLConnection.cp`, `SQLDataCell.cp`, `tag_jsc.cp`) & `src/sql/postgres/types/Tag.cp` & `src/runtime/api/YAMLObject.cp` & `src/sourcemap_jsc/CodeCoverage.cp` & `src/bundler/transpiler.cp`: 修复 PG bind 流水线/编码、SQL TLS 空消息断言、YAML `owned_anchor_names` 释放及覆盖率统计。
+
+## 2026-12-08 Batch 1260R–1272A
+- `packages/bun-uws/src/ChunkedEncoding.h`, `HttpContextData.h`, `App.h`, `HttpContext.h`, `HttpParser.h`: 支持 HTTP/1.1 chunked trailers 严格解析与 `onTrailer` 回调，修复 `isConnectRequest` 升级请求体同包结束后 `forwardConnectTrailingBytes` 转发。
+- `src/jsc/bindings/NodeHTTP.cpp`, `src/runtime/server/NodeHTTPResponse.cp` (.zig), `server.classes.ts`, `src/js/node/_http_server.ts`, `_http_incoming.ts`: 新增 `paused_by_write_backpressure` / `resumeReads`、`rawTrailers`、断连前 `socket.destroy()` 时序及 upgrade 暂停流控，实测 `node-http-req-socket-pause.test.ts` 27/27、`node-https-server.test.ts` 47/47 全绿。
+- `src/http/h2_client/{ClientSession,PendingConnect,Stream,dispatch,encode}.cp` (.zig), `src/http/HTTPContext.cp` (.zig): 新增 `flushAndDrainSendBodies`、liveness `PING`/`liveness_ping_used` 状态机及 `pool_id` 隔离，`fetch-http2-client.test.ts` 升至 82/88。
+- `test/stats.md`: 记录 `node-https-server.test.ts` (47/47) 与 `node-http-req-socket-pause.test.ts` (27/27) 全绿，总进度 `2,280 / 2,339 (97.5%)`。

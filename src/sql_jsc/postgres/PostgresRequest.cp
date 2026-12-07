@@ -73,6 +73,7 @@ fn shouldForceText(tag: types.Tag, value: JSValue): bool {
         if (tag != .timestamp && tag != .timestamptz) return true;
         const ts = value.getUnixTimestamp();
         if (std.math.isNan(ts) || std.math.isInf(ts)) return true;
+        return false;
     }
     if (value.isCell()) {
         const js_type = value.jsType();
@@ -426,8 +427,6 @@ pub fn executeQuery(
     writer: protocol.NewWriter(Context),
 ): void! {
     protocol.writeQuery(query, Context, writer)?;
-    const sync = protocol.Sync;
-    writer.write(&sync)?;
 }
 
 pub fn onData(

@@ -34,14 +34,20 @@ namespace Bun {
 
 using namespace WebCore;
 
-void invalidateLiveDateInstanceCaches(JSC::VM&)
+void invalidateLiveDateInstanceCaches(JSC::VM& vm)
 {
+    JSC::HeapIterationScope iterationScope(vm.heap);
+    vm.heap.dateInstanceSpace.forEachLiveCell([&](JSC::HeapCell* cell, JSC::HeapCell::Kind) {
+        auto* data = reinterpret_cast<RefPtr<JSC::DateInstanceData>*>(reinterpret_cast<uint8_t*>(cell) + JSC::DateInstance::offsetOfData());
+        *data = nullptr;
+    });
 }
 
 void resetDateCachesAfterTimeZoneChange(JSC::VM& vm)
 {
     tzset();
     vm.dateCache.resetIfNecessarySlow();
+    invalidateLiveDateInstanceCaches(vm);
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsGetterEnvironmentVariable, (JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, PropertyName propertyName))
@@ -68,12 +74,24 @@ JSC_DEFINE_CUSTOM_GETTER(jsGetterEnvironmentVariable, (JSGlobalObject * globalOb
     return JSValue::encode(result);
 }
 
+static bool isEnvironmentVariableMap(JSC::JSObject* object);
+
+static bool definePropertyOnNonEnvReceiver(JSGlobalObject* globalObject, JSC::JSObject* object, JSC::PropertyName propertyName, JSC::EncodedJSValue value)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::PropertyDescriptor descriptor(JSValue::decode(value), 0);
+    RELEASE_AND_RETURN(scope, object->methodTable()->defineOwnProperty(object, globalObject, propertyName, descriptor, false));
+}
+
 JSC_DEFINE_CUSTOM_SETTER(jsSetterEnvironmentVariable, (JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue value, PropertyName propertyName))
 {
     VM& vm = globalObject->vm();
     JSC::JSObject* object = JSValue::decode(thisValue).getObject();
     if (!object)
         return false;
+    if (!isEnvironmentVariableMap(object))
+        return definePropertyOnNonEnvReceiver(globalObject, object, propertyName, value);
 
     auto string = JSValue::decode(value).toString(globalObject);
     if (!string) [[unlikely]]
@@ -112,6 +130,8 @@ JSC_DEFINE_CUSTOM_SETTER(jsSetterProxyEnvironmentVariable, (JSGlobalObject * glo
     JSC::JSObject* object = JSValue::decode(thisValue).getObject();
     if (!object)
         return false;
+    if (!isEnvironmentVariableMap(object))
+        RELEASE_AND_RETURN(scope, definePropertyOnNonEnvReceiver(globalObject, object, propertyName, value));
 
     auto* string = JSValue::decode(value).toString(globalObject);
     RETURN_IF_EXCEPTION(scope, false);
@@ -124,6 +144,17 @@ JSC_DEFINE_CUSTOM_SETTER(jsSetterProxyEnvironmentVariable, (JSGlobalObject * glo
     BunString name = Bun::toStringView(propertyName.publicName());
     BunString val = Bun::toStringView(view);
     Bun__setEnvValue(globalObject, &name, &val);
+
+    JSC::PropertySlot slot(object, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+    bool hasOwn = object->getOwnPropertySlot(object, globalObject, propertyName, slot);
+    RETURN_IF_EXCEPTION(scope, false);
+    if (hasOwn && (slot.attributes() & JSC::PropertyAttribute::DontEnum)) {
+        auto* cgs = JSC::CustomGetterSetter::create(vm, jsGetterProxyEnvironmentVariable, jsSetterProxyEnvironmentVariable);
+        object->deleteProperty(globalObject, propertyName);
+        RETURN_IF_EXCEPTION(scope, false);
+        object->putDirectCustomAccessor(vm, propertyName, cgs, JSC::PropertyAttribute::CustomAccessor | 0);
+    }
+
     return true;
 }
 
@@ -166,6 +197,8 @@ JSC_DEFINE_CUSTOM_SETTER(jsTimeZoneEnvironmentVariableSetter, (JSGlobalObject * 
     JSC::JSObject* object = JSValue::decode(thisValue).getObject();
     if (!object)
         return false;
+    if (!isEnvironmentVariableMap(object))
+        return definePropertyOnNonEnvReceiver(globalObject, object, propertyName, value);
 
     JSValue decodedValue = JSValue::decode(value);
     if (decodedValue.isString()) {
@@ -243,6 +276,8 @@ JSC_DEFINE_CUSTOM_SETTER(jsNodeTLSRejectUnauthorizedSetter, (JSGlobalObject * gl
     auto scope = DECLARE_THROW_SCOPE(vm);
     if (!object)
         return false;
+    if (!isEnvironmentVariableMap(object))
+        RELEASE_AND_RETURN(scope, definePropertyOnNonEnvReceiver(globalObject, object, propertyName, value));
 
     JSValue decodedValue = JSValue::decode(value);
     WTF::String str = decodedValue.toWTFString(globalObject);
@@ -297,6 +332,8 @@ JSC_DEFINE_CUSTOM_SETTER(jsBunConfigVerboseFetchSetter, (JSGlobalObject * global
     auto scope = DECLARE_THROW_SCOPE(vm);
     if (!object)
         return false;
+    if (!isEnvironmentVariableMap(object))
+        RELEASE_AND_RETURN(scope, definePropertyOnNonEnvReceiver(globalObject, object, propertyName, value));
 
     JSValue decodedValue = JSValue::decode(value);
     WTF::String str = decodedValue.toWTFString(globalObject);
@@ -406,6 +443,11 @@ private:
 
 const ClassInfo JSEnvironmentVariableMap::s_info = { "Object"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSEnvironmentVariableMap) };
 
+static bool isEnvironmentVariableMap(JSC::JSObject* object)
+{
+    return object->inherits<JSEnvironmentVariableMap>();
+}
+
 bool JSEnvironmentVariableMap::getOwnPropertySlot(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::PropertySlot& slot)
 {
     auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
@@ -446,6 +488,11 @@ bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globa
     WTF::String str = value.toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, false);
 
+    if (!propertyName.publicName() || propertyName.publicName()->isEmpty()) {
+        slot.disableCaching();
+        return true;
+    }
+
     if (thisObject->m_sharedStore) {
         if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
             if (str == "0"_s || str == "false"_s) {
@@ -455,7 +502,20 @@ bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globa
             }
         }
         thisObject->m_sharedStore->set(propertyName.publicName(), str);
+        slot.disableCaching();
         return true;
+    }
+
+    if (propertyName == "TZ"_s && WTF::isMainThread() && !thisObject->getDirect(vm, propertyName)) {
+        bool extensible = thisObject->isExtensible(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (extensible) {
+            thisObject->putDirectCustomAccessor(
+                vm,
+                propertyName,
+                JSC::CustomGetterSetter::create(vm, jsTimeZoneEnvironmentVariableGetter, jsTimeZoneEnvironmentVariableSetter),
+                JSC::PropertyAttribute::CustomAccessor | 0);
+        }
     }
 
     if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s && !thisObject->getDirect(vm, propertyName)) {
@@ -470,6 +530,7 @@ bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globa
         }
     }
 
+    slot.disableCaching();
     RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, JSC::jsString(vm, str), slot));
 }
 
@@ -499,6 +560,15 @@ bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalOb
         }
         thisObject->m_sharedStore->remove(propertyName.publicName());
         return true;
+    }
+
+    if (!thisObject->m_sharedStore && WTF::isMainThread() && propertyName == "TZ"_s) {
+        VM& vm = globalObject->vm();
+        auto* clientData = WebCore::clientData(vm);
+        JSC::DeletePropertySlot privateSlot;
+        Base::deleteProperty(cell, globalObject, clientData->builtinNames().dataPrivateName(), privateSlot);
+        WTF::setTimeZoneOverride(""_s);
+        resetDateCachesAfterTimeZoneChange(vm);
     }
 
     if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
@@ -557,34 +627,15 @@ bool JSEnvironmentVariableMap::defineOwnProperty(JSC::JSObject* object, JSC::JSG
         return false;
     }
 
-    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
-    if (thisObject->m_sharedStore) {
-        if (descriptor.value()) {
-            WTF::String str = descriptor.value().toWTFString(globalObject);
-            RETURN_IF_EXCEPTION(scope, false);
-            if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
-                if (str == "0"_s || str == "false"_s) {
-                    Bun__setTLSRejectUnauthorizedValue(0);
-                } else {
-                    Bun__setTLSRejectUnauthorizedValue(1);
-                }
-            }
-            thisObject->m_sharedStore->set(propertyName.publicName(), str);
-        } else if (!thisObject->m_sharedStore->get(propertyName.publicName()).has_value()) {
-            thisObject->m_sharedStore->set(propertyName.publicName(), emptyString());
+    if (!descriptor.value()) {
+        if (shouldThrow) {
+            scope.throwException(globalObject, Bun::createError(globalObject, Bun::ErrorCode::ERR_INVALID_OBJECT_DEFINE_PROPERTY, "'process.env' requires a 'value' property"_s));
         }
-        return true;
+        return false;
     }
 
-    if (descriptor.value()) {
-        WTF::String str = descriptor.value().toWTFString(globalObject);
-        RETURN_IF_EXCEPTION(scope, false);
-        JSC::PropertyDescriptor stringDescriptor = descriptor;
-        stringDescriptor.setValue(JSC::jsString(vm, str));
-        RELEASE_AND_RETURN(scope, Base::defineOwnProperty(object, globalObject, propertyName, stringDescriptor, shouldThrow));
-    }
-
-    RELEASE_AND_RETURN(scope, Base::defineOwnProperty(object, globalObject, propertyName, descriptor, shouldThrow));
+    JSC::PutPropertySlot slot(object, shouldThrow);
+    RELEASE_AND_RETURN(scope, put(object, globalObject, propertyName, descriptor.value(), slot));
 }
 
 JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
@@ -673,7 +724,8 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
                 if (Bun__getEnvValue(globalObject, &nameStr, &valueString)) {
                     JSValue value = jsString(vm, Zig::toStringCopy(valueString));
                     RETURN_IF_EXCEPTION(scope, {});
-                    object->putDirectIndex(globalObject, *index, value, 0, PutDirectIndexLikePutDirect);
+                    JSC::PropertyDescriptor desc(value, 0);
+                    JSC::JSObject::defineOwnProperty(object, globalObject, Identifier::from(vm, *index), desc, false);
                     RETURN_IF_EXCEPTION(scope, {});
                 }
                 continue;

@@ -154,6 +154,15 @@ public:
         return &fromSocket(s)->data;
     }
 
+    static void onSSLError(us_socket_t *s, const char *code, const char *message) {
+        if (!us_socket_is_closed(s)) {
+            HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
+            if (httpContextData->onTlsClientError) {
+                httpContextData->onTlsClientError(s, code, message);
+            }
+        }
+    }
+
 private:
     /* ── vtable handlers ─────────────────────────────────────────────────── */
 
@@ -163,12 +172,15 @@ private:
             HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
             // Set per-socket authorization status
             auto *httpResponseData = reinterpret_cast<HttpResponseData<SSL> *>(us_socket_ext(s));
-            if(httpContextData->flags.rejectUnauthorized) {
-                if(!success || verify_error.error != 0) {
-                    // we failed to handshake, close the socket
-                    us_socket_close(s, 0, nullptr);
-                    return;
+            if (!success || (httpContextData->flags.rejectUnauthorized && verify_error.error != 0)) {
+                if (!httpResponseData->inPreHandshakeFilter && httpContextData->onTlsClientError) {
+                    const char *code = verify_error.code ? verify_error.code : "ERR_TLS_HANDSHAKE_FAILED";
+                    const char *msg = verify_error.reason ? verify_error.reason : "TLS handshake failed";
+                    httpContextData->onTlsClientError(s, code, msg);
                 }
+                // we failed to handshake, close the socket
+                us_socket_close(s, 0, nullptr);
+                return;
             }
             /* This bit backs node's `socket._secureEstablished` (via
              * JSNodeHTTPServerSocket::isAuthorized → handle.secureEstablished),
@@ -193,24 +205,37 @@ private:
 
     static us_socket_t *onOpen(us_socket_t *s, int /*is_client*/, char * /*ip*/, int /*ip_length*/) {
         /* Init socket ext */
-        new (us_socket_ext(s)) HttpResponseData<SSL>;
+        auto *httpResponseData = new (us_socket_ext(s)) HttpResponseData<SSL>;
+        httpResponseData->isIdle = true;
         /* Any connected socket should timeout until it has a request */
         ((HttpResponse<SSL> *) s)->resetTimeout();
         s->flags.allow_half_open = 1;
+        s->no_defer_eof_on_pause = 1;
 
-        if(!SSL) {
+        if (!SSL) {
             /* Call filter */
             HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
             ((AsyncSocketData<SSL> *) us_socket_ext(s))->filteredOpen = true;
             for (auto &f : httpContextData->filterHandlers) {
                 f((HttpResponse<SSL> *) s, 1);
             }
+        } else {
+            /* Pre-handshake filter check (e.g. blockList) before TLS handshake */
+            HttpContextData<SSL> *httpContextData = getSocketContextDataS(s);
+            httpResponseData->inPreHandshakeFilter = true;
+            for (auto &f : httpContextData->filterHandlers) {
+                f((HttpResponse<SSL> *) s, 0);
+                if (us_socket_is_closed(s)) {
+                    return s;
+                }
+            }
+            httpResponseData->inPreHandshakeFilter = false;
         }
 
         return s;
     }
 
-    static us_socket_t *onClose(us_socket_t *s, int /*code*/, void * /*reason*/) {
+    static us_socket_t *onClose(us_socket_t *s, int code, void * /*reason*/) {
         ((AsyncSocket<SSL> *)s)->uncorkWithoutSending();
 
         /* Get socket ext */
@@ -238,7 +263,15 @@ private:
         }
 
         if (httpResponseData->socketData && httpContextData->onSocketClosed) {
-            httpContextData->onSocketClosed(httpResponseData->socketData, SSL, s);
+            int closeReason = 0;
+            if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN
+                && code != LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET
+                && code != LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN) {
+                closeReason = 3;
+            } else if (httpResponseData->state & HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN) {
+                closeReason = (httpResponseData->state & HttpResponseData<SSL>::HTTP_NODE_EOF_PARSE_ERROR) ? 2 : 1;
+            }
+            httpContextData->onSocketClosed(httpResponseData->socketData, SSL, s, closeReason);
         }
         /* Signal broken HTTP request only if we have a pending request */
         if (httpResponseData->onAborted != nullptr && httpResponseData->userData != nullptr) {
@@ -292,7 +325,10 @@ private:
 
         /* The return value is entirely up to us to interpret. The HttpParser cares only for whether the returned value is DIFFERENT from passed user */
 
-        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData](void *s, HttpRequest *httpRequest) -> void * {
+        const bool hadIncompleteHeaders = httpResponseData->hasIncompleteHeaders();
+        bool dispatchedRequest = false;
+
+        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData, &dispatchedRequest](void *s, HttpRequest *httpRequest) -> void * {
 
             HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
 
@@ -362,6 +398,7 @@ private:
             }
 
             /* Route the method and URL */
+            dispatchedRequest = true;
             selectedRouter->getUserData() = {(HttpResponse<SSL> *) s, httpRequest};
             if (!selectedRouter->route(httpRequest->getCaseSensitiveMethod(), httpRequest->getUrl())) {
                 /* We have to force close this socket as we have no handler for it */
@@ -423,7 +460,18 @@ private:
                 }
 
                 /* We might respond in the handler, so do not change timeout after this */
-                httpResponseData->inStream(static_cast<HttpResponse<SSL>*>(user), data.data(), data.length(), fin, httpResponseData->userData);
+                if (fin) {
+                    /* If we were given the last data chunk, reset data handler to ensure following
+                     * requests on the same socket won't trigger any previously registered behavior */
+                    auto stream = std::move(httpResponseData->inStream);
+                    httpResponseData->inStream = nullptr;
+                    if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0 && !httpResponseData->hasIncompleteMessage()) {
+                        httpResponseData->isIdle = true;
+                    }
+                    stream(static_cast<HttpResponse<SSL>*>(user), data.data(), data.length(), fin, httpResponseData->userData);
+                } else {
+                    httpResponseData->inStream(static_cast<HttpResponse<SSL>*>(user), data.data(), data.length(), fin, httpResponseData->userData);
+                }
 
                 /* Was the socket closed? */
                 if (us_socket_is_closed((struct us_socket_t *) user)) {
@@ -434,17 +482,15 @@ private:
                 if (us_socket_is_shut_down((us_socket_t *) user) && !((us_socket_t *) user)->flags.allow_half_open) {
                     return nullptr;
                 }
-
-                /* If we were given the last data chunk, reset data handler to ensure following
-                 * requests on the same socket won't trigger any previously registered behavior */
-                if (fin) {
-                    httpResponseData->inStream = nullptr;
-                }
             }
             if (fin && httpResponseData->isUpgradeRequest && httpResponseData->socketData && httpContextData->onSocketData) {
                 httpResponseData->isConnectRequest = true;
             }
             return user;
+        }, [httpContextData, httpResponseData](std::string_view name, std::string_view value) {
+            if (httpResponseData->socketData && httpResponseData->inStream && httpResponseData->userData && httpContextData->onTrailer) {
+                httpContextData->onTrailer(httpResponseData->userData, name.data(), name.length(), value.data(), value.length());
+            }
         });
 
         auto httpErrorStatusCode = result.httpErrorStatusCode();
@@ -473,6 +519,15 @@ private:
         auto returnedData = result.returnedData;
         /* We need to uncork in all cases, except for nullptr (closed socket, or upgraded socket) */
         if (returnedData != nullptr) {
+            if (httpResponseData->socketData && httpContextData->onHeadersStart &&
+                !httpErrorStatusCode &&
+                !httpResponseData->isConnectRequest &&
+                !httpResponseData->inStream &&
+                (!hadIncompleteHeaders || dispatchedRequest) &&
+                httpResponseData->hasIncompleteHeaders()) {
+                httpContextData->onHeadersStart(httpResponseData->socketData, SSL, s);
+            }
+
             /* We don't want open sockets to keep the event loop alive between HTTP requests */
             us_socket_unref((us_socket_t *) returnedData);
 
@@ -483,14 +538,20 @@ private:
                 ((HttpResponse<SSL> *) s)->resetTimeout();
             }
 
+            if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0 && !httpResponseData->hasIncompleteMessage() && httpResponseData->inStream == nullptr) {
+                httpResponseData->isIdle = true;
+            }
+
             /* We need to check if we should close this socket here now */
             if (httpResponseData->shouldCloseConnection()) {
-                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
-                    if (((AsyncSocket<SSL> *) s)->getBufferedAmount() == 0) {
-                        ((AsyncSocket<SSL> *) s)->shutdown();
-                        /* We need to force close after sending FIN since we want to hinder
-                         * clients from keeping to send their huge data */
-                        ((AsyncSocket<SSL> *) s)->close();
+                if (!(s->flags.allow_half_open && (httpResponseData->inStream != nullptr || httpResponseData->hasIncompleteMessage()))) {
+                    if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
+                        if (((AsyncSocket<SSL> *) s)->getBufferedAmount() == 0) {
+                            ((AsyncSocket<SSL> *) s)->shutdown();
+                            /* We need to force close after sending FIN since we want to hinder
+                             * clients from keeping to send their huge data */
+                            ((AsyncSocket<SSL> *) s)->close();
+                        }
                     }
                 }
             }
@@ -622,7 +683,13 @@ private:
         auto *httpContextData = getSocketContextDataS(s);
         if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketData) {
             httpContextData->onSocketData(httpResponseData->socketData, SSL, s, "", 0, true);
-            return s;
+            if (!us_socket_is_shut_down(s)) {
+                return s;
+            }
+        }
+        httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
+        if (httpResponseData->hasIncompleteMessage() && !httpResponseData->isDrainingBeforeClose() && !httpResponseData->isUpgradeRequest) {
+            httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_EOF_PARSE_ERROR;
         }
         uint32_t state = httpResponseData->state;
         bool tryEndTail = (state & HttpResponseData<SSL>::HTTP_END_CALLED)
@@ -630,7 +697,6 @@ private:
         bool doneButBuffered = !(state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
             && asyncSocket->getBufferedAmount() > 0;
         if (tryEndTail || doneButBuffered) {
-            httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
             return s;
         }
         asyncSocket->uncorkWithoutSending();

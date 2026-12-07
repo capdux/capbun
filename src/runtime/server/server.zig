@@ -39,6 +39,7 @@ comptime {
     _ = NodeHTTPResponse.create;
     _ = @export((&jsc.host_fn.wrap4(Server__setAppFlags_)), .{ .name = "Server__setAppFlags" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnClientError_)), .{ .name = "Server__setOnClientError" });
+    _ = @export((&jsc.host_fn.wrap3(Server__setOnTlsClientError_)), .{ .name = "Server__setOnTlsClientError" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnConnection_)), .{ .name = "Server__setOnConnection" });
     _ = @export((&jsc.host_fn.wrap3(Server__setMaxHTTPHeaderSize_)), .{ .name = "Server__setMaxHTTPHeaderSize" });
     _ = @export((&jsc.host_fn.wrap3(Server__setMaxHeadersCount_)), .{ .name = "Server__setMaxHeadersCount" });
@@ -1600,6 +1601,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
     base_url_string_for_joining: []const u8 = "",
     config: ServerConfig = ServerConfig{  },
     pending_requests: usize = 0,
+    active_connection_count: usize = 0,
     request_pool_allocator: *RequestContext.RequestContextStackAllocator = undefined,
     h3_request_pool_allocator: if (has_h3) *H3RequestContext.RequestContextStackAllocator else void = (if (has_h3) undefined else ({
 })),
@@ -1618,6 +1620,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
     dev_server: ?*bun.bake.DevServer,
     user_routes: std.ArrayListUnmanaged(UserRoute) = .{},
     on_clienterror: jsc.Strong.Optional = .empty,
+    on_tls_clienterror: jsc.Strong.Optional = .empty,
     on_connection: jsc.Strong.Optional = .empty,
     inspector_server_id: jsc.Debugger.DebuggerId = .init(0),
 
@@ -1659,6 +1662,27 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSErr
 pub fn jsValueAssertAlive(server: *ThisServer) jsc.JSValue {
             _ = bun.assert(server.js_value.isNotEmpty());
             return (server.js_value.tryGet()).?;
+    }
+
+pub fn jsValueForDispatch(self: @This()) ?jsc.JSValue {
+            if (self.flags.terminated) {
+                return null;
+            }
+            if (self.js_value.tryGet()) |val| {
+                _ = &val;
+                if ((val != .zero)) {
+                    return val;
+                }
+            }
+            return null;
+    }
+
+pub fn onWebSocketClosed(ptr: *anyopaque) void {
+            const srv: *ThisServer = (blk: {
+            break :blk @ptrCast(@alignCast(ptr));
+
+});
+            _ = srv.deinitIfWeCan();
     }
 
 pub fn requestIP(self: *@This(), request: *jsc.WebCore.Request) bun.JSError!jsc.JSValue {
@@ -2211,6 +2235,7 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                 } else {
                     _ = (ws.*).unprotect();
                 }
+                new_config.websocket = null;
             }
             if (self.dev_server) |dev_server| {
                 _ = &dev_server;
@@ -2226,12 +2251,14 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
             }
             _ = static_routes.deinit();
             self.config.static_routes = new_config.static_routes;
+            new_config.static_routes = .init(bun.default_allocator);
             for (self.config.negative_routes.items) |route| {
                 _ = &route;
                 _ = bun.default_allocator.free(route);
             }
             _ = self.config.negative_routes.clearAndFree();
             self.config.negative_routes = new_config.negative_routes;
+            new_config.negative_routes = .init(bun.default_allocator);
             if (new_config.had_routes_object) {
                 for (self.config.user_routes_to_build.items) |*route| {
                     _ = &route;
@@ -2239,6 +2266,7 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                 }
                 _ = self.config.user_routes_to_build.clearAndFree();
                 self.config.user_routes_to_build = new_config.user_routes_to_build;
+                new_config.user_routes_to_build = .init(bun.default_allocator);
                 for (self.user_routes.items) |*route| {
                     _ = &route;
                     _ = (route.*).deinit();
@@ -2341,9 +2369,11 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             defer if (!___guard_args_slice_moved) { ___guard_args_slice_moved = true; const __T = @TypeOf(_guard_args_slice); if (@typeInfo(__T) == .optional) { if (_guard_args_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args_slice; _drop_val.__cp_deinit(); } };
             var new_config: ServerConfig = .{};
             _ = &new_config;
+            defer {
+            _ = new_config.deinit();
+            }
             _ = try ServerConfig.fromJS(globalThis, (&new_config), (&args_slice), .{ .allow_bake_config = false, .is_fetch_required = true, .has_user_routes = (self.user_routes.items.len > 0), .has_existing_fetch = (self.config.onRequest != .zero) });
             if (globalThis.hasException()) {
-                _ = new_config.deinit();
                 return error.JSError;
             }
             const on_request_to_protect = new_config.onRequest;
@@ -2505,10 +2535,9 @@ pub fn closeIdleConnections(self: *@This(), globalObject: *jsc.JSGlobalObject, c
             _ = &globalObject;
             _ = &callframe;
             if ((self.app == null)) {
-                return JSValue.js_undefined;
+                return JSValue.jsNumber(0);
             }
-            _ = self.app.?.closeIdleConnections(false);
-            return JSValue.js_undefined;
+            return JSValue.jsNumber(self.app.?.closeIdleConnections(false));
     }
 
 pub fn stopFromJS(self: *@This(), abruptly: ?JSValue) jsc.JSValue {
@@ -2787,7 +2816,7 @@ pub fn getAllClosedPromise(self: *@This(), globalThis: *jsc.JSGlobalObject) jsc.
             if (prom.strong.has()) {
                 return prom.value();
             }
-            if ((((!self.hasListener()) and (self.pending_requests == 0)) and (!self.hasActiveWebSockets()))) {
+            if (((((!self.hasListener()) and (self.pending_requests == 0)) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets()))) {
                 return jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
             }
             prom.* = jsc.JSPromise.Strong.init(globalThis);
@@ -2799,15 +2828,20 @@ pub fn deinitIfWeCan(self: *@This()) void {
                 _ = httplog("deinitIfWeCan. requests={d}, listener={s}, websockets={s}, has_handled_all_closed_promise={}, all_closed_promise={s}, has_js_deinited={}", .{ self.pending_requests, (if ((self.listener == null)) "null" else "some"), (if (self.hasActiveWebSockets()) "active" else "no"), self.flags.has_handled_all_closed_promise, (if (self.all_closed_promise.strong.has()) "has" else "no"), (self.js_value == .finalized) });
             }
             const vm = self.globalThis.bunVM();
-            if ((((((self.pending_requests == 0) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and (!self.flags.has_handled_all_closed_promise)) and self.all_closed_promise.strong.has())) {
+            if (((((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets())) and (!self.flags.has_handled_all_closed_promise)) and self.all_closed_promise.strong.has())) {
                 _ = httplog("schedule other promise", .{});
                 self.flags.has_handled_all_closed_promise = true;
                 _ = ServerAllConnectionsClosedTask.schedule(.{ .globalObject = self.globalThis, .promise = .{ .strong = .create(self.all_closed_promise.value(), self.globalThis) }, .tracker = jsc.Debugger.AsyncTaskTracker.init(vm) }, vm);
             }
-            if ((((self.pending_requests == 0) and (!self.hasListener())) and (!self.hasActiveWebSockets()))) {
+            if (((((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasListener())) and (!self.hasActiveWebSockets()))) {
+                if (self.js_value.isNotEmpty()) {
+                    _ = self.js_value.downgrade();
+                }
                 if (self.config.websocket) |*ws| {
                     _ = &ws;
                     (ws.*).handler.app = null;
+                    (ws.*).handler.server_ptr = null;
+                    (ws.*).handler.on_connection_closed = null;
                     _ = (ws.*).unprotect();
                     self.config.websocket = null;
                 }
@@ -2869,9 +2903,11 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                 }
                 if ((!abrupt)) {
                     _ = listener.close();
-                    if (self.app) |app| {
-                        _ = &app;
-                        _ = app.closeIdleConnections(true);
+                    if ((!self.config.is_node_http)) {
+                        if (self.app) |app| {
+                            _ = &app;
+                            _ = app.closeIdleConnections(true);
+                        }
                     }
                 }
             } else {
@@ -2892,6 +2928,8 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                 if (self.config.websocket) |*ws| {
                     _ = &ws;
                     (ws.*).handler.app = null;
+                    (ws.*).handler.server_ptr = null;
+                    (ws.*).handler.on_connection_closed = null;
                 }
                 self.flags.terminated = true;
                 if (self.active_dispatch_ctx) |ctx| {
@@ -2913,9 +2951,6 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
     }
 
 pub fn stop(self: *@This(), abrupt: bool) void {
-            if (self.js_value.isNotEmpty()) {
-                _ = self.js_value.downgrade();
-            }
             if ((self.config.allow_hot and (self.config.id.len > 0))) {
                 if (self.globalThis.bunVM().hotMap()) |hot| {
                     _ = &hot;
@@ -2960,6 +2995,7 @@ pub fn notifyInspectorServerStopped(self: *@This()) void {
 
 pub fn deinit(self: *@This()) void {
             _ = httplog("deinit", .{});
+            _ = self.unref();
             if (self.vm.test_isolation_enabled) {
                 if (self.vm.rare_data) |rare| {
                     _ = &rare;
@@ -2980,6 +3016,7 @@ pub fn deinit(self: *@This()) void {
             }
             _ = self.config.deinit();
             _ = self.on_clienterror.deinit();
+            _ = self.on_tls_clienterror.deinit();
             _ = self.on_connection.deinit();
             if (comptime has_h3) {
                 if (self.h3_app) |h3a| {
@@ -3228,6 +3265,9 @@ pub fn unref(self: *@This()) void {
 
 pub fn doRef(self: *@This(), _: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             const this_value = callframe.this();
+            if ((((((!self.hasListener()) and (self.pending_requests == 0)) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets())) or self.flags.terminated)) {
+                return this_value;
+            }
             _ = self.ref();
             return this_value;
     }
@@ -3354,6 +3394,12 @@ pub fn onPendingRequest(self: *@This()) void {
     }
 
 pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: *App.Response, upgrade_ctx: ?*uws.WebSocketUpgradeContext) void {
+            const maybe_this_object = self.jsValueForDispatch();
+            if ((maybe_this_object == null)) {
+                _ = resp.writeStatus("503 Service Unavailable");
+                _ = resp.endWithoutBody(true);
+                return;
+            }
             _ = self.onPendingRequest();
             if (comptime Environment.isDebug) {
                 _ = self.vm.eventLoop().debug.enter();
@@ -3368,7 +3414,7 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
             _ = req.setYield(false);
             _ = resp.timeout(self.config.idleTimeout);
             const globalThis = self.globalThis;
-            const thisObject: JSValue = ((self.js_value.tryGet()) orelse (.js_undefined));
+            const thisObject: JSValue = maybe_this_object.?;
             const vm = self.vm;
             var node_http_response: ?*NodeHTTPResponse = null;
             _ = &node_http_response;
@@ -3486,6 +3532,9 @@ _ = vm.uncaughtException(globalThis, err, (http_result == .rejection));
                         }
                     }
                 }
+                if ((node_response.upgrade_context.request != null)) {
+                    _ = node_response.upgrade_context.preserveWebSocketHeadersIfNeeded();
+                }
             }
     }
 
@@ -3587,7 +3636,7 @@ pub fn onRequest(self: *@This(), req: *uws.Request, resp: *App.Response) void {
     }
 
 pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ctx.Resp) void {
-            if ((!self.vm.scriptAllowed())) {
+            if (((!self.vm.scriptAllowed()) or (self.jsValueForDispatch() == null))) {
                 _ = resp.writeStatus("503 Service Unavailable");
                 _ = resp.endWithoutBody((comptime (!Ctx.is_h3)));
                 return;
@@ -4009,6 +4058,8 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
                 _ = &websocket;
                 (websocket.*).globalObject = self.globalThis;
                 (websocket.*).handler.app = self.app;
+                (websocket.*).handler.server_ptr = self;
+                (websocket.*).handler.on_connection_closed = ThisServer.onWebSocketClosed;
                 (websocket.*).handler.flags.ssl = ssl_enabled;
             }
             var star_methods_covered_by_user = bun.http.Method.Set.initEmpty();
@@ -4326,6 +4377,7 @@ else => {
                 return .zero;
 });
                 self.app = ssl_app;
+                _ = ssl_app.filter(ThisServer.onConnectionFilter, self);
                 if (comptime has_h3) {
                     if (self.config.http3) {
                         self.h3_app = ((uws.H3.App.create(ssl_options, self.config.idleTimeout)) orelse {
@@ -4434,6 +4486,7 @@ else => {
                 return .zero;
 });
                 self.app = plain_app;
+                _ = plain_app.filter(ThisServer.onConnectionFilter, self);
                 route_list_value = self.setRoutes();
             }
             if ((self.config.onNodeHTTPRequest != .zero)) {
@@ -4556,25 +4609,52 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             }
     }
 
-pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
-            if ((opened != 1)) {
-                return;
+pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []const u8, message: []const u8) void {
+            if (self.on_tls_clienterror.get()) |callback| {
+                _ = &callback;
+                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
+                if (node_socket.isUndefinedOrNull()) {
+                    return;
+                }
+                const code_str = (blk_catch_45: { break :blk_catch_45 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_45| { _ = &__ce_45; return; }); });
+                const msg_str = (blk_catch_46: { break :blk_catch_46 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_46| { _ = &__ce_46; return; }); });
+                const loop = self.globalThis.bunVM().eventLoop();
+                _ = loop.enter();
+                defer {
+                _ = loop.exit();
+                }
+                if (callback.call(self.globalThis, .js_undefined, (&.{ node_socket, code_str, msg_str }))) |_| {} else |e| { _ = &e; _ = self.globalThis.reportActiveExceptionAsUnhandled(e); }
             }
+    }
+
+pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
             const ud = ((user_data) orelse { return; });
             const srv: *ThisServer = (blk: {
             break :blk @ptrCast(@alignCast(ud));
 
 });
+            if ((opened == -1)) {
+                srv.active_connection_count = (srv.active_connection_count -| 1);
+                _ = srv.deinitIfWeCan();
+                return;
+            }
+            if (((opened != 1) and (opened != 0))) {
+                return;
+            }
+            const is_pre_handshake = (opened == 0);
+            if ((!is_pre_handshake)) {
+                srv.active_connection_count = (srv.active_connection_count + 1);
+            }
             if (srv.flags.terminated) {
                 return;
             }
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
+                const node_socket = (blk_catch_48: { break :blk_catch_48 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
                 break :blk @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
+}), srv.globalThis })) catch |__ce_48| { _ = &__ce_48; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
@@ -4583,7 +4663,7 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
                 defer {
                 _ = loop.exit();
                 }
-                if (callback.call(srv.globalThis, .js_undefined, (&.{ node_socket }))) |_| {} else |e| { _ = &e; _ = srv.globalThis.reportActiveExceptionAsUnhandled(e); }
+                if (callback.call(srv.globalThis, .js_undefined, (&.{ node_socket, JSValue.jsBoolean(is_pre_handshake) }))) |_| {} else |e| { _ = &e; _ = srv.globalThis.reportActiveExceptionAsUnhandled(e); }
             }
     }
     pub const js = (switch (protocol_enum) {
@@ -4667,6 +4747,9 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
         }
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
             if (srv.app) |app| {
                 _ = &app;
                 _ = srv.on_clienterror.deinit();
@@ -4676,6 +4759,9 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
                 if (srv.app) |app| {
                     _ = &app;
                     _ = srv.on_clienterror.deinit();
@@ -4685,6 +4771,9 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
+                    if ((!srv.config.is_node_http)) {
+                        return JSValue.js_undefined;
+                    }
                     if (srv.app) |app| {
                         _ = &app;
                         _ = srv.on_clienterror.deinit();
@@ -4694,12 +4783,62 @@ pub fn Server__setOnClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JS
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
+                        if ((!srv.config.is_node_http)) {
+                            return JSValue.js_undefined;
+                        }
                         if (srv.app) |app| {
                             _ = &app;
                             _ = srv.on_clienterror.deinit();
                             srv.on_clienterror = jsc.Strong.Optional.create(callback, globalThis);
                             _ = app.onClientError(srv, DebugHTTPSServer.onClientErrorCallback);
                         }
+                    } else {
+                        _ = bun.debugAssert(false);
+                    }
+                }
+            }
+        }
+        return JSValue.js_undefined;
+}
+
+pub fn Server__setOnTlsClientError_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, callback: jsc.JSValue) bun.JSError!jsc.JSValue {
+        if ((!server.isObject())) {
+            return globalThis.throw("Failed to set tlsClientError: The 'this' value is not a Server.", .{});
+        }
+        if ((!callback.isFunction())) {
+            return globalThis.throw("Failed to set tlsClientError: The provided value is not a function.", .{});
+        }
+        if (server.as(HTTPSServer)) |srv| {
+            _ = &srv;
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
+            if (srv.app) |app| {
+                _ = &app;
+                _ = srv.on_tls_clienterror.deinit();
+                srv.on_tls_clienterror = jsc.Strong.Optional.create(callback, globalThis);
+                _ = app.onTlsClientError(srv, HTTPSServer.onTlsClientErrorCallback);
+            }
+        } else {
+            if (server.as(DebugHTTPSServer)) |srv| {
+                _ = &srv;
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
+                if (srv.app) |app| {
+                    _ = &app;
+                    _ = srv.on_tls_clienterror.deinit();
+                    srv.on_tls_clienterror = jsc.Strong.Optional.create(callback, globalThis);
+                    _ = app.onTlsClientError(srv, DebugHTTPSServer.onTlsClientErrorCallback);
+                }
+            } else {
+                if (server.as(HTTPServer)) |srv| {
+                    _ = &srv;
+                    _ = &srv;
+                } else {
+                    if (server.as(DebugHTTPServer)) |srv| {
+                        _ = &srv;
+                        _ = &srv;
                     } else {
                         _ = bun.debugAssert(false);
                     }
@@ -4718,50 +4857,42 @@ pub fn Server__setOnConnection_(globalThis: *jsc.JSGlobalObject, server: jsc.JSV
         }
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
-            if (srv.app) |app| {
-                _ = &app;
-                const first = (srv.on_connection.get() == null);
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
+            if ((srv.app != null)) {
                 _ = srv.on_connection.deinit();
                 srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
-                if (first) {
-                    _ = app.filter(HTTPServer.onConnectionFilter, srv);
-                }
             }
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
-                if (srv.app) |app| {
-                    _ = &app;
-                    const first = (srv.on_connection.get() == null);
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
+                if ((srv.app != null)) {
                     _ = srv.on_connection.deinit();
                     srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
-                    if (first) {
-                        _ = app.filter(HTTPSServer.onConnectionFilter, srv);
-                    }
                 }
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
-                    if (srv.app) |app| {
-                        _ = &app;
-                        const first = (srv.on_connection.get() == null);
+                    if ((!srv.config.is_node_http)) {
+                        return JSValue.js_undefined;
+                    }
+                    if ((srv.app != null)) {
                         _ = srv.on_connection.deinit();
                         srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
-                        if (first) {
-                            _ = app.filter(DebugHTTPServer.onConnectionFilter, srv);
-                        }
                     }
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
-                        if (srv.app) |app| {
-                            _ = &app;
-                            const first = (srv.on_connection.get() == null);
+                        if ((!srv.config.is_node_http)) {
+                            return JSValue.js_undefined;
+                        }
+                        if ((srv.app != null)) {
                             _ = srv.on_connection.deinit();
                             srv.on_connection = jsc.Strong.Optional.create(callback, globalThis);
-                            if (first) {
-                                _ = app.filter(DebugHTTPSServer.onConnectionFilter, srv);
-                            }
                         }
                     } else {
                         _ = bun.debugAssert(false);
@@ -4778,18 +4909,30 @@ pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue
         }
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
             _ = srv.setFlags(require_host_header, use_strict_method_validation);
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
                 _ = srv.setFlags(require_host_header, use_strict_method_validation);
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
+                    if ((!srv.config.is_node_http)) {
+                        return JSValue.js_undefined;
+                    }
                     _ = srv.setFlags(require_host_header, use_strict_method_validation);
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
+                        if ((!srv.config.is_node_http)) {
+                            return JSValue.js_undefined;
+                        }
                         _ = srv.setFlags(require_host_header, use_strict_method_validation);
                     } else {
                         return globalThis.throw("Failed to set timeout: The 'this' value is not a Server.", .{});
@@ -4806,18 +4949,30 @@ pub fn Server__setMaxHTTPHeaderSize_(globalThis: *jsc.JSGlobalObject, server: js
         }
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
             _ = srv.setMaxHTTPHeaderSize(max_header_size);
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
                 _ = srv.setMaxHTTPHeaderSize(max_header_size);
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
+                    if ((!srv.config.is_node_http)) {
+                        return JSValue.js_undefined;
+                    }
                     _ = srv.setMaxHTTPHeaderSize(max_header_size);
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
+                        if ((!srv.config.is_node_http)) {
+                            return JSValue.js_undefined;
+                        }
                         _ = srv.setMaxHTTPHeaderSize(max_header_size);
                     } else {
                         return globalThis.throw("Failed to set maxHeaderSize: The 'this' value is not a Server.", .{});
@@ -4834,18 +4989,30 @@ pub fn Server__setMaxHeadersCount_(globalThis: *jsc.JSGlobalObject, server: jsc.
         }
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
+            if ((!srv.config.is_node_http)) {
+                return JSValue.js_undefined;
+            }
             _ = srv.setMaxHeadersCount(max_headers_count);
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
+                if ((!srv.config.is_node_http)) {
+                    return JSValue.js_undefined;
+                }
                 _ = srv.setMaxHeadersCount(max_headers_count);
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
+                    if ((!srv.config.is_node_http)) {
+                        return JSValue.js_undefined;
+                    }
                     _ = srv.setMaxHeadersCount(max_headers_count);
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
+                        if ((!srv.config.is_node_http)) {
+                            return JSValue.js_undefined;
+                        }
                         _ = srv.setMaxHeadersCount(max_headers_count);
                     } else {
                         return globalThis.throw("Failed to set maxHeadersCount: The 'this' value is not a Server.", .{});

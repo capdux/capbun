@@ -59,6 +59,8 @@ struct MutexUnlockGuard {
     ca: CStringSlice? = null,
     crl: CStringSlice? = null,
     sigalgs: ([*:0]const u8)? = null,
+    ecdh_curve: ([*:0]const u8)? = null,
+    session_timeout: u32 = 0,
 
     secure_options: u32 = 0,
     request_cert: i32 = 0,
@@ -121,9 +123,9 @@ struct MutexUnlockGuard {
             ctx_opts.crl = unsafe { @ptrCast(@constCast(crl.ptr)) };
             ctx_opts.crl_count = @intCast(crl.len);
         }
-        if (_.sigalgs != null) {
-            ctx_opts.sigalgs = _.sigalgs;
-        }
+        if (_.sigalgs != null) ctx_opts.sigalgs = _.sigalgs;
+        if (_.ecdh_curve != null) ctx_opts.ecdh_curve = _.ecdh_curve;
+        ctx_opts.session_timeout = _.session_timeout;
 
         if (_.ssl_ciphers != null) {
             ctx_opts.ssl_ciphers = _.ssl_ciphers;
@@ -176,6 +178,8 @@ struct MutexUnlockGuard {
         if (!stringSlicesEqualOpt(_.ca, other.ca)) return false;
         if (!stringSlicesEqualOpt(_.crl, other.crl)) return false;
         if (!stringsEqualOpt(_.sigalgs, other.sigalgs)) return false;
+        if (!stringsEqualOpt(_.ecdh_curve, other.ecdh_curve)) return false;
+        if (_.session_timeout != other.session_timeout) return false;
         if (_.secure_options != other.secure_options) return false;
         if (_.request_cert != other.request_cert) return false;
         if (_.reject_unauthorized != other.reject_unauthorized) return false;
@@ -203,6 +207,7 @@ struct MutexUnlockGuard {
         freeStrings(&_.ca);
         freeStrings(&_.crl);
         freeString(&_.sigalgs);
+        freeString(&_.ecdh_curve);
         freeString(&_.ssl_ciphers);
         freeString(&_.protos);
     }
@@ -224,6 +229,8 @@ struct MutexUnlockGuard {
             .ca = cloneStrings(_.ca),
             .crl = cloneStrings(_.crl),
             .sigalgs = cloneString(_.sigalgs),
+            .ecdh_curve = cloneString(_.ecdh_curve),
+            .session_timeout = _.session_timeout,
             .secure_options = _.secure_options,
             .request_cert = _.request_cert,
             .reject_unauthorized = _.reject_unauthorized,
@@ -369,6 +376,8 @@ struct MutexUnlockGuard {
             result.sigalgs = sigalgs.toOwnedSliceZ(bun.default_allocator).ptr;
             result.requires_custom_request_ctx = true;
         }
+        if (ecdh_curve := generated.ecdh_curve.get()) { result.ecdh_curve = ecdh_curve.toOwnedSliceZ(bun.default_allocator).ptr; result.requires_custom_request_ctx = true; }
+        if (session_timeout := generated.session_timeout) { result.session_timeout = session_timeout; result.requires_custom_request_ctx = true; }
         result.requires_custom_request_ctx = result.requires_custom_request_ctx ||
             result.ca != null ||
             result.cert != null ||

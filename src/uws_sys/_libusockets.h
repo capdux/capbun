@@ -106,6 +106,7 @@ typedef struct {
     /* 64kb backpressure is probably good */
     unsigned int maxBackpressure;
     bool closeOnBackpressureLimit;
+    bool omitOOMCloseReason;
     /* This one depends on kernel timeouts and is a bad default */
     bool resetIdleTimeoutOnSend;
     /* A good default, esp. for newcomers */
@@ -141,6 +142,12 @@ typedef void (*uws_get_headers_server_handler)(const char* header_name,
     void* user_data);
 
 struct us_loop_t* uws_get_loop();
+
+struct us_socket_t;
+void uws_app_set_on_tls_clienterror(int ssl, uws_app_t* app,
+    void (*handler)(void* user_data, struct us_socket_t* rawSocket, const char* code, const char* message),
+    void* user_data);
+void uws_http_on_ssl_error(struct us_socket_t* s, const char* code, const char* message);
 
 #ifdef __cplusplus
 }

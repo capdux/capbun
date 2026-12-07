@@ -423,7 +423,17 @@ static inline JSC::EncodedJSValue jsStringDecoderPrototypeFunction_writeBody(JSC
 
         return Bun::ERR::INVALID_ARG_TYPE(throwScope, lexicalGlobalObject, "buf"_s, "Buffer, TypedArray, or DataView"_s, buffer);
     }
-    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()), view->byteLength())));
+    uint32_t byteLength = view->byteLength();
+    if (byteLength > 0 && view->isShared()) [[unlikely]] {
+        WTF::Vector<uint8_t, 1024> copy;
+        if (!copy.tryGrow(byteLength)) [[unlikely]] {
+            throwOutOfMemoryError(lexicalGlobalObject, throwScope);
+            return {};
+        }
+        memcpy(copy.begin(), view->vector(), byteLength);
+        RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, copy.begin(), byteLength)));
+    }
+    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()), byteLength)));
 }
 static inline JSC::EncodedJSValue jsStringDecoderPrototypeFunction_endBody(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame, JSStringDecoder* castedThis)
 {
@@ -439,7 +449,17 @@ static inline JSC::EncodedJSValue jsStringDecoderPrototypeFunction_endBody(JSC::
         throwVMTypeError(lexicalGlobalObject, throwScope, "Expected Uint8Array"_s);
         return {};
     }
-    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->end(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()), view->byteLength())));
+    uint32_t byteLength = view->byteLength();
+    if (byteLength > 0 && view->isShared()) [[unlikely]] {
+        WTF::Vector<uint8_t, 1024> copy;
+        if (!copy.tryGrow(byteLength)) [[unlikely]] {
+            throwOutOfMemoryError(lexicalGlobalObject, throwScope);
+            return {};
+        }
+        memcpy(copy.begin(), view->vector(), byteLength);
+        RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->end(vm, lexicalGlobalObject, copy.begin(), byteLength)));
+    }
+    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->end(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()), byteLength)));
 }
 static inline JSC::EncodedJSValue jsStringDecoderPrototypeFunction_textBody(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame, JSStringDecoder* castedThis)
 {
@@ -461,7 +481,17 @@ static inline JSC::EncodedJSValue jsStringDecoderPrototypeFunction_textBody(JSC:
     uint32_t byteLength = view->byteLength();
     if (offset < 0 || static_cast<uint32_t>(offset) >= byteLength)
         RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(JSC::jsEmptyString(vm)));
-    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()) + offset, byteLength - static_cast<uint32_t>(offset))));
+    uint32_t sliceLen = byteLength - static_cast<uint32_t>(offset);
+    if (sliceLen > 0 && view->isShared()) [[unlikely]] {
+        WTF::Vector<uint8_t, 1024> copy;
+        if (!copy.tryGrow(sliceLen)) [[unlikely]] {
+            throwOutOfMemoryError(lexicalGlobalObject, throwScope);
+            return {};
+        }
+        memcpy(copy.begin(), reinterpret_cast<uint8_t*>(view->vector()) + offset, sliceLen);
+        RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, copy.begin(), sliceLen)));
+    }
+    RELEASE_AND_RETURN(throwScope, JSC::JSValue::encode(castedThis->write(vm, lexicalGlobalObject, reinterpret_cast<uint8_t*>(view->vector()) + offset, sliceLen)));
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsStringDecoderPrototypeFunction_write,
@@ -602,8 +632,21 @@ JSC::EncodedJSValue JSStringDecoderConstructor::call(JSC::JSGlobalObject* lexica
         auto clientData = WebCore::clientData(vm);
         JSObject* thisObject = asObject(thisObjValue);
 
-        thisObject->putDirect(vm, clientData->builtinNames().decodePrivateName(), jsObject, JSC::PropertyAttribute::DontEnum | 0);
-        thisObject->putDirect(vm, clientData->builtinNames().encodingPublicName(), convertEnumerationToJS<BufferEncodingType>(*lexicalGlobalObject, encoding), JSC::PropertyAttribute::DontEnum | 0);
+        JSC::PropertyDescriptor decodeDesc(jsObject, JSC::PropertyAttribute::DontEnum | 0);
+        bool decodeOk = thisObject->methodTable()->defineOwnProperty(thisObject, lexicalGlobalObject, clientData->builtinNames().decodePrivateName(), decodeDesc, true);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        if (!decodeOk) {
+            throwTypeError(lexicalGlobalObject, throwScope, "Cannot define property"_s);
+            return {};
+        }
+
+        JSC::PropertyDescriptor encodingDesc(convertEnumerationToJS<BufferEncodingType>(*lexicalGlobalObject, encoding), JSC::PropertyAttribute::DontEnum | 0);
+        bool encodingOk = thisObject->methodTable()->defineOwnProperty(thisObject, lexicalGlobalObject, clientData->builtinNames().encodingPublicName(), encodingDesc, true);
+        RETURN_IF_EXCEPTION(throwScope, {});
+        if (!encodingOk) {
+            throwTypeError(lexicalGlobalObject, throwScope, "Cannot define property"_s);
+            return {};
+        }
         return JSC::JSValue::encode(thisObject);
     }
 

@@ -311,12 +311,24 @@ pub fn close(self: *PosixBufferedReader) void {
             _ = self.closeHandle();
     }
 
+pub fn releasePoll(self: *PosixBufferedReader) void {
+            if ((self.handle == .poll)) {
+                if (self.handle.poll.isRegistered()) {
+                    _ = self.handle.poll.unregister(self.loop(), false);
+                }
+                _ = self.handle.poll.deinit();
+                self.handle = .closed;
+            }
+    }
+
 pub fn closeWithoutReporting(self: *PosixBufferedReader) void {
             if ((self.getFd() != bun.invalid_fd)) {
                 _ = bun.assert((!self.flags.closed_without_reporting));
                 self.flags.closed_without_reporting = true;
                 if (self.flags.close_handle) {
                     _ = self.handle.close(self, .{});
+                } else {
+                    _ = self.releasePoll();
                 }
             }
     }
@@ -418,7 +430,13 @@ pub fn done(self: *PosixBufferedReader) void {
 pub fn deinit(self: *PosixBufferedReader) void {
             _ = MaxBuf.removeFromPipereader((&self.maxbuf));
             _ = self.buffer().clearAndFree();
-            _ = self.closeWithoutReporting();
+            if ((!self.flags.closed_without_reporting)) {
+                _ = self.closeWithoutReporting();
+            } else {
+                if ((!self.flags.close_handle)) {
+                    _ = self.releasePoll();
+                }
+            }
     }
 
 pub fn onError(self: *PosixBufferedReader, err_val: bun.sys.Error) void {

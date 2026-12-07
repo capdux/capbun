@@ -26,9 +26,11 @@
 #pragma once
 
 #include "root.h"
+#include "ErrorStackTrace.h"
 #include "JavaScriptCore/ArgList.h"
 #include "JavaScriptCore/JSCJSValue.h"
 #include "JavaScriptCore/JSObject.h"
+#include <optional>
 
 namespace JSC {
 class VM;
@@ -68,7 +70,8 @@ WTF::String formatStackTrace(
     WTF::OrdinalNumber& column,
     WTF::String& sourceURL,
     WTF::Vector<JSC::StackFrame>& stackTrace,
-    JSC::JSObject* errorInstance);
+    JSC::JSObject* errorInstance,
+    std::optional<Zig::FinalizerSafety> finalizerSafety = std::nullopt);
 
 // JSC Host Functions - Error constructor methods
 JSC_DECLARE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace);

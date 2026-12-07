@@ -14,6 +14,7 @@ const { isIP } = require("internal/net/isIP");
 const kOnKeylog = Symbol("onkeylog");
 const kRequestOptions = Symbol("requestOptions");
 const kOrigPush = Symbol("origPush");
+const kFetchSession = Symbol("fetchSession");
 
 function freeSocketErrorListener(err) {
   const socket = this;
@@ -102,7 +103,12 @@ function Agent(options): void {
     let count = freeLen;
     if (this.sockets[name]) count += this.sockets[name].length;
 
+    const hasCustomCheckServerIdentity =
+      typeof this.options?.checkServerIdentity !== "function" &&
+      typeof options?.checkServerIdentity === "function" &&
+      options.checkServerIdentity !== tls().checkServerIdentity;
     if (
+      hasCustomCheckServerIdentity ||
       this.totalSocketCount > this.maxTotalSockets ||
       count > this.maxSockets ||
       freeLen >= this.maxFreeSockets ||
@@ -302,6 +308,7 @@ function installListeners(agent, s, options) {
     // All socket errors end in a close event anyway.
     agent.totalSocketCount--;
     agent.removeSocket(s, options);
+    s.removeListener("agentRemove", onRemove);
   }
   s.on("close", onClose);
 
@@ -459,7 +466,7 @@ Agent.prototype.keepSocketAlive = function keepSocketAlive(socket) {
     const keepAliveHint = res.headers["keep-alive"];
 
     if (keepAliveHint) {
-      const hint = /^timeout=(\d+)/.exec(keepAliveHint)?.[1];
+      const hint = /(?:^|,\s*)timeout=(\d+)/i.exec(keepAliveHint)?.[1];
 
       if (hint) {
         // Let the timer expire before the announced timeout to reduce the likelihood of ECONNRESET errors
@@ -506,6 +513,8 @@ Agent.prototype.destroy = function destroy() {
       }
     }
   }
+  this[kFetchSession]?.close();
+  this[kFetchSession] = undefined;
 };
 
 function setRequestSocket(agent, req, socket) {
@@ -527,5 +536,6 @@ export default {
     proxyEnv: process.env.NODE_USE_ENV_PROXY === "1" ? filterEnvForProxies(process.env) : undefined,
   }),
   kRequestOptions,
+  kFetchSession,
   installListeners,
 };

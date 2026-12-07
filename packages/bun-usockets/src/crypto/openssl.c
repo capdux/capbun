@@ -534,7 +534,7 @@ end:
 
 static int us_verify_callback(int preverify_ok, X509_STORE_CTX *ctx) {
   SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
-  if (ssl && SSL_is_server(ssl) &&
+  if (ssl &&
       (SSL_get_verify_mode(ssl) & SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0 &&
       !preverify_ok) {
     return 0;
@@ -979,6 +979,14 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     }
   }
 
+  if (options.ecdh_curve && options.ecdh_curve[0] != '\0' && strcmp(options.ecdh_curve, "auto") != 0) {
+    if (!SSL_CTX_set1_groups_list(ssl_context, options.ecdh_curve)) {
+      *err = CREATE_BUN_SOCKET_ERROR_INVALID_ECDH_CURVE;
+      ssl_ctx_build_fail(ssl_context);
+      return NULL;
+    }
+  }
+
   if (options.secure_options) {
     SSL_CTX_set_options(ssl_context, options.secure_options);
   }
@@ -992,6 +1000,9 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
   }
 
   SSL_CTX_set_session_cache_mode(ssl_context, SSL_SESS_CACHE_BOTH);
+  if (options.session_timeout > 0) {
+    SSL_CTX_set_timeout(ssl_context, options.session_timeout);
+  }
   SSL_CTX_sess_set_new_cb(ssl_context, us_ssl_new_session_cb);
   us_ssl_ctx_reject_blocked_keys(ssl_context);
 
@@ -1090,6 +1101,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_is_server = is_client ? 0 : 1;
   s->ssl_io_depth = 0;
   s->ssl_detach_pending = 0;
+  s->ssl_received_eof = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1309,7 +1321,7 @@ static int ssl_handle_shutdown(struct us_socket_t *s) {
       s->ssl_fatal_error = 1;
       return 1;
     }
-    return ret == 1;
+    return ret == 1 || s->ssl_received_eof;
   }
   return 1;
 }
@@ -1325,7 +1337,7 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
   ssl_update_handshake(s);
   if (ssl_gone(s)) return s;
 
-  if (s->ssl_handshake_state != HANDSHAKE_COMPLETED) {
+  if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && !s->ssl_fatal_error) {
     /* Surface ECONNRESET-style handshake failure exactly once so callers
      * (fetch, sockets) don't each have to check on_close themselves. */
     ssl_trigger_handshake_econnreset(s);
@@ -1447,11 +1459,41 @@ struct us_socket_t *us_internal_ssl_on_close(struct us_socket_t *s, int code, vo
 
 struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
   ssl_set_loop_data(s);
+  s->ssl_received_eof = 1;
   if (!ssl_gone(s) && !(SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
     if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
       return s;
     }
     return us_dispatch_end(s);
+  }
+  /* If a TLS Alert arrived right before TCP FIN while the handshake was still
+   * in progress, drain any pending buffered data in BoringSSL/rbio so the
+   * ERR_SSL_*_ALERT_* error is surfaced instead of a generic ECONNRESET. */
+  if (!ssl_gone(s) && s->ssl_handshake_state != HANDSHAKE_COMPLETED && s_ssl(s)) {
+    BIO *rbio = SSL_get_rbio(s_ssl(s));
+    if ((rbio && BIO_pending(rbio) > 0) || SSL_pending(s_ssl(s)) > 0) {
+      s->ssl_io_depth++;
+      int result = SSL_do_handshake(s_ssl(s));
+      s->ssl_io_depth--;
+      if (s->ssl_detach_pending && s->ssl_io_depth == 0) {
+        us_internal_ssl_detach(s);
+        return NULL;
+      }
+      if (ssl_gone(s)) return NULL;
+      if (result <= 0) {
+        int err = SSL_get_error(s_ssl(s), result);
+        if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
+          unsigned long ssl_err = ERR_peek_error();
+          ERR_clear_error();
+          if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+              us_internal_ssl_verify_error(s).error == 0) {
+            s->ssl_fatal_error = 1;
+            ssl_dispatch_protocol_error(s, ssl_err);
+            if (ssl_gone(s)) return NULL;
+          }
+        }
+      }
+    }
   }
   /* TCP FIN under TLS — send our close_notify (if not already) and raw-close. */
   return ssl_close(s, 0, NULL);
@@ -1586,11 +1628,6 @@ restart:
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
-            s->ssl_fatal_error = 1;
-            ssl_trigger_handshake_econnreset(s);
-            if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
@@ -1600,6 +1637,11 @@ restart:
             }
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
                      has_peer_cert &&

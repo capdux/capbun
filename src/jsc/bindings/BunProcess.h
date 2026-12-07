@@ -14,6 +14,7 @@ namespace Bun {
 using namespace JSC;
 
 extern "C" int getRSS(size_t* rss);
+unsigned getAvailableProcessorCount();
 
 class Process : public WebCore::JSEventEmitter {
     using Base = WebCore::JSEventEmitter;

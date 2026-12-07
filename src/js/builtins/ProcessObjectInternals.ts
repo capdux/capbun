@@ -438,11 +438,15 @@ export function windowsEnv(
     defineProperty(_, p, attributes) {
       const k = String(p).toUpperCase();
       $assert(typeof p === "string"); // proxy is only string and symbol. the symbol would have thrown by now
-      if (!(k in internalEnv) && !envMapList.includes(p)) {
-        envMapList.push(p);
+      const isNew = !(k in internalEnv);
+      const ok = $Object.$defineProperty(internalEnv, k, attributes);
+      if (ok) {
+        if (isNew && !envMapList.includes(p)) {
+          envMapList.push(p);
+        }
+        editWindowsEnvVar(k, internalEnv[k]);
       }
-      editWindowsEnvVar(k, internalEnv[k]);
-      return $Object.$defineProperty(internalEnv, k, attributes);
+      return ok;
     },
     getOwnPropertyDescriptor(target, p) {
       return typeof p === "string" ? Reflect.getOwnPropertyDescriptor(target, p.toUpperCase()) : undefined;
@@ -572,4 +576,233 @@ export function getFinalization(process: typeof globalThis.process) {
     registerBeforeExit,
     unregister,
   };
+}
+
+export function loadEnvFile(path?: string | Buffer | URL) {
+  if (path === undefined) {
+    path = ".env";
+  } else if (typeof path === "number") {
+    throw $ERR_INVALID_ARG_TYPE("path", ["string", "Buffer", "URL"], path);
+  }
+  const fs = require("node:fs");
+  const parseEnv = $newZigFunction("node_util_binding.zig", "parseEnv", 1);
+  const content = fs.readFileSync(path, "utf8");
+  const parsed = parseEnv(content);
+  const env = globalThis.process.env;
+  for (const key of Object.keys(parsed)) {
+    if (env[key] === undefined) {
+      env[key] = parsed[key];
+    }
+  }
+}
+
+export function createAllowedNodeEnvironmentFlags() {
+  const leadingDashes = /^--?/;
+  const underscores = /_/g;
+
+  const setAdd = Set.prototype.add;
+  const setHas = Set.prototype.has;
+
+  class NodeEnvironmentFlagsSet extends Set<string> {
+    constructor(array: string[]) {
+      super();
+      for (let i = 0; i < array.length; i++) {
+        setAdd.$call(this, array[i]);
+      }
+    }
+
+    add(_value: string) {
+      return this;
+    }
+
+    delete(_value: string) {
+      return false;
+    }
+
+    clear() {}
+
+    has(key: unknown): boolean {
+      if (typeof key === "string") {
+        const eq = key.indexOf("=");
+        let normalized = eq !== -1 ? key.slice(0, eq) : key;
+        normalized = normalized.replace(leadingDashes, "").replace(underscores, "-");
+        if (normalized.startsWith("-")) {
+          return false;
+        }
+        return setHas.$call(this, "--" + normalized) || setHas.$call(this, "-" + normalized);
+      }
+      return false;
+    }
+  }
+
+  const flags = new NodeEnvironmentFlagsSet([
+    "--abort-on-uncaught-exception",
+    "--allow-addons",
+    "--allow-child-process",
+    "--allow-fs-read",
+    "--allow-fs-write",
+    "--allow-inspector",
+    "--allow-wasi",
+    "--allow-worker",
+    "--async-context-frame",
+    "--conditions",
+    "-C",
+    "--cpu-prof",
+    "--cpu-prof-dir",
+    "--cpu-prof-interval",
+    "--cpu-prof-name",
+    "--diagnostic-dir",
+    "--disable-proto",
+    "--disable-warning",
+    "--disallow-code-generation-from-strings",
+    "--dns-result-order",
+    "--enable-fips",
+    "--enable-source-maps",
+    "--env-file",
+    "--env-file-if-exists",
+    "--es-module-specifier-resolution",
+    "--experimental-addon-modules",
+    "--experimental-async-context-frame",
+    "--experimental-default-type",
+    "--experimental-detect-module",
+    "--experimental-eventsource",
+    "--experimental-import-meta-resolve",
+    "--experimental-loader",
+    "--experimental-network-inspection",
+    "--experimental-permission",
+    "--experimental-policy",
+    "--experimental-require-module",
+    "--experimental-sea-config",
+    "--experimental-shadow-realm",
+    "--experimental-specifier-resolution",
+    "--experimental-sqlite",
+    "--experimental-strip-types",
+    "--experimental-test-coverage",
+    "--experimental-test-isolation",
+    "--experimental-test-module-mocks",
+    "--experimental-transform-types",
+    "--experimental-vm-modules",
+    "--experimental-wasi-unstable-preview1",
+    "--experimental-wasm-modules",
+    "--experimental-websocket",
+    "--expose-gc",
+    "--force-fips",
+    "--frozen-intrinsics",
+    "--heap-prof",
+    "--heap-prof-dir",
+    "--heap-prof-interval",
+    "--heap-prof-name",
+    "--heapsnapshot-near-heap-limit",
+    "--heapsnapshot-signal",
+    "--http-parser",
+    "--huge-max-old-space-size",
+    "--icu-data-dir",
+    "--import",
+    "--input-type",
+    "--insecure-http-parser",
+    "--inspect",
+    "--inspect-brk",
+    "--inspect-port",
+    "--inspect-publish-uid",
+    "--inspect-wait",
+    "--interpreted-frames-native-stack",
+    "--jitless",
+    "--loader",
+    "--localstorage-file",
+    "--max-http-header-size",
+    "--max-old-space-size",
+    "--max-semi-space-size",
+    "--network-family-autoselection-attempt-timeout",
+    "--no-addons",
+    "--no-async-context-frame",
+    "--no-deprecation",
+    "--no-experimental-detect-module",
+    "--no-experimental-fetch",
+    "--no-experimental-global-customevent",
+    "--no-experimental-global-navigator",
+    "--no-experimental-global-webcrypto",
+    "--no-experimental-repl-await",
+    "--no-experimental-require-module",
+    "--no-experimental-sqlite",
+    "--no-experimental-strip-types",
+    "--no-experimental-websocket",
+    "--no-expose-gc",
+    "--no-force-async-hooks-checks",
+    "--no-global-search-paths",
+    "--no-network-family-autoselection",
+    "--no-warnings",
+    "--node-memory-debug",
+    "--openssl-config",
+    "--openssl-legacy-provider",
+    "--openssl-shared-config",
+    "--pending-deprecation",
+    "--perf-basic-prof",
+    "--perf-basic-prof-only-functions",
+    "--perf-prof",
+    "--perf-prof-unwinding-info",
+    "--permission",
+    "--preserve-symlinks",
+    "--preserve-symlinks-main",
+    "--prof-process",
+    "--redirect-warnings",
+    "--report-compact",
+    "--report-directory",
+    "--report-filename",
+    "--report-on-fatalerror",
+    "--report-on-signal",
+    "--report-signal",
+    "--report-uncaught-exception",
+    "--require",
+    "-r",
+    "--secure-heap",
+    "--secure-heap-min",
+    "--stack-trace-limit",
+    "--test",
+    "--test-concurrency",
+    "--test-coverage-branches",
+    "--test-coverage-exclude",
+    "--test-coverage-functions",
+    "--test-coverage-include",
+    "--test-coverage-lines",
+    "--test-force-exit",
+    "--test-name-pattern",
+    "--test-only",
+    "--test-reporter",
+    "--test-reporter-destination",
+    "--test-rerun-failures",
+    "--test-shard",
+    "--test-skip-pattern",
+    "--test-timeout",
+    "--test-update-snapshots",
+    "--throw-deprecation",
+    "--title",
+    "--tls-cipher-list",
+    "--tls-max-v1.2",
+    "--tls-max-v1.3",
+    "--tls-min-v1.0",
+    "--tls-min-v1.1",
+    "--tls-min-v1.2",
+    "--tls-min-v1.3",
+    "--trace-deprecation",
+    "--trace-exit",
+    "--trace-sigint",
+    "--trace-sync-io",
+    "--trace-tls",
+    "--trace-uncaught",
+    "--trace-warnings",
+    "--track-heap-objects",
+    "--unhandled-rejections",
+    "--use-bundled-ca",
+    "--use-openssl-ca",
+    "--v8-pool-size",
+    "--watch",
+    "--watch-path",
+    "--watch-preserve-output",
+    "--zero-fill-buffers",
+  ]);
+
+  Object.freeze(flags);
+  Object.freeze(NodeEnvironmentFlagsSet.prototype);
+  Object.freeze(NodeEnvironmentFlagsSet);
+  return flags;
 }

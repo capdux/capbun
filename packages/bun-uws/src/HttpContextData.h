@@ -46,8 +46,11 @@ private:
     using OnSocketDataCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket, const char *data, int length, bool last);
     using OnSocketDrainCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket);
     using OnSocketUpgradedCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket);
+    using OnHeadersStartCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket);
+    using OnTrailerCallback = void (*)(void *userData, const char *name, size_t nameLength, const char *value, size_t valueLength);
     using OnClientErrorCallback = MoveOnlyFunction<void(int is_ssl, struct us_socket_t *rawSocket, uWS::HttpParserError errorCode, char *rawPacket, int rawPacketLength)>;
-    using OnSocketClosedCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket);
+    using OnTlsClientErrorCallback = MoveOnlyFunction<void(struct us_socket_t *rawSocket, const char *code, const char *message)>;
+    using OnSocketClosedCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket, int closeReason);
 
     MoveOnlyFunction<void(const char *hostname)> missingServerNameHandler;
 
@@ -68,7 +71,10 @@ private:
     OnSocketDrainCallback onSocketDrain = nullptr;
     OnSocketDataCallback onSocketData = nullptr;
     OnSocketUpgradedCallback onSocketUpgraded = nullptr;
+    OnHeadersStartCallback onHeadersStart = nullptr;
+    OnTrailerCallback onTrailer = nullptr;
     OnClientErrorCallback onClientError = nullptr;
+    OnTlsClientErrorCallback onTlsClientError = nullptr;
 
     uint64_t maxHeaderSize = 0; // 0 means no limit
     uint64_t maxHeadersCount = 0; // 0 means no limit (bounded by UWS_HTTP_MAX_HEADERS_COUNT)

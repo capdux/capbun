@@ -288,6 +288,8 @@ struct us_socket_t {
    * defers SSL_free until the active BoringSSL call unwinds. */
   unsigned char ssl_io_depth;
   unsigned char ssl_detach_pending : 1;
+  unsigned char ssl_received_eof : 1;
+  unsigned char no_defer_eof_on_pause : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach

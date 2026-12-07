@@ -154,7 +154,7 @@ public:
     /* Closes this connection if it is idle: no request is being received, and no response is in flight or queued. Returns whether it closed it. */
     bool closeIfIdle() {
         HttpResponseData<SSL> *data = getHttpResponseData();
-        if (!data->isIdle) {
+        if (!data->isIdle || Super::getBufferedAmount() != 0 || data->hasIncompleteMessage() || data->inStream != nullptr) {
             return false;
         }
         Super::close();

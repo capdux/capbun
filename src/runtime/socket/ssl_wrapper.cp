@@ -350,6 +350,7 @@ pub fn SSLWrapper(comptime T: type): type {
 
             if (result <= 0) {
                 const ssl_err = BoringSSL.SSL_get_error(ssl, result);
+                const err_code = BoringSSL.ERR_peek_error();
                 BoringSSL.ERR_clear_error();
                 if (ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN) {
                     _.flags.received_ssl_shutdown = true;
@@ -359,6 +360,30 @@ pub fn SSLWrapper(comptime T: type): type {
                     return false;
                 }
                 if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
+                    if (ssl_err == BoringSSL.SSL_ERROR_SSL && err_code != 0 && BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL && _.getVerifyError().error_no == 0) {
+                        _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
+                        _.flags.fatal_error = true;
+                        if (on_err := _.handlers.onSSLError) {
+                            let msg_buf: [256]u8 = undefined;
+                            let code_buf: [128]u8 = undefined;
+                            * = BoringSSL.ERR_error_string_n(err_code, &msg_buf, msg_buf.len);
+                            let code_ptr: [*:0]const u8 = "EPROTO";
+                            if (reason_ptr := BoringSSL.ERR_reason_error_string(err_code)) {
+                                const reason = std.mem.span(reason_ptr);
+                                if (!std.mem.eql(u8, reason, "NO_RENEGOTIATION")) {
+                                    if (formatted := std.fmt.bufPrintZ(&code_buf, "ERR_SSL_{s}", .{reason}) catch null) {
+                                        code_ptr = formatted.ptr;
+                                    }
+                                }
+                            }
+                            const msg_ptr: [*:0]const u8 = unsafe { @ptrCast(&msg_buf) };
+                            on_err(_.handlers.ctx, code_ptr, msg_ptr);
+                            if (_.ssl == null || _.flags.closed_notified) return false;
+                        }
+                        _.triggerCloseCallback();
+                        return false;
+                    }
+
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
 
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;

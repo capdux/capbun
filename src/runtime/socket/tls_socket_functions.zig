@@ -294,25 +294,9 @@ pub fn isSelfIssuedX509(cert: *const BoringSSL.X509) bool {
         return (BoringSSL.X509_NAME_cmp(subj, iss) == 0);
 }
 
-pub fn getPeerCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-        _ = jsc.markBinding(@src());
-        const args = callframe.arguments_old(1);
-        var detailed = false;
-        _ = &detailed;
-        if ((args.len > 0)) {
-            const arg = args.ptr[0];
-            if ((!arg.isBoolean())) {
-                return globalObject.throw("Expected detailed to be a boolean", .{});
-            }
-            detailed = arg.toBoolean();
-        }
-        const ssl_ptr_opt = self.socket.ssl();
-        if ((ssl_ptr_opt == null)) {
-            return JSValue.js_undefined;
-        }
-        const ssl_ptr = ssl_ptr_opt.?;
+pub fn getPeerCertificateFromSSL(ssl_ptr: *BoringSSL.SSL, is_server: bool, detailed: bool, globalObject: *jsc.JSGlobalObject) bun.JSError!JSValue {
         if ((!detailed)) {
-            if (self.actsAsTLSServer()) {
+            if (is_server) {
                 const cert = BoringSSL.SSL_get_peer_certificate(ssl_ptr);
                 if (cert) |x509| {
                     _ = &x509;
@@ -335,7 +319,7 @@ pub fn getPeerCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callfr
             const cert = cert_opt.?;
             return X509.toJS(cert, globalObject);
         }
-        var cert = (if (self.actsAsTLSServer()) BoringSSL.SSL_get_peer_certificate(ssl_ptr) else null);
+        var cert = (if (is_server) BoringSSL.SSL_get_peer_certificate(ssl_ptr) else null);
         _ = &cert;
         var _cert_guard = FreeObjGuard(BoringSSL.X509){ .ptr = cert };
         _ = &_cert_guard;
@@ -427,6 +411,33 @@ pub fn getPeerCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callfr
             }
         }
         return first_js;
+}
+
+pub export fn Bun__SSL_getPeerCertificate(ssl: *anyopaque, is_server: bool, detailed: bool, globalObject: *jsc.JSGlobalObject) jsc.JSValue {
+        const ssl_ptr = (blk: {
+        break :blk @as(*BoringSSL.SSL, @alignCast(@ptrCast(ssl)));
+
+});
+        return (blk_catch_0: { break :blk_catch_0 ((getPeerCertificateFromSSL(ssl_ptr, is_server, detailed, globalObject)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 @as(JSValue, .zero); }); });
+}
+
+pub fn getPeerCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const args = callframe.arguments_old(1);
+        var detailed = false;
+        _ = &detailed;
+        if ((args.len > 0)) {
+            const arg = args.ptr[0];
+            if ((!arg.isBoolean())) {
+                return globalObject.throw("Expected detailed to be a boolean", .{});
+            }
+            detailed = arg.toBoolean();
+        }
+        const ssl_ptr_opt = self.socket.ssl();
+        if ((ssl_ptr_opt == null)) {
+            return JSValue.js_undefined;
+        }
+        return getPeerCertificateFromSSL(ssl_ptr_opt.?, self.actsAsTLSServer(), detailed, globalObject);
 }
 
 pub fn getCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {

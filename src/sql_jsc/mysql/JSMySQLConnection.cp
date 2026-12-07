@@ -335,10 +335,10 @@ struct TlsSetupGuard {
                 * = s;
                 const handshakeWasSuccessful = conn.#connection.doHandshake(success, ssl_error) catch e => return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{});
                 if (!handshakeWasSuccessful) {
-                    if (ssl_error.error_no != 0) {
+                    if (ssl_error.error_no != 0 && ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH && ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH) {
                         conn.failWithJSValue(ssl_error.toJS(conn.#globalObject) catch return);
                     } else {
-                        conn.fail("Hostname/IP does not match certificate's altnames", err.UnknownError);
+                        conn.failWithJSValue(conn.#globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames", .{}).toJS());
                     }
                 }
             }

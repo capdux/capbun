@@ -624,9 +624,11 @@ pub struct DataCellsGuard<P, C> {
         const secure = _.secure.?;
         const tls_group = _.vm.rareData().postgresGroup(_.vm, true);
         let sni: ([*:0]const u8)? = _.tls_config.server_name;
+        let is_ip = false;
         if (sn := sni) {
             if ((std.net.Address.parseIp(std.mem.span(sn), 0) catch null) != null) {
                 sni = null;
+                is_ip = true;
             }
         }
         const new_socket_opt = _.socket.SocketTCP.socket.connected.adoptTLS(
@@ -644,6 +646,14 @@ pub struct DataCellsGuard<P, C> {
         const new_socket = new_socket_opt.?;
         unsafe {
             new_socket.ext(*PostgresSQLConnection).* = _;
+        }
+        if ((_.ssl_mode == .verify_ca || _.ssl_mode == .verify_full) && _.tls_config.reject_unauthorized != 0) {
+            const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(new_socket.getNativeHandle()) };
+            BoringSSL.c.SSL_set_verify(ssl_ptr, BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT, BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+            if (_.ssl_mode == .verify_full) if (host_cstr := (sni ?? _.tls_config.server_name)) {
+                const host = std.mem.span(host_cstr);
+                if (host.len > 0) if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) { * = if (is_ip) BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, host_cstr) else BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, host_cstr, host.len); }
+            }
         }
         _.socket = Socket{ SocketTLS: { socket: { connected: new_socket } } };
         new_socket.startTLSHandshake();
@@ -899,15 +909,29 @@ pub struct DataCellsGuard<P, C> {
         _.start();
     }
 
+    fn failSSLError(*_, ssl_error: uws.us_bun_verify_error_t) {
+        if (ssl_error.error_no == BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH || ssl_error.error_no == BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH) {
+            _.failWithJSValue(_.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames", .{}).toJS());
+        } else {
+            _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+        }
+    }
+
     pub fn onHandshake(*_, success: i32, ssl_error: uws.us_bun_verify_error_t)  {
         debug("onHandshake: {d} {d}", .{ success, ssl_error.error_no });
         const handshake_success = if (success == 1) true else false;
         if (handshake_success) {
             if (_.tls_config.reject_unauthorized != 0) {
                 switch (_.ssl_mode) {
-                    .verify_ca, .verify_full => {
+                    .verify_ca => {
                         if (ssl_error.error_no != 0) {
                             _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+                            return;
+                        }
+                    },
+                    .verify_full => {
+                        if (ssl_error.error_no != 0) {
+                            _.failSSLError(ssl_error);
                             return;
                         }
 
@@ -920,11 +944,8 @@ pub struct DataCellsGuard<P, C> {
                         }
                         if (hostname := verify_host) {
                             if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
-                                if (ssl_error.error_no != 0) {
-                                    _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
-                                } else {
-                                    _.fail("Hostname/IP does not match certificate's altnames", error.TLSUpgradeFailed);
-                                }
+                                _.failWithJSValue(_.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS());
+                                return;
                             }
                         }
                     },
@@ -932,7 +953,7 @@ pub struct DataCellsGuard<P, C> {
                 }
             }
         } else {
-            _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+            _.failSSLError(ssl_error);
         }
     }
 

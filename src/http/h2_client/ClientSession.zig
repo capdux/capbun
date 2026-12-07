@@ -137,6 +137,10 @@ pending_hpack_enc_capacity: ?u32 = null,
 conn_send_window: i32 = H2FrameParser.DEFAULT_WINDOW_SIZE,
 conn_unacked_bytes: u32 = 0,
 registry_index: u32 = 4294967295,
+last_rx_ns: u64 = 0,
+awaiting_ping_ack: bool = false,
+liveness_ping_used: bool = false,
+pool_id: u64 = 0,
 
 pub fn release(self: *ClientSession) void {
         _ = bun.http.H2.live_sessions.fetchSub(1, .monotonic);
@@ -173,18 +177,18 @@ pub fn create(ctx: *HTTPContextTLS, socket: Socket, client: *HTTPClient) *Client
             _ = &p;
             ssl_config = p.clone();
         }
-        const session = ClientSession.new(.{ .ref_count = RefCount.init(), .hpack = HPACK.init(4096), .socket = socket, .ctx = ctx, .hostname = bun.handleOom(bun.default_allocator.dupe(u8, client.connected_url.hostname)), .port = client.connected_url.getPortAuto(), .ssl_config = ssl_config, .did_have_handshaking_error = client.flags.did_have_handshaking_error, .verification = client.socketVerification(), .host_header_hash = client.proxyAuthHash() });
+        const session = ClientSession.new(.{ .ref_count = RefCount.init(), .hpack = HPACK.init(4096), .socket = socket, .ctx = ctx, .hostname = bun.handleOom(bun.default_allocator.dupe(u8, client.connected_url.hostname)), .port = client.connected_url.getPortAuto(), .ssl_config = ssl_config, .did_have_handshaking_error = client.flags.did_have_handshaking_error, .verification = client.socketVerification(), .host_header_hash = client.proxyAuthHash(), .last_rx_ns = bun.http.http_thread.timer.read(), .pool_id = client.pool.id });
         _ = bun.http.H2.live_sessions.fetchAdd(1, .monotonic);
         _ = ctx.registerH2(session);
         return session;
 }
 
 pub fn hasHeadroom(self: ClientSession) bool {
-        return (((((!self.goaway_received) and (!self.encoder_poisoned)) and (self.fatal_error == null)) and (self.streams.count() < self.remote_max_concurrent_streams)) and (self.next_stream_id < H2FrameParser.MAX_STREAM_ID));
+        return ((((((!self.goaway_received) and (!self.awaiting_ping_ack)) and (!self.encoder_poisoned)) and (self.fatal_error == null)) and (self.streams.count() < self.remote_max_concurrent_streams)) and (self.next_stream_id < H2FrameParser.MAX_STREAM_ID));
 }
 
-pub fn matches(self: ClientSession, hostname: []const u8, port: u16, ssl_config: ?*SSLConfig, verification: PeerVerification, host_header_hash: u64) bool {
-        return (((((self.port == port) and (bun.api.server.ServerConfig.SSLConfig.rawPtr(self.ssl_config) == ssl_config)) and verification.allows(self.verification)) and (self.host_header_hash == host_header_hash)) and bun.strings.eqlLong(self.hostname, hostname, true));
+pub fn matches(self: ClientSession, hostname: []const u8, port: u16, ssl_config: ?*SSLConfig, verification: PeerVerification, host_header_hash: u64, pool_id: u64) bool {
+        return ((((((self.pool_id == pool_id) and (self.port == port)) and (bun.api.server.ServerConfig.SSLConfig.rawPtr(self.ssl_config) == ssl_config)) and verification.allows(self.verification)) and (self.host_header_hash == host_header_hash)) and bun.strings.eqlLong(self.hostname, hostname, true));
 }
 
 pub fn adopt(self: *ClientSession, client: *HTTPClient) void {
@@ -242,7 +246,7 @@ pub fn drainPending(self: *ClientSession) void {
 }
 
 pub fn canPool(self: ClientSession) bool {
-        return (((((((((self.streams.count() == 0) and (!self.goaway_received)) and (!self.encoder_poisoned)) and (self.fatal_error == null)) and (self.expecting_continuation == 0)) and (self.read_buffer.items.len == 0)) and self.write_buffer.isEmpty()) and (self.remote_max_concurrent_streams > 0)) and (self.next_stream_id < H2FrameParser.MAX_STREAM_ID));
+        return ((((((((((self.streams.count() == 0) and (!self.goaway_received)) and (!self.awaiting_ping_ack)) and (!self.encoder_poisoned)) and (self.fatal_error == null)) and (self.expecting_continuation == 0)) and (self.read_buffer.items.len == 0)) and self.write_buffer.isEmpty()) and (self.remote_max_concurrent_streams > 0)) and (self.next_stream_id < H2FrameParser.MAX_STREAM_ID));
 }
 
 pub fn queue(self: *ClientSession, bytes: []const u8) void {
@@ -259,7 +263,7 @@ pub fn writeFrame(self: *ClientSession, frame_type: H2FrameParser.FrameType, fla
 
 pub fn attach(self: *ClientSession, client: *HTTPClient) void {
         _ = bun.debugAssert(self.hasHeadroom());
-        var stream = Stream.new(.{ .id = self.next_stream_id, .session = self, .client = client, .send_window = @intCast(@min(self.remote_initial_window_size, (if (comptime @typeInfo(@TypeOf(H2FrameParser.MAX_WINDOW_SIZE)) == .@"enum") cp_cast_int(u32, @intFromEnum(H2FrameParser.MAX_WINDOW_SIZE)) else cp_cast_int(u32, H2FrameParser.MAX_WINDOW_SIZE)))) });
+        var stream = Stream.new(.{ .id = self.next_stream_id, .session = self, .client = client, .send_window = @intCast(@min(self.remote_initial_window_size, (if (comptime @typeInfo(@TypeOf(H2FrameParser.MAX_WINDOW_SIZE)) == .@"enum") cp_cast_int(u32, @intFromEnum(H2FrameParser.MAX_WINDOW_SIZE)) else cp_cast_int(u32, H2FrameParser.MAX_WINDOW_SIZE)))), .created_ns = bun.http.http_thread.timer.read() });
         _ = &stream;
         _ = bun.http.H2.live_streams.fetchAdd(1, .monotonic);
         self.next_stream_id = (self.next_stream_id + 2);
@@ -271,13 +275,13 @@ pub fn attach(self: *ClientSession, client: *HTTPClient) void {
             _ = encode.writePreface(self);
         }
         _ = self.rearmTimeout();
-        _ = (blk_catch_0: { break :blk_catch_0 ((client.compressBodyForSend(false)) catch |e| { _ = &e; _ = self.streams.swapRemove(stream.id);
+        if (client.compressBodyForSend(false)) |_| {} else |e| { _ = &e; _ = self.streams.swapRemove(stream.id);
         _ = stream.deinit();
         client.h2 = null;
         _ = client.failFromH2(e);
-        return; }); });
+        return; }
         const request = client.buildRequest(client.bodyLenForSend());
-        _ = (blk_catch_1: { break :blk_catch_1 ((encode.writeRequest(self, client, stream, request)) catch |e| { _ = &e; self.encoder_poisoned = true;
+        if (encode.writeRequest(self, client, stream, request)) |_| {} else |e| { _ = &e; self.encoder_poisoned = true;
         _ = self.streams.swapRemove(stream.id);
         _ = stream.deinit();
         client.h2 = null;
@@ -287,8 +291,8 @@ pub fn attach(self: *ClientSession, client: *HTTPClient) void {
             _ = c.retryAfterH2Coalesce();
         }
         _ = self.pending_attach.clearRetainingCapacity();
-        _ = (blk_catch_2: { break :blk_catch_2 ((self.flush()) catch |__ce_2| { _ = &__ce_2;  }); });
-        return; }); });
+        if (self.flush()) |_| {} else |__ce_2| { _ = &__ce_2;  }
+        return; }
         if ((client.verbose != .none)) {
             _ = bun.http.printRequest(.http2, request, client.url.href, (!client.flags.reject_unauthorized), client.state.request_body, (client.verbose == .curl));
         }
@@ -298,8 +302,8 @@ pub fn attach(self: *ClientSession, client: *HTTPClient) void {
             client.state.request_stage = .body;
         }
         client.state.response_stage = .headers;
-        _ = (blk_catch_3: { break :blk_catch_3 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-        return; }); });
+        if (self.flushAndDrainSendBodies()) |_| {} else |e| { _ = &e; _ = self.failAll(e);
+        return; }
         if (client.flags.is_streaming_request_body) {
             _ = client.progressUpdate(true, self.ctx, self.socket);
         }
@@ -317,7 +321,7 @@ pub fn removeStream(self: *ClientSession, stream: *Stream) void {
 
 pub fn detachWithFailure(self: *ClientSession, stream: *Stream, err: anyerror) void {
         _ = stream.rst(.CANCEL);
-        _ = (blk_catch_4: { break :blk_catch_4 ((self.flush()) catch |__ce_4| { _ = &__ce_4;  }); });
+        if (self.flush()) |_| {} else |__ce_4| { _ = &__ce_4;  }
         var client = stream.client;
         _ = &client;
         stream.client = null;
@@ -333,33 +337,34 @@ pub fn detachWithFailure(self: *ClientSession, stream: *Stream, err: anyerror) v
 }
 
 pub fn rearmTimeout(self: *ClientSession) void {
-        var want = false;
-        _ = &want;
+        var max_timeout: u32 = 0;
+        _ = &max_timeout;
         for (self.streams.values()) |s| {
             _ = &s;
             if (s.client) |c| {
                 _ = &c;
-                if ((!c.flags.disable_timeout)) {
-                    want = true;
-                    break;
+                if (((!self.awaiting_ping_ack) and (c.flags.disable_timeout or ((c.timeout_seconds == 0) and (bun.http.idle_timeout_seconds == 0))))) {
+                    _ = self.socket.setTimeout(0);
+                    return;
                 }
+                const eff: u32 = (if ((c.timeout_seconds > 0)) (c.timeout_seconds + 4) else bun.http.idle_timeout_seconds);
+                max_timeout = @max(max_timeout, eff);
             }
         }
-        if ((!want)) {
-            for (self.pending_attach.items) |c| {
-                _ = &c;
-                if ((!c.flags.disable_timeout)) {
-                    want = true;
-                    break;
-                }
+        for (self.pending_attach.items) |c| {
+            _ = &c;
+            if (((!self.awaiting_ping_ack) and (c.flags.disable_timeout or ((c.timeout_seconds == 0) and (bun.http.idle_timeout_seconds == 0))))) {
+                _ = self.socket.setTimeout(0);
+                return;
             }
+            const eff: u32 = (if ((c.timeout_seconds > 0)) (c.timeout_seconds + 4) else bun.http.idle_timeout_seconds);
+            max_timeout = @max(max_timeout, eff);
         }
-        var timeout: u32 = 0;
-        _ = &timeout;
-        if (want) {
-            timeout = bun.http.idle_timeout_seconds;
+        if (self.awaiting_ping_ack) {
+            const ping_timeout: u32 = (if ((bun.http.idle_timeout_seconds > 0)) @min(bun.http.idle_timeout_seconds, 16) else 16);
+            max_timeout = (if ((max_timeout > 0)) @min(max_timeout, ping_timeout) else ping_timeout);
         }
-        _ = self.socket.setTimeout(timeout);
+        _ = self.socket.setTimeout(max_timeout);
 }
 
 pub fn drainResponseBodyByHttpId(self: *ClientSession, async_http_id: u32) void {
@@ -400,8 +405,8 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
                 client.state.original_request_body.stream.ended = ended;
                 _ = self.rearmTimeout();
                 _ = encode.drainSendBody(self, stream, std.math.maxInt(usize));
-                _ = (blk_catch_5: { break :blk_catch_5 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-                return; }); });
+                if (self.flushAndDrainSendBodies()) |_| {} else |e| { _ = &e; _ = self.failAll(e);
+                return; }
                 return;
             }
         }
@@ -459,12 +464,25 @@ pub fn flush(self: *ClientSession) !bool {
         return true;
 }
 
+pub fn flushAndDrainSendBodies(self: *ClientSession) !void {
+        while (true) {
+            const backpressure = try self.flush();
+            if (backpressure) {
+                return;
+            }
+            if ((!encode.drainSendBodies(self))) {
+                return;
+            }
+        }
+}
+
 pub fn onData(self: *ClientSession, incoming: []const u8) void {
         _ = self.ref();
         var _deref_guard = DerefGuard(ClientSession){ .ptr = self };
         _ = &_deref_guard;
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+        self.last_rx_ns = bun.http.http_thread.timer.read();
         self.stream_progressed = false;
         if ((self.read_buffer.items.len == 0)) {
             const consumed = dispatch.parseFrames(self, incoming);
@@ -480,8 +498,7 @@ pub fn onData(self: *ClientSession, incoming: []const u8) void {
             }
             self.read_buffer.items.len = tail;
         }
-        _ = (blk_catch_6: { break :blk_catch_6 ((self.flush()) catch |__ce_6| { _ = &__ce_6; self.fatal_error = error.WriteFailed;
-        break :blk_catch_6 @as(bool, false); }); });
+        if (self.flush()) |_| {} else |__ce_6| { _ = &__ce_6; self.fatal_error = error.WriteFailed; }
         if (self.fatal_error) |err| {
             _ = &err;
             _ = self.failAll(err);
@@ -491,9 +508,8 @@ pub fn onData(self: *ClientSession, incoming: []const u8) void {
         if ((self.fatal_error != null)) {
             return;
         }
-        _ = encode.drainSendBodies(self);
-        _ = (blk_catch_7: { break :blk_catch_7 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-        return; }); });
+        if (self.flushAndDrainSendBodies()) |_| {} else |e| { _ = &e; _ = self.failAll(e);
+        return; }
         self.delivering = true;
         var i: usize = 0;
         _ = &i;
@@ -515,7 +531,7 @@ pub fn onData(self: *ClientSession, incoming: []const u8) void {
         self.delivering = false;
         _ = self.replenishWindow();
         if ((rst_any or self.write_buffer.isNotEmpty())) {
-            _ = (blk_catch_8: { break :blk_catch_8 ((self.flush()) catch |__ce_8| { _ = &__ce_8;  }); });
+            if (self.flush()) |_| {} else |__ce_8| { _ = &__ce_8;  }
         }
         if (self.stream_progressed) {
             _ = self.rearmTimeout();
@@ -525,8 +541,8 @@ pub fn onData(self: *ClientSession, incoming: []const u8) void {
             if ((self.fatal_error != null)) {
                 return;
             }
-            _ = (blk_catch_9: { break :blk_catch_9 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-            return; }); });
+            if (self.flush()) |_| {} else |e| { _ = &e; _ = self.failAll(e);
+            return; }
         }
         _ = self.maybeRelease();
 }
@@ -537,11 +553,8 @@ pub fn onWritable(self: *ClientSession) void {
         _ = &_deref_guard;
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-        _ = (blk_catch_10: { break :blk_catch_10 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-        return; }); });
-        _ = encode.drainSendBodies(self);
-        _ = (blk_catch_11: { break :blk_catch_11 ((self.flush()) catch |e| { _ = &e; _ = self.failAll(e);
-        return; }); });
+        if (self.flushAndDrainSendBodies()) |_| {} else |e| { _ = &e; _ = self.failAll(e);
+        return; }
         _ = self.reapAborted();
         _ = self.rearmTimeout();
         _ = self.maybeRelease();
@@ -555,8 +568,7 @@ pub fn onIdleData(self: *ClientSession, incoming: []const u8) void {
             _ = bun.copy(u8, self.read_buffer.items[0..tail], self.read_buffer.items[consumed..]);
         }
         self.read_buffer.items.len = tail;
-        _ = (blk_catch_12: { break :blk_catch_12 ((self.flush()) catch |__ce_12| { _ = &__ce_12; self.fatal_error = error.WriteFailed;
-        break :blk_catch_12 @as(bool, false); }); });
+        if (self.flush()) |_| {} else |__ce_11| { _ = &__ce_11; self.fatal_error = error.WriteFailed; }
 }
 
 pub fn onClose(self: *ClientSession, err: anyerror) void {
@@ -602,14 +614,37 @@ pub fn failAll(self: *ClientSession, err: anyerror) void {
             _ = std.mem.writeInt(u32, goaway[0..4], 0, .big);
             _ = std.mem.writeInt(u32, goaway[4..8], @intFromEnum(dispatch.errorCodeFor(err)), .big);
             _ = self.writeFrame(.HTTP_FRAME_GOAWAY, 0, 0, (&goaway));
-            _ = (blk_catch_13: { break :blk_catch_13 ((self.flush()) catch |__ce_13| { _ = &__ce_13;  }); });
+            if (self.flush()) |_| {} else |__ce_12| { _ = &__ce_12;  }
         }
         _ = HTTPContextTLS.markSocketAsDead(sock);
         _ = self.onClose(err);
         _ = sock.close(.failure);
 }
 
+pub fn maybeSendLivenessPing(self: *ClientSession, stream_created_ns: u64) void {
+        if ((((!self.awaiting_ping_ack) and (!self.goaway_received)) and (!self.socket.isClosedOrHasError()))) {
+            const now = bun.http.http_thread.timer.read();
+            if ((((now -| stream_created_ns) >= std.time.ns_per_s) and ((now -| self.last_rx_ns) >= std.time.ns_per_s))) {
+                if (self.liveness_ping_used) {
+                    self.goaway_received = true;
+                    return;
+                }
+                const ping_payload: [8]u8 = .{ 0, 0, 0, 0, 0, 0, 0, 0 };
+                _ = self.writeFrame(.HTTP_FRAME_PING, 0, 0, (&ping_payload));
+                self.awaiting_ping_ack = true;
+                self.liveness_ping_used = true;
+                _ = self.rearmTimeout();
+                if (self.flush()) |_| {} else |__ce_13| { _ = &__ce_13;  }
+            }
+        }
+}
+
 pub fn abortByHttpId(self: *ClientSession, async_http_id: u32) void {
+        _ = self.ref();
+        var _deref_guard = DerefGuard(ClientSession){ .ptr = self };
+        _ = &_deref_guard;
+        var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+        defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
         var i: usize = 0;
         _ = &i;
         while ((i < self.pending_attach.items.len)) {
@@ -624,6 +659,10 @@ pub fn abortByHttpId(self: *ClientSession, async_http_id: u32) void {
             }
             i = (i + 1);
         }
+        var cancelled = false;
+        _ = &cancelled;
+        var cancelled_created_ns: u64 = 0;
+        _ = &cancelled_created_ns;
         var it = self.streams.iterator();
         _ = &it;
         while (it.next()) |e| {
@@ -632,16 +671,25 @@ pub fn abortByHttpId(self: *ClientSession, async_http_id: u32) void {
             if (stream.client) |client| {
                 _ = &client;
                 if ((client.async_http_id == async_http_id)) {
+                    cancelled_created_ns = stream.created_ns;
                     _ = self.detachWithFailure(stream, error.Aborted);
+                    cancelled = true;
                     break;
                 }
             }
+        }
+        if (cancelled) {
+            _ = self.maybeSendLivenessPing(cancelled_created_ns);
         }
         _ = self.rearmTimeout();
         _ = self.maybeRelease();
 }
 
 pub fn reapAborted(self: *ClientSession) void {
+        var cancelled = false;
+        _ = &cancelled;
+        var oldest_created_ns: u64 = std.math.maxInt(u64);
+        _ = &oldest_created_ns;
         var i: usize = 0;
         _ = &i;
         while ((i < self.streams.count())) {
@@ -650,7 +698,9 @@ pub fn reapAborted(self: *ClientSession) void {
             if (stream.client) |client| {
                 _ = &client;
                 if (client.signals.get(.aborted)) {
+                    oldest_created_ns = @min(oldest_created_ns, stream.created_ns);
                     _ = self.detachWithFailure(stream, error.Aborted);
+                    cancelled = true;
                 } else {
                     i = (i + 1);
                 }
@@ -658,10 +708,16 @@ pub fn reapAborted(self: *ClientSession) void {
                 i = (i + 1);
             }
         }
+        if (cancelled) {
+            _ = self.maybeSendLivenessPing(oldest_created_ns);
+        }
 }
 
 pub fn maybeRelease(self: *ClientSession) void {
         if (((self.streams.count() > 0) or (self.pending_attach.items.len > 0))) {
+            return;
+        }
+        if (((((self.awaiting_ping_ack and (!self.goaway_received)) and (!self.encoder_poisoned)) and (self.fatal_error == null)) and (!self.socket.isClosedOrHasError()))) {
             return;
         }
         if ((self.registry_index == 4294967295)) {
@@ -669,7 +725,7 @@ pub fn maybeRelease(self: *ClientSession) void {
         }
         _ = self.ctx.unregisterH2(self);
         if ((self.canPool() and (!self.socket.isClosedOrHasError()))) {
-            _ = self.ctx.releaseSocket(self.socket, self.did_have_handshaking_error, self.verification, self.hostname, self.port, self.ssl_config, null, "", 0, self.host_header_hash, self, "");
+            _ = self.ctx.releaseSocketWithPool(self.socket, self.did_have_handshaking_error, self.verification, self.hostname, self.port, self.ssl_config, null, "", 0, self.host_header_hash, self, "", .{ .id = self.pool_id });
         } else {
             _ = HTTPContextTLS.closeSocket(self.socket);
             _ = self.deref();
@@ -684,7 +740,7 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
         _ = &client;
         if (client.signals.get(.aborted)) {
             _ = stream.rst(.CANCEL);
-            _ = (blk_catch_14: { break :blk_catch_14 ((self.flush()) catch |__ce_14| { _ = &__ce_14;  }); });
+            if (self.flush()) |_| {} else |__ce_14| { _ = &__ce_14;  }
             stream.client = null;
             client.h2 = null;
             _ = client.failFromH2(error.Aborted);
@@ -704,14 +760,14 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
         if (stream.headers_ready) {
             stream.headers_ready = false;
             const result = (blk_catch_15: { break :blk_catch_15 ((self.applyHeaders(stream, client)) catch |e| { _ = &e; _ = stream.rst(.CANCEL);
-            _ = (blk_catch_16: { break :blk_catch_16 ((self.flush()) catch |__ce_16| { _ = &__ce_16;  }); });
+            if (self.flush()) |_| {} else |__ce_16| { _ = &__ce_16;  }
             stream.client = null;
             client.h2 = null;
             _ = client.failFromH2(e);
             return true; }); });
             if (client.state.flags.is_redirect_pending) {
                 _ = stream.rst(.CANCEL);
-                _ = (blk_catch_17: { break :blk_catch_17 ((self.flush()) catch |__ce_17| { _ = &__ce_17;  }); });
+                if (self.flush()) |_| {} else |__ce_17| { _ = &__ce_17;  }
                 stream.client = null;
                 client.h2 = null;
                 _ = client.doRedirect(true, self.ctx, self.socket);
@@ -752,7 +808,7 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
             }
             const report = (blk_catch_18: { break :blk_catch_18 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
             _ = stream.rst(.CANCEL);
-            _ = (blk_catch_19: { break :blk_catch_19 ((self.flush()) catch |__ce_19| { _ = &__ce_19;  }); });
+            if (self.flush()) |_| {} else |__ce_19| { _ = &__ce_19;  }
             if ((!terminal)) {
                 stream.client = null;
                 client.h2 = null;

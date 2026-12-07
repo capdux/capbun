@@ -204,6 +204,14 @@ async function fetch(
         "secureOptions",
         "crl",
         "sigalgs",
+        "ecdhCurve",
+        "secureProtocol",
+        "dhparam",
+        "honorCipherOrder",
+        "secureContext",
+        "certFile",
+        "keyFile",
+        "caFile",
       ]) {
         if (agentOpts[key] !== undefined) {
           tlsFromAgent[key] = agentOpts[key];

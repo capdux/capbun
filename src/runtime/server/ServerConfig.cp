@@ -102,7 +102,37 @@ pub struct SslErrGuard {
     armed: bool = true,
     ~init() {
         if (_.armed) unsafe {
-            if (*conf := _.args.ssl_config) conf.deinit();
+            if (*conf := _.args.ssl_config) {
+                conf.deinit();
+                _.args.ssl_config = null;
+            }
+        }
+    }
+}
+
+pub struct SniErrGuard {
+    args: *ServerConfig!,
+    armed: bool = true,
+    ~init() {
+        if (_.armed) unsafe {
+            if (*sni := _.args.sni) {
+                for (*cfg of sni.slice()) { cfg.deinit(); }
+                sni.deinit(bun.default_allocator);
+                _.args.sni = null;
+            }
+        }
+    }
+}
+
+pub struct WebsocketErrGuard {
+    args: *ServerConfig!,
+    armed: bool = true,
+    ~init() {
+        if (_.armed) unsafe {
+            if (*ws := _.args.websocket) {
+                ws.unprotect();
+                _.args.websocket = null;
+            }
         }
     }
 }
@@ -425,9 +455,26 @@ pub fn release(*_) {
     }
     _.negative_routes.clearAndFree();
 
+    const base_uri_overlaps_href = _.base_uri.len > 0 && _.base_url.href.len > 0 && unsafe {
+        const uri_start = @intFromPtr(_.base_uri.ptr);
+        const uri_end = uri_start + _.base_uri.len;
+        const href_start = @intFromPtr(_.base_url.href.ptr);
+        const href_end = href_start + _.base_url.href.len;
+        !(uri_end <= href_start || href_end <= uri_start)
+    };
     if (_.base_url.href.len > 0) {
         bun.default_allocator.free(_.base_url.href);
         _.base_url = URL{};
+    }
+    if (_.base_uri.len > 0) {
+        if (!base_uri_overlaps_href) {
+            unsafe { bun.default_allocator.free(@constCast(_.base_uri)); }
+        }
+        _.base_uri = "";
+    }
+    if (_.id.len > 0) {
+        unsafe { bun.default_allocator.free(@constCast(_.id)); }
+        _.id = "";
     }
     if (*ssl_config := _.ssl_config) {
         ssl_config.deinit();
@@ -601,6 +648,8 @@ pub static fn fromJS(
     }
 
     const _guard_exc_ssl = ExceptionSslGuard{ global: global, args: args };
+    let _guard_ws = WebsocketErrGuard{ args: args, armed: false };
+    let _guard_sni = SniErrGuard{ args: args };
 
     if (arg := arguments.next()) {
         if (!arg.isObject()) {
@@ -860,6 +909,7 @@ pub static fn fromJS(
             if (!websocket_object.isObject()) {
                 if (*conf := args.ssl_config) {
                     conf.deinit();
+                    args.ssl_config = null;
                 }
                 return global.throwInvalidArguments("Expected websocket to be an object", .{});
             }
@@ -867,6 +917,7 @@ pub static fn fromJS(
             let _guard_ws_ssl = SslErrGuard{ args: args };
             args.websocket = WebSocketServerContext.onCreate(global, websocket_object)?;
             _guard_ws_ssl.armed = false;
+            _guard_ws.armed = true;
         }
         if (global.hasException()) return error.JSError;
 
@@ -1183,6 +1234,9 @@ pub static fn fromJS(
         args.base_uri = "";
         return global.throwInvalidArguments("baseURI can't have a username or password", .{});
     }
+
+    _guard_ws.armed = false;
+    _guard_sni.armed = false;
 
     return;
 }

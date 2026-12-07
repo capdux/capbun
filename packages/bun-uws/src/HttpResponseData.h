@@ -47,7 +47,9 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         /* Also remove onWritable so that we do not emit when draining behind the scenes. */
         onWritable = nullptr;
         /* Ignore data after this point */
-        inStream = nullptr;
+        if (!socketData) {
+            inStream = nullptr;
+        }
 
         // Ensure we don't call a timeout callback
         onTimeout = nullptr;
@@ -56,7 +58,9 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         this->state &= ~HttpResponseData<SSL>::HTTP_RESPONSE_PENDING;
 
         HttpResponseData<SSL> *httpResponseData = uwsRes->getHttpResponseData();
-        httpResponseData->isIdle = true;
+        if (!this->hasIncompleteMessage() && this->inStream == nullptr) {
+            httpResponseData->isIdle = true;
+        }
     }
 
     /* Caller of onWritable. It is possible onWritable calls markDone so we need to borrow it. */
@@ -91,6 +95,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
         HTTP_NODE_RECEIVED_FIN = 1 << 15,
         HTTP_CLOSE_WHEN_IDLE = 1 << 17,
         HTTP_SEND_WHEN_COMPLETE = 1 << 18,
+        HTTP_NODE_EOF_PARSE_ERROR = 1 << 19,
         HTTP_CONNECTION_SCOPED = HTTP_NODE_RECEIVED_FIN | HTTP_CLOSE_WHEN_IDLE,
     };
 

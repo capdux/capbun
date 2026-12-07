@@ -933,6 +933,13 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
+                if (stream := _.response_body_readable_stream_ref.get(globalThis)) {
+                    const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
+                    stream.abort(globalThis);
+                    any_js_calls = true;
+                } else {
+                    bs.parent().cancel();
+                }
                 _.response_body_readable_stream_ref.deinit();
                 _.deref();
             }
@@ -977,16 +984,17 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             //if have sink, call onAborted on sink
             if (wrapper := _.sink) {
                 any_js_calls = true;
+                _.sink = null;
                 wrapper.sink.abort();
                 wrapper.detach(wrapper.sink.globalThis);
-                _.sink = null;
                 wrapper.sink.destroy();
                 * = _.endRequestStreaming() catch {};
                 if (response := _.response_weakref.get()) {
                     if (stream := response.getBodyReadableStream(globalThis)) {
                         const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
                         response.detachReadableStream(globalThis);
-                        stream.abort(globalThis);
+                        let reason: jsc.CommonAbortReason = .ConnectionClosed;
+                        stream.cancelWithReason(globalThis, reason.toJS(globalThis));
                     }
                     const bv = response.getBodyValue();
                     if (bv.* == .Locked) bv.* = .Used;
@@ -1007,7 +1015,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     if (stream := response.getBodyReadableStream(globalThis)) {
                         const _guard_stream = EnsureStillAliveGuard<@TypeOf(stream.value)>{ val: stream.value };
                         response.detachReadableStream(globalThis);
-                        stream.abort(globalThis);
+                        let reason: jsc.CommonAbortReason = .ConnectionClosed;
+                        stream.cancelWithReason(globalThis, reason.toJS(globalThis));
                         any_js_calls = true;
                     }
                 }
@@ -1045,8 +1054,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             _.response_weakref.deref();
 
-            _.request_body_readable_stream_ref.deinit();
-
             if (cookies := _.cookies) {
                 _.cookies = null;
                 cookies.deref();
@@ -1080,6 +1087,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // Case 3:
             // Stream was not consumed and the connection was aborted or ended
             * = _.endRequestStreaming() catch {}; // TODO: properly propagate exception upwards
+            _.request_body_readable_stream_ref.deinit();
 
             if (stream := _.byte_stream) {
                 ctxLog("finalizeWithoutDeinit: stream != null", .{});
@@ -1274,7 +1282,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 }
                                 if (lm_str := headers.fastGet(.LastModified)) {
                                     let lm_bun = bun.String.init(lm_str);
-                                    defer lm_bun.deref();
                                     if (server := _.server) {
                                         const lm_f64 = bun.String.parseDate(&lm_bun, server.globalThis) catch std.math.nan(f64);
                                         if (!std.math.isNan(lm_f64) && std.math.isFinite(lm_f64) && lm_f64 >= 0) {
@@ -1469,6 +1476,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             const globalThis = req_ctx.server.?.globalThis;
 
             if (req_ctx.server == null) return;
+            req_ctx.ref();
+            const _guard_req = DerefGuard<*RequestContext>{ val: req_ctx };
             req_ctx.setAbortHandler();
             if (req_ctx.isAbortedOrEnded()) {
                 stream.cancel(globalThis);
@@ -1527,8 +1536,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // the signal again (`__controllerDetached`), so the signal may be
             // legitimately dead here.
 
-            req_ctx.flags.aborted = req_ctx.flags.aborted || response_stream.sink.aborted;
-
             if (p := assignment_result.asAnyPromise()) {
                 let mut_p = p;
                 mut_p.setHandled(globalThis.vm());
@@ -1538,6 +1545,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 discardStreamAfterAbort(req_ctx, stream, globalThis);
                 return;
             }
+
+            req_ctx.flags.aborted = req_ctx.flags.aborted || response_stream.sink.aborted;
 
             if (comptime Environment.allow_assert) {
                 if (App.Response.hasResponded(resp)) {
@@ -1603,13 +1612,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             }
 
                             // TODO: should this timeout?
-                            const bodyValue = req_ctx.response_weakref.get().?.getBodyValue();
-                            bodyValue.* = .{
-                                .Locked = .{
-                                    .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
-                                    .global = globalThis,
-                                },
-                            };
+                            if (weak_resp := req_ctx.response_weakref.get()) {
+                                const bodyValue = weak_resp.getBodyValue();
+                                bodyValue.* = .{
+                                    .Locked = .{
+                                        .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
+                                        .global = globalThis,
+                                    },
+                                };
+                            }
                             const cell = req_ctx.createPromiseCell(globalThis);
                             effective_result.thenWithValue(
                                 globalThis,
@@ -1629,13 +1640,15 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                         response_stream.sink.ctx = null;
                                         req_ctx.renderMetadata();
                                     }
-                                    const bodyValue = req_ctx.response_weakref.get().?.getBodyValue();
-                                    bodyValue.* = .{
-                                        .Locked = .{
-                                            .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
-                                            .global = globalThis,
-                                        },
-                                    };
+                                    if (weak_resp := req_ctx.response_weakref.get()) {
+                                        const bodyValue = weak_resp.getBodyValue();
+                                        bodyValue.* = .{
+                                            .Locked = .{
+                                                .readable = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis),
+                                                .global = globalThis,
+                                            },
+                                        };
+                                    }
                                     const cell = req_ctx.createPromiseCell(globalThis);
                                     flush.toJS().thenWithValue(
                                         globalThis,
@@ -1852,28 +1865,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // resp == null or aborted or server.stop(true)
             return _.resp == null || _.flags.aborted || _.server == null || _.server.?.flags.terminated;
         }
-        const HeaderResponseSizePair = RequestHeaderResponseSizePair(RequestContext);
-        static fn doRenderHeadResponseAfterS3SizeResolved(pair: *HeaderResponseSizePair) {
-            let req_ctx = pair.this;
-            req_ctx.renderMetadata();
-
-            if (resp := req_ctx.resp) {
-                resp.writeHeaderInt("content-length", pair.size);
-                resp.writeMark();
-            }
-            req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
-            req_ctx.deref();
-        }
-        static fn onS3SizeResolved(result: S3.S3StatResult, req_ctx: *RequestContext) {
-            const _guard_this = DerefGuard<*RequestContext>{ val: &req_ctx.* };
-            if (resp := req_ctx.resp) {
-                let pair = HeaderResponseSizePair{ .this = req_ctx, .size = switch (result) {
-                    .failure, .not_found => 0,
-                    .success => |stat| stat.size,
-                } };
-                resp.runCorkedWithType(&pair, doRenderHeadResponseAfterS3SizeResolved);
-            }
-        }
         const HeaderResponsePair = RequestHeaderResponsePair(RequestContext);
 
         static fn doRenderHeadResponse(pair: *HeaderResponsePair) {
@@ -1968,18 +1959,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 },
 
                 .Blob => |*blob| {
-                    if (blob.isS3()) {
-                        // we need to read the size asynchronously
-                        // in this case should always be a redirect so should not hit this path, but in case we change it in the future lets handle it
-                        req_ctx.ref();
-
-                        const credentials = blob.store.?.data.s3.getCredentials();
-                        const path = blob.store.?.data.s3.path();
-                        const env = globalThis.bunVM().transpiler.env;
-
-                        S3.stat(credentials, path, unsafe { @ptrCast(&onS3SizeResolved) }, req_ctx, if (proxy := env.getHttpProxy(true, null, null)) proxy.href else null, blob.store.?.data.s3.request_payer) catch {}; // TODO: properly propagate exception upwards
-                        return;
-                    }
                     req_ctx.renderMetadata();
 
                     blob.resolveSize();

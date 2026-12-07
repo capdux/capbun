@@ -121,6 +121,7 @@ pub enum create_bun_socket_error_t: c_int {
     invalid_ca,
     invalid_ciphers,
     invalid_crl,
+    invalid_ecdh_curve,
 
     pub fn message(): string? {
         return switch (_) {
@@ -130,6 +131,7 @@ pub enum create_bun_socket_error_t: c_int {
             .invalid_ca => "Invalid CA",
             .invalid_ciphers => "Invalid ciphers",
             .invalid_crl => "Invalid CRL",
+            .invalid_ecdh_curve => "Failed to set ECDH curve",
         };
     }
 

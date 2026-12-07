@@ -63,6 +63,7 @@ export @root @value struct ProxyTunnel {
     write_buffer: bun.io.StreamBuffer = {},
     did_have_handshaking_error: bool = false,
     verification: bun.http.PeerVerification = .none,
+    has_backpressure: bool = false,
     ref_count: RefCount,
 
     static fn onOpen(client: *HTTPClient) {
@@ -105,6 +106,14 @@ export @root @value struct ProxyTunnel {
         }
     }
 
+    static fn maybePauseReceiveForProxySocket(client: *HTTPClient, proxy: *ProxyTunnel) {
+        switch (proxy.socket) {
+            .ssl => |socket| client.maybePauseReceive(true, socket),
+            .tcp => |socket| client.maybePauseReceive(false, socket),
+            .none => {},
+        }
+    }
+
     static fn onData(client: *HTTPClient, decoded_data: string) {
         if (decoded_data.len == 0) return;
 
@@ -126,6 +135,7 @@ export @root @value struct ProxyTunnel {
                         ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                         return;
                     }
+                    ProxyTunnel.maybePauseReceiveForProxySocket(client, proxy);
                 },
                 .body_chunk => {
                     if (decoded_data.len == 0) return;
@@ -139,6 +149,7 @@ export @root @value struct ProxyTunnel {
                         ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                         return;
                     }
+                    ProxyTunnel.maybePauseReceiveForProxySocket(client, proxy);
                 },
                 .proxy_headers => {
                     switch (proxy.socket) {
@@ -248,6 +259,10 @@ export @root @value struct ProxyTunnel {
                 .tcp => |socket| socket.write(encoded_data),
                 .none => 0,
             };
+            if (written < 0) {
+                proxy.close(error.ConnectionClosed);
+                return;
+            }
 
             const pending = encoded_data[written as usize..];
             if (pending.len > 0) {
@@ -270,6 +285,19 @@ export @root @value struct ProxyTunnel {
             proxy.ref();
 
             const in_progress = client.state.stage != .done && client.state.stage != .fail && !client.state.flags.is_redirect_pending;
+            if (client.state.flags.is_redirect_pending) {
+                switch (proxy.socket) {
+                    .ssl => |socket| {
+                        client.doRedirect(true, client.getSslCtx(true), socket);
+                    },
+                    .tcp => |socket| {
+                        client.doRedirect(false, &bun.http.http_thread.http_context, socket);
+                    },
+                    .none => {},
+                }
+                bun.http.http_thread.scheduleProxyDeref(proxy);
+                return;
+            }
             if (in_progress) {
                 if (client.state.isChunkedEncoding()) {
                     switch (client.state.chunked_decoder._state) {
@@ -283,6 +311,22 @@ export @root @value struct ProxyTunnel {
                     }
                 } else if (client.state.content_length == null && client.state.response_stage == .body) {
                     client.state.flags.received_last_chunk = true;
+                    if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
+                        * = client.state.processBodyBuffer(client.state.compressed_body, true) catch (e) {
+                            switch (proxy.socket) {
+                                .ssl => |socket| {
+                                    client.closeAndFail(e, true, socket);
+                                },
+                                .tcp => |socket| {
+                                    client.closeAndFail(e, false, socket);
+                                },
+                                .none => {},
+                            }
+                            proxy.detachSocket();
+                            bun.http.http_thread.scheduleProxyDeref(proxy);
+                            return;
+                        };
+                    }
                     ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                     bun.http.http_thread.scheduleProxyDeref(proxy);
                     return;
@@ -388,11 +432,24 @@ export @root @value struct ProxyTunnel {
         }
 
         const written: i32 = socket.write(encoded_data);
+        if (written < 0) {
+            _.close(error.ConnectionClosed);
+            return;
+        }
 
         if (written == encoded_data.len) {
             _.write_buffer.reset();
         } else {
             _.write_buffer.cursor += written as usize;
+        }
+    }
+
+    fn resumeTraffic(*_) {
+        _.ref();
+        const _deref_guard = DerefGuard<ProxyTunnel>{ ptr: unsafe { _ as *ProxyTunnel! } };
+
+        if (*wrapper := _.wrapper) {
+            wrapper.handleTraffic();
         }
     }
 

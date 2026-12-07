@@ -419,6 +419,7 @@ pub fn updateHandshakeState(self: *@This()) bool {
             const result = BoringSSL.SSL_do_handshake(ssl);
             if ((result <= 0)) {
                 const ssl_err = BoringSSL.SSL_get_error(ssl, result);
+                const err_code = BoringSSL.ERR_peek_error();
                 _ = BoringSSL.ERR_clear_error();
                 if ((ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN)) {
                     self.flags.received_ssl_shutdown = true;
@@ -428,6 +429,40 @@ pub fn updateHandshakeState(self: *@This()) bool {
                     return false;
                 }
                 if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
+                    if (((((ssl_err == BoringSSL.SSL_ERROR_SSL) and (err_code != 0)) and (BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL)) and (self.getVerifyError().error_no == 0))) {
+                        self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
+                        self.flags.fatal_error = true;
+                        if (self.handlers.onSSLError) |on_err| {
+                            _ = &on_err;
+                            var msg_buf: [256]u8 = undefined;
+                            _ = &msg_buf;
+                            var code_buf: [128]u8 = undefined;
+                            _ = &code_buf;
+                            _ = BoringSSL.ERR_error_string_n(err_code, (&msg_buf), msg_buf.len);
+                            var code_ptr: [*:0]const u8 = "EPROTO";
+                            _ = &code_ptr;
+                            if (BoringSSL.ERR_reason_error_string(err_code)) |reason_ptr| {
+                                _ = &reason_ptr;
+                                const reason = std.mem.span(reason_ptr);
+                                if ((!std.mem.eql(u8, reason, "NO_RENEGOTIATION"))) {
+                                    if (((std.fmt.bufPrintZ((&code_buf), "ERR_SSL_{s}", .{ reason })) catch null)) |formatted| {
+                                        _ = &formatted;
+                                        code_ptr = formatted.ptr;
+                                    }
+                                }
+                            }
+                            const msg_ptr: [*:0]const u8 = (blk: {
+                            break :blk @ptrCast((&msg_buf));
+
+});
+                            _ = on_err(self.handlers.ctx, code_ptr, msg_ptr);
+                            if (((self.ssl == null) or self.flags.closed_notified)) {
+                                return false;
+                            }
+                        }
+                        _ = self.triggerCloseCallback();
+                        return false;
+                    }
                     self.flags.fatal_error = ((ssl_err == BoringSSL.SSL_ERROR_SSL) or (ssl_err == BoringSSL.SSL_ERROR_SYSCALL));
                     self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _ = self.triggerHandshakeCallback(false, self.getVerifyError());

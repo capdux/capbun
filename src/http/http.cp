@@ -1243,6 +1243,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
         result.body.?.* = body;
         callback.run(@fieldParentPtr("client", _), result);
+        if (!is_done) {
+            out_str.list.clearRetainingCapacity();
+        }
     }
 
     fn doRedirectMultiplexed(*_) {
@@ -1921,16 +1924,23 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 if (socket.isClosed() || socket.isShutdown()) {
                     return error.ConnectionClosed;
                 }
+                if (proxy.write_buffer.isNotEmpty()) {
+                    if (data.len > 0) bun.handleOom(buffer.write(data));
+                    proxy.has_backpressure = true;
+                    return true;
+                }
                 const pending = buffer.slice();
                 if (pending.len > 0) {
                     const n = proxy.write(pending) catch {
                         if (data.len > 0) bun.handleOom(buffer.write(data));
+                        proxy.has_backpressure = true;
                         return true;
                     };
                     _.state.request_sent_len += n;
                     buffer.cursor += n;
-                    if (n < pending.len) {
+                    if (n < pending.len || proxy.write_buffer.isNotEmpty()) {
                         if (data.len > 0) bun.handleOom(buffer.write(data));
+                        proxy.has_backpressure = true;
                         return true;
                     }
                     if (buffer.isEmpty()) {
@@ -1940,11 +1950,17 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 if (data.len > 0) {
                     const n = proxy.write(data) catch {
                         bun.handleOom(buffer.write(data));
+                        proxy.has_backpressure = true;
                         return true;
                     };
                     _.state.request_sent_len += n;
                     if (n < data.len) {
                         bun.handleOom(buffer.write(data[n..]));
+                        proxy.has_backpressure = true;
+                        return true;
+                    }
+                    if (proxy.write_buffer.isNotEmpty()) {
+                        proxy.has_backpressure = true;
                         return true;
                     }
                 }
@@ -1988,6 +2004,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             const buffer = stream_buffer.acquire();
             const wasEmpty = buffer.isEmpty() && data.len == 0;
             if (wasEmpty && _.state.original_request_body.stream.ended) {
+                if (proxy := _.proxy_tunnel) {
+                    if (proxy.write_buffer.isNotEmpty()) {
+                        stream_buffer.release();
+                        return;
+                    }
+                    proxy.has_backpressure = false;
+                }
                 stream_buffer.release();
                 _.state.original_request_body.stream.detach();
                 if (_.flags.upgrade_state == .upgraded) {
@@ -2006,6 +2029,13 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (has_backpressure) {
                 stream_buffer.release();
             } else {
+                let proxy_drained = false;
+                if (proxy := _.proxy_tunnel) {
+                    if (proxy.has_backpressure) {
+                        proxy.has_backpressure = false;
+                        proxy_drained = true;
+                    }
+                }
                 if (_.state.original_request_body.stream.ended) {
                     _.state.request_stage = .done;
                     stream_buffer.release();
@@ -2014,7 +2044,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         socket.shutdown();
                     }
                 } else {
-                    if (!wasEmpty) {
+                    if (!wasEmpty || proxy_drained) {
                         stream_buffer.reportDrain();
                     }
                     stream_buffer.release();
@@ -2538,7 +2568,6 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
         fn maybePauseReceive(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
             if (_.receive_paused ||
-                _.proxy_tunnel != null ||
                 _.flags.upgrade_state == .upgraded ||
                 !_.signals.isReceivePaused() ||
                 socket.isClosed() ||
@@ -2563,6 +2592,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             * = socket.resumeStream();
             log("resume receive {}", .{_.async_http_id});
             _.setTimeout(socket);
+            if (proxy := _.proxy_tunnel) {
+                proxy.resumeTraffic();
+            }
         }
 
         pub fn drainResponseBody(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket)  {

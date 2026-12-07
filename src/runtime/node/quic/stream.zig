@@ -1184,6 +1184,9 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
 
 }), buf.len);
             if ((n > 0)) {
+                if ((!claimHeaderSets(qs, s))) {
+                    return;
+                }
                 _ = qs.pushInbound(buf[0..@intCast(n)], false);
                 got_any = true;
             } else {
@@ -1211,6 +1214,10 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
                             _ = sp.pushStreamReset(qs.key, H3_REQUEST_REJECTED);
                         }
                         got_any = true;
+                    } else {
+                        if ((!claimHeaderSets(qs, s))) {
+                            return;
+                        }
                     }
                     break;
                 }

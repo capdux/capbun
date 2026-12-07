@@ -186,6 +186,9 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     return;
                 }
                 session.writeFrame(.HTTP_FRAME_PING, @intFromEnum(wire.PingFrameFlags.ACK), 0, payload[0..8]);
+            } else {
+                session.awaiting_ping_ack = false;
+                return;
             }
         },
         .HTTP_FRAME_PRIORITY => {
@@ -204,6 +207,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
             const stream_id: u31 = @intCast(header.streamIdentifier);
             if (stream := session.streams.get(stream_id)) {
                 session.stream_progressed = true;
+                session.liveness_ping_used = false;
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.PADDED)) != 0) {
                     if (stripped := stripPadding(fragment)) {
                         fragment = stripped;
@@ -221,6 +225,11 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 }
                 if (fragment.len > local_max_header_list_size) {
                     session.fatal_error = error.HTTP2HeaderListTooLarge;
+                    return;
+                }
+                if (stream.remoteClosed()) {
+                    stream.rst(.PROTOCOL_ERROR);
+                    stream.fatal_error = stream.fatal_error ?? error.HTTP2ProtocolError;
                     return;
                 }
                 stream.header_block.clearRetainingCapacity();
@@ -258,6 +267,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     session.fatal_error = error.HTTP2HeaderListTooLarge;
                     return;
                 }
+                session.liveness_ping_used = false;
                 session.orphan_header_block.clearRetainingCapacity();
                 bun.handleOom(session.orphan_header_block.appendSlice(bun.default_allocator, fragment));
                 if ((header.flags & @intFromEnum(wire.HeadersFrameFlags.END_HEADERS)) != 0) {
@@ -305,6 +315,11 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
         .HTTP_FRAME_DATA => {
             session.conn_unacked_bytes += header.length;
             const stream_id: u31 = @intCast(header.streamIdentifier);
+            if (stream_id == 0 || (stream_id & 1) == 0 || stream_id >= session.next_stream_id) {
+                session.fatal_error = error.HTTP2ProtocolError;
+                return;
+            }
+            session.liveness_ping_used = false;
             if (stream := session.streams.get(stream_id)) {
                 session.stream_progressed = true;
                 if (stream.status_code == 0) {
@@ -313,6 +328,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     return;
                 }
                 if (stream.remoteClosed()) {
+                    stream.rst(.PROTOCOL_ERROR);
                     stream.fatal_error = stream.fatal_error ?? error.HTTP2ProtocolError;
                     return;
                 }
@@ -334,9 +350,6 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     bun.handleOom(stream.body_buffer.appendSlice(bun.default_allocator, fragment));
                 }
             } else {
-                if (stream_id == 0 || (stream_id & 1) == 0 || stream_id >= session.next_stream_id) {
-                    session.fatal_error = error.HTTP2ProtocolError;
-                }
                 return;
             }
         },
