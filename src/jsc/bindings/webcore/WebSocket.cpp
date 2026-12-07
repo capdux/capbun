@@ -566,6 +566,11 @@ ExceptionOr<void> WebSocket::connect(const String& url, const Vector<String>& pr
         return Exception { SyntaxError, makeString("URL has fragment component "_s, urlWithoutCredentials(m_url).stringCenterEllipsizedToLength()) };
     }
 
+    if (m_url.protocolIs("http"_s))
+        m_url.setProtocol("ws"_s);
+    else if (m_url.protocolIs("https"_s))
+        m_url.setProtocol("wss"_s);
+
     // ASSERT(context.contentSecurityPolicy());
     // auto& contentSecurityPolicy = *context.contentSecurityPolicy();
 

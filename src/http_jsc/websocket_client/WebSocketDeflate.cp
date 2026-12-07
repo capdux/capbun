@@ -172,6 +172,7 @@ pub err CompressError { DeflateFailed, OutOfMemory }
         _.decompress_stream.next_in = in_with_trailer.items.ptr;
         _.decompress_stream.avail_in = @intCast(in_with_trailer.items.len);
 
+        let hit_stream_end = false;
         while (true) {
             out.ensureUnusedCapacity(COMPRESSION_BUFFER_SIZE)?;
             _.decompress_stream.next_out = out.unusedCapacitySlice().ptr;
@@ -185,6 +186,7 @@ pub err CompressError { DeflateFailed, OutOfMemory }
             }
 
             if (res == .StreamEnd) {
+                hit_stream_end = true;
                 break;
             }
             if (res != .Ok) {
@@ -198,7 +200,7 @@ pub err CompressError { DeflateFailed, OutOfMemory }
             }
         }
 
-        if (_.params.server_no_context_takeover == 1) {
+        if (_.params.server_no_context_takeover == 1 || hit_stream_end) {
             * = zlib.inflateReset(&_.decompress_stream);
         }
     }

@@ -248,8 +248,13 @@ static inline JSC::EncodedJSValue constructJSWebSocket3(JSGlobalObject* lexicalG
         auto protocolsValue = Bun::getIfPropertyExistsPrototypePollutionMitigation(vm, globalObject, options, PropertyName(Identifier::fromString(vm, "protocols"_s)));
         RETURN_IF_EXCEPTION(throwScope, {});
         if (protocolsValue && !protocolsValue.isUndefinedOrNull()) {
-            protocols = convert<IDLSequence<IDLDOMString>>(*lexicalGlobalObject, protocolsValue);
-            RETURN_IF_EXCEPTION(throwScope, {});
+            if (protocolsValue.isObject()) {
+                protocols = convert<IDLSequence<IDLDOMString>>(*lexicalGlobalObject, protocolsValue);
+                RETURN_IF_EXCEPTION(throwScope, {});
+            } else {
+                protocols = Vector<String> { convert<IDLDOMString>(*lexicalGlobalObject, protocolsValue) };
+                RETURN_IF_EXCEPTION(throwScope, {});
+            }
         } else {
             auto protocolValue = Bun::getIfPropertyExistsPrototypePollutionMitigation(vm, globalObject, options, PropertyName(Identifier::fromString(vm, "protocol"_s)));
             RETURN_IF_EXCEPTION(throwScope, {});
