@@ -166,6 +166,7 @@ pub union(enum) Lazy {
     read_inside_on_pull: ReadDuringJSOnPullResult = .{ .none = {} },
     highwater_mark: usize = 16384,
     flowing: bool = true,
+    pending_err: bun.sys.Error? = null,
 
     pub const IOReader = bun.io.BufferedReader;
     pub const Poll = IOReader;
@@ -511,18 +512,23 @@ pub union(enum) Lazy {
                 @memcpy(buffer[0..drained_len], drained.slice());
                 drained.deinit(bun.default_allocator);
 
-                if (_.reader.isDone()) {
+                if (_.reader.isDone() && _.pending_err == null) {
                     return .{ .into_array_and_done = .{ .value = array, .len = drained_len } };
                 } else {
                     return .{ .into_array = .{ .value = array, .len = drained_len } };
                 }
             }
 
-            if (_.reader.isDone()) {
+            if (_.reader.isDone() && _.pending_err == null) {
                 return .{ .owned_and_done = drained };
             } else {
                 return .{ .owned = drained };
             }
+        }
+
+        if (e := _.pending_err) {
+            _.pending_err = null;
+            return .{ .err = .{ .Error = e } };
         }
 
         if (_.reader.isDone()) {
@@ -557,11 +563,16 @@ pub union(enum) Lazy {
                 log("onPull({d}) = {d}", .{ buffer.len, amount_read });
 
                 if (amount_read > 0) {
-                    if (_.reader.isDone()) {
+                    if (_.reader.isDone() && _.pending_err == null) {
                         return .{ .into_array_and_done = .{ .value = array, .len = @truncate(amount_read) } };
                     }
 
                     return .{ .into_array = .{ .value = array, .len = @truncate(amount_read) } };
+                }
+
+                if (e := _.pending_err) {
+                    _.pending_err = null;
+                    return .{ .err = .{ .Error = e } };
                 }
 
                 if (_.reader.isDone()) {
@@ -570,17 +581,22 @@ pub union(enum) Lazy {
             } else if (_.read_inside_on_pull == .temporary) {
                 const buf = _.read_inside_on_pull.temporary;
                 log("onPull({d}) = {d}", .{ buffer.len, buf.len });
-                if (_.reader.isDone()) {
+                if (_.reader.isDone() && _.pending_err == null) {
                     return .{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(buf) };
                 }
 
                 return .{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(buf) };
             } else if (_.read_inside_on_pull == .use_buffered) {
                 log("onPull({d}) = {d}", .{ buffer.len, _.buffered.items.len });
-                if (_.reader.isDone()) {
+                if (_.reader.isDone() && _.pending_err == null) {
                     return .{ .owned_and_done = bun.ByteList.moveFromList(&_.buffered) };
                 }
                 return .{ .owned = bun.ByteList.moveFromList(&_.buffered) };
+            }
+
+            if (e := _.pending_err) {
+                _.pending_err = null;
+                return .{ .err = .{ .Error = e } };
             }
 
             if (_.reader.isDone()) {
@@ -658,8 +674,22 @@ pub union(enum) Lazy {
             _.buffered = .{};
         }
 
-        _.pending.result = .{ .err = .{ .Error = e } };
-        _.pending.run();
+        if (_.pending.state == .pending && _.buffered.items.len == 0 && !_.isPulling()) {
+            _.pending.result = .{ .err = .{ .Error = e } };
+            _.pending.run();
+        } else {
+            _.pending_err = e;
+            if (_.pending.state == .pending && !_.isPulling()) {
+                const drained = _.drain();
+                if (drained.len > 0) {
+                    _.pending.result = .{ .owned = drained };
+                } else {
+                    _.pending_err = null;
+                    _.pending.result = .{ .err = .{ .Error = e } };
+                }
+                _.pending.run();
+            }
+        }
     }
 
     pub fn setRawMode(*_, flag: bool): bun.sys.Maybe(void) {

@@ -72,13 +72,13 @@ pub fn parse(possibly_encoded_pathname_: string): !URLPath {
         decoded_pathname = "/";
     }
 
-    let question_mark_i: i16 = -1;
-    let period_i: i16 = -1;
+    let question_mark_i: isize = -1;
+    let period_i: isize = -1;
 
-    let first_segment_end: i16 = std.math.maxInt(i16);
-    let last_slash: i16 = -1;
+    let first_segment_end: isize = std.math.maxInt(isize);
+    let last_slash: isize = -1;
 
-    let i: i16 = @as(i16, @intCast(decoded_pathname.len)) - 1;
+    let i: isize = @as(isize, @intCast(decoded_pathname.len)) - 1;
 
     while (i >= 0) {
         let c = decoded_pathname[@as(usize, @intCast(i))];

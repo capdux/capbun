@@ -729,7 +729,7 @@ pub fn deinit(job: *@This()) void {
 pub fn schedule(job: *@This()) callconv(.c) void {
             _ = job.poll.ref(job.vm);
             if ((job.vm.handle != null)) {
-                job.ticket = job.vm.ticket();
+                job.ticket = job.vm.ticket(@src());
             }
             _ = jsc.WorkPool.schedule((&job.task));
     }
@@ -841,7 +841,7 @@ pub fn deinit(job: *@This()) void {
 pub fn schedule(job: *@This()) callconv(.c) void {
             _ = job.poll.ref(job.vm);
             if ((job.vm.handle != null)) {
-                job.ticket = job.vm.ticket();
+                job.ticket = job.vm.ticket(@src());
             }
             _ = jsc.WorkPool.schedule((&job.task));
     }

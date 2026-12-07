@@ -1,6 +1,6 @@
 // Hardcoded module "node:cluster"
 
-const { isPrimary } = require("internal/cluster/isPrimary");
+const isPrimary = Bun.env.NODE_UNIQUE_ID == null;
 const cluster = isPrimary ? require("internal/cluster/primary") : require("internal/cluster/child");
 export default cluster;
 
@@ -8,7 +8,7 @@ export default cluster;
 //
 
 function initializeClusterIPC() {
-  if (process.argv[1] && process.env.NODE_UNIQUE_ID) {
+  if (!isPrimary && process.argv[1] && process.env.NODE_UNIQUE_ID) {
     cluster._setupWorker();
     // Make sure it's not accidentally inherited by child processes.
     delete process.env.NODE_UNIQUE_ID;

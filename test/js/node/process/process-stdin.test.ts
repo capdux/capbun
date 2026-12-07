@@ -437,8 +437,8 @@ test.concurrent("a throw from a 'readable' listener is an uncaughtException, inc
       JSON.stringify([
         "readable:hello",
         "uncaughtException:readable-throw-1",
-        "end",
         "uncaughtException:readable-throw-2",
+        "end",
       ]) + "\n",
     exitCode: 0,
   });

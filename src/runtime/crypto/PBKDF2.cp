@@ -54,6 +54,7 @@ pub struct Job_ {
     err: bool = false,
     any_task: jsc.AnyTask = undefined,
     poll: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
 
     pub const new = bun.TrivialNew(@This());
 
@@ -61,7 +62,7 @@ pub struct Job_ {
 
     pub static fn runTask(task: *jsc.WorkPoolTask) {
         let job: *Job_ = @fieldParentPtr("task", task);
-        defer job.vm.enqueueTaskConcurrent(jsc.ConcurrentTask.create(job.any_task.task()));
+        defer { const ct = jsc.ConcurrentTask.create(job.any_task.task()); if (t := job.ticket) t.post(ct) else job.vm.enqueueTaskConcurrent(ct); }
         job.output = bun.default_allocator.alloc(u8, @as(usize, @intCast(job.pbkdf2.length))) catch {
             job.err = true;
             return;
@@ -78,6 +79,7 @@ pub struct Job_ {
 
     pub fn runFromJS(*_): bun.JSError!void {
         const _rel = ReleaseGuard<Job_>{ ptr: unsafe { _ as *Job_! } };
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         if (_.vm.isShuttingDown() || _.vm.jsc_vm.hasTerminationRequest()) {
             return;
         }
@@ -99,6 +101,7 @@ pub struct Job_ {
 
     pub fn release(*_) {
         _.poll.unref(_.vm);
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         _.pbkdf2.deinitAndUnprotect();
         _.promise.deinit();
         bun.default_allocator.free(_.output);
@@ -119,6 +122,7 @@ pub struct Job_ {
         job.promise = jsc.JSPromise.Strong.init(globalThis);
         job.any_task = jsc.AnyTask.New(@This(), &runFromJS).init(job);
         job.poll.ref(vm);
+        if (vm.handle != null) job.ticket = vm.ticket(@src());
         jsc.WorkPool.schedule(&job.task);
 
         return job;

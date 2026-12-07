@@ -8,15 +8,7 @@
  */
 
 import { spawn as nodeSpawn, spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 // @ts-ignore — utils.mjs has JSDoc types but no .d.ts
@@ -44,8 +36,7 @@ export const printEnvironment: () => void = utils.printEnvironment;
  * Start a collapsible log group. Buildkite: `--- Title`. GitHub: `::group::`.
  * If `fn` is given, runs it and closes the group (handles async).
  */
-export const startGroup: (title: string, fn?: () => unknown) => unknown =
-  utils.startGroup;
+export const startGroup: (title: string, fn?: () => unknown) => unknown = utils.startGroup;
 
 /** Close the most recent group opened with `startGroup`. */
 export const endGroup: () => void = utils.endGroup;
@@ -129,11 +120,18 @@ export async function spawnWithAnnotations(
   }>(resolve => {
     child.on("error", error => {
       clearOnKill();
-      resolve({ exitCode: null, signalCode: null, error });
+      resolve({
+        exitCode: null,
+        signalCode: null,
+        error,
+      });
     });
     child.on("exit", (exitCode, signalCode) => {
       clearOnKill();
-      resolve({ exitCode, signalCode });
+      resolve({
+        exitCode,
+        signalCode,
+      });
     });
   });
 
@@ -141,9 +139,7 @@ export async function spawnWithAnnotations(
 
   const elapsed = Date.now() - start;
   const elapsedStr =
-    elapsed > 60000
-      ? `${(elapsed / 60000).toFixed(2)} minutes`
-      : `${(elapsed / 1000).toFixed(2)} seconds`;
+    elapsed > 60000 ? `${(elapsed / 60000).toFixed(2)} minutes` : `${(elapsed / 1000).toFixed(2)} seconds`;
   console.log(`${label} took ${elapsedStr}`);
 
   if (error) {
@@ -163,12 +159,7 @@ export async function spawnWithAnnotations(
       // compiler, bad flags) since those are actionable; drop dep warnings.
       const annotatable = buffer
         .split("\n")
-        .filter(
-          line =>
-            !/^\[[\w-]+\]\s+CMake (Deprecation )?Warning/i.test(
-              line.replace(/\x1b\[[0-9;]*m/g, ""),
-            ),
-        )
+        .filter(line => !/^\[[\w-]+\]\s+CMake (Deprecation )?Warning/i.test(line.replace(/\x1b\[[0-9;]*m/g, "")))
         .join("\n");
       const { annotations } = utils.parseAnnotations(annotatable);
       for (const ann of annotations) {
@@ -282,9 +273,18 @@ export function uploadArtifacts(cfg: Config, output: BunOutput): void {
     const archiveName = basename(output.archive);
 
     console.log("Cleaning intermediate files to free disk...");
-    rmSync(cfg.codegenDir, { recursive: true, force: true });
-    rmSync(resolve(cfg.buildDir, "obj"), { recursive: true, force: true });
-    rmSync(cfg.cacheDir, { recursive: true, force: true });
+    rmSync(cfg.codegenDir, {
+      recursive: true,
+      force: true,
+    });
+    rmSync(resolve(cfg.buildDir, "obj"), {
+      recursive: true,
+      force: true,
+    });
+    rmSync(cfg.cacheDir, {
+      recursive: true,
+      force: true,
+    });
 
     // gzip: posix only (matches cmake — only libbun-*.a are gzipped,
     // Windows .lib archives uploaded uncompressed). gzip isn't a
@@ -382,12 +382,12 @@ export function packageAndUpload(cfg: Config, output: BunOutput): void {
   // (only for the --revision smoke test).
   // Cross-compiled binaries can't run on the build host — write a stub.
   if (cfg.crossTarget !== undefined) {
-    console.log(
-      "Skipping features.json (cross-compiled binary cannot run on host)",
-    );
+    console.log("Skipping features.json (cross-compiled binary cannot run on host)");
     writeFileSync(
       resolve(buildDir, "features.json"),
-      JSON.stringify({ crossTarget: cfg.crossTarget }),
+      JSON.stringify({
+        crossTarget: cfg.crossTarget,
+      }),
     );
   } else {
     console.log("Generating features.json...");
@@ -424,16 +424,7 @@ export function packageAndUpload(cfg: Config, output: BunOutput): void {
   if (shouldStrip(cfg) && output.strippedExe !== undefined) {
     zipPaths.push(makeZip(cfg, bunTriplet, [basename(output.strippedExe)]));
     const bytes = statSync(output.strippedExe).size;
-    run(
-      [
-        "buildkite-agent",
-        "meta-data",
-        "set",
-        `binary-size:${bunTriplet}`,
-        String(bytes),
-      ],
-      buildDir,
-    );
+    run(["buildkite-agent", "meta-data", "set", `binary-size:${bunTriplet}`, String(bytes)], buildDir);
   }
 
   // ─── Upload ───
@@ -460,9 +451,16 @@ function makeZip(cfg: Config, name: string, files: string[]): string {
   const zip = `${name}.zip`;
 
   // Clean previous run (idempotent).
-  rmSync(stageDir, { recursive: true, force: true });
-  rmSync(resolve(buildDir, zip), { force: true });
-  mkdirSync(stageDir, { recursive: true });
+  rmSync(stageDir, {
+    recursive: true,
+    force: true,
+  });
+  rmSync(resolve(buildDir, zip), {
+    force: true,
+  });
+  mkdirSync(stageDir, {
+    recursive: true,
+  });
 
   // Copy files that exist. Some debug outputs (.pdb, .dSYM, .linker-map)
   // are optional depending on build config — skip rather than fail so a
@@ -474,7 +472,9 @@ function makeZip(cfg: Config, name: string, files: string[]): string {
       console.log(`  (skip missing: ${f})`);
       continue;
     }
-    cpSync(src, resolve(stageDir, basename(f)), { recursive: true });
+    cpSync(src, resolve(stageDir, basename(f)), {
+      recursive: true,
+    });
     copied++;
   }
 
@@ -484,7 +484,10 @@ function makeZip(cfg: Config, name: string, files: string[]): string {
   run([cfg.cmake, "-E", "tar", "cfv", zip, "--format=zip", name], buildDir);
 
   // Clean up the staging dir.
-  rmSync(stageDir, { recursive: true, force: true });
+  rmSync(stageDir, {
+    recursive: true,
+    force: true,
+  });
 
   return zip;
 }
@@ -522,19 +525,14 @@ export async function downloadArtifacts(cfg: Config): Promise<void> {
   const dl = (suffix: "cpp" | "zig") => {
     const step = `${targetKey}-build-${suffix}`;
     console.log(`Downloading artifacts from ${step}...`);
-    return runAsync(
-      ["buildkite-agent", "artifact", "download", "*", ".", "--step", step],
-      cfg.buildDir,
-    );
+    return runAsync(["buildkite-agent", "artifact", "download", "*", ".", "--step", step], cfg.buildDir);
   };
   const cppDone = dl("cpp");
   const zigDone = dl("zig");
 
   await cppDone;
   const gzFiles = existsSync(cfg.buildDir)
-    ? readdirSync(cfg.buildDir).filter(
-        f => f.endsWith(".gz") && statSync(resolve(cfg.buildDir, f)).isFile(),
-      )
+    ? readdirSync(cfg.buildDir).filter(f => f.endsWith(".gz") && statSync(resolve(cfg.buildDir, f)).isFile())
     : [];
   const gunzipDone = Promise.all(
     gzFiles.map(gz => {
@@ -551,10 +549,17 @@ function run(argv: string[], cwd: string, env?: Record<string, string>): void {
   const result = spawnSync(argv[0]!, argv.slice(1), {
     cwd,
     stdio: "inherit",
-    env: env ? { ...process.env, ...env } : undefined,
+    env: env
+      ? {
+          ...process.env,
+          ...env,
+        }
+      : undefined,
   });
   if (result.error) {
-    throw new BuildError(`Failed to spawn ${argv[0]}`, { cause: result.error });
+    throw new BuildError(`Failed to spawn ${argv[0]}`, {
+      cause: result.error,
+    });
   }
   if (result.status !== 0) {
     throw new BuildError(`${argv[0]} exited with code ${result.status}`, {
@@ -566,9 +571,16 @@ function run(argv: string[], cwd: string, env?: Record<string, string>): void {
 /** Async variant of `run()` for overlapping independent steps. */
 function runAsync(argv: string[], cwd: string): Promise<void> {
   return new Promise((res, rej) => {
-    const child = nodeSpawn(argv[0]!, argv.slice(1), { cwd, stdio: "inherit" });
+    const child = nodeSpawn(argv[0]!, argv.slice(1), {
+      cwd,
+      stdio: "inherit",
+    });
     child.on("error", (err: Error) =>
-      rej(new BuildError(`Failed to spawn ${argv[0]}`, { cause: err })),
+      rej(
+        new BuildError(`Failed to spawn ${argv[0]}`, {
+          cause: err,
+        }),
+      ),
     );
     child.on("close", (code: number | null) => {
       if (code === 0) res();

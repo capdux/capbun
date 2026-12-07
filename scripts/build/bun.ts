@@ -261,7 +261,12 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   // In CI, only the cpp-only job uses PCH — full mode skips it since the
   // cpp-only artifacts are what actually get used downstream.
   const usePch = !cfg.ci || cfg.mode === "cpp-only";
-  let pchOut: { pch: string; wrapperHeader: string } | undefined;
+  let pchOut:
+    | {
+        pch: string;
+        wrapperHeader: string;
+      }
+    | undefined;
 
   if (usePch) {
     n.comment("─── PCH ───");
@@ -446,7 +451,9 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
         outputs: [depUploadStamp],
         rule: "bk_upload",
         inputs: depLibs,
-        vars: { paths: depLibs.map(p => relative(cfg.buildDir, p)).join(";") },
+        vars: {
+          paths: depLibs.map(p => relative(cfg.buildDir, p)).join(";"),
+        },
       });
     }
 
@@ -455,7 +462,13 @@ export function emitBun(n: Ninja, cfg: Config, sources: Sources): BunOutput {
     // transitively — but link-only still needs them uploaded.
     n.phony("bun", [archive, ...depLibs, ...(depUploadStamp ? [depUploadStamp] : [])]);
     n.default(["bun"]);
-    return { archive, deps, codegen, zigObjects, objects: allObjects };
+    return {
+      archive,
+      deps,
+      codegen,
+      zigObjects,
+      objects: allObjects,
+    };
   }
 
   // ─── Step 7: link ───
@@ -564,7 +577,12 @@ function emitZigOnly(n: Ninja, cfg: Config, sources: Sources): BunOutput {
   n.phony("bun", zigObjects);
   n.default(["bun"]);
 
-  return { deps: [zstdDep], codegen, zigObjects, objects: [] };
+  return {
+    deps: [zstdDep],
+    codegen,
+    zigObjects,
+    objects: [],
+  };
 }
 
 /**
@@ -729,7 +747,11 @@ function emitStrip(n: Ninja, cfg: Config, inputExe: string, stripflags: string[]
     outputs: [out],
     rule: "strip",
     inputs: [inputExe],
-    vars: cfg.windows ? {} : { stripflags: stripflags.join(" ") },
+    vars: cfg.windows
+      ? {}
+      : {
+          stripflags: stripflags.join(" "),
+        },
   });
 
   return out;

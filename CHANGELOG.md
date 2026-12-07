@@ -2903,3 +2903,24 @@
 - `src/jsc/bindings/ZigGlobalObject.h` / `.cpp`: `m_utilInspectFunction` 改为 `WriteBarrier<JSFunction>` 并增加 `inherits<JSC::JSFunction>()` 检查。
 - `src/js/node/http2.ts`、`src/runtime/socket/socket.cp` / `.zig`、`src/uws_sys/us_socket_t.cp` / `.zig`、`src/runtime/node/net/BlockList.cp` / `.zig`、`src/js/node/net.ts`: `ClientHttp2Stream` 连接前排队与 `close(code)` 生命周期、ALPN 升级初始化、IPv6 zone id 剥离与 `connectError` 防御。
 - **进度**: `node/crypto` 13 文件（586/586）与 `node/fs` 15 文件（121/121+13s）共 28 文件实测全绿（累计 `2,252 / 2,339 (96.3%)`，剩余 `87`）。
+
+## [2026-12-07 13:02] Batch 953A–971A 测试收敛与源码修复
+- **C++ / Bindings & uWS**：
+  - `src/jsc/bindings/node/crypto/{KeyObject,CryptoHkdf,CryptoSignJob,JSCipher,JSHash,JSSign,JSVerify}.cpp`: 修复 `ERR_OUT_OF_RANGE` 消息与 detached ArrayBuffer 空输入处理（`node-crypto.test.js` 217/217 全绿）。
+  - `src/jsc/bindings/webcore/WebSocket.cpp`: `setupProxy` 增加协议与非法代理头校验（`websocket.test.js` 98/99）。
+  - `src/jsc/bindings/{NodeHTTP.cpp,node/JSNodeHTTPServerSocket.cpp}` & `packages/bun-uws/src/{HttpContext.h,HttpParser.h,App.h}` & `packages/bun-usockets/src/crypto/openssl.c`: 修复 `CONNECT` / Upgrade UAF、同包早期帧与半关闭。
+- **CP Modules (`cpc_brief.py` 4 门禁全过)**：
+  - `src/jsc/web_worker.cp`, `src/jsc/bindings/node/WorkTask.cp`, `src/jsc/virtual_machine_exports.cp`: `worker.test.ts` 43/43 全绿。
+  - `src/runtime/webcore/fetch/FetchTasklet.cp`, `src/runtime/webcore/ByteStream.cp`: `proxy-stress-lifecycle.test.ts` 93/93 全绿。
+  - `src/runtime/node/node_fs.cp`, `src/runtime/api/types.cp`: 修复 `fs.test.ts` `readv` 与 `writeSync` 编码。
+  - `src/string/immutable/visible.cp`, `src/router/router.cp`, `src/url/url.cp`, `src/runtime/api/filesystem_router.cp`: `stringWidth` 173/178、`filesystem_router` 仅余 1 fail。
+  - `src/runtime/api/YAMLObject.cp`, `src/interchange/yaml.cp`, `src/runtime/server/{server,Listener,NodeHTTPResponse}.cp`, `src/runtime/socket/socket.cp`, `src/shell/{interpreter,Yield,builtin/cp,states/*}.cp`.
+- **JS/TS Builtins**：
+  - `src/js/builtins/ReadableStreamInternals.ts`, `src/js/node/{_http_server,net,tls,perf_hooks,http2}.ts`.
+
+## [2026-12-08] Batch 1035A–1073A 收敛期全绿修复（7 套件转绿，96.9%）
+- `packages/bun-uws/src/PerMessageDeflate.h`, `HttpResponse.h`, `WebSocketProtocol.h`, `WebSocketData.h`, `WebSocketContext.h`: 修复 `server_max_window_bits=8` 下 `zlib-ng` raw deflate `-8` 失败导致的 `size_t` 下溢 ASan 越界；新增 `FallibleBuffer`（无异常 `realloc`/`free`）与 `ERR_OOM` 1011 优雅关闭，仅对数据帧 (`opCode <= 2`) 校验 `maxPayloadLength`。
+- `src/jsc/bindings/`: `ZigGlobalObject.cpp`, `BunObject.cpp`, `bindings.cpp`, `BunString.cpp`, `BunProcess.cpp`, `JSEnvironmentVariableMap.cpp`, `JSCryptoKey.cpp`, `JSDOMURL.cpp`, `JSURLSearchParams.cpp`, `JSPerformanceEntry.cpp`, `JSWritableStream.cpp`, `NodeHTTP.cpp`, `node/JSNodeHTTPServerSocket.*`: 修复 `inspect.custom` `JSScope` 接收者、lazy 属性异常跳过、UTF-8/16 OOM `tryCreateUninitialized`、`hrtime` `toNumber`、`process.env` 字符串化与 `startPipelinedResponse`。
+- `src/url/url.cp`, `src/http_types/URLPath.cp`, `src/router/router.cp`, `src/runtime/api/filesystem_router.cp`, `src/resolver/fs.cp`: 修复 `FileSystemRouter` 二次 percent 解码、query 异常回滚、超长 URL `i16->isize`、尾斜杠、`reload()` 深拷贝及 `ReentrantEntriesMutex` 消除并发竞争。
+- `src/js/node/http2.ts`, `net.ts`, `_http_server.ts`, `_http_client.ts`, `_http_agent.ts`, `dgram.ts`, `cluster.ts` & `src/js/builtins/ReadableStreamInternals.ts`, `ReadableByteStreamInternals.ts`: 修复 `http2` `pending` 与 `pushStream` 关闭事件、代理 TLS 握手错误传播、`ReadableStream` 终态 GC 滞留及 `cluster` P0。
+- `src/sql_jsc/` (`PostgresRequest.cp`, `PostgresSQLQuery.cp`, `PostgresSQLConnection.cp`, `JSMySQLConnection.cp`, `MySQLConnection.cp`, `SQLDataCell.cp`, `tag_jsc.cp`) & `src/sql/postgres/types/Tag.cp` & `src/runtime/api/YAMLObject.cp` & `src/sourcemap_jsc/CodeCoverage.cp` & `src/bundler/transpiler.cp`: 修复 PG bind 流水线/编码、SQL TLS 空消息断言、YAML `owned_anchor_names` 释放及覆盖率统计。

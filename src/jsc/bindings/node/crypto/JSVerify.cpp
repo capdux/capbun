@@ -250,8 +250,7 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncUpdate, (JSGlobalObject * globalObject
 
         // Update the digest context with the buffer data
         if (view->isDetached()) {
-            throwTypeError(globalObject, scope, "Buffer is detached"_s);
-            return {};
+            return JSValue::encode(wrappedVerify);
         }
 
         size_t byteLength = view->byteLength();
@@ -280,8 +279,7 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncUpdate, (JSGlobalObject * globalObject
     // Handle ArrayBufferView input
     if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(data)) {
         if (view->isDetached()) {
-            throwTypeError(globalObject, scope, "Buffer is detached"_s);
-            return {};
+            return JSValue::encode(wrappedVerify);
         }
 
         size_t byteLength = view->byteLength();

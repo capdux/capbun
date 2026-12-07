@@ -540,12 +540,48 @@ comptime {
     @export(&freeSSLConfig, { name: "Bun__WebSocket__freeSSLConfig" });
 }
 
+fn NewHandshakeCompletionTask(comptime Client: type): type {
+    return struct {
+        client: *Client,
+        overflow: []u8,
+        deflate_result: TopDeflateNegotiationResult,
+        status_code: i32,
+        task: jsc.AnyTask,
+
+        pub const Handle = jsc.AnyTask.New(@This(), run);
+
+        pub fn run(*_) {
+            const client = _.client;
+            const _guard_deref = DerefGuard<Client>{ ptr: client };
+            const overflow = _.overflow;
+            const deflate_result = _.deflate_result;
+            const status_code = _.status_code;
+            bun.default_allocator.destroy(_);
+
+            if (status_code != 101) {
+                if (client.outgoing_websocket == null) {
+                    if (!client.tcp.isClosed()) {
+                        client.tcp.close(.failure);
+                    }
+                    return;
+                }
+                let msg_buf: [64]u8 = undefined;
+                const msg = std.fmt.bufPrint(&msg_buf, "Expected 101 status code: {d}", .{status_code}) catch "Expected 101 status code";
+                client.terminateWithReason(ErrorCode.expected_101_status_code, msg);
+                return;
+            }
+            client.completeHandshake(overflow, deflate_result);
+        }
+    };
+}
+
 pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
     return struct {
         pub const HTTPClient = @This();
         pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
         pub const ref = RefCount.ref;
         pub const deref = RefCount.deref;
+        pub const HandshakeCompletionTask = NewHandshakeCompletionTask(@This());
         pub const Socket = uws.NewSocketHandler(ssl);
         pub const DeflateNegotiationResult = TopDeflateNegotiationResult;
         pub const State = UpgradeState;
@@ -1135,7 +1171,7 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                             _.terminate(ErrorCode.invalid_response);
                             return;
                         }
-                        if (_.read_length + body.len > MAX_RESPONSE_HEADER_BYTES) {
+                        if (body.len > MAX_RESPONSE_HEADER_BYTES) {
                             _.terminate(ErrorCode.headers_too_large);
                             return;
                         }
@@ -1151,15 +1187,15 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 };
 
                 const bytes_read = @as(usize, @intCast(response.bytes_read));
-                if (_.read_length + bytes_read > MAX_RESPONSE_HEADER_BYTES) {
-                    _.terminate(ErrorCode.headers_too_large);
-                    return;
-                }
-                _.read_length += bytes_read;
 
                 // Skip interim 1xx responses (e.g., 100 Continue, 103 Early Hints),
                 // but stop on 101 Switching Protocols or any non-1xx status.
                 if (response.status_code >= 100 && response.status_code < 200 && response.status_code != 101) {
+                    if (_.read_length + bytes_read > MAX_RESPONSE_HEADER_BYTES) {
+                        _.terminate(ErrorCode.headers_too_large);
+                        return;
+                    }
+                    _.read_length += bytes_read;
                     consumed += bytes_read;
                     body = body[bytes_read..];
                     if (body.len == 0) {
@@ -1167,6 +1203,11 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                         return;
                     }
                     continue;
+                }
+
+                if (bytes_read > MAX_RESPONSE_HEADER_BYTES) {
+                    _.terminate(ErrorCode.headers_too_large);
+                    return;
                 }
 
                 _.processResponse(response, body[bytes_read..]);
@@ -1405,6 +1446,20 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 _.state = .done;
                 * = _.tcp.pauseStream();
                 if (ws := _.outgoing_websocket) {
+                    if (ws.hasHandshakeListeners()) {
+                        const task = bun.handleOom(bun.default_allocator.create(HandshakeCompletionTask));
+                        task.* = HandshakeCompletionTask{
+                            client: _,
+                            overflow: empty_u8[0..0],
+                            deflate_result: deflate_result,
+                            status_code: @as(i32, @intCast(response.status_code)),
+                            task: HandshakeCompletionTask.Handle.init(task),
+                        };
+                        _.ref();
+                        jsc.VirtualMachine.get().eventLoop().enqueueTask(jsc.Task.init(&task.task));
+                        HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
+                        return;
+                    }
                     HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
                 }
                 let msg_buf: [64]u8 = undefined;
@@ -1605,14 +1660,31 @@ pub fn NewHTTPUpgradeClient(comptime ssl: bool): type {
                 overflow = bun.default_allocator.alloc(u8, overflow_len) catch bun.outOfMemory();
                 @memcpy(overflow, remain_buf);
             }
-            let _guard_overflow = FreeGuard<u8>{ allocator: bun.default_allocator, slice: if (overflow_len > 0) overflow else null };
 
             _.state = .done;
             * = _.tcp.pauseStream();
             if (ws_handshake := _.outgoing_websocket) {
+                if (ws_handshake.hasHandshakeListeners()) {
+                    const task = bun.handleOom(bun.default_allocator.create(HandshakeCompletionTask));
+                    task.* = HandshakeCompletionTask{
+                        client: _,
+                        overflow: overflow,
+                        deflate_result: deflate_result,
+                        status_code: @as(i32, @intCast(response.status_code)),
+                        task: HandshakeCompletionTask.Handle.init(task),
+                    };
+                    _.ref();
+                    jsc.VirtualMachine.get().eventLoop().enqueueTask(jsc.Task.init(&task.task));
+                    HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
+                    return;
+                }
                 HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
             }
+            _.completeHandshake(overflow, deflate_result);
+        }
 
+        pub fn completeHandshake(*_, overflow: []u8, deflate_result: TopDeflateNegotiationResult) {
+            let _guard_overflow = FreeGuard<u8>{ allocator: bun.default_allocator, slice: if (overflow.len > 0) overflow else null };
             if (*p := _.proxy) {
                 if (tunnel := p.getTunnel()) {
                     jsc.markBinding(@src());

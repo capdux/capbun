@@ -534,6 +534,15 @@ extern "C"
       uwsApp->setMaxHTTPHeaderSize(max_header_size);
     }
   }
+  void uws_app_set_max_headers_count(int ssl, uws_app_t *app, uint64_t max_headers_count) {
+    if (ssl) {
+      uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
+      uwsApp->setMaxHeadersCount(max_headers_count);
+    } else {
+      uWS::App *uwsApp = (uWS::App *)app;
+      uwsApp->setMaxHeadersCount(max_headers_count);
+    }
+  }
   void uws_app_set_flags(int ssl, uws_app_t *app, bool require_host_header, bool use_strict_method_validation) {
     if (ssl) {
       uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
@@ -970,6 +979,19 @@ extern "C"
       TCPWebSocket *uws =
           (TCPWebSocket *)ws;
       uws->end(code, stringViewFromC(message, length));
+    }
+  }
+
+  void uws_ws_force_close(int ssl, uws_websocket_t *ws, int code, const char *message,
+                          size_t length)
+  {
+    if (ssl)
+    {
+      uWS::WebSocketContext<true, true, void *>::forceClose(nullptr, ws, stringViewFromC(message, length), (uint16_t)code);
+    }
+    else
+    {
+      uWS::WebSocketContext<false, true, void *>::forceClose(nullptr, ws, stringViewFromC(message, length), (uint16_t)code);
     }
   }
 

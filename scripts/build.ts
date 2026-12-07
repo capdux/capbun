@@ -32,11 +32,7 @@ import {
   startGroup,
   uploadArtifacts,
 } from "./build/ci.ts";
-import {
-  formatConfig,
-  formatConfigUnchanged,
-  type PartialConfig,
-} from "./build/config.ts";
+import { formatConfig, formatConfigUnchanged, type PartialConfig } from "./build/config.ts";
 import { configure, type ConfigureResult } from "./build/configure.ts";
 import { BuildError } from "./build/error.ts";
 import { getProfile } from "./build/profiles.ts";
@@ -67,16 +63,10 @@ async function main(): Promise<void> {
     const vsShell = join(import.meta.dirname, "vs-shell.ps1");
     const result = spawnSync(
       "pwsh",
-      [
-        "-NoProfile",
-        "-NoLogo",
-        "-File",
-        vsShell,
-        process.argv0,
-        import.meta.filename,
-        ...process.argv.slice(2),
-      ],
-      { stdio: "inherit" },
+      ["-NoProfile", "-NoLogo", "-File", vsShell, process.argv0, import.meta.filename, ...process.argv.slice(2)],
+      {
+        stdio: "inherit",
+      },
     );
     if (result.error) {
       throw new BuildError(`Failed to spawn pwsh`, {
@@ -101,14 +91,12 @@ async function main(): Promise<void> {
   // replaying a previous configure) or from --profile + overrides (normal use).
   const partial: PartialConfig = args.configFile
     ? loadConfigFile(args.configFile)
-    : { ...getProfile(args.profile), ...args.overrides };
+    : {
+        ...getProfile(args.profile),
+        ...args.overrides,
+      };
 
-  const ninjaArgv = (cfg: { buildDir: string }) => [
-    "-C",
-    cfg.buildDir,
-    ...args.ninjaArgs,
-    ...args.ninjaTargets,
-  ];
+  const ninjaArgv = (cfg: { buildDir: string }) => ["-C", cfg.buildDir, ...args.ninjaArgs, ...args.ninjaTargets];
   const ninjaEnv = (env: Record<string, string>) => ({
     ...process.env,
     ...env,
@@ -117,16 +105,12 @@ async function main(): Promise<void> {
   if (isCI) {
     // CI: machine/env dump + collapsible groups + annotation-on-failure.
     printEnvironment();
-    const result = (await startGroup("Configure", () =>
-      configure(partial),
-    )) as ConfigureResult;
+    const result = (await startGroup("Configure", () => configure(partial))) as ConfigureResult;
     if (args.configureOnly) return;
 
     // link-only: download cpp-only + zig-only artifacts before ninja.
     if (result.cfg.buildkite && result.cfg.mode === "link-only") {
-      await startGroup("Download artifacts", () =>
-        downloadArtifacts(result.cfg),
-      );
+      await startGroup("Download artifacts", () => downloadArtifacts(result.cfg));
     }
 
     await startGroup("Build", () =>
@@ -140,14 +124,10 @@ async function main(): Promise<void> {
     // link-only: package + upload zips for downstream test steps.
     if (result.cfg.buildkite) {
       if (result.cfg.mode === "cpp-only" || result.cfg.mode === "zig-only") {
-        await startGroup("Upload artifacts", () =>
-          uploadArtifacts(result.cfg, result.output),
-        );
+        await startGroup("Upload artifacts", () => uploadArtifacts(result.cfg, result.output));
       }
       if (result.cfg.mode === "link-only") {
-        await startGroup("Package and upload", () =>
-          packageAndUpload(result.cfg, result.output),
-        );
+        await startGroup("Package and upload", () => packageAndUpload(result.cfg, result.output));
       }
     }
   } else {
@@ -177,9 +157,7 @@ async function main(): Promise<void> {
           `${o.deps.length} deps, ${o.codegen?.all.length ?? 0} codegen, ${o.objects.length} objects in ${result.elapsed}ms\n\n`,
         );
       } else {
-        process.stderr.write(
-          formatConfigUnchanged(result.exe, result.elapsed) + "\n",
-        );
+        process.stderr.write(formatConfigUnchanged(result.exe, result.elapsed) + "\n");
       }
     }
 
@@ -215,9 +193,7 @@ async function main(): Promise<void> {
       env: ninjaEnv(result.env),
     });
     if (ninja.error) {
-      process.stderr.write(
-        `Failed to exec ninja: ${ninja.error.message}\nIs ninja in your PATH?\n`,
-      );
+      process.stderr.write(`Failed to exec ninja: ${ninja.error.message}\nIs ninja in your PATH?\n`);
       process.exit(127);
     }
     if (ninja.status !== 0) {
@@ -233,10 +209,7 @@ async function main(): Promise<void> {
       // (local WebKit no-op shows `[1/555] build WebKit` then silence),
       // it's not obvious ninja finished vs. stalled. This disambiguates.
       // Targets named when explicit so it's clear what was actually built.
-      const what =
-        args.ninjaTargets.length > 0
-          ? ` ${args.ninjaTargets.map(t => nameColor(t)).join(", ")}`
-          : "";
+      const what = args.ninjaTargets.length > 0 ? ` ${args.ninjaTargets.map(t => nameColor(t)).join(", ")}` : "";
       status(`[build]${what} done`);
       process.exit(0);
     }
@@ -250,9 +223,13 @@ async function main(): Promise<void> {
         hint: `mode=${result.cfg.mode} builds artifacts, not a runnable binary. Drop the positional args or use --profile=debug.`,
       });
     }
-    const child = spawnSync(exe, args.execArgs, { stdio: "inherit" });
+    const child = spawnSync(exe, args.execArgs, {
+      stdio: "inherit",
+    });
     if (child.error) {
-      throw new BuildError(`Failed to exec ${exe}`, { cause: child.error });
+      throw new BuildError(`Failed to exec ${exe}`, {
+        cause: child.error,
+      });
     }
     // Signal death: re-raise so our parent sees the same signal (shells
     // show "Segmentation fault" etc. based on this, not exit code).
@@ -276,10 +253,7 @@ async function main(): Promise<void> {
  */
 async function maybeBypassProxyForCratesIo(): Promise<void> {
   const proxySet =
-    process.env.HTTPS_PROXY ||
-    process.env.HTTP_PROXY ||
-    process.env.https_proxy ||
-    process.env.http_proxy;
+    process.env.HTTPS_PROXY || process.env.HTTP_PROXY || process.env.https_proxy || process.env.http_proxy;
   if (!proxySet) return;
 
   // Both case variants are honoured by different tools; merge them so we
@@ -295,7 +269,11 @@ async function maybeBypassProxyForCratesIo(): Promise<void> {
 
   const { connect } = await import("node:net");
   const directReachable = await new Promise<boolean>(resolve => {
-    const sock = connect({ host: "index.crates.io", port: 443, timeout: 2000 });
+    const sock = connect({
+      host: "index.crates.io",
+      port: 443,
+      timeout: 2000,
+    });
     const done = (ok: boolean) => {
       sock.destroy();
       resolve(ok);
@@ -306,8 +284,7 @@ async function maybeBypassProxyForCratesIo(): Promise<void> {
   });
   if (!directReachable) return;
 
-  for (const h of ["crates.io", "static.crates.io", "index.crates.io"])
-    bypass.add(h);
+  for (const h of ["crates.io", "static.crates.io", "index.crates.io"]) bypass.add(h);
   const merged = [...bypass].join(",");
   process.env.NO_PROXY = merged;
   process.env.no_proxy = merged;
@@ -318,7 +295,9 @@ function loadConfigFile(path: string): PartialConfig {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as PartialConfig;
   } catch (cause) {
-    throw new BuildError(`Failed to load config file: ${path}`, { cause });
+    throw new BuildError(`Failed to load config file: ${path}`, {
+      cause,
+    });
   }
 }
 
@@ -468,11 +447,7 @@ function parseArgs(argv: string[]): CliArgs {
     const rawKey = eq[1]!;
     const key = rawKey.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
     const isOurs =
-      key === "profile" ||
-      key === "target" ||
-      key === "configFile" ||
-      boolFields.has(key) ||
-      stringFields.has(key);
+      key === "profile" || key === "target" || key === "configFile" || boolFields.has(key) || stringFields.has(key);
 
     let value = eq[2];
     if (value === undefined) {

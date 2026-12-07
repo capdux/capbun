@@ -182,6 +182,7 @@ public:
     StringPtr m_statusMessage;
     size_t m_numFields = 0;
     size_t m_numValues = 0;
+    size_t m_totalFields = 0;
     bool m_haveFlushed = false;
 
     inline bool isInitialized() const { return m_parserData.settings != nullptr; }

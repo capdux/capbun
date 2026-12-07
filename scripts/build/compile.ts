@@ -35,8 +35,13 @@ export function registerCompileRules(n: Ninja, cfg: Config): void {
 
   // Depfile handling differs between clang (gcc-style .d) and clang-cl (/showIncludes)
   const depfileOpts: Pick<Rule, "depfile" | "deps"> = cfg.windows
-    ? { deps: "msvc" }
-    : { depfile: "$out.d", deps: "gcc" };
+    ? {
+        deps: "msvc",
+      }
+    : {
+        depfile: "$out.d",
+        deps: "gcc",
+      };
 
   // ─── C++ compile ───
   // Note: $cxxflags is set per-build (allows per-file overrides).
@@ -153,9 +158,7 @@ export function registerCompileRules(n: Ninja, cfg: Config): void {
 
   // ─── Static library archive ───
   n.rule("ar", {
-    command: cfg.windows
-      ? `${ar} /nologo /out:$out @$out.rsp`
-      : `${ar} rcs $out @$out.rsp`,
+    command: cfg.windows ? `${ar} /nologo /out:$out @$out.rsp` : `${ar} rcs $out @$out.rsp`,
     description: "ar $out",
     rspfile: "$out.rsp",
     rspfile_content: "$in_newline",
@@ -202,16 +205,9 @@ export interface CompileOpts {
  * Output path: {buildDir}/obj/{path-from-cwd-with-slashes-flattened}.o
  * E.g. src/jsc/bindings/foo.cpp → obj/src_jsc_bindings_foo.cpp.o
  */
-export function cxx(
-  n: Ninja,
-  cfg: Config,
-  src: string,
-  opts: CompileOpts,
-): string {
+export function cxx(n: Ninja, cfg: Config, src: string, opts: CompileOpts): string {
   assert(
-    extname(src) === ".cpp" ||
-      extname(src) === ".cc" ||
-      extname(src) === ".cxx",
+    extname(src) === ".cpp" || extname(src) === ".cc" || extname(src) === ".cxx",
     `cxx() expects .cpp/.cc/.cxx source, got: ${src}`,
   );
   return compile(n, cfg, src, opts, "cxx");
@@ -224,17 +220,9 @@ export function cxx(
  * extension and runs cpp + as. Used by deps that ship hand-tuned kernels
  * (e.g. zstd's huf_decompress_amd64.S).
  */
-export function cc(
-  n: Ninja,
-  cfg: Config,
-  src: string,
-  opts: Omit<CompileOpts, "pch" | "pchHeader">,
-): string {
+export function cc(n: Ninja, cfg: Config, src: string, opts: Omit<CompileOpts, "pch" | "pchHeader">): string {
   const ext = extname(src);
-  assert(
-    ext === ".c" || ext === ".S",
-    `cc() expects .c/.S source, got: ${src}`,
-  );
+  assert(ext === ".c" || ext === ".S", `cc() expects .c/.S source, got: ${src}`);
   // C files never use PCH (PCH is C++-only in our build)
   return compile(n, cfg, src, opts, "cc");
 }
@@ -247,7 +235,10 @@ export function nasm(
   n: Ninja,
   cfg: Config,
   src: string,
-  opts: { flags: string[]; orderOnlyInputs?: string[] },
+  opts: {
+    flags: string[];
+    orderOnlyInputs?: string[];
+  },
 ): string {
   assert(extname(src) === ".asm", `nasm() expects .asm source, got: ${src}`);
   assert(cfg.nasm !== undefined, "nasm not found in toolchain", {
@@ -259,18 +250,14 @@ export function nasm(
     rule: "nasm",
     inputs: [resolve(cfg.cwd, src)],
     orderOnlyInputs: [objectDirStamp(cfg), ...(opts.orderOnlyInputs ?? [])],
-    vars: { nasmflags: opts.flags.join(" ") },
+    vars: {
+      nasmflags: opts.flags.join(" "),
+    },
   });
   return out;
 }
 
-function compile(
-  n: Ninja,
-  cfg: Config,
-  src: string,
-  opts: CompileOpts,
-  lang: "cxx" | "cc",
-): string {
+function compile(n: Ninja, cfg: Config, src: string, opts: CompileOpts, lang: "cxx" | "cc"): string {
   const absSrc = resolve(cfg.cwd, src);
   const out = objectPath(cfg, src);
 
@@ -284,10 +271,7 @@ function compile(
 
   // PCH is always an implicit dep — if it changes, recompile.
   if (opts.pch !== undefined) {
-    assert(
-      opts.pchHeader !== undefined,
-      "cxx with pch requires pchHeader (the wrapper .hxx)",
-    );
+    assert(opts.pchHeader !== undefined, "cxx with pch requires pchHeader (the wrapper .hxx)");
     implicitInputs.push(opts.pch);
     vars.pch_file = n.rel(opts.pch);
     vars.pch_header = n.rel(opts.pchHeader);
@@ -366,7 +350,10 @@ export function pch(
      */
     orderOnlyInputs?: string[];
   },
-): { pch: string; wrapperHeader: string } {
+): {
+  pch: string;
+  wrapperHeader: string;
+} {
   const absHeader = resolve(cfg.cwd, header);
   const pchDir = resolve(cfg.buildDir, "pch");
   const wrapperHeader = resolve(pchDir, `${basename(header)}.hxx`);
@@ -383,7 +370,9 @@ export function pch(
   //
   // Both files are configure-time artifacts — their content is fully
   // determined by `header`. writeIfNotChanged: avoid touching mtime.
-  mkdirSync(pchDir, { recursive: true });
+  mkdirSync(pchDir, {
+    recursive: true,
+  });
   writeIfChanged(
     wrapperHeader,
     [
@@ -420,7 +409,10 @@ export function pch(
   }
   n.build(node);
 
-  return { pch: out, wrapperHeader };
+  return {
+    pch: out,
+    wrapperHeader,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -446,13 +438,7 @@ export interface LinkOpts {
  * Link an executable. Returns absolute path to output (with cfg.exeSuffix
  * appended — clang-cl /Fe auto-appends .exe; ninja's output path must match).
  */
-export function link(
-  n: Ninja,
-  cfg: Config,
-  out: string,
-  objects: string[],
-  opts: LinkOpts,
-): string {
+export function link(n: Ninja, cfg: Config, out: string, objects: string[], opts: LinkOpts): string {
   const absOut = resolve(cfg.buildDir, out + cfg.exeSuffix);
 
   // Linker map is an implicit output (ninja tracks it but not in $out)
@@ -481,12 +467,7 @@ export function link(
 /**
  * Create a static library. Returns absolute path to output.
  */
-export function ar(
-  n: Ninja,
-  cfg: Config,
-  out: string,
-  objects: string[],
-): string {
+export function ar(n: Ninja, cfg: Config, out: string, objects: string[]): string {
   const absOut = resolve(cfg.buildDir, out);
 
   n.build({
@@ -556,10 +537,7 @@ export function registerDirStamps(n: Ninja, cfg: Config): void {
   // must tolerate "already exists" — posix has -p, cmd doesn't, so
   // suppress the error (2>nul) and touch unconditionally (&).
   n.rule("mkdir_stamp", {
-    command:
-      cfg.host.os === "windows"
-        ? `cmd /c "mkdir $dir 2>nul & type nul > $out"`
-        : `mkdir -p $dir && touch $out`,
+    command: cfg.host.os === "windows" ? `cmd /c "mkdir $dir 2>nul & type nul > $out"` : `mkdir -p $dir && touch $out`,
     description: "mkdir $dir",
   });
 
@@ -567,13 +545,17 @@ export function registerDirStamps(n: Ninja, cfg: Config): void {
     outputs: [objectDirStamp(cfg)],
     rule: "mkdir_stamp",
     inputs: [],
-    vars: { dir: n.rel(objDir) },
+    vars: {
+      dir: n.rel(objDir),
+    },
   });
 
   n.build({
     outputs: [pchDirStamp(cfg)],
     rule: "mkdir_stamp",
     inputs: [],
-    vars: { dir: n.rel(pchDir) },
+    vars: {
+      dir: n.rel(pchDir),
+    },
   });
 }

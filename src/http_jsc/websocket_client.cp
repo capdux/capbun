@@ -353,6 +353,7 @@ fn NewInitialDataHandler(comptime WebSocket: type): type {
         adopted: (*WebSocket)?,
         ws: *CppWebSocket,
         slice: []u8,
+        task: jsc.AnyTask,
 
         pub const Handle = jsc.AnyTask.New(@This(), handle);
         pub const @"new" = bun.TrivialNew(@This());
@@ -361,6 +362,7 @@ fn NewInitialDataHandler(comptime WebSocket: type): type {
             let this_socket = _.adopted ?? return;
             _.adopted = null;
             this_socket.initial_data_handler = null;
+            this_socket.initial_data_scheduled = false;
             let ws = _.ws;
             const _ws_unref = UnrefGuard<CppWebSocket>{ ptr: unsafe { @as(*CppWebSocket!, ws) } };
 
@@ -371,6 +373,12 @@ fn NewInitialDataHandler(comptime WebSocket: type): type {
         }
 
         pub fn handle(*_) {
+            if (this_socket := _.adopted) {
+                this_socket.initial_data_scheduled = false;
+                if (this_socket.is_paused) {
+                    return;
+                }
+            }
             _.handleWithoutDeinit();
             _.deinit();
         }
@@ -378,6 +386,36 @@ fn NewInitialDataHandler(comptime WebSocket: type): type {
         pub fn deinit(*_) {
             bun.default_allocator.free(_.slice);
             bun.destroy(_);
+        }
+    };
+}
+
+fn NewResumeDrainTask(comptime WebSocket: type): type {
+    return struct {
+        ws: *WebSocket,
+        task: jsc.AnyTask,
+
+        pub const Handle = jsc.AnyTask.New(@This(), run);
+
+        pub fn run(*_) {
+            const ws = _.ws;
+            bun.default_allocator.destroy(_);
+            const _deref_guard = DerefGuard<WebSocket>{ ptr: ws };
+            if (ws.is_paused) return;
+            if (handler := ws.initial_data_handler) {
+                if (!ws.initial_data_scheduled) {
+                    handler.handle();
+                }
+            }
+            if (ws.is_paused) return;
+            if (ws.pending_end) {
+                ws.pending_end = false;
+                ws.handleEnd(ws.tcp);
+            }
+            if (!ws.is_paused && ws.pending_close) {
+                ws.pending_close = false;
+                ws.handleClose(ws.tcp, 0, null);
+            }
         }
     };
 }
@@ -430,6 +468,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
         receiving_compressed: bool = false,
         message_is_compressed: bool = false,
+        is_paused: bool = false,
+        pending_end: bool = false,
+        pending_close: bool = false,
+        initial_data_scheduled: bool = false,
 
         secure: (*uws.SslCtx)? = null,
         proxy_tunnel: (*WebSocketProxyTunnel)? = null,
@@ -440,6 +482,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
         const WebSocket = @This();
         const InitialDataHandler = NewInitialDataHandler(WebSocket);
+        const ResumeDrainTask = NewResumeDrainTask(WebSocket);
 
         fn shouldCompress(data_len: usize, opcode: Opcode): bool {
             if (_.deflate == null) return false;
@@ -568,8 +611,21 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         pub fn handleClose(*_, _: Socket, _: c_int, _: *!?) {
             log("onClose", {});
             jsc.markBinding(@src());
+            if (_.is_paused) {
+                _.pending_close = true;
+                _.tcp.detach();
+                return;
+            }
             _.ref();
             const _deref_guard = DerefGuard<WebSocket>{ ptr: _ };
+
+            if (initial_handler := _.initial_data_handler) {
+                if (!_.initial_data_scheduled) {
+                    initial_handler.handle();
+                } else {
+                    initial_handler.handleWithoutDeinit();
+                }
+            }
 
             if (_.outgoing_websocket != null) {
                 if (_.close_received) {
@@ -590,7 +646,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
         fn failProtocolError(*_, code: ErrorCode, close_code: u16) {
             if (!_.close_sent && _.hasTCP()) {
-                _.sendCloseWithBody(_.tcp, close_code, null, 0);
+                _.sendCloseWithBody(_.tcp, close_code, null, 0, false);
                 _.initiateHalfClose(_.tcp);
             }
             _.terminate(code);
@@ -979,10 +1035,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
                         const ping_data = _.ping_frame_bytes[6..][0..ping_len];
                         if (!_.close_sent) {
-                            if (!_.sendPong(socket)) {
-                                terminated = true;
-                                break;
-                            }
+                            * = _.sendPong(socket);
                         }
                         _.dispatchData(ping_data, .Ping);
 
@@ -1063,7 +1116,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                                     unsafe { WebSocket__didStartClosingHandshake(out); }
                                 }
                                 if (!_.close_sent) {
-                                    _.sendCloseWithBody(socket, 1005, null, 0);
+                                    _.sendCloseWithBody(socket, 1005, null, 0, true);
                                 } else if (_.send_buffer.count == 0 && !_.hasBackpressure()) {
                                     _.initiateHalfClose(socket);
                                 }
@@ -1114,9 +1167,9 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                             if (reason_bytes.len > 0) {
                                 let buf: [125]u8 = undefined;
                                 @memcpy(buf[0..reason_bytes.len], reason_bytes);
-                                _.sendCloseWithBody(socket, code, &buf, reason_bytes.len);
+                                _.sendCloseWithBody(socket, code, &buf, reason_bytes.len, true);
                             } else {
-                                _.sendCloseWithBody(socket, code, null, 0);
+                                _.sendCloseWithBody(socket, code, null, 0, true);
                             }
                         } else if (_.send_buffer.count == 0 && !_.hasBackpressure()) {
                             _.initiateHalfClose(socket);
@@ -1137,13 +1190,18 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
         }
 
         pub fn sendClose(*_) {
-            _.sendCloseWithBody(_.tcp, 1000, null, 0);
+            _.sendCloseWithBody(_.tcp, 1000, null, 0, false);
         }
 
         fn enqueueEncodedBytes(*_, socket: Socket, bytes: []const u8): bool {
+            return _.enqueueEncodedBytesImpl(socket, bytes, false);
+        }
+
+        fn enqueueEncodedBytesImpl(*_, socket: Socket, bytes: []const u8, allow_write_failure: bool): bool {
             if (!_.hasBackpressure()) {
                 if (tunnel := _.proxy_tunnel) {
                     const wrote = tunnel.write(bytes) catch {
+                        if (allow_write_failure) return false;
                         _.terminate(ErrorCode.failed_to_write);
                         return false;
                     };
@@ -1160,6 +1218,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                 }
 
                 if (wrote < 0) {
+                    if (allow_write_failure) return false;
                     _.terminate(ErrorCode.failed_to_write);
                     return false;
                 }
@@ -1314,10 +1373,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
             if (to_mask.len > 0) {
                 Mask.fill(_.globalThis, _.ping_frame_bytes[2..6], to_mask, to_mask);
-                return _.enqueueEncodedBytes(socket, _.ping_frame_bytes[0 .. 6 + @as(usize, _.ping_len)]);
+                return _.enqueueEncodedBytesImpl(socket, _.ping_frame_bytes[0 .. 6 + @as(usize, _.ping_len)], true);
             } else {
                 @memset(_.ping_frame_bytes[2..6], 0);
-                return _.enqueueEncodedBytes(socket, _.ping_frame_bytes[0..6]);
+                return _.enqueueEncodedBytesImpl(socket, _.ping_frame_bytes[0..6], true);
             }
         }
 
@@ -1344,6 +1403,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             code: u16,
             body: (*[125]u8)?,
             body_len: usize,
+            allow_write_failure: bool,
         ) {
             if (_.close_sent) return;
             log("Sending close with code {d}", [code]);
@@ -1388,7 +1448,7 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
 
             _.close_sent = true;
 
-            if (!_.enqueueEncodedBytes(socket, slice)) {
+            if (!_.enqueueEncodedBytesImpl(socket, slice, allow_write_failure)) {
                 return;
             }
 
@@ -1405,6 +1465,21 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             bun.assert(_.isSameSocket(socket));
             _.ref();
             const _deref_guard = DerefGuard<WebSocket>{ ptr: unsafe { @as(*WebSocket!, _) } };
+
+            if (_.is_paused) {
+                _.pending_end = true;
+                return;
+            }
+
+            if (initial_handler := _.initial_data_handler) {
+                if (!_.initial_data_scheduled) {
+                    initial_handler.handle();
+                } else {
+                    initial_handler.handleWithoutDeinit();
+                }
+                if (_.outgoing_websocket == null || !_.hasTCP())
+                    return;
+            }
 
             if (_.close_received) {
                 let reason = _.close_reason;
@@ -1455,14 +1530,25 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             return total;
         }
 
-        pub fn pauseStream(): bool {
+        pub fn pauseStream(*_): bool {
+            _.is_paused = true;
             if (tunnel := _.proxy_tunnel) return tunnel.pauseStream();
             return _.tcp.pauseStream();
         }
 
-        pub fn resumeStream(): bool {
-            if (tunnel := _.proxy_tunnel) return tunnel.resumeStream();
-            return _.tcp.resumeStream();
+        pub fn resumeStream(*_): bool {
+            _.is_paused = false;
+            const res = if (tunnel := _.proxy_tunnel) tunnel.resumeStream() else _.tcp.resumeStream();
+            if (_.initial_data_handler != null || _.pending_end || _.pending_close) {
+                const drain_task = bun.handleOom(bun.default_allocator.create(ResumeDrainTask));
+                drain_task.* = ResumeDrainTask{
+                    ws: _,
+                    task: ResumeDrainTask.Handle.init(drain_task),
+                };
+                _.ref();
+                _.event_loop.enqueueTask(jsc.Task.init(&drain_task.task));
+            }
+            return res;
         }
 
         pub fn fd(): bun.FD {
@@ -1610,18 +1696,19 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             ws.ref();
             const _deref_guard = DerefGuard<WebSocket>{ ptr: ws };
 
+            * = ws.resumeStream();
             if (!ws.hasTCP())
                 return;
             const tcp = ws.tcp;
             let close_reason_buf: [128]u8 = undefined;
             if (str := reason) {
                 if (wrote := std.fmt.bufPrint(&close_reason_buf, "{f}", [unsafe { str.* }]) catch null) {
-                    ws.sendCloseWithBody(tcp, code, unsafe { wrote.ptr[0..125] }, wrote.len);
+                    ws.sendCloseWithBody(tcp, code, unsafe { wrote.ptr[0..125] }, wrote.len, false);
                     return;
                 }
             }
 
-            ws.sendCloseWithBody(tcp, code, null, 0);
+            ws.sendCloseWithBody(tcp, code, null, 0, false);
         }
 
         @c pub static fn init(
@@ -1677,9 +1764,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                     adopted: ws,
                     slice: buffered_slice,
                     ws: outgoing,
+                    task: undefined,
                 });
-
-                globalThis.queueMicrotaskCallback(initial_data, InitialDataHandler.handle);
+                initial_data.task = InitialDataHandler.Handle.init(initial_data);
+                ws.initial_data_handler = initial_data;
+                ws.initial_data_scheduled = true;
+                ws.event_loop.enqueueTask(jsc.Task.init(&initial_data.task));
                 outgoing.ref();
             }
 
@@ -1730,8 +1820,12 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                     adopted: ws,
                     slice: buffered_slice,
                     ws: outgoing,
+                    task: undefined,
                 });
-                globalThis.queueMicrotaskCallback(initial_data, InitialDataHandler.handle);
+                initial_data.task = InitialDataHandler.Handle.init(initial_data);
+                ws.initial_data_handler = initial_data;
+                ws.initial_data_scheduled = true;
+                ws.event_loop.enqueueTask(jsc.Task.init(&initial_data.task));
                 outgoing.ref();
             }
 
@@ -1772,8 +1866,11 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
             if (d := _.deflate) d.deinit();
             _.deflate = null;
             if (handler := _.initial_data_handler) {
-                _.initial_data_handler = null;
-                handler.deinit();
+                const scheduled = _.initial_data_scheduled;
+                handler.handleWithoutDeinit();
+                if (!scheduled) {
+                    handler.deinit();
+                }
             }
             bun.destroy(_);
         }

@@ -310,6 +310,10 @@ std::optional<SignJobCtx> SignJobCtx::fromJS(JSGlobalObject* globalObject, Throw
 
     auto dataView = getArrayBufferOrView2(globalObject, scope, dataValue, "data"_s, jsUndefined());
     RETURN_IF_EXCEPTION(scope, {});
+    if (dataView->size() > INT_MAX) {
+        scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "data is too big"_s));
+        return {};
+    }
 
     Vector<uint8_t> data;
     data.append(std::span { dataView->data(), dataView->size() });
@@ -346,6 +350,10 @@ std::optional<SignJobCtx> SignJobCtx::fromJS(JSGlobalObject* globalObject, Throw
     if (mode == Mode::Verify) {
         auto signatureView = getArrayBufferOrView2(globalObject, scope, signatureValue, "signature"_s, jsUndefined(), true);
         RETURN_IF_EXCEPTION(scope, {});
+        if (signatureView->size() > INT_MAX) {
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "signature is too big"_s));
+            return {};
+        }
         signatureBytes.append(std::span { signatureView->data(), signatureView->size() });
     }
 

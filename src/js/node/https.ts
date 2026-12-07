@@ -5,7 +5,15 @@ const { urlToHttpOptions } = require("internal/url");
 const { once } = require("internal/shared");
 const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel, kBuiltInHttpsCreateConnection } = require("internal/http");
 const { validateHeaderValue } = require("node:_http_common");
-const { convertALPNProtocols } = require("node:tls");
+const { convertALPNProtocols, checkServerIdentity: defaultCheckServerIdentity } = require("node:tls");
+
+const kHasCustomCheckServerIdentity = Symbol("kHasCustomCheckServerIdentity");
+let nextCheckServerIdentityId = 1;
+
+function hasCustomCheckServerIdentity(agent, options) {
+  const fn = options?.checkServerIdentity ?? agent?.options?.checkServerIdentity;
+  return typeof fn === "function" && fn !== defaultCheckServerIdentity;
+}
 
 interface ProxyTunnelError extends Error {
   code: "ERR_PROXY_TUNNEL";
@@ -61,8 +69,51 @@ function Agent(options) {
   this.protocol = "https:";
   this.maxCachedSessions = this.options.maxCachedSessions;
   if (this.maxCachedSessions === undefined) this.maxCachedSessions = 100;
+  this._sessionCache = {
+    map: Object.create(null),
+    list: [],
+  };
 }
 $toClass(Agent, "Agent", http.Agent);
+
+Agent.prototype._getSession = function _getSession(key) {
+  return this._sessionCache.map[key];
+};
+
+Agent.prototype._cacheSession = function _cacheSession(key, session) {
+  // Fast case - nothing to evict
+  if (!(this.maxCachedSessions > 0)) return;
+
+  // Cache is already populated - update existing entry
+  if (this._sessionCache.map[key]) {
+    this._sessionCache.map[key] = session;
+    return;
+  }
+
+  // Need to evict oldest entry
+  if (this._sessionCache.list.length >= this.maxCachedSessions) {
+    const oldestKey = this._sessionCache.list.shift();
+    delete this._sessionCache.map[oldestKey];
+  }
+
+  this._sessionCache.list.push(key);
+  this._sessionCache.map[key] = session;
+};
+
+Agent.prototype._evictSession = function _evictSession(key) {
+  const index = this._sessionCache.list.indexOf(key);
+  if (index === -1) return;
+
+  this._sessionCache.list.splice(index, 1);
+  delete this._sessionCache.map[key];
+};
+
+Agent.prototype.keepSocketAlive = function keepSocketAlive(socket) {
+  if (socket[kHasCustomCheckServerIdentity]) {
+    return false;
+  }
+  return http.Agent.prototype.keepSocketAlive.$call(this, socket);
+};
 
 const objectIds = new WeakMap();
 let nextObjectId = 1;
@@ -191,6 +242,9 @@ Agent.prototype.getName = function getName(options = {}) {
   if (options.secureContext && typeof options.secureContext === "object") {
     name += `:secureContext=${getObjectId(options.secureContext)}`;
   }
+  if (hasCustomCheckServerIdentity(this, options)) {
+    name += `:checkServerIdentity=${nextCheckServerIdentityId++}`;
+  }
 
   return name;
 };
@@ -299,6 +353,18 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
       const { requestOptions } = tunnelConfig;
       tunnelConfig.requestOptions = null;
       requestOptions.socket = socket;
+      const customCheckServerIdentity = hasCustomCheckServerIdentity(agent, requestOptions);
+      if (
+        !customCheckServerIdentity &&
+        requestOptions.session === undefined &&
+        requestOptions._agentKey &&
+        typeof agent?._getSession === "function"
+      ) {
+        const session = agent._getSession(requestOptions._agentKey);
+        if (session) {
+          requestOptions.session = session;
+        }
+      }
       let tunneledSocket;
       function onTLSHandshakeError(err) {
         $debug("Propagate error event from tunneled socket to tunnel socket");
@@ -320,6 +386,14 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
         socket.destroy();
         afterSocket(err, socket);
         return headerEndIndex;
+      }
+      if (customCheckServerIdentity) {
+        tunneledSocket[kHasCustomCheckServerIdentity] = true;
+      } else if (requestOptions._agentKey && typeof agent?._cacheSession === "function") {
+        const agentKey = requestOptions._agentKey;
+        tunneledSocket.on("session", function (session) {
+          agent._cacheSession(agentKey, session);
+        });
       }
       tunneledSocket.on("free", onTunneledSocketFree);
       tunneledSocket.on("error", onTLSHandshakeError);
@@ -386,11 +460,33 @@ function createConnection(...args) {
 
   $debug("https createConnection", options);
 
+  const customCheckServerIdentity = hasCustomCheckServerIdentity(this, options);
+  if (
+    !customCheckServerIdentity &&
+    options.session === undefined &&
+    options._agentKey &&
+    typeof this?._getSession === "function"
+  ) {
+    const session = this._getSession(options._agentKey);
+    if (session) {
+      options.session = session;
+    }
+  }
+
   let socket;
   const tunnelConfig = getTunnelConfigForProxiedHttps(this, options);
 
   if (tunnelConfig === null) {
     socket = cb ? require("node:tls").connect(options, cb) : require("node:tls").connect(options);
+    if (customCheckServerIdentity) {
+      socket[kHasCustomCheckServerIdentity] = true;
+    } else if (options._agentKey && typeof this?._cacheSession === "function") {
+      const agent = this;
+      const agentKey = options._agentKey;
+      socket.on("session", function (session) {
+        agent._cacheSession(agentKey, session);
+      });
+    }
   } else {
     const connectOptions = {
       ...this[kProxyConfig].proxyConnectionOptions,

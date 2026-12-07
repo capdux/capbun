@@ -71,6 +71,7 @@ private:
     OnClientErrorCallback onClientError = nullptr;
 
     uint64_t maxHeaderSize = 0; // 0 means no limit
+    uint64_t maxHeadersCount = 0; // 0 means no limit (bounded by UWS_HTTP_MAX_HEADERS_COUNT)
 
     // TODO: SNI
     void clearRoutes() {

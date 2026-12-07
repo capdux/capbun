@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
@@ -216,7 +218,7 @@ _ = try ctx.handleRequest();
             _ = bun.assert((route.path.len > 0));
             if (comptime @hasField(std.meta.Child(Server), "watcher")) {
                 if ((server.watcher.watchloop_handle == null)) {
-                    _ = (blk_catch_0: { break :blk_catch_0 ((server.watcher.start()) catch |__ce_0| { _ = &__ce_0;  }); });
+                    if (server.watcher.start()) |_| {} else |__ce_0| { _ = &__ce_0;  }
                 }
             }
         }
@@ -354,7 +356,7 @@ pub fn appendRoute(self: *RouteLoader, route: Route) void {
                 _ = &new_route;
                 self.index = new_route;
                 new_route.* = route;
-                _ = ((self.all_routes.append(self.allocator, new_route)) catch unreachable);
+                _ = (self.all_routes.append(self.allocator, new_route)) catch unreachable;
                 return;
             }
             if ((route.param_count == 0)) {
@@ -363,7 +365,7 @@ pub fn appendRoute(self: *RouteLoader, route: Route) void {
                 if (entry.found_existing) {
                     const existing_route = entry.value_ptr.*;
                     const source: Logger.Source = Logger.Source.initEmptyFile(route.abs_path.slice());
-                    _ = ((self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, existing_route.abs_path.slice() })) catch unreachable);
+                    _ = (self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, existing_route.abs_path.slice() })) catch unreachable;
                     return;
                 }
                 var new_route = ((self.allocator.create(Route)) catch unreachable);
@@ -375,13 +377,13 @@ pub fn appendRoute(self: *RouteLoader, route: Route) void {
                     if (static_entry.found_existing) {
                         const existing_route = static_entry.value_ptr.*;
                         const source: Logger.Source = Logger.Source.initEmptyFile(route.abs_path.slice());
-                        _ = ((self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, existing_route.abs_path.slice() })) catch unreachable);
+                        _ = (self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, existing_route.abs_path.slice() })) catch unreachable;
                         return;
                     }
                     static_entry.value_ptr.* = new_route;
                 }
                 entry.value_ptr.* = new_route;
-                _ = ((self.all_routes.append(self.allocator, new_route)) catch unreachable);
+                _ = (self.all_routes.append(self.allocator, new_route)) catch unreachable;
                 return;
             }
             {
@@ -389,7 +391,7 @@ pub fn appendRoute(self: *RouteLoader, route: Route) void {
                 _ = &entry;
                 if (entry.found_existing) {
                     const source: Logger.Source = Logger.Source.initEmptyFile(route.abs_path.slice());
-                    _ = ((self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, entry.value_ptr.* })) catch unreachable);
+                    _ = (self.log.addErrorFmt((&source), Logger.Loc.Empty, self.allocator, "Route \"{s}\" is already defined by {s}", .{ route.name, entry.value_ptr.* })) catch unreachable;
                     return;
                 }
             }
@@ -397,7 +399,7 @@ pub fn appendRoute(self: *RouteLoader, route: Route) void {
                 var new_route = ((self.allocator.create(Route)) catch unreachable);
                 _ = &new_route;
                 new_route.* = route;
-                _ = ((self.all_routes.append(self.allocator, new_route)) catch unreachable);
+                _ = (self.all_routes.append(self.allocator, new_route)) catch unreachable;
             }
     }
 
@@ -425,7 +427,7 @@ pub fn loadAll(allocator: std.mem.Allocator, config: Options.RouteConfig, log: *
             _ = std.sort.pdq(RoutePtr, loader.all_routes.items, RouteSorter{  }, Route.Sorter.sortByName);
             var route_list = RouteIndexList{  };
             _ = &route_list;
-            _ = ((route_list.setCapacity(allocator, loader.all_routes.items.len)) catch unreachable);
+            _ = (route_list.setCapacity(allocator, loader.all_routes.items.len)) catch unreachable;
             var dynamic_start: ?usize = null;
             _ = &dynamic_start;
             var index_id: ?usize = null;
@@ -469,58 +471,91 @@ pub fn loadAll(allocator: std.mem.Allocator, config: Options.RouteConfig, log: *
 pub fn load(self: *RouteLoader, comptime ResolverType: type, resolver: *ResolverType, root_dir_info: *const DirInfo, base_dir: []const u8) void {
             var fs = self.fs;
             _ = &fs;
-            if (root_dir_info.getEntriesConst()) |entries| {
-                _ = &entries;
-                var iter = entries.data.iterator();
-                _ = &iter;
-                while (iter.next()) |entry_ptr| {
-                    var entry = entry_ptr.value_ptr.*;
-                    _ = &entry;
-                    if ((entry.base()[0] == 46)) {
-                        continue;
-                    }
-                    const entry_kind = entry.kind((&fs.fs), false);
-                    if ((entry_kind == .dir)) {
-                        var is_banned = false;
-                        _ = &is_banned;
-                        inline for (banned_dirs) |banned_dir| {
-                            if (strings.eqlComptime(entry.base(), banned_dir)) {
-                                is_banned = true;
-                                break;
-                            }
-                        }
-                        if (is_banned) {
+            var sub_dirs: std.ArrayListUnmanaged(string) = .{};
+            _ = &sub_dirs;
+            defer {
+            {
+                for (sub_dirs.items) |sub_dir| {
+                    _ = &sub_dir;
+                    _ = bun.default_allocator.free(sub_dir);
+                }
+                _ = sub_dirs.deinit(bun.default_allocator);
+            }
+            }
+            {
+                _ = fs.fs.entries_mutex.lock();
+                defer {
+                _ = fs.fs.entries_mutex.unlock();
+                }
+                if (root_dir_info.getEntriesConst()) |entries| {
+                    _ = &entries;
+                    var iter = entries.data.iterator();
+                    _ = &iter;
+                    while (iter.next()) |entry_ptr| {
+                        var entry = entry_ptr.value_ptr.*;
+                        _ = &entry;
+                        if ((entry.base()[0] == 46)) {
                             continue;
                         }
-                        var abs_parts: [2][]const u8 = .{ entry.dir, entry.base() };
-                        _ = &abs_parts;
-                        if (resolver.readDirInfoIgnoreError(fs.abs((&abs_parts)))) |_dir_info| {
-                            _ = &_dir_info;
-                            const dir_info: *const DirInfo = _dir_info;
-                            _ = self.load(ResolverType, resolver, dir_info, base_dir);
-                        }
-                    } else {
-                        if ((entry_kind == .file)) {
-                            const extname = std.fs.path.extension(entry.base());
-                            if ((extname.len < 2)) {
+                        const entry_kind = entry.kind((&fs.fs), false);
+                        if ((entry_kind == .dir)) {
+                            var is_banned = false;
+                            _ = &is_banned;
+                            inline for (banned_dirs) |banned_dir| {
+                                if (strings.eqlComptime(entry.base(), banned_dir)) {
+                                    is_banned = true;
+                                    break;
+                                }
+                            }
+                            if (is_banned) {
                                 continue;
                             }
-                            for (cp_iter_slice(self.config.extensions)) |_extname| {
-                                _ = &_extname;
-                                if (strings.eql(extname[1..], _extname)) {
-                                    if (comptime Environment.isDebug) {
-                                        _ = bun.assert(bun.path.isSepAny(entry.dir[@as(usize, @intCast((base_dir.len - 1)))]));
+                            var abs_parts: [2][]const u8 = .{ entry.dir, entry.base() };
+                            _ = &abs_parts;
+                            const full_path = fs.abs((&abs_parts));
+                            if (((bun.default_allocator.dupe(u8, full_path)) catch null)) |duped| {
+                                _ = &duped;
+                                if (sub_dirs.append(bun.default_allocator, duped)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.default_allocator.free(duped); }
+                            }
+                        } else {
+                            if ((entry_kind == .file)) {
+                                const extname = std.fs.path.extension(entry.base());
+                                if ((extname.len < 2)) {
+                                    continue;
+                                }
+                                for (cp_iter_slice(self.config.extensions)) |_extname| {
+                                    _ = &_extname;
+                                    if (strings.eql(extname[1..], _extname)) {
+                                        var public_dir: []const u8 = "";
+                                        _ = &public_dir;
+                                        if ((entry.dir.len >= base_dir.len)) {
+                                            if (comptime Environment.isDebug) {
+                                                _ = bun.assert(bun.path.isSepAny(entry.dir[@as(usize, @intCast((base_dir.len - 1)))]));
+                                            }
+                                            public_dir = entry.dir.ptr[(base_dir.len - 1)..entry.dir.len];
+                                        } else {
+                                            if (comptime Environment.isDebug) {
+                                                _ = bun.assert((((entry.dir.len + 1) == base_dir.len) and bun.path.isSepAny(base_dir[@as(usize, @intCast((base_dir.len - 1)))])));
+                                            }
+                                        }
+                                        if (Route.parse(entry.base(), extname, entry, self.log, self.allocator, public_dir, self.route_dirname_len)) |route| {
+                                            _ = &route;
+                                            _ = self.appendRoute(route);
+                                        }
+                                        break;
                                     }
-                                    const public_dir = entry.dir.ptr[(base_dir.len - 1)..entry.dir.len];
-                                    if (Route.parse(entry.base(), extname, entry, self.log, self.allocator, public_dir, self.route_dirname_len)) |route| {
-                                        _ = &route;
-                                        _ = self.appendRoute(route);
-                                    }
-                                    break;
                                 }
                             }
                         }
                     }
+                }
+            }
+            for (sub_dirs.items) |sub_dir| {
+                _ = &sub_dir;
+                if (resolver.readDirInfoIgnoreError(sub_dir)) |_dir_info| {
+                    _ = &_dir_info;
+                    const dir_info: *const DirInfo = _dir_info;
+                    _ = self.load(ResolverType, resolver, dir_info, base_dir);
                 }
             }
     }
@@ -550,13 +585,13 @@ pub fn from(parent: []const u8, child: []const u8) TinyPtr {
             if (((child.len == 0) or (parent.len == 0))) {
                 return TinyPtr{  };
             }
-            const _tmp_v2 = (blk: {
+            const _tmp_v4 = (blk: {
             break :blk .{ (@intFromPtr(child.ptr) + child.len), (@intFromPtr(parent.ptr) + parent.len) };
 
 });
-            const right = cp_unpack_elem(_tmp_v2, 0);
+            const right = cp_unpack_elem(_tmp_v4, 0);
             _ = &right;
-            const end = cp_unpack_elem(_tmp_v2, 1);
+            const end = cp_unpack_elem(_tmp_v4, 1);
             _ = &end;
             if (comptime Environment.isDebug) {
                 _ = bun.assert((end < right));
@@ -755,12 +790,12 @@ pub fn parse(base_: []const u8, extname: []const u8, entry: *Fs.FileSystem.Entry
                     abs_path_str = FileSystem.instance.absBuf((&parts), route_file_buf);
                     route_file_buf[cp_cast_int(usize, abs_path_str.len)] = 0;
                     const buf = route_file_buf[0..abs_path_str.len :0];
-                    file_guard.file = (blk_catch_18: { break :blk_catch_18 ((std.fs.openFileAbsoluteZ(buf, .{ .mode = .read_only })) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} opening route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable);
+                    file_guard.file = (blk_catch_20: { break :blk_catch_20 ((std.fs.openFileAbsoluteZ(buf, .{ .mode = .read_only })) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} opening route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
                     return null; }); });
                     file_guard.active = true;
                     _ = FileSystem.setMaxFd(file_guard.file.handle);
                 }
-                const _abs = (blk_catch_20: { break :blk_catch_20 ((bun.getFdPath(FD.fromStdFile(file_guard.file), route_file_buf)) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} resolving route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable);
+                const _abs = (blk_catch_22: { break :blk_catch_22 ((bun.getFdPath(FD.fromStdFile(file_guard.file), route_file_buf)) catch |e| { _ = &e; _ = (log.addErrorFmt(null, Logger.Loc.Empty, allocator, "{s} resolving route: {s}", .{ @errorName(e), abs_path_str })) catch unreachable;
                 return null; }); });
                 abs_path_str = ((FileSystem.DirnameStore.instance.append(@TypeOf(_abs), _abs)) catch unreachable);
                 entry.abs_path = PathString.init(abs_path_str);
@@ -878,7 +913,7 @@ const segment = path_[0..((std.mem.indexOfScalar(u8, path_, 47)) orelse (path_.l
 .dynamic => |dynamic| {
 if (std.mem.indexOfScalar(u8, path_, 47)) |i| {
                     _ = &i;
-                    _ = ((params.append(allocator, .{ .name = dynamic.str(name), .value = path_[0..i] })) catch unreachable);
+                    _ = (params.append(allocator, .{ .name = dynamic.str(name), .value = path_[0..i] })) catch unreachable;
                     path_ = path_[(i + 1)..];
                     if (pattern.isEnd(name)) {
                         _ = params.shrinkRetainingCapacity(0);
@@ -887,16 +922,18 @@ if (std.mem.indexOfScalar(u8, path_, 47)) |i| {
                     continue;
                 } else {
                     if (pattern.isEnd(name)) {
-                        _ = ((params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable);
+                        _ = (params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable;
                         return true;
                     } else {
                         if (comptime allow_optional_catch_all) {
                             pattern = ((Pattern.init(match_name, offset)) catch unreachable);
                             if ((pattern.value == .optional_catch_all)) {
-                                _ = ((params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable);
+                                _ = (params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable;
                                 path_ = "";
+                                return true;
                             }
-                            return true;
+                            _ = params.shrinkRetainingCapacity(0);
+                            return false;
                         }
                     }
                 }
@@ -906,7 +943,7 @@ if (std.mem.indexOfScalar(u8, path_, 47)) |i| {
 },
 .catch_all => |dynamic| {
 if ((path_.len > 0)) {
-                    _ = ((params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable);
+                    _ = (params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable;
                     return true;
                 }
                 _ = params.shrinkRetainingCapacity(0);
@@ -915,7 +952,7 @@ if ((path_.len > 0)) {
 .optional_catch_all => |dynamic| {
 if (comptime allow_optional_catch_all) {
                     if ((path_.len > 0)) {
-                        _ = ((params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable);
+                        _ = (params.append(allocator, .{ .name = dynamic.str(name), .value = path_ })) catch unreachable;
                     }
                     return true;
                 }
@@ -931,7 +968,7 @@ if (comptime allow_optional_catch_all) {
 pub fn validate(input: []const u8, allocator: std.mem.Allocator, log: *Logger.Log) ?ValidationResult {
             if (CodepointIterator.needsUTF8Decoding(input)) {
                 const source: Logger.Source = Logger.Source.initEmptyFile(input);
-                _ = (blk_catch_30: { break :blk_catch_30 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route name must be plaintext", .{})) catch |__ce_30| { _ = &__ce_30;  }); });
+                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route name must be plaintext", .{})) |_| {} else |__ce_32| { _ = &__ce_32;  }
                 return null;
             }
             var count: u16 = 0;
@@ -943,24 +980,24 @@ pub fn validate(input: []const u8, allocator: std.mem.Allocator, log: *Logger.Lo
             _ = &kind;
             const end = (if (comptime @typeInfo(@TypeOf((input.len - 1))) == .@"enum") cp_cast_int(u32, @intFromEnum((input.len - 1))) else cp_cast_int(u32, (input.len - 1)));
             while ((offset < end)) {
-                const pattern: Pattern = (blk_catch_31: { break :blk_catch_31 ((Pattern.initUnhashed(input, offset)) catch |e| { _ = &e; const source: Logger.Source = Logger.Source.initEmptyFile(input);
+                const pattern: Pattern = (blk_catch_33: { break :blk_catch_33 ((Pattern.initUnhashed(input, offset)) catch |e| { _ = &e; const source: Logger.Source = Logger.Source.initEmptyFile(input);
                 if ((e == error.CatchAllMustBeAtTheEnd)) {
-                    _ = (blk_catch_32: { break :blk_catch_32 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Catch-all route must be at the end of the path", .{})) catch |__ce_32| { _ = &__ce_32;  }); });
+                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Catch-all route must be at the end of the path", .{})) |_| {} else |__ce_34| { _ = &__ce_34;  }
                 } else {
                     if ((e == error.InvalidCatchAllRoute)) {
-                        _ = (blk_catch_33: { break :blk_catch_33 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid catch-all route, e.g. should be [...param]", .{})) catch |__ce_33| { _ = &__ce_33;  }); });
+                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid catch-all route, e.g. should be [...param]", .{})) |_| {} else |__ce_35| { _ = &__ce_35;  }
                     } else {
                         if ((e == error.InvalidOptionalCatchAllRoute)) {
-                            _ = (blk_catch_34: { break :blk_catch_34 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid optional catch-all route, e.g. should be [[...param]]", .{})) catch |__ce_34| { _ = &__ce_34;  }); });
+                            if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid optional catch-all route, e.g. should be [[...param]]", .{})) |_| {} else |__ce_36| { _ = &__ce_36;  }
                         } else {
                             if ((e == error.InvalidRoutePattern)) {
-                                _ = (blk_catch_35: { break :blk_catch_35 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid dynamic route", .{})) catch |__ce_35| { _ = &__ce_35;  }); });
+                                if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Invalid dynamic route", .{})) |_| {} else |__ce_37| { _ = &__ce_37;  }
                             } else {
                                 if ((e == error.MissingParamName)) {
-                                    _ = (blk_catch_36: { break :blk_catch_36 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a parameter name, e.g. [param]", .{})) catch |__ce_36| { _ = &__ce_36;  }); });
+                                    if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a parameter name, e.g. [param]", .{})) |_| {} else |__ce_38| { _ = &__ce_38;  }
                                 } else {
                                     if ((e == error.PatternMissingClosingBracket)) {
-                                        _ = (blk_catch_37: { break :blk_catch_37 ((log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a closing bracket]", .{})) catch |__ce_37| { _ = &__ce_37;  }); });
+                                        if (log.addErrorFmt((&source), Logger.Loc.Empty, allocator, "Route is missing a closing bracket]", .{})) |_| {} else |__ce_39| { _ = &__ce_39;  }
                                     }
                                 }
                             }

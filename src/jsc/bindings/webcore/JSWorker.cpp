@@ -237,36 +237,60 @@ template<> JSC::EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSWorkerDOMConstructor::
         JSObject* envObject = nullptr;
 
         if (isShareEnv) {
-            if (globalObject->m_processEnvObject.isInitialized()) {
+            if (!globalObject->sharedEnvStore()) {
+                JSObject* parentEnvObject = globalObject->processEnvObject();
+                if (parentEnvObject) {
+                    if (!parentEnvObject->staticPropertiesReified()) {
+                        parentEnvObject->reifyAllStaticProperties(globalObject);
+                        RETURN_IF_EXCEPTION(throwScope, {});
+                    }
+
+                    JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+                    parentEnvObject->methodTable()->getOwnPropertyNames(parentEnvObject, lexicalGlobalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
+                    RETURN_IF_EXCEPTION(throwScope, {});
+
+                    auto store = Bun::SharedEnvStore::create();
+                    for (const auto& key : keys) {
+                        JSValue value = parentEnvObject->get(lexicalGlobalObject, key);
+                        RETURN_IF_EXCEPTION(throwScope, {});
+                        String str = value.toWTFString(lexicalGlobalObject).isolatedCopy();
+                        RETURN_IF_EXCEPTION(throwScope, {});
+                        store->set(key.impl()->isolatedCopy(), str);
+                    }
+                    Bun::attachSharedEnvStore(parentEnvObject, store.copyRef());
+                    globalObject->setSharedEnvStore(WTF::move(store));
+                }
+            }
+            options.sharedEnv = globalObject->sharedEnvStore();
+        } else {
+            if (envValue && envValue.isCell()) {
+                envObject = dynamicDowncast<JSC::JSObject>(envValue);
+            } else if (globalObject->m_processEnvObject.isInitialized()) {
                 envObject = globalObject->processEnvObject();
             }
-        } else if (envValue && envValue.isCell()) {
-            envObject = dynamicDowncast<JSC::JSObject>(envValue);
-        } else if (globalObject->m_processEnvObject.isInitialized()) {
-            envObject = globalObject->processEnvObject();
-        }
 
-        if (envObject) {
-            if (!envObject->staticPropertiesReified()) {
-                envObject->reifyAllStaticProperties(globalObject);
+            if (envObject) {
+                if (!envObject->staticPropertiesReified()) {
+                    envObject->reifyAllStaticProperties(globalObject);
+                    RETURN_IF_EXCEPTION(throwScope, {});
+                }
+
+                JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+                envObject->methodTable()->getOwnPropertyNames(envObject, lexicalGlobalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
                 RETURN_IF_EXCEPTION(throwScope, {});
+
+                HashMap<String, String> env;
+
+                for (const auto& key : keys) {
+                    JSValue value = envObject->get(lexicalGlobalObject, key);
+                    RETURN_IF_EXCEPTION(throwScope, {});
+                    String str = value.toWTFString(lexicalGlobalObject).isolatedCopy();
+                    RETURN_IF_EXCEPTION(throwScope, {});
+                    env.add(key.impl()->isolatedCopy(), str);
+                }
+
+                options.env.emplace(WTF::move(env));
             }
-
-            JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
-            envObject->methodTable()->getOwnPropertyNames(envObject, lexicalGlobalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
-            RETURN_IF_EXCEPTION(throwScope, {});
-
-            HashMap<String, String> env;
-
-            for (const auto& key : keys) {
-                JSValue value = envObject->get(lexicalGlobalObject, key);
-                RETURN_IF_EXCEPTION(throwScope, {});
-                String str = value.toWTFString(lexicalGlobalObject).isolatedCopy();
-                RETURN_IF_EXCEPTION(throwScope, {});
-                env.add(key.impl()->isolatedCopy(), str);
-            }
-
-            options.env.emplace(WTF::move(env));
         }
 
         // needed to match the coercion behavior of `String(value)`, which returns a descriptive

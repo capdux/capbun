@@ -1209,7 +1209,13 @@ export function computeFlags(cfg: Config): ComputedFlags {
     stripflags.push(...resolveFlagValue(f.flag, cfg));
   }
 
-  return { cflags, cxxflags, defines: defs, ldflags, stripflags };
+  return {
+    cflags,
+    cxxflags,
+    defines: defs,
+    ldflags,
+    stripflags,
+  };
 }
 
 /**
@@ -1223,7 +1229,10 @@ export function computeDepFlags(cfg: Config): {
   const cflags: string[] = [];
   const cxxflags: string[] = [];
   evalTable(globalFlags, cfg, cflags, cxxflags);
-  return { cflags, cxxflags };
+  return {
+    cflags,
+    cxxflags,
+  };
 }
 
 /**

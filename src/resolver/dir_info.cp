@@ -25,6 +25,7 @@ pub enum Flags {
     enclosing_package_json: (*PackageJSON)? = null,
     package_json_for_module_type: (*PackageJSON)? = null,
     package_json_for_dependencies: (*PackageJSON)? = null,
+    package_json_for_side_effects: (*PackageJSON)? = null,
     abs_path: string = "",
     entries: Index = undefined,
     package_json: (*PackageJSON)? = null,

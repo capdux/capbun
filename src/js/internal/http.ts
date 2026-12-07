@@ -9,6 +9,7 @@ const {
   headersTuple,
   webRequestOrResponseHasBodyValue,
   setServerCustomOptions,
+  setServerMaxHeadersCount,
   getCompleteWebRequestOrResponseBodyValueAsArrayBuffer,
   drainMicrotasks,
   setServerIdleTimeout,
@@ -27,6 +28,7 @@ const {
     maxHeaderSize: number,
     onClientError: (ssl: boolean, socket: any, errorCode: number, rawPacket: ArrayBuffer) => undefined,
   ) => void;
+  setServerMaxHeadersCount: (server: any, maxHeadersCount: number) => void;
   getCompleteWebRequestOrResponseBodyValueAsArrayBuffer: (arg: any) => ArrayBuffer | undefined;
   drainMicrotasks: () => void;
   setServerIdleTimeout: (server: any, timeout: number) => void;
@@ -55,6 +57,7 @@ const kOptions = Symbol("options");
 const kSocketPath = Symbol("socketPath");
 const kSignal = Symbol("signal");
 const kMaxHeaderSize = Symbol("maxHeaderSize");
+const kProxyConfig = Symbol("proxyConfig");
 const abortedSymbol = Symbol("aborted");
 const kClearTimeout = Symbol("kClearTimeout");
 
@@ -362,6 +365,17 @@ function ipToInt(ip) {
   return result >>> 0;
 }
 
+function stripProxyUrlUserinfo(url: string): string {
+  const schemeIdx = url.indexOf("://");
+  if (schemeIdx === -1) return url;
+  const authorityStart = schemeIdx + 3;
+  const atIdx = url.lastIndexOf("@");
+  if (atIdx >= authorityStart) {
+    return url.slice(0, authorityStart) + url.slice(atIdx + 1);
+  }
+  return url;
+}
+
 class ProxyConfig {
   href;
   protocol;
@@ -374,7 +388,7 @@ class ProxyConfig {
     try {
       parsedURL = new URL(proxyUrl);
     } catch {
-      throw $ERR_PROXY_INVALID_CONFIG(`Invalid proxy URL: ${proxyUrl}`);
+      throw $ERR_PROXY_INVALID_CONFIG(`Invalid proxy URL: ${stripProxyUrlUserinfo(proxyUrl)}`);
     }
     const { hostname, port, protocol, username, password } = parsedURL;
 
@@ -454,7 +468,7 @@ function parseProxyConfigFromEnv(env, protocol, keepAlive) {
   if (!proxyUrl) return null;
 
   if (proxyUrl.includes("\r") || proxyUrl.includes("\n")) {
-    throw $ERR_PROXY_INVALID_CONFIG(`Invalid proxy URL: ${proxyUrl}`);
+    throw $ERR_PROXY_INVALID_CONFIG(`Invalid proxy URL: ${stripProxyUrlUserinfo(proxyUrl)}`);
   }
 
   // Only http:// and https:// proxies are supported. Ignore instead of throw, in case other protocols are supposed to be handled by the user land.
@@ -534,6 +548,7 @@ export {
   kPendingCallbacks,
   kPort,
   kProtocol,
+  kProxyConfig,
   kRealListen,
   kRequest,
   kRes,
@@ -556,8 +571,10 @@ export {
   setRequestTimeout,
   setServerCustomOptions,
   setServerIdleTimeout,
+  setServerMaxHeadersCount,
   statusCodeSymbol,
   statusMessageSymbol,
+  stripProxyUrlUserinfo,
   timeoutTimerSymbol,
   tlsSymbol,
   typeSymbol,

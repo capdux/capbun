@@ -22,13 +22,13 @@
  * pub/sub does not support being in DEDICATED_COMPRESSOR-mode while having
  * some clients downgraded to SHARED_COMPRESSOR - we cannot allow the client to
  * demand a downgrade to SHARED_COMPRESSOR (yet) until we fix that scenario in pub/sub */
-// #define UWS_ALLOW_SHARED_AND_DEDICATED_COMPRESSOR_MIX
+#define UWS_ALLOW_SHARED_AND_DEDICATED_COMPRESSOR_MIX
 
 /* We forbid negotiating 8 windowBits since Zlib has a bug with this */
-// #define UWS_ALLOW_8_WINDOW_BITS
+#define UWS_ALLOW_8_WINDOW_BITS
 
+#include <algorithm>
 #include <climits>
-#include <cctype>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -51,7 +51,39 @@ enum ExtensionTokens {
 
 struct ExtensionsParser {
 private:
-    int *lastInteger = nullptr;
+    static inline std::string_view trimOWS(std::string_view sv) {
+        while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) {
+            sv.remove_prefix(1);
+        }
+        while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t')) {
+            sv.remove_suffix(1);
+        }
+        return sv;
+    }
+
+    static inline int parseWindowBits(std::string_view val) {
+        if (val.size() >= 2 && val.front() == '"' && val.back() == '"') {
+            val = val.substr(1, val.size() - 2);
+        }
+        if (val.size() == 1) {
+            if (val[0] == '8' || val[0] == '9') {
+                return val[0] - '0';
+            }
+            return 0;
+        }
+        if (val.size() == 2 && val[0] == '1' && val[1] >= '0' && val[1] <= '5') {
+            return 10 + (val[1] - '0');
+        }
+        return 0;
+    }
+
+    void reset() {
+        perMessageDeflate = false;
+        serverNoContextTakeover = false;
+        clientNoContextTakeover = false;
+        serverMaxWindowBits = 0;
+        clientMaxWindowBits = 0;
+    }
 
 public:
     /* Standard */
@@ -61,81 +93,103 @@ public:
     int serverMaxWindowBits = 0;
     int clientMaxWindowBits = 0;
 
-    /* Non-standard Safari */
+    /* Non-standard Safari (kept for ABI/field compatibility; no longer negotiated) */
     bool xWebKitDeflateFrame = false;
     bool noContextTakeover = false;
     int maxWindowBits = 0;
 
-    int getToken(const char *&in, const char *stop) {
-        while (in != stop && !isalnum(*in)) {
-            in++;
+    ExtensionsParser() = default;
+
+    bool parseOffer(std::string_view offer) {
+        reset();
+
+        size_t semi = offer.find(';');
+        std::string_view name = trimOWS(semi == std::string_view::npos ? offer : offer.substr(0, semi));
+        if (name != "permessage-deflate") {
+            return false;
         }
 
-        /* Don't care more than this for now */
-        static_assert(SHRT_MIN > INT_MIN, "Integer overflow fix is invalid for this platform, report this as a bug!");
+        while (semi != std::string_view::npos) {
+            size_t start = semi + 1;
+            semi = offer.find(';', start);
+            std::string_view seg = trimOWS(semi == std::string_view::npos ? offer.substr(start) : offer.substr(start, semi - start));
+            if (seg.empty()) {
+                reset();
+                return false;
+            }
 
-        int hashedToken = 0;
-        while (in != stop && (isalnum(*in) || *in == '-' || *in == '_')) {
-            if (isdigit(*in)) {
-                /* This check is a quick and incorrect fix for integer overflow
-                 * in oss-fuzz but we don't care as it doesn't matter either way */
-                if (hashedToken > SHRT_MIN && hashedToken < SHRT_MAX) {
-                    hashedToken = hashedToken * 10 - (*in - '0');
+            size_t eq = seg.find('=');
+            if (eq == std::string_view::npos) {
+                if (seg == "server_no_context_takeover") {
+                    if (serverNoContextTakeover) {
+                        reset();
+                        return false;
+                    }
+                    serverNoContextTakeover = true;
+                } else if (seg == "client_no_context_takeover") {
+                    if (clientNoContextTakeover) {
+                        reset();
+                        return false;
+                    }
+                    clientNoContextTakeover = true;
+                } else if (seg == "client_max_window_bits") {
+                    if (clientMaxWindowBits != 0) {
+                        reset();
+                        return false;
+                    }
+                    clientMaxWindowBits = 1;
+                } else {
+                    reset();
+                    return false;
                 }
             } else {
-                hashedToken += *in;
+                std::string_view param = seg.substr(0, eq);
+                std::string_view val = seg.substr(eq + 1);
+                if (param.empty() || val.empty() || param.back() == ' ' || param.back() == '\t' || val.front() == ' ' || val.front() == '\t') {
+                    reset();
+                    return false;
+                }
+                int bits = parseWindowBits(val);
+                if (bits == 0) {
+                    reset();
+                    return false;
+                }
+                if (param == "server_max_window_bits") {
+                    if (serverMaxWindowBits != 0) {
+                        reset();
+                        return false;
+                    }
+                    serverMaxWindowBits = bits;
+                } else if (param == "client_max_window_bits") {
+                    if (clientMaxWindowBits != 0) {
+                        reset();
+                        return false;
+                    }
+                    clientMaxWindowBits = bits;
+                } else {
+                    reset();
+                    return false;
+                }
             }
-            in++;
         }
-        return hashedToken;
+
+        perMessageDeflate = true;
+        return true;
     }
 
     ExtensionsParser(const char *data, size_t length) {
-        const char *stop = data + length;
-        int token = 1;
-
-        /* Ignore anything before permessage-deflate or x-webkit-deflate-frame */
-        for (; token && token != TOK_PERMESSAGE_DEFLATE && token != TOK_X_WEBKIT_DEFLATE_FRAME; token = getToken(data, stop));
-
-        /* What protocol are we going to use? */
-        perMessageDeflate = (token == TOK_PERMESSAGE_DEFLATE);
-        xWebKitDeflateFrame = (token == TOK_X_WEBKIT_DEFLATE_FRAME);
-
-        while ((token = getToken(data, stop))) {
-            switch (token) {
-            case TOK_X_WEBKIT_DEFLATE_FRAME:
-                /* Duplicates not allowed/supported */
+        std::string_view input(data, length);
+        size_t pos = 0;
+        while (pos <= input.size()) {
+            size_t comma = input.find(',', pos);
+            std::string_view singleOffer = (comma == std::string_view::npos) ? input.substr(pos) : input.substr(pos, comma - pos);
+            if (parseOffer(singleOffer)) {
                 return;
-            case TOK_NO_CONTEXT_TAKEOVER:
-                noContextTakeover = true;
-                break;
-            case TOK_MAX_WINDOW_BITS:
-                maxWindowBits = 1;
-                lastInteger = &maxWindowBits;
-                break;
-            case TOK_PERMESSAGE_DEFLATE:
-                /* Duplicates not allowed/supported */
-                return;
-            case TOK_SERVER_NO_CONTEXT_TAKEOVER:
-                serverNoContextTakeover = true;
-                break;
-            case TOK_CLIENT_NO_CONTEXT_TAKEOVER:
-                clientNoContextTakeover = true;
-                break;
-            case TOK_SERVER_MAX_WINDOW_BITS:
-                serverMaxWindowBits = 1;
-                lastInteger = &serverMaxWindowBits;
-                break;
-            case TOK_CLIENT_MAX_WINDOW_BITS:
-                clientMaxWindowBits = 1;
-                lastInteger = &clientMaxWindowBits;
-                break;
-            default:
-                if (token < 0 && lastInteger) {
-                    *lastInteger = -token;
-                }
+            }
+            if (comma == std::string_view::npos) {
                 break;
             }
+            pos = comma + 1;
         }
     }
 };
@@ -148,107 +202,81 @@ static inline std::tuple<bool, int, int, std::string_view> negotiateCompression(
         return {false, 0, 0, ""};
     }
 
-    ExtensionsParser ep(offer.data(), offer.length());
-
     static thread_local std::string response;
-    response = "";
+    response.clear();
 
-    int compressionWindow = wantedCompressionWindow;
-    int inflationWindow = wantedInflationWindow;
-    bool compression = false;
+    ExtensionsParser ep;
+    size_t pos = 0;
+    while (pos <= offer.size()) {
+        size_t comma = offer.find(',', pos);
+        std::string_view singleOffer = (comma == std::string_view::npos) ? offer.substr(pos) : offer.substr(pos, comma - pos);
 
-    if (ep.xWebKitDeflateFrame) {
-        /* We now have compression */
-        compression = true;
-        response = "x-webkit-deflate-frame";
+        if (ep.parseOffer(singleOffer)) {
+            int compressionWindow = wantedCompressionWindow;
+            int inflationWindow = wantedInflationWindow;
 
-        /* If the other peer has DEMANDED us no sliding window,
-         * we cannot compress with anything other than shared compressor */
-        if (ep.noContextTakeover) {
-            /* We must fail here right now (fix pub/sub) */
-#ifndef UWS_ALLOW_SHARED_AND_DEDICATED_COMPRESSOR_MIX
-            if (wantedCompressionWindow != 0) {
-                return {false, 0, 0, ""};
-            }
-#endif
-
-            compressionWindow = 0;
-        }
-
-        /* If the other peer has DEMANDED us to use a limited sliding window,
-         * we have to limit out compression sliding window */
-        if (ep.maxWindowBits && ep.maxWindowBits < compressionWindow) {
-            compressionWindow = ep.maxWindowBits;
-#ifndef UWS_ALLOW_8_WINDOW_BITS
-            /* We cannot really deny this, so we have to disable compression in this case */
-            if (compressionWindow == 8) {
-                return {false, 0, 0, ""};
-            }
-#endif
-        }
-
-        /* We decide our own inflation sliding window (and their compression sliding window) */
-        if (wantedInflationWindow < 15) {
-            if (!wantedInflationWindow) {
-                response += "; no_context_takeover";
-            } else {
-                response += "; max_window_bits=" + std::to_string(wantedInflationWindow);
-            }
-        }
-    } else if (ep.perMessageDeflate) {
-        /* We now have compression */
-        compression = true;
-        response = "permessage-deflate";
-
-        if (ep.clientNoContextTakeover) {
-            inflationWindow = 0;
-        } else if (ep.clientMaxWindowBits && ep.clientMaxWindowBits != 1) {
-            inflationWindow = std::min<int>(ep.clientMaxWindowBits, inflationWindow);
-        }
-
-        /* Whatever we have now, write */
-        if (inflationWindow < 15) {
-            if (!inflationWindow || !ep.clientMaxWindowBits) {
-                response += "; client_no_context_takeover";
+            if (ep.clientNoContextTakeover) {
                 inflationWindow = 0;
+            } else if (ep.clientMaxWindowBits && ep.clientMaxWindowBits != 1) {
+                inflationWindow = std::min<int>(ep.clientMaxWindowBits, inflationWindow);
+            }
+
+            bool validOffer = true;
+            if (ep.serverNoContextTakeover) {
+                if (ep.serverMaxWindowBits && ep.serverMaxWindowBits < 15) {
+                    validOffer = false;
+                } else {
+                    compressionWindow = 0;
+                }
             } else {
-                response += "; client_max_window_bits=" + std::to_string(inflationWindow);
+                if (wantedCompressionWindow == 0 && ep.serverMaxWindowBits && ep.serverMaxWindowBits < 15) {
+                    validOffer = false;
+                } else if (ep.serverMaxWindowBits) {
+                    compressionWindow = std::min<int>(ep.serverMaxWindowBits, compressionWindow);
+                }
+            }
+
+            if (validOffer) {
+                /* A final sanity check (this check does not actually catch too high values!) */
+                if ((compressionWindow && compressionWindow < 8) || compressionWindow > 15 || (inflationWindow && inflationWindow < 8) || inflationWindow > 15) {
+                    return {false, 0, 0, ""};
+                }
+
+                response = "permessage-deflate";
+
+                /* Whatever we have now, write */
+                if (inflationWindow < 15) {
+                    if (!inflationWindow || !ep.clientMaxWindowBits) {
+                        response += "; client_no_context_takeover";
+                        inflationWindow = 0;
+                    } else {
+                        response += "; client_max_window_bits=" + std::to_string(inflationWindow);
+                    }
+                }
+
+                /* Whatever we have now, write */
+                if (!compressionWindow) {
+                    response += "; server_no_context_takeover";
+                    if (ep.serverMaxWindowBits == 15) {
+                        response += "; server_max_window_bits=15";
+                    }
+                } else if (compressionWindow < 15) {
+                    response += "; server_max_window_bits=" + std::to_string(compressionWindow);
+                } else if (ep.serverMaxWindowBits == 15) {
+                    response += "; server_max_window_bits=15";
+                }
+
+                return {true, compressionWindow, inflationWindow, response};
             }
         }
 
-        /* This block basically lets the client lower it */
-        if (ep.serverNoContextTakeover) {
-        /* This is an important (temporary) fix since we haven't allowed
-         * these two modes to mix, and pub/sub will not handle this case (yet) */
-#ifdef UWS_ALLOW_SHARED_AND_DEDICATED_COMPRESSOR_MIX
-            compressionWindow = 0;
-#endif
-        } else if (ep.serverMaxWindowBits) {
-            compressionWindow = std::min<int>(ep.serverMaxWindowBits, compressionWindow);
-#ifndef UWS_ALLOW_8_WINDOW_BITS
-            /* Zlib cannot do windowBits=8, memLevel=1 so we raise it up to 9 minimum */
-            if (compressionWindow == 8) {
-                compressionWindow = 9;
-            }
-#endif
+        if (comma == std::string_view::npos) {
+            break;
         }
-
-        /* Whatever we have now, write */
-        if (compressionWindow < 15) {
-            if (!compressionWindow) {
-                response += "; server_no_context_takeover";
-            } else {
-                response += "; server_max_window_bits=" + std::to_string(compressionWindow);
-            }
-        }
+        pos = comma + 1;
     }
 
-    /* A final sanity check (this check does not actually catch too high values!) */
-    if ((compressionWindow && compressionWindow < 8) || compressionWindow > 15 || (inflationWindow && inflationWindow < 8) || inflationWindow > 15) {
-        return {false, 0, 0, ""};
-    }
-
-    return {compression, compressionWindow, inflationWindow, response};
+    return {false, 0, 0, ""};
 }
 
 }

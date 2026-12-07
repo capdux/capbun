@@ -71,6 +71,9 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, value: JSValue): bun.JSError!Ta
         }
 
         if (tag == .HeapBigInt) {
+            if (!value.isBigIntInInt64Range(std.math.minInt(i64), std.math.maxInt(i64))) {
+                return Tag.numeric;
+            }
             return Tag.int8;
         }
 

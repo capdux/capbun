@@ -1280,6 +1280,108 @@ pub struct ConsoleZigFormatter {
     }
 }
 
+pub fn FormatterSparseArrayIterator(comptime Writer_: type, comptime enable_ansi_colors_: bool): type {
+    return struct {
+        const Writer = Writer_;
+        const enable_ansi_colors = enable_ansi_colors_;
+        formatter: *ConsoleObject.Formatter,
+        writer: Writer,
+        len: u64,
+        next_index: u64 = 0,
+        nonempty_count: u32 = 0,
+        truncated: bool = false,
+        was_good_time: bool = true,
+        js_err: bun.JSError? = null,
+
+        fn writeSep(*_, w: *Formatter.WrappedWriter(Writer)) {
+            _.formatter.printComma(Writer, _.writer, enable_ansi_colors) catch unreachable;
+            if (!_.formatter.single_line && (_.formatter.ordered_properties || _.formatter.goodTimeForANewLine())) {
+                _.was_good_time = true;
+                w.writeAll("\n");
+                _.formatter.writeIndent(Writer, _.writer) catch unreachable;
+            } else {
+                w.space();
+            }
+        }
+
+        pub fn writeEmptyRange(*_, w: *Formatter.WrappedWriter(Writer), empty_count: u64) {
+            if (_.next_index > 0) {
+                _.writeSep(w);
+            }
+            if (empty_count == 1) {
+                w.pretty("<r><d>empty item<r>", enable_ansi_colors, .{});
+            } else {
+                _.formatter.estimated_line_length += bun.fmt.fastDigitCount(empty_count);
+                w.pretty("<r><d>{d} x empty items<r>", enable_ansi_colors, [ empty_count]);
+            }
+        }
+
+        @callconv("c")
+        static fn forEach(
+            globalThis: *JSGlobalObject,
+            ctx_ptr: *!?,
+            idx: u32,
+            element: JSValue,
+        ): bool {
+            if (ctx_ptr == null) return false;
+            let ctx: *@This() = unsafe { @ptrCast(@alignCast(ctx_ptr.?)) };
+            let fmt = ctx.formatter;
+            if (fmt.failed) return false;
+            const idx64: u64 = idx;
+            if (idx64 >= ctx.len) return false;
+
+            const Wrapped = Formatter.WrappedWriter(Writer);
+            let w = Wrapped{
+                ctx: ctx.writer,
+                failed: false,
+                estimated_line_length: &fmt.estimated_line_length,
+            };
+
+            if (ctx.nonempty_count >= 100) {
+                fmt.printComma(Writer, ctx.writer, enable_ansi_colors) catch unreachable;
+                w.writeAll("\n");
+                fmt.estimated_line_length = 0;
+                fmt.writeIndent(Writer, ctx.writer) catch unreachable;
+                w.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, [ ctx.len - idx64]);
+                ctx.truncated = true;
+                return false;
+            }
+
+            if (idx64 > ctx.next_index) {
+                ctx.writeEmptyRange(&w, idx64 - ctx.next_index);
+                ctx.next_index = idx64;
+            }
+
+            if (idx64 > 0) {
+                ctx.writeSep(&w);
+            }
+
+            const tag = Formatter.Tag.getAdvanced(element, globalThis, {
+                hide_global: true,
+                disable_inspect_custom: fmt.disable_inspect_custom,
+            }) catch e => {
+                ctx.js_err = e;
+                return false;
+            };
+
+            fmt.format(tag, Writer, ctx.writer, element, globalThis, enable_ansi_colors) catch e => {
+                ctx.js_err = e;
+                return false;
+            };
+
+            if (tag.cell.isStringLike()) {
+                if (comptime enable_ansi_colors) {
+                    w.writeAll(comptime Output.prettyFmt("<r>", true));
+                }
+            }
+
+            ctx.nonempty_count += 1;
+            ctx.next_index = idx64 + 1;
+            return true;
+        }
+    };
+}
+
 pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_colors_: bool): type {
         return struct {
             const enable_ansi_colors = enable_ansi_colors_;
@@ -1343,11 +1445,17 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                 const tag = Formatter.Tag.getAdvanced(value, globalThis, {
                     hide_global: true,
                     disable_inspect_custom: fmt.disable_inspect_custom,
-                }) catch { return; };
+                }) catch {
+                    * = globalThis.clearExceptionExceptTermination();
+                    return;
+                };
 
                 if (tag.cell.isHidden()) return;
                 if (ctx.i == 0) {
-                    handleFirstProperty(ctx, globalThis, ctx.parent) catch { return; };
+                    handleFirstProperty(ctx, globalThis, ctx.parent) catch {
+                        * = globalThis.clearExceptionExceptTermination();
+                        return;
+                    };
                 } else {
                     fmt.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
                 }
@@ -1432,7 +1540,9 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     }
                 }
 
-                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {}; // TODO:
+                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {
+                    * = globalThis.clearExceptionExceptTermination();
+                }; // TODO:
 
                 if (tag.cell.isStringLike()) {
                     if (comptime enable_ansi_colors) {
@@ -1494,7 +1604,10 @@ pub fn getAdvancedFormatterTag(value: JSValue, globalThis: *JSGlobalObject, opts
 
             if (js_type.canGet() && js_type != .ProxyObject && !opts.disable_inspect_custom) {
                 // Attempt to get custom formatter
-                const inspect_custom_opt = value.fastGet(globalThis, .inspectCustom) catch { return { tag: .RevokedProxy }; };
+                const inspect_custom_opt = value.fastGet(globalThis, .inspectCustom) catch {
+                    * = globalThis.clearExceptionExceptTermination();
+                    return { tag: .RevokedProxy };
+                };
                 if (callback_value := inspect_custom_opt) {
                     if (callback_value.isCallable()) {
                         return {
@@ -1782,7 +1895,7 @@ pub const FormatterTag = enum {
 
     pub fn canHaveCircularReferences(): bool {
         return switch (_) {
-            .Function, .Array, .Object, .Map, .Set, .Error, .Class, .Event => true,
+            .Function, .Array, .Object, .Map, .Set, .Error, .Class, .Event, .JSX => true,
             else => false,
         };
     }
@@ -2729,17 +2842,8 @@ pub struct Formatter {
 
                     const _qs_g = RestoreQuoteStringsGuard{ fmt: _, prev: _.quote_strings };
                     _.quote_strings = true;
-                    let empty_start: u32? = null;
-                    first: {
-                        const element = value.getDirectIndex(_.globalThis, 0);
-
-                        const tag = Tag.getAdvanced(element, _.globalThis, {
-                            hide_global: true,
-                            disable_inspect_custom: _.disable_inspect_custom,
-                        })?;
-
-                        was_good_time = was_good_time || !tag.tag.isPrimitive() || _.goodTimeForANewLine();
-
+                    let i: u32 = 1;
+                    if (len > 256) {
                         if (!_.single_line && (_.ordered_properties || was_good_time)) {
                             _.resetLine();
                             writer.writeAll("[");
@@ -2750,88 +2854,99 @@ pub struct Formatter {
                             writer.writeAll("[ ");
                             _.addForNewLine(2);
                         }
-
-                        if (element == .zero) {
-                            empty_start = 0;
-                            break :first;
+                        const SparseIter = FormatterSparseArrayIterator(Writer, enable_ansi_colors);
+                        let sparse = SparseIter{
+                            formatter: _,
+                            writer: writer_,
+                            len: len,
+                            was_good_time: was_good_time,
+                        };
+                        value.forEachOwnIndexedProperty(_.globalThis, &sparse, SparseIter.forEach)?;
+                        was_good_time = sparse.was_good_time;
+                        if (e := sparse.js_err) {
+                            return e;
                         }
+                        if (!sparse.truncated && sparse.next_index < len) {
+                            sparse.writeEmptyRange(&writer, len - sparse.next_index);
+                        }
+                    } else {
+                        let empty_start: u32? = null;
+                        first: {
+                            const element = value.getDirectIndex(_.globalThis, 0);
 
-                        _.format(tag, Writer, writer_, element, _.globalThis, enable_ansi_colors)?;
+                            const tag = Tag.getAdvanced(element, _.globalThis, {
+                                hide_global: true,
+                                disable_inspect_custom: _.disable_inspect_custom,
+                            })?;
 
-                        if (tag.cell.isStringLike()) {
-                            if (comptime enable_ansi_colors) {
-                                writer.writeAll(comptime Output.prettyFmt("<r>", true));
+                            was_good_time = was_good_time || !tag.tag.isPrimitive() || _.goodTimeForANewLine();
+
+                            if (!_.single_line && (_.ordered_properties || was_good_time)) {
+                                _.resetLine();
+                                writer.writeAll("[");
+                                writer.writeAll("\n");
+                                _.writeIndent(Writer, writer_) catch unreachable;
+                                _.addForNewLine(1);
+                            } else {
+                                writer.writeAll("[ ");
+                                _.addForNewLine(2);
                             }
-                        }
-                    }
 
-                    let i: u32 = 1;
-                    let nonempty_count: u32 = 1;
-
-                    while (i < len) : (i += 1) {
-                        const element = value.getDirectIndex(_.globalThis, i);
-                        if (element == .zero) {
-                            if (empty_start == null) {
-                                empty_start = i;
+                            if (element == .zero) {
+                                empty_start = 0;
+                                break :first;
                             }
-                            continue;
-                        }
-                        if (nonempty_count >= 100) {
-                            _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
-                            writer.writeAll("\n"); // we want the line break to be unconditional here
-                            _.estimated_line_length = 0;
-                            _.writeIndent(Writer, writer_) catch unreachable;
-                            writer.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, [ len - i]);
-                            break;
-                        }
-                        nonempty_count += 1;
 
-                        if (empty := empty_start) {
-                            if (empty > 0) {
-                                _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
-                                if (!_.single_line && (_.ordered_properties || _.goodTimeForANewLine())) {
-                                    was_good_time = true;
-                                    writer.writeAll("\n");
-                                    _.writeIndent(Writer, writer_) catch unreachable;
-                                } else {
-                                    writer.space();
+                            _.format(tag, Writer, writer_, element, _.globalThis, enable_ansi_colors)?;
+
+                            if (tag.cell.isStringLike()) {
+                                if (comptime enable_ansi_colors) {
+                                    writer.writeAll(comptime Output.prettyFmt("<r>", true));
                                 }
                             }
-                            const empty_count = i - empty;
-                            if (empty_count == 1) {
-                                writer.pretty("<r><d>empty item<r>", enable_ansi_colors, .{});
-                            } else {
-                                _.estimated_line_length += bun.fmt.fastDigitCount(empty_count);
-                                writer.pretty("<r><d>{d} x empty items<r>", enable_ansi_colors, [ empty_count]);
+                        }
+
+                        let nonempty_count: u32 = 1;
+
+                        while (i < len) : (i += 1) {
+                            const element = value.getDirectIndex(_.globalThis, i);
+                            if (element == .zero) {
+                                if (empty_start == null) {
+                                    empty_start = i;
+                                }
+                                continue;
                             }
-                            empty_start = null;
-                        }
-
-                        _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
-                        if (!_.single_line && (_.ordered_properties || _.goodTimeForANewLine())) {
-                            writer.writeAll("\n");
-                            was_good_time = true;
-                            _.writeIndent(Writer, writer_) catch unreachable;
-                        } else {
-                            writer.space();
-                        }
-
-                        const tag = Tag.getAdvanced(element, _.globalThis, {
-                            hide_global: true,
-                            disable_inspect_custom: _.disable_inspect_custom,
-                        })?;
-
-                        _.format(tag, Writer, writer_, element, _.globalThis, enable_ansi_colors)?;
-
-                        if (tag.cell.isStringLike()) {
-                            if (comptime enable_ansi_colors) {
-                                writer.writeAll(comptime Output.prettyFmt("<r>", true));
+                            if (nonempty_count >= 100) {
+                                _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
+                                writer.writeAll("\n"); // we want the line break to be unconditional here
+                                _.estimated_line_length = 0;
+                                _.writeIndent(Writer, writer_) catch unreachable;
+                                writer.pretty("<r><d>... {d} more items<r>", enable_ansi_colors, [ len - i]);
+                                break;
                             }
-                        }
-                    }
+                            nonempty_count += 1;
 
-                    if (empty := empty_start) {
-                        if (empty > 0) {
+                            if (empty := empty_start) {
+                                if (empty > 0) {
+                                    _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
+                                    if (!_.single_line && (_.ordered_properties || _.goodTimeForANewLine())) {
+                                        was_good_time = true;
+                                        writer.writeAll("\n");
+                                        _.writeIndent(Writer, writer_) catch unreachable;
+                                    } else {
+                                        writer.space();
+                                    }
+                                }
+                                const empty_count = i - empty;
+                                if (empty_count == 1) {
+                                    writer.pretty("<r><d>empty item<r>", enable_ansi_colors, .{});
+                                } else {
+                                    _.estimated_line_length += bun.fmt.fastDigitCount(empty_count);
+                                    writer.pretty("<r><d>{d} x empty items<r>", enable_ansi_colors, [ empty_count]);
+                                }
+                                empty_start = null;
+                            }
+
                             _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
                             if (!_.single_line && (_.ordered_properties || _.goodTimeForANewLine())) {
                                 writer.writeAll("\n");
@@ -2840,16 +2955,42 @@ pub struct Formatter {
                             } else {
                                 writer.space();
                             }
+
+                            const tag = Tag.getAdvanced(element, _.globalThis, {
+                                hide_global: true,
+                                disable_inspect_custom: _.disable_inspect_custom,
+                            })?;
+
+                            _.format(tag, Writer, writer_, element, _.globalThis, enable_ansi_colors)?;
+
+                            if (tag.cell.isStringLike()) {
+                                if (comptime enable_ansi_colors) {
+                                    writer.writeAll(comptime Output.prettyFmt("<r>", true));
+                                }
+                            }
                         }
 
-                        empty_start = null;
+                        if (empty := empty_start) {
+                            if (empty > 0) {
+                                _.printComma(Writer, writer_, enable_ansi_colors) catch unreachable;
+                                if (!_.single_line && (_.ordered_properties || _.goodTimeForANewLine())) {
+                                    writer.writeAll("\n");
+                                    was_good_time = true;
+                                    _.writeIndent(Writer, writer_) catch unreachable;
+                                } else {
+                                    writer.space();
+                                }
+                            }
 
-                        const empty_count = len - empty;
-                        if (empty_count == 1) {
-                            writer.pretty("<r><d>empty item<r>", enable_ansi_colors, .{});
-                        } else {
-                            _.estimated_line_length += bun.fmt.fastDigitCount(empty_count);
-                            writer.pretty("<r><d>{d} x empty items<r>", enable_ansi_colors, [ empty_count]);
+                            empty_start = null;
+
+                            const empty_count = len - empty;
+                            if (empty_count == 1) {
+                                writer.pretty("<r><d>empty item<r>", enable_ansi_colors, .{});
+                            } else {
+                                _.estimated_line_length += bun.fmt.fastDigitCount(empty_count);
+                                writer.pretty("<r><d>{d} x empty items<r>", enable_ansi_colors, [ empty_count]);
+                            }
                         }
                     }
 
@@ -2910,8 +3051,7 @@ pub struct Formatter {
                             .Object,
                             Writer,
                             writer_,
-                            toJSONFunction.call(_.globalThis, value, []) catch e =>
-                                _.globalThis.takeException(e),
+                            toJSONFunction.call(_.globalThis, value, [])?,
                             .Object,
                             enable_ansi_colors,
                         )?;
@@ -2925,8 +3065,7 @@ pub struct Formatter {
                             .Object,
                             Writer,
                             writer_,
-                            toJSONFunction.call(_.globalThis, value, []) catch e =>
-                                _.globalThis.takeException(e),
+                            toJSONFunction.call(_.globalThis, value, [])?,
                             .Object,
                             enable_ansi_colors,
                         )?;
@@ -3215,15 +3354,12 @@ pub struct Formatter {
             },
             .toJSON => {
                 if (func := value.get(_.globalThis, "toJSON")?) {
-                    if (result := func.call(_.globalThis, value, []) catch null) {
-                        const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
-                        _.quote_keys = true;
-                        const tag = ConsoleObject.Formatter.Tag.get(result, _.globalThis)?;
-                        _.format(tag, Writer, writer_, result, _.globalThis, enable_ansi_colors)?;
-                        return;
-                    } else {
-                        _.globalThis.clearException();
-                    }
+                    const result = func.call(_.globalThis, value, [])?;
+                    const _qk_g = RestoreQuoteKeysGuard{ fmt: _, prev: _.quote_keys };
+                    _.quote_keys = true;
+                    const tag = ConsoleObject.Formatter.Tag.get(result, _.globalThis)?;
+                    _.format(tag, Writer, writer_, result, _.globalThis, enable_ansi_colors)?;
+                    return;
                 }
 
                 writer.writeAll("{}");
@@ -3913,7 +4049,8 @@ pub fn count(
     len: usize,
 ) {
     let console_obj = globalThis.bunVM().console;
-    const slice = unsafe { ptr[0..len] };
+    const n = len;
+    const slice = unsafe { ptr[0..n] };
     const hash = bun.hash(slice);
     // we don't want to store these strings, it will take too much memory
     const counter = console_obj.counts.getOrPut(globalThis.allocator(), hash) catch unreachable;
@@ -3939,7 +4076,8 @@ pub fn countReset(
     len: usize,
 ) {
     let console_obj = globalThis.bunVM().console;
-    const slice = unsafe { ptr[0..len] };
+    const n = len;
+    const slice = unsafe { ptr[0..n] };
     const hash = bun.hash(slice);
     // we don't delete it because deleting is implemented via tombstoning
     const entry_opt = console_obj.counts.getEntry(hash);
@@ -3962,7 +4100,8 @@ pub fn time(
     chars: [*]const u8,
     len: usize,
 ) {
-    const id = bun.hash(unsafe { chars[0..len] });
+    const n = len;
+    const id = bun.hash(unsafe { chars[0..n] });
     if (!pending_time_logs_loaded) {
         pending_time_logs = PendingTimers.init(default_allocator);
         pending_time_logs_loaded = true;
@@ -4053,7 +4192,8 @@ pub fn timeLog(
     const console = global.bunVM().console;
     const writer = console.error_writer;
     const Writer = @TypeOf(writer);
-    for (arg of unsafe { args[0..args_len] }) {
+    const n_args = args_len;
+    for (arg of unsafe { args[0..n_args] }) {
         const tag = ConsoleObject.Formatter.Tag.get(arg, global) catch { return; };
         * = writer.write(" ") catch 0;
         if (Output.enable_ansi_colors_stderr) {

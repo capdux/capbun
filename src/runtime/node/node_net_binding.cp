@@ -1,6 +1,3 @@
-//
-//
-
 pub let autoSelectFamilyDefault: bool = true;
 
 pub fn getDefaultAutoSelectFamily(global: *jsc.JSGlobalObject): jsc.JSValue {
@@ -12,19 +9,11 @@ pub fn getDefaultAutoSelectFamily(global: *jsc.JSGlobalObject): jsc.JSValue {
         }
     }).getter, 0, {});
 }
-
 pub fn setDefaultAutoSelectFamily(global: *jsc.JSGlobalObject): jsc.JSValue {
     return jsc.JSFunction.create(global, "setDefaultAutoSelectFamily", (struct {
         static fn setter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-            const arguments = callframe.arguments_old(1);
-            if (arguments.len < 1) {
-                return globalThis.throw("missing argument", {});
-            }
-            const arg = arguments.slice()[0];
-            if (!arg.isBoolean()) {
-                return globalThis.throwInvalidArguments("autoSelectFamilyDefault", {});
-            }
-            const value = arg.toBoolean();
+            const arg = callframe.argumentsAsArray(1)[0];
+            const value = validators.validateBoolean(globalThis, arg, "value", {})?;
             autoSelectFamilyDefault = value;
             return jsc.JSValue.jsBoolean(value);
         }
@@ -49,15 +38,10 @@ pub fn getDefaultAutoSelectFamilyAttemptTimeout(global: *jsc.JSGlobalObject): js
         }
     }).getter, 0, {});
 }
-
 pub fn setDefaultAutoSelectFamilyAttemptTimeout(global: *jsc.JSGlobalObject): jsc.JSValue {
     return jsc.JSFunction.create(global, "setDefaultAutoSelectFamilyAttemptTimeout", (struct {
         static fn setter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-            const arguments = callframe.arguments_old(1);
-            if (arguments.len < 1) {
-                return globalThis.throw("missing argument", {});
-            }
-            const arg = arguments.slice()[0];
+            const arg = callframe.argumentsAsArray(1)[0];
             let value = validators.validateInt32(globalThis, arg, "value", {}, 1, null)?;
             if (value < 10) value = 10;
             autoSelectFamilyAttemptTimeoutDefault = @as(u32, @intCast(value));
@@ -65,11 +49,8 @@ pub fn setDefaultAutoSelectFamilyAttemptTimeout(global: *jsc.JSGlobalObject): js
         }
     }).setter, 1, {});
 }
-
 pub const SocketAddress = bun.jsc.Codegen.JSSocketAddress.getConstructor;
-
 pub const BlockList = jsc.Codegen.JSBlockList.getConstructor;
-
 pub fn newDetachedSocket(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const args = callframe.argumentsAsArray(1);
     const is_ssl = args[0].toBoolean();
@@ -96,7 +77,6 @@ pub fn newDetachedSocket(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         return socket.getWeakThisValue(globalThis);
     }
 }
-
 pub fn doConnect(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const args = callframe.argumentsAsArray(2);
     const prev = args[0];
@@ -105,8 +85,31 @@ pub fn doConnect(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bu
     const maybe_tls = prev.@"as"(bun.api.TLSSocket);
     return bun.api.Listener.connectInner(globalThis, maybe_tcp, maybe_tls, opts);
 }
+pub fn guessHandleType(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const fd = callframe.argumentsAsArray(1)[0].coerce(i32, globalThis)?;
+    const name: []const u8 = if (bun.Environment.isWindows) switch (bun.windows.libuv.uv_guess_handle(fd)) {
+        .named_pipe => "PIPE",
+        .tcp => "TCP",
+        .udp => "UDP",
+        .tty => "TTY",
+        .file => "FILE",
+        else => "UNKNOWN",
+    } else blk: {
+        if (fd < 0) break :blk "UNKNOWN";
+        if (std.posix.isatty(fd)) break :blk "TTY";
+        const st = bun.sys.fstat(bun.FD.fromNative(fd)).unwrap() catch break :blk "UNKNOWN";
+        const mode: u32 = @intCast(st.mode);
+        if (std.posix.S.ISREG(mode) || std.posix.S.ISCHR(mode)) break :blk "FILE";
+        if (std.posix.S.ISFIFO(mode)) break :blk "PIPE";
+        if (!std.posix.S.ISSOCK(mode)) break :blk "UNKNOWN";
+        let sock_type: c_int = 0;
+        std.posix.getsockopt(fd, std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes(&sock_type)) catch break :blk "UNKNOWN";
+        break :blk if (sock_type == std.posix.SOCK.STREAM) "TCP" else if (sock_type == std.posix.SOCK.DGRAM) "UDP" else "UNKNOWN";
+    };
+    return jsc.ZigString.init(name).toJS(globalThis);
+}
 
+import std from "std";
 import validators from "./util/validators.zig";
-
 import bun from "bun";
 const jsc = bun.jsc;

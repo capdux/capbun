@@ -55,11 +55,18 @@ pub struct HardcodedModuleAlias {
     pub static fn get(name: []const u8, target: options.Target, cfg: Cfg): HardcodedModuleAlias? {
         if (streamIterAliasGated(name)) return null;
         if (target.isBun()) {
-            if (cfg.rewrite_jest_for_tests) {
-                return bun_test_aliases.get(name);
-            } else {
-                return bun_aliases.get(name);
+            const alias_opt = if (cfg.rewrite_jest_for_tests)
+                bun_test_aliases.get(name)
+            else
+                bun_aliases.get(name);
+            if (alias_opt != null) return alias_opt;
+            if (name.len > "bun:".len && std.mem.eql(u8, name[0.."bun:".len], "bun:")) {
+                const rest = name["bun:".len..];
+                if (rest.len >= "node:".len && std.mem.eql(u8, rest[0.."node:".len], "node:")) return null;
+                if (streamIterAliasGated(rest)) return null;
+                return node_aliases.get(rest);
             }
+            return null;
         } else if (target.isNode()) {
             return node_aliases.get(name);
         }

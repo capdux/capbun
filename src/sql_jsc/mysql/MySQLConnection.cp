@@ -390,11 +390,17 @@ export struct Reader {
             const vm: *jsc.VirtualMachine = jsc.VirtualMachine.get();
             const tls_group = vm.rareData().mysqlGroup(vm, true);
             const _js_mysql_conn_ptr_sample: *JSMySQLConnection = undefined;
+            let sni: ([*:0]const u8)? = _.@"#tls_config".server_name;
+            if (sn := sni) {
+                if ((std.net.Address.parseIp(std.mem.span(sn), 0) catch null) != null) {
+                    sni = null;
+                }
+            }
             const new_socket_opt = _.@"#socket".SocketTCP.socket.connected.adoptTLS(
                 tls_group,
                 .mysql_tls,
                 secure,
-                _.@"#tls_config".server_name,
+                sni,
                 @sizeOf(@TypeOf(_js_mysql_conn_ptr_sample)),
                 @sizeOf(@TypeOf(_js_mysql_conn_ptr_sample)),
             );
@@ -438,9 +444,14 @@ export struct Reader {
                         }
 
                         const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(_.@"#socket".getNativeHandle()) };
+                        let verify_host: ([]const u8)? = null;
                         if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
-                            const hostname = unsafe { servername[0..bun.len(servername)] };
-                            if (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                            verify_host = unsafe { servername[0..bun.len(servername)] };
+                        } else if (cfg_name := _.@"#tls_config".server_name) {
+                            verify_host = std.mem.span(cfg_name);
+                        }
+                        if (hostname := verify_host) {
+                            if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
                                 _.@"#tls_status" = .ssl_failed;
                                 return false;
                             }

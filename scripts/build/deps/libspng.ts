@@ -36,7 +36,11 @@ export const libspng: Dependency = {
       SPNG_STATIC: true,
       // 1 = SSE2. spng's defilter SIMD is gated on __SSE2__ anyway, so this
       // is a no-op on arm64 (the #if falls through to scalar).
-      ...(cfg.x64 ? { SPNG_SSE: 1 } : {}),
+      ...(cfg.x64
+        ? {
+            SPNG_SSE: 1,
+          }
+        : {}),
     },
     cflags: [`-I${depBuildDir(cfg, "zlib")}`],
   }),

@@ -1,36 +1,14 @@
 import bun from "bun";
-import {
-    default_allocator,
-    assert,
-    debugAssert,
-    handleOom,
-    cast,
-    new,
-    Async,
-    MutableString,
-    Mutex,
-    Output,
-    ByteList,
-    ThreadPool,
-    String,
-    JSError,
-    JSTerminated,
-    webcore,
-    api,
-    http,
-    jsc,
-} from "bun";
+import { default_allocator, assert, debugAssert, handleOom, cast, new, Async, MutableString, Mutex, Output, ByteList, ThreadPool, String, JSError, JSTerminated, webcore, api, http, jsc } from "bun";
 const BoringSSL = bun.BoringSSL;
 const Value = std.atomic.Value;
 const Allocator = std.mem.Allocator;
 const fmt = std.fmt;
 import { Method } from "../../../http_types/Method.zig";
 import { URL } from "../../../url/url.zig";
-
 const BunString = String;
 const AtomicValue = Value;
 const ZigURL = URL;
-
 import X509 from "../../api/bun/x509.zig";
 import * as FetchSessionMod from "./FetchSession.cp";
 const SessionHold = FetchSessionMod.SessionHold;
@@ -40,20 +18,16 @@ const HttpHTTPClientResult = bun.http.HTTPClientResult;
 const HttpThreadSafeStreamBuffer = bun.http.ThreadSafeStreamBuffer;
 const SSLConfig = api.server.ServerConfig.SSLConfig;
 const HTTPStatusText = api.server.HTTPStatusText;
-
 const FetchRedirect = bun.http.FetchRedirect;
 const Headers = bun.http.Headers;
-
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSPromise = jsc.JSPromise;
 const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;
 const ZigString = jsc.ZigString;
-
 const Body = jsc.WebCore.Body;
 const Response = jsc.WebCore.Response;
 const ResumableSinkBackpressure = jsc.WebCore.ResumableSinkBackpressure;
-
 const Blob = jsc.WebCore.Blob;
 const AnyBlob = jsc.WebCore.Blob.Any;
 const log = Output.scoped(.FetchTasklet, .visible);
@@ -356,7 +330,7 @@ export class FetchTasklet {
     result: http.HTTPClientResult = .{};
     metadata: http.HTTPResponseMetadata? = null;
     javascript_vm: *VirtualMachine = undefined;
-    vm_handle: jsc.VmHandle? = null,
+    ticket: jsc.Ticket? = null,
     global_this: *JSGlobalObject = undefined;
     request_body: HTTPRequestBody = undefined;
     request_body_streaming_buffer: (*http.ThreadSafeStreamBuffer)? = null;
@@ -372,8 +346,9 @@ export class FetchTasklet {
     /// native response ref if we still need it when JS is discarted
     native_response: (*Response)? = null;
     ignore_data: bool = false;
-    /// stream strong ref if any is available
-    readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{};
+    /// stream weak ref if any is available (weak so FetchTasklet does not root ReadableStream across GC)
+    readable_stream_ref: jsc.Weak(FetchTasklet) = .{};
+    byte_stream_ptr: (*jsc.WebCore.ByteStream)? = null;
     request_headers: Headers = Headers{ .allocator = undefined };
     promise: jsc.JSPromise.Strong;
     concurrent_task: jsc.ConcurrentTask = .{};
@@ -422,19 +397,13 @@ export class FetchTasklet {
         debugAssert(count > 0);
 
         if (count == 1) {
-            if (h := _.vm_handle) {
-                if (!h.scriptAllowed()) {
+            if (t := _.ticket) {
+                if (!t.scriptAllowed()) {
                     _.deinitWithoutJSC();
                     return;
                 }
                 const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.deinit);
-                switch (h.post(.regular, ct)) {
-                    .queued => {},
-                    .refused => |refused_ct| {
-                        refused_ct.deinit();
-                        _.deinitWithoutJSC();
-                    },
-                }
+                t.post(ct);
                 return;
             }
             if (_.javascript_vm.isShuttingDown()) {
@@ -503,6 +472,8 @@ export class FetchTasklet {
         _.response_buffer.deinit();
         _.scheduled_response_buffer.deinit();
 
+        _.clearStreamCancelHandler();
+
         if (!skip_jsc) {
             _.response.deinit();
             if (response := _.native_response) {
@@ -510,7 +481,6 @@ export class FetchTasklet {
                 response.unref();
             }
 
-            _.clearStreamCancelHandler();
             _.readable_stream_ref.deinit();
 
             _.request_body.detach();
@@ -533,9 +503,9 @@ export class FetchTasklet {
             }
         }
 
-        if (*h := _.vm_handle) {
-            h.deinit();
-            _.vm_handle = null;
+        if (*t := _.ticket) {
+            t.deinit();
+            _.ticket = null;
         }
     }
 
@@ -609,7 +579,7 @@ export class FetchTasklet {
             let err = _.onReject();
             let _guard_err = CondDeinitGuard<Body.Value.ValueError>{ ptr: &err };
             let js_err = JSValue.zero;
-            if (readable := _.readable_stream_ref.get(globalThis) ?? (if (response := _.getCurrentResponse()) response.getBodyReadableStream(globalThis) else null)) {
+            if (readable := _.getReadableStream(globalThis) ?? (if (response := _.getCurrentResponse()) response.getBodyReadableStream(globalThis) else null)) {
                 js_err = err.toJS(globalThis);
                 js_err.ensureStillAlive();
                 if (readable.ptr == .Bytes) {
@@ -642,7 +612,7 @@ export class FetchTasklet {
             return;
         }
 
-        if (readable := _.readable_stream_ref.get(globalThis)) {
+        if (readable := _.getReadableStream(globalThis)) {
             log("onBodyReceived readable_stream_ref", .{});
             if (readable.ptr == .Bytes) {
                 const sizeHint = _.getSizeHint();
@@ -833,7 +803,7 @@ export class FetchTasklet {
         const tracker = _.tracker;
         tracker.willDispatch(globalThis);
         const _guard_dispatch = PromiseDispatchGuard{ task: _, tracker: tracker, globalThis: globalThis };
-        const success = _.result.isSuccess() || _.metadata != null;
+        const success = _.result.isSuccess() || (_.metadata != null && (_.result.fail == null || _.result.fail.? != error.ERR_PROXY_TUNNEL));
         const result = if (success)
             brk: {
                 if (!_.result.isSuccess()) {
@@ -1155,10 +1125,19 @@ export class FetchTasklet {
         return .{ .SystemTypeError = fetch_error };
     }
 
+    fn getReadableStream(*_, globalThis: *JSGlobalObject): jsc.WebCore.ReadableStream? {
+        if (val := _.readable_stream_ref.get()) {
+            return jsc.WebCore.ReadableStream.fromJS(val, globalThis) catch null;
+        }
+        return null;
+    }
+
     pub static fn onReadableStreamAvailable(ctx: *!, globalThis: *jsc.JSGlobalObject, readable: jsc.WebCore.ReadableStream) {
         let tasklet = cast(*FetchTasklet, ctx);
-        tasklet.readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable, globalThis);
+        tasklet.readable_stream_ref.deinit();
+        tasklet.readable_stream_ref = jsc.Weak(FetchTasklet).createPassive(readable.value, globalThis);
         if (readable.ptr == .Bytes) {
+            tasklet.byte_stream_ptr = readable.ptr.Bytes;
             readable.ptr.Bytes.on_drained = &FetchTasklet.onStreamDrainedCallback;
             readable.ptr.Bytes.on_drained_ctx = ctx;
         }
@@ -1171,7 +1150,7 @@ export class FetchTasklet {
         }
         const http_ = tasklet.http ?? return;
         let resume_needed = false;
-        if (readable := tasklet.readable_stream_ref.get(tasklet.global_this)) {
+        if (readable := tasklet.getReadableStream(tasklet.global_this)) {
             if (readable.ptr == .Bytes) {
                 if (readable.ptr.Bytes.buffer_action != null) {
                     resume_needed = tasklet.signal_store.receiveAll();
@@ -1235,19 +1214,19 @@ export class FetchTasklet {
     }
 
     fn clearStreamCancelHandler(*_) {
-        if (readable := _.readable_stream_ref.get(_.global_this)) {
-            if (readable.ptr == .Bytes) {
-                let source = readable.ptr.Bytes.parent();
-                source.cancel_handler = null;
-                source.cancel_ctx = null;
-                readable.ptr.Bytes.on_drained = null;
-                readable.ptr.Bytes.on_drained_ctx = null;
-            }
+        if (bs := _.byte_stream_ptr) {
+            _.byte_stream_ptr = null;
+            let source = bs.parent();
+            source.cancel_handler = null;
+            source.cancel_ctx = null;
+            bs.on_drained = null;
+            bs.on_drained_ctx = null;
         }
     }
 
     static fn onStreamCancelledCallback(ctx: *!?) {
         let tasklet = cast(*FetchTasklet, ctx.?);
+        tasklet.byte_stream_ptr = null;
         if (tasklet.ignore_data) return;
         tasklet.ignoreRemainingResponseBody(false);
     }
@@ -1369,7 +1348,7 @@ export class FetchTasklet {
         log("onResponseFinalize", .{});
         if (response := tasklet.native_response) {
             const body = response.getBodyValue();
-            if (body.* != .Locked || tasklet.readable_stream_ref.held.has()) {
+            if (body.* != .Locked || tasklet.readable_stream_ref.has()) {
                 return;
             }
 
@@ -1397,6 +1376,8 @@ export class FetchTasklet {
                 }
             }
         }
+        let poll_ref = _.poll_ref; _.poll_ref = .{};
+        poll_ref.unref(_.javascript_vm);
         return response_js;
     }
 
@@ -1578,17 +1559,11 @@ export class FetchTasklet {
     }
 
     pub fn onWriteRequestDataDrain(*_) {
-        if (h := _.vm_handle) {
-            if (!h.scriptAllowed()) return;
+        if (t := _.ticket) {
+            if (!t.scriptAllowed()) return;
             _.ref();
             const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.resumeRequestDataStream);
-            switch (h.post(.regular, ct)) {
-                .queued => {},
-                .refused => |refused_ct| {
-                    refused_ct.deinit();
-                    _.derefFromThread();
-                },
-            }
+            t.post(ct);
             return;
         }
         if (_.javascript_vm.isShuttingDown()) return;
@@ -1728,18 +1703,13 @@ export class FetchTasklet {
         promise: jsc.JSPromise.Strong,
     ): !*FetchTasklet {
         bun.http.HTTPThread.init(&.{});
-        let node = get(
-            allocator,
-            global,
-            fetch_options,
-            promise,
-        )?;
+        let node = get(allocator, global, fetch_options, promise)?;
 
         let batch: ThreadPool.Batch = .{};
         node.http.?.schedule(allocator, &batch);
         node.poll_ref.ref(global.bunVM());
-        if (h := global.bunVM().handle) {
-            node.vm_handle = h.clone();
+        if (global.bunVM().handle != null) {
+            node.ticket = global.bunVM().ticket(@src());
         }
 
         node.ref();
@@ -1812,6 +1782,10 @@ export class FetchTasklet {
             }
         } else {
             if (success) {
+                if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && !task.signal_store.response_body_streaming.load(.monotonic)) {
+                    const cl = task.body_size.content_length;
+                    if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                }
                 * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
                 if (result.has_more && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
                     task.signal_store.pauseReceive();
@@ -1825,10 +1799,9 @@ export class FetchTasklet {
                 return;
             }
         }
-        if (h := task.vm_handle) {
-            if (!h.scriptAllowed()) return;
+        if (t := task.ticket) {
             const ct = task.concurrent_task.from(task, .manual_deinit);
-            * = h.post(.regular, ct);
+            t.post(ct);
             return;
         }
         if (task.javascript_vm.isShuttingDown()) return;

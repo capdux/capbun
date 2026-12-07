@@ -369,7 +369,8 @@ pub const AssignCtx = Interpreter.Assigns.AssignCtx;
     done: bool = false,
     quiet: bool = false,
     killed_by_sigint: bool = false,
-    __unused: u5 = 0,
+    failed: bool = false,
+    __unused: u4 = 0,
 }
 
 pub enum CleanupState: u8 {
@@ -1405,6 +1406,16 @@ pub struct Interpreter {
     }
 
     pub fn rejectWithPendingException(*_) {
+        if (_.flags.failed) return;
+        _.flags.failed = true;
+        for (cmd of _.active_cmds.keys()) {
+            if (cmd.exec == .subproc) {
+                let subproc = cmd.exec.subproc.child;
+                if (!subproc.hasExited()) {
+                    * = subproc.tryKill(9);
+                }
+            }
+        }
         if (_.event_loop != .js) return;
         defer {
             if (_.hasPendingActivity()) {
@@ -1874,6 +1885,7 @@ pub fn ShellTask(
         event_loop: jsc.EventLoopHandle,
         // This is a poll because we want it to enter the uSockets loop
         ref: bun.Async.KeepAlive = {},
+        poster: jsc.ConcurrentPoster? = null,
         concurrent_task: jsc.EventLoopTask,
 
         pub const InnerShellTask = @This();
@@ -1882,6 +1894,9 @@ pub fn ShellTask(
             debug("schedule", {});
 
             _.ref.ref(_.event_loop);
+            if (_.event_loop != .js || _.event_loop.js.virtual_machine.handle != null) {
+                _.poster = jsc.ConcurrentPoster.fromEventLoopHandle(_.event_loop, @src());
+            }
             WorkPool.schedule(&_.task);
         }
 
@@ -1889,7 +1904,12 @@ pub fn ShellTask(
             debug("onFinish", {});
             if (_.event_loop == .js) {
                 const ctx: *Ctx = @fieldParentPtr("task", _);
-                _.event_loop.js.enqueueTaskConcurrent(_.concurrent_task.js.@"from"(ctx, .manual_deinit));
+                const ct = _.concurrent_task.js.@"from"(ctx, .manual_deinit);
+                if (p := _.poster) {
+                    p.postJs(ct);
+                } else {
+                    _.event_loop.js.enqueueTaskConcurrent(ct);
+                }
             } else {
                 const ctx = _;
                 _.event_loop.mini.enqueueTaskConcurrent(_.concurrent_task.mini.@"from"(ctx, "runFromMainThreadMini"));
@@ -1908,6 +1928,10 @@ pub fn ShellTask(
             debug("runFromJS", {});
             const ctx: *Ctx = @fieldParentPtr("task", _);
             _.ref.unref(_.event_loop);
+            if (*p := _.poster) {
+                p.deinit();
+                _.poster = null;
+            }
             runFromMainThread_(ctx);
         }
 

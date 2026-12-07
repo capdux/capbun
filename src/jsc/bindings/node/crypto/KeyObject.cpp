@@ -1965,6 +1965,11 @@ KeyObject KeyObject::prepareSecretKey(JSGlobalObject* globalObject, ThrowScope& 
 
     // TODO(dylan-conway): avoid copying by keeping the buffer alive
     if (auto* view = dynamicDowncast<JSArrayBufferView>(keyValue)) {
+        size_t byteLength = view->byteLength();
+        if (byteLength > INT_MAX) {
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "key is too big"_s));
+            return {};
+        }
         Vector<uint8_t> copy;
         copy.append(view->span());
         return create(WTF::move(copy));
@@ -1973,6 +1978,11 @@ KeyObject KeyObject::prepareSecretKey(JSGlobalObject* globalObject, ThrowScope& 
     // TODO(dylan-conway): avoid copying by keeping the buffer alive
     if (auto* arrayBuffer = dynamicDowncast<JSArrayBuffer>(keyValue)) {
         auto* impl = arrayBuffer->impl();
+        size_t byteLength = impl->byteLength();
+        if (byteLength > INT_MAX) {
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "key is too big"_s));
+            return {};
+        }
         Vector<uint8_t> copy;
         copy.append(impl->span());
         return create(WTF::move(copy));

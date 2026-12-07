@@ -156,10 +156,10 @@ JSC_DEFINE_HOST_FUNCTION(jsWritableStreamPrototype_inspectCustom, (JSGlobalObjec
     JSValue thisValue = callFrame->thisValue();
     auto* wrappedStream = JSWritableStream::toWrapped(vm, thisValue);
     if (!wrappedStream)
-        return JSValue::encode(thisValue);
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
     JSValue internalStream = wrappedStream->internalWritableStream().guardedObject();
     if (!internalStream || !internalStream.isObject())
-        return JSValue::encode(thisValue);
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
     auto* fn = JSC::JSFunction::create(vm, lexicalGlobalObject, streamInternalsInspectWritableStreamCodeGenerator(vm), lexicalGlobalObject);
     MarkedArgumentBuffer args;
     args.append(callFrame->argument(0));

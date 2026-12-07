@@ -368,16 +368,16 @@ const OutgoingMessagePrototype = {
   },
 
   setTimeout(msecs, callback) {
-    if (this.callback) {
-      this.emit("timeout", callback);
-    }
-
     if (!this[fakeSocketSymbol]) {
       this.once("socket", function socketSetTimeoutOnConnect(socket) {
-        socket.setTimeout(msecs, callback);
+        socket.setTimeout(msecs);
       });
     } else {
-      this.socket.setTimeout(msecs);
+      this[fakeSocketSymbol].setTimeout(msecs);
+    }
+
+    if (callback !== undefined) {
+      this.on("timeout", callback);
     }
 
     return this;

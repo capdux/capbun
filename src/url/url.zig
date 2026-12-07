@@ -292,7 +292,7 @@ pub fn isAbsolute(self: *const URL) bool {
     }
 
 pub fn joinNormalize(out: []u8, prefix: []const u8, dirname: []const u8, basename: []const u8, extname: []const u8) []const u8 {
-            var buf: [2048]u8 = undefined;
+            var buf: bun.PathBuffer = undefined;
             _ = &buf;
             var path_parts: [10][]const u8 = undefined;
             _ = &path_parts;
@@ -331,7 +331,7 @@ pub fn joinNormalize(out: []u8, prefix: []const u8, dirname: []const u8, basenam
     }
 
 pub fn joinWrite(self: *const URL, comptime Writer: type, writer: Writer, prefix: []const u8, dirname: []const u8, basename: []const u8, extname: []const u8) !void {
-            var out: [2048]u8 = undefined;
+            var out: bun.PathBuffer = undefined;
             _ = &out;
             const normalized_path = URL.joinNormalize((&out), prefix, dirname, basename, extname);
             _ = try writer.print("{s}/{s}", .{ self.origin, normalized_path });
@@ -342,7 +342,7 @@ pub fn joinAlloc(self: *const URL, allocator: std.mem.Allocator, prefix: []const
             if (has_uplevels) {
                 return try std.fmt.allocPrint(allocator, "{s}/abs:{s}", .{ self.origin, absolute_path });
             } else {
-                var out: [2048]u8 = undefined;
+                var out: bun.PathBuffer = undefined;
                 _ = &out;
                 const normalized_path = URL.joinNormalize((&out), prefix, dirname, basename, extname);
                 return try std.fmt.allocPrint(allocator, "{s}/{s}", .{ self.origin, normalized_path });
@@ -801,8 +801,10 @@ pub fn initWithScanner(allocator: std.mem.Allocator, _scanner: CombinedScanner) 
                 _ = try writer.writeAll(name_slice);
                 buf_writer_pos = (buf_writer_pos + @as(u32, @truncate(name_slice.len)));
                 const name_hash: u64 = bun.hash(name_slice);
-                value.length = (blk_catch_1: { break :blk_catch_1 ((PercentEncoding.decode(Writer, writer, result.rawValue(scanner.pathname.pathname))) catch |__ce_1| { _ = &__ce_1; continue; }); });
+                const value_slice = result.rawValue(scanner.pathname.pathname);
+                value.length = @as(u32, @truncate(value_slice.len));
                 value.offset = buf_writer_pos;
+                _ = try writer.writeAll(value_slice);
                 buf_writer_pos = (buf_writer_pos + value.length);
                 _ = list.appendAssumeCapacity(Param{ .name = name, .value = value, .name_hash = name_hash });
             }
@@ -811,6 +813,7 @@ pub fn initWithScanner(allocator: std.mem.Allocator, _scanner: CombinedScanner) 
                 if ((list.len >= MAX_QUERY_STRING_PARAMS)) {
                     break;
                 }
+                const pair_start_pos = buf_writer_pos;
                 var list_slice = list.slice();
                 _ = &list_slice;
                 var name = (if (@typeInfo(@TypeOf(result)) == .@"enum" or @typeInfo(@TypeOf(result)) == .@"union") @tagName(result) else result.name);
@@ -820,10 +823,20 @@ pub fn initWithScanner(allocator: std.mem.Allocator, _scanner: CombinedScanner) 
                 var name_hash: u64 = 0;
                 _ = &name_hash;
                 if (result.name_needs_decoding) {
-                    name.length = (blk_catch_2: { break :blk_catch_2 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length])) catch |__ce_2| { _ = &__ce_2; continue; }); });
+                    name.length = (blk_catch_1: { break :blk_catch_1 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length])) catch |__ce_1| { _ = &__ce_1; buf.items.len = pair_start_pos;
+                    buf_writer_pos = pair_start_pos;
+                    continue; }); });
                     name.offset = buf_writer_pos;
                     buf_writer_pos = (buf_writer_pos + name.length);
                     name_hash = bun.hash(buf.items[name.offset..][0..name.length]);
+                    if (std.mem.indexOfScalar(u64, list_slice.items(.name_hash), name_hash)) |index| {
+                        _ = &index;
+                        if ((index < route_parameter_begin)) {
+                            buf.items.len = pair_start_pos;
+                            buf_writer_pos = pair_start_pos;
+                            continue;
+                        }
+                    }
                 } else {
                     name_hash = bun.hash(result.rawName(scanner.query.query_string));
                     if (std.mem.indexOfScalar(u64, list_slice.items(.name_hash), name_hash)) |index| {
@@ -833,12 +846,16 @@ pub fn initWithScanner(allocator: std.mem.Allocator, _scanner: CombinedScanner) 
                         }
                         name = list_slice.items(.name)[@as(usize, @intCast(index))];
                     } else {
-                        name.length = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length])) catch |__ce_3| { _ = &__ce_3; continue; }); });
+                        name.length = (blk_catch_2: { break :blk_catch_2 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length])) catch |__ce_2| { _ = &__ce_2; buf.items.len = pair_start_pos;
+                        buf_writer_pos = pair_start_pos;
+                        continue; }); });
                         name.offset = buf_writer_pos;
                         buf_writer_pos = (buf_writer_pos + name.length);
                     }
                 }
-                value.length = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[value.offset..][0..value.length])) catch |__ce_4| { _ = &__ce_4; continue; }); });
+                value.length = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decode(Writer, writer, scanner.query.query_string[value.offset..][0..value.length])) catch |__ce_3| { _ = &__ce_3; buf.items.len = pair_start_pos;
+                buf_writer_pos = pair_start_pos;
+                continue; }); });
                 value.offset = buf_writer_pos;
                 buf_writer_pos = (buf_writer_pos + value.length);
                 _ = list.appendAssumeCapacity(Param{ .name = name, .value = value, .name_hash = name_hash });
@@ -899,13 +916,14 @@ pub fn init(allocator: std.mem.Allocator, query_string: []const u8) bun.OOM!?Que
             const writer = buf.writer();
             var buf_writer_pos: u32 = 0;
             _ = &buf_writer_pos;
-            var list_slice = list.slice();
-            _ = &list_slice;
             const Writer = @TypeOf(writer);
             while (scanner.next()) |result| {
                 if ((list.len >= MAX_QUERY_STRING_PARAMS)) {
                     break;
                 }
+                const pair_start_pos = buf_writer_pos;
+                var list_slice = list.slice();
+                _ = &list_slice;
                 var name = (if (@typeInfo(@TypeOf(result)) == .@"enum" or @typeInfo(@TypeOf(result)) == .@"union") @tagName(result) else result.name);
                 _ = &name;
                 var value = (if (@typeInfo(@TypeOf(result)) == .@"enum") @intFromEnum(result) else result.value);
@@ -913,7 +931,9 @@ pub fn init(allocator: std.mem.Allocator, query_string: []const u8) bun.OOM!?Que
                 var name_hash: u64 = 0;
                 _ = &name_hash;
                 if (result.name_needs_decoding) {
-                    name.length = (blk_catch_5: { break :blk_catch_5 ((PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length])) catch |__ce_5| { _ = &__ce_5; continue; }); });
+                    name.length = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length])) catch |__ce_4| { _ = &__ce_4; buf.items.len = pair_start_pos;
+                    buf_writer_pos = pair_start_pos;
+                    continue; }); });
                     name.offset = buf_writer_pos;
                     buf_writer_pos = (buf_writer_pos + name.length);
                     name_hash = bun.hash(buf.items[name.offset..][0..name.length]);
@@ -923,12 +943,16 @@ pub fn init(allocator: std.mem.Allocator, query_string: []const u8) bun.OOM!?Que
                         _ = &index;
                         name = list_slice.items(.name)[@as(usize, @intCast(index))];
                     } else {
-                        name.length = (blk_catch_6: { break :blk_catch_6 ((PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length])) catch |__ce_6| { _ = &__ce_6; continue; }); });
+                        name.length = (blk_catch_5: { break :blk_catch_5 ((PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length])) catch |__ce_5| { _ = &__ce_5; buf.items.len = pair_start_pos;
+                        buf_writer_pos = pair_start_pos;
+                        continue; }); });
                         name.offset = buf_writer_pos;
                         buf_writer_pos = (buf_writer_pos + name.length);
                     }
                 }
-                value.length = (blk_catch_7: { break :blk_catch_7 ((PercentEncoding.decode(Writer, writer, query_string[value.offset..][0..value.length])) catch |__ce_7| { _ = &__ce_7; continue; }); });
+                value.length = (blk_catch_6: { break :blk_catch_6 ((PercentEncoding.decode(Writer, writer, query_string[value.offset..][0..value.length])) catch |__ce_6| { _ = &__ce_6; buf.items.len = pair_start_pos;
+                buf_writer_pos = pair_start_pos;
+                continue; }); });
                 value.offset = buf_writer_pos;
                 buf_writer_pos = (buf_writer_pos + value.length);
                 _ = list.appendAssumeCapacity(Param{ .name = name, .value = value, .name_hash = name_hash });

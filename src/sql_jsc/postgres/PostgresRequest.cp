@@ -65,6 +65,81 @@ pub fn needsParameterTypes(globalObject: *jsc.JSGlobalObject, values: JSValue): 
     return false;
 }
 
+fn shouldForceText(tag: types.Tag, value: JSValue): bool {
+    if (!tag.isParamBinarySupported()) return false;
+    if (value.isEmptyOrUndefinedOrNull()) return true;
+    if (value.isString()) return true;
+    if (value.isDate()) {
+        if (tag != .timestamp && tag != .timestamptz) return true;
+        const ts = value.getUnixTimestamp();
+        if (std.math.isNan(ts) || std.math.isInf(ts)) return true;
+    }
+    if (value.isCell()) {
+        const js_type = value.jsType();
+        if (isList(js_type)) {
+            if (js_type == .Int32Array && tag == .bytea) return false;
+            return true;
+        }
+        if (js_type.isObject() && !js_type.isStringLike() && !isBytes(js_type) && js_type != .HeapBigInt) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn writeStringEncoded(as_json: bool, escape_pg_array: bool, globalObject: *jsc.JSGlobalObject, value: JSValue, comptime Context: type, writer: protocol.NewWriter(Context)): void! {
+    let str_guard = DerefGuard<bun.String>{ val: bun.String.empty };
+    if (as_json) {
+        value.jsonStringifyFast(globalObject, &str_guard.val)?;
+    } else {
+        const str_val = String.fromJS(value, globalObject)?;
+        if (str_val.tag == .Dead) return err.OutOfMemory;
+        str_guard.val = str_val;
+    }
+    const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
+    let slice_guard = DeinitGuard<@TypeOf(raw_slice)>{ val: raw_slice };
+    const slice = slice_guard.val.slice();
+    if (escape_pg_array) {
+        let start: usize = 0;
+        for (idx of 0..slice.len) {
+            const i = @as(usize, @intCast(idx));
+            const ch = slice[i];
+            if (ch == '"' || ch == '\\') {
+                if (i > start) writer.write(slice[start..i])?;
+                writer.write(if (ch == '"') "\\\"" else "\\\\")?;
+                start = i + 1;
+            }
+        }
+        if (start < slice.len) writer.write(slice[start..])?;
+    } else {
+        const l = writer.length()?;
+        writer.write(slice)?;
+        l.writeExcludingSelf()?;
+    }
+}
+
+fn writePgArray(tag: types.Tag, globalObject: *jsc.JSGlobalObject, value: JSValue, comptime Context: type, writer: protocol.NewWriter(Context)): void! {
+    const l = writer.length()?;
+    writer.write("{")?;
+    const delim: []const u8 = if (tag == .box_array) ";" else ",";
+    const is_json_arr = tag == .json_array || tag == .jsonb_array;
+    let arr_iter = jsc.JSArrayIterator.init(value, globalObject)?;
+    let first = true;
+    while (elem := arr_iter.next()?) {
+        if (!first) writer.write(delim)?;
+        first = false;
+        if (elem.isEmptyOrUndefinedOrNull()) {
+            writer.write("NULL")?;
+            continue;
+        }
+        writer.write("\"")?;
+        writeStringEncoded(is_json_arr, true, globalObject, elem, Context, writer)?;
+        writer.write("\"")?;
+    }
+    writer.write("}")?;
+    l.writeExcludingSelf()?;
+}
+
 pub fn writeBind(
     name: []const u8,
     cursor_name: bun.String,
@@ -73,6 +148,7 @@ pub fn writeBind(
     columns_value: JSValue,
     parameter_fields: []const int4,
     result_fields: []const protocol.FieldDescription,
+    is_raw: bool,
     comptime Context: type,
     writer: protocol.NewWriter(Context),
 ): void! {
@@ -95,10 +171,10 @@ pub fn writeBind(
         const is_custom_type = std.math.maxInt(short) < parameter_field;
         const tag: types.Tag = if (is_custom_type) .text else @enumFromInt(@as(short, @intCast(parameter_field)));
 
-        const force_text = is_custom_type || (tag.isBinaryFormatSupported() && brk: {
+        const force_text = is_custom_type || (tag.isParamBinarySupported() && brk: {
             iter.to(@intCast(i));
             if (value := iter.next()?) {
-                break :brk value.isString();
+                break :brk shouldForceText(tag, value);
             }
             if (iter.anyFailed()) {
                 return err.InvalidQueryBinding;
@@ -111,7 +187,7 @@ pub fn writeBind(
             continue;
         }
 
-        writer.short(tag.formatCode())?;
+        writer.short(tag.paramFormatCode())?;
     }
 
     writer.short(len)?;
@@ -138,16 +214,41 @@ pub fn writeBind(
             debug("  -> {s}", .{tag.tagName() ?? "(unknown)"});
         }
 
-        switch (if (tag.isBinaryFormatSupported() && value.isString()) .text else tag) {
-            .jsonb, .json => {
-                let str_guard = DerefGuard<bun.String>{ val: bun.String.empty };
-                value.jsonStringifyFast(globalObject, &str_guard.val)?;
-                const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
-                let slice_guard = DeinitGuard<@TypeOf(raw_slice)>{ val: raw_slice };
-                const l = writer.length()?;
-                writer.write(slice_guard.val.slice())?;
-                l.writeExcludingSelf()?;
-            },
+        if (!tag.isParamBinarySupported() || shouldForceText(tag, value)) {
+            const is_json = tag == .json || tag == .jsonb;
+            if (value.isDate()) {
+                const ts = value.getUnixTimestamp();
+                if (std.math.isNan(ts) || std.math.isInf(ts)) {
+                    const l = writer.length()?;
+                    writer.write("Invalid Date")?;
+                    l.writeExcludingSelf()?;
+                } else if (is_json) {
+                    writeStringEncoded(true, false, globalObject, value, Context, writer)?;
+                } else {
+                    let iso_buf: [28]u8 = undefined;
+                    const iso = value.toISOString(globalObject, &iso_buf);
+                    if (tag == .time) {
+                        if (t_idx := std.mem.indexOfScalar(u8, iso, 'T')) iso_buf[t_idx] = ' ';
+                    }
+                    const l = writer.length()?;
+                    writer.write(iso_buf[0..iso.len])?;
+                    l.writeExcludingSelf()?;
+                }
+            } else if (value.isCell()) {
+                const js_type = value.jsType();
+                if (isList(js_type) && !is_json && tag.isArray()) {
+                    writePgArray(tag, globalObject, value, Context, writer)?;
+                } else {
+                    const is_plain_obj = !isList(js_type) && js_type.isObject() && !js_type.isStringLike() && !isBytes(js_type) && js_type != .HeapBigInt && !(value.implementsToString(globalObject)?);
+                    writeStringEncoded(is_json || is_plain_obj, false, globalObject, value, Context, writer)?;
+                }
+            } else {
+                writeStringEncoded(is_json, false, globalObject, value, Context, writer)?;
+            }
+            continue;
+        }
+
+        switch (tag) {
             .@"bool" => {
                 const l = writer.length()?;
                 const b: [1]u8 = [@intFromBool(value.toBoolean())];
@@ -175,32 +276,18 @@ pub fn writeBind(
                 writer.int4(@bitCast(value.coerceToInt32(globalObject)?))?;
                 l.writeExcludingSelf()?;
             },
-            .int4_array => {
-                const l = writer.length()?;
-                writer.int4(@bitCast(value.coerceToInt32(globalObject)?))?;
-                l.writeExcludingSelf()?;
-            },
             .float8 => {
                 const l = writer.length()?;
                 writer.@"f64"(@bitCast(value.toNumber(globalObject)?))?;
                 l.writeExcludingSelf()?;
             },
-            else => {
-                const str_val = String.fromJS(value, globalObject)?;
-                if (str_val.tag == .Dead) return err.OutOfMemory;
-                let str_guard = DerefGuard<bun.String>{ val: str_val };
-                const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
-                let slice_guard = DeinitGuard<@TypeOf(raw_slice)>{ val: raw_slice };
-                const l = writer.length()?;
-                writer.write(slice_guard.val.slice())?;
-                l.writeExcludingSelf()?;
-            },
+            else => writeStringEncoded(false, false, globalObject, value, Context, writer)?,
         }
     }
 
     let any_non_text_fields: bool = false;
     for (field of result_fields) {
-        if (field.typeTag().isBinaryFormatSupported()) {
+        if (field.typeTag().isResultBinarySupported(is_raw)) {
             any_non_text_fields = true;
             break;
         }
@@ -212,7 +299,7 @@ pub fn writeBind(
         }
         writer.short(result_fields.len)?;
         for (field of result_fields) {
-            writer.short(field.typeTag().formatCode())?;
+            writer.short(field.typeTag().resultFormatCode(is_raw))?;
         }
     } else {
         writer.short(0)?;
@@ -258,7 +345,7 @@ pub fn prepareAndQueryWithSignature(
     writeQuery(query, signature.prepared_statement_name, signature.fields, Context, writer)?;
     const empty_params: [0]int4 = undefined;
     const empty_fields: [0]protocol.FieldDescription = undefined;
-    writeBind(signature.prepared_statement_name, bun.String.empty, globalObject, array_value, .zero, &empty_params, &empty_fields, Context, writer)?;
+    writeBind(signature.prepared_statement_name, bun.String.empty, globalObject, array_value, .zero, &empty_params, &empty_fields, false, Context, writer)?;
     let exec = protocol.Execute{
         p: { prepared_statement: signature.prepared_statement_name },
     };
@@ -273,10 +360,11 @@ pub fn bindAndExecute(
     statement: *PostgresSQLStatement,
     array_value: JSValue,
     columns_value: JSValue,
+    is_raw: bool,
     comptime Context: type,
     writer: protocol.NewWriter(Context),
 ): void! {
-    writeBind(statement.signature.prepared_statement_name, bun.String.empty, globalObject, array_value, columns_value, statement.parameters, statement.fields, Context, writer)?;
+    writeBind(statement.signature.prepared_statement_name, bun.String.empty, globalObject, array_value, columns_value, statement.parameters, statement.fields, is_raw, Context, writer)?;
     let exec = protocol.Execute{
         p: { prepared_statement: statement.signature.prepared_statement_name },
     };
@@ -293,6 +381,7 @@ pub fn parseAndBindAndExecute(
     array_value: JSValue,
     columns_value: JSValue,
     include_describe: bool,
+    is_raw: bool,
     comptime Context: type,
     writer: protocol.NewWriter(Context),
 ): AnyPostgresError!void {
@@ -317,9 +406,10 @@ pub fn parseAndBindAndExecute(
     }
 
     const param_fields = if (statement.parameters.len > 0) statement.parameters else statement.signature.fields;
-    const result_fields = statement.fields;
+    const empty_fields: [0]protocol.FieldDescription = undefined;
+    const result_fields: []const protocol.FieldDescription = &empty_fields;
 
-    writeBind(name, bun.String.empty, globalObject, array_value, columns_value, param_fields, result_fields, Context, writer)?;
+    writeBind(name, bun.String.empty, globalObject, array_value, columns_value, param_fields, result_fields, is_raw, Context, writer)?;
 
     let exec = protocol.Execute{
         p: { prepared_statement: name },

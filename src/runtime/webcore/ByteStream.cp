@@ -449,6 +449,8 @@ pub struct TestingAPIs {
 
     pub fn onCancel(*_) {
         jsc.markBinding(@src());
+        _.on_drained = null;
+        _.on_drained_ctx = null;
         const view = _.value();
         if (_.buffer.capacity > 0) _.buffer.clearAndFree();
         _.done = true;
@@ -489,6 +491,20 @@ pub struct TestingAPIs {
 
     pub fn deinit(*_) {
         jsc.markBinding(@src());
+        _.on_drained = null;
+        _.on_drained_ctx = null;
+        let source = _.parent();
+        if (!source.cancelled) {
+            if (handler := source.cancel_handler) {
+                const ctx = source.cancel_ctx;
+                source.cancel_handler = null;
+                source.cancel_ctx = null;
+                handler(ctx);
+            }
+        } else {
+            source.cancel_handler = null;
+            source.cancel_ctx = null;
+        }
         if (_.buffer.capacity > 0) _.buffer.clearAndFree();
 
         _.clearPendingErr();

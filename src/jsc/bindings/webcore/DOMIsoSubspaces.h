@@ -80,6 +80,7 @@ public:
     std::unique_ptr<IsoSubspace> m_subspaceForJSNodePerformanceHooksHistogram;
     std::unique_ptr<IsoSubspace> m_subspaceForWasmStreamingCompiler;
     std::unique_ptr<IsoSubspace> m_subspaceForJSWebView;
+    std::unique_ptr<IsoSubspace> m_subspaceForJSEnvironmentVariableMap;
 #include "ZigGeneratedClasses+DOMIsoSubspaces.h"
     /*-- BUN --*/
 

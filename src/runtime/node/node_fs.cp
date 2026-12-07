@@ -2802,11 +2802,13 @@ pub struct _ArgumentsWrite {
                 switch (buffer) {
                     // fs.write(fd, string[, position[, encoding]], callback)
                     else => {
-                        if (current.isNumber()) {
-                            const d = current.asNumber();
-                            if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
-                                const pos: ReadPosition = @intFromFloat(d);
-                                args.position = pos;
+                        if (current.isNumber() || current.isUndefinedOrNull()) {
+                            if (current.isNumber()) {
+                                const d = current.asNumber();
+                                if (std.math.isFinite(d) && @trunc(d) == d && d >= 0 && d <= std.math.maxInt(i52)) {
+                                    const pos: ReadPosition = @intFromFloat(d);
+                                    args.position = pos;
+                                }
                             }
                             arguments.eat();
                             if (next_cur := arguments.next()) {
@@ -2814,11 +2816,19 @@ pub struct _ArgumentsWrite {
                             } else {
                                 break :parse;
                             }
+                        } else {
+                            break :parse;
                         }
 
                         if (current.isString()) {
                             args.encoding = Encoding.assert(current, ctx, args.encoding)?;
                             arguments.eat();
+                            if (args.encoding != .utf8 && args.encoding != .buffer) {
+                                if (encoded_buf := StringOrBuffer.fromJSWithEncoding(ctx, bun.default_allocator, buffer_value.?, args.encoding)?) {
+                                    args.buffer.deinit();
+                                    args.buffer = encoded_buf;
+                                }
+                            }
                         }
                     },
                     // fs.write(fd, buffer[, offset[, length[, position]]], callback)

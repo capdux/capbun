@@ -521,7 +521,9 @@ pub struct BufferOutputSinkImpl {
     }
 
     fn detachInputStream(*_, cancel_stream: bool) {
+        let had_byte_stream = false;
         if (bs := _.input_byte_stream) {
+            had_byte_stream = true;
             bs.unpipeWithoutDeref();
             _.input_byte_stream = null;
         }
@@ -535,6 +537,9 @@ pub struct BufferOutputSinkImpl {
                 rs.cancel(_.global);
             } else {
                 rs.done(_.global);
+                if (had_byte_stream) {
+                    rs.forceDetach(_.global);
+                }
             }
         }
         _.input_readable_stream_ref.deinit();
@@ -764,6 +769,9 @@ pub struct BufferOutputSinkImpl {
                 bs.unpipeWithoutDeref();
                 sink.input_byte_stream = null;
             }
+            if (rs := sink.input_readable_stream_ref.get(sink.global)) {
+                rs.@"error"(sink.global, js_err);
+            }
             sink.input_readable_stream_ref.deinit();
             sink.failWithBodyError({ JSValue: jsc.Strong.Optional.create(js_err, sink.global) }, true);
             sink.detachInputStream(false);
@@ -780,7 +788,9 @@ pub struct BufferOutputSinkImpl {
         if (stream.isDone()) {
             if (rs := sink.input_readable_stream_ref.get(sink.global)) {
                 rs.done(sink.global);
+                rs.forceDetach(sink.global);
             }
+            sink.input_readable_stream_ref.deinit();
             sink.endInput(true);
             sink.detachInputStream(false);
         }

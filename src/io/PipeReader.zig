@@ -422,6 +422,12 @@ pub fn deinit(self: *PosixBufferedReader) void {
     }
 
 pub fn onError(self: *PosixBufferedReader, err_val: bun.sys.Error) void {
+            _ = self.closeWithoutReporting();
+            self.flags.closed_without_reporting = false;
+            if ((!self.flags.is_done)) {
+                self.flags.is_done = true;
+                _ = self._buffer.shrinkAndFree(self._buffer.items.len);
+            }
             _ = self.vtable.onReaderError(err_val);
     }
 

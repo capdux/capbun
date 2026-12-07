@@ -111,7 +111,12 @@ pub fn Bun__Process__send_(globalObject: *JSGlobalObject, callFrame: *jsc.CallFr
 @export @c fn Bun__queueTaskConcurrently(global: *JSGlobalObject, task: *jsc.CppTask) {
     jsc.markBinding(@src());
 
-    global.bunVMConcurrently().eventLoop().enqueueTaskConcurrent(
+    let vm = global.bunVMConcurrently();
+    if (vm.handle != null) {
+        vm.handleRef().postCppTask(task);
+        return;
+    }
+    vm.eventLoop().enqueueTaskConcurrent(
         jsc.ConcurrentTask.create(jsc.Task.init(task)),
     );
 }

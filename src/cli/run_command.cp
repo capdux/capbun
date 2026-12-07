@@ -600,14 +600,14 @@ pub struct RunCommand {
             break :blk bun.FD.fromNative(fd);
         } else null; // TODO: implement on Windows
 
+        let env_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+        defer env_arena.deinit();
         const void_val: void = undefined;
         const spawn_result = switch ((bun.spawnSync(&{
             argv: &argv,
             argv0: shell_bin.ptr,
 
-            // TODO: remember to free this when we add --filter or --concurrent
-            // in the meantime we don't need to free it.
-            envp: env.map.createNullDelimitedEnvMap(bun.default_allocator)?,
+            envp: env.map.createNullDelimitedEnvMap(env_arena.allocator())?,
 
             cwd: cwd,
             stderr: .inherit,
@@ -779,14 +779,14 @@ pub struct RunCommand {
             argv = array_list.toOwnedSlice()?;
         }
 
+        let env_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+        defer env_arena.deinit();
         const silent = ctx.debug.silent;
         const spawn_result = bun.spawnSync(&{
             argv: argv,
             argv0: executableZ,
 
-            // TODO: remember to free this when we add --filter or --concurrent
-            // in the meantime we don't need to free it.
-            envp: env.map.createNullDelimitedEnvMap(bun.default_allocator)?,
+            envp: env.map.createNullDelimitedEnvMap(env_arena.allocator())?,
 
             cwd: cwd,
             stderr: .inherit,
@@ -2342,16 +2342,16 @@ pub struct RunCommand {
             Global.exit(1);
         }
 
-        // TODO(@paperclover): merge windows branch
-        // var win_resolver = resolve_path.PosixToWinNormalizer{};
-
         const filename = ctx.positionals[0];
 
-        const normalized_filename = if (std.fs.path.isAbsolute(filename))
-            // TODO(@paperclover): merge windows branch
-            // try win_resolver.resolveCWD("/dev/bun/test/etc.js");
-            filename
-        else brk: {
+        const normalized_filename = if (std.fs.path.isAbsolute(filename)) brk_abs: {
+            if (comptime Environment.isWindows) {
+                let win_resolver = resolve_path.PosixToWinNormalizer{};
+                const resolved = win_resolver.resolveCWD(filename)?;
+                break :brk_abs resolve_path.normalizeString(resolved, false, .windows);
+            }
+            break :brk_abs filename;
+        } else brk: {
             const cwd = bun.getcwd(&path_buf)?;
             if (cwd.len >= path_buf.len) return error.NameTooLong;
             path_buf[cwd.len] = std.fs.path.sep_posix;

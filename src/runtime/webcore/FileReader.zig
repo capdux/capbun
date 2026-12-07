@@ -67,6 +67,7 @@ buffered: std.ArrayListUnmanaged(u8) = .{},
 read_inside_on_pull: ReadDuringJSOnPullResult = .{ .none = {} },
 highwater_mark: usize = 16384,
 flowing: bool = true,
+pending_err: ?bun.sys.Error = null,
 
 pub fn eventLoop(ctx: *const FileReader) jsc.EventLoopHandle {
         return ctx.event_loop;
@@ -415,17 +416,22 @@ pub fn onPull(self: *FileReader, buffer: []u8, array: jsc.JSValue) streams.Resul
                 const drained_len = drained.len;
                 _ = @memcpy(buffer[0..drained_len], drained.slice());
                 _ = drained.deinit(bun.default_allocator);
-                if (self.reader.isDone()) {
+                if ((self.reader.isDone() and (self.pending_err == null))) {
                     return .{ .into_array_and_done = .{ .value = array, .len = drained_len } };
                 } else {
                     return .{ .into_array = .{ .value = array, .len = drained_len } };
                 }
             }
-            if (self.reader.isDone()) {
+            if ((self.reader.isDone() and (self.pending_err == null))) {
                 return .{ .owned_and_done = drained };
             } else {
                 return .{ .owned = drained };
             }
+        }
+        if (self.pending_err) |e| {
+            _ = &e;
+            self.pending_err = null;
+            return .{ .err = .{ .Error = e } };
         }
         if (self.reader.isDone()) {
             return .done;
@@ -456,10 +462,15 @@ pub fn onPull(self: *FileReader, buffer: []u8, array: jsc.JSValue) streams.Resul
                 const amount_read = (buffer.len - remaining_buf.len);
                 _ = log("onPull({d}) = {d}", .{ buffer.len, amount_read });
                 if ((amount_read > 0)) {
-                    if (self.reader.isDone()) {
+                    if ((self.reader.isDone() and (self.pending_err == null))) {
                         return .{ .into_array_and_done = .{ .value = array, .len = @truncate(amount_read) } };
                     }
                     return .{ .into_array = .{ .value = array, .len = @truncate(amount_read) } };
+                }
+                if (self.pending_err) |e| {
+                    _ = &e;
+                    self.pending_err = null;
+                    return .{ .err = .{ .Error = e } };
                 }
                 if (self.reader.isDone()) {
                     return .done;
@@ -468,19 +479,24 @@ pub fn onPull(self: *FileReader, buffer: []u8, array: jsc.JSValue) streams.Resul
                 if ((self.read_inside_on_pull == .temporary)) {
                     const buf = self.read_inside_on_pull.temporary;
                     _ = log("onPull({d}) = {d}", .{ buffer.len, buf.len });
-                    if (self.reader.isDone()) {
+                    if ((self.reader.isDone() and (self.pending_err == null))) {
                         return .{ .temporary_and_done = bun.ByteList.fromBorrowedSliceDangerous(buf) };
                     }
                     return .{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(buf) };
                 } else {
                     if ((self.read_inside_on_pull == .use_buffered)) {
                         _ = log("onPull({d}) = {d}", .{ buffer.len, self.buffered.items.len });
-                        if (self.reader.isDone()) {
+                        if ((self.reader.isDone() and (self.pending_err == null))) {
                             return .{ .owned_and_done = bun.ByteList.moveFromList((&self.buffered)) };
                         }
                         return .{ .owned = bun.ByteList.moveFromList((&self.buffered)) };
                     }
                 }
+            }
+            if (self.pending_err) |e| {
+                _ = &e;
+                self.pending_err = null;
+                return .{ .err = .{ .Error = e } };
             }
             if (self.reader.isDone()) {
                 _ = log("onPull({d}) = done", .{ buffer.len });
@@ -553,8 +569,22 @@ pub fn onReaderError(self: *FileReader, e: bun.sys.Error) void {
             _ = self.buffered.deinit(bun.default_allocator);
             self.buffered = .{};
         }
-        self.pending.result = .{ .err = .{ .Error = e } };
-        _ = self.pending.run();
+        if ((((self.pending.state == .pending) and (self.buffered.items.len == 0)) and (!self.isPulling()))) {
+            self.pending.result = .{ .err = .{ .Error = e } };
+            _ = self.pending.run();
+        } else {
+            self.pending_err = e;
+            if (((self.pending.state == .pending) and (!self.isPulling()))) {
+                const drained = self.drain();
+                if ((drained.len > 0)) {
+                    self.pending.result = .{ .owned = drained };
+                } else {
+                    self.pending_err = null;
+                    self.pending.result = .{ .err = .{ .Error = e } };
+                }
+                _ = self.pending.run();
+            }
+        }
 }
 
 pub fn setRawMode(self: *FileReader, flag: bool) bun.sys.Maybe(void) {

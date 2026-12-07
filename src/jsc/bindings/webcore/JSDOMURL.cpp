@@ -247,7 +247,7 @@ JSC_DEFINE_HOST_FUNCTION(jsDOMURLPrototype_inspectCustom, (JSC::JSGlobalObject *
     JSValue thisValue = callFrame->thisValue();
     auto* jsUrl = dynamicDowncast<JSDOMURL>(thisValue);
     if (!jsUrl) {
-        return JSValue::encode(thisValue.isObject() ? thisValue : jsUndefined());
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
     }
 
     JSValue depthValue = callFrame->argument(0);

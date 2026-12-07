@@ -6,11 +6,11 @@ const {
   validateHeaderName,
   validateHeaderValue,
 } = require("node:_http_common");
-const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger } = require("internal/validators");
+const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger, validateFunction } = require("internal/validators");
+const { kTimeout, getTimerDuration } = require("internal/timers");
 const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
 const { ConnResetException } = require("internal/shared");
 
-const { isPrimary } = require("internal/cluster/isPrimary");
 const { throwOnInvalidTLSArray } = require("internal/tls");
 const {
   kInternalSocketData,
@@ -47,7 +47,9 @@ const {
   drainMicrotasks,
   setServerIdleTimeout,
   setServerCustomOptions,
+  setServerMaxHeadersCount,
   getMaxHTTPHeaderSize,
+  kMaxHeadersCount,
   emitEOFIncomingMessage,
   noBodySymbol,
 } = require("internal/http");
@@ -70,7 +72,13 @@ const kNeedDrain = Symbol("kNeedDrain");
 const kPipelineQueue = Symbol("kPipelineQueue");
 const kPipelinePending = Symbol("kPipelinePending");
 const kQueued = Symbol("kQueued");
+const kNeedsPipelineReset = Symbol("kNeedsPipelineReset");
+const kActiveResponseHandle = Symbol("kActiveResponseHandle");
 const kParser = Symbol("kParser");
+const kConnections = Symbol("kConnections");
+const kHeadersStartTime = Symbol("kHeadersStartTime");
+const kRequestStartTime = Symbol("kRequestStartTime");
+const kKeepAliveTimerArmed = Symbol("kKeepAliveTimerArmed");
 const GlobalPromise = globalThis.Promise;
 const kEmptyBuffer = Buffer.alloc(0);
 const ObjectKeys = Object.keys;
@@ -184,8 +192,9 @@ const ServerResponse_writeDeprecated = function _write(chunk, encoding, callback
 };
 
 function onNodeHTTPServerSocketTimeout() {
-  const req = this[kRequest];
-  const reqTimeout = req && !req.complete && req.emit("timeout", this);
+  const queue = this[kPipelineQueue];
+  const req = queue?.length > 0 ? queue[queue.length - 1].http_req : this[kRequest];
+  const reqTimeout = req && !req.complete && !req.destroyed && req.emit("timeout", this);
   const res = this._httpMessage;
   const resTimeout = res && res.emit("timeout", this);
   const serverTimeout = this.server.emit("timeout", this);
@@ -223,10 +232,13 @@ function Server(options, callback): void {
   if (!(this instanceof Server)) return new Server(options, callback);
   EventEmitter.$call(this);
   this[kConnectionsCheckingInterval] = { _destroyed: false };
+  this[kConnections] = new Set();
 
   this.listening = false;
+  this.timeout = 0;
   this._unref = false;
   this.maxRequestsPerSocket = 0;
+  this[kMaxHeadersCount] = null;
   this[kInternalSocketData] = undefined;
   this[tlsSymbol] = null;
   this.noDelay = true;
@@ -308,6 +320,29 @@ function Server(options, callback): void {
 }
 $toClass(Server, "Server", EventEmitter);
 
+function normalizeMaxHeadersCount(value) {
+  if (typeof value === "number" && value > 0 && Number.isFinite(value)) {
+    const n = Math.floor(value);
+    return n > 0 ? n : 0;
+  }
+  return 0;
+}
+
+Object.defineProperty(Server.prototype, "maxHeadersCount", {
+  get() {
+    return this[kMaxHeadersCount];
+  },
+  set(value) {
+    this[kMaxHeadersCount] = value;
+    const server = this[serverSymbol];
+    if (server) {
+      setServerMaxHeadersCount(server, normalizeMaxHeadersCount(value));
+    }
+  },
+  configurable: true,
+  enumerable: true,
+});
+
 Server.prototype[kIncomingMessage] = undefined;
 
 Server.prototype[kServerResponse] = undefined;
@@ -334,7 +369,8 @@ Server.prototype.closeAllConnections = function () {
   this[serverSymbol] = undefined;
   const connectionsCheckingInterval = this[kConnectionsCheckingInterval];
   if (connectionsCheckingInterval) {
-    connectionsCheckingInterval._destroyed = true;
+    clearInterval(connectionsCheckingInterval);
+    this[kConnectionsCheckingInterval] = undefined;
   }
   this.listening = false;
 
@@ -355,7 +391,8 @@ Server.prototype.close = function (optionalCallback?) {
   this[serverSymbol] = undefined;
   const connectionsCheckingInterval = this[kConnectionsCheckingInterval];
   if (connectionsCheckingInterval) {
-    connectionsCheckingInterval._destroyed = true;
+    clearInterval(connectionsCheckingInterval);
+    this[kConnectionsCheckingInterval] = undefined;
   }
   if (typeof optionalCallback === "function") setCloseCallback(this, optionalCallback);
   this.listening = false;
@@ -457,6 +494,11 @@ Server.prototype.listen = function () {
   try {
     // listenInCluster
 
+    if (cluster === undefined && (Bun.env.NODE_UNIQUE_ID != null || process.channel != null)) {
+      cluster = require("node:cluster");
+    }
+    const isPrimary = cluster ? cluster.isPrimary : Bun.env.NODE_UNIQUE_ID == null;
+
     if (isPrimary) {
       server[kRealListen](tls, port, host, socketPath, false, onListen);
       return this;
@@ -488,12 +530,17 @@ Server.prototype.listen = function () {
 
     server.once("listening", () => {
       cluster.worker.state = "listening";
-      const address = server.address();
+      const addr = server.address();
+      const isUnix = Boolean(socketPath) || typeof addr === "string";
+      const resolvedAddress = isUnix ? (typeof addr === "string" ? addr : socketPath) : addr?.address ?? host;
+      const resolvedPort = isUnix ? -1 : (addr && addr.port) || port;
+      const addressType = isUnix ? -1 : addr?.family === "IPv6" ? 6 : 4;
       const message = {
         act: "listening",
-        port: (address && address.port) || port,
+        address: resolvedAddress,
+        port: resolvedPort,
         data: null,
-        addressType: 4,
+        addressType,
       };
       sendHelper(message, null);
     });
@@ -585,8 +632,32 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
         if (!socket) {
           socket = new NodeHTTPServerSocket(server, socketHandle, !!tls);
         }
+        socket[kHeadersStartTime] = 0;
+        if (socket[kKeepAliveTimerArmed]) {
+          socket[kKeepAliveTimerArmed] = false;
+          socket.setTimeout(server.timeout);
+        } else {
+          socket._unrefTimer();
+        }
 
         const http_req = new RequestClass(kHandle, url, method, headersObject, headersArray, handle, hasBody, socket);
+        if (!hasBody) {
+          socket[kRequestStartTime] = 0;
+        } else {
+          if (!socket[kRequestStartTime]) {
+            socket[kRequestStartTime] = Date.now();
+          }
+          const clearRequestTimer = () => {
+            if (
+              socket[kRequest] === http_req ||
+              !socket[kPipelineQueue]?.some(e => e.http_req !== http_req && !e.http_req.complete && !e.http_req.destroyed)
+            ) {
+              socket[kRequestStartTime] = 0;
+            }
+          };
+          http_req.once("end", clearRequestTimer);
+          http_req.once("close", clearRequestTimer);
+        }
         if (isAncientHTTP) {
           http_req.httpVersion = "1.0";
         }
@@ -704,6 +775,10 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       onServerClientError.bind(this),
       onServerConnection.bind(this),
     );
+    const maxHeadersCount = normalizeMaxHeadersCount(this[kMaxHeadersCount]);
+    if (maxHeadersCount > 0) {
+      setServerMaxHeadersCount(this[serverSymbol], maxHeadersCount);
+    }
 
     if (this?._unref) {
       this[serverSymbol]?.unref?.();
@@ -716,20 +791,62 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       delete this[kDeferredTimeouts];
     }
 
+    if (this.connectionsCheckingInterval > 0) {
+      const interval = setInterval(checkConnections.bind(this), this.connectionsCheckingInterval);
+      interval.unref();
+      this[kConnectionsCheckingInterval] = interval;
+    }
+
     process.nextTick(emitListeningNextTick, this, this[serverSymbol]?.hostname, this[serverSymbol]?.port);
   }
 };
 
-Server.prototype.setTimeout = function (msecs, callback) {
-  if (typeof msecs === "number") {
-    this.timeout = msecs;
+function checkConnections(this: Server) {
+  const connections = this[kConnections];
+  if (!connections || connections.size === 0) return;
+
+  const headersTimeout = this.headersTimeout;
+  const requestTimeout = this.requestTimeout;
+  if (!(headersTimeout > 0) && !(requestTimeout > 0)) return;
+
+  const now = Date.now();
+  for (const socket of connections) {
+    if (socket.destroyed || socket[kHandle]?.upgraded) {
+      connections.delete(socket);
+      continue;
+    }
+
+    const headersStart = socket[kHeadersStartTime];
+    const requestStart = socket[kRequestStartTime];
+    const headersTimedOut = headersTimeout > 0 && headersStart > 0 && now - headersStart >= headersTimeout;
+    const requestTimedOut = requestTimeout > 0 && requestStart > 0 && now - requestStart >= requestTimeout;
+
+    if (headersTimedOut || requestTimedOut) {
+      socket[kHeadersStartTime] = 0;
+      socket[kRequestStartTime] = 0;
+
+      const err = new Error("Request timeout");
+      (err as any).code = "ERR_HTTP_REQUEST_TIMEOUT";
+
+      if (this.listenerCount("clientError") > 0) {
+        this.emit("clientError", err, socket);
+      } else {
+        const handle = socket[kHandle];
+        if (handle && !handle.closed && !socket.destroyed) {
+          socket[kDestroySoon] = true;
+          socket.end("HTTP/1.1 408 Request Timeout\r\nConnection: close\r\n\r\n");
+        }
+      }
+    }
   }
-  const server = this[serverSymbol];
-  if (server) {
-    setServerIdleTimeout(server, Math.ceil(msecs / 1000));
-    if (typeof callback === "function") this.once("timeout", callback);
-  } else {
-    (this[kDeferredTimeouts] ??= []).push({ msecs, callback });
+}
+
+Server.prototype.setTimeout = function (msecs = 0, callback) {
+  msecs = getTimerDuration(msecs, "msecs");
+  this.timeout = msecs;
+  if (callback !== undefined) {
+    validateFunction(callback, "callback");
+    this.on("timeout", callback);
   }
   return this;
 };
@@ -823,6 +940,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   _httpMessage;
   _secureEstablished = false;
   [kParser] = null;
+  [kTimeout] = null;
+  [kHeadersStartTime] = 0;
+  [kRequestStartTime] = 0;
+  [kKeepAliveTimerArmed] = false;
   #pendingCallback = null;
   #closeHandled = false;
   #closingHandle;
@@ -841,6 +962,14 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
     this.encrypted = encrypted;
     this.on("timeout", onNodeHTTPServerSocketTimeout);
+
+    const now = Date.now();
+    this[kHeadersStartTime] = now;
+    this[kRequestStartTime] = now;
+    server?.[kConnections]?.add(this);
+    if (server?.timeout) {
+      this.setTimeout(server.timeout);
+    }
   }
 
   get bytesWritten() {
@@ -876,6 +1005,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.emit("drain");
   }
   #onData(chunk, last) {
+    this._unrefTimer();
     if (chunk) {
       if (!this.push(chunk)) {
         this[kHandle]?.pause?.();
@@ -909,12 +1039,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   #onClose(closedHandle = this[kHandle]) {
     if (this.#closeHandled) return;
     this.#closeHandled = true;
+    clearTimeout(this[kTimeout]);
+    this[kTimeout] = null;
+    this.server?.[kConnections]?.delete(this);
     this[kHandle] = null;
     this[kBunServer] = undefined;
 
     const message = this._httpMessage;
     const req = message?.req;
 
+    message?.[kHandle]?.setClosed?.();
     if (message && !message._closed) {
       this.prependOnceListener("close", emitCloseNT.bind(undefined, message));
     }
@@ -991,7 +1125,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.emit("timeout");
   }
   _unrefTimer() {
-    // for compatibility
+    if (this[kTimeout]) {
+      this[kTimeout].refresh();
+    }
   }
 
   address() {
@@ -1007,6 +1143,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
 
   _destroy(err, callback) {
+    clearTimeout(this[kTimeout]);
+    this[kTimeout] = null;
+    this.server?.[kConnections]?.delete(this);
     const handle = this[kHandle];
     if (!handle) {
       if ($isCallable(callback)) callback(err);
@@ -1158,7 +1297,28 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     return this;
   }
 
-  setTimeout(_timeout, _callback) {
+  setTimeout(msecs, callback) {
+    if (this.destroyed) return this;
+
+    msecs = getTimerDuration(msecs, "msecs");
+    this.timeout = msecs;
+    this[kKeepAliveTimerArmed] = false;
+
+    clearTimeout(this[kTimeout]);
+    this[kTimeout] = null;
+
+    if (msecs === 0) {
+      if (callback !== undefined) {
+        validateFunction(callback, "callback");
+        this.removeListener("timeout", callback);
+      }
+    } else {
+      this[kTimeout] = setTimeout(this._onTimeout.bind(this), msecs).unref();
+      if (callback !== undefined) {
+        validateFunction(callback, "callback");
+        this.once("timeout", callback);
+      }
+    }
     return this;
   }
 
@@ -1173,6 +1333,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   }
 
   _write(_chunk, _encoding, _callback) {
+    this._unrefTimer();
     const handle = this[kHandle];
     // only enable writting if we can drain
     let err;
@@ -1394,6 +1555,7 @@ Object.defineProperty(ServerResponse.prototype, "headersSent", {
 });
 
 ServerResponse.prototype._writeRaw = function (chunk, encoding, callback) {
+  if (!this.socket) return false;
   return this.socket.write(chunk, encoding, callback);
 };
 
@@ -1443,7 +1605,7 @@ ServerResponse.prototype.writeContinue = function (cb) {
     (this[kPipelinePending] ??= []).push({ type: "writeContinue", callback: cb });
     return;
   }
-  this.socket[kHandle]?.response?.writeContinue();
+  this.socket?.[kHandle]?.response?.writeContinue();
   cb?.();
 };
 
@@ -1681,8 +1843,20 @@ ServerResponse.prototype.detachSocket = function (socket) {
     if (socket[kParser] && socket[kParser].incoming === this.req) {
       socket[kParser].incoming = null;
     }
+    const handle = this[kHandle];
+    if (handle && !(handle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
+      socket[kNeedsPipelineReset] = true;
+    }
     if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
+    } else if (!socket.destroyed && !socket[kHandle]?.upgraded) {
+      const now = Date.now();
+      socket[kHeadersStartTime] = now;
+      socket[kRequestStartTime] = now;
+      if (socket.server?.keepAliveTimeout > 0) {
+        socket.setTimeout(socket.server.keepAliveTimeout);
+        socket[kKeepAliveTimerArmed] = true;
+      }
     }
   }
 
@@ -1692,6 +1866,18 @@ ServerResponse.prototype.detachSocket = function (socket) {
 function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isSocketNew, canUseInternalAssignSocket) {
   const isQueued = Boolean(socket._httpMessage || socket[kPipelineQueue]?.length > 0);
   if (!isQueued) {
+    const prevHandle = socket[kActiveResponseHandle];
+    if (
+      socket[kNeedsPipelineReset] ||
+      (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed))
+    ) {
+      if (prevHandle && prevHandle !== handle) {
+        prevHandle.setClosed?.();
+      }
+      socket[kNeedsPipelineReset] = false;
+      handle.activatePipeline();
+    }
+    socket[kActiveResponseHandle] = handle;
     socket[kEnableStreaming](false);
   }
   handle.onabort = onServerRequestEvent.bind(socket);
@@ -1720,8 +1906,8 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket[kParser].incoming = http_req;
     }
   }
-  const is_upgrade = http_req.headers.upgrade;
-  if (is_upgrade) http_req.upgrade = true;
+  const is_upgrade = Boolean(http_req.headers.upgrade) && server.listenerCount("upgrade") > 0;
+  if (http_req.headers.upgrade) http_req.upgrade = true;
   if (isQueued) {
     http_res[kQueued] = true;
     (socket[kPipelineQueue] ??= []).push({
@@ -1736,6 +1922,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       assignSocketInternal(http_res, socket);
     } else {
       http_res.assignSocket(socket);
+    }
+    if (http_res.socket) {
+      ServerResponse.prototype.on.bind(http_res)("finish", http_res.detachSocket.bind(http_res, socket));
     }
   }
   function onClose() {
@@ -1755,6 +1944,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket.destroy();
     }
   } else if (is_upgrade) {
+    clearNodeHTTPPipelineQueue(socket);
     if (http_req[noBodySymbol]) {
       http_req.push(null);
       http_req.complete = true;
@@ -1794,15 +1984,39 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_res.detachSocket(socket);
       return;
     }
-    if (http_res.socket) {
-      ServerResponse.prototype.on.bind(http_res)("finish", http_res.detachSocket.bind(http_res, socket));
-    }
   }
 
   const { resolve, promise } = $newPromiseCapability(Promise);
   resolveFunction = resolve;
 
   return promise;
+}
+
+function clearNodeHTTPPipelineQueue(socket) {
+  const queue = socket[kPipelineQueue];
+  if (!queue || queue.length === 0) return;
+  socket[kPipelineQueue] = undefined;
+  const err = $ERR_STREAM_DESTROYED("write");
+  for (let i = 0; i < queue.length; i++) {
+    const entry = queue[i];
+    const { http_res, handle } = entry;
+    http_res[kQueued] = false;
+    handle?.setClosed?.();
+    http_res[kHandle]?.setClosed?.();
+    const pending = http_res[kPipelinePending];
+    if (pending) {
+      http_res[kPipelinePending] = undefined;
+      for (let j = 0; j < pending.length; j++) {
+        const cb = pending[j].callback;
+        if ($isCallable(cb)) {
+          cb(err);
+        }
+      }
+    }
+    if (!http_res._closed) {
+      emitCloseNT(http_res);
+    }
+  }
 }
 
 function drainNodeHTTPPipeline(socket) {
@@ -1813,10 +2027,12 @@ function drainNodeHTTPPipeline(socket) {
     if (
       socket.destroyed ||
       !socket[kHandle] ||
+      socket[kHandle].upgraded ||
       http_res.destroyed ||
       http_res._closed ||
       (handle.flags & NodeHTTPResponseFlags.closed_or_completed)
     ) {
+      handle?.setClosed?.();
       const pending = http_res[kPipelinePending];
       if (pending) {
         http_res[kPipelinePending] = undefined;
@@ -1834,14 +2050,33 @@ function drainNodeHTTPPipeline(socket) {
       continue;
     }
 
-    handle.activatePipeline();
+    const prevHandle = socket[kActiveResponseHandle];
+    if (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
+      prevHandle.setClosed?.();
+    }
+    if (socket[kHandle].startPipelinedResponse) {
+      if (!socket[kHandle].startPipelinedResponse(handle, false, false)) {
+        handle?.setClosed?.();
+        if (!http_res._closed) {
+          emitCloseNT(http_res);
+        }
+        continue;
+      }
+    } else {
+      handle.activatePipeline();
+    }
+    socket[kActiveResponseHandle] = handle;
+    socket[kNeedsPipelineReset] = false;
     socket[kEnableStreaming](false);
     socket[kRequest] = http_req;
     if (socket[kParser]) {
       socket[kParser].incoming = http_req;
     }
-    const is_upgrade = http_req.headers.upgrade;
-  if (is_upgrade) http_req.upgrade = true;
+    const is_upgrade = Boolean(http_req.headers.upgrade) && socket.server?.listenerCount("upgrade") > 0;
+    if (http_req.headers.upgrade) http_req.upgrade = true;
+    if (is_upgrade) {
+      clearNodeHTTPPipelineQueue(socket);
+    }
     if (!is_upgrade) {
       if (canUseInternalAssignSocket) {
         assignSocketInternal(http_res, socket);

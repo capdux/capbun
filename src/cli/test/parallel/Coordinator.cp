@@ -101,6 +101,7 @@ pub struct Coordinator {
         let i: usize = 0;
         while (i < workers.len) : (i += 1) {
             const r = workers[i].range;
+            if (workers[i].alive && !workers[i].ready_received && r.len() <= 1) continue;
             let n: u64 = 0;
             if (c := _.costs) {
                 let j: u32 = r.lo;

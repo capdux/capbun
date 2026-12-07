@@ -90,7 +90,7 @@ export function privateInitializeReadableStreamBYOBRequest(this, controller, vie
 export function isReadableByteStreamController(controller) {
   // Same test mechanism as in isReadableStreamDefaultController (ReadableStreamInternals.js).
   // See corresponding function for explanations.
-  return $isObject(controller) && !!$getByIdDirectPrivate(controller, "underlyingByteSource");
+  return $isObject(controller) && $getByIdDirectPrivate(controller, "underlyingByteSource") !== undefined;
 }
 
 export function isReadableStreamBYOBRequest(byobRequest) {
@@ -114,7 +114,9 @@ export function readableByteStreamControllerCancel(controller, reason) {
   if (first) first.bytesFilled = 0;
 
   $putByIdDirectPrivate(controller, "queue", $newQueue());
-  return $promiseInvokeOrNoop($getByIdDirectPrivate(controller, "underlyingByteSource"), "cancel", [reason]);
+  const underlyingByteSource = $getByIdDirectPrivate(controller, "underlyingByteSource");
+  $putByIdDirectPrivate(controller, "underlyingByteSource", null);
+  return $promiseInvokeOrNoop(underlyingByteSource, "cancel", [reason]);
 }
 
 export function readableByteStreamControllerError(controller, e) {
@@ -123,6 +125,7 @@ export function readableByteStreamControllerError(controller, e) {
   );
   $readableByteStreamControllerClearPendingPullIntos(controller);
   $putByIdDirectPrivate(controller, "queue", $newQueue());
+  $putByIdDirectPrivate(controller, "underlyingByteSource", null);
   $readableStreamError($getByIdDirectPrivate(controller, "controlledReadableStream"), e);
 }
 

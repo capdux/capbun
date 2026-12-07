@@ -156,8 +156,96 @@ pub enum Tag: short {
         };
     }
 
+    fn isParamBinarySupported(): bool {
+        return switch (_) {
+            .@"bool", .timestamp, .timestamptz, .int4, .float8, .bytea => true,
+            else => false,
+        };
+    }
+
+    fn isResultBinarySupported(is_raw: bool): bool {
+        if (is_raw) {
+            return switch (_) {
+                .@"bool", .int4, .float8, .timestamp, .timestamptz, .bytea, .int4_array, .float4_array, .numeric, .float4, .time => true,
+                else => false,
+            };
+        }
+        return switch (_) {
+            .@"bool", .int4, .float8, .timestamp, .timestamptz, .bytea, .int2_array, .int4_array, .float4_array, .float8_array, .float4 => true,
+            else => false,
+        };
+    }
+
+    fn isArray(): bool {
+        return switch (_) {
+            .bool_array,
+            .bytea_array,
+            .char_array,
+            .name_array,
+            .int8_array,
+            .int2_array,
+            .int2vector_array,
+            .int4_array,
+            .text_array,
+            .oid_array,
+            .tid_array,
+            .xid_array,
+            .cid_array,
+            .json_array,
+            .xml_array,
+            .point_array,
+            .lseg_array,
+            .path_array,
+            .box_array,
+            .polygon_array,
+            .line_array,
+            .cidr_array,
+            .float4_array,
+            .float8_array,
+            .circle_array,
+            .macaddr8_array,
+            .money_array,
+            .macaddr_array,
+            .inet_array,
+            .aclitem_array,
+            .bpchar_array,
+            .varchar_array,
+            .date_array,
+            .time_array,
+            .timestamp_array,
+            .timestamptz_array,
+            .interval_array,
+            .pg_database_array,
+            .timetz_array,
+            .bit_array,
+            .varbit_array,
+            .numeric_array,
+            .jsonb_array,
+            .jsonpath_array,
+            .pg_database_array2,
+            => true,
+            else => false,
+        };
+    }
+
     fn formatCode(): short {
         if (_.isBinaryFormatSupported()) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    fn paramFormatCode(): short {
+        if (_.isParamBinarySupported()) {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    fn resultFormatCode(is_raw: bool): short {
+        if (_.isResultBinarySupported(is_raw)) {
             return 1;
         }
 

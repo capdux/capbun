@@ -51,7 +51,11 @@ export function registerShimRules(n: Ninja, cfg: Config): void {
  * scripts/build/workarounds.ts for the self-obsoleting check.
  */
 export function emitShims(n: Ninja, cfg: Config): ShimLinkOpts {
-  if (!(cfg.darwin && cfg.asan)) return { ldflags: [], implicitInputs: [] };
+  if (!(cfg.darwin && cfg.asan))
+    return {
+      ldflags: [],
+      implicitInputs: [],
+    };
 
   const src = resolve(cfg.cwd, "scripts", "build", "shims", "asan-dyld-shim.c");
   const out = resolve(cfg.buildDir, ASAN_DYLD_SHIM);
@@ -60,7 +64,9 @@ export function emitShims(n: Ninja, cfg: Config): ShimLinkOpts {
     outputs: [out],
     rule: "shim_dylib",
     inputs: [src],
-    vars: { name: ASAN_DYLD_SHIM },
+    vars: {
+      name: ASAN_DYLD_SHIM,
+    },
   });
 
   return {

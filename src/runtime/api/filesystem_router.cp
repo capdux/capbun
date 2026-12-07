@@ -146,7 +146,13 @@ pub struct FileSystemRouter {
         vm.transpiler.resolver.log = &log;
         defer vm.transpiler.resolver.log = orig_log;
 
-        const path_to_use = (root_dir_path.cloneWithTrailingSlash(allocator) catch unreachable).slice();
+        const raw_slice = root_dir_path.slice();
+        let norm_buf: [max_path_x2]u8 = undefined;
+        const norm_root = if (std.mem.indexOf(u8, raw_slice, "..") != null)
+            bun.path.joinAbsStringBuf(vm.transpiler.fs.top_level_dir, &norm_buf, &.{raw_slice}, .auto)
+        else
+            raw_slice;
+        const path_to_use = (ZigString.Slice.fromUTF8NeverFree(norm_root).cloneWithTrailingSlash(allocator) catch unreachable).slice();
 
         let maybe_root_dir_info = vm.transpiler.resolver.readDirInfo(path_to_use) catch {
             // Build the JS error before freeing the arena: `log` is backed by the arena allocator.
@@ -164,9 +170,11 @@ pub struct FileSystemRouter {
             return globalThis.throw("Unable to find directory: {s}", [root_dir_path.slice()]);
         }
         const root_dir_info = maybe_root_dir_info.?;
+        const raw_dir = if (root_dir_info.abs_real_path.len > 0) root_dir_info.abs_real_path else root_dir_info.abs_path;
+        const normalized_dir = (ZigString.Slice.fromUTF8NeverFree(raw_dir).cloneWithTrailingSlash(allocator) catch unreachable).slice();
 
         let router = Router.init(vm.transpiler.fs, allocator, {
-            dir: path_to_use,
+            dir: normalized_dir,
             extensions: if (extensions.items.len > 0) extensions.items else default_extensions,
             asset_prefix_path: asset_prefix_slice.slice(),
         }) catch unreachable;
@@ -209,10 +217,7 @@ pub struct FileSystemRouter {
         let fs_router = globalThis.allocator().create(FileSystemRouter) catch unreachable;
         fs_router.* = {
             origin: if (origin_str.len > 0) vm.refCountedString(origin_str.slice(), null, true) else null,
-            base_dir: vm.refCountedString(if (root_dir_info.abs_real_path.len > 0)
-                root_dir_info.abs_real_path
-            else
-                root_dir_info.abs_path, null, true),
+            base_dir: vm.refCountedString(raw_dir, null, true),
             asset_prefix: if (asset_prefix_slice.len > 0) vm.refCountedString(asset_prefix_slice.slice(), null, true) else null,
             router: router,
             @"arena": arena_,
@@ -232,7 +237,16 @@ pub struct FileSystemRouter {
     ) {
         let vm = globalThis.bunVM();
         const root_dir_info = vm.transpiler.resolver.readDirInfo(path) catch return;
+        let sub_dirs: std.ArrayListUnmanaged(string) = .{};
+        defer {
+            for (sub_dir of sub_dirs.items) {
+                bun.default_allocator.free(sub_dir);
+            }
+            sub_dirs.deinit(bun.default_allocator);
+        }
         if (dir := root_dir_info) {
+            vm.transpiler.fs.fs.entries_mutex.lock();
+            defer vm.transpiler.fs.fs.entries_mutex.unlock();
             if (entries := dir.getEntriesConst()) {
                 let iter = entries.data.iterator();
                 outer: while (entry_ptr := iter.next()) {
@@ -249,15 +263,20 @@ pub struct FileSystemRouter {
 
                         let abs_parts_con = [ entry.dir, entry.base() ];
                         const full_path = vm.transpiler.fs.abs(&abs_parts_con);
-
-                        * = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
-                        _.bustDirCacheRecursive(globalThis, full_path);
+                        if (duped := bun.default_allocator.dupe(u8, full_path) catch null) {
+                            sub_dirs.append(bun.default_allocator, duped) catch bun.default_allocator.free(duped);
+                        }
                     }
                 }
             }
         }
 
-        * = vm.transpiler.resolver.bustDirCache(path);
+        for (full_path of sub_dirs.items) {
+            * = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
+            _.bustDirCacheRecursive(globalThis, full_path);
+        }
+
+        * = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(path));
     }
 
     fn bustDirCache(*_, globalThis: *jsc.JSGlobalObject) {
@@ -295,10 +314,17 @@ pub struct FileSystemRouter {
         }
         const root_dir_info = maybe_root_dir_info.?;
 
+        let extensions = allocator.alloc(string, _.router.config.extensions.len) catch unreachable;
+        let ext_i: usize = 0;
+        for (ext of _.router.config.extensions) {
+            extensions[ext_i] = allocator.dupe(u8, ext) catch unreachable;
+            ext_i += 1;
+        }
+        const asset_prefix_path = allocator.dupe(u8, _.router.config.asset_prefix_path) catch unreachable;
         let router = Router.init(vm.transpiler.fs, allocator, {
             dir: allocator.dupe(u8, _.router.config.dir) catch unreachable,
-            extensions: allocator.dupe(string, _.router.config.extensions) catch unreachable,
-            asset_prefix_path: _.router.config.asset_prefix_path,
+            extensions: extensions,
+            asset_prefix_path: asset_prefix_path,
         }) catch unreachable;
         router.loadRoutes(&log, root_dir_info, Resolver, &vm.transpiler.resolver, router.config.dir) catch {
             // Build the JS error before freeing the arena: `log` is backed by the arena allocator.

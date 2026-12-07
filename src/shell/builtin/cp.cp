@@ -173,12 +173,17 @@ pub struct ShellCpTask {
 
     task: jsc.WorkPoolTask = .{ .callback = &runFromThreadPool },
     event_loop: jsc.EventLoopHandle,
+    poster: jsc.ConcurrentPoster? = null,
     concurrent_task: jsc.EventLoopTask,
     err: OptionalShellErr = null,
 
 
     fn deinit(*_) {
         task_debug("deinit", .{});
+        if (*p := _.poster) {
+            p.deinit();
+            _.poster = null;
+        }
         _.verbose_output.deinit();
         if (e := _.err) {
             let err_obj = e;
@@ -215,6 +220,7 @@ pub struct ShellCpTask {
             .tgt = tgt,
             .cwd_path = cwd_path,
             .event_loop = evtloop,
+            .poster = if (evtloop != .js || evtloop.js.virtual_machine.handle != null) jsc.ConcurrentPoster.fromEventLoopHandle(evtloop, @src()) else null,
             .concurrent_task = jsc.EventLoopTask.fromEventLoop(evtloop),
         });
     }
@@ -267,7 +273,12 @@ pub struct ShellCpTask {
 
     fn enqueueToEventLoop(*_) {
         if (_.event_loop == .js) {
-            _.event_loop.js.enqueueTaskConcurrent(_.concurrent_task.js.@"from"(_, .manual_deinit));
+            const ct = _.concurrent_task.js.@"from"(_, .manual_deinit);
+            if (p := _.poster) {
+                p.postJs(ct);
+            } else {
+                _.event_loop.js.enqueueTaskConcurrent(ct);
+            }
         } else {
             _.event_loop.mini.enqueueTaskConcurrent(_.concurrent_task.mini.@"from"(_, "runFromMainThreadMini"));
         }
@@ -314,6 +325,11 @@ pub struct ShellCpTask {
             ];
             src = joinZOwned(&src_spill, &parts);
         }
+        if (comptime !bun.Environment.isWindows) {
+            if (src.len >= bun.MAX_PATH_BYTES) {
+                return bun.shell.ShellErr.newSys(Syscall.Error.fromCode(Syscall.E.NAMETOOLONG, .lstat).withPath(src));
+            }
+        }
 
         let tgt: [:0]const u8 = _.tgt;
         if (!ResolvePath.Platform.auto.isAbsolute(_.tgt)) {
@@ -322,6 +338,11 @@ pub struct ShellCpTask {
                 _.tgt[0..],
             ];
             tgt = joinZOwned(&tgt_spill, &parts);
+        }
+        if (comptime !bun.Environment.isWindows) {
+            if (tgt.len >= bun.MAX_PATH_BYTES) {
+                return bun.shell.ShellErr.newSys(Syscall.Error.fromCode(Syscall.E.NAMETOOLONG, .lstat).withPath(tgt));
+            }
         }
 
         const src_is_dir = switch (_.isDir(src)) {
@@ -409,6 +430,12 @@ pub struct ShellCpTask {
         }
         * = copying_many;
 
+        if (comptime !bun.Environment.isWindows) {
+            if (tgt.len >= bun.MAX_PATH_BYTES) {
+                return bun.shell.ShellErr.newSys(Syscall.Error.fromCode(Syscall.E.NAMETOOLONG, .lstat).withPath(tgt));
+            }
+        }
+
         {
             let src_real_buf: bun.PathBuffer = undefined;
             let tgt_real_buf: bun.PathBuffer = undefined;
@@ -419,12 +446,6 @@ pub struct ShellCpTask {
                         return null;
                     }
                 }
-            }
-        }
-
-        if (comptime !bun.Environment.isWindows) {
-            if (tgt.len >= bun.MAX_PATH_BYTES) {
-                return bun.shell.ShellErr.newSys(Syscall.Error.fromCode(Syscall.E.NAMETOOLONG, .lstat).withPath(tgt));
             }
         }
 

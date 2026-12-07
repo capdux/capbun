@@ -43,6 +43,145 @@ const kSessions = Symbol("sessions");
 const kOptions = Symbol("options");
 const kHttp1Connections = Symbol("http1Connections");
 const kHttp1ActiveRequests = Symbol("http1ActiveRequests");
+const kNotifyHttp2Symbol = Symbol.for("bun.perf_hooks.notifyHttp2");
+const kPerfSessionState = Symbol("kPerfSessionState");
+const kPerfStartTime = Symbol("kPerfStartTime");
+const kPerfBytesRead = Symbol("kPerfBytesRead");
+const kPerfBytesWritten = Symbol("kPerfBytesWritten");
+const kPerfTimeToFirstByte = Symbol("kPerfTimeToFirstByte");
+const kPerfTimeToFirstByteSent = Symbol("kPerfTimeToFirstByteSent");
+const kPerfTimeToFirstHeader = Symbol("kPerfTimeToFirstHeader");
+const kPerfEmitted = Symbol("kPerfEmitted");
+
+const HTTP2_CLIENT_PREFACE = Buffer.from("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+
+type Http2SessionPerfState = {
+  startTime: number;
+  type: "server" | "client";
+  streamCount: number;
+  closedStreamCount: number;
+  streamDurationSum: number;
+  framesReceived: number;
+  framesSent: number;
+  bytesRead: number;
+  pingRTT: number;
+  emitted: boolean;
+  prefaceRemaining: number;
+  headerBuf: Uint8Array;
+  headerPos: number;
+  payloadRemaining: number;
+};
+
+function createSessionPerfState(type: "server" | "client"): Http2SessionPerfState {
+  return {
+    startTime: performance.now(),
+    type,
+    streamCount: 0,
+    closedStreamCount: 0,
+    streamDurationSum: 0,
+    framesReceived: 0,
+    framesSent: 1, // initial SETTINGS frame
+    bytesRead: 0,
+    pingRTT: 0,
+    emitted: false,
+    prefaceRemaining: type === "server" ? 24 : 0,
+    headerBuf: new Uint8Array(9),
+    headerPos: 0,
+    payloadRemaining: 0,
+  };
+}
+
+function countIncomingFrames(state: Http2SessionPerfState, data: Buffer) {
+  let offset = 0;
+  const len = data.length;
+  state.bytesRead += len;
+
+  if (state.prefaceRemaining > 0) {
+    if (state.prefaceRemaining === 24 && len >= 24 && !data.subarray(0, 24).equals(HTTP2_CLIENT_PREFACE)) {
+      state.prefaceRemaining = 0;
+    } else {
+      const skip = Math.min(state.prefaceRemaining, len);
+      state.prefaceRemaining -= skip;
+      offset += skip;
+    }
+  }
+
+  while (offset < len) {
+    if (state.payloadRemaining > 0) {
+      const skip = Math.min(state.payloadRemaining, len - offset);
+      state.payloadRemaining -= skip;
+      offset += skip;
+      continue;
+    }
+    while (state.headerPos < 9 && offset < len) {
+      state.headerBuf[state.headerPos++] = data[offset++];
+    }
+    if (state.headerPos === 9) {
+      const frameLen = (state.headerBuf[0] << 16) | (state.headerBuf[1] << 8) | state.headerBuf[2];
+      const frameType = state.headerBuf[3];
+      state.headerPos = 0;
+      state.payloadRemaining = frameLen;
+      if (frameType !== 7) {
+        state.framesReceived++;
+      }
+      if (frameType === 4 && (state.headerBuf[4] & 0x1) === 0) {
+        // Non-ACK SETTINGS triggers SETTINGS ACK sent
+        state.framesSent++;
+      } else if (frameType === 6 && (state.headerBuf[4] & 0x1) === 0) {
+        // Non-ACK PING triggers PING ACK sent
+        state.framesSent++;
+      }
+    }
+  }
+}
+
+function emitHttp2StreamPerfEntry(stream: Http2Stream, session: Http2Session | null) {
+  if (stream[kPerfEmitted]) return;
+  stream[kPerfEmitted] = true;
+  const startTime = stream[kPerfStartTime];
+  const duration = performance.now() - startTime;
+  const perf = session?.[kPerfSessionState];
+  if (perf) {
+    perf.closedStreamCount++;
+    perf.streamDurationSum += duration;
+  }
+  const notifyHttp2 = (globalThis as any)[kNotifyHttp2Symbol];
+  if (typeof notifyHttp2 === "function") {
+    notifyHttp2("Http2Stream", startTime, duration, {
+      timeToFirstByte: stream[kPerfTimeToFirstByte],
+      timeToFirstByteSent: stream[kPerfTimeToFirstByteSent],
+      timeToFirstHeader: stream[kPerfTimeToFirstHeader],
+      bytesWritten: stream[kPerfBytesWritten],
+      bytesRead: stream[kPerfBytesRead],
+    });
+  }
+}
+
+function emitHttp2SessionPerfEntry(
+  session: Http2Session,
+  socket: TLSSocket | Socket | null,
+  maxConcurrentStreams: number,
+) {
+  const perf = session[kPerfSessionState];
+  if (!perf || perf.emitted) return;
+  perf.emitted = true;
+  const notifyHttp2 = (globalThis as any)[kNotifyHttp2Symbol];
+  if (typeof notifyHttp2 !== "function") return;
+  const duration = performance.now() - perf.startTime;
+  const streamAverageDuration = perf.closedStreamCount > 0 ? perf.streamDurationSum / perf.closedStreamCount : 0;
+  const bytesWritten = socket?.bytesWritten ?? 0;
+  notifyHttp2("Http2Session", perf.startTime, duration, {
+    type: perf.type,
+    pingRTT: perf.pingRTT,
+    streamAverageDuration,
+    streamCount: perf.streamCount,
+    framesReceived: perf.framesReceived,
+    framesSent: perf.framesSent,
+    bytesWritten,
+    bytesRead: perf.bytesRead,
+    maxConcurrentStreams,
+  });
+}
 const kQuotedString = /^[\x09\x20-\x5b\x5d-\x7e\x80-\xff]*$/;
 const MAX_ADDITIONAL_SETTINGS = 10;
 const Stream = require("node:stream");
@@ -1973,6 +2112,7 @@ type Settings = {
 class Http2Session extends EventEmitter {
   [bunHTTP2Socket]: TLSSocket | Socket | null;
   [bunHTTP2OriginSet]: Set<string> | undefined = undefined;
+  [kPerfSessionState]: Http2SessionPerfState | undefined = undefined;
   [EventEmitter.captureRejectionSymbol](err, event, ...args) {
     switch (event) {
       case "stream": {
@@ -2098,6 +2238,7 @@ enum StreamState {
   // nothing left to send on the wire for it.
   NativeClosed = 1 << 6, // 1000000 = 64
   ResetScheduled = 1 << 7,
+  RemoteEnded = 1 << 8,
 }
 function markWritableDone(stream: Http2Stream) {
   const _final = stream[bunHTTP2StreamFinal];
@@ -2167,11 +2308,19 @@ class Http2Stream extends Duplex {
   #sentTrailers: any;
   [kAborted]: boolean = false;
   [kHeadRequest]: boolean = false;
+  [kPerfStartTime]: number;
+  [kPerfBytesRead]: number = 0;
+  [kPerfBytesWritten]: number = 0;
+  [kPerfTimeToFirstByte]: number = 0;
+  [kPerfTimeToFirstByteSent]: number = 0;
+  [kPerfTimeToFirstHeader]: number = 0;
+  [kPerfEmitted]: boolean = false;
   constructor(streamId, session, headers) {
     super({
       decodeStrings: false,
       autoDestroy: false,
     });
+    this[kPerfStartTime] = performance.now();
     this.#id = streamId;
     this[bunHTTP2Session] = session;
     this[bunHTTP2Headers] = headers;
@@ -2363,7 +2512,13 @@ class Http2Stream extends Duplex {
         validateFunction(callback, "callback");
         this.once("close", callback);
       }
-      if (code === NGHTTP2_NO_ERROR || code === NGHTTP2_CANCEL || this.pending || this._readableState?.ended) {
+      if (
+        code === NGHTTP2_NO_ERROR ||
+        code === NGHTTP2_CANCEL ||
+        this.pending ||
+        this._readableState?.ended ||
+        (this[bunHTTP2StreamStatus] & StreamState.RemoteEnded) !== 0
+      ) {
         this.push(null);
       }
       const { ending } = this._writableState;
@@ -2389,7 +2544,7 @@ class Http2Stream extends Duplex {
       // node destroys the stream once both halves have finished; without this a stream closed
       // while idle never emits 'close'.
       const closeErr = code !== NGHTTP2_NO_ERROR && code !== NGHTTP2_CANCEL ? streamErrorFromCode(code) : undefined;
-      if (this.writableFinished) {
+      if (this.writableFinished || this.pending) {
         scheduleDestroyIfNotDestroyed(this, closeErr);
       } else {
         this.once("finish", scheduleDestroyIfNotDestroyed.bind(null, this, closeErr));
@@ -2448,6 +2603,7 @@ class Http2Stream extends Duplex {
       err = $ERR_HTTP2_STREAM_ERROR(nameForErrorCode[rstCode] || rstCode);
     }
 
+    emitHttp2StreamPerfEntry(this, session);
     this[bunHTTP2Session] = null;
     // This notifies the session that this stream has been destroyed and
     // gives the session the opportunity to clean itself up. The session
@@ -2480,6 +2636,11 @@ class Http2Stream extends Duplex {
 
   _final(callback) {
     if (this.pending) {
+      if ((this[bunHTTP2StreamStatus] & StreamState.Closed) !== 0) {
+        callback();
+        this[bunHTTP2StreamStatus] |= StreamState.FinalCalled;
+        return;
+      }
       // Not submitted yet (queued behind the peer's concurrency limit): wait for the id.
       this.once("ready", this._final.bind(this, callback));
       return;
@@ -2605,6 +2766,13 @@ class Http2Stream extends Duplex {
           }
         }
         const chunk = Buffer.concat(chunks || []);
+        if (chunk.byteLength > 0) {
+          if (this[kPerfTimeToFirstByteSent] === 0) {
+            this[kPerfTimeToFirstByteSent] = performance.now() - this[kPerfStartTime];
+          }
+          this[kPerfBytesWritten] += chunk.byteLength;
+        }
+        if (session[kPerfSessionState]) session[kPerfSessionState].framesSent++;
         native.writeStream(this.#id, chunk, undefined, false, callback);
         if (onClientStreamBodyChunkSentChannel.hasSubscribers && this instanceof ClientHttp2Stream) {
           onClientStreamBodyChunkSentChannel.publish({ stream: this, writev: true, data, encoding: "" });
@@ -2634,6 +2802,15 @@ class Http2Stream extends Duplex {
           wireChunk = Buffer.from(chunk, encoding);
           wireEncoding = undefined;
         }
+        const writtenBytes =
+          typeof wireChunk === "string" ? Buffer.byteLength(wireChunk, wireEncoding) : wireChunk.byteLength;
+        if (writtenBytes > 0) {
+          if (this[kPerfTimeToFirstByteSent] === 0) {
+            this[kPerfTimeToFirstByteSent] = performance.now() - this[kPerfStartTime];
+          }
+          this[kPerfBytesWritten] += writtenBytes;
+        }
+        if (session[kPerfSessionState]) session[kPerfSessionState].framesSent++;
         native.writeStream(this.#id, wireChunk, wireEncoding, false, callback);
         if (onClientStreamBodyChunkSentChannel.hasSubscribers && this instanceof ClientHttp2Stream) {
           onClientStreamBodyChunkSentChannel.publish({ stream: this, writev: false, data: chunk, encoding });
@@ -2890,6 +3067,12 @@ class ServerHttp2Stream extends Http2Stream {
       }
       process.nextTick(callback, err);
       return;
+    }
+    if (pushedStream) {
+      pushedStream[kNeverAnnounced] = false;
+    }
+    if (pushedStream && !pushedStream.destroyed && !pushedStream._readableState?.ended) {
+      pushedStream.push(null);
     }
     process.nextTick(callback, null, pushedStream, headers);
   }
@@ -3574,6 +3757,7 @@ class ServerHttp2Session extends Http2Session {
         return;
       }
       self.#connections++;
+      if (self[kPerfSessionState]) self[kPerfSessionState].streamCount++;
       if (stream_id % 2 === 1) self.#peerInitiatedStreams++;
       const stream = new ServerHttp2Stream(stream_id, self, null);
       stream[kNeverAnnounced] = true;
@@ -3645,6 +3829,12 @@ class ServerHttp2Session extends Http2Session {
     },
     streamData(self: ServerHttp2Session, stream: ServerHttp2Stream, data: Buffer) {
       if (!self || typeof stream !== "object" || !data) return;
+      if (data.byteLength > 0) {
+        if (stream[kPerfTimeToFirstByte] === 0) {
+          stream[kPerfTimeToFirstByte] = performance.now() - stream[kPerfStartTime];
+        }
+        stream[kPerfBytesRead] += data.byteLength;
+      }
       pushToStream(stream, data);
     },
     streamHeaders(
@@ -3654,6 +3844,9 @@ class ServerHttp2Session extends Http2Session {
       flags: number,
     ) {
       if (!self || typeof stream !== "object" || self.closed || stream.closed) return;
+      if (stream[kPerfTimeToFirstHeader] === 0) {
+        stream[kPerfTimeToFirstHeader] = performance.now() - stream[kPerfStartTime];
+      }
       let rawheaders: string[];
       let headers: Record<string, any>;
       if (headersTuple.length === 0 || typeof headersTuple[0] === "string") {
@@ -3685,6 +3878,9 @@ class ServerHttp2Session extends Http2Session {
       }
       if (headers[HTTP2_HEADER_METHOD] === HTTP2_METHOD_HEAD) {
         stream[kHeadRequest] = true;
+      }
+      if ((flags & 1) !== 0) {
+        stream[bunHTTP2StreamStatus] |= StreamState.RemoteEnded;
       }
       const status = stream[bunHTTP2StreamStatus];
       if ((status & StreamState.StreamResponded) !== 0) {
@@ -3733,7 +3929,9 @@ class ServerHttp2Session extends Http2Session {
           const callbackInfo = callbacks.shift();
           if (callbackInfo) {
             const [callback, start] = callbackInfo;
-            callback(null, Date.now() - start, payload);
+            const rtt = Date.now() - start;
+            if (self[kPerfSessionState]) self[kPerfSessionState].pingRTT = rtt;
+            callback(null, rtt, payload);
           }
         }
       }
@@ -3804,6 +4002,9 @@ class ServerHttp2Session extends Http2Session {
     },
   };
   #onRead(data: Buffer) {
+    if (this[kPerfSessionState]) {
+      countIncomingFrames(this[kPerfSessionState], data);
+    }
     this.#parser?.read(data);
   }
   #onClose() {
@@ -3918,6 +4119,7 @@ class ServerHttp2Session extends Http2Session {
 
   constructor(socket: TLSSocket | Socket, options?: Http2ConnectOptions, server?: Http2Server) {
     super();
+    this[kPerfSessionState] = createSessionPerfState("server");
     this[kServer] = server;
     if (options?.strictFieldWhitespaceValidation === false) {
       this.#strictFieldWhitespaceValidation = false;
@@ -4094,6 +4296,7 @@ class ServerHttp2Session extends Http2Session {
       throw $ERR_HTTP2_PING_LENGTH();
     }
 
+    if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;
     parser.ping(payload);
     return true;
   }
@@ -4214,6 +4417,11 @@ class ServerHttp2Session extends Http2Session {
       parser.detach();
       this.#parser = null;
     }
+    emitHttp2SessionPerfEntry(
+      this,
+      socket,
+      this.#remoteSettings?.maxConcurrentStreams ?? this.#advertisedMaxConcurrentStreams ?? 100,
+    );
     this[bunHTTP2Socket] = null;
 
     if (error) {
@@ -4228,7 +4436,7 @@ function emitTimeout(session: ClientHttp2Session) {
   session.emit("timeout");
 }
 function destroySelfOnEnd(this: Http2Stream) {
-  this.destroy();
+  if (!this.destroyed) this.destroy();
 }
 function streamCancel(stream: Http2Stream) {
   stream.close(NGHTTP2_CANCEL);
@@ -4310,6 +4518,7 @@ class ClientHttp2Session extends Http2Session {
     streamStart(self: ClientHttp2Session, stream_id: number) {
       if (!self) return;
       self.#connections++;
+      if (self[kPerfSessionState]) self[kPerfSessionState].streamCount++;
       if (stream_id % 2 === 0) {
         // A pushed (even-id) stream announced by the server: its context object must be a stream,
         // not a session. Returned to the native caller, which stores it as the stream context.
@@ -4401,12 +4610,12 @@ class ClientHttp2Session extends Http2Session {
         stream[bunHTTP2StreamStatus] |= StreamState.NativeClosed;
         markStreamClosed(stream);
         self.#connections--;
-        if (stream.readable && !stream.rstCode) {
+        if (stream.readable && stream._readableState && !stream._readableState.endEmitted) {
           // Clean close while data is still buffered on the readable side: node defers the
           // destroy until the consumer drains it ('end'), so a late-attaching reader does not
           // lose data.
           stream.once("end", destroySelfOnEnd);
-        } else {
+        } else if (!stream.destroyed) {
           stream.destroy();
         }
         if (self.#connections === 0 && self.#closed) {
@@ -4419,6 +4628,12 @@ class ClientHttp2Session extends Http2Session {
     },
     streamData(self: ClientHttp2Session, stream: ClientHttp2Stream, data: Buffer) {
       if (!self || typeof stream !== "object" || !data) return;
+      if (data.byteLength > 0) {
+        if (stream[kPerfTimeToFirstByte] === 0) {
+          stream[kPerfTimeToFirstByte] = performance.now() - stream[kPerfStartTime];
+        }
+        stream[kPerfBytesRead] += data.byteLength;
+      }
       pushToStream(stream, data);
     },
     streamHeaders(
@@ -4428,6 +4643,9 @@ class ClientHttp2Session extends Http2Session {
       flags: number,
     ) {
       if (!self || typeof stream !== "object" || stream.rstCode) return;
+      if (stream[kPerfTimeToFirstHeader] === 0) {
+        stream[kPerfTimeToFirstHeader] = performance.now() - stream[kPerfStartTime];
+      }
       let rawheaders: string[];
       let headers: Record<string, any>;
       if (headersTuple.length === 0 || typeof headersTuple[0] === "string") {
@@ -4447,6 +4665,9 @@ class ClientHttp2Session extends Http2Session {
           rawheaders = filtered;
           headers = toHeaderObject(filtered, headersTuple[2] || []);
         }
+      }
+      if ((flags & 1) !== 0) {
+        stream[bunHTTP2StreamStatus] |= StreamState.RemoteEnded;
       }
       const status = stream[bunHTTP2StreamStatus];
       const header_status = headers[HTTP2_HEADER_STATUS];
@@ -4511,7 +4732,9 @@ class ClientHttp2Session extends Http2Session {
           const callbackInfo = callbacks.shift();
           if (callbackInfo) {
             const [callback, start] = callbackInfo;
-            callback(null, Date.now() - start, payload);
+            const rtt = Date.now() - start;
+            if (self[kPerfSessionState]) self[kPerfSessionState].pingRTT = rtt;
+            callback(null, rtt, payload);
           }
         }
       }
@@ -4611,6 +4834,9 @@ class ClientHttp2Session extends Http2Session {
   };
 
   #onRead(data: Buffer) {
+    if (this[kPerfSessionState]) {
+      countIncomingFrames(this[kPerfSessionState], data);
+    }
     this.#parser?.read(data);
   }
 
@@ -4802,6 +5028,7 @@ class ClientHttp2Session extends Http2Session {
       throw $ERR_HTTP2_PING_LENGTH();
     }
 
+    if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;
     parser.ping(payload);
     return true;
   }
@@ -4891,6 +5118,7 @@ class ClientHttp2Session extends Http2Session {
       this.#strictFieldWhitespaceValidation = false;
     }
     this[kStrictSingleValueFields] = options.strictSingleValueFields;
+    this[kPerfSessionState] = createSessionPerfState("client");
     this.#url = url;
 
     const protocol = url.protocol || options?.protocol || "https:";
@@ -5072,6 +5300,11 @@ class ClientHttp2Session extends Http2Session {
       parser.emitErrorToAllStreams(this[kGoawayCode] || (code !== undefined ? code : constants.NGHTTP2_CANCEL));
       parser.detach();
     }
+    emitHttp2SessionPerfEntry(
+      this,
+      socket,
+      this.#remoteSettings?.maxConcurrentStreams ?? this.#localSettings?.maxConcurrentStreams ?? 100,
+    );
     this.#parser = null;
     this[bunHTTP2Socket] = null;
 
@@ -5296,7 +5529,6 @@ class ClientHttp2Session extends Http2Session {
               const req = new ClientHttp2Stream(undefined, this, headers);
               req.authority = authority;
               req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
-              req.rstCode = constants.NGHTTP2_PROTOCOL_ERROR;
               process.nextTick(emitStreamErrorNT, this, req, constants.NGHTTP2_PROTOCOL_ERROR, true, false);
               process.nextTick(emitEventNT, req, "ready");
               return req;
@@ -5679,6 +5911,10 @@ function connectionListenerHTTP1(server, socket, options) {
 
   const parser = new HTTPParser();
   parser.initialize(HTTPParser.REQUEST, {});
+  if (typeof server.maxHeadersCount === "number") {
+    parser.maxHeaderPairs =
+      Number.isFinite(server.maxHeadersCount) && server.maxHeadersCount > 0 ? server.maxHeadersCount << 1 : 0;
+  }
 
   let req = null;
 
@@ -5751,7 +5987,11 @@ function connectionListenerHTTP1(server, socket, options) {
     const ret = parser.execute(data);
     if (ret instanceof Error) {
       if (!server.emit("clientError", ret, socket)) {
-        socket.destroy(ret);
+        if ((ret as any).code === "HPE_HEADER_OVERFLOW") {
+          socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n");
+        } else {
+          socket.destroy(ret);
+        }
       }
     }
   });

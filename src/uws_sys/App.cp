@@ -69,6 +69,7 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_app_domain(ssl: i32, app: *uws_app_t, domain_str: [*:0]const u8);
     fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool);
     fn uws_app_set_max_http_header_size(ssl: i32, app: *uws_app_t, max_sz: u64);
+    fn uws_app_set_max_headers_count(ssl: i32, app: *uws_app_t, max_count: u64);
     fn uws_app_listen(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: i32, options: i32, handler: ListenHandler, user_data: *!?);
     fn uws_app_listen_with_config(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: u16, options: i32, handler: ListenConfigHandler, user_data: *!?);
     fn uws_constructor_failed(ssl: i32, app: *uws_app_t): bool;
@@ -187,6 +188,10 @@ pub fn NewApp(comptime ssl: bool): type {
 
         fn setMaxHTTPHeaderSize(*_, max_header_size: u64) {
             uws_app_set_max_http_header_size(ssl_flag, bun.cast(*uws_app_t, _), max_header_size);
+        }
+
+        fn setMaxHeadersCount(*_, max_headers_count: u64) {
+            uws_app_set_max_headers_count(ssl_flag, bun.cast(*uws_app_t, _), max_headers_count);
         }
 
         fn clearRoutes(*_) {

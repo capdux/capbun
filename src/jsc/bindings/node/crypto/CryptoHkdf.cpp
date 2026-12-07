@@ -159,6 +159,10 @@ KeyObject prepareKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue ke
 
     // Handle ArrayBuffer types
     if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(key)) {
+        if (view->byteLength() > INT_MAX) {
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "key is too big"_s));
+            return {};
+        }
         Vector<uint8_t> copy;
         copy.append(view->span());
         return KeyObject::create(WTF::move(copy));
@@ -166,6 +170,10 @@ KeyObject prepareKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue ke
 
     if (auto* buf = dynamicDowncast<JSC::JSArrayBuffer>(key)) {
         auto* impl = buf->impl();
+        if (impl->byteLength() > INT_MAX) {
+            scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "key is too big"_s));
+            return {};
+        }
         Vector<uint8_t> copy;
         copy.append(impl->span());
         return KeyObject::create(WTF::move(copy));
@@ -189,8 +197,16 @@ void copyBufferOrString(JSGlobalObject* lexicalGlobalObject, ThrowScope& scope, 
         }
         buffer.append(utf8.span());
     } else if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
+        if (view->byteLength() > INT_MAX) {
+            scope.throwException(lexicalGlobalObject, createError(lexicalGlobalObject, ErrorCode::ERR_OUT_OF_RANGE, (name[0] == 's') ? "salt is too big"_s : "info is too big"_s));
+            return;
+        }
         buffer.append(view->span());
     } else if (auto* buf = dynamicDowncast<JSArrayBuffer>(value)) {
+        if (buf->impl()->byteLength() > INT_MAX) {
+            scope.throwException(lexicalGlobalObject, createError(lexicalGlobalObject, ErrorCode::ERR_OUT_OF_RANGE, (name[0] == 's') ? "salt is too big"_s : "info is too big"_s));
+            return;
+        }
         buffer.append(buf->impl()->span());
     } else {
         ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, name, "string, ArrayBuffer, TypedArray, Buffer"_s, value);

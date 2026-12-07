@@ -83,17 +83,22 @@ private:
         }
     }
 
+public:
     static void forceClose(WebSocketState<isServer> */*wState*/, void *s, std::string_view reason = {}, uint16_t closeCode = 0) {
         if (closeCode != 0 && !us_socket_is_closed((us_socket_t *) s)) {
             WebSocket<SSL, isServer, USERDATA> *ws = (WebSocket<SSL, isServer, USERDATA> *) s;
+            AsyncSocket<SSL> *asyncSocket = (AsyncSocket<SSL> *) s;
+            if (asyncSocket->getBufferedAmount() > 0 && closeCode == 1011) {
+                us_socket_close((us_socket_t *) s, (int) reason.length(), (void *) reason.data());
+                return;
+            }
             static const int MAX_CLOSE_PAYLOAD = 123;
             size_t length = std::min<size_t>(MAX_CLOSE_PAYLOAD, reason.length());
             char closePayload[MAX_CLOSE_PAYLOAD + 2];
             size_t closePayloadLength = protocol::formatClosePayload(closePayload, closeCode, reason.data(), length);
             ws->send(std::string_view(closePayload, closePayloadLength), OpCode::CLOSE);
-            ((AsyncSocket<SSL> *) s)->uncork();
+            asyncSocket->uncork();
 
-            AsyncSocket<SSL> *asyncSocket = (AsyncSocket<SSL> *) s;
             if (asyncSocket->getBufferedAmount() > 0) {
                 WebSocketData *webSocketData = (WebSocketData *) us_socket_ext((us_socket_t *) s);
                 if (!webSocketData->isShuttingDown) {
@@ -135,15 +140,18 @@ private:
                         LoopData *loopData = (LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) s)));
                         /* Decompress using shared or dedicated decompressor */
                         bool tooBig = false;
+                        bool oom = false;
                         std::optional<std::string_view> inflatedFrame;
                         if (webSocketData->inflationStream) {
-                            inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, false, &tooBig);
+                            inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, false, &tooBig, &oom);
                         } else {
-                            inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, true, &tooBig);
+                            inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {data, length}, webSocketContextData->maxPayloadLength, true, &tooBig, &oom);
                         }
 
                         if (!inflatedFrame.has_value()) {
-                            if (tooBig) {
+                            if (oom) {
+                                forceClose(webSocketState, s, ERR_OOM, 1011);
+                            } else if (tooBig) {
                                 forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE, 1009);
                             } else {
                                 forceClose(webSocketState, s, ERR_INVALID_COMPRESSED_DATA, 1007);
@@ -163,7 +171,7 @@ private:
 
                 /* Emit message event & break if we are closed or shut down when returning */
                 if (webSocketContextData->messageHandler) {
-                    webSocketContextData->messageHandler((WebSocket<SSL, isServer, USERDATA> *) s, std::string_view(data, length), (OpCode) opCode);
+                    webSocketContextData->messageHandler((WebSocket<SSL, isServer, USERDATA> *) s, std::string_view(data ? data : "", length), (OpCode) opCode);
                     if (us_socket_is_closed((us_socket_t *) s) || webSocketData->isShuttingDown) {
                         return true;
                     }
@@ -171,14 +179,22 @@ private:
             } else {
                 /* Allocate fragment buffer up front first time */
                 if (!webSocketData->fragmentBuffer.length()) {
-                    webSocketData->fragmentBuffer.reserve(length + remainingBytes);
+                    if (!webSocketData->fragmentBuffer.reserve(length + remainingBytes)) {
+                        forceClose(webSocketState, s, ERR_OOM, 1011);
+                        return true;
+                    }
                 }
                 /* Fragments forming a big message are not caught until appending them */
                 if (refusePayloadLength(length + webSocketData->fragmentBuffer.length(), webSocketState, s)) {
                     forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE, 1009);
                     return true;
                 }
-                webSocketData->fragmentBuffer.append(data, length);
+                if (data && length) {
+                    if (!webSocketData->fragmentBuffer.append(data, length)) {
+                        forceClose(webSocketState, s, ERR_OOM, 1011);
+                        return true;
+                    }
+                }
 
                 /* Are we done now? */
                 // todo: what if we don't have any remaining bytes yet we are not fin? forceclose!
@@ -189,21 +205,27 @@ private:
                             webSocketData->compressionStatus = WebSocketData::CompressionStatus::ENABLED;
 
                             /* 9 bytes of padding for libdeflate, 4 for zlib */
-                            webSocketData->fragmentBuffer.append("123456789");
+                            if (!webSocketData->fragmentBuffer.append("123456789", 9)) {
+                                forceClose(webSocketState, s, ERR_OOM, 1011);
+                                return true;
+                            }
 
                             LoopData *loopData = (LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) s)));
 
                             /* Decompress using shared or dedicated decompressor */
                             bool tooBig = false;
+                            bool oom = false;
                             std::optional<std::string_view> inflatedFrame;
                             if (webSocketData->inflationStream) {
-                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, false, &tooBig);
+                                inflatedFrame = webSocketData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, false, &tooBig, &oom);
                             } else {
-                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, true, &tooBig);
+                                inflatedFrame = loopData->inflationStream->inflate(loopData->zlibContext, {webSocketData->fragmentBuffer.data(), webSocketData->fragmentBuffer.length() - 9}, webSocketContextData->maxPayloadLength, true, &tooBig, &oom);
                             }
 
                             if (!inflatedFrame.has_value()) {
-                                if (tooBig) {
+                                if (oom) {
+                                    forceClose(webSocketState, s, ERR_OOM, 1011);
+                                } else if (tooBig) {
                                     forceClose(webSocketState, s, ERR_TOO_BIG_MESSAGE, 1009);
                                 } else {
                                     forceClose(webSocketState, s, ERR_INVALID_COMPRESSED_DATA, 1007);
@@ -229,7 +251,7 @@ private:
 
                     /* Emit message and check for shutdown or close */
                     if (webSocketContextData->messageHandler) {
-                        webSocketContextData->messageHandler((WebSocket<SSL, isServer, USERDATA> *) s, std::string_view(data, length), (OpCode) opCode);
+                        webSocketContextData->messageHandler((WebSocket<SSL, isServer, USERDATA> *) s, std::string_view(data ? data : "", length), (OpCode) opCode);
                         if (us_socket_is_closed((us_socket_t *) s) || webSocketData->isShuttingDown) {
                             return true;
                         }
@@ -245,21 +267,19 @@ private:
 
             if (!remainingBytes && fin && !webSocketData->controlTipLength) {
                 if (opCode == CLOSE) {
-                    auto closeFrame = protocol::parseClosePayload(data, length);
-                    webSocket->end(closeFrame.code, std::string_view(closeFrame.message, closeFrame.length));
-                    return true;
+                    return handleCloseFrame(protocol::parseClosePayload(data, length), webSocketState, s, webSocket);
                 } else {
                     if (opCode == PING) {
-                        webSocket->send(std::string_view(data, length), (OpCode) OpCode::PONG);
+                        webSocket->send(std::string_view(data ? data : "", length), (OpCode) OpCode::PONG);
                         if (webSocketContextData->pingHandler) {
-                            webSocketContextData->pingHandler(webSocket, {data, length});
+                            webSocketContextData->pingHandler(webSocket, {data ? data : "", length});
                             if (us_socket_is_closed((us_socket_t *) s) || webSocketData->isShuttingDown) {
                                 return true;
                             }
                         }
                     } else if (opCode == PONG) {
                         if (webSocketContextData->pongHandler) {
-                            webSocketContextData->pongHandler(webSocket, {data, length});
+                            webSocketContextData->pongHandler(webSocket, {data ? data : "", length});
                             if (us_socket_is_closed((us_socket_t *) s) || webSocketData->isShuttingDown) {
                                 return true;
                             }
@@ -268,15 +288,18 @@ private:
                 }
             } else {
                 /* Here we never mind any size optimizations as we are in the worst possible path */
-                webSocketData->fragmentBuffer.append(data, length);
-                webSocketData->controlTipLength += (unsigned int) length;
+                if (data && length) {
+                    if (!webSocketData->fragmentBuffer.append(data, length)) {
+                        forceClose(webSocketState, s, ERR_OOM, 1011);
+                        return true;
+                    }
+                    webSocketData->controlTipLength += (unsigned int) length;
+                }
 
                 if (!remainingBytes && fin) {
                     char *controlBuffer = (char *) webSocketData->fragmentBuffer.data() + webSocketData->fragmentBuffer.length() - webSocketData->controlTipLength;
                     if (opCode == CLOSE) {
-                        protocol::CloseFrame closeFrame = protocol::parseClosePayload(controlBuffer, webSocketData->controlTipLength);
-                        webSocket->end(closeFrame.code, std::string_view(closeFrame.message, closeFrame.length));
-                        return true;
+                        return handleCloseFrame(protocol::parseClosePayload(controlBuffer, webSocketData->controlTipLength), webSocketState, s, webSocket);
                     } else {
                         if (opCode == PING) {
                             webSocket->send(std::string_view(controlBuffer, webSocketData->controlTipLength), (OpCode) OpCode::PONG);
@@ -303,6 +326,24 @@ private:
             }
         }
         return false;
+    }
+
+    static bool handleCloseFrame(protocol::CloseFrame closeFrame, WebSocketState<isServer> *webSocketState, void *s, WebSocket<SSL, isServer, USERDATA> *webSocket) {
+        switch (closeFrame.status) {
+        case protocol::CloseFrame::VALID:
+            webSocket->end(closeFrame.code, std::string_view(closeFrame.message ? closeFrame.message : "", closeFrame.length));
+            break;
+        case protocol::CloseFrame::INVALID_PAYLOAD:
+            forceClose(webSocketState, s, ERR_INVALID_CLOSE_PAYLOAD, 1002);
+            break;
+        case protocol::CloseFrame::INVALID_CODE:
+            forceClose(webSocketState, s, ERR_INVALID_CLOSE_CODE, 1002);
+            break;
+        case protocol::CloseFrame::INVALID_TEXT:
+            forceClose(webSocketState, s, ERR_INVALID_TEXT, 1007);
+            break;
+        }
+        return true;
     }
 
     static bool refusePayloadLength(uint64_t length, WebSocketState<isServer> */*wState*/, void *s) {

@@ -108,7 +108,11 @@ function newHandle(type, lookup) {
     validateFunction(lookup, "lookup");
   }
 
-  const handle = {};
+  const handle = {
+    get fd() {
+      return this.socket?.fd;
+    },
+  };
   if (type === "udp4") {
     handle.lookup = FunctionPrototypeBind.$call(lookup4, handle, lookup);
   } else if (type === "udp6") {

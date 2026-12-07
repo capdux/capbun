@@ -729,7 +729,7 @@ export function readDirectStream(stream, sink, underlyingSource) {
           prom.then(() => {}, () => {});
         }
       } catch {}
-    } else if (isAbort && reason !== undefined) {
+    } else if (isAbort) {
       const cancelFn = underlyingSource?.cancel;
       if (cancelFn) {
         try {
@@ -1264,12 +1264,13 @@ export function handleDirectStreamError(e) {
   this.error = this.flush = this.close = this.end = $onReadableStreamDirectControllerClosed;
   this.write = $onReadableStreamDirectControllerClosedWrite;
 
-  if (typeof this.$underlyingSource?.close === "function") {
+  var closeMethod = this._closeMethod;
+  if (closeMethod) {
     try {
-      this.$underlyingSource.close.$call(this.$underlyingSource, e);
+      closeMethod.$call(this.$underlyingSource, e);
     } catch {}
   }
-  $putByIdDirectPrivate(controller, "underlyingSource", undefined);
+  $clearDirectStreamMethods(this);
 
   try {
     var pend = controller._pendingRead;
@@ -1287,7 +1288,7 @@ export function handleDirectStreamErrorReject(e) {
   return Promise.$reject(e);
 }
 
-export function onPullDirectStream(controller: ReadableStreamDirectController) {
+export function onPullDirectStream(controller: ReadableStreamDirectController, isInternalPull?: boolean) {
   var stream = controller.$controlledReadableStream;
   if (!stream || $getByIdDirectPrivate(stream, "state") !== $streamReadable) return;
 
@@ -1320,7 +1321,7 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
     return $readableStreamAddReadRequest(stream);
   }
 
-  if (controller._bufferedBytes > 0 && controller.$sink) {
+  if (!isInternalPull && controller._bufferedBytes > 0 && controller.$sink) {
     var flushed = controller.$sink.flush();
     if (flushed?.byteLength) {
       controller._bufferedBytes = 0;
@@ -1348,7 +1349,8 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
   // this code is only run when consuming a direct stream from JS
   // without the HTTP server or anything else
   try {
-    var result = controller.$underlyingSource.pull(controller);
+    var pullMethod = controller._pullMethod;
+    var result = pullMethod ? pullMethod.$call(controller.$underlyingSource, controller) : undefined;
 
     if (result && $isPromise(result)) {
       if (controller._handleError === undefined) {
@@ -1359,6 +1361,14 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
       result.$then(
         () => {
           controller._pulling = false;
+          if (
+            controller.$sink &&
+            $getByIdDirectPrivate(stream, "state") === $streamReadable &&
+            (controller._pendingRead !== undefined ||
+              $getByIdDirectPrivate($getByIdDirectPrivate(stream, "reader"), "readRequests")?.isNotEmpty())
+          ) {
+            $onPullDirectStream(controller, true);
+          }
         },
         e => {
           controller._pulling = false;
@@ -1367,6 +1377,10 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
       );
     }
   } catch (e) {
+    if (isInternalPull) {
+      $handleDirectStreamError.$call(controller, e);
+      return;
+    }
     return $handleDirectStreamErrorReject.$call(controller, e);
   } finally {
     deferClose = controller._deferClose;
@@ -1380,10 +1394,12 @@ export function onPullDirectStream(controller: ReadableStreamDirectController) {
 
   var promiseToReturn;
 
-  if (controller._pendingRead === undefined) {
-    controller._pendingRead = promiseToReturn = $newPromise();
-  } else {
-    promiseToReturn = $readableStreamAddReadRequest(stream);
+  if (!isInternalPull) {
+    if (controller._pendingRead === undefined) {
+      controller._pendingRead = promiseToReturn = $newPromise();
+    } else {
+      promiseToReturn = $readableStreamAddReadRequest(stream);
+    }
   }
 
   // they called close during $pull()
@@ -1463,15 +1479,15 @@ export function onCancelDirectStream(controller, reason) {
   controller._resolveParkedWrite?.(false);
 
   var cancelResult;
-  var underlyingSource = controller.$underlyingSource;
-  if (typeof underlyingSource?.cancel === "function") {
+  var cancelMethod = controller._cancelMethod;
+  if (cancelMethod) {
     try {
-      cancelResult = underlyingSource.cancel.$call(underlyingSource, reason);
+      cancelResult = cancelMethod.$call(controller.$underlyingSource, reason);
     } catch (e) {
       cancelResult = Promise.$reject(e);
     }
   }
-  $putByIdDirectPrivate(controller, "underlyingSource", undefined);
+  $clearDirectStreamMethods(controller);
 
   var sink = controller.$sink;
   if (sink) {
@@ -1515,12 +1531,13 @@ export function onCloseDirectStream(reason) {
   if (!sink) return;
 
   $putByIdDirectPrivate(stream, "state", $streamClosing);
-  if (typeof this.$underlyingSource?.close === "function") {
+  var closeMethod = this._closeMethod;
+  if (closeMethod) {
     try {
-      this.$underlyingSource.close.$call(this.$underlyingSource, reason);
+      closeMethod.$call(this.$underlyingSource, reason);
     } catch {}
   }
-  $putByIdDirectPrivate(this, "underlyingSource", undefined);
+  $clearDirectStreamMethods(this);
 
   var flushed;
   try {
@@ -1576,6 +1593,7 @@ export function onCloseDirectStream(reason) {
       flushed = undefined;
       $readableStreamCloseIfPossible(stream);
       stream = undefined;
+      this.$pull = $noopDoneFunction;
       return thisResult;
     };
     // We will close after the next $pull is called otherwise we would lost the last chunk
@@ -1753,24 +1771,54 @@ export function createTextStream(_highWaterMark: number) {
   return [sink, capability];
 }
 
+export function getDirectStreamMethods(underlyingSource) {
+  var pullMethod = underlyingSource.pull;
+  if (pullMethod !== undefined && typeof pullMethod !== "function") {
+    throw $ERR_INVALID_ARG_TYPE("underlyingSource.pull", "function", pullMethod);
+  }
+  var cancelMethod = underlyingSource.cancel;
+  if (cancelMethod !== undefined && typeof cancelMethod !== "function") {
+    throw $ERR_INVALID_ARG_TYPE("underlyingSource.cancel", "function", cancelMethod);
+  }
+  var closeMethod = underlyingSource.close;
+  if (closeMethod !== undefined && typeof closeMethod !== "function") {
+    throw $ERR_INVALID_ARG_TYPE("underlyingSource.close", "function", closeMethod);
+  }
+  return [pullMethod, cancelMethod, closeMethod];
+}
+
+export function clearDirectStreamMethods(controller) {
+  controller._pullMethod = undefined;
+  controller._cancelMethod = undefined;
+  controller._closeMethod = undefined;
+  controller._handleError = undefined;
+  $putByIdDirectPrivate(controller, "underlyingSource", undefined);
+}
+
+export function resolveParkedWriteDirectStream(value) {
+  var resolve = this._parkedWriteResolve;
+  if (resolve) {
+    var bytes = value !== undefined ? value : this._parkedWriteBytes;
+    this._parkedWritePromise = undefined;
+    this._parkedWriteResolve = undefined;
+    this._parkedWriteBytes = 0;
+    resolve(bytes);
+  }
+}
+
 export function initializeTextStream(underlyingSource, highWaterMark: number) {
+  var [pullMethod, cancelMethod, closeMethod] = $getDirectStreamMethods(underlyingSource);
   var [sink, closingPromise] = $createTextStream(highWaterMark);
 
   var controller = {
     $underlyingSource: underlyingSource,
+    _pullMethod: pullMethod,
+    _cancelMethod: cancelMethod,
+    _closeMethod: closeMethod,
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
-    _resolveParkedWrite: value => {
-      var resolve = controller._parkedWriteResolve;
-      if (resolve) {
-        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
-        controller._parkedWritePromise = undefined;
-        controller._parkedWriteResolve = undefined;
-        controller._parkedWriteBytes = 0;
-        resolve(bytes);
-      }
-    },
+    _resolveParkedWrite: $resolveParkedWriteDirectStream,
     close: $onCloseDirectStream,
     write: sink.write,
     error: $handleDirectStreamError,
@@ -1792,6 +1840,7 @@ export function initializeTextStream(underlyingSource, highWaterMark: number) {
 }
 
 export function initializeArrayStream(underlyingSource, _highWaterMark: number) {
+  var [pullMethod, cancelMethod, closeMethod] = $getDirectStreamMethods(underlyingSource);
   var array = [];
   var closingPromise = $newPromiseCapability(Promise);
   var calledDone = false;
@@ -1829,19 +1878,13 @@ export function initializeArrayStream(underlyingSource, _highWaterMark: number) 
 
   var controller = {
     $underlyingSource: underlyingSource,
+    _pullMethod: pullMethod,
+    _cancelMethod: cancelMethod,
+    _closeMethod: closeMethod,
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
-    _resolveParkedWrite: value => {
-      var resolve = controller._parkedWriteResolve;
-      if (resolve) {
-        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
-        controller._parkedWritePromise = undefined;
-        controller._parkedWriteResolve = undefined;
-        controller._parkedWriteBytes = 0;
-        resolve(bytes);
-      }
-    },
+    _resolveParkedWrite: $resolveParkedWriteDirectStream,
     close: $onCloseDirectStream,
     write: sink.write,
     error: $handleDirectStreamError,
@@ -1867,6 +1910,7 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
   // When we don't know what the destination type is
   // We assume it is a Uint8Array.
 
+  var [pullMethod, cancelMethod, closeMethod] = $getDirectStreamMethods(underlyingSource);
   var hwm = highWaterMark && typeof highWaterMark === "number" ? highWaterMark : 64 * 1024;
   var opts =
     highWaterMark && typeof highWaterMark === "number"
@@ -1877,19 +1921,13 @@ export function initializeArrayBufferStream(underlyingSource, highWaterMark: num
 
   var controller = {
     $underlyingSource: underlyingSource,
+    _pullMethod: pullMethod,
+    _cancelMethod: cancelMethod,
+    _closeMethod: closeMethod,
     $pull: $onPullDirectStream,
     $controlledReadableStream: this,
     $sink: sink,
-    _resolveParkedWrite: value => {
-      var resolve = controller._parkedWriteResolve;
-      if (resolve) {
-        var bytes = value !== undefined ? value : controller._parkedWriteBytes;
-        controller._parkedWritePromise = undefined;
-        controller._parkedWriteResolve = undefined;
-        controller._parkedWriteBytes = 0;
-        resolve(bytes);
-      }
-    },
+    _resolveParkedWrite: $resolveParkedWriteDirectStream,
     close: $onCloseDirectStream,
     write: chunk => {
       var written = sink.write(chunk);
@@ -1983,6 +2021,12 @@ export function readableStreamError(stream, error) {
   if (controller) {
     $putByIdDirectPrivate(controller, "pullAlgorithm", undefined);
     $putByIdDirectPrivate(controller, "cancelAlgorithm", undefined);
+    if ($getByIdDirectPrivate(controller, "underlyingSource") !== undefined) {
+      $putByIdDirectPrivate(controller, "underlyingSource", null);
+    }
+    if ($getByIdDirectPrivate(controller, "underlyingByteSource") !== undefined) {
+      $putByIdDirectPrivate(controller, "underlyingByteSource", null);
+    }
   }
   const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
   if (isClosedPromise) {
@@ -2154,6 +2198,7 @@ export function readableStreamDefaultControllerCancel(controller, reason) {
   const cancelAlgorithm = $getByIdDirectPrivate(controller, "cancelAlgorithm");
   $putByIdDirectPrivate(controller, "cancelAlgorithm", undefined);
   $putByIdDirectPrivate(controller, "pullAlgorithm", undefined);
+  $putByIdDirectPrivate(controller, "underlyingSource", null);
   return cancelAlgorithm ? cancelAlgorithm.$call(undefined, reason) : Promise.$resolve();
 }
 
@@ -2204,6 +2249,12 @@ export function readableStreamClose(stream, clearCancelAlgorithm) {
     $putByIdDirectPrivate(controller, "pullAlgorithm", undefined);
     if (clearCancelAlgorithm !== false) {
       $putByIdDirectPrivate(controller, "cancelAlgorithm", undefined);
+      if ($getByIdDirectPrivate(controller, "underlyingSource") !== undefined) {
+        $putByIdDirectPrivate(controller, "underlyingSource", null);
+      }
+      if ($getByIdDirectPrivate(controller, "underlyingByteSource") !== undefined) {
+        $putByIdDirectPrivate(controller, "underlyingByteSource", null);
+      }
     }
   }
   const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];

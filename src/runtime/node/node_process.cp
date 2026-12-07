@@ -272,7 +272,7 @@ extern fn Bun__Process__getExecArgv(global: *JSGlobalObject): JSValue;
 @callconv("c") pub fn getEval(globalObject: *jsc.JSGlobalObject): jsc.JSValue {
     const vm = globalObject.bunVM();
     if (source := vm.module_loader.eval_source) {
-        return jsc.ZigString.init(source.contents).toJS(globalObject);
+        return jsc.ZigString.init(source.contents).withEncoding().toJS(globalObject);
     }
     return .js_undefined;
 }

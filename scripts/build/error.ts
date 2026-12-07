@@ -13,7 +13,14 @@ export class BuildError extends Error {
       cause?: unknown;
     },
   ) {
-    super(message, context?.cause !== undefined ? { cause: context.cause } : undefined);
+    super(
+      message,
+      context?.cause !== undefined
+        ? {
+            cause: context.cause,
+          }
+        : undefined,
+    );
     this.name = "BuildError";
     this.hint = context?.hint;
     this.file = context?.file;
@@ -44,7 +51,10 @@ export class BuildError extends Error {
 export function assert(
   condition: unknown,
   message: string,
-  context?: { hint?: string; file?: string },
+  context?: {
+    hint?: string;
+    file?: string;
+  },
 ): asserts condition {
   if (!condition) {
     throw new BuildError(message, context);
@@ -57,7 +67,10 @@ export function assert(
 export function assertDefined<T>(
   value: T | undefined | null,
   message: string,
-  context?: { hint?: string; file?: string },
+  context?: {
+    hint?: string;
+    file?: string;
+  },
 ): asserts value is T {
   if (value === undefined || value === null) {
     throw new BuildError(message, context);

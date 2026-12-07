@@ -215,6 +215,7 @@ pub union(enum) PipelineState {
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         switch (_.state) {
             .starting_cmds => {
                 const cmds = _.cmds.?;
@@ -242,6 +243,7 @@ pub union(enum) PipelineState {
 
         if (e := err_opt) {
             _.base.throw(&shell.ShellErr.newSys(e));
+            _.base.interpreter.rejectWithPendingException();
             return .failed;
         }
 

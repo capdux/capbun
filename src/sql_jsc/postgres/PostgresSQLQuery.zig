@@ -631,7 +631,7 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                     self.flags.binary = (self.statement.?.fields.len > 0);
                     _ = debug("bindAndExecute", .{});
                     const saved_write_len = connection.write_buffer.byte_list.len;
-                    if (PostgresRequest.bindAndExecute(globalObject, self.statement.?, binding_value, columns_value, PostgresSQLConnection.Writer, writer)) |_| {} else |e| { _ = &e; connection.write_buffer.byte_list.len = saved_write_len;
+                    if (PostgresRequest.bindAndExecute(globalObject, self.statement.?, binding_value, columns_value, (self.flags.result_mode == .raw), PostgresSQLConnection.Writer, writer)) |_| {} else |e| { _ = &e; connection.write_buffer.byte_list.len = saved_write_len;
                     self.statement = null;
                     _ = stmt.deref();
                     _ = self.deref();
@@ -673,6 +673,8 @@ if (((!connection.hasQueryRunning()) or connection.canPipeline())) {
                 return error.JSError; }
                 connection.flags.is_ready_for_query = false;
                 self.status = .binding;
+                self.flags.pipelined = true;
+                connection.pipelined_requests = (connection.pipelined_requests + 1);
                 did_write = true;
                 connection.flags.waiting_to_prepare = true;
             } else {

@@ -197,7 +197,7 @@ JSC_DEFINE_HOST_FUNCTION(jsURLSearchParamsPrototype_inspectCustom, (JSC::JSGloba
     JSValue thisValue = callFrame->thisValue();
     auto* jsParams = dynamicDowncast<JSURLSearchParams>(thisValue);
     if (!jsParams) {
-        return JSValue::encode(thisValue.isObject() ? thisValue : jsUndefined());
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
     }
     auto iter = jsParams->wrapped().createIterator(nullptr);
     auto first = iter.next();

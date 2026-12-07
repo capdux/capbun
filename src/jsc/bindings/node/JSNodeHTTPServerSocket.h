@@ -80,6 +80,7 @@ public:
     mutable JSC::WriteBarrier<JSC::JSObject> m_remoteAddress;
     mutable JSC::WriteBarrier<JSC::JSObject> m_localAddress;
     mutable JSC::WriteBarrier<JSC::JSObject> m_duplex;
+    WTF::Vector<JSC::WriteBarrier<WebCore::JSNodeHTTPResponse>> pipelineQueue;
 
     DECLARE_INFO;
     DECLARE_VISIT_CHILDREN;
@@ -99,6 +100,10 @@ public:
     }
 
     void detach();
+    void enqueuePipelinedResponse(JSC::VM& vm, WebCore::JSNodeHTTPResponse* response);
+    bool startPipelinedResponse(JSC::VM& vm, WebCore::JSNodeHTTPResponse* response, bool isConnectionClose, bool fromAncientRequest);
+    void clearPipelinedResponses();
+    bool hasPipelinedResponses() const { return !pipelineQueue.isEmpty(); }
     void onClose();
     void onDrain();
     void onData(const char* data, int length, bool last);

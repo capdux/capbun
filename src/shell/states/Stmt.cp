@@ -77,6 +77,7 @@ pub const ChildPtr = StatePtrUnion(.{
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         if (_.idx >= _.node.exprs.len)
             return _.parent.childDone(_, _.last_exit_code ?? 0);
 
@@ -112,6 +113,7 @@ pub const ChildPtr = StatePtrUnion(.{
                     .result => |s| s,
                     .err => |e| {
                         _.base.throw(&bun.shell.ShellErr.newSys(e));
+                        _.base.interpreter.rejectWithPendingException();
                         return .failed;
                     },
                 };

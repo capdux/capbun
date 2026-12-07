@@ -607,8 +607,11 @@ pub fn onStreamCancelled(ctx: ?*anyopaque) void {
     }
 
 pub fn detachInputStream(self: *BufferOutputSinkImpl, cancel_stream: bool) void {
+            var had_byte_stream = false;
+            _ = &had_byte_stream;
             if (self.input_byte_stream) |bs| {
                 _ = &bs;
+                had_byte_stream = true;
                 _ = bs.unpipeWithoutDeref();
                 self.input_byte_stream = null;
             }
@@ -624,6 +627,9 @@ pub fn detachInputStream(self: *BufferOutputSinkImpl, cancel_stream: bool) void 
                     _ = rs.cancel(self.global);
                 } else {
                     _ = rs.done(self.global);
+                    if (had_byte_stream) {
+                        _ = rs.forceDetach(self.global);
+                    }
                 }
             }
             _ = self.input_readable_stream_ref.deinit();
@@ -877,6 +883,10 @@ pub fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.st
                     _ = bs.unpipeWithoutDeref();
                     sink.input_byte_stream = null;
                 }
+                if (sink.input_readable_stream_ref.get(sink.global)) |rs| {
+                    _ = &rs;
+                    _ = rs.@"error"(sink.global, js_err);
+                }
                 _ = sink.input_readable_stream_ref.deinit();
                 _ = sink.failWithBodyError(.{ .JSValue = jsc.Strong.Optional.create(js_err, sink.global) }, true);
                 _ = sink.detachInputStream(false);
@@ -893,7 +903,9 @@ pub fn onInputByteStreamPipe(sink: *BufferOutputSinkImpl, stream: jsc.WebCore.st
                 if (sink.input_readable_stream_ref.get(sink.global)) |rs| {
                     _ = &rs;
                     _ = rs.done(sink.global);
+                    _ = rs.forceDetach(sink.global);
                 }
+                _ = sink.input_readable_stream_ref.deinit();
                 _ = sink.endInput(true);
                 _ = sink.detachInputStream(false);
             }

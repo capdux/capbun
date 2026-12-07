@@ -470,7 +470,7 @@ pub struct JunitReporter {
         for (frame of exception.stack.frames()) {
             let source_url = frame.source_url.toUTF8(allocator);
             defer source_url.deinit();
-            const file = bun.path.relative(dir, source_url.slice());
+            const file = CodeCoverageReport.relativeSourceUrl(dir, source_url.slice());
             let func = frame.function_name.toUTF8(allocator);
             defer func.deinit();
             if (file.len == 0 && func.slice().len == 0) {
@@ -1318,6 +1318,7 @@ pub struct CommandLineReporter {
                     Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ this_reporter.jest.bail, if (this_reporter.jest.bail == 1) "" else "s" });
                     Output.flush();
                     this_reporter.writeJUnitReportIfNeeded();
+                    this_reporter.writeTimingsIfNeeded(this_reporter.jest.test_options.shard != null);
                     Global.exit(1);
                 }
             },
@@ -1426,7 +1427,7 @@ pub struct CommandLineReporter {
         while (entry_i < byte_ranges.items.len) : (entry_i += 1) {
             const entry = &byte_ranges.items[entry_i];
             if (opts.ignore_patterns.len > 0) {
-                const rel = bun.path.relative(relative_dir, entry.source_url.slice());
+                const rel = CodeCoverageReport.relativeSourceUrl(relative_dir, entry.source_url.slice());
                 let skip = false;
                 for (p of opts.ignore_patterns) {
                     if (bun.glob.match(p, rel).matches()) {
@@ -1441,6 +1442,11 @@ pub struct CommandLineReporter {
             let report = report_opt.?;
             const _guard_report = DeinitWithAllocGuard<@TypeOf(report)>{ ptr: &report, allocator: bun.default_allocator };
             CodeCoverageReport.Lcov.writeFormat(&report, relative_dir, writer) catch continue;
+            let fn_i: usize = 0;
+            while (fn_i < report.functions.items.len) : (fn_i += 1) {
+                const hit: u8 = if (report.functions_which_have_executed.isSet(fn_i)) 1 else 0;
+                writer.print("#FN:{d},{d}\n", .{ fn_i, hit }) catch break;
+            }
         }
         writer.flush()?;
     }
@@ -1477,7 +1483,7 @@ pub struct CommandLineReporter {
         while (entry_i < byte_ranges.len) : (entry_i += 1) {
             const entry = &byte_ranges[entry_i];
                 const utf8 = entry.source_url.slice();
-                const relative_path = bun.path.relative(relative_dir, utf8);
+                const relative_path = CodeCoverageReport.relativeSourceUrl(relative_dir, utf8);
 
                 // Check if this file should be ignored based on coveragePathIgnorePatterns
                 if (opts.ignore_patterns.len > 0) {
@@ -1549,7 +1555,9 @@ pub struct CommandLineReporter {
             let shortname_buf: [512]u8 = undefined;
             bun.csprng(&base64_bytes);
             const tmpname = std.fmt.bufPrintZ(&shortname_buf, ".lcov.info.{x}.tmp", .{&base64_bytes}) catch unreachable;
-            const path = bun.path.joinAbsStringBufZ(relative_dir, &lcov_name_buf, &.{ opts.reports_directory, tmpname }, .auto);
+            const joined_tmp = bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0 .. lcov_name_buf.len - 1], &.{ opts.reports_directory, tmpname }, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
+            lcov_name_buf[joined_tmp.len] = 0;
+            const path = lcov_name_buf[0..joined_tmp.len :0];
             const file = bun.sys.File.openat(
                 .cwd(),
                 path,
@@ -1590,7 +1598,7 @@ pub struct CommandLineReporter {
             // Check if this file should be ignored based on coveragePathIgnorePatterns
             if (opts.ignore_patterns.len > 0) {
                 const utf8 = entry.source_url.slice();
-                const relative_path = bun.path.relative(relative_dir, utf8);
+                const relative_path = CodeCoverageReport.relativeSourceUrl(relative_dir, utf8);
 
                 let should_ignore = false;
                 for (pattern of opts.ignore_patterns) {
@@ -1680,16 +1688,10 @@ pub struct CommandLineReporter {
             _guard_lcov.armed = false;
             lcov_file.close();
             const cwd = bun.FD.cwd();
-            bun.sys.moveFileZ(
-                cwd,
-                lcov_name,
-                cwd,
-                bun.path.joinAbsStringZ(
-                    relative_dir,
-                    &.{ opts.reports_directory, "lcov.info" },
-                    .auto,
-                ),
-            ) catch e => {
+            let final_lcov_buf: bun.PathBuffer = undefined;
+            const final_lcov = bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0 .. final_lcov_buf.len - 1], &.{ opts.reports_directory, "lcov.info" }, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", {}); Global.exit(1); };
+            final_lcov_buf[final_lcov.len] = 0;
+            bun.sys.moveFileZ(cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0]) catch e => {
                 Output.err(e, "Failed to save lcov.info file", {});
                 Global.exit(1);
             };
@@ -1928,8 +1930,9 @@ pub struct TestCommand {
         let scanner = bun.handleOom(Scanner.init(ctx.allocator, &vm.transpiler, ctx.positionals.len));
         const _guard_scanner = DeinitGuard<@TypeOf(scanner)>{ ptr: &scanner };
         scanner.path_ignore_patterns = ctx.test_options.path_ignore_patterns;
+        const positional_args = if (ctx.positionals.len > 1) ctx.positionals[1..] else ctx.positionals[0..0];
         let has_relative_path = false;
-        for (arg of ctx.positionals) {
+        for (arg of positional_args) {
             if (std.fs.path.isAbsolute(arg) ||
                 strings.startsWith(arg, "./") ||
                 strings.startsWith(arg, "../") ||
@@ -1940,11 +1943,53 @@ pub struct TestCommand {
                 break;
             }
         }
+        let filter_args: std.ArrayListUnmanaged(string) = {};
+        defer filter_args.deinit(ctx.allocator);
         if (has_relative_path) {
-            // One of the files is a filepath. Instead of treating the
-            // arguments as filters, treat them as filepaths
-            const file_or_dirnames = ctx.positionals[1..];
+            // One of the arguments is an explicit filepath. Classify each
+            // argument as either a path (explicit or existing on disk) or a filter.
+            const file_or_dirnames = positional_args;
+            let paths_to_scan: std.ArrayListUnmanaged(string) = {};
+            defer paths_to_scan.deinit(ctx.allocator);
+
             for (arg of file_or_dirnames) {
+                const is_explicit_path = std.fs.path.isAbsolute(arg) ||
+                    strings.startsWith(arg, "./") ||
+                    strings.startsWith(arg, "../") ||
+                    (Environment.isWindows && (strings.startsWith(arg, ".\\") ||
+                        strings.startsWith(arg, "..\\")));
+                if (is_explicit_path) {
+                    bun.handleOom(paths_to_scan.append(ctx.allocator, arg));
+                } else {
+                    let stat_buf: bun.PathBuffer = undefined;
+                    const parts: [2][]const u8 = [scanner.fs.top_level_dir, arg];
+                    const is_existing_path = if (abs_path := scanner.fs.absBufChecked(&parts, &stat_buf))
+                        bun.sys.exists(abs_path)
+                    else
+                        false;
+                    if (is_existing_path) {
+                        bun.handleOom(paths_to_scan.append(ctx.allocator, arg));
+                    } else {
+                        bun.handleOom(filter_args.append(ctx.allocator, arg));
+                    }
+                }
+            }
+
+            const filter_names_normalized = if (!Environment.isWindows || filter_args.items.len == 0)
+                filter_args.items
+            else brk: {
+                let normalized = ctx.allocator.alloc(string, filter_args.items.len)?;
+                for (ni of 0..filter_args.items.len) {
+                    const to_normalize = ctx.allocator.dupe(u8, filter_args.items[ni])?;
+                    bun.path.posixToPlatformInPlace(u8, to_normalize);
+                    normalized[ni] = to_normalize;
+                }
+                break :brk normalized;
+            };
+            const _guard_filters = FreeStringsIfWindowsGuard{ allocator: ctx.allocator, items: filter_names_normalized };
+            scanner.filter_names = filter_names_normalized;
+
+            for (arg of paths_to_scan.items) {
                 scanner.scan(arg) catch e => {
                     if (e == error.OutOfMemory) {
                         bun.outOfMemory();

@@ -105,7 +105,11 @@ function simd(path: string, x64: boolean) {
       ["_sse41.c", "-msse4.1"],
       ["_sse2.c", "-msse2"],
     ] as const) {
-      if (path.endsWith(suf)) return { path, cflags: [flag] };
+      if (path.endsWith(suf))
+        return {
+          path,
+          cflags: [flag],
+        };
     }
   }
   return path;

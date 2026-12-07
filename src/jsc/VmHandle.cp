@@ -63,9 +63,16 @@ pub struct ReadMostly {
     vm: *VirtualMachine,
 }
 
+pub struct DebugTicket {
+    src: std.builtin.SourceLocation,
+    prev: (*DebugTicket)? = null,
+    next: (*DebugTicket)? = null,
+}
+
 pub struct DebugState {
     js_thread: std.Thread.Id,
     gate: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    active_tickets: (*DebugTicket)? = null,
 }
 
 pub struct Shared {
@@ -131,16 +138,56 @@ pub struct Shared {
         * = el.concurrent_ref.fetchAdd(delta, .seq_cst);
         el.wakeup();
     }
+
+    fn debugLinkTicket(*_, node: *DebugTicket) {
+        if (comptime Environment.isDebug) {
+            _.drained_mutex.lock();
+            defer _.drained_mutex.unlock();
+            node.prev = null;
+            node.next = _.debug.active_tickets;
+            if (head := _.debug.active_tickets) {
+                head.prev = node;
+            }
+            _.debug.active_tickets = node;
+        }
+    }
+
+    fn debugUnlinkTicket(*_, node: *DebugTicket) {
+        if (comptime Environment.isDebug) {
+            _.drained_mutex.lock();
+            defer _.drained_mutex.unlock();
+            if (p := node.prev) {
+                p.next = node.next;
+            } else {
+                _.debug.active_tickets = node.next;
+            }
+            if (n := node.next) {
+                n.prev = node.prev;
+            }
+            node.prev = null;
+            node.next = null;
+        }
+    }
 }
 
 /// One unit of "something of this VM's is on another thread".
 pub struct Ticket {
     shared: *Shared,
     kind: LoopKind,
+    debug_node: if (Environment.isDebug) (*DebugTicket)? else void = if (Environment.isDebug) null else {},
 
-    static fn issue(shared: *Shared, kind: LoopKind): Ticket {
+    static fn issue(shared: *Shared, kind: LoopKind, src: std.builtin.SourceLocation): Ticket {
         shared.ref();
         * = shared.tickets.fetchAdd(1, .seq_cst);
+        if (comptime Environment.isDebug) {
+            const node = bun.new(DebugTicket, .{ .src = src });
+            shared.debugLinkTicket(node);
+            return Ticket{
+                .shared = shared,
+                .kind = kind,
+                .debug_node = node,
+            };
+        }
         return Ticket{
             .shared = shared,
             .kind = kind,
@@ -151,6 +198,11 @@ pub struct Ticket {
     fn post(task: *ConcurrentTask) {
         testGateBeforeTicketPost(_.shared);
         bun.debugAssert(_.shared.getState() != .closed);
+        if (comptime Environment.isDebug) {
+            if (testGateArmed(_.shared)) {
+                printLateCompletion(_);
+            }
+        }
         _.shared.deliver(_.kind, task);
     }
 
@@ -170,10 +222,29 @@ pub struct Ticket {
     }
 
     fn clone(): Ticket {
-        return Ticket.issue(_.shared, _.kind);
+        if (comptime Environment.isDebug) {
+            _.shared.ref();
+            * = _.shared.tickets.fetchAdd(1, .seq_cst);
+            const fallback_src = @src();
+            const node = bun.new(DebugTicket, .{ .src = if (src_node := _.debug_node) src_node.src else fallback_src });
+            _.shared.debugLinkTicket(node);
+            return Ticket{
+                .shared = _.shared,
+                .kind = _.kind,
+                .debug_node = node,
+            };
+        }
+        return Ticket.issue(_.shared, _.kind, @src());
     }
 
     fn deinit(*_) {
+        if (comptime Environment.isDebug) {
+            if (node := _.debug_node) {
+                _.shared.debugUnlinkTicket(node);
+                bun.destroy(node);
+                _.debug_node = null;
+            }
+        }
         if (_.shared.tickets.fetchSub(1, .seq_cst) == 1 && @intFromEnum(_.shared.getState()) >= @intFromEnum(State.draining)) {
             _.shared.notify();
         }
@@ -208,10 +279,10 @@ pub struct VmHandle {
         _.shared.deref();
     }
 
-    fn issueTicket(kind: LoopKind): Ticket {
+    fn issueTicket(kind: LoopKind, src: std.builtin.SourceLocation): Ticket {
         _.assertJsThread();
         bun.debugAssert(_.shared.getState() != .closed);
-        return Ticket.issue(_.shared, kind);
+        return Ticket.issue(_.shared, kind, src);
     }
 
     fn enter(): bool {
@@ -237,9 +308,21 @@ pub struct VmHandle {
             }
         }
         if (!_.enter()) {
+            if (comptime Environment.isDebug) {
+                if (testGateArmed(_.shared)) {
+                    const tag_name = task.task.typeName() ?? "unknown";
+                    std.debug.print("[vm] late post: {s} (refused)\n", .{tag_name});
+                }
+            }
             return .{ .refused = task };
         }
         defer _.leave();
+        if (comptime Environment.isDebug) {
+            if (testGateArmed(_.shared)) {
+                const tag_name = task.task.typeName() ?? "unknown";
+                std.debug.print("[vm] late post: {s} (queued)\n", .{tag_name});
+            }
+        }
         _.shared.deliver(kind, task);
         return .queued;
     }
@@ -323,6 +406,8 @@ pub struct VmHandle {
                 s.notify();
             }
         }
+        let wait_started_ns: i128 = if (comptime Environment.isDebug) std.time.nanoTimestamp() else 0;
+        let reported = false;
         while (true) {
             service_fn(ctx);
             s.drained_mutex.lock();
@@ -334,6 +419,21 @@ pub struct VmHandle {
                 s.hot.state.store(@intFromEnum(State.closed), .seq_cst);
                 s.drained_mutex.unlock();
                 break;
+            }
+            if (comptime Environment.isDebug) {
+                if (!reported) {
+                    const threshold_ns: i128 = if (s.debug.gate.load(.monotonic)) 2 * std.time.ns_per_s else 10 * std.time.ns_per_s;
+                    if (std.time.nanoTimestamp() - wait_started_ns >= threshold_ns) {
+                        reported = true;
+                        const count = s.tickets.load(.seq_cst);
+                        std.debug.print("[vm] {d} ticket(s) still held off-thread:\n", .{count});
+                        let cur = s.debug.active_tickets;
+                        while (node := cur) {
+                            printTicketTakenAt(node);
+                            cur = node.next;
+                        }
+                    }
+                }
             }
             s.drained_cond.timedWait(&s.drained_mutex, std.time.ns_per_s) catch {};
             s.drained_mutex.unlock();
@@ -378,6 +478,20 @@ fn testGateBeforeTicketPost(s: *Shared) {
         if (testGateArmed(s)) {
             testGateParkUntilDraining(s);
         }
+    }
+}
+
+fn printLateCompletion(t: Ticket) {
+    if (comptime Environment.isDebug) {
+        if (node := t.debug_node) {
+            std.debug.print("[vm] late completion from {s}:{d}\n", .{ node.src.file, node.src.line });
+        }
+    }
+}
+
+fn printTicketTakenAt(node: *const DebugTicket) {
+    if (comptime Environment.isDebug) {
+        std.debug.print("[vm]   taken at {s}:{d}\n", .{ node.src.file, node.src.line });
     }
 }
 
@@ -448,9 +562,9 @@ pub union(enum) ConcurrentPoster {
     js: Ticket,
     mini: *MiniEventLoop,
 
-    static fn fromEventLoopHandle(h: EventLoopHandle): ConcurrentPoster {
+    static fn fromEventLoopHandle(h: EventLoopHandle, src: std.builtin.SourceLocation): ConcurrentPoster {
         return switch (h) {
-            .js => |js_loop| .{ .js = js_loop.virtual_machine.ticket() },
+            .js => |js_loop| .{ .js = js_loop.virtual_machine.ticket(src) },
             .mini => |mini_loop| .{ .mini = mini_loop },
         };
     }

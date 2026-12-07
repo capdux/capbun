@@ -476,6 +476,8 @@ pub fn onPull(self: *ByteStream, buffer: []u8, view: JSValue) streams.Result {
 
 pub fn onCancel(self: *ByteStream) void {
         _ = jsc.markBinding(@src());
+        self.on_drained = null;
+        self.on_drained_ctx = null;
         const view = self.value();
         if ((self.buffer.capacity > 0)) {
             _ = self.buffer.clearAndFree();
@@ -513,6 +515,22 @@ pub fn memoryCost(ctx: *const ByteStream) usize {
 
 pub fn deinit(self: *ByteStream) void {
         _ = jsc.markBinding(@src());
+        self.on_drained = null;
+        self.on_drained_ctx = null;
+        var source = self.parent();
+        _ = &source;
+        if ((!source.cancelled)) {
+            if (source.cancel_handler) |handler| {
+                _ = &handler;
+                const ctx = source.cancel_ctx;
+                source.cancel_handler = null;
+                source.cancel_ctx = null;
+                _ = handler(ctx);
+            }
+        } else {
+            source.cancel_handler = null;
+            source.cancel_ctx = null;
+        }
         if ((self.buffer.capacity > 0)) {
             _ = self.buffer.clearAndFree();
         }

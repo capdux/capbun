@@ -265,8 +265,15 @@ pub struct TopFormatter {
         while (i < remain.len) : (i += 1) {
             const c = remain[i];
             switch (c) {
-                '/' => slash = i,
-                '#' => hash = i,
+                '/' => {
+                    if (slash == 0) {
+                        slash = i;
+                    }
+                },
+                '#' => {
+                    hash = i;
+                    break;
+                },
                 else => {},
             }
         }

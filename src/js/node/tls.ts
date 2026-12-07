@@ -578,6 +578,7 @@ function TLSSocket(socket?, options?) {
   this[kcheckServerIdentity] = undefined;
   this[ksession] = undefined;
   this.alpnProtocol = null;
+  this.ALPNCallback = undefined;
   this._secureEstablished = false;
   this._rejectUnauthorized = rejectUnauthorizedDefault;
   this._securePending = true;
@@ -623,7 +624,14 @@ function TLSSocket(socket?, options?) {
   this.maxVersion = options.maxVersion;
 
   if (typeof options === "object") {
-    const { ALPNProtocols } = options;
+    const { ALPNProtocols, ALPNCallback } = options;
+    if (ALPNCallback !== undefined) {
+      validateFunction(ALPNCallback, "options.ALPNCallback");
+      if (ALPNProtocols) {
+        throw $ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS();
+      }
+      this.ALPNCallback = ALPNCallback;
+    }
     if (ALPNProtocols) {
       convertALPNProtocols(ALPNProtocols, this);
     }
@@ -681,6 +689,7 @@ function TLSSocket(socket?, options?) {
           requestCert: this._requestCert,
           rejectUnauthorized: this._rejectUnauthorized,
           ALPNProtocols: alpnBuf,
+          ALPNCallback: this.ALPNCallback,
           ciphers: this.ciphers,
           secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
         },
@@ -993,6 +1002,7 @@ TLSSocket.prototype[buntls] = function (port, host) {
     session: this[ksession],
     rejectUnauthorized: this._rejectUnauthorized,
     requestCert: this._requestCert,
+    allowPartialTrustChain: this.allowPartialTrustChain,
     ciphers: this.ciphers,
     secureOptions: this.secureOptions,
     minVersion: this.minVersion,
@@ -1050,6 +1060,7 @@ function Server(options, secureConnectionListener): void {
   this._requestCert = undefined;
   this.servername = undefined;
   this.ALPNProtocols = undefined;
+  this.ALPNCallback = undefined;
   this._SNICallback = undefined;
 
   if (options != null && typeof options === "object") {
@@ -1057,6 +1068,14 @@ function Server(options, secureConnectionListener): void {
     if (sniCallback != null) {
       validateFunction(sniCallback, "options.SNICallback");
       this._SNICallback = sniCallback;
+    }
+    const alpnCallback = options.ALPNCallback;
+    if (alpnCallback !== undefined) {
+      validateFunction(alpnCallback, "options.ALPNCallback");
+      if (options.ALPNProtocols) {
+        throw $ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS();
+      }
+      this.ALPNCallback = alpnCallback;
     }
   }
 
@@ -1078,6 +1097,8 @@ function Server(options, secureConnectionListener): void {
       requestCert: this._requestCert,
       allowPartialTrustChain: this.allowPartialTrustChain,
       ALPNProtocols: this.ALPNProtocols,
+      ALPNCallback: this.ALPNCallback,
+      SNICallback: this._SNICallback,
       ciphers: this.ciphers,
       secureContext: this._secureContext,
       contexts: contexts,
@@ -1102,13 +1123,12 @@ function Server(options, secureConnectionListener): void {
     if (!(context instanceof InternalSecureContext)) {
       context = createInternedSecureContext(context);
     }
+    if (!contexts) contexts = new Map();
+    contexts.set(hostname, context);
     if (this._handle) {
       // Pass the native SSL_CTX wrapper, not the JS InternalSecureContext —
       // the Zig side detects it via SecureContext.fromJS and up_refs.
       addServerName(this._handle, hostname, context.context);
-    } else {
-      if (!contexts) contexts = new Map();
-      contexts.set(hostname, context);
     }
   };
 
@@ -1117,9 +1137,20 @@ function Server(options, secureConnectionListener): void {
       options = options.context;
     }
     if (options) {
-      const { ALPNProtocols } = options;
+      const { ALPNProtocols, ALPNCallback } = options;
+
+      if (ALPNCallback !== undefined) {
+        validateFunction(ALPNCallback, "options.ALPNCallback");
+        if (ALPNProtocols || this.ALPNProtocols) {
+          throw $ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS();
+        }
+        this.ALPNCallback = ALPNCallback;
+      }
 
       if (ALPNProtocols) {
+        if (this.ALPNCallback) {
+          throw $ERR_TLS_ALPN_CALLBACK_WITH_PROTOCOLS();
+        }
         convertALPNProtocols(ALPNProtocols, this);
       }
 
@@ -1240,6 +1271,7 @@ function Server(options, secureConnectionListener): void {
         requestCert: isClient ? true : this._requestCert,
         allowPartialTrustChain: this.allowPartialTrustChain,
         ALPNProtocols: this.ALPNProtocols,
+        ALPNCallback: this.ALPNCallback,
         clientRenegotiationLimit: CLIENT_RENEG_LIMIT,
         clientRenegotiationWindow: CLIENT_RENEG_WINDOW,
         contexts: contexts,

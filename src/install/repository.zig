@@ -356,10 +356,13 @@ pub fn parseAppendGithub(input: []const u8, buf: *String.Buf) OOM!Repository {
                 const c = remain[@as(usize, @intCast(i))];
                 switch (c) {
 '/' => {
-slash = i;
+if ((slash == 0)) {
+                    slash = i;
+                }
 },
 '#' => {
 hash = i;
+                break;
 },
 else => {
 

@@ -175,6 +175,14 @@ function generate(ssl) {
         getter: "getLocalPort",
         cache: true,
       },
+      bind: {
+        fn: "bind",
+        length: 2,
+      },
+      bind6: {
+        fn: "bind6",
+        length: 3,
+      },
 
       //   cork: {
       //     fn: "cork",
@@ -367,6 +375,9 @@ export default [
       },
       closed: {
         getter: "getClosed",
+      },
+      fd: {
+        getter: "getFD",
       },
       setBroadcast: {
         fn: "setBroadcast",

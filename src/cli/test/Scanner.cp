@@ -72,6 +72,7 @@ pub fn takeFoundTestFiles(scanner: *Scanner): Allocator.Error![]bun.PathString {
 }
 
 pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
+    scanner.has_iterated = false;
     const parts: [2][]const u8 = [scanner.fs.top_level_dir, path_literal];
     const path = scanner.fs.absBufChecked(&parts, &scanner.scan_dir_buf) ?? return error.DoesNotExist;
 

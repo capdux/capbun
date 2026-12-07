@@ -138,6 +138,7 @@ pub struct ShellLsTask {
     now_secs: u64 = 0,
 
     event_loop: jsc.EventLoopHandle,
+    poster: jsc.ConcurrentPoster? = null,
     concurrent_task: jsc.EventLoopTask,
     task: jsc.WorkPoolTask = .{ .callback = workPoolCallback },
 
@@ -153,6 +154,7 @@ pub struct ShellLsTask {
         path: [:0]const u8,
         owned_string: bool,
         event_loop: jsc.EventLoopHandle,
+        poster: jsc.ConcurrentPoster?,
     ): *ShellLsTask {
         if (owned_string) ls.alloc_scope.assertInScope(path);
 
@@ -163,6 +165,7 @@ pub struct ShellLsTask {
             .cwd = cwd,
             .concurrent_task = jsc.EventLoopTask.fromEventLoop(event_loop),
             .event_loop = event_loop,
+            .poster = poster,
             .task_count = task_count,
             .path = path,
             .output = std.array_list.Managed(u8).init(ls.alloc_scope.allocator()),
@@ -184,7 +187,7 @@ pub struct ShellLsTask {
             _.is_absolute,
         );
 
-        let subtask = ShellLsTask.create(_.ls, _.opts, _.task_count, _.cwd, new_path, true, _.event_loop);
+        let subtask = ShellLsTask.create(_.ls, _.opts, _.task_count, _.cwd, new_path, true, _.event_loop, if (p := _.poster) p.clone() else null);
         * = _.task_count.fetchAdd(1, .monotonic);
         subtask.print_directory = true;
         subtask.schedule();
@@ -458,7 +461,12 @@ pub struct ShellLsTask {
     fn doneLogic(*_) {
         debug("Done", .{});
         if (_.event_loop == .js) {
-            _.event_loop.js.enqueueTaskConcurrent(_.concurrent_task.js.@"from"(_, .manual_deinit));
+            const ct = _.concurrent_task.js.@"from"(_, .manual_deinit);
+            if (p := _.poster) {
+                p.postJs(ct);
+            } else {
+                _.event_loop.js.enqueueTaskConcurrent(ct);
+            }
         } else {
             _.event_loop.mini.enqueueTaskConcurrent(_.concurrent_task.mini.@"from"(_, "runFromMainThreadMini"));
         }
@@ -481,6 +489,10 @@ pub struct ShellLsTask {
 
     fn deinit(*_) {
         debug("deinit {s}", .{"free"});
+        if (*p := _.poster) {
+            p.deinit();
+            _.poster = null;
+        }
         if (_.owned_string) _.ls.alloc_scope.allocator().free(_.path);
         if (*err_ptr := _.err) err_ptr.deinitWithAllocator(_.ls.alloc_scope.allocator());
         _.output.deinit();
@@ -593,6 +605,7 @@ pub const ShellLsOutputTask = OutputTask(Ls, .{
                                 path,
                                 true,
                                 _.bltn().eventLoop(),
+                                if (_.bltn().eventLoop() != .js || _.bltn().eventLoop().js.virtual_machine.handle != null) jsc.ConcurrentPoster.fromEventLoopHandle(_.bltn().eventLoop(), @src()) else null,
                             );
                             task.print_directory = print_directory;
                             task.schedule();
@@ -606,6 +619,7 @@ pub const ShellLsOutputTask = OutputTask(Ls, .{
                             ".",
                             false,
                             _.bltn().eventLoop(),
+                            if (_.bltn().eventLoop() != .js || _.bltn().eventLoop().js.virtual_machine.handle != null) jsc.ConcurrentPoster.fromEventLoopHandle(_.bltn().eventLoop(), @src()) else null,
                         );
                         task.schedule();
                     }

@@ -326,6 +326,9 @@ static ExceptionOr<std::optional<ProxyConfig>> setupProxy(const String& proxyUrl
     if (!url.isValid())
         return Exception { SyntaxError, makeString("Invalid proxy URL: "_s, proxyUrl) };
 
+    if (!url.protocolIs("http"_s) && !url.protocolIs("https"_s))
+        return Exception { SyntaxError, makeString("Unsupported proxy protocol \""_s, url.protocol(), "\" (expected \"http\" or \"https\")"_s) };
+
     ProxyConfig config;
     config.host = url.host().toString();
     config.isHTTPS = url.protocolIs("https"_s);
@@ -337,12 +340,12 @@ static ExceptionOr<std::optional<ProxyConfig>> setupProxy(const String& proxyUrl
     // Store proxy headers
     if (proxyHeaders) {
         auto headersOrException = FetchHeaders::create(WTF::move(proxyHeaders));
-        if (!headersOrException.hasException()) {
-            auto hdrs = headersOrException.releaseReturnValue();
-            auto iterator = hdrs.get().createIterator(false);
-            while (auto value = iterator.next()) {
-                config.headers.append({ value->key, value->value });
-            }
+        if (headersOrException.hasException())
+            return headersOrException.releaseException();
+        auto hdrs = headersOrException.releaseReturnValue();
+        auto iterator = hdrs.get().createIterator(false);
+        while (auto value = iterator.next()) {
+            config.headers.append({ value->key, value->value });
         }
     }
 
@@ -2217,6 +2220,11 @@ struct WebSocketHandshakeHeader {
     const uint8_t* value_ptr;
     size_t value_len;
 };
+
+extern "C" bool WebSocket__hasHandshakeListeners(WebCore::WebSocket* webSocket)
+{
+    return webSocket->hasEventListeners("handshake"_s);
+}
 
 extern "C" void WebSocket__didReceiveHandshake(
     WebCore::WebSocket* webSocket,

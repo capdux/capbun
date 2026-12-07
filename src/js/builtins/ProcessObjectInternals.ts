@@ -471,3 +471,105 @@ export function getChannel() {
     }
   })();
 }
+
+export function getFinalization(process: typeof globalThis.process) {
+  const { validateObject } = require("internal/validators");
+  const validateOpts = { allowArray: true, allowFunction: true };
+
+  type Entry = { wr: WeakRef<object>; fn: any };
+  const exitMap = new WeakMap<object, Entry>();
+  const exitRefs = new Set<WeakRef<object>>();
+  const beforeExitMap = new WeakMap<object, Entry>();
+  const beforeExitRefs = new Set<WeakRef<object>>();
+
+  let exitInstalled = false;
+  let beforeExitInstalled = false;
+
+  function onExit() {
+    for (const wr of exitRefs) {
+      const ref = wr.deref();
+      if (ref === undefined) {
+        exitRefs.delete(wr);
+        continue;
+      }
+      const entry = exitMap.get(ref);
+      if (entry !== undefined) {
+        entry.fn(ref, "exit");
+      }
+    }
+  }
+
+  function onBeforeExit() {
+    for (const wr of beforeExitRefs) {
+      const ref = wr.deref();
+      if (ref === undefined) {
+        beforeExitRefs.delete(wr);
+        continue;
+      }
+      const entry = beforeExitMap.get(ref);
+      if (entry !== undefined) {
+        entry.fn(ref, "beforeExit");
+      }
+    }
+  }
+
+  function register(ref: object, fn: unknown) {
+    validateObject(ref, "ref", validateOpts);
+    const existing = exitMap.get(ref);
+    if (existing !== undefined) {
+      existing.fn = fn;
+    } else {
+      const wr = new WeakRef(ref);
+      exitMap.set(ref, { wr, fn });
+      exitRefs.add(wr);
+    }
+    if (!exitInstalled) {
+      exitInstalled = true;
+      process.on("exit", onExit);
+    }
+  }
+
+  function registerBeforeExit(ref: object, fn: unknown) {
+    validateObject(ref, "ref", validateOpts);
+    const existing = beforeExitMap.get(ref);
+    if (existing !== undefined) {
+      existing.fn = fn;
+    } else {
+      const wr = new WeakRef(ref);
+      beforeExitMap.set(ref, { wr, fn });
+      beforeExitRefs.add(wr);
+    }
+    if (!beforeExitInstalled) {
+      beforeExitInstalled = true;
+      process.on("beforeExit", onBeforeExit);
+    }
+  }
+
+  function unregister(ref: object) {
+    validateObject(ref, "ref", validateOpts);
+    const exitEntry = exitMap.get(ref);
+    if (exitEntry !== undefined) {
+      exitMap.delete(ref);
+      exitRefs.delete(exitEntry.wr);
+      if (exitRefs.size === 0 && exitInstalled) {
+        exitInstalled = false;
+        process.removeListener("exit", onExit);
+      }
+    }
+    const beforeExitEntry = beforeExitMap.get(ref);
+    if (beforeExitEntry !== undefined) {
+      beforeExitMap.delete(ref);
+      beforeExitRefs.delete(beforeExitEntry.wr);
+      if (beforeExitRefs.size === 0 && beforeExitInstalled) {
+        beforeExitInstalled = false;
+        process.removeListener("beforeExit", onBeforeExit);
+      }
+    }
+  }
+
+  return {
+    register,
+    registerBeforeExit,
+    unregister,
+  };
+}

@@ -48,7 +48,7 @@ const ArrayPrototypeIncludes = Array.prototype.includes;
 const ArrayPrototypePush = Array.prototype.push;
 const MathMax = Math.max;
 
-const { UV_ECANCELED, UV_ETIMEDOUT } = process.binding("uv");
+const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS } = process.binding("uv");
 const isWindows = process.platform === "win32";
 
 const getDefaultAutoSelectFamily = $zig("node_net_binding.zig", "getDefaultAutoSelectFamily");
@@ -59,6 +59,7 @@ const SocketAddress = $zig("node_net_binding.zig", "SocketAddress");
 const BlockList = $zig("node_net_binding.zig", "BlockList");
 const newDetachedSocket = $newZigFunction("node_net_binding.zig", "newDetachedSocket", 1);
 const doConnect = $newZigFunction("node_net_binding.zig", "doConnect", 2);
+const guessHandleType = $newZigFunction("node_net_binding.zig", "guessHandleType", 1);
 
 const addServerName = $newZigFunction("Listener.zig", "jsAddServerName", 3);
 const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
@@ -93,6 +94,96 @@ const kwriteCallback = Symbol("writeCallback");
 const kSocketClass = Symbol("kSocketClass");
 const kConnectReq = Symbol("kConnectReq");
 const kOnUpgradedClose = Symbol("kOnUpgradedClose");
+const kOnreadState = Symbol("kOnreadState");
+
+type OnreadState = {
+  bufferOpt: Uint8Array | (() => any);
+  lastValidBuffer: Uint8Array | null;
+  callback: (nread: number, buf: Uint8Array | boolean) => boolean | void;
+  tail: Uint8Array[];
+  tailOffset: number;
+  paused: boolean;
+  ended: boolean;
+  drainScheduled: boolean;
+};
+
+function scheduleOnreadDrain(self: any, state: OnreadState) {
+  if (state.drainScheduled || state.paused || self.destroyed) return;
+  state.drainScheduled = true;
+  queueMicrotask(() => {
+    state.drainScheduled = false;
+    if (state.paused || self.destroyed) return;
+    deliverOnread(self);
+  });
+}
+
+function finishOnreadEOF(self: any, state: OnreadState) {
+  if (!state.ended || self[kended] || self.destroyed) return;
+  self[kended] = true;
+  if (!self.allowHalfOpen) self.write = writeAfterFIN;
+  self.push(null);
+  Duplex.prototype.read.$call(self, 0);
+}
+
+function deliverOnread(self: any) {
+  const state: OnreadState | undefined = self[kOnreadState];
+  if (!state) return;
+
+  while (state.tail.length > 0 && !state.paused && !self.destroyed) {
+    if (typeof state.bufferOpt === "function") {
+      const produced = state.bufferOpt();
+      if (produced instanceof Uint8Array) {
+        state.lastValidBuffer = produced;
+      }
+    }
+    const userBuf: Uint8Array | true = state.lastValidBuffer ?? true;
+
+    if (userBuf !== true && userBuf.length === 0) {
+      state.tail.length = 0;
+      state.tailOffset = 0;
+      self.destroy(new ErrnoException(UV_ENOBUFS, "read"));
+      return;
+    }
+
+    const chunk = state.tail[0];
+    let nread: number;
+    if (userBuf === true) {
+      state.tail.shift();
+      state.tailOffset = 0;
+      nread = chunk.length;
+    } else {
+      const avail = chunk.length - state.tailOffset;
+      const toCopy = avail < userBuf.length ? avail : userBuf.length;
+      userBuf.set(chunk.subarray(state.tailOffset, state.tailOffset + toCopy), 0);
+      state.tailOffset += toCopy;
+      if (state.tailOffset >= chunk.length) {
+        state.tail.shift();
+        state.tailOffset = 0;
+      }
+      nread = toCopy;
+    }
+
+    let ret: any;
+    let threw = true;
+    try {
+      ret = state.callback(nread, userBuf);
+      threw = false;
+    } finally {
+      if (threw && state.tail.length > 0 && !state.paused && !self.destroyed) {
+        scheduleOnreadDrain(self, state);
+      }
+    }
+
+    if (ret === false) {
+      self.pause();
+      break;
+    }
+  }
+
+  if (state.tail.length === 0 && state.ended && !state.paused && !self.destroyed) {
+    finishOnreadEOF(self, state);
+  }
+}
 const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
@@ -196,7 +287,11 @@ const SocketHandlers: SocketHandler = {
     self.connecting = false;
     if (callback) {
       const writeChunk = self._pendingData;
-      if (socket.$write(writeChunk || "", self._pendingEncoding || "utf8")) {
+      if (writeChunk == null) {
+        self[kBytesWritten] = socket.bytesWritten;
+        self[kwriteCallback] = null;
+        callback(null);
+      } else if (socket.$write(writeChunk, self._pendingEncoding || "utf8")) {
         self._pendingData = self[kwriteCallback] = null;
         callback(null);
       } else {
@@ -620,6 +715,10 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self) return;
     self._unrefTimer();
     self.bytesRead += buffer.length;
+    if (!self.readable || self._readableState?.ended) {
+      socket.pause();
+      return;
+    }
     if (!self.push(buffer)) socket.pause();
   },
   drain(socket) {
@@ -631,7 +730,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self.connecting = false;
     if (callback) {
       const writeChunk = self._pendingData;
-      if (socket.$write(writeChunk || "", self._pendingEncoding || "utf8")) {
+      if (writeChunk == null) {
+        self[kBytesWritten] = socket.bytesWritten;
+        self[kwriteCallback] = null;
+        callback(null);
+      } else if (socket.$write(writeChunk, self._pendingEncoding || "utf8")) {
         self[kBytesWritten] = socket.bytesWritten;
         self._pendingData = self[kwriteCallback] = null;
         callback(null);
@@ -646,6 +749,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!socket.data) return;
     const { self } = socket.data;
     if (!self || self[kended]) return;
+    const onreadState: OnreadState | undefined = self[kOnreadState];
+    if (onreadState && (onreadState.paused || onreadState.tail.length > 0)) {
+      onreadState.ended = true;
+      return;
+    }
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
@@ -845,19 +953,32 @@ function Socket(options?) {
 
   if (options?.fd !== undefined) {
     validateInt32(options.fd, "options.fd", 0);
+    if (options.writable || options.readable) {
+      const fdType = guessHandleType(options.fd);
+      if (fdType !== "TCP" && fdType !== "PIPE") {
+        throw $ERR_INVALID_FD_TYPE(fdType);
+      }
+    }
   }
+
+  const readable = opts.readable !== undefined ? Boolean(opts.readable) : true;
+  const writable = opts.writable !== undefined ? Boolean(opts.writable) : true;
 
   Duplex.$call(this, {
     ...opts,
     allowHalfOpen,
-    readable: true,
-    writable: true,
+    readable,
+    writable,
     //For node.js compat do not emit close on destroy.
     emitClose: false,
     autoDestroy: true,
     // Handle strings directly.
     decodeStrings: false,
   });
+  if (!readable) {
+    this.readable = false;
+    this._readableState.ended = true;
+  }
   this._parent = null;
   this._parentWrap = null;
   this[kpendingRead] = undefined;
@@ -923,6 +1044,17 @@ function Socket(options?) {
     if (typeof onread.callback !== "function") {
       throw new TypeError("onread.callback must be a function");
     }
+    const onreadState: OnreadState = {
+      bufferOpt: onread.buffer,
+      lastValidBuffer: onread.buffer instanceof Uint8Array ? onread.buffer : null,
+      callback: onread.callback,
+      tail: [],
+      tailOffset: 0,
+      paused: false,
+      ended: false,
+      drainScheduled: false,
+    };
+    this[kOnreadState] = onreadState;
     // when the onread option is specified we use a different handlers object
     this[khandlers] = {
       ...SocketHandlers2,
@@ -930,10 +1062,14 @@ function Socket(options?) {
         const { self } = socket.data;
         if (!self) return;
         self._unrefTimer();
-        try {
-          onread.callback(buffer.length, buffer);
-        } catch (e) {
-          self.emit("error", e);
+        self.bytesRead += buffer.length;
+        const state: OnreadState | undefined = self[kOnreadState];
+        if (!state) return;
+        if (buffer.length > 0) {
+          state.tail.push(buffer);
+        }
+        if (!state.paused) {
+          deliverOnread(self);
         }
       },
     };
@@ -1047,6 +1183,21 @@ Socket.prototype[kAttach] = function (port, socket) {
 
 function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
+  if (!self._hadError && self.secureConnecting && !self.destroyed) {
+    const options = self[kConnectOptions];
+    self._hadError = true;
+    const error = new ConnResetException(
+      "Client network socket disconnected before secure TLS connection was established",
+    );
+    if (options) {
+      error.path = options.path;
+      error.host = options.host;
+      error.port = options.port;
+      error.localAddress = options.localAddress;
+    }
+    self.destroy(error);
+    return;
+  }
   if ((self[kended] || self._readableState?.ended) && !self.readableEnded) {
     self.once("end", self[kOnUpgradedClose]);
   } else if (!self.allowHalfOpen && !self.writableFinished && !self._hadError && !self.destroyed) {
@@ -1122,7 +1273,24 @@ function attachTLSEngine(self, connection, options) {
 
 function attachClientTLS(self, connection, tls, upgradeDuplex) {
   const handle = connection._handle;
-  if (self.destroyed || (!upgradeDuplex && !handle)) return;
+  if (self.destroyed) return;
+  if (!upgradeDuplex && (!handle || connection.destroyed)) {
+    if (!self._hadError && self.secureConnecting) {
+      const options = self[kConnectOptions];
+      self._hadError = true;
+      const error = new ConnResetException(
+        "Client network socket disconnected before secure TLS connection was established",
+      );
+      if (options) {
+        error.path = options.path;
+        error.host = options.host;
+        error.port = options.port;
+        error.localAddress = options.localAddress;
+      }
+      process.nextTick(emitErrorAndCloseNextTick, self, error);
+    }
+    return;
+  }
   if (!upgradeDuplex && handle) {
     upgradeDuplex = isNamedPipeSocket(handle);
   }
@@ -1445,6 +1613,20 @@ Object.defineProperty(Socket.prototype, "pending", {
 });
 
 Socket.prototype.resume = function resume() {
+  const onreadState: OnreadState | undefined = this[kOnreadState];
+  if (onreadState) {
+    onreadState.paused = false;
+    if (onreadState.tail.length > 0) {
+      scheduleOnreadDrain(this, onreadState);
+    } else if (onreadState.ended && !this[kended] && !onreadState.drainScheduled) {
+      onreadState.drainScheduled = true;
+      queueMicrotask(() => {
+        onreadState.drainScheduled = false;
+        if (onreadState.paused || this.destroyed) return;
+        finishOnreadEOF(this, onreadState);
+      });
+    }
+  }
   if (!this.connecting) {
     this._handle?.resume();
   }
@@ -1452,6 +1634,10 @@ Socket.prototype.resume = function resume() {
 };
 
 Socket.prototype.pause = function pause() {
+  const onreadState: OnreadState | undefined = this[kOnreadState];
+  if (onreadState) {
+    onreadState.paused = true;
+  }
   if (!this.connecting && !this.secureConnecting && !this.destroyed) {
     this._handle?.pause();
   }
@@ -1482,6 +1668,20 @@ Socket.prototype[kUpgradeClientTLS] = function (connection, servername) {
 };
 
 Socket.prototype.read = function read(size) {
+  const onreadState: OnreadState | undefined = this[kOnreadState];
+  if (onreadState) {
+    onreadState.paused = false;
+    if (onreadState.tail.length > 0) {
+      scheduleOnreadDrain(this, onreadState);
+    } else if (onreadState.ended && !this[kended] && !onreadState.drainScheduled) {
+      onreadState.drainScheduled = true;
+      queueMicrotask(() => {
+        onreadState.drainScheduled = false;
+        if (onreadState.paused || this.destroyed) return;
+        finishOnreadEOF(this, onreadState);
+      });
+    }
+  }
   if (!this.connecting) {
     this._handle?.resume();
   }
@@ -1960,13 +2160,11 @@ function internalConnect(self, options, address, port, addressType, localAddress
   if (localAddress || localPort) {
     if (addressType === 4) {
       localAddress ||= "0.0.0.0";
-      // TODO:
-      // err = self._handle.bind(localAddress, localPort);
+      err = self._handle.bind(localAddress, localPort || 0);
     } else {
       // addressType === 6
       localAddress ||= "::";
-      // TODO:
-      // err = self._handle.bind6(localAddress, localPort, flags);
+      err = self._handle.bind6(localAddress, localPort || 0, _flags || 0);
     }
     $debug(
       "connect: binding to localAddress: %s and localPort: %d (addressType: %d)",
@@ -2091,13 +2289,11 @@ function internalConnectMultiple(context, canceled?) {
   if (localPort) {
     if (addressType === 4) {
       localAddress = DEFAULT_IPV4_ADDR;
-      // TODO:
-      // err = self._handle.bind(localAddress, localPort);
+      err = self._handle.bind(localAddress, localPort || 0);
     } else {
       // addressType === 6
       localAddress = DEFAULT_IPV6_ADDR;
-      // TODO:
-      // err = self._handle.bind6(localAddress, localPort, flags);
+      err = self._handle.bind6(localAddress, localPort || 0, _flags || 0);
     }
 
     $debug(
@@ -2772,7 +2968,6 @@ function emitListeningNextTick(self) {
   self.emit("listening");
 }
 
-const { isPrimary } = require("internal/cluster/isPrimary");
 let cluster;
 function listenInCluster(
   server,
@@ -2795,7 +2990,10 @@ function listenInCluster(
 ) {
   exclusive = !!exclusive;
 
-  if (!isPrimary && cluster === undefined) cluster = require("node:cluster");
+  if (cluster === undefined && (Bun.env.NODE_UNIQUE_ID != null || process.channel != null)) {
+    cluster = require("node:cluster");
+  }
+  const isPrimary = cluster ? cluster.isPrimary : Bun.env.NODE_UNIQUE_ID == null;
 
   if (isPrimary || exclusive) {
     server[kRealListen](
@@ -2816,41 +3014,90 @@ function listenInCluster(
     return;
   }
 
-  const serverQuery = {
-    address: address,
-    port: port,
-    addressType: addressType,
-    fd: fd,
-    flags,
-    backlog,
-    isTLS: Boolean(tls),
-    ...options,
-  };
-  cluster._getServer(server, serverQuery, function listenOnPrimaryHandle(err, handle, errorMessage) {
-    err = checkBindError(err, port, handle);
-    if (err) {
-      const ex = new ExceptionWithHostPort(err, "bind", address, port);
-      if (errorMessage) {
-        ex.message = `${ex.message}: ${errorMessage}`;
+  function queryServer(resolvedAddress, resolvedAddressType) {
+    const serverQuery = {
+      address: resolvedAddress,
+      port: port,
+      addressType: resolvedAddressType,
+      fd: fd,
+      flags,
+      backlog,
+      isTLS: Boolean(tls),
+      ...options,
+    };
+    cluster._getServer(server, serverQuery, function listenOnPrimaryHandle(err, handle, errorMessage) {
+      err = checkBindError(err, port, handle);
+      if (err) {
+        const ex = new ExceptionWithHostPort(err, "bind", resolvedAddress, port);
+        if (errorMessage) {
+          ex.message = `${ex.message}: ${errorMessage}`;
+        }
+        return process.nextTick(emitErrorNextTick, server, ex);
       }
-      return process.nextTick(emitErrorNextTick, server, ex);
-    }
-    server[kRealListen](
-      path,
-      port,
-      hostname,
-      exclusive,
-      ipv6Only,
-      allowHalfOpen,
-      reusePort,
-      tls,
-      contexts,
-      onListen,
-      fd,
-      options?.readableAll,
-      options?.writableAll,
-    );
-  });
+      if (handle) {
+        if (path) handle.unix = path;
+        handle.stop ??= handle.close;
+        handle[owner_symbol] = server;
+        handle.onconnection ??= function onconnection(err, clientHandle) {
+          if (err) {
+            server.emit("error", new ErrnoException(err, "accept"));
+            return;
+          }
+          const options = server[bunSocketServerOptions];
+          const { pauseOnConnect, connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
+          const socket = new SClass({ allowHalfOpen: server.allowHalfOpen }) as NetSocket | TLSSocket;
+          socket.isServer = true;
+          socket._requestCert = requestCert;
+          socket._rejectUnauthorized = rejectUnauthorized;
+          socket[kAttach](0, clientHandle);
+          server._connections++;
+          socket.server = server;
+          if (pauseOnConnect) {
+            socket.pause();
+          }
+          if (typeof connectionListener === "function" && typeof socket[bunTlsSymbol] !== "function") {
+            server.prependOnceListener("connection", connectionListener);
+          }
+          server.emit("connection", socket);
+          if (!pauseOnConnect && typeof socket[bunTlsSymbol] !== "function") {
+            socket.resume();
+          }
+        };
+        server._handle = handle;
+        if (server._unref) server.unref();
+        process.nextTick(emitListeningNextTick, server);
+        return;
+      }
+      server[kRealListen](
+        path,
+        port,
+        hostname,
+        exclusive,
+        ipv6Only,
+        allowHalfOpen,
+        reusePort,
+        tls,
+        contexts,
+        onListen,
+        fd,
+        options?.readableAll,
+        options?.writableAll,
+      );
+    });
+  }
+
+  if (!path && !(fd >= 0) && address && !isIP(address)) {
+    if (dns === undefined) dns = require("node:dns");
+    dns.lookup(address, (err, ip, family) => {
+      if (err) {
+        return process.nextTick(emitErrorNextTick, server, err);
+      }
+      queryServer(ip, family || isIP(ip) || 4);
+    });
+    return;
+  }
+
+  queryServer(address, addressType);
 }
 
 function createServer(options, connectionListener) {

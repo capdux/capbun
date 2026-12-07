@@ -40,6 +40,8 @@ comptime {
     _ = @export((&WebWorker.destroy), .{ .name = "WebWorker__destroy" });
     _ = @export((&WebWorker.releaseParentPollRef), .{ .name = "WebWorker__releaseParentPollRef" });
     _ = @export((&@field(@This(), "WebWorker__getParentWorker")), .{ .name = "WebWorker__getParentWorker" });
+    _ = @export((&@field(@This(), "WebWorker__isEntryModule")), .{ .name = "WebWorker__isEntryModule" });
+    _ = @export((&@field(@This(), "WebWorker__onEntryEvaluated")), .{ .name = "WebWorker__onEntryEvaluated" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -436,14 +438,14 @@ pub fn setRef(self: *WebWorker, value: bool) callconv(.c) void {
 }
 
 pub fn onEntryEvaluated(self: *WebWorker, vm: *jsc.VirtualMachine) void {
-        if (self.hasRequestedTerminate()) {
+        if (((self.status != .starting) or self.hasRequestedTerminate())) {
             return;
         }
+        _ = self.setStatus(.running);
         _ = self.flushLogs(vm);
         _ = log("[{d}] event loop start", .{ self.execution_context_id });
         _ = WebWorker__dispatchOnline(self.cpp_worker, vm.global);
         _ = WebWorker__fireEarlyMessages(self.cpp_worker, vm.global);
-        _ = self.setStatus(.running);
 }
 
 pub fn notifyNeedTermination(self: *WebWorker) callconv(.c) void {
@@ -554,6 +556,14 @@ pub fn startVM(self: *WebWorker) !void {
         worker_vm.is_main_thread = false;
         jsc.VirtualMachine.is_main_thread_vm = false;
         worker_vm.onUnhandledRejection = WebWorker.onUnhandledRejection;
+        if (comptime Environment.isDebug) {
+            if (bun.getenvZ("BUN_DEBUG_TEST_WORKER_TEARDOWN_GATE")) |val| {
+                _ = &val;
+                if ((val.len > 0)) {
+                    _ = worker_vm.handleRef().armTestGate();
+                }
+            }
+        }
         var b = (&worker_vm.transpiler);
         _ = &b;
         b.resolver.env_loader = b.env;
@@ -572,6 +582,7 @@ pub fn startVM(self: *WebWorker) !void {
             }
             return;
         }
+        b.options.env.behavior = .load_all_without_inlining;
         if (b.configureDefines()) |_| {} else |__ce_9| { _ = &__ce_9; worker_vm.exit_handler.exit_code = 1;
         {
             _ = self.vm_lock.lock();
@@ -945,4 +956,37 @@ pub fn WebWorker__getParentWorker(vm: *jsc.VirtualMachine) callconv(.c) ?*anyopa
             return worker.cpp_worker;
         }
         return null;
+}
+
+pub fn WebWorker__isEntryModule(vm: *jsc.VirtualMachine, specifier: JSValue) callconv(.c) bool {
+        if (vm.worker) |worker| {
+            _ = &worker;
+            if (((worker.status != .starting) or vm.is_in_preload)) {
+                return false;
+            }
+            if (specifier.isString()) {
+                var specifier_str = (blk_catch_19: { break :blk_catch_19 ((specifier.toBunString(vm.global)) catch |__ce_19| { _ = &__ce_19; return false; }); });
+                _ = &specifier_str;
+                defer {
+                _ = specifier_str.deref();
+                }
+                if (((vm.main.len > 0) and specifier_str.eqlUTF8(vm.main))) {
+                    return true;
+                }
+                if (((!vm.transpiler.options.disable_transpilation) and (!vm.main_is_html_entrypoint))) {
+                    return specifier_str.eqlUTF8(jsc.VirtualMachine.main_file_name);
+                }
+                return false;
+            }
+        }
+        return false;
+}
+
+pub fn WebWorker__onEntryEvaluated(vm: *jsc.VirtualMachine) callconv(.c) void {
+        if (vm.worker) |worker| {
+            _ = &worker;
+            if ((worker.status == .starting)) {
+                _ = worker.onEntryEvaluated(vm);
+            }
+        }
 }

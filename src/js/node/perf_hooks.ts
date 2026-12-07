@@ -151,8 +151,10 @@ Object.setPrototypeOf(PerformanceNodeEntry, PerformanceEntry);
 const kObserverCallback = Symbol("kObserverCallback");
 const kObserverTypes = Symbol("kObserverTypes");
 const kNotifyNetSymbol = Symbol.for("bun.perf_hooks.notifyNet");
+const kNotifyHttp2Symbol = Symbol.for("bun.perf_hooks.notifyHttp2");
 const functionObservers = new Set<any>();
 const netObservers = new Set<any>();
+const http2Observers = new Set<any>();
 
 function notifyObservers(observers: Set<any>, entry: PerformanceNodeEntry) {
   if (observers.size === 0) return;
@@ -181,6 +183,11 @@ function notifyNetObservers(name: string, startTime: number, duration: number, d
   notifyObservers(netObservers, new PerformanceNodeEntry(name, "net", startTime, duration, detail));
 }
 
+function notifyHttp2Observers(name: string, startTime: number, duration: number, detail?: any) {
+  if (http2Observers.size === 0) return;
+  notifyObservers(http2Observers, new PerformanceNodeEntry(name, "http2", startTime, duration, detail));
+}
+
 const origObserve = PerformanceObserver.prototype.observe;
 PerformanceObserver.prototype.observe = function observe(options: any) {
   if (options && typeof options === "object") {
@@ -189,7 +196,7 @@ PerformanceObserver.prototype.observe = function observe(options: any) {
       : typeof options.type === "string"
         ? [options.type]
         : null;
-    if (types && (types.includes("function") || types.includes("net"))) {
+    if (types && (types.includes("function") || types.includes("net") || types.includes("http2"))) {
       this[kObserverTypes] = new Set(types);
       if (types.includes("function")) {
         functionObservers.add(this);
@@ -198,7 +205,11 @@ PerformanceObserver.prototype.observe = function observe(options: any) {
         netObservers.add(this);
         (globalThis as any)[kNotifyNetSymbol] = notifyNetObservers;
       }
-      const webTypes = types.filter((t: string) => t !== "function" && t !== "net");
+      if (types.includes("http2")) {
+        http2Observers.add(this);
+        (globalThis as any)[kNotifyHttp2Symbol] = notifyHttp2Observers;
+      }
+      const webTypes = types.filter((t: string) => t !== "function" && t !== "net" && t !== "http2");
       if (webTypes.length === 0) {
         return;
       }
@@ -212,6 +223,7 @@ const origDisconnect = PerformanceObserver.prototype.disconnect;
 PerformanceObserver.prototype.disconnect = function disconnect() {
   functionObservers.delete(this);
   netObservers.delete(this);
+  http2Observers.delete(this);
   return origDisconnect.$call(this);
 };
 

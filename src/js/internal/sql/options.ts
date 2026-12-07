@@ -879,7 +879,17 @@ function parseOptions(
     tls = undefined;
   } else if (sslMode !== SSLMode.disable && (tls === undefined || tls === true || $isObject(tls))) {
     // The native constructor rejects any other `tls`.
-    tlsObject.serverName ||= tlsObject.servername || hostname;
+    let defaultServerName = hostname;
+    if (defaultServerName) {
+      if (defaultServerName.startsWith("[") && defaultServerName.endsWith("]")) {
+        defaultServerName = defaultServerName.slice(1, -1);
+      }
+      const zoneIdx = defaultServerName.indexOf("%");
+      if (zoneIdx !== -1) {
+        defaultServerName = defaultServerName.slice(0, zoneIdx);
+      }
+    }
+    tlsObject.serverName ||= tlsObject.servername || defaultServerName;
     tls = tlsObject;
   }
 

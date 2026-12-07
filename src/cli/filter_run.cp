@@ -1,4 +1,5 @@
 import FilterArg from "./filter_arg.zig";
+import workspace_selection from "../install/PackageManager/workspace_selection.cp";
 import package_json from "../resolver/package_json.zig";
 const DependencyMap = package_json.DependencyMap;
 import run_cmd from "./run_command.zig";
@@ -494,7 +495,6 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
         filters_to_use = &star_filter;
     }
 
-    let filter_instance = FilterArg.FilterSet.init(ctx.allocator, filters_to_use, fsinstance.top_level_dir)?;
     const empty_mut_str: []u8 = undefined;
     let patterns = std.array_list.Managed(@TypeOf(empty_mut_str)).init(ctx.allocator);
 
@@ -507,10 +507,19 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
     let package_json_iter = FilterArg.PackageFilterIterator.init(ctx.allocator, patterns.items, resolve_root)?;
     const package_json_iter_guard = DeinitGuard<FilterArg.PackageFilterIterator>{ ptr: unsafe { &package_json_iter } };
 
-    let scripts = std.array_list.Managed(ScriptConfig).init(ctx.allocator);
-    let matched_workspace_count: usize = 0;
+    const DiscoveredFilterPkg = struct {
+        package_json_path: []u8,
+        name: []const u8,
+        scripts: (*const bun.StringArrayHashMap([]const u8))?,
+        deps: DependencyMap,
+    };
+    let discovered = std.array_list.Managed(DiscoveredFilterPkg).init(ctx.allocator);
+    let candidates = std.array_list.Managed(workspace_selection.Candidate).init(ctx.allocator);
+    let deps_list = std.array_list.Managed(DependencyMap).init(ctx.allocator);
+
     while (package_json_path := package_json_iter.next()?) {
-        const dirpath = std.fs.path.dirname(package_json_path) ?? Global.crash();
+        const dup_pkgjson_path = ctx.allocator.dupe(u8, package_json_path)?;
+        const dirpath = std.fs.path.dirname(dup_pkgjson_path) ?? Global.crash();
         const path = bun.strings.withoutTrailingSlash(dirpath);
 
         if (ctx.workspaces && strings.eql(path, resolve_root)) {
@@ -519,18 +528,59 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
 
         let pkgjson_opt = bun.PackageJSON.parse(&this_transpiler.resolver, dirpath, .invalid, null, .include_scripts, .main);
         if (pkgjson_opt == null) {
-            Output.warn("Failed to read package.json\n", .{});
+            Output.warn("Failed to read {s}, skipping this workspace package\n", .{dup_pkgjson_path});
             continue;
         }
         const pkgjson = pkgjson_opt.?;
 
-        if (!filter_instance.matches(path, pkgjson.name))
-            continue;
+        const posix_path = ctx.allocator.dupe(u8, path)?;
+        std.mem.replaceScalar(u8, posix_path, '\\', '/');
+
+        candidates.append(workspace_selection.Candidate{
+            name: pkgjson.name,
+            abs_posix_dir: posix_path,
+            is_root: strings.eql(path, resolve_root),
+        })?;
+        deps_list.append(pkgjson.dependencies)?;
+        discovered.append(.{
+            package_json_path: dup_pkgjson_path,
+            name: pkgjson.name,
+            scripts: pkgjson.scripts,
+            deps: pkgjson.dependencies,
+        })?;
+    }
+
+    let graph: workspace_selection.WorkspaceGraph? = null;
+    defer if (*g := graph) g.deinit();
+    if (workspace_selection.firstRelational(filters_to_use) != null) {
+        graph = workspace_selection.WorkspaceGraph.fromDependencyMaps(ctx.allocator, candidates.items, deps_list.items)?;
+    }
+
+    let sel = workspace_selection.select(
+        ctx.allocator,
+        filters_to_use,
+        fsinstance.top_level_dir,
+        candidates.items,
+        if (graph != null) &graph.? else null,
+        .implicit,
+    )?;
+    defer sel.deinit();
+
+    let scripts = std.array_list.Managed(ScriptConfig).init(ctx.allocator);
+    let matched_workspace_count: usize = 0;
+    let matched_pkg_name: []const u8 = "";
+    let d_idx: usize = 0;
+    while (d_idx < discovered.items.len) : (d_idx += 1) {
+        if (!sel.selected.isSet(d_idx)) continue;
+        const d = discovered.items[d_idx];
+        const dirpath = std.fs.path.dirname(d.package_json_path) ?? Global.crash();
+        const path = bun.strings.withoutTrailingSlash(dirpath);
 
         matched_workspace_count += 1;
+        matched_pkg_name = d.name;
 
-        if (pkgjson.scripts == null) continue;
-        const pkgscripts = pkgjson.scripts.?;
+        if (d.scripts == null) continue;
+        const pkgscripts = d.scripts.?;
 
         const PATH = RunCommand.configurePathForRunWithPackageJsonDir(ctx, dirpath, &this_transpiler, null, dirpath, ctx.debug.run_in_bun)?;
 
@@ -568,16 +618,20 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
             copy_script.append(0)?;
 
             scripts.append(.{
-                .package_json_path = ctx.allocator.dupe(u8, package_json_path)?,
-                .package_name = pkgjson.name,
+                .package_json_path = d.package_json_path,
+                .package_name = d.name,
                 .script_name = name,
                 .script_content = copy_script.items[0..len_command_only],
                 .combined = copy_script.items[0 .. copy_script.items.len - 1 :0],
-                .deps = pkgjson.dependencies,
+                .deps = d.deps,
                 .PATH = PATH,
                 .elide_count = ctx.bundler_options.elide_lines,
             })?;
         }
+    }
+
+    if (matched_workspace_count > 0 && scripts.items.len > 0) {
+        workspace_selection.warnUnmatched(ctx.allocator, filters_to_use, sel.unmatched_patterns.items);
     }
 
     if (scripts.items.len == 0) {
@@ -591,7 +645,14 @@ pub fn runScriptsWithFilter(ctx: Command.Context): noreturn! {
                 Output.errGeneric("Script \"{s}\" not found in {d} workspace packages", .{ script_name, matched_workspace_count });
             }
         } else {
-            Output.errGeneric("No packages matched the filter", .{});
+            if (matched_workspace_count == 0) {
+                const msg = workspace_selection.unmatchedMessage(ctx.allocator, filters_to_use)?;
+                Output.errGeneric("{s}", .{msg});
+            } else if (matched_workspace_count == 1) {
+                Output.errGeneric("Script \"{s}\" not found in package \"{s}\"", .{ script_name, matched_pkg_name });
+            } else {
+                Output.errGeneric("Script \"{s}\" not found in {d} packages matching \"{s}\"", .{ script_name, matched_workspace_count, filters_to_use[0] });
+            }
         }
         Global.exit(1);
     }

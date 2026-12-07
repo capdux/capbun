@@ -456,12 +456,12 @@ pub struct LiveWorkers {
     /// the close task runs so that `await worker.terminate()` keeps the parent
     /// alive until 'close' fires.
     pub fn onEntryEvaluated(*_, vm: *jsc.VirtualMachine) {
-        if (_.hasRequestedTerminate()) return;
+        if (_.status != .starting || _.hasRequestedTerminate()) return;
+        _.setStatus(.running);
         _.flushLogs(vm);
         log("[{d}] event loop start", .{ _.execution_context_id });
         WebWorker__dispatchOnline(_.cpp_worker, vm.global);
         WebWorker__fireEarlyMessages(_.cpp_worker, vm.global);
-        _.setStatus(.running);
     }
 
     @callconv("c")
@@ -606,6 +606,13 @@ pub struct LiveWorkers {
         worker_vm.is_main_thread = false;
         jsc.VirtualMachine.is_main_thread_vm = false;
         worker_vm.onUnhandledRejection = WebWorker.onUnhandledRejection;
+        if (comptime Environment.isDebug) {
+            if (val := bun.getenvZ("BUN_DEBUG_TEST_WORKER_TEARDOWN_GATE")) {
+                if (val.len > 0) {
+                    worker_vm.handleRef().armTestGate();
+                }
+            }
+        }
 
         // Publish `vm` now (rather than at the end of startVM) so that:
         //   - a concurrent notifyNeedTermination()/terminateAllAndWait() can
@@ -637,6 +644,7 @@ pub struct LiveWorkers {
             return;
         }
 
+        b.options.env.behavior = .load_all_without_inlining;
         b.configureDefines() catch {
             // Fall through to spin() → shutdown() for full teardown under
             // the API lock (flushLogs runs JS). Set terminate so spin()
@@ -1080,6 +1088,32 @@ pub fn WebWorker__getParentWorker(vm: *jsc.VirtualMachine): *!? {
     return null;
 }
 
+@callconv("c")
+pub fn WebWorker__isEntryModule(vm: *jsc.VirtualMachine, specifier: JSValue): bool {
+    if (worker := vm.worker) {
+        if (worker.status != .starting || vm.is_in_preload) return false;
+        if (specifier.isString()) {
+            let specifier_str = specifier.toBunString(vm.global) catch return false;
+            defer specifier_str.deref();
+            if (vm.main.len > 0 && specifier_str.eqlUTF8(vm.main)) return true;
+            if (!vm.transpiler.options.disable_transpilation && !vm.main_is_html_entrypoint) {
+                return specifier_str.eqlUTF8(jsc.VirtualMachine.main_file_name);
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+@callconv("c")
+pub fn WebWorker__onEntryEvaluated(vm: *jsc.VirtualMachine) {
+    if (worker := vm.worker) {
+        if (worker.status == .starting) {
+            worker.onEntryEvaluated(vm);
+        }
+    }
+}
+
 comptime {
     @export(&WebWorker.create, .{ name: "WebWorker__create" });
     @export(&WebWorker.notifyNeedTermination, .{ name: "WebWorker__notifyNeedTermination" });
@@ -1087,4 +1121,6 @@ comptime {
     @export(&WebWorker.destroy, .{ name: "WebWorker__destroy" });
     @export(&WebWorker.releaseParentPollRef, .{ name: "WebWorker__releaseParentPollRef" });
     @export(&@field(@This(), "WebWorker__getParentWorker"), .{ name: "WebWorker__getParentWorker" });
+    @export(&@field(@This(), "WebWorker__isEntryModule"), .{ name: "WebWorker__isEntryModule" });
+    @export(&@field(@This(), "WebWorker__onEntryEvaluated"), .{ name: "WebWorker__onEntryEvaluated" });
 }

@@ -229,7 +229,11 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             defer {
             vm.transpiler.resolver.log = orig_log;
             }
-            const path_to_use = ((root_dir_path.cloneWithTrailingSlash(allocator)) catch unreachable).slice();
+            const raw_slice = root_dir_path.slice();
+            var norm_buf: [max_path_x2]u8 = undefined;
+            _ = &norm_buf;
+            const norm_root = (if ((std.mem.indexOf(u8, raw_slice, "..") != null)) bun.path.joinAbsStringBuf(vm.transpiler.fs.top_level_dir, (&norm_buf), (&.{ raw_slice }), .auto) else raw_slice);
+            const path_to_use = ((ZigString.Slice.fromUTF8NeverFree(norm_root).cloneWithTrailingSlash(allocator)) catch unreachable).slice();
             var maybe_root_dir_info = (blk_catch_4: { break :blk_catch_4 ((vm.transpiler.resolver.readDirInfo(path_to_use)) catch |__ce_4| { _ = &__ce_4; const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             _ = origin_str.deinit();
             _ = arena_.deinit();
@@ -243,9 +247,11 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 return globalThis.throw("Unable to find directory: {s}", .{ root_dir_path.slice() });
             }
             const root_dir_info = maybe_root_dir_info.?;
-            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = path_to_use, .extensions = (if ((extensions.items.len > 0)) extensions.items else default_extensions), .asset_prefix_path = asset_prefix_slice.slice() })) catch unreachable);
+            const raw_dir = (if ((root_dir_info.abs_real_path.len > 0)) root_dir_info.abs_real_path else root_dir_info.abs_path);
+            const normalized_dir = ((ZigString.Slice.fromUTF8NeverFree(raw_dir).cloneWithTrailingSlash(allocator)) catch unreachable).slice();
+            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = normalized_dir, .extensions = (if ((extensions.items.len > 0)) extensions.items else default_extensions), .asset_prefix_path = asset_prefix_slice.slice() })) catch unreachable);
             _ = &router;
-            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_6| { _ = &__ce_6; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
+            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_8| { _ = &__ce_8; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = origin_str.deinit();
             _ = arena_.deinit();
             _ = globalThis.allocator().destroy(arena_);
@@ -274,7 +280,7 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             }
             var fs_router = ((globalThis.allocator().create(FileSystemRouter)) catch unreachable);
             _ = &fs_router;
-            fs_router.* = .{ .origin = (if ((origin_str.len > 0)) vm.refCountedString(origin_str.slice(), null, true) else null), .base_dir = vm.refCountedString((if ((root_dir_info.abs_real_path.len > 0)) root_dir_info.abs_real_path else root_dir_info.abs_path), null, true), .asset_prefix = (if ((asset_prefix_slice.len > 0)) vm.refCountedString(asset_prefix_slice.slice(), null, true) else null), .router = router, .@"arena" = arena_, .allocator = allocator };
+            fs_router.* = .{ .origin = (if ((origin_str.len > 0)) vm.refCountedString(origin_str.slice(), null, true) else null), .base_dir = vm.refCountedString(raw_dir, null, true), .asset_prefix = (if ((asset_prefix_slice.len > 0)) vm.refCountedString(asset_prefix_slice.slice(), null, true) else null), .router = router, .@"arena" = arena_, .allocator = allocator };
             router.config.dir = fs_router.base_dir.?.slice();
             _ = fs_router.base_dir.?.ref();
             return fs_router;
@@ -283,9 +289,24 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
 pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, path: []const u8) void {
             var vm = globalThis.bunVM();
             _ = &vm;
-            const root_dir_info = (blk_catch_8: { break :blk_catch_8 ((vm.transpiler.resolver.readDirInfo(path)) catch |__ce_8| { _ = &__ce_8; return; }); });
+            const root_dir_info = (blk_catch_10: { break :blk_catch_10 ((vm.transpiler.resolver.readDirInfo(path)) catch |__ce_10| { _ = &__ce_10; return; }); });
+            var sub_dirs: std.ArrayListUnmanaged(string) = .{};
+            _ = &sub_dirs;
+            defer {
+            {
+                for (sub_dirs.items) |sub_dir| {
+                    _ = &sub_dir;
+                    _ = bun.default_allocator.free(sub_dir);
+                }
+                _ = sub_dirs.deinit(bun.default_allocator);
+            }
+            }
             if (root_dir_info) |dir| {
                 _ = &dir;
+                _ = vm.transpiler.fs.fs.entries_mutex.lock();
+                defer {
+                _ = vm.transpiler.fs.fs.entries_mutex.unlock();
+                }
                 if (dir.getEntriesConst()) |entries| {
                     _ = &entries;
                     var iter = entries.data.iterator();
@@ -304,13 +325,20 @@ pub fn bustDirCacheRecursive(self: *FileSystemRouter, globalThis: *jsc.JSGlobalO
                             var abs_parts_con = .{ entry.dir, entry.base() };
                             _ = &abs_parts_con;
                             const full_path = vm.transpiler.fs.abs((&abs_parts_con));
-                            _ = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
-                            _ = self.bustDirCacheRecursive(globalThis, full_path);
+                            if (((bun.default_allocator.dupe(u8, full_path)) catch null)) |duped| {
+                                _ = &duped;
+                                if (sub_dirs.append(bun.default_allocator, duped)) |_| {} else |__ce_12| { _ = &__ce_12; _ = bun.default_allocator.free(duped); }
+                            }
                         }
                     }
                 }
             }
-            _ = vm.transpiler.resolver.bustDirCache(path);
+            for (sub_dirs.items) |full_path| {
+                _ = &full_path;
+                _ = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(full_path));
+                _ = self.bustDirCacheRecursive(globalThis, full_path);
+            }
+            _ = vm.transpiler.resolver.bustDirCache(strings.withoutTrailingSlashWindowsPath(path));
     }
 
 pub fn bustDirCache(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) void {
@@ -334,7 +362,7 @@ pub fn reload(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfram
             vm.transpiler.resolver.log = orig_log;
             }
             _ = self.bustDirCache(globalThis);
-            const maybe_root_dir_info = (blk_catch_10: { break :blk_catch_10 ((vm.transpiler.resolver.readDirInfo(self.router.config.dir)) catch |__ce_10| { _ = &__ce_10; const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
+            const maybe_root_dir_info = (blk_catch_14: { break :blk_catch_14 ((vm.transpiler.resolver.readDirInfo(self.router.config.dir)) catch |__ce_14| { _ = &__ce_14; const err_value = log.toJS(globalThis, globalThis.allocator(), "reading root directory");
             _ = arena_.deinit();
             _ = globalThis.allocator().destroy(arena_);
             return globalThis.throwValue(try err_value); }); });
@@ -344,9 +372,19 @@ pub fn reload(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfram
                 return globalThis.throw("Unable to find directory: {s}", .{ self.router.config.dir });
             }
             const root_dir_info = maybe_root_dir_info.?;
-            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = ((allocator.dupe(u8, self.router.config.dir)) catch unreachable), .extensions = ((allocator.dupe(string, self.router.config.extensions)) catch unreachable), .asset_prefix_path = self.router.config.asset_prefix_path })) catch unreachable);
+            var extensions = ((allocator.alloc(string, self.router.config.extensions.len)) catch unreachable);
+            _ = &extensions;
+            var ext_i: usize = 0;
+            _ = &ext_i;
+            for (cp_iter_slice(self.router.config.extensions)) |ext| {
+                _ = &ext;
+                extensions[cp_cast_int(usize, ext_i)] = ((allocator.dupe(u8, ext)) catch unreachable);
+                ext_i = (ext_i + 1);
+            }
+            const asset_prefix_path = ((allocator.dupe(u8, self.router.config.asset_prefix_path)) catch unreachable);
+            var router = ((Router.init(vm.transpiler.fs, allocator, .{ .dir = ((allocator.dupe(u8, self.router.config.dir)) catch unreachable), .extensions = extensions, .asset_prefix_path = asset_prefix_path })) catch unreachable);
             _ = &router;
-            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_14| { _ = &__ce_14; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
+            if (router.loadRoutes((&log), root_dir_info, Resolver, (&vm.transpiler.resolver), router.config.dir)) |_| {} else |__ce_20| { _ = &__ce_20; const err_value = log.toJS(globalThis, globalThis.allocator(), "loading routes");
             _ = arena_.deinit();
             _ = globalThis.allocator().destroy(arena_);
             return globalThis.throwValue(try err_value); }
@@ -406,7 +444,7 @@ pub fn @"match"(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject, callfr
                 _ = path.deinit();
                 return JSValue.jsNull();
             }
-            const url_path = (blk_catch_16: { break :blk_catch_16 ((URLPath.parse(path.slice())) catch |e| { _ = &e; return globalThis.throw("{s} parsing path: {s}", .{ @errorName(e), path.slice() }); }); });
+            const url_path = (blk_catch_22: { break :blk_catch_22 ((URLPath.parse(path.slice())) catch |e| { _ = &e; return globalThis.throw("{s} parsing path: {s}", .{ @errorName(e), path.slice() }); }); });
             var params = Router.Param.List{  };
             _ = &params;
             var params_guard = DeinitWithAllocGuard(Router.Param.List){ .ptr = (&params), .allocator = globalThis.allocator() };
@@ -452,8 +490,8 @@ pub fn getRoutes(self: *FileSystemRouter, globalThis: *jsc.JSGlobalObject) bun.J
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_0 = names.len;
-                while (i < __end_0) : (i += 1) {
+                const __end_3 = names.len;
+                while (i < __end_3) : (i += 1) {
                     name_strings[cp_cast_int(usize, i)] = ZigString.init(names[@as(usize, @intCast(i))]).withEncoding();
                     paths_strings[cp_cast_int(usize, i)] = ZigString.init(paths[@as(usize, @intCast(i))]).withEncoding();
                 }
@@ -534,8 +572,8 @@ pub fn create(self: *QueryObjectCreator, obj: *JSObject, global: *JSGlobalObject
                     {
                         var i: i32 = 0;
                         _ = &i;
-                        const __end_1 = entry.values.len;
-                        while (i < __end_1) : (i += 1) {
+                        const __end_4 = entry.values.len;
+                        while (i < __end_4) : (i += 1) {
                             values[cp_cast_int(usize, i)] = ZigString.init(entry.values[@as(usize, @intCast(i))]).withEncoding();
                         }
                     }
@@ -580,8 +618,8 @@ pub fn init(allocator: std.mem.Allocator, match_: Router.Match, origin: ?*jsc.Re
                 {
                     var idx: i32 = 0;
                     _ = &idx;
-                    const __end_2 = values.len;
-                    while (idx < __end_2) : (idx += 1) {
+                    const __end_5 = values.len;
+                    while (idx < __end_5) : (idx += 1) {
                         if (bun.rangeOfSliceInBuffer(values[@as(usize, @intCast(idx))], match_.pathname)) |r| {
                             _ = &r;
                             values[cp_cast_int(usize, idx)] = owned_pathname[r[0]..][0..r[1]];

@@ -77,7 +77,7 @@ export @extern struct SQLDataCellTypedArray {
     pub fn byteSlice(): []u8 {
         const ptr_opt = _.head_ptr;
         if (ptr_opt == null) return empty_u8[0..0];
-        return unsafe { ptr_opt.?[0.._.len] };
+        return unsafe { ptr_opt.?[0.._.byte_len] };
     }
 }
 

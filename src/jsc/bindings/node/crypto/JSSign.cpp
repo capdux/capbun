@@ -204,7 +204,6 @@ void updateWithBufferView(JSGlobalObject* globalObject, JSSign* sign, JSC::JSArr
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
 
     if (bufferView->isDetached()) {
-        throwTypeError(globalObject, scope, "Buffer is detached"_s);
         return;
     }
 

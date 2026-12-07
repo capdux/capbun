@@ -23,6 +23,7 @@
 #define UWS_USE_LIBDEFLATE 1
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 /* We always define these options no matter if ZLIB is enabled or not */
@@ -78,11 +79,74 @@ namespace uWS {
 
 namespace uWS {
 
+struct FallibleBuffer {
+    char *ptr = nullptr;
+    size_t len = 0;
+    size_t cap = 0;
+
+    FallibleBuffer() = default;
+    ~FallibleBuffer() {
+        free(ptr);
+    }
+    FallibleBuffer(const FallibleBuffer &) = delete;
+    FallibleBuffer &operator=(const FallibleBuffer &) = delete;
+
+    size_t length() const { return len; }
+    char *data() { return ptr; }
+    const char *data() const { return ptr; }
+
+    void clear() {
+        len = 0;
+    }
+
+    bool reserve(size_t needed) {
+        if (needed <= cap) {
+            return true;
+        }
+        size_t doubled = (cap <= SIZE_MAX / 2) ? cap * 2 : needed;
+        size_t newCap = doubled > needed ? doubled : needed;
+        char *newPtr = (char *) realloc(ptr, newCap);
+        if (!newPtr && newCap > needed) {
+            newCap = needed;
+            newPtr = (char *) realloc(ptr, newCap);
+        }
+        if (!newPtr) {
+            return false;
+        }
+        ptr = newPtr;
+        cap = newCap;
+        return true;
+    }
+
+    bool append(const char *src, size_t n) {
+        if (n == 0) {
+            return true;
+        }
+        if (len > SIZE_MAX - n) {
+            return false;
+        }
+        if (!reserve(len + n)) {
+            return false;
+        }
+        memcpy(ptr + len, src, n);
+        len += n;
+        return true;
+    }
+
+    bool resize(size_t newLen) {
+        if (!reserve(newLen)) {
+            return false;
+        }
+        len = newLen;
+        return true;
+    }
+};
+
 /* Do not compile this module if we don't want it */
 #if defined(UWS_NO_ZLIB) || defined(UWS_MOCK_ZLIB)
 struct ZlibContext {};
 struct InflationStream {
-    std::optional<std::string_view> inflate(ZlibContext * /*zlibContext*/, std::string_view compressed, size_t maxPayloadLength, bool /*reset*/) {
+    std::optional<std::string_view> inflate(ZlibContext * /*zlibContext*/, std::string_view compressed, size_t maxPayloadLength, bool /*reset*/, bool * /*tooBig*/ = nullptr, bool * /*oom*/ = nullptr) {
         return compressed.substr(0, std::min(maxPayloadLength, compressed.length()));
     }
     InflationStream(CompressOptions /*compressOptions*/) {
@@ -104,7 +168,7 @@ struct ZlibContext {
      * We need to have two classes to allow inflation followed
      * by many deflations without modifying the inflation */
     std::string dynamicDeflationBuffer;
-    std::string dynamicInflationBuffer;
+    FallibleBuffer dynamicInflationBuffer;
     char *deflationBuffer;
     char *inflationBuffer;
 
@@ -146,6 +210,9 @@ struct DeflationStream {
 
         /* Memory usage is given by 2 ^ (windowBits + 2) + 2 ^ (memLevel + 9) */
         int windowBits = -(int) ((compressOptions & _COMPRESSOR_MASK) >> 4), memLevel = compressOptions & 0xF;
+        if (windowBits == -8) {
+            windowBits = -9;
+        }
 
         //printf("windowBits: %d, memLevel: %d\n", windowBits, memLevel);
 
@@ -158,19 +225,6 @@ struct DeflationStream {
          * cannot mutate data mid-compression and cause out-of-bounds reads/writes. */
         std::string snapshot(raw.data(), raw.length());
         std::string_view safeRaw(snapshot);
-
-#ifdef UWS_USE_LIBDEFLATE
-        /* Run a fast path in case of shared_compressor */
-        if (reset) {
-            size_t written = 0;
-            written = libdeflate_deflate_compress(zlibContext->compressor, safeRaw.data(), safeRaw.length(), reset_buffer, 4096);
-
-            if (written) {
-                memcpy(&reset_buffer[written], "\x00", 1);
-                return std::string_view((char *) reset_buffer, written + 1);
-            }
-        }
-#endif
 
         /* Odd place to clear this one, fix */
         zlibContext->dynamicDeflationBuffer.clear();
@@ -208,9 +262,10 @@ struct DeflationStream {
 
         /* Note: We will get an interger overflow resulting in heap buffer overflow if Z_BUF_ERROR is returned
          * from passing 0 as avail_in. Therefore we must not deflate an empty string */
+        size_t out_len = DEFLATE_OUTPUT_CHUNK - deflationStream.avail_out;
         return {
             zlibContext->deflationBuffer,
-            DEFLATE_OUTPUT_CHUNK - deflationStream.avail_out - 4
+            out_len >= 4 ? out_len - 4 : 0
         };
     }
 
@@ -235,7 +290,7 @@ struct InflationStream {
     }
 
     /* Zero length inflates are possible and valid */
-    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset, bool *tooBig = nullptr) {
+    std::optional<std::string_view> inflate(ZlibContext *zlibContext, std::string_view compressed, size_t maxPayloadLength, bool reset, bool *tooBig = nullptr, bool *oom = nullptr) {
 
 #ifdef UWS_USE_LIBDEFLATE
         /* The libdeflate fast path is stateless: it cannot resolve back-references into a
@@ -280,6 +335,7 @@ struct InflationStream {
         inflationStream.avail_in = (unsigned int) compressed.length();
 
         int err;
+        bool allocFailed = false;
         do {
             inflationStream.next_out = (Bytef *) zlibContext->inflationBuffer;
             inflationStream.avail_out = LARGE_BUFFER_SIZE;
@@ -289,7 +345,10 @@ struct InflationStream {
                 break;
             }
 
-            zlibContext->dynamicInflationBuffer.append(zlibContext->inflationBuffer, LARGE_BUFFER_SIZE - inflationStream.avail_out);
+            if (!zlibContext->dynamicInflationBuffer.append(zlibContext->inflationBuffer, LARGE_BUFFER_SIZE - inflationStream.avail_out)) {
+                allocFailed = true;
+                break;
+            }
 
 
         } while (inflationStream.avail_out == 0 && zlibContext->dynamicInflationBuffer.length() <= maxPayloadLength);
@@ -301,6 +360,11 @@ struct InflationStream {
         /* Restore the bytes we used for the tail */
         memcpy(tailLocation, preTailBytes, 4);
 
+        if (allocFailed) {
+            if (oom) *oom = true;
+            return std::nullopt;
+        }
+
         if ((err != Z_BUF_ERROR && err != Z_OK && err != Z_STREAM_END) || zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {
             if (tooBig && zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {
                 *tooBig = true;
@@ -309,7 +373,10 @@ struct InflationStream {
         }
 
         if (zlibContext->dynamicInflationBuffer.length()) {
-            zlibContext->dynamicInflationBuffer.append(zlibContext->inflationBuffer, LARGE_BUFFER_SIZE - inflationStream.avail_out);
+            if (!zlibContext->dynamicInflationBuffer.append(zlibContext->inflationBuffer, LARGE_BUFFER_SIZE - inflationStream.avail_out)) {
+                if (oom) *oom = true;
+                return std::nullopt;
+            }
 
             /* Let's be strict about the max size */
             if (zlibContext->dynamicInflationBuffer.length() > maxPayloadLength) {

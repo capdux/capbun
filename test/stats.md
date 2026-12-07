@@ -24,6 +24,25 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-08 Batch 1035A–1073A 实测新增转绿（`debug` 实测，累计 `1,921` 绿 + `345` 冻结 = `2,266 / 2,339 (96.9%)`，剩余 `73`）**：
+  - `test/js/bun/websocket/websocket-server-permessage-deflate.test.ts` (61 pass, 0 fail, `debug` 9.75s)
+  - `test/js/bun/util/inspect.test.js` (104 pass, 0 fail, `debug` 22.05s)
+  - `test/js/node/http2/node-http2-client-close.test.ts` (73 pass, 0 fail, `debug` 12.99s)
+  - `test/js/bun/util/filesystem_router.test.ts` (50 pass, 0 fail, `debug` 69.25s)
+  - `test/js/sql/postgres-binary-array-bounds.test.ts` (7 pass, 0 fail, `debug` 9.41s)
+  - `test/js/sql/postgres-infinity-date.test.ts` (14 pass, 0 fail, `debug` 5.56s)
+  - `test/js/web/streams/readable-stream-terminal-barrier-release.test.ts` (2 pass, 0 fail, `debug` 6.14s)
+- **2026-12-07 Batch 953A–1020R 实测新增转绿（`debug` 实测，累计 `1,914` 绿 + `345` 冻结 = `2,259 / 2,339 (96.6%)`，剩余 `80`）**：
+  - `test/js/node/crypto/node-crypto.test.js` (217 pass, 0 fail, `debug` 17.58s)
+  - `test/js/bun/http/proxy-stress-lifecycle.test.ts` (93 pass, 0 fail, `debug` 21.64s)
+  - `test/js/node/http/node-http-parser.test.ts` (0 fail, `debug`)
+  - `test/js/web/workers/worker.test.ts` (43 pass, 0 fail, `debug` 91.76s)
+  - `test/bundler/css/wpt/color-computed-rgb.test.ts` (94 pass, 0 fail, `debug` 16.73s)
+  - `test/js/node/missing-module.test.js` (9 pass, 0 fail, `debug` 8.54s)
+  - `test/js/bun/s3/s3-upload-memory.test.ts` (2 pass, 0 fail, `debug` 8.19s — 从冻结区解锁全绿)
+  - `test/js/web/websocket/websocket-client-short-read.test.ts` (84 pass, 0 fail, `debug` 13.33s)
+  - `test/js/bun/util/stringWidth.test.ts` (178 pass, 0 fail, `debug` 11.56s)
+  - （复测归位 0 fail：`test/js/bun/globals.test.js` 20/20、`test/js/bun/shell/commands/cp.test.ts` 11/11+30s、`test/js/bun/shell/pipeline_stack.test.ts` 63/63）
 - **2026-12-07 Batch 949R 扫测 & 实测新增转绿（`debug` 实测，累计 `1,906` 绿 + `346` 冻结 = `2,252 / 2,339 (96.3%)`，剩余 `87`）**：
   - `test/js/node/crypto/crypto-hmac-algorithm.test.ts` (5 pass, 0 fail, `debug` 25.53s 含下十二项)
   - `test/js/node/crypto/crypto.hmac.test.ts` (74 pass, 0 fail)

@@ -538,11 +538,19 @@ pub struct RuntimeTranspilerCache {
         input_hash: u64,
     ): PathZ! {
         const cache_dir = getCacheDir(buf)?;
+        if (cache_dir.len + 1 >= buf.len) return error.NameTooLong;
         buf[cache_dir.len] = std.fs.path.sep;
-        const cache_filename_len = writeCacheFilename(buf[cache_dir.len + 1 ..], input_hash)?;
+        const cache_filename_len = writeCacheFilename(buf[cache_dir.len + 1 .. buf.len - 1], input_hash)?;
         buf[cache_dir.len + 1 + cache_filename_len] = 0;
 
         return buf[0 .. cache_dir.len + 1 + cache_filename_len :0];
+    }
+
+    static fn checkedCacheDir(parts: []const []const u8, buf: *bun.PathBuffer, max_cache_filename_len: usize): [:0]const u8 {
+        const path = bun.fs.FileSystem.instance.absBufChecked(parts, buf[0 .. buf.len - 1]) ?? return "";
+        if (path.len + 1 + max_cache_filename_len >= bun.MAX_PATH_BYTES) return "";
+        buf[path.len] = 0;
+        return buf[0..path.len :0];
     }
 
     static fn reallyGetCacheDir(buf: *bun.PathBuffer): [:0]const u8 {
@@ -550,20 +558,24 @@ pub struct RuntimeTranspilerCache {
             bun_debug_restore_from_cache = bun.env_var.BUN_DEBUG_ENABLE_RESTORE_FROM_TRANSPILER_CACHE.get();
         }
 
+        const max_cache_filename_len: usize = if (comptime bun.Environment.allow_assert) 27 else 21;
+
         if (dir := bun.env_var.BUN_RUNTIME_TRANSPILER_CACHE_PATH.get()) {
             if (dir.len == 0 || (dir.len == 1 && dir[0] == '0')) {
                 return "";
             }
+            if (dir.len + 1 + max_cache_filename_len >= bun.MAX_PATH_BYTES) {
+                return "";
+            }
 
-            const len = @min(dir.len, bun.MAX_PATH_BYTES - 1);
-            @memcpy(buf[0..len], dir[0..len]);
-            buf[len] = 0;
-            return buf[0..len :0];
+            @memcpy(buf[0..dir.len], dir);
+            buf[dir.len] = 0;
+            return buf[0..dir.len :0];
         }
 
         if (dir := bun.env_var.XDG_CACHE_HOME.get()) {
             const parts: []const []const u8 = &[ dir, "bun", "@t@" ];
-            return bun.fs.FileSystem.instance.absBufZ(parts, buf);
+            return checkedCacheDir(parts, buf, max_cache_filename_len);
         }
 
         if (comptime bun.Environment.isMac) {
@@ -577,19 +589,16 @@ pub struct RuntimeTranspilerCache {
                     "bun",
                     "@t@",
                 ];
-                return bun.fs.FileSystem.instance.absBufZ(parts, buf);
+                return checkedCacheDir(parts, buf, max_cache_filename_len);
             }
         }
 
         if (dir := bun.env_var.HOME.get()) {
             const parts: []const []const u8 = &[ dir, ".bun", "install", "cache", "@t@" ];
-            return bun.fs.FileSystem.instance.absBufZ(parts, buf);
+            return checkedCacheDir(parts, buf, max_cache_filename_len);
         }
 
-        {
-            const parts: []const []const u8 = &[ bun.fs.FileSystem.RealFS.tmpdirPath(), "bun", "@t@" ];
-            return bun.fs.FileSystem.instance.absBufZ(parts, buf);
-        }
+        return "";
     }
 
     // Only do this at most once per-thread.
@@ -650,9 +659,14 @@ pub struct RuntimeTranspilerCache {
         let metadata_bytes_buf: [metadata_bytes_buf_size]u8 = undefined;
         const path_z = cache_file_path.sliceAssumeZ();
         let file_guard = CacheFileGuard{
-            fd: bun.sys.open(path_z, bun.O.RDONLY, 0).unwrap()?,
+            fd: bun.sys.open(path_z, bun.O.RDONLY | (if (comptime bun.Environment.isPosix) bun.O.NONBLOCK else 0), 0).unwrap()?,
             path_z: path_z,
         };
+
+        const st = bun.sys.fstat(file_guard.fd).unwrap()?;
+        if (!bun.S.ISREG(@intCast(st.mode))) {
+            return error.NotFile;
+        }
 
         const file = file_guard.fd.stdFile();
         const metadata_bytes = file.preadAll(&metadata_bytes_buf, 0)?;

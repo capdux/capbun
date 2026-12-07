@@ -203,7 +203,13 @@ pub export fn Bun__reportUnhandledError(globalObject: *JSGlobalObject, value: JS
 
 pub export fn Bun__queueTaskConcurrently(global: *JSGlobalObject, task: *jsc.CppTask) callconv(.c) void {
         _ = jsc.markBinding(@src());
-        _ = global.bunVMConcurrently().eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.create(jsc.Task.init(task)));
+        var vm = global.bunVMConcurrently();
+        _ = &vm;
+        if ((vm.handle != null)) {
+            _ = vm.handleRef().postCppTask(task);
+            return;
+        }
+        _ = vm.eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.create(jsc.Task.init(task)));
 }
 
 pub export fn Bun__handleRejectedPromise(global: *JSGlobalObject, promise: *jsc.JSPromise) callconv(.c) void {

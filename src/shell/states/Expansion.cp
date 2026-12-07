@@ -358,6 +358,7 @@ pub struct ShellGlobTask {
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         while (!(_.state == .done || _.state == .@"err")) {
             switch (_.state) {
                 .normal => {
@@ -576,6 +577,7 @@ pub struct ShellGlobTask {
                         .err e => {
                             io.deref();
                             _.base.throw(&bun.shell.ShellErr.newSys(e));
+                            _.base.interpreter.rejectWithPendingException();
                             return .failed;
                         },
                     };
@@ -610,6 +612,7 @@ pub struct ShellGlobTask {
                             .err e => {
                                 io.deref();
                                 _.base.throw(&bun.shell.ShellErr.newSys(e));
+                                _.base.interpreter.rejectWithPendingException();
                                 return .failed;
                             },
                         };
@@ -749,6 +752,11 @@ pub struct ShellGlobTask {
         log("{f} onGlobWalkDone", .{_});
         if (comptime bun.Environment.allow_assert) {
             assert(_.child_state == .glob);
+        }
+        if (_.base.interpreter.flags.failed) {
+            _.child_state.glob.walker.deinit(true);
+            _.child_state = .idle;
+            return .failed;
         }
 
         let walk_err = brk: {

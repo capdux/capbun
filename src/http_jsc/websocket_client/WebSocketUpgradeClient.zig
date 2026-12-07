@@ -681,6 +681,43 @@ pub fn freeSSLConfig(config: *SSLConfig) callconv(.c) void {
         _ = bun.default_allocator.destroy(config);
 }
 
+pub fn NewHandshakeCompletionTask(comptime Client: type) type {
+        return struct {
+    client: *Client,
+    overflow: []u8,
+    deflate_result: TopDeflateNegotiationResult,
+    status_code: i32,
+    task: jsc.AnyTask,
+
+pub fn run(self: *@This()) void {
+            const client = self.client;
+            var _guard_deref = DerefGuard(Client){ .ptr = client };
+            _ = &_guard_deref;
+            var ___guard_deref_moved = false; _ = &___guard_deref_moved;
+            defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
+            const overflow = self.overflow;
+            const deflate_result = self.deflate_result;
+            const status_code = self.status_code;
+            _ = bun.default_allocator.destroy(self);
+            if ((status_code != 101)) {
+                if ((client.outgoing_websocket == null)) {
+                    if ((!client.tcp.isClosed())) {
+                        _ = client.tcp.close(.failure);
+                    }
+                    return;
+                }
+                var msg_buf: [64]u8 = undefined;
+                _ = &msg_buf;
+                const msg = (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&msg_buf), "Expected 101 status code: {d}", .{ status_code })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 "Expected 101 status code"; }); });
+                _ = client.terminateWithReason(ErrorCode.expected_101_status_code, msg);
+                return;
+            }
+            _ = client.completeHandshake(overflow, deflate_result);
+    }
+    pub const Handle = jsc.AnyTask.New(@This(), run);
+};
+}
+
 pub fn NewHTTPUpgradeClient(comptime ssl: bool) type {
         return struct {
     ref_count: RefCount,
@@ -1249,7 +1286,7 @@ pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
                             _ = self.terminate(ErrorCode.invalid_response);
                             return;
                         }
-                        if (((self.read_length + body.len) > MAX_RESPONSE_HEADER_BYTES)) {
+                        if ((body.len > MAX_RESPONSE_HEADER_BYTES)) {
                             _ = self.terminate(ErrorCode.headers_too_large);
                             return;
                         }
@@ -1266,12 +1303,12 @@ pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
                 }
                 return; }); });
                 const bytes_read = @as(usize, @intCast(response.bytes_read));
-                if (((self.read_length + bytes_read) > MAX_RESPONSE_HEADER_BYTES)) {
-                    _ = self.terminate(ErrorCode.headers_too_large);
-                    return;
-                }
-                self.read_length = (self.read_length + bytes_read);
                 if ((((response.status_code >= 100) and (response.status_code < 200)) and (response.status_code != 101))) {
+                    if (((self.read_length + bytes_read) > MAX_RESPONSE_HEADER_BYTES)) {
+                        _ = self.terminate(ErrorCode.headers_too_large);
+                        return;
+                    }
+                    self.read_length = (self.read_length + bytes_read);
                     consumed = (consumed + bytes_read);
                     body = body[bytes_read..];
                     if ((body.len == 0)) {
@@ -1279,6 +1316,10 @@ pub fn handleUpgradeResponseData(self: *@This(), data: []const u8) void {
                         return;
                     }
                     continue;
+                }
+                if ((bytes_read > MAX_RESPONSE_HEADER_BYTES)) {
+                    _ = self.terminate(ErrorCode.headers_too_large);
+                    return;
                 }
                 _ = self.processResponse(response, body[bytes_read..]);
                 return;
@@ -1517,6 +1558,14 @@ pub fn processResponse(self: *@This(), response: PicoHTTP.Response, remain_buf: 
                 _ = self.tcp.pauseStream();
                 if (self.outgoing_websocket) |ws| {
                     _ = &ws;
+                    if (ws.hasHandshakeListeners()) {
+                        const task = bun.handleOom(bun.default_allocator.create(HandshakeCompletionTask));
+                        task.* = HandshakeCompletionTask{ .client = self, .overflow = empty_u8[0..0], .deflate_result = deflate_result, .status_code = @as(i32, @intCast(response.status_code)), .task = HandshakeCompletionTask.Handle.init(task) };
+                        _ = self.ref();
+                        _ = jsc.VirtualMachine.get().eventLoop().enqueueTask(jsc.Task.init((&task.task)));
+                        _ = HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
+                        return;
+                    }
                     _ = HTTPClient.dispatchHandshakeEvent(ws, response, remain_buf);
                 }
                 var msg_buf: [64]u8 = undefined;
@@ -1732,16 +1781,28 @@ else => {
                 overflow = (blk_catch_23: { break :blk_catch_23 ((bun.default_allocator.alloc(u8, overflow_len)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 bun.outOfMemory(); }); });
                 _ = @memcpy(overflow, remain_buf);
             }
-            var _guard_overflow = FreeGuard(u8){ .allocator = bun.default_allocator, .slice = (if ((overflow_len > 0)) overflow else null) };
-            _ = &_guard_overflow;
-            var ___guard_overflow_moved = false; _ = &___guard_overflow_moved;
-            defer if (!___guard_overflow_moved) { ___guard_overflow_moved = true; const __T = @TypeOf(_guard_overflow); if (@typeInfo(__T) == .optional) { if (_guard_overflow) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_overflow.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_overflow; _drop_val.__cp_deinit(); } };
             self.state = .done;
             _ = self.tcp.pauseStream();
             if (self.outgoing_websocket) |ws_handshake| {
                 _ = &ws_handshake;
+                if (ws_handshake.hasHandshakeListeners()) {
+                    const task = bun.handleOom(bun.default_allocator.create(HandshakeCompletionTask));
+                    task.* = HandshakeCompletionTask{ .client = self, .overflow = overflow, .deflate_result = deflate_result, .status_code = @as(i32, @intCast(response.status_code)), .task = HandshakeCompletionTask.Handle.init(task) };
+                    _ = self.ref();
+                    _ = jsc.VirtualMachine.get().eventLoop().enqueueTask(jsc.Task.init((&task.task)));
+                    _ = HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
+                    return;
+                }
                 _ = HTTPClient.dispatchHandshakeEvent(ws_handshake, response, overflow);
             }
+            _ = self.completeHandshake(overflow, deflate_result);
+    }
+
+pub fn completeHandshake(self: *@This(), overflow: []u8, deflate_result: TopDeflateNegotiationResult) void {
+            var _guard_overflow = FreeGuard(u8){ .allocator = bun.default_allocator, .slice = (if ((overflow.len > 0)) overflow else null) };
+            _ = &_guard_overflow;
+            var ___guard_overflow_moved = false; _ = &___guard_overflow_moved;
+            defer if (!___guard_overflow_moved) { ___guard_overflow_moved = true; const __T = @TypeOf(_guard_overflow); if (@typeInfo(__T) == .optional) { if (_guard_overflow) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_overflow.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_overflow; _drop_val.__cp_deinit(); } };
             if (self.proxy) |*p| {
                 _ = &p;
                 if ((p.*).getTunnel()) |tunnel| {
@@ -1892,6 +1953,7 @@ pub fn exportAll() void {
     pub const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
+    pub const HandshakeCompletionTask = NewHandshakeCompletionTask(@This());
     pub const Socket = uws.NewSocketHandler(ssl);
     pub const DeflateNegotiationResult = TopDeflateNegotiationResult;
     pub const State = UpgradeState;

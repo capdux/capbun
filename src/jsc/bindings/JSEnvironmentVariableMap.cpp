@@ -16,6 +16,7 @@
 #include <JavaScriptCore/SubspaceInlines.h>
 
 #include "BunClientData.h"
+#include "ErrorCode.h"
 #include "wtf/Compiler.h"
 #include "wtf/Forward.h"
 #include "WebCoreJSBuiltins.h"
@@ -341,18 +342,25 @@ JSC_DEFINE_HOST_FUNCTION(jsEditWindowsEnvVar, (JSGlobalObject * global, JSC::Cal
 }
 #endif
 
-class JSEnvironmentVariableMap final : public JSC::JSNonFinalObject {
+class JSEnvironmentVariableMap final : public JSC::JSDestructibleObject {
 public:
-    using Base = JSC::JSNonFinalObject;
-    static constexpr unsigned StructureFlags = Base::StructureFlags | JSC::OverridesPut;
+    using Base = JSC::JSDestructibleObject;
+    static constexpr JSC::DestructionMode needsDestruction = NeedsDestruction;
+    static constexpr unsigned StructureFlags = Base::StructureFlags | JSC::OverridesPut | JSC::OverridesGetOwnPropertySlot | JSC::OverridesGetOwnPropertyNames | JSC::InterceptsGetOwnPropertySlotByIndexEvenWhenLengthIsNotZero;
 
     DECLARE_INFO;
 
-    template<typename CellType, JSC::SubspaceAccess>
+    template<typename, JSC::SubspaceAccess mode>
     static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
     {
-        STATIC_ASSERT_ISO_SUBSPACE_SHARABLE(JSEnvironmentVariableMap, Base);
-        return &vm.plainObjectSpace();
+        if constexpr (mode == JSC::SubspaceAccess::Concurrently)
+            return nullptr;
+        return WebCore::subspaceForImpl<JSEnvironmentVariableMap, WebCore::UseCustomHeapCellType::No>(
+            vm,
+            [](auto& spaces) { return spaces.m_clientSubspaceForJSEnvironmentVariableMap.get(); },
+            [](auto& spaces, auto&& space) { spaces.m_clientSubspaceForJSEnvironmentVariableMap = std::forward<decltype(space)>(space); },
+            [](auto& spaces) { return spaces.m_subspaceForJSEnvironmentVariableMap.get(); },
+            [](auto& spaces, auto&& space) { spaces.m_subspaceForJSEnvironmentVariableMap = std::forward<decltype(space)>(space); });
     }
 
     static JSC::Structure* createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSValue prototype)
@@ -360,30 +368,95 @@ public:
         return JSC::Structure::create(vm, globalObject, prototype, JSC::TypeInfo(JSC::ObjectType, StructureFlags), info());
     }
 
-    static JSEnvironmentVariableMap* create(JSC::VM& vm, JSC::Structure* structure)
+    static JSEnvironmentVariableMap* create(JSC::VM& vm, JSC::Structure* structure, RefPtr<SharedEnvStore>&& sharedStore = nullptr)
     {
-        JSEnvironmentVariableMap* ptr = new (NotNull, JSC::allocateCell<JSEnvironmentVariableMap>(vm)) JSEnvironmentVariableMap(vm, structure);
+        JSEnvironmentVariableMap* ptr = new (NotNull, JSC::allocateCell<JSEnvironmentVariableMap>(vm)) JSEnvironmentVariableMap(vm, structure, WTF::move(sharedStore));
         ptr->finishCreation(vm);
         return ptr;
     }
 
+    static void destroy(JSC::JSCell* cell)
+    {
+        static_cast<JSEnvironmentVariableMap*>(cell)->~JSEnvironmentVariableMap();
+    }
+
+    void attachSharedStore(Ref<SharedEnvStore>&& sharedStore)
+    {
+        m_sharedStore = WTF::move(sharedStore);
+    }
+
+    static bool getOwnPropertySlot(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::PropertySlot& slot);
+    static bool getOwnPropertySlotByIndex(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, unsigned propertyName, JSC::PropertySlot& slot);
     static bool put(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::JSValue value, JSC::PutPropertySlot& slot);
+    static bool putByIndex(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, unsigned propertyName, JSC::JSValue value, bool shouldThrow);
     static bool deleteProperty(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::DeletePropertySlot& slot);
+    static bool deletePropertyByIndex(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, unsigned propertyName);
+    static void getOwnPropertyNames(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyNameArrayBuilder& propertyNames, JSC::DontEnumPropertiesMode mode);
+    static bool defineOwnProperty(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, const JSC::PropertyDescriptor& descriptor, bool shouldThrow);
 
 private:
-    JSEnvironmentVariableMap(JSC::VM& vm, JSC::Structure* structure)
+    JSEnvironmentVariableMap(JSC::VM& vm, JSC::Structure* structure, RefPtr<SharedEnvStore>&& sharedStore)
         : Base(vm, structure)
+        , m_sharedStore(WTF::move(sharedStore))
     {
     }
+
+    RefPtr<SharedEnvStore> m_sharedStore;
 };
 
 const ClassInfo JSEnvironmentVariableMap::s_info = { "Object"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSEnvironmentVariableMap) };
+
+bool JSEnvironmentVariableMap::getOwnPropertySlot(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::PropertySlot& slot)
+{
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
+    if (thisObject->m_sharedStore && !propertyName.isSymbol()) {
+        if (auto value = thisObject->m_sharedStore->get(propertyName.publicName())) {
+            slot.setValue(thisObject, 0, jsString(globalObject->vm(), *value));
+            return true;
+        }
+        return false;
+    }
+    return Base::getOwnPropertySlot(object, globalObject, propertyName, slot);
+}
+
+bool JSEnvironmentVariableMap::getOwnPropertySlotByIndex(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, unsigned propertyName, JSC::PropertySlot& slot)
+{
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
+    if (thisObject->m_sharedStore) {
+        return getOwnPropertySlot(object, globalObject, Identifier::from(globalObject->vm(), propertyName), slot);
+    }
+    return Base::getOwnPropertySlotByIndex(object, globalObject, propertyName, slot);
+}
 
 bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::JSValue value, JSC::PutPropertySlot& slot)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto* thisObject = static_cast<JSEnvironmentVariableMap*>(cell);
+
+    if (slot.thisValue() != cell) {
+        RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, value, slot));
+    }
+
+    if (propertyName.isSymbol()) {
+        JSC::throwTypeError(globalObject, scope, "Cannot convert a Symbol value to a string"_s);
+        return false;
+    }
+
+    WTF::String str = value.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, false);
+
+    if (thisObject->m_sharedStore) {
+        if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
+            if (str == "0"_s || str == "false"_s) {
+                Bun__setTLSRejectUnauthorizedValue(0);
+            } else {
+                Bun__setTLSRejectUnauthorizedValue(1);
+            }
+        }
+        thisObject->m_sharedStore->set(propertyName.publicName(), str);
+        return true;
+    }
 
     if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s && !thisObject->getDirect(vm, propertyName)) {
         bool extensible = thisObject->isExtensible(globalObject);
@@ -397,11 +470,37 @@ bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globa
         }
     }
 
-    RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, value, slot));
+    RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, JSC::jsString(vm, str), slot));
+}
+
+bool JSEnvironmentVariableMap::putByIndex(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, unsigned propertyName, JSC::JSValue value, bool shouldThrow)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(cell);
+
+    WTF::String str = value.toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, false);
+
+    if (thisObject->m_sharedStore) {
+        thisObject->m_sharedStore->set(Identifier::from(vm, propertyName).string(), str);
+        return true;
+    }
+
+    RELEASE_AND_RETURN(scope, Base::putByIndex(cell, globalObject, propertyName, JSC::jsString(vm, str), shouldThrow));
 }
 
 bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, JSC::DeletePropertySlot& slot)
 {
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(cell);
+    if (thisObject->m_sharedStore && !propertyName.isSymbol()) {
+        if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
+            Bun__setTLSRejectUnauthorizedValue(-1);
+        }
+        thisObject->m_sharedStore->remove(propertyName.publicName());
+        return true;
+    }
+
     if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
         VM& vm = globalObject->vm();
         Bun__setTLSRejectUnauthorizedValue(-1);
@@ -410,6 +509,82 @@ bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalOb
         Base::deleteProperty(cell, globalObject, privateName, privateSlot);
     }
     return Base::deleteProperty(cell, globalObject, propertyName, slot);
+}
+
+bool JSEnvironmentVariableMap::deletePropertyByIndex(JSC::JSCell* cell, JSC::JSGlobalObject* globalObject, unsigned propertyName)
+{
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(cell);
+    if (thisObject->m_sharedStore) {
+        JSC::DeletePropertySlot slot;
+        return deleteProperty(cell, globalObject, Identifier::from(globalObject->vm(), propertyName), slot);
+    }
+    return Base::deletePropertyByIndex(cell, globalObject, propertyName);
+}
+
+void JSEnvironmentVariableMap::getOwnPropertyNames(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyNameArrayBuilder& propertyNames, JSC::DontEnumPropertiesMode mode)
+{
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
+    if (thisObject->m_sharedStore) {
+        VM& vm = globalObject->vm();
+        auto keys = thisObject->m_sharedStore->keys();
+        for (const auto& key : keys) {
+            propertyNames.add(Identifier::fromString(vm, key));
+        }
+        if (mode == JSC::DontEnumPropertiesMode::Include) {
+            Base::getOwnPropertyNames(object, globalObject, propertyNames, mode);
+        }
+        return;
+    }
+    Base::getOwnPropertyNames(object, globalObject, propertyNames, mode);
+}
+
+bool JSEnvironmentVariableMap::defineOwnProperty(JSC::JSObject* object, JSC::JSGlobalObject* globalObject, JSC::PropertyName propertyName, const JSC::PropertyDescriptor& descriptor, bool shouldThrow)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (propertyName.isSymbol()) {
+        if (shouldThrow) {
+            JSC::throwTypeError(globalObject, scope, "Cannot convert a Symbol value to a string"_s);
+        }
+        return false;
+    }
+
+    if (descriptor.isAccessorDescriptor()) {
+        if (shouldThrow) {
+            scope.throwException(globalObject, Bun::createError(globalObject, Bun::ErrorCode::ERR_INVALID_OBJECT_DEFINE_PROPERTY, "'process.env' does not accept an accessor(getter/setter) descriptor"_s));
+        }
+        return false;
+    }
+
+    auto* thisObject = static_cast<JSEnvironmentVariableMap*>(object);
+    if (thisObject->m_sharedStore) {
+        if (descriptor.value()) {
+            WTF::String str = descriptor.value().toWTFString(globalObject);
+            RETURN_IF_EXCEPTION(scope, false);
+            if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
+                if (str == "0"_s || str == "false"_s) {
+                    Bun__setTLSRejectUnauthorizedValue(0);
+                } else {
+                    Bun__setTLSRejectUnauthorizedValue(1);
+                }
+            }
+            thisObject->m_sharedStore->set(propertyName.publicName(), str);
+        } else if (!thisObject->m_sharedStore->get(propertyName.publicName()).has_value()) {
+            thisObject->m_sharedStore->set(propertyName.publicName(), emptyString());
+        }
+        return true;
+    }
+
+    if (descriptor.value()) {
+        WTF::String str = descriptor.value().toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        JSC::PropertyDescriptor stringDescriptor = descriptor;
+        stringDescriptor.setValue(JSC::jsString(vm, str));
+        RELEASE_AND_RETURN(scope, Base::defineOwnProperty(object, globalObject, propertyName, stringDescriptor, shouldThrow));
+    }
+
+    RELEASE_AND_RETURN(scope, Base::defineOwnProperty(object, globalObject, propertyName, descriptor, shouldThrow));
 }
 
 JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
@@ -628,5 +803,19 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject, WTF::Hash
         attrs);
 
     RELEASE_AND_RETURN(scope, object);
+}
+
+JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject, Ref<SharedEnvStore>&& sharedStore)
+{
+    VM& vm = globalObject->vm();
+    auto* structure = JSEnvironmentVariableMap::createStructure(vm, globalObject, globalObject->objectPrototype());
+    return JSEnvironmentVariableMap::create(vm, structure, WTF::move(sharedStore));
+}
+
+void attachSharedEnvStore(JSC::JSObject* envObject, Ref<SharedEnvStore>&& sharedStore)
+{
+    if (envObject && envObject->inherits<JSEnvironmentVariableMap>()) {
+        static_cast<JSEnvironmentVariableMap*>(envObject)->attachSharedStore(WTF::move(sharedStore));
+    }
 }
 }

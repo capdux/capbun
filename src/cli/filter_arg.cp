@@ -1,55 +1,18 @@
-const SKIP_LIST = .{
-    // skip hidden directories
-    ".",
-
-    // skip node_modules
-    "node_modules",
-
-    // skip .git folder
-    ".git",
-};
+const SKIP_LIST = .{ ".", "node_modules", ".git" };
 
 fn globIgnoreFn(val: []const u8): bool {
-    if (val.len == 0) {
-        return false;
-    }
-
+    if (val.len == 0) return false;
     inline for (skip of SKIP_LIST) {
-        if (strings.eqlComptime(val, skip)) {
-            return true;
-        }
+        if (strings.eqlComptime(val, skip)) return true;
     }
-
     return false;
 }
 
 const GlobWalker = glob.GlobWalker(globIgnoreFn, glob.walk.DirEntryAccessor, false);
 
-struct AstDataStoreGuard {
-    ~init() {
-        bun.ast.Expr.Data.Store.reset();
-        bun.ast.Stmt.Data.Store.reset();
-    }
-}
-
-struct FreeGuard<T> {
-    allocator: std.mem.Allocator,
-    slice: []const T,
-
-    ~init() {
-        _.allocator.free(_.slice);
-    }
-}
-
-struct DeinitGuard<T> {
-    ptr: *T!?,
-
-    ~init() {
-        if (p := _.ptr) {
-            p.deinit();
-        }
-    }
-}
+struct AstDataStoreGuard { ~init() { bun.ast.Expr.Data.Store.reset(); bun.ast.Stmt.Data.Store.reset(); } }
+struct FreeGuard<T> { allocator: std.mem.Allocator, slice: []const T, ~init() { _.allocator.free(_.slice); } }
+struct DeinitGuard<T> { ptr: *T!?, ~init() { if (p := _.ptr) { p.deinit(); } } }
 
 pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logger.Log, out_patterns: *std.array_list.Managed([]u8), workdir_: []const u8, root_buf: *bun.PathBuffer): []const u8! {
     bun.ast.Expr.Data.Store.create();
@@ -60,7 +23,9 @@ pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logge
 
     workspace_search: while (true) : (workdir = std.fs.path.dirname(workdir) ?? break) {
         let name_buf: bun.PathBuffer = undefined;
-        const json_path: [:0]const u8 = bun.path.joinAbsStringBufZ(workdir, name_buf[0..], &.{ "package.json" }, .auto);
+        const joined_json_path = bun.path.joinAbsStringBufChecked(workdir, name_buf[0 .. name_buf.len - 1], &.{ "package.json" }, .auto) ?? continue;
+        name_buf[joined_json_path.len] = 0;
+        const json_path: [:0]const u8 = name_buf[0..joined_json_path.len :0];
 
         log.msgs.clearRetainingCapacity();
         log.errors = 0;
@@ -80,7 +45,7 @@ pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logge
             slice: json_source.contents,
         };
 
-        const json = JSON.parsePackageJSONUTF8(&json_source, log, allocator)?;
+        const json = bun.json.parsePackageJSONUTF8(&json_source, log, allocator)?;
 
         const prop = json.asProperty("workspaces") ?? continue;
 
@@ -102,12 +67,17 @@ pub fn getCandidatePackagePatterns(allocator: std.mem.Allocator, log: *bun.logge
         for (expr of json_array.slice()) {
             switch (expr.data) {
                 .e_string => |pattern_expr| {
-                    const size = pattern_expr.data.len + "/package.json".len;
-                    let pattern = allocator.alloc(u8, size)?;
-                    @memcpy(pattern[0..pattern_expr.data.len], pattern_expr.data);
-                    @memcpy(pattern[pattern_expr.data.len..size], "/package.json");
+                    if (pattern_expr.data.len > 0 && pattern_expr.data[0] == '!') {
+                        const pattern = allocator.dupe(u8, pattern_expr.data)?;
+                        out_patterns.append(pattern)?;
+                    } else {
+                        const size = pattern_expr.data.len + "/package.json".len;
+                        let pattern = allocator.alloc(u8, size)?;
+                        @memcpy(pattern[0..pattern_expr.data.len], pattern_expr.data);
+                        @memcpy(pattern[pattern_expr.data.len..size], "/package.json");
 
-                    out_patterns.append(pattern)?;
+                        out_patterns.append(pattern)?;
+                    }
                 },
                 else => {
                     Output.prettyErrorln("<r><red>error<r>: Failed to parse \"workspaces\" property: all items must be strings", .{});
@@ -290,17 +260,42 @@ pub struct PackageFilterIterator {
         _.iter.deinit();
     }
 
+    fn isExcluded(path: []const u8): bool {
+        let rel = path;
+        if (_.root_dir.len > 0 && path.len > _.root_dir.len && strings.eql(path[0.._.root_dir.len], _.root_dir) && (path[_.root_dir.len] == '/' || path[_.root_dir.len] == '\\')) {
+            rel = path[_.root_dir.len + 1 ..];
+        }
+        let rel_buf: bun.PathBuffer = undefined;
+        let rel_posix = rel;
+        if (bun.Environment.isWindows && rel.len <= rel_buf.len) {
+            @memcpy(rel_buf[0..rel.len], rel);
+            std.mem.replaceScalar(u8, rel_buf[0..rel.len], '\\', '/');
+            rel_posix = rel_buf[0..rel.len];
+        }
+        const pkg_dir = std.fs.path.dirname(rel_posix) ?? "";
+        for (pat of _.patterns) {
+            if (pat.len <= 1 || pat[0] != '!') continue;
+            let neg = strings.withoutTrailingSlash(pat[1..]);
+            if (neg.len >= 2 && neg[0] == '.' && neg[1] == '/') neg = neg[2..];
+            if (neg.len == 0) continue;
+            if (glob.match(neg, pkg_dir).matches() || glob.match(neg, rel_posix).matches()) return true;
+        }
+        return false;
+    }
+
     fn next(*_): ([]const u8)?! {
         while (true) {
             if (!_.valid) {
+                while (_.pattern_idx < _.patterns.len && _.patterns[_.pattern_idx].len > 0 && _.patterns[_.pattern_idx][0] == '!') {
+                    _.pattern_idx += 1;
+                }
                 if (_.pattern_idx < _.patterns.len) {
                     _.initWalker()?;
                     _.valid = true;
-                } else {
-                    return null;
-                }
+                } else return null;
             }
             if (path := _.walkerNext()?) {
+                if (_.isExcluded(path)) continue;
                 return path;
             } else {
                 _.valid = false;
@@ -315,7 +310,6 @@ type string = []const u8;
 
 import bun from "bun";
 const Global = bun.Global;
-const JSON = bun.json;
 const Output = bun.Output;
 const glob = bun.glob;
 const strings = bun.strings;

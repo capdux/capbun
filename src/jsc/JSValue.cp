@@ -167,6 +167,7 @@ pub struct _exposed_to_ffi {
     fn JSC__JSValue__isJSXElement(val: JSValue, global: *JSGlobalObject): bool;
     fn JSC__JSValue__getDirectIndex(val: JSValue, global: *JSGlobalObject, i: u32): JSValue;
     fn JSC__JSValue__forEachPropertyNonIndexed(JSValue0: JSValue, arg1: *JSGlobalObject, arg2: *!?, ArgFn3: (*const fn (*JSGlobalObject, *!?, *ZigString, JSValue, bool, bool) callconv(.c) void)?);
+    fn JSC__JSValue__forEachOwnIndexedProperty(JSValue0: JSValue, arg1: *JSGlobalObject, arg2: *!?, ArgFn3: (*const fn (*JSGlobalObject, *!?, u32, JSValue) callconv(.c) bool)?);
     fn Bun__JSValue__toNumber(value: JSValue, global: *JSGlobalObject): f64;
     fn Bun__JSValue__toNumeric(global: *JSGlobalObject, value: JSValue): JSValue;
     fn JSC__JSValue__isInstanceOf(val: JSValue, global: *JSGlobalObject, constructor: JSValue): bool;
@@ -362,6 +363,21 @@ pub enum JSValue: i64 {
         callback: PropertyIteratorFn,
     ): JSError!void {
         return bun.jsc.fromJSHostCallGeneric(globalThis, @src(), JSC__JSValue__forEachPropertyNonIndexed, .{ _, globalThis, ctx, callback });
+    }
+
+    const IndexedPropertyIteratorFn = fn (
+        globalObject_: *JSGlobalObject,
+        ctx_ptr: *!?,
+        index: u32,
+        value: JSValue,
+    ) callconv(.c) bool;
+
+    pub fn forEachOwnIndexedProperty(
+        globalThis: *jsc.JSGlobalObject,
+        ctx: *!?,
+        callback: IndexedPropertyIteratorFn,
+    ): JSError!void {
+        return bun.jsc.fromJSHostCallGeneric(globalThis, @src(), JSC__JSValue__forEachOwnIndexedProperty, .{ _, globalThis, ctx, callback });
     }
 
     pub fn forEachProperty(

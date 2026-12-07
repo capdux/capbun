@@ -163,10 +163,7 @@ export const lsquic: Dependency = {
     const needCompatQueue = cfg.abi === "musl";
     const spec: DirectBuild = {
       kind: "direct",
-      sources: [
-        ...liblsquic.map(s => "src/liblsquic/" + s),
-        lsqpackSrc + "/lsqpack.c",
-      ],
+      sources: [...liblsquic.map(s => "src/liblsquic/" + s), lsqpackSrc + "/lsqpack.c"],
       includes: [
         "include",
         "src/liblsquic",
@@ -182,7 +179,12 @@ export const lsquic: Dependency = {
       defines: {
         ...lsxpackDefines,
         HAVE_BORINGSSL: 1,
-        ...(cfg.windows ? { WIN32: 1, WIN32_LEAN_AND_MEAN: 1 } : {}),
+        ...(cfg.windows
+          ? {
+              WIN32: 1,
+              WIN32_LEAN_AND_MEAN: 1,
+            }
+          : {}),
         XXH_HEADER_NAME: "xxhash.h",
         // lsqpack.c defaults LS_QPACK_USE_LARGE_TABLES=1 internally; setting
         // it here is defensive (mirrors lshpack.ts).

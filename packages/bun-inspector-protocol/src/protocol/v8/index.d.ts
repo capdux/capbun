@@ -136,9 +136,11 @@ export namespace V8 {
      * - from 'live' to 'root': attributes which apply to nodes in live regions
      * - from 'autocomplete' to 'valuetext': attributes which apply to widgets
      * - from 'checked' to 'selected': states which apply to widgets
-     * - from 'activedescendant' to 'owns' - relationships between elements other than parent/child/sibling.
+     * - from 'activedescendant' to 'owns': relationships between elements other than parent/child/sibling
+     * - from 'activeFullscreenElement' to 'uninteresting': reasons why this noode is hidden
      */
     export type AXPropertyName =
+      | "actions"
       | "busy"
       | "disabled"
       | "editable"
@@ -177,7 +179,25 @@ export namespace V8 {
       | "errormessage"
       | "flowto"
       | "labelledby"
-      | "owns";
+      | "owns"
+      | "url"
+      | "activeFullscreenElement"
+      | "activeModalDialog"
+      | "activeAriaModalDialog"
+      | "ariaHiddenElement"
+      | "ariaHiddenSubtree"
+      | "emptyAlt"
+      | "emptyText"
+      | "inertElement"
+      | "inertSubtree"
+      | "labelContainer"
+      | "labelFor"
+      | "notRendered"
+      | "notVisible"
+      | "presentationalRole"
+      | "probablyPresentational"
+      | "inactiveCarouselTabContent"
+      | "uninteresting";
     /**
      * A node in the accessibility tree.
      */
@@ -323,7 +343,7 @@ export namespace V8 {
       depth?: number | undefined;
       /**
        * The frame for whose document the AX tree should be retrieved.
-       * If omited, the root frame is used.
+       * If omitted, the root frame is used.
        */
       frameId?: Page.FrameId | undefined;
     };
@@ -405,7 +425,7 @@ export namespace V8 {
     /**
      * Query a DOM node's accessibility subtree for accessible name and role.
      * This command computes the name and role for all nodes in the subtree, including those that are
-     * ignored for accessibility, and returns those that mactch the specified name and role. If no DOM
+     * ignored for accessibility, and returns those that match the specified name and role. If no DOM
      * node is specified, or the DOM node does not exist, the command returns an error. If neither
      * `accessibleName` or `role` is specified, it returns all the accessibility nodes in the subtree.
      * @request `Accessibility.queryAXTree`
@@ -435,7 +455,7 @@ export namespace V8 {
     /**
      * Query a DOM node's accessibility subtree for accessible name and role.
      * This command computes the name and role for all nodes in the subtree, including those that are
-     * ignored for accessibility, and returns those that mactch the specified name and role. If no DOM
+     * ignored for accessibility, and returns those that match the specified name and role. If no DOM
      * node is specified, or the DOM node does not exist, the command returns an error. If neither
      * `accessibleName` or `role` is specified, it returns all the accessibility nodes in the subtree.
      * @response `Accessibility.queryAXTree`
@@ -446,6 +466,116 @@ export namespace V8 {
        * including nodes that are ignored for accessibility.
        */
       nodes: AXNode[];
+    };
+  }
+  export namespace Ads {
+    /**
+     * Ad frame data.
+     */
+    export type AdFrameData = {
+      /**
+       * The DevTools frame token.
+       */
+      frameId: Page.FrameId;
+      /**
+       * The initial origin of the frame. To minimize the payload size, this is
+       * only sent once per frame.
+       */
+      initialOrigin?: string | undefined;
+      /**
+       * The network bytes of the frame.
+       */
+      networkBytes: number;
+      /**
+       * The CPU time of the frame, in milliseconds.
+       */
+      cpuTime: number;
+    };
+    /**
+     * Ad metrics for a page.
+     */
+    export type AdMetrics = {
+      /**
+       * The viewport ad density by area, represented as a percentage (an integer
+       * between 0 and 100).
+       */
+      viewportAdDensityByArea: number;
+      /**
+       * The time-weighted average of the viewport ad density by area, measured
+       * across the duration of the page.
+       */
+      averageViewportAdDensityByArea: number;
+      /**
+       * The number of ads currently visible within the viewport.
+       */
+      viewportAdCount: number;
+      /**
+       * The time-weighted average of the viewport ad count, measured across the
+       * duration of the page.
+       */
+      averageViewportAdCount: number;
+      /**
+       * The total ad CPU usage, in milliseconds.
+       */
+      totalAdCpuTime: number;
+      /**
+       * The total ad network bytes.
+       */
+      totalAdNetworkBytes: number;
+      /**
+       * The list of ad frames that have been updated since the last event.
+       */
+      updateAdFrames: AdFrameData[];
+      /**
+       * The list of ad frame IDs that have been removed since the last event.
+       */
+      removeAdFrames: Page.FrameId[];
+    };
+    /**
+     * An ad script.
+     * Note: when the script is a transitive ad script, we only fill in the
+     * immediate ancestor script in the provenance's adScriptAncestry field (as its
+     * first entry), rather than filling in the full ancestry. This saves work for
+     * the backend, and the frontend can reconstruct the full ancestry if
+     * necessary.
+     */
+    export type AdScript = {
+      /**
+       * The script ID.
+       */
+      scriptId: Runtime.ScriptId;
+      /**
+       * The ad provenance.
+       */
+      provenance: Network.AdProvenance;
+    };
+    /**
+     * Retrieves ad metrics for the current page.
+     * @request `Ads.getAdMetrics`
+     */
+    export type GetAdMetricsRequest = {};
+    /**
+     * Retrieves ad metrics for the current page.
+     * @response `Ads.getAdMetrics`
+     */
+    export type GetAdMetricsResponse = {
+      metrics: AdMetrics;
+    };
+    /**
+     * Retrieves ad scripts for the current page. To minimize payload size, this
+     * only returns the newly tracked ad scripts since the last call to
+     * getAdScripts (i.e., the delta).
+     * @request `Ads.getAdScripts`
+     */
+    export type GetAdScriptsRequest = {};
+    /**
+     * Retrieves ad scripts for the current page. To minimize payload size, this
+     * only returns the newly tracked ad scripts since the last call to
+     * getAdScripts (i.e., the delta).
+     * @response `Ads.getAdScripts`
+     */
+    export type GetAdScriptsResponse = {
+      newScripts: AdScript[];
     };
   }
   export namespace Animation {
@@ -475,6 +605,9 @@ export namespace V8 {
       playbackRate: number;
       /**
        * `Animation`'s start time.
+       * Milliseconds for time based animations and
+       * percentage [0 - 100] for scroll driven animations
+       * (i.e. when viewOrScrollTimeline exists).
        */
       startTime: number;
       /**
@@ -494,6 +627,39 @@ export namespace V8 {
        * animation/transition.
        */
       cssId?: string | undefined;
+      /**
+       * View or scroll timeline
+       */
+      viewOrScrollTimeline?: ViewOrScrollTimeline | undefined;
+    };
+    /**
+     * Timeline instance
+     */
+    export type ViewOrScrollTimeline = {
+      /**
+       * Scroll container node
+       */
+      sourceNodeId?: DOM.BackendNodeId | undefined;
+      /**
+       * Represents the starting scroll position of the timeline
+       * as a length offset in pixels from scroll origin.
+       */
+      startOffset?: number | undefined;
+      /**
+       * Represents the ending scroll position of the timeline
+       * as a length offset in pixels from scroll origin.
+       */
+      endOffset?: number | undefined;
+      /**
+       * The element whose principal box's visibility in the
+       * scrollport defined the progress of the timeline.
+       * Does not exist for animations with ScrollTimeline
+       */
+      subjectNodeId?: DOM.BackendNodeId | undefined;
+      /**
+       * Orientation of the scroll
+       */
+      axis: DOM.ScrollOrientation;
     };
     /**
      * AnimationEffect instance
@@ -512,11 +678,14 @@ export namespace V8 {
        */
       iterationStart: number;
       /**
-       * `AnimationEffect`'s iterations.
+       * `AnimationEffect`'s iterations. Omitted if the value is infinite.
        */
-      iterations: number;
+      iterations?: number | undefined;
       /**
        * `AnimationEffect`'s iteration duration.
+       * Milliseconds for time based animations and
+       * percentage [0 - 100] for scroll driven animations
+       * (i.e. when viewOrScrollTimeline exists).
        */
       duration: number;
       /**
@@ -593,6 +762,16 @@ export namespace V8 {
     export type AnimationStartedEvent = {
       /**
        * Animation that was started.
+       */
+      animation: Animation;
+    };
+    /**
+     * Event for animation that has been updated.
+     * @event `Animation.animationUpdated`
+     */
+    export type AnimationUpdatedEvent = {
+      /**
+       * Animation that was updated.
        */
       animation: Animation;
     };
@@ -696,9 +875,15 @@ export namespace V8 {
        */
       animations: string[];
       /**
-       * Set the current time of each animation.
+       * Set each animation to the same time.
        */
-      currentTime: number;
+      currentTime?: number | undefined;
+      /**
+       * Set each animation to a different time. If set, should have the same
+       * length as animations. Exactly one of currentTime or currentTimes should
+       * be set.
+       */
+      currentTimes?: number[] | undefined;
     };
     /**
      * Seek a set of animations to a particular time within each animation.
@@ -782,8 +967,8 @@ export namespace V8 {
       /**
        * The unique request id.
        */
-      requestId: Network.RequestId;
-      url?: string | undefined;
+      requestId?: Network.RequestId | undefined;
+      url: string;
     };
     /**
      * Information about the frame affected by an inspector issue.
@@ -796,11 +981,10 @@ export namespace V8 {
       | "ExcludeSameSiteNoneInsecure"
       | "ExcludeSameSiteLax"
       | "ExcludeSameSiteStrict"
-      | "ExcludeInvalidSameParty"
-      | "ExcludeSamePartyCrossPartyContext"
       | "ExcludeDomainNonASCII"
-      | "ExcludeThirdPartyCookieBlockedInFirstPartySet"
-      | "ExcludeThirdPartyPhaseout";
+      | "ExcludeThirdPartyPhaseout"
+      | "ExcludePortMismatch"
+      | "ExcludeSchemeMismatch";
     export type CookieWarningReason =
       | "WarnSameSiteUnspecifiedCrossSiteContext"
       | "WarnSameSiteNoneInsecure"
@@ -813,8 +997,24 @@ export namespace V8 {
       | "WarnAttributeValueExceedsMaxSize"
       | "WarnDomainNonASCII"
       | "WarnThirdPartyPhaseout"
-      | "WarnCrossSiteRedirectDowngradeChangesInclusion";
+      | "WarnCrossSiteRedirectDowngradeChangesInclusion"
+      | "WarnDeprecationTrialMetadata"
+      | "WarnThirdPartyCookieHeuristic";
     export type CookieOperation = "SetCookie" | "ReadCookie";
+    /**
+     * Represents the category of insight that a cookie issue falls under.
+     */
+    export type InsightType = "GitHubResource" | "GracePeriod" | "Heuristics";
+    /**
+     * Information about the suggested solution to a cookie issue.
+     */
+    export type CookieIssueInsight = {
+      type: InsightType;
+      /**
+       * Link to table entry in third-party cookie migration readiness list.
+       */
+      tableEntryUrl?: string | undefined;
+    };
     /**
      * This information is currently necessary, as the front-end has a difficult
      * time finding a specific cookie. With this, we can convey specific error
@@ -839,11 +1039,24 @@ export namespace V8 {
       siteForCookies?: string | undefined;
       cookieUrl?: string | undefined;
       request?: AffectedRequest | undefined;
+      /**
+       * The recommended solution to the issue.
+       */
+      insight?: CookieIssueInsight | undefined;
+    };
+    export type PerformanceIssueType = "DocumentCookie";
+    /**
+     * Details for a performance issue.
+     */
+    export type PerformanceIssueDetails = {
+      performanceIssueType: PerformanceIssueType;
+      sourceCodeLocation?: SourceCodeLocation | undefined;
     };
     export type MixedContentResolutionStatus =
-      "MixedContentBlocked" | "MixedContentAutomaticallyUpgraded" | "MixedContentWarning";
+      | "MixedContentBlocked"
+      | "MixedContentAutomaticallyUpgraded"
+      | "MixedContentWarning";
     export type MixedContentResourceType =
-      | "AttributionSrc"
       | "Audio"
       | "Beacon"
       | "CSPReport"
@@ -855,6 +1068,7 @@ export namespace V8 {
       | "Frame"
       | "Image"
       | "Import"
+      | "JSON"
       | "Manifest"
       | "Ping"
       | "PluginData"
@@ -910,7 +1124,10 @@ export namespace V8 {
       | "CoopSandboxedIFrameCannotNavigateToCoopPage"
       | "CorpNotSameOrigin"
       | "CorpNotSameOriginAfterDefaultedToSameOriginByCoep"
-      | "CorpNotSameSite";
+      | "CorpNotSameOriginAfterDefaultedToSameOriginByDip"
+      | "CorpNotSameOriginAfterDefaultedToSameOriginByCoepAndDip"
+      | "CorpNotSameSite"
+      | "SRIMessageSignatureMismatch";
     /**
      * Details for a request that has been blocked with the BLOCKED_BY_RESPONSE
      * code. Currently only used for COEP/COOP, but may be extended to include
@@ -942,6 +1159,7 @@ export namespace V8 {
       | "kInlineViolation"
       | "kEvalViolation"
       | "kURLViolation"
+      | "kSRIViolation"
       | "kTrustedTypesSinkViolation"
       | "kTrustedTypesPolicyViolation"
       | "kWasmEvalViolation";
@@ -976,15 +1194,6 @@ export namespace V8 {
       isWarning: boolean;
       type: SharedArrayBufferIssueType;
     };
-    export type LowTextContrastIssueDetails = {
-      violatingNodeId: DOM.BackendNodeId;
-      violatingNodeSelector: string;
-      contrastRatio: number;
-      thresholdAA: number;
-      thresholdAAA: number;
-      fontSize: string;
-      fontWeight: string;
-    };
     /**
      * Details for a CORS related issue, e.g. a warning or error related to
      * CORS RFC1918 enforcement.
@@ -998,32 +1207,74 @@ export namespace V8 {
       resourceIPAddressSpace?: Network.IPAddressSpace | undefined;
       clientSecurityState?: Network.ClientSecurityState | undefined;
     };
-    export type AttributionReportingIssueType =
-      | "PermissionPolicyDisabled"
-      | "UntrustworthyReportingOrigin"
-      | "InsecureContext"
+    export type SharedDictionaryError =
+      | "UseErrorCrossOriginNoCorsRequest"
+      | "UseErrorDictionaryLoadFailure"
+      | "UseErrorMatchingDictionaryNotUsed"
+      | "UseErrorUnexpectedContentDictionaryHeader"
+      | "WriteErrorCossOriginNoCorsRequest"
+      | "WriteErrorDisallowedBySettings"
+      | "WriteErrorExpiredResponse"
+      | "WriteErrorFeatureDisabled"
+      | "WriteErrorInsufficientResources"
+      | "WriteErrorInvalidMatchField"
+      | "WriteErrorInvalidStructuredHeader"
+      | "WriteErrorInvalidTTLField"
+      | "WriteErrorNavigationRequest"
+      | "WriteErrorNoMatchField"
+      | "WriteErrorNonIntegerTTLField"
+      | "WriteErrorNonListMatchDestField"
+      | "WriteErrorNonSecureContext"
+      | "WriteErrorNonStringIdField"
+      | "WriteErrorNonStringInMatchDestList"
+      | "WriteErrorInvalidMatchDestList"
+      | "WriteErrorNonStringMatchField"
+      | "WriteErrorNonTokenTypeField"
+      | "WriteErrorRequestAborted"
+      | "WriteErrorShuttingDown"
+      | "WriteErrorTooLongIdField"
+      | "WriteErrorUnsupportedType";
+    export type SRIMessageSignatureError =
+      | "MissingSignatureHeader"
+      | "MissingSignatureInputHeader"
+      | "InvalidSignatureHeader"
+      | "InvalidSignatureInputHeader"
+      | "SignatureHeaderValueIsNotByteSequence"
+      | "SignatureHeaderValueIsParameterized"
+      | "SignatureHeaderValueIsIncorrectLength"
+      | "SignatureInputHeaderMissingLabel"
+      | "SignatureInputHeaderValueNotInnerList"
+      | "SignatureInputHeaderValueMissingComponents"
+      | "SignatureInputHeaderInvalidComponentType"
+      | "SignatureInputHeaderInvalidComponentName"
+      | "SignatureInputHeaderInvalidHeaderComponentParameter"
+      | "SignatureInputHeaderInvalidDerivedComponentParameter"
+      | "SignatureInputHeaderKeyIdLength"
+      | "SignatureInputHeaderInvalidParameter"
+      | "SignatureInputHeaderMissingRequiredParameters"
+      | "ValidationFailedSignatureExpired"
+      | "ValidationFailedInvalidLength"
+      | "ValidationFailedSignatureMismatch"
+      | "ValidationFailedIntegrityMismatch"
+      | "SignatureBaseUnknownDerivedComponent"
+      | "SignatureBaseMissingHeader"
+      | "SignatureBaseInvalidUnencodedDigest"
+      | "SignatureBaseUnsupportedComponent";
+    export type UnencodedDigestError =
+      | "MalformedDictionary"
+      | "UnknownAlgorithm"
+      | "IncorrectDigestType"
+      | "IncorrectDigestLength";
+    export type ConnectionAllowlistError =
       | "InvalidHeader"
-      | "InvalidRegisterTriggerHeader"
-      | "SourceAndTriggerHeaders"
-      | "SourceIgnored"
-      | "TriggerIgnored"
-      | "OsSourceIgnored"
-      | "OsTriggerIgnored"
-      | "InvalidRegisterOsSourceHeader"
-      | "InvalidRegisterOsTriggerHeader"
-      | "WebAndOsHeaders"
-      | "NoWebOrOsSupport"
-      | "NavigationRegistrationWithoutTransientUserActivation";
-    /**
-     * Details for issues around "Attribution Reporting API" usage.
-     * Explainer: https://github.com/WICG/attribution-reporting-api
-     */
-    export type AttributionReportingIssueDetails = {
-      violationType: AttributionReportingIssueType;
-      request?: AffectedRequest | undefined;
-      violatingNodeId?: DOM.BackendNodeId | undefined;
-      invalidParameter?: string | undefined;
-    };
+      | "MoreThanOneList"
+      | "ItemNotInnerList"
+      | "InvalidAllowlistItemType"
+      | "ReportingEndpointNotToken"
+      | "InvalidUrlPattern"
+      | "IFrameAttributeLoosensEmbeddingRequirement"
+      | "InvalidAllowConnectionAllowlistFrom"
+      | "EmbeddingRequirementNotSatisfied";
     /**
      * Details for issues about documents in Quirks Mode
      * or Limited Quirks Mode that affects page layouting.
@@ -1043,19 +1294,47 @@ export namespace V8 {
       url: string;
       location?: SourceCodeLocation | undefined;
     };
+    export type SharedDictionaryIssueDetails = {
+      sharedDictionaryError: SharedDictionaryError;
+      request: AffectedRequest;
+    };
+    export type SRIMessageSignatureIssueDetails = {
+      error: SRIMessageSignatureError;
+      signatureBase: string;
+      integrityAssertions: string[];
+      request: AffectedRequest;
+    };
+    export type UnencodedDigestIssueDetails = {
+      error: UnencodedDigestError;
+      request: AffectedRequest;
+    };
+    export type ConnectionAllowlistIssueDetails = {
+      error: ConnectionAllowlistError;
+      request: AffectedRequest;
+    };
     export type GenericIssueErrorType =
-      | "CrossOriginPortalPostMessageError"
       | "FormLabelForNameError"
       | "FormDuplicateIdForInputError"
       | "FormInputWithNoLabelError"
       | "FormAutocompleteAttributeEmptyError"
       | "FormEmptyIdAndNameAttributesForInputError"
-      | "FormAriaLabelledByToNonExistingId"
+      | "FormAriaLabelledByToNonExistingIdError"
       | "FormInputAssignedAutocompleteValueToIdOrNameAttributeError"
-      | "FormLabelHasNeitherForNorNestedInput"
+      | "FormLabelHasNeitherForNorNestedInputError"
       | "FormLabelForMatchesNonExistingIdError"
       | "FormInputHasWrongButWellIntendedAutocompleteValueError"
-      | "ResponseWasBlockedByORB";
+      | "ResponseWasBlockedByORB"
+      | "NavigationEntryMarkedSkippable"
+      | "BackUINavigationWouldSkipAd"
+      | "AutofillAndManualTextPolicyControlledFeaturesInfo"
+      | "AutofillPolicyControlledFeatureInfo"
+      | "ManualTextPolicyControlledFeatureInfo"
+      | "FormModelContextParameterMissingTitleAndDescription"
+      | "FormModelContextMissingToolName"
+      | "FormModelContextMissingToolDescription"
+      | "FormModelContextRequiredParameterMissingName"
+      | "FormModelContextParameterMissingName"
+      | "GeolocationPromptWithoutUserGesture";
     /**
      * Depending on the concrete errorType, different properties are set.
      */
@@ -1100,6 +1379,9 @@ export namespace V8 {
      */
     export type CookieDeprecationMetadataIssueDetails = {
       allowedSites: string[];
+      optOutPercentage: number;
+      isOptOutTopLevel: boolean;
+      operation: CookieOperation;
     };
     export type ClientHintIssueReason = "MetaTagAllowListInvalidOrigin" | "MetaTagModifiedHTML";
     export type FederatedAuthRequestIssueDetails = {
@@ -1116,6 +1398,7 @@ export namespace V8 {
       | "TooManyRequests"
       | "WellKnownHttpNotFound"
       | "WellKnownNoResponse"
+      | "WellKnownBlockedByConnectionAllowlist"
       | "WellKnownInvalidResponse"
       | "WellKnownListEmpty"
       | "WellKnownInvalidContentType"
@@ -1123,22 +1406,23 @@ export namespace V8 {
       | "WellKnownTooBig"
       | "ConfigHttpNotFound"
       | "ConfigNoResponse"
+      | "ConfigBlockedByConnectionAllowlist"
       | "ConfigInvalidResponse"
       | "ConfigInvalidContentType"
-      | "ClientMetadataHttpNotFound"
-      | "ClientMetadataNoResponse"
-      | "ClientMetadataInvalidResponse"
-      | "ClientMetadataInvalidContentType"
+      | "IdpNotPotentiallyTrustworthy"
       | "DisabledInSettings"
+      | "DisabledInFlags"
       | "ErrorFetchingSignin"
       | "InvalidSigninResponse"
       | "AccountsHttpNotFound"
       | "AccountsNoResponse"
+      | "AccountsBlockedByConnectionAllowlist"
       | "AccountsInvalidResponse"
       | "AccountsListEmpty"
       | "AccountsInvalidContentType"
       | "IdTokenHttpNotFound"
       | "IdTokenNoResponse"
+      | "IdTokenBlockedByConnectionAllowlist"
       | "IdTokenInvalidResponse"
       | "IdTokenIdpErrorResponse"
       | "IdTokenCrossSiteIdpErrorResponse"
@@ -1148,8 +1432,15 @@ export namespace V8 {
       | "Canceled"
       | "RpPageNotVisible"
       | "SilentMediationFailure"
-      | "ThirdPartyCookiesBlocked"
-      | "NotSignedInWithIdp";
+      | "NotSignedInWithIdp"
+      | "MissingTransientUserActivation"
+      | "ReplacedByActiveMode"
+      | "RelyingPartyOriginIsOpaque"
+      | "TypeNotMatching"
+      | "UiDismissedNoEmbargo"
+      | "CorsError"
+      | "SuppressedBySegmentationPlatform"
+      | "PopupBlockedByConnectionAllowlist";
     export type FederatedAuthUserInfoRequestIssueDetails = {
       federatedAuthUserInfoRequestIssueReason: FederatedAuthUserInfoRequestIssueReason;
     };
@@ -1168,6 +1459,73 @@ export namespace V8 {
       | "InvalidConfigOrWellKnown"
       | "InvalidAccountsResponse"
       | "NoReturningUserFromFetchedAccounts";
+    export type EmailVerificationRequestIssueDetails = {
+      emailVerificationRequestIssueReason: EmailVerificationRequestIssueReason;
+    };
+    /**
+     * Represents the failure reason when an email verification request fails.
+     * Should be updated alongside EmailVerificationRequestResult in
+     * third_party/blink/public/mojom/devtools/inspector_issue.mojom.
+     */
+    export type EmailVerificationRequestIssueReason =
+      | "InvalidEmail"
+      | "DnsFetchFailed"
+      | "DnsInvalidRecord"
+      | "WellKnownHttpNotFound"
+      | "WellKnownNoResponse"
+      | "WellKnownInvalidResponse"
+      | "WellKnownListEmpty"
+      | "WellKnownInvalidContentType"
+      | "WellKnownMissingIssuanceEndpoint"
+      | "WellKnownIssuanceEndpointCrossOrigin"
+      | "WellKnownUnsupportedSigningAlgorithm"
+      | "TokenHttpNotFound"
+      | "TokenNoResponse"
+      | "TokenInvalidResponse"
+      | "TokenInvalidContentType"
+      | "TokenMalformedSdJwt"
+      | "TokenInvalidSdJwt"
+      | "KeyBindingSigningFailed"
+      | "RpOriginIsOpaque"
+      | "WellKnownMissingAccountsEndpoint"
+      | "UserLoggedOut"
+      | "WellKnownAccountsEndpointCrossOrigin"
+      | "AccountsHttpNotFound"
+      | "AccountsNoResponse"
+      | "AccountsInvalidResponse"
+      | "AccountsInvalidContentType"
+      | "AccountsEmptyList"
+      | "EmailVerificationWellKnownHttpNotFound"
+      | "EmailVerificationWellKnownNoResponse"
+      | "EmailVerificationWellKnownInvalidResponse"
+      | "EmailVerificationWellKnownInvalidContentType"
+      | "JwksHttpNotFound"
+      | "JwksInvalidResponse"
+      | "TokenVerificationSdJwtUnsupportedHeaderAlg"
+      | "TokenVerificationSdJwtInvalidTyp"
+      | "TokenVerificationSdJwtMissingIss"
+      | "TokenVerificationSdJwtMissingIat"
+      | "TokenVerificationSdJwtMissingCnf"
+      | "TokenVerificationSdJwtMissingEmail"
+      | "TokenVerificationSdJwtInvalidIssuedAt"
+      | "TokenVerificationSdJwtInvalidIssuer"
+      | "TokenVerificationSdJwtJwksMissingKeys"
+      | "TokenVerificationSdJwtSignatureFailed"
+      | "TokenVerificationSdJwtInvalidEmailVerified"
+      | "TokenVerificationSdJwtInvalidEmail"
+      | "TokenVerificationSdJwtInvalidHolderKey"
+      | "TokenVerificationKbInvalidTyp"
+      | "TokenVerificationKbMissingAud"
+      | "TokenVerificationKbMissingNonce"
+      | "TokenVerificationKbMissingIat"
+      | "TokenVerificationKbMissingSdHash"
+      | "TokenVerificationKbInvalidIssuedAt"
+      | "TokenVerificationKbInvalidAudience"
+      | "TokenVerificationKbInvalidNonce"
+      | "TokenVerificationKbInvalidSdHash"
+      | "TokenVerificationKbMissingCnf"
+      | "TokenVerificationKbSignatureFailed"
+      | "CrossOriginIframeNotSupported";
     /**
      * This issue tracks client hints related issues. It's used to deprecate old
      * features, encourage the use of new ones, and provide general guidance.
@@ -1186,6 +1544,35 @@ export namespace V8 {
        */
       failureMessage: string;
       requestId?: Network.RequestId | undefined;
+    };
+    export type PartitioningBlobURLInfo = "BlockedCrossPartitionFetching" | "EnforceNoopenerForNavigation";
+    export type PartitioningBlobURLIssueDetails = {
+      /**
+       * The BlobURL that failed to load.
+       */
+      url: string;
+      /**
+       * Additional information about the Partitioning Blob URL issue.
+       */
+      partitioningBlobURLInfo: PartitioningBlobURLInfo;
+    };
+    export type ElementAccessibilityIssueReason =
+      | "DisallowedSelectChild"
+      | "DisallowedOptGroupChild"
+      | "NonPhrasingContentOptionChild"
+      | "InteractiveContentOptionChild"
+      | "InteractiveContentLegendChild"
+      | "InteractiveContentSummaryDescendant"
+      | "AnchorMenuDescendant"
+      | "InteractiveContentMenuDescendant"
+      | "TextMenuDescendant";
+    /**
+     * This issue warns about errors in the select, summary, or menu element content model.
+     */
+    export type ElementAccessibilityIssueDetails = {
+      nodeId: DOM.BackendNodeId;
+      elementAccessibilityIssueReason: ElementAccessibilityIssueReason;
+      hasDisallowedAttributes: boolean;
     };
     export type StyleSheetLoadingIssueReason = "LateImportRule" | "RequestFailed";
     /**
@@ -1224,6 +1611,145 @@ export namespace V8 {
        */
       propertyValue?: string | undefined;
     };
+    export type UserReidentificationIssueType =
+      | "BlockedFrameNavigation"
+      | "BlockedSubresource"
+      | "NoisedCanvasReadback";
+    /**
+     * This issue warns about uses of APIs that may be considered misuse to
+     * re-identify users.
+     */
+    export type UserReidentificationIssueDetails = {
+      type: UserReidentificationIssueType;
+      /**
+       * Applies to BlockedFrameNavigation and BlockedSubresource issue types.
+       */
+      request?: AffectedRequest | undefined;
+      /**
+       * Applies to NoisedCanvasReadback issue type.
+       */
+      sourceCodeLocation?: SourceCodeLocation | undefined;
+    };
+    export type PermissionElementIssueType =
+      | "InvalidType"
+      | "FencedFrameDisallowed"
+      | "CspFrameAncestorsMissing"
+      | "PermissionsPolicyBlocked"
+      | "PaddingRightUnsupported"
+      | "PaddingBottomUnsupported"
+      | "InsetBoxShadowUnsupported"
+      | "RequestInProgress"
+      | "UntrustedEvent"
+      | "RegistrationFailed"
+      | "TypeNotSupported"
+      | "InvalidTypeActivation"
+      | "SecurityChecksFailed"
+      | "ActivationDisabled"
+      | "GeolocationDeprecated"
+      | "InvalidDisplayStyle"
+      | "NonOpaqueColor"
+      | "LowContrast"
+      | "FontSizeTooSmall"
+      | "FontSizeTooLarge"
+      | "InvalidSizeValue"
+      | "NonSecureContext"
+      | "MissingTransientUserActivation";
+    /**
+     * This issue warns about improper usage of the <permission> element.
+     */
+    export type PermissionElementIssueDetails = {
+      issueType: PermissionElementIssueType;
+      /**
+       * The value of the type attribute.
+       */
+      type?: string | undefined;
+      /**
+       * The node ID of the <permission> element.
+       */
+      nodeId?: DOM.BackendNodeId | undefined;
+      /**
+       * True if the issue is a warning, false if it is an error.
+       */
+      isWarning?: boolean | undefined;
+      /**
+       * Fields for message construction:
+       * Used for messages that reference a specific permission name
+       */
+      permissionName?: string | undefined;
+      /**
+       * Used for messages about occlusion
+       */
+      occluderNodeInfo?: string | undefined;
+      /**
+       * Used for messages about occluder's parent
+       */
+      occluderParentNodeInfo?: string | undefined;
+      /**
+       * Used for messages about activation disabled reason
+       */
+      disableReason?: string | undefined;
+    };
+    export type WebInstallIssueReason =
+      | "ManifestParsingOrNetworkError"
+      | "StartUrlInvalid"
+      | "ManifestMissingNameOrShortName"
+      | "ManifestMissingId"
+      | "NoManifest";
+    /**
+     * This issue reports a failure involving a web app manifest used by a Web
+     * Install operation.
+     */
+    export type WebInstallIssueDetails = {
+      manifestUrl?: string | undefined;
+      reason: WebInstallIssueReason;
+    };
+    /**
+     * The issue warns about blocked calls to privacy sensitive APIs via the
+     * Selective Permissions Intervention.
+     */
+    export type SelectivePermissionsInterventionIssueDetails = {
+      /**
+       * Which API was intervened on.
+       */
+      apiName: string;
+      /**
+       * Why the ad script using the API is considered an ad.
+       */
+      adAncestry: Network.AdAncestry;
+      /**
+       * The stack trace at the time of the intervention.
+       */
+      stackTrace?: Runtime.StackTrace | undefined;
+    };
+    /**
+     * Details for issues about lazy-loaded images without explicit dimensions.
+     */
+    export type LazyLoadImageIssueDetails = {
+      /**
+       * DOM node of the problematic HTMLImageElement.
+       */
+      nodeId: DOM.BackendNodeId;
+      /**
+       * URL or src attribute of the image.
+       */
+      url: string;
+      /**
+       * Frame containing the image.
+       */
+      frameId: Page.FrameId;
+    };
+    /**
+     * Details for issues about a page that declares viewport-fit=cover, receives
+     * a non-zero top safe-area inset (e.g. a device cutout or system status bar),
+     * but does not consume env(safe-area-inset-top) anywhere in its CSS while
+     * having DOM content likely to be occluded by that inset.
+     */
+    export type ViewportFitCoverMissingSafeAreaInsetTopIssueDetails = {
+      /**
+       * The frame that triggered the issue.
+       */
+      frameId: Page.FrameId;
+    };
     /**
      * A unique identifier for the type of issue. Each type may use one of the
      * optional fields in InspectorIssueDetails to convey more specific
@@ -1236,10 +1762,9 @@ export namespace V8 {
       | "HeavyAdIssue"
       | "ContentSecurityPolicyIssue"
       | "SharedArrayBufferIssue"
-      | "LowTextContrastIssue"
       | "CorsIssue"
-      | "AttributionReportingIssue"
       | "QuirksModeIssue"
+      | "PartitioningBlobURLIssue"
       | "NavigatorUserAgentIssue"
       | "GenericIssue"
       | "DeprecationIssue"
@@ -1249,7 +1774,20 @@ export namespace V8 {
       | "CookieDeprecationMetadataIssue"
       | "StylesheetLoadingIssue"
       | "FederatedAuthUserInfoRequestIssue"
-      | "PropertyRuleIssue";
+      | "PropertyRuleIssue"
+      | "SharedDictionaryIssue"
+      | "ElementAccessibilityIssue"
+      | "SRIMessageSignatureIssue"
+      | "UnencodedDigestIssue"
+      | "ConnectionAllowlistIssue"
+      | "UserReidentificationIssue"
+      | "PermissionElementIssue"
+      | "PerformanceIssue"
+      | "SelectivePermissionsInterventionIssue"
+      | "EmailVerificationRequestIssue"
+      | "LazyLoadImageIssue"
+      | "WebInstallIssue"
+      | "ViewportFitCoverMissingSafeAreaInsetTopIssue";
     /**
      * This struct holds a list of optional fields with additional information
      * specific to the kind of issue. When adding a new issue code, please also
@@ -1262,10 +1800,9 @@ export namespace V8 {
       heavyAdIssueDetails?: HeavyAdIssueDetails | undefined;
       contentSecurityPolicyIssueDetails?: ContentSecurityPolicyIssueDetails | undefined;
       sharedArrayBufferIssueDetails?: SharedArrayBufferIssueDetails | undefined;
-      lowTextContrastIssueDetails?: LowTextContrastIssueDetails | undefined;
       corsIssueDetails?: CorsIssueDetails | undefined;
-      attributionReportingIssueDetails?: AttributionReportingIssueDetails | undefined;
       quirksModeIssueDetails?: QuirksModeIssueDetails | undefined;
+      partitioningBlobURLIssueDetails?: PartitioningBlobURLIssueDetails | undefined;
       navigatorUserAgentIssueDetails?: NavigatorUserAgentIssueDetails | undefined;
       genericIssueDetails?: GenericIssueDetails | undefined;
       deprecationIssueDetails?: DeprecationIssueDetails | undefined;
@@ -1276,6 +1813,21 @@ export namespace V8 {
       stylesheetLoadingIssueDetails?: StylesheetLoadingIssueDetails | undefined;
       propertyRuleIssueDetails?: PropertyRuleIssueDetails | undefined;
       federatedAuthUserInfoRequestIssueDetails?: FederatedAuthUserInfoRequestIssueDetails | undefined;
+      sharedDictionaryIssueDetails?: SharedDictionaryIssueDetails | undefined;
+      elementAccessibilityIssueDetails?: ElementAccessibilityIssueDetails | undefined;
+      sriMessageSignatureIssueDetails?: SRIMessageSignatureIssueDetails | undefined;
+      unencodedDigestIssueDetails?: UnencodedDigestIssueDetails | undefined;
+      connectionAllowlistIssueDetails?: ConnectionAllowlistIssueDetails | undefined;
+      userReidentificationIssueDetails?: UserReidentificationIssueDetails | undefined;
+      permissionElementIssueDetails?: PermissionElementIssueDetails | undefined;
+      performanceIssueDetails?: PerformanceIssueDetails | undefined;
+      selectivePermissionsInterventionIssueDetails?: SelectivePermissionsInterventionIssueDetails | undefined;
+      emailVerificationRequestIssueDetails?: EmailVerificationRequestIssueDetails | undefined;
+      lazyLoadImageIssueDetails?: LazyLoadImageIssueDetails | undefined;
+      webInstallIssueDetails?: WebInstallIssueDetails | undefined;
+      viewportFitCoverMissingSafeAreaInsetTopIssueDetails?:
+        | ViewportFitCoverMissingSafeAreaInsetTopIssueDetails
+        | undefined;
     };
     /**
      * A unique id for a DevTools inspector issue. Allows other entities (e.g.
@@ -1366,23 +1918,6 @@ export namespace V8 {
      */
     export type EnableResponse = {};
     /**
-     * Runs the contrast check for the target page. Found issues are reported
-     * using Audits.issueAdded event.
-     * @request `Audits.checkContrast`
-     */
-    export type CheckContrastRequest = {
-      /**
-       * Whether to report WCAG AAA level issues. Default is false.
-       */
-      reportAAA?: boolean | undefined;
-    };
-    /**
-     * Runs the contrast check for the target page. Found issues are reported
-     * using Audits.issueAdded event.
-     * @response `Audits.checkContrast`
-     */
-    export type CheckContrastResponse = {};
-    /**
      * Runs the form issues check for the target page. Found issues are reported
      * using Audits.issueAdded event.
      * @request `Audits.checkFormsIssues`
@@ -1423,6 +1958,8 @@ export namespace V8 {
     export type AddressField = {
       /**
        * address field name, for example GIVEN_NAME.
+       * The full list of supported field names:
+       * https://source.chromium.org/chromium/chromium/src/+/main:components/autofill/core/browser/field_types.cc;l=38
        */
       name: string;
       /**
@@ -1453,7 +1990,7 @@ export namespace V8 {
      */
     export type AddressUI = {
       /**
-       * A two dimension array containing the repesentation of values from an address profile.
+       * A two dimension array containing the representation of values from an address profile.
        */
       addressFields: AddressFields[];
     };
@@ -1487,6 +2024,10 @@ export namespace V8 {
        */
       fillingStrategy: FillingStrategy;
       /**
+       * The frame the field belongs to
+       */
+      frameId: Page.FrameId;
+      /**
        * The form field's DOM node
        */
       fieldId: DOM.BackendNodeId;
@@ -1509,6 +2050,7 @@ export namespace V8 {
     /**
      * Trigger autofill on a form identified by the fieldId.
      * If the field and related form cannot be autofilled, returns an error.
+     * Returns once the values have been applied to the form fields.
      * @request `Autofill.trigger`
      */
     export type TriggerRequest = {
@@ -1521,13 +2063,18 @@ export namespace V8 {
        */
       frameId?: Page.FrameId | undefined;
       /**
-       * Credit card information to fill out the form. Credit card data is not saved.
+       * Credit card information to fill out the form. Credit card data is not saved.  Mutually exclusive with `address`.
        */
-      card: CreditCard;
+      card?: CreditCard | undefined;
+      /**
+       * Address to fill out the form. Address data is not saved. Mutually exclusive with `card`.
+       */
+      address?: Address | undefined;
     };
     /**
      * Trigger autofill on a form identified by the fieldId.
      * If the field and related form cannot be autofilled, returns an error.
+     * Returns once the values have been applied to the form fields.
      * @response `Autofill.trigger`
      */
     export type TriggerResponse = {};
@@ -1684,6 +2231,386 @@ export namespace V8 {
      */
     export type ClearEventsResponse = {};
   }
+  export namespace BluetoothEmulation {
+    /**
+     * Indicates the various states of Central.
+     */
+    export type CentralState = "absent" | "powered-off" | "powered-on";
+    /**
+     * Indicates the various types of GATT event.
+     */
+    export type GATTOperationType = "connection" | "discovery";
+    /**
+     * Indicates the various types of characteristic write.
+     */
+    export type CharacteristicWriteType = "write-default-deprecated" | "write-with-response" | "write-without-response";
+    /**
+     * Indicates the various types of characteristic operation.
+     */
+    export type CharacteristicOperationType =
+      | "read"
+      | "write"
+      | "subscribe-to-notifications"
+      | "unsubscribe-from-notifications";
+    /**
+     * Indicates the various types of descriptor operation.
+     */
+    export type DescriptorOperationType = "read" | "write";
+    /**
+     * Stores the manufacturer data
+     */
+    export type ManufacturerData = {
+      /**
+       * Company identifier
+       * https://bitbucket.org/bluetooth-SIG/public/src/main/assigned_numbers/company_identifiers/company_identifiers.yaml
+       * https://usb.org/developers
+       */
+      key: number;
+      /**
+       * Manufacturer-specific data (Encoded as a base64 string when passed over JSON)
+       */
+      data: string;
+    };
+    /**
+     * Stores the byte data of the advertisement packet sent by a Bluetooth device.
+     */
+    export type ScanRecord = {
+      name?: string | undefined;
+      uuids?: string[] | undefined;
+      /**
+       * Stores the external appearance description of the device.
+       */
+      appearance?: number | undefined;
+      /**
+       * Stores the transmission power of a broadcasting device.
+       */
+      txPower?: number | undefined;
+      /**
+       * Key is the company identifier and the value is an array of bytes of
+       * manufacturer specific data.
+       */
+      manufacturerData?: ManufacturerData[] | undefined;
+    };
+    /**
+     * Stores the advertisement packet information that is sent by a Bluetooth device.
+     */
+    export type ScanEntry = {
+      deviceAddress: string;
+      rssi: number;
+      scanRecord: ScanRecord;
+    };
+    /**
+     * Describes the properties of a characteristic. This follows Bluetooth Core
+     * Specification BT 4.2 Vol 3 Part G 3.3.1. Characteristic Properties.
+     */
+    export type CharacteristicProperties = {
+      broadcast?: boolean | undefined;
+      read?: boolean | undefined;
+      writeWithoutResponse?: boolean | undefined;
+      write?: boolean | undefined;
+      notify?: boolean | undefined;
+      indicate?: boolean | undefined;
+      authenticatedSignedWrites?: boolean | undefined;
+      extendedProperties?: boolean | undefined;
+    };
+    /**
+     * Event for when a GATT operation of |type| to the peripheral with |address|
+     * happened.
+     * @event `BluetoothEmulation.gattOperationReceived`
+     */
+    export type GattOperationReceivedEvent = {
+      address: string;
+      type: GATTOperationType;
+    };
+    /**
+     * Event for when a characteristic operation of |type| to the characteristic
+     * respresented by |characteristicId| happened. |data| and |writeType| is
+     * expected to exist when |type| is write.
+     * @event `BluetoothEmulation.characteristicOperationReceived`
+     */
+    export type CharacteristicOperationReceivedEvent = {
+      characteristicId: string;
+      type: CharacteristicOperationType;
+      data?: string | undefined;
+      writeType?: CharacteristicWriteType | undefined;
+    };
+    /**
+     * Event for when a descriptor operation of |type| to the descriptor
+     * respresented by |descriptorId| happened. |data| is expected to exist when
+     * |type| is write.
+     * @event `BluetoothEmulation.descriptorOperationReceived`
+     */
+    export type DescriptorOperationReceivedEvent = {
+      descriptorId: string;
+      type: DescriptorOperationType;
+      data?: string | undefined;
+    };
+    /**
+     * Enable the BluetoothEmulation domain.
+     * @request `BluetoothEmulation.enable`
+     */
+    export type EnableRequest = {
+      /**
+       * State of the simulated central.
+       */
+      state: CentralState;
+      /**
+       * If the simulated central supports low-energy.
+       */
+      leSupported: boolean;
+    };
+    /**
+     * Enable the BluetoothEmulation domain.
+     * @response `BluetoothEmulation.enable`
+     */
+    export type EnableResponse = {};
+    /**
+     * Set the state of the simulated central.
+     * @request `BluetoothEmulation.setSimulatedCentralState`
+     */
+    export type SetSimulatedCentralStateRequest = {
+      /**
+       * State of the simulated central.
+       */
+      state: CentralState;
+    };
+    /**
+     * Set the state of the simulated central.
+     * @response `BluetoothEmulation.setSimulatedCentralState`
+     */
+    export type SetSimulatedCentralStateResponse = {};
+    /**
+     * Disable the BluetoothEmulation domain.
+     * @request `BluetoothEmulation.disable`
+     */
+    export type DisableRequest = {};
+    /**
+     * Disable the BluetoothEmulation domain.
+     * @response `BluetoothEmulation.disable`
+     */
+    export type DisableResponse = {};
+    /**
+     * Simulates a peripheral with |address|, |name| and |knownServiceUuids|
+     * that has already been connected to the system.
+     * @request `BluetoothEmulation.simulatePreconnectedPeripheral`
+     */
+    export type SimulatePreconnectedPeripheralRequest = {
+      address: string;
+      name: string;
+      manufacturerData: ManufacturerData[];
+      knownServiceUuids: string[];
+    };
+    /**
+     * Simulates a peripheral with |address|, |name| and |knownServiceUuids|
+     * that has already been connected to the system.
+     * @response `BluetoothEmulation.simulatePreconnectedPeripheral`
+     */
+    export type SimulatePreconnectedPeripheralResponse = {};
+    /**
+     * Simulates an advertisement packet described in |entry| being received by
+     * the central.
+     * @request `BluetoothEmulation.simulateAdvertisement`
+     */
+    export type SimulateAdvertisementRequest = {
+      entry: ScanEntry;
+    };
+    /**
+     * Simulates an advertisement packet described in |entry| being received by
+     * the central.
+     * @response `BluetoothEmulation.simulateAdvertisement`
+     */
+    export type SimulateAdvertisementResponse = {};
+    /**
+     * Simulates the response code from the peripheral with |address| for a
+     * GATT operation of |type|. The |code| value follows the HCI Error Codes from
+     * Bluetooth Core Specification Vol 2 Part D 1.3 List Of Error Codes.
+     * @request `BluetoothEmulation.simulateGATTOperationResponse`
+     */
+    export type SimulateGATTOperationResponseRequest = {
+      address: string;
+      type: GATTOperationType;
+      code: number;
+    };
+    /**
+     * Simulates the response code from the peripheral with |address| for a
+     * GATT operation of |type|. The |code| value follows the HCI Error Codes from
+     * Bluetooth Core Specification Vol 2 Part D 1.3 List Of Error Codes.
+     * @response `BluetoothEmulation.simulateGATTOperationResponse`
+     */
+    export type SimulateGATTOperationResponseResponse = {};
+    /**
+     * Simulates the response from the characteristic with |characteristicId| for a
+     * characteristic operation of |type|. The |code| value follows the Error
+     * Codes from Bluetooth Core Specification Vol 3 Part F 3.4.1.1 Error Response.
+     * The |data| is expected to exist when simulating a successful read operation
+     * response.
+     * @request `BluetoothEmulation.simulateCharacteristicOperationResponse`
+     */
+    export type SimulateCharacteristicOperationResponseRequest = {
+      characteristicId: string;
+      type: CharacteristicOperationType;
+      code: number;
+      data?: string | undefined;
+    };
+    /**
+     * Simulates the response from the characteristic with |characteristicId| for a
+     * characteristic operation of |type|. The |code| value follows the Error
+     * Codes from Bluetooth Core Specification Vol 3 Part F 3.4.1.1 Error Response.
+     * The |data| is expected to exist when simulating a successful read operation
+     * response.
+     * @response `BluetoothEmulation.simulateCharacteristicOperationResponse`
+     */
+    export type SimulateCharacteristicOperationResponseResponse = {};
+    /**
+     * Simulates the response from the descriptor with |descriptorId| for a
+     * descriptor operation of |type|. The |code| value follows the Error
+     * Codes from Bluetooth Core Specification Vol 3 Part F 3.4.1.1 Error Response.
+     * The |data| is expected to exist when simulating a successful read operation
+     * response.
+     * @request `BluetoothEmulation.simulateDescriptorOperationResponse`
+     */
+    export type SimulateDescriptorOperationResponseRequest = {
+      descriptorId: string;
+      type: DescriptorOperationType;
+      code: number;
+      data?: string | undefined;
+    };
+    /**
+     * Simulates the response from the descriptor with |descriptorId| for a
+     * descriptor operation of |type|. The |code| value follows the Error
+     * Codes from Bluetooth Core Specification Vol 3 Part F 3.4.1.1 Error Response.
+     * The |data| is expected to exist when simulating a successful read operation
+     * response.
+     * @response `BluetoothEmulation.simulateDescriptorOperationResponse`
+     */
+    export type SimulateDescriptorOperationResponseResponse = {};
+    /**
+     * Adds a service with |serviceUuid| to the peripheral with |address|.
+     * @request `BluetoothEmulation.addService`
+     */
+    export type AddServiceRequest = {
+      address: string;
+      serviceUuid: string;
+    };
+    /**
+     * Adds a service with |serviceUuid| to the peripheral with |address|.
+     * @response `BluetoothEmulation.addService`
+     */
+    export type AddServiceResponse = {
+      /**
+       * An identifier that uniquely represents this service.
+       */
+      serviceId: string;
+    };
+    /**
+     * Removes the service respresented by |serviceId| from the simulated central.
+     * @request `BluetoothEmulation.removeService`
+     */
+    export type RemoveServiceRequest = {
+      serviceId: string;
+    };
+    /**
+     * Removes the service respresented by |serviceId| from the simulated central.
+     * @response `BluetoothEmulation.removeService`
+     */
+    export type RemoveServiceResponse = {};
+    /**
+     * Adds a characteristic with |characteristicUuid| and |properties| to the
+     * service represented by |serviceId|.
+     * @request `BluetoothEmulation.addCharacteristic`
+     */
+    export type AddCharacteristicRequest = {
+      serviceId: string;
+      characteristicUuid: string;
+      properties: CharacteristicProperties;
+    };
+    /**
+     * Adds a characteristic with |characteristicUuid| and |properties| to the
+     * service represented by |serviceId|.
+     * @response `BluetoothEmulation.addCharacteristic`
+     */
+    export type AddCharacteristicResponse = {
+      /**
+       * An identifier that uniquely represents this characteristic.
+       */
+      characteristicId: string;
+    };
+    /**
+     * Removes the characteristic respresented by |characteristicId| from the
+     * simulated central.
+     * @request `BluetoothEmulation.removeCharacteristic`
+     */
+    export type RemoveCharacteristicRequest = {
+      characteristicId: string;
+    };
+    /**
+     * Removes the characteristic respresented by |characteristicId| from the
+     * simulated central.
+     * @response `BluetoothEmulation.removeCharacteristic`
+     */
+    export type RemoveCharacteristicResponse = {};
+    /**
+     * Adds a descriptor with |descriptorUuid| to the characteristic respresented
+     * by |characteristicId|.
+     * @request `BluetoothEmulation.addDescriptor`
+     */
+    export type AddDescriptorRequest = {
+      characteristicId: string;
+      descriptorUuid: string;
+    };
+    /**
+     * Adds a descriptor with |descriptorUuid| to the characteristic respresented
+     * by |characteristicId|.
+     * @response `BluetoothEmulation.addDescriptor`
+     */
+    export type AddDescriptorResponse = {
+      /**
+       * An identifier that uniquely represents this descriptor.
+       */
+      descriptorId: string;
+    };
+    /**
+     * Removes the descriptor with |descriptorId| from the simulated central.
+     * @request `BluetoothEmulation.removeDescriptor`
+     */
+    export type RemoveDescriptorRequest = {
+      descriptorId: string;
+    };
+    /**
+     * Removes the descriptor with |descriptorId| from the simulated central.
+     * @response `BluetoothEmulation.removeDescriptor`
+     */
+    export type RemoveDescriptorResponse = {};
+    /**
+     * Simulates a GATT disconnection from the peripheral with |address|.
+     * @request `BluetoothEmulation.simulateGATTDisconnection`
+     */
+    export type SimulateGATTDisconnectionRequest = {
+      address: string;
+    };
+    /**
+     * Simulates a GATT disconnection from the peripheral with |address|.
+     * @response `BluetoothEmulation.simulateGATTDisconnection`
+     */
+    export type SimulateGATTDisconnectionResponse = {};
+    /**
+     * Simulates the ATT MTU exchange procedure from Bluetooth Core Specification
+     * Vol 3 Part F 3.4.2 establishing |mtu| for the connection to the peripheral
+     * with |address|.
+     * @request `BluetoothEmulation.simulateGATTMtuChange`
+     */
+    export type SimulateGATTMtuChangeRequest = {
+      address: string;
+      mtu: number;
+    };
+    /**
+     * Simulates the ATT MTU exchange procedure from Bluetooth Core Specification
+     * Vol 3 Part F 3.4.2 establishing |mtu| for the connection to the peripheral
+     * with |address|.
+     * @response `BluetoothEmulation.simulateGATTMtuChange`
+     */
+    export type SimulateGATTMtuChangeResponse = {};
+  }
   export namespace Browser {
     export type BrowserContextID = string;
     export type WindowID = number;
@@ -1717,33 +2644,43 @@ export namespace V8 {
       windowState?: WindowState | undefined;
     };
     export type PermissionType =
-      | "accessibilityEvents"
+      | "ar"
       | "audioCapture"
-      | "backgroundSync"
+      | "automaticFullscreen"
       | "backgroundFetch"
+      | "backgroundSync"
+      | "cameraPanTiltZoom"
       | "capturedSurfaceControl"
       | "clipboardReadWrite"
       | "clipboardSanitizedWrite"
       | "displayCapture"
       | "durableStorage"
-      | "flash"
       | "geolocation"
+      | "handTracking"
       | "idleDetection"
+      | "keyboardLock"
       | "localFonts"
+      | "localNetwork"
+      | "localNetworkAccess"
+      | "loopbackNetwork"
       | "midi"
       | "midiSysex"
       | "nfc"
       | "notifications"
       | "paymentHandler"
       | "periodicBackgroundSync"
+      | "pointerLock"
       | "protectedMediaIdentifier"
       | "sensors"
+      | "smartCard"
+      | "speakerSelection"
       | "storageAccess"
-      | "topLevelStorageAccess"
       | "videoCapture"
-      | "videoCapturePanTiltZoom"
+      | "vr"
       | "wakeLockScreen"
       | "wakeLockSystem"
+      | "webAppInstallation"
+      | "webPrinting"
       | "windowManagement";
     export type PermissionSetting = "granted" | "denied" | "prompt";
     /**
@@ -1770,6 +2707,10 @@ export namespace V8 {
        */
       allowWithoutSanitization?: boolean | undefined;
       /**
+       * For "fullscreen" permission, must specify allowWithoutGesture:true.
+       */
+      allowWithoutGesture?: boolean | undefined;
+      /**
        * For "camera" permission, may specify panTiltZoom.
        */
       panTiltZoom?: boolean | undefined;
@@ -1777,7 +2718,7 @@ export namespace V8 {
     /**
      * Browser command ids used by executeBrowserCommand.
      */
-    export type BrowserCommandId = "openTabSearch" | "closeTabSearch";
+    export type BrowserCommandId = "openTabSearch" | "closeTabSearch" | "openGlic";
     /**
      * Chrome histogram bucket.
      */
@@ -1859,9 +2800,15 @@ export namespace V8 {
        * Download status.
        */
       state: "inProgress" | "completed" | "canceled";
+      /**
+       * If download is "completed", provides the path of the downloaded file.
+       * Depending on the platform, it is not guaranteed to be set, nor the file
+       * is guaranteed to exist.
+       */
+      filePath?: string | undefined;
     };
     /**
-     * Set permission settings for given origin.
+     * Set permission settings for given embedding and embedded origins.
      * @request `Browser.setPermission`
      */
     export type SetPermissionRequest = {
@@ -1874,21 +2821,28 @@ export namespace V8 {
        */
       setting: PermissionSetting;
       /**
-       * Origin the permission applies to, all origins if not specified.
+       * Embedding origin the permission applies to, all origins if not specified.
        */
       origin?: string | undefined;
+      /**
+       * Embedded origin the permission applies to. It is ignored unless the embedding origin is
+       * present and valid. If the embedding origin is provided but the embedded origin isn't, the
+       * embedding origin is used as the embedded origin.
+       */
+      embeddedOrigin?: string | undefined;
       /**
        * Context to override. When omitted, default browser context is used.
        */
       browserContextId?: BrowserContextID | undefined;
     };
     /**
-     * Set permission settings for given origin.
+     * Set permission settings for given embedding and embedded origins.
      * @response `Browser.setPermission`
      */
     export type SetPermissionResponse = {};
     /**
-     * Grant specific permissions to the given origin and reject all others.
+     * Grant specific permissions to the given origin and reject all others. Deprecated. Use
+     * setPermission instead.
      * @request `Browser.grantPermissions`
      */
     export type GrantPermissionsRequest = {
@@ -1903,7 +2857,8 @@ export namespace V8 {
       browserContextId?: BrowserContextID | undefined;
     };
     /**
-     * Grant specific permissions to the given origin and reject all others.
+     * Grant specific permissions to the given origin and reject all others. Deprecated. Use
+     * setPermission instead.
      * @response `Browser.grantPermissions`
      */
     export type GrantPermissionsResponse = {};
@@ -1930,7 +2885,7 @@ export namespace V8 {
       /**
        * Whether to allow all or deny all download requests, or use default Chrome behavior if
        * available (otherwise deny). |allowAndName| allows download and names files according to
-       * their dowmload guids.
+       * their download guids.
        */
       behavior: "deny" | "allow" | "allowAndName" | "default";
       /**
@@ -2050,6 +3005,37 @@ export namespace V8 {
       arguments: string[];
     };
     /**
+     * Adds a mock camera in the shared video capture device list for
+     * test automation. The mock camera is not scoped to a particular page or
+     * frame and is removed when the DevTools session that created it disconnects.
+     * Returns success after the video capture service confirms registration.
+     * Does not wait for device-list updates or devicechange events in pages.
+     * Registration failures are reported as errors.
+     * @request `Browser.addMockCamera`
+     */
+    export type AddMockCameraRequest = {
+      /**
+       * Required non-empty identifier for the mock camera within the current
+       * DevTools session. Different sessions can use the same identifier
+       * without replacing each other's cameras. This is not the
+       * MediaDeviceInfo.deviceId exposed to the page.
+       * An identifier that is already registered or being registered in this
+       * session is rejected. The existing camera or registration attempt is
+       * left unchanged, including any active streams.
+       */
+      deviceId: string;
+    };
+    /**
+     * Adds a mock camera in the shared video capture device list for
+     * test automation. The mock camera is not scoped to a particular page or
+     * frame and is removed when the DevTools session that created it disconnects.
+     * Returns success after the video capture service confirms registration.
+     * Does not wait for device-list updates or devicechange events in pages.
+     * Registration failures are reported as errors.
+     * @response `Browser.addMockCamera`
+     */
+    export type AddMockCameraResponse = {};
+    /**
      * Get Chrome histograms.
      * @request `Browser.getHistograms`
      */
@@ -2166,6 +3152,31 @@ export namespace V8 {
      */
     export type SetWindowBoundsResponse = {};
     /**
+     * Set size of the browser contents resizing browser window as necessary.
+     * @request `Browser.setContentsSize`
+     */
+    export type SetContentsSizeRequest = {
+      /**
+       * Browser window id.
+       */
+      windowId: WindowID;
+      /**
+       * The window contents width in DIP. Assumes current width if omitted.
+       * Must be specified if 'height' is omitted.
+       */
+      width?: number | undefined;
+      /**
+       * The window contents height in DIP. Assumes current height if omitted.
+       * Must be specified if 'width' is omitted.
+       */
+      height?: number | undefined;
+    };
+    /**
+     * Set size of the browser contents resizing browser window as necessary.
+     * @response `Browser.setContentsSize`
+     */
+    export type SetContentsSizeResponse = {};
+    /**
      * Set dock tile details, platform-specific.
      * @request `Browser.setDockTile`
      */
@@ -2194,19 +3205,35 @@ export namespace V8 {
      */
     export type ExecuteBrowserCommandResponse = {};
     /**
-     * Allows a site to use privacy sandbox features that require enrollment
-     * without the site actually being enrolled. Only supported on page targets.
-     * @request `Browser.addPrivacySandboxEnrollmentOverride`
+     * Gets the current globally-applied privacy control status
+     * See https://www.w3.org/TR/gpc/#get-global-privacy-control
+     * @request `Browser.getGlobalPrivacyControl`
      */
-    export type AddPrivacySandboxEnrollmentOverrideRequest = {
-      url: string;
+    export type GetGlobalPrivacyControlRequest = {};
+    /**
+     * Gets the current globally-applied privacy control status
+     * See https://www.w3.org/TR/gpc/#get-global-privacy-control
+     * @response `Browser.getGlobalPrivacyControl`
+     */
+    export type GetGlobalPrivacyControlResponse = {
+      gpc: boolean;
     };
     /**
-     * Allows a site to use privacy sandbox features that require enrollment
-     * without the site actually being enrolled. Only supported on page targets.
-     * @response `Browser.addPrivacySandboxEnrollmentOverride`
+     * Sets and then gets the current globally-applied privacy control status
+     * See https://www.w3.org/TR/gpc/#set-global-privacy-control
+     * @request `Browser.setGlobalPrivacyControl`
      */
-    export type AddPrivacySandboxEnrollmentOverrideResponse = {};
+    export type SetGlobalPrivacyControlRequest = {
+      gpc: boolean;
+    };
+    /**
+     * Sets and then gets the current globally-applied privacy control status
+     * See https://www.w3.org/TR/gpc/#set-global-privacy-control
+     * @response `Browser.setGlobalPrivacyControl`
+     */
+    export type SetGlobalPrivacyControlResponse = {
+      gpc: boolean;
+    };
   }
   export namespace CacheStorage {
     /**
@@ -2528,8 +3555,32 @@ export namespace V8 {
      */
     export type StopCastingResponse = {};
   }
+  export namespace CrashReportContext {
+    /**
+     * Key-value pair in CrashReportContext.
+     */
+    export type CrashReportContextEntry = {
+      key: string;
+      value: string;
+      /**
+       * The ID of the frame where the key-value pair was set.
+       */
+      frameId: Page.FrameId;
+    };
+    /**
+     * Returns all entries in the CrashReportContext across all frames in the page.
+     * @request `CrashReportContext.getEntries`
+     */
+    export type GetEntriesRequest = {};
+    /**
+     * Returns all entries in the CrashReportContext across all frames in the page.
+     * @response `CrashReportContext.getEntries`
+     */
+    export type GetEntriesResponse = {
+      entries: CrashReportContextEntry[];
+    };
+  }
   export namespace CSS {
-    export type StyleSheetId = string;
     /**
      * Stylesheet type: "injected" for stylesheets injected via extension, "user-agent" for user-agent
      * stylesheets, "inspector" for stylesheets created by the inspector (i.e. those holding the "via
@@ -2554,6 +3605,19 @@ export namespace V8 {
       matches: RuleMatch[];
     };
     /**
+     * CSS style coming from animations with the name of the animation.
+     */
+    export type CSSAnimationStyle = {
+      /**
+       * The name of the animation.
+       */
+      name?: string | undefined;
+      /**
+       * The style coming from the animation.
+       */
+      style: CSSStyle;
+    };
+    /**
      * Inherited CSS rule collection from ancestor node.
      */
     export type InheritedStyleEntry = {
@@ -2565,6 +3629,19 @@ export namespace V8 {
        * Matches of CSS rules matching the ancestor node in the style inheritance chain.
        */
       matchedCSSRules: RuleMatch[];
+    };
+    /**
+     * Inherited CSS style collection for animated styles from ancestor node.
+     */
+    export type InheritedAnimatedStyleEntry = {
+      /**
+       * Styles coming from the animations of the ancestor, if any, in the style inheritance chain.
+       */
+      animationStyles?: CSSAnimationStyle[] | undefined;
+      /**
+       * The style coming from the transitions of the ancestor, if any, in the style inheritance chain.
+       */
+      transitionsStyle?: CSSStyle | undefined;
     };
     /**
      * Inherited pseudo element matches from pseudos of an ancestor node.
@@ -2606,6 +3683,27 @@ export namespace V8 {
       specificity?: Specificity | undefined;
     };
     /**
+     * Contribution of an individual simple selector to specificity.
+     */
+    export type SpecificityComponent = {
+      /**
+       * The simple selector text that contributes to specificity.
+       */
+      text: string;
+      /**
+       * The a component contribution.
+       */
+      a: number;
+      /**
+       * The b component contribution.
+       */
+      b: number;
+      /**
+       * The c component contribution.
+       */
+      c: number;
+    };
+    /**
      * Specificity:
      * https://drafts.csswg.org/selectors/#specificity-rules
      */
@@ -2623,6 +3721,10 @@ export namespace V8 {
        * The c component, which represents the number of type selectors and pseudo-elements.
        */
       c: number;
+      /**
+       * Per-simple-selector contributions used to explain this specificity.
+       */
+      components?: SpecificityComponent[] | undefined;
     };
     /**
      * Selector list data.
@@ -2644,14 +3746,14 @@ export namespace V8 {
       /**
        * The stylesheet identifier.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       /**
        * Owner frame identifier.
        */
       frameId: Page.FrameId;
       /**
        * Stylesheet resource URL. Empty if this is a constructed stylesheet created using
-       * new CSSStyleSheet() (but non-empty if this is a constructed sylesheet imported
+       * new CSSStyleSheet() (but non-empty if this is a constructed stylesheet imported
        * as a CSS module script).
        */
       sourceURL: string;
@@ -2729,7 +3831,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Rule selector data.
        */
@@ -2746,6 +3848,10 @@ export namespace V8 {
        * Associated style declaration.
        */
       style: CSSStyle;
+      /**
+       * The BackendNodeId of the DOM node that constitutes the origin tree scope of this rule.
+       */
+      originTreeScopeNodeId?: DOM.BackendNodeId | undefined;
       /**
        * Media list array (for rules involving media queries). The array enumerates media queries
        * starting with the innermost one, going outwards.
@@ -2775,12 +3881,30 @@ export namespace V8 {
        * The array keeps the types of ancestor CSSRules from the innermost going outwards.
        */
       ruleTypes?: CSSRuleType[] | undefined;
+      /**
+       * @starting-style CSS at-rule array.
+       * The array enumerates @starting-style at-rules starting with the innermost one, going outwards.
+       */
+      startingStyles?: CSSStartingStyle[] | undefined;
+      /**
+       * @navigation CSS at-rule array.
+       * The array enumerates @navigation at-rules starting with the innermost one, going outwards.
+       */
+      navigations?: CSSNavigation[] | undefined;
     };
     /**
      * Enum indicating the type of a CSS rule, used to represent the order of a style rule's ancestors.
      * This list only contains rule types that are collected during the ancestor rule collection.
      */
-    export type CSSRuleType = "MediaRule" | "SupportsRule" | "ContainerRule" | "LayerRule" | "ScopeRule" | "StyleRule";
+    export type CSSRuleType =
+      | "MediaRule"
+      | "SupportsRule"
+      | "ContainerRule"
+      | "LayerRule"
+      | "ScopeRule"
+      | "StyleRule"
+      | "StartingStyleRule"
+      | "NavigationRule";
     /**
      * CSS coverage information.
      */
@@ -2789,7 +3913,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       /**
        * Offset of the start of the rule (including selector) from the beginning of the stylesheet.
        */
@@ -2848,6 +3972,14 @@ export namespace V8 {
        */
       value: string;
     };
+    export type ComputedStyleExtraFields = {
+      /**
+       * Returns whether or not this node is being rendered with base appearance,
+       * which happens when it has its appearance property set to base/base-select
+       * or it is in the subtree of an element being rendered with base appearance.
+       */
+      isAppearanceBase: boolean;
+    };
     /**
      * CSS style representation.
      */
@@ -2856,7 +3988,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * CSS properties in the style.
        */
@@ -2943,7 +4075,7 @@ export namespace V8 {
       /**
        * Identifier of the stylesheet containing this object (if exists).
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Array of media queries.
        */
@@ -2993,6 +4125,9 @@ export namespace V8 {
     export type CSSContainerQuery = {
       /**
        * Container query text.
+       * Contains the query part without the container name for a single query.
+       * Deprecated in favor of conditionText which contains the full prelude
+       * after @container.
        */
       text: string;
       /**
@@ -3003,7 +4138,7 @@ export namespace V8 {
       /**
        * Identifier of the stylesheet containing this object (if exists).
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Optional name for the container.
        */
@@ -3016,6 +4151,18 @@ export namespace V8 {
        * Optional logical axes queried for the container.
        */
       logicalAxes?: DOM.LogicalAxes | undefined;
+      /**
+       * true if the query contains scroll-state() queries.
+       */
+      queriesScrollState?: boolean | undefined;
+      /**
+       * true if the query contains anchored() queries.
+       */
+      queriesAnchored?: boolean | undefined;
+      /**
+       * CSSContainerRule.conditionText
+       */
+      conditionText: string;
     };
     /**
      * CSS Supports at-rule descriptor.
@@ -3037,7 +4184,29 @@ export namespace V8 {
       /**
        * Identifier of the stylesheet containing this object (if exists).
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
+    };
+    /**
+     * CSS Navigation at-rule descriptor.
+     */
+    export type CSSNavigation = {
+      /**
+       * Navigation rule text.
+       */
+      text: string;
+      /**
+       * Whether the navigation condition is satisfied.
+       */
+      active?: boolean | undefined;
+      /**
+       * The associated rule header range in the enclosing stylesheet (if
+       * available).
+       */
+      range?: SourceRange | undefined;
+      /**
+       * Identifier of the stylesheet containing this object (if exists).
+       */
+      styleSheetId?: DOM.StyleSheetId | undefined;
     };
     /**
      * CSS Scope at-rule descriptor.
@@ -3055,7 +4224,7 @@ export namespace V8 {
       /**
        * Identifier of the stylesheet containing this object (if exists).
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
     };
     /**
      * CSS Layer at-rule descriptor.
@@ -3073,7 +4242,21 @@ export namespace V8 {
       /**
        * Identifier of the stylesheet containing this object (if exists).
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
+    };
+    /**
+     * CSS Starting Style at-rule descriptor.
+     */
+    export type CSSStartingStyle = {
+      /**
+       * The associated rule header range in the enclosing stylesheet (if
+       * available).
+       */
+      range?: SourceRange | undefined;
+      /**
+       * Identifier of the stylesheet containing this object (if exists).
+       */
+      styleSheetId?: DOM.StyleSheetId | undefined;
     };
     /**
      * CSS Layer data.
@@ -3193,7 +4376,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Parent stylesheet's origin.
        */
@@ -3204,14 +4387,27 @@ export namespace V8 {
       style: CSSStyle;
     };
     /**
-     * CSS position-fallback rule representation.
+     * CSS @position-try rule representation.
      */
-    export type CSSPositionFallbackRule = {
+    export type CSSPositionTryRule = {
+      /**
+       * The prelude dashed-ident name
+       */
       name: Value;
       /**
-       * List of keyframes.
+       * The css style sheet identifier (absent for user agent stylesheet and user-specified
+       * stylesheet rules) this rule came from.
        */
-      tryRules: CSSTryRule[];
+      styleSheetId?: DOM.StyleSheetId | undefined;
+      /**
+       * Parent stylesheet's origin.
+       */
+      origin: StyleSheetOrigin;
+      /**
+       * Associated style declaration.
+       */
+      style: CSSStyle;
+      active: boolean;
     };
     /**
      * CSS keyframes rule representation.
@@ -3236,22 +4432,31 @@ export namespace V8 {
       syntax: string;
     };
     /**
-     * CSS font-palette-values rule representation.
+     * CSS generic @rule representation.
      */
-    export type CSSFontPaletteValuesRule = {
+    export type CSSAtRule = {
+      /**
+       * Type of at-rule.
+       */
+      type: "font-face" | "font-feature-values" | "font-palette-values" | "counter-style";
+      /**
+       * Subsection of font-feature-values, if this is a subsection.
+       */
+      subsection?: "swash" | "annotation" | "ornaments" | "stylistic" | "styleset" | "character-variant" | undefined;
+      /**
+       * LINT.ThenChange(//third_party/blink/renderer/core/inspector/inspector_style_sheet.cc:FontVariantAlternatesFeatureType,//third_party/blink/renderer/core/inspector/inspector_css_agent.cc:FontVariantAlternatesFeatureType)
+       * Associated name, if applicable.
+       */
+      name?: Value | undefined;
       /**
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Parent stylesheet's origin.
        */
       origin: StyleSheetOrigin;
-      /**
-       * Associated font palette name.
-       */
-      fontPaletteName: Value;
       /**
        * Associated style declaration.
        */
@@ -3265,7 +4470,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Parent stylesheet's origin.
        */
@@ -3280,6 +4485,91 @@ export namespace V8 {
       style: CSSStyle;
     };
     /**
+     * CSS function argument representation.
+     */
+    export type CSSFunctionParameter = {
+      /**
+       * The parameter name.
+       */
+      name: string;
+      /**
+       * The parameter type.
+       */
+      type: string;
+    };
+    /**
+     * CSS function conditional block representation.
+     */
+    export type CSSFunctionConditionNode = {
+      /**
+       * Media query for this conditional block. Only one type of condition should be set.
+       */
+      media?: CSSMedia | undefined;
+      /**
+       * Container query for this conditional block. Only one type of condition should be set.
+       */
+      containerQueries?: CSSContainerQuery | undefined;
+      /**
+       * @supports CSS at-rule condition. Only one type of condition should be set.
+       */
+      supports?: CSSSupports | undefined;
+      /**
+       * @navigation condition. Only one type of condition should be set.
+       */
+      navigation?: CSSNavigation | undefined;
+      /**
+       * Block body.
+       */
+      children: CSSFunctionNode[];
+      /**
+       * The condition text.
+       */
+      conditionText: string;
+    };
+    /**
+     * Section of the body of a CSS function rule.
+     */
+    export type CSSFunctionNode = {
+      /**
+       * A conditional block. If set, style should not be set.
+       */
+      condition?: CSSFunctionConditionNode | undefined;
+      /**
+       * Values set by this node. If set, condition should not be set.
+       */
+      style?: CSSStyle | undefined;
+    };
+    /**
+     * CSS function at-rule representation.
+     */
+    export type CSSFunctionRule = {
+      /**
+       * Name of the function.
+       */
+      name: Value;
+      /**
+       * The css style sheet identifier (absent for user agent stylesheet and user-specified
+       * stylesheet rules) this rule came from.
+       */
+      styleSheetId?: DOM.StyleSheetId | undefined;
+      /**
+       * Parent stylesheet's origin.
+       */
+      origin: StyleSheetOrigin;
+      /**
+       * List of parameters.
+       */
+      parameters: CSSFunctionParameter[];
+      /**
+       * Function body.
+       */
+      children: CSSFunctionNode[];
+      /**
+       * The BackendNodeId of the DOM node that constitutes the origin tree scope of this rule.
+       */
+      originTreeScopeNodeId?: DOM.BackendNodeId | undefined;
+    };
+    /**
      * CSS keyframe rule representation.
      */
     export type CSSKeyframeRule = {
@@ -3287,7 +4577,7 @@ export namespace V8 {
        * The css style sheet identifier (absent for user agent stylesheet and user-specified
        * stylesheet rules) this rule came from.
        */
-      styleSheetId?: StyleSheetId | undefined;
+      styleSheetId?: DOM.StyleSheetId | undefined;
       /**
        * Parent stylesheet's origin.
        */
@@ -3308,7 +4598,7 @@ export namespace V8 {
       /**
        * The css style sheet identifier.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       /**
        * The range of the style text in the enclosing stylesheet.
        */
@@ -3350,7 +4640,7 @@ export namespace V8 {
      * @event `CSS.styleSheetChanged`
      */
     export type StyleSheetChangedEvent = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
     };
     /**
      * Fired whenever an active document stylesheet is removed.
@@ -3360,7 +4650,17 @@ export namespace V8 {
       /**
        * Identifier of the removed stylesheet.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
+    };
+    /**
+     * undefined
+     * @event `CSS.computedStyleUpdated`
+     */
+    export type ComputedStyleUpdatedEvent = {
+      /**
+       * The node id that has updated computed styles.
+       */
+      nodeId: DOM.NodeId;
     };
     /**
      * Inserts a new rule with the given `ruleText` in a stylesheet with given `styleSheetId`, at the
@@ -3371,7 +4671,7 @@ export namespace V8 {
       /**
        * The css style sheet identifier where a new rule should be inserted.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       /**
        * The text of a new rule.
        */
@@ -3403,7 +4703,7 @@ export namespace V8 {
      * @request `CSS.collectClassNames`
      */
     export type CollectClassNamesRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
     };
     /**
      * Returns all class names from specified stylesheet.
@@ -3424,6 +4724,13 @@ export namespace V8 {
        * Identifier of the frame where "via-inspector" stylesheet should be created.
        */
       frameId: Page.FrameId;
+      /**
+       * If true, creates a new stylesheet for every call. If false,
+       * returns a stylesheet previously created by a call with force=false
+       * for the frame's document if it exists or creates a new stylesheet
+       * (default: false).
+       */
+      force?: boolean | undefined;
     };
     /**
      * Creates a new special "via-inspector" stylesheet in the frame with given `frameId`.
@@ -3433,7 +4740,7 @@ export namespace V8 {
       /**
        * Identifier of the created "via-inspector" stylesheet.
        */
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
     };
     /**
      * Disables the CSS agent for the given page.
@@ -3478,6 +4785,45 @@ export namespace V8 {
      * @response `CSS.forcePseudoState`
      */
     export type ForcePseudoStateResponse = {};
+    /**
+     * Ensures that the given node is in its starting-style state.
+     * @request `CSS.forceStartingStyle`
+     */
+    export type ForceStartingStyleRequest = {
+      /**
+       * The element id for which to force the starting-style state.
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * Boolean indicating if this is on or off.
+       */
+      forced: boolean;
+    };
+    /**
+     * Ensures that the given node is in its starting-style state.
+     * @response `CSS.forceStartingStyle`
+     */
+    export type ForceStartingStyleResponse = {};
+    /**
+     * Forces a position-try option for the given node.
+     * @request `CSS.forcePositionTryOption`
+     */
+    export type ForcePositionTryOptionRequest = {
+      /**
+       * The element id for which to force the position-try option.
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * The 1-based index of the position-try fallback option, 0 for base position (no fallback),
+       * or omitted to clear the forced state.
+       */
+      index?: number | undefined;
+    };
+    /**
+     * Forces a position-try option for the given node.
+     * @response `CSS.forcePositionTryOption`
+     */
+    export type ForcePositionTryOptionResponse = {};
     /**
      * undefined
      * @request `CSS.getBackgroundColors`
@@ -3527,6 +4873,80 @@ export namespace V8 {
        * Computed style for the specified DOM node.
        */
       computedStyle: CSSComputedStyleProperty[];
+      /**
+       * A list of non-standard "extra fields" which blink stores alongside each
+       * computed style.
+       */
+      extraFields: ComputedStyleExtraFields;
+    };
+    /**
+     * Resolve the specified values in the context of the provided element.
+     * For example, a value of '1em' is evaluated according to the computed
+     * 'font-size' of the element and a value 'calc(1px + 2px)' will be
+     * resolved to '3px'.
+     * If the `propertyName` was specified the `values` are resolved as if
+     * they were property's declaration. If a value cannot be parsed according
+     * to the provided property syntax, the value is parsed using combined
+     * syntax as if null `propertyName` was provided. If the value cannot be
+     * resolved even then, return the provided value without any changes.
+     * Note: this function currently does not resolve CSS random() function,
+     * it returns unmodified random() function parts.`
+     * @request `CSS.resolveValues`
+     */
+    export type ResolveValuesRequest = {
+      /**
+       * Cascade-dependent keywords (revert/revert-layer) do not work.
+       */
+      values: string[];
+      /**
+       * Id of the node in whose context the expression is evaluated
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * Only longhands and custom property names are accepted.
+       */
+      propertyName?: string | undefined;
+      /**
+       * Pseudo element type, only works for pseudo elements that generate
+       * elements in the tree, such as ::before and ::after.
+       */
+      pseudoType?: DOM.PseudoType | undefined;
+      /**
+       * Pseudo element custom ident.
+       */
+      pseudoIdentifier?: string | undefined;
+    };
+    /**
+     * Resolve the specified values in the context of the provided element.
+     * For example, a value of '1em' is evaluated according to the computed
+     * 'font-size' of the element and a value 'calc(1px + 2px)' will be
+     * resolved to '3px'.
+     * If the `propertyName` was specified the `values` are resolved as if
+     * they were property's declaration. If a value cannot be parsed according
+     * to the provided property syntax, the value is parsed using combined
+     * syntax as if null `propertyName` was provided. If the value cannot be
+     * resolved even then, return the provided value without any changes.
+     * Note: this function currently does not resolve CSS random() function,
+     * it returns unmodified random() function parts.`
+     * @response `CSS.resolveValues`
+     */
+    export type ResolveValuesResponse = {
+      results: string[];
+    };
+    /**
+     * undefined
+     * @request `CSS.getLonghandProperties`
+     */
+    export type GetLonghandPropertiesRequest = {
+      shorthandName: string;
+      value: string;
+    };
+    /**
+     * undefined
+     * @response `CSS.getLonghandProperties`
+     */
+    export type GetLonghandPropertiesResponse = {
+      longhandProperties: CSSProperty[];
     };
     /**
      * Returns the styles defined inline (explicitly in the "style" attribute and implicitly, using DOM
@@ -3550,6 +4970,34 @@ export namespace V8 {
        * Attribute-defined element style (e.g. resulting from "width=20 height=100%").
        */
       attributesStyle?: CSSStyle | undefined;
+    };
+    /**
+     * Returns the styles coming from animations & transitions
+     * including the animation & transition styles coming from inheritance chain.
+     * @request `CSS.getAnimatedStylesForNode`
+     */
+    export type GetAnimatedStylesForNodeRequest = {
+      nodeId: DOM.NodeId;
+    };
+    /**
+     * Returns the styles coming from animations & transitions
+     * including the animation & transition styles coming from inheritance chain.
+     * @response `CSS.getAnimatedStylesForNode`
+     */
+    export type GetAnimatedStylesForNodeResponse = {
+      /**
+       * Styles coming from animations.
+       */
+      animationStyles?: CSSAnimationStyle[] | undefined;
+      /**
+       * Style coming from transitions.
+       */
+      transitionsStyle?: CSSStyle | undefined;
+      /**
+       * Inherited style entries for animationsStyle and transitionsStyle from
+       * the inheritance chain of the element.
+       */
+      inherited?: InheritedAnimatedStyleEntry[] | undefined;
     };
     /**
      * Returns requested styles for a DOM node identified by `nodeId`.
@@ -3592,9 +5040,14 @@ export namespace V8 {
        */
       cssKeyframesRules?: CSSKeyframesRule[] | undefined;
       /**
-       * A list of CSS position fallbacks matching this node.
+       * A list of CSS @position-try rules matching this node, based on the position-try-fallbacks property.
        */
-      cssPositionFallbackRules?: CSSPositionFallbackRule[] | undefined;
+      cssPositionTryRules?: CSSPositionTryRule[] | undefined;
+      /**
+       * Index of the active fallback in the applied position-try-fallback property,
+       * will not be set if there is no active position-try fallback.
+       */
+      activePositionFallbackIndex?: number | undefined;
       /**
        * A list of CSS at-property rules matching this node.
        */
@@ -3604,13 +5057,29 @@ export namespace V8 {
        */
       cssPropertyRegistrations?: CSSPropertyRegistration[] | undefined;
       /**
-       * A font-palette-values rule matching this node.
+       * A list of simple @rules matching this node or its pseudo-elements.
        */
-      cssFontPaletteValuesRule?: CSSFontPaletteValuesRule | undefined;
+      cssAtRules?: CSSAtRule[] | undefined;
       /**
        * Id of the first parent element that does not have display: contents.
        */
       parentLayoutNodeId?: DOM.NodeId | undefined;
+      /**
+       * A list of CSS at-function rules referenced by styles of this node.
+       */
+      cssFunctionRules?: CSSFunctionRule[] | undefined;
+    };
+    /**
+     * Returns the values of the default UA-defined environment variables used in env()
+     * @request `CSS.getEnvironmentVariables`
+     */
+    export type GetEnvironmentVariablesRequest = {};
+    /**
+     * Returns the values of the default UA-defined environment variables used in env()
+     * @response `CSS.getEnvironmentVariables`
+     */
+    export type GetEnvironmentVariablesResponse = {
+      environmentVariables: Record<string, unknown>;
     };
     /**
      * Returns all media queries parsed by the rendering engine.
@@ -3648,7 +5117,7 @@ export namespace V8 {
      * @request `CSS.getStyleSheetText`
      */
     export type GetStyleSheetTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
     };
     /**
      * Returns the current textual content for a stylesheet.
@@ -3680,6 +5149,45 @@ export namespace V8 {
     export type GetLayersForNodeResponse = {
       rootLayer: CSSLayerData;
     };
+    /**
+     * Given a CSS selector text and a style sheet ID, getLocationForSelector
+     * returns an array of locations of the CSS selector in the style sheet.
+     * @request `CSS.getLocationForSelector`
+     */
+    export type GetLocationForSelectorRequest = {
+      styleSheetId: DOM.StyleSheetId;
+      selectorText: string;
+    };
+    /**
+     * Given a CSS selector text and a style sheet ID, getLocationForSelector
+     * returns an array of locations of the CSS selector in the style sheet.
+     * @response `CSS.getLocationForSelector`
+     */
+    export type GetLocationForSelectorResponse = {
+      ranges: SourceRange[];
+    };
+    /**
+     * Starts tracking the given node for the computed style updates
+     * and whenever the computed style is updated for node, it queues
+     * a `computedStyleUpdated` event with throttling.
+     * There can only be 1 node tracked for computed style updates
+     * so passing a new node id removes tracking from the previous node.
+     * Pass `undefined` to disable tracking.
+     * @request `CSS.trackComputedStyleUpdatesForNode`
+     */
+    export type TrackComputedStyleUpdatesForNodeRequest = {
+      nodeId?: DOM.NodeId | undefined;
+    };
+    /**
+     * Starts tracking the given node for the computed style updates
+     * and whenever the computed style is updated for node, it queues
+     * a `computedStyleUpdated` event with throttling.
+     * There can only be 1 node tracked for computed style updates
+     * so passing a new node id removes tracking from the previous node.
+     * Pass `undefined` to disable tracking.
+     * @response `CSS.trackComputedStyleUpdatesForNode`
+     */
+    export type TrackComputedStyleUpdatesForNodeResponse = {};
     /**
      * Starts tracking the given computed styles for updates. The specified array of properties
      * replaces the one previously specified. Pass empty array to disable tracking.
@@ -3741,7 +5249,7 @@ export namespace V8 {
      * @request `CSS.setPropertyRulePropertyName`
      */
     export type SetPropertyRulePropertyNameRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       propertyName: string;
     };
@@ -3760,7 +5268,7 @@ export namespace V8 {
      * @request `CSS.setKeyframeKey`
      */
     export type SetKeyframeKeyRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       keyText: string;
     };
@@ -3779,7 +5287,7 @@ export namespace V8 {
      * @request `CSS.setMediaText`
      */
     export type SetMediaTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       text: string;
     };
@@ -3795,18 +5303,39 @@ export namespace V8 {
     };
     /**
      * Modifies the expression of a container query.
+     * Deprecated. Use setContainerQueryConditionText instead.
      * @request `CSS.setContainerQueryText`
      */
     export type SetContainerQueryTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       text: string;
     };
     /**
      * Modifies the expression of a container query.
+     * Deprecated. Use setContainerQueryConditionText instead.
      * @response `CSS.setContainerQueryText`
      */
     export type SetContainerQueryTextResponse = {
+      /**
+       * The resulting CSS container query rule after modification.
+       */
+      containerQuery: CSSContainerQuery;
+    };
+    /**
+     * undefined
+     * @request `CSS.setContainerQueryConditionText`
+     */
+    export type SetContainerQueryConditionTextRequest = {
+      styleSheetId: DOM.StyleSheetId;
+      range: SourceRange;
+      text: string;
+    };
+    /**
+     * undefined
+     * @response `CSS.setContainerQueryConditionText`
+     */
+    export type SetContainerQueryConditionTextResponse = {
       /**
        * The resulting CSS container query rule after modification.
        */
@@ -3817,7 +5346,7 @@ export namespace V8 {
      * @request `CSS.setSupportsText`
      */
     export type SetSupportsTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       text: string;
     };
@@ -3832,11 +5361,30 @@ export namespace V8 {
       supports: CSSSupports;
     };
     /**
+     * Modifies the expression of a navigation at-rule.
+     * @request `CSS.setNavigationText`
+     */
+    export type SetNavigationTextRequest = {
+      styleSheetId: DOM.StyleSheetId;
+      range: SourceRange;
+      text: string;
+    };
+    /**
+     * Modifies the expression of a navigation at-rule.
+     * @response `CSS.setNavigationText`
+     */
+    export type SetNavigationTextResponse = {
+      /**
+       * The resulting CSS Navigation rule after modification.
+       */
+      navigation: CSSNavigation;
+    };
+    /**
      * Modifies the expression of a scope at-rule.
      * @request `CSS.setScopeText`
      */
     export type SetScopeTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       text: string;
     };
@@ -3855,7 +5403,7 @@ export namespace V8 {
      * @request `CSS.setRuleSelector`
      */
     export type SetRuleSelectorRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       range: SourceRange;
       selector: string;
     };
@@ -3874,7 +5422,7 @@ export namespace V8 {
      * @request `CSS.setStyleSheetText`
      */
     export type SetStyleSheetTextRequest = {
-      styleSheetId: StyleSheetId;
+      styleSheetId: DOM.StyleSheetId;
       text: string;
     };
     /**
@@ -3967,104 +5515,6 @@ export namespace V8 {
      * @response `CSS.setLocalFontsEnabled`
      */
     export type SetLocalFontsEnabledResponse = {};
-  }
-  export namespace Database {
-    /**
-     * Unique identifier of Database object.
-     */
-    export type DatabaseId = string;
-    /**
-     * Database object.
-     */
-    export type Database = {
-      /**
-       * Database ID.
-       */
-      id: DatabaseId;
-      /**
-       * Database domain.
-       */
-      domain: string;
-      /**
-       * Database name.
-       */
-      name: string;
-      /**
-       * Database version.
-       */
-      version: string;
-    };
-    /**
-     * Database error.
-     */
-    export type Error = {
-      /**
-       * Error message.
-       */
-      message: string;
-      /**
-       * Error code.
-       */
-      code: number;
-    };
-    /**
-     * undefined
-     * @event `Database.addDatabase`
-     */
-    export type AddDatabaseEvent = {
-      database: Database;
-    };
-    /**
-     * Disables database tracking, prevents database events from being sent to the client.
-     * @request `Database.disable`
-     */
-    export type DisableRequest = {};
-    /**
-     * Disables database tracking, prevents database events from being sent to the client.
-     * @response `Database.disable`
-     */
-    export type DisableResponse = {};
-    /**
-     * Enables database tracking, database events will now be delivered to the client.
-     * @request `Database.enable`
-     */
-    export type EnableRequest = {};
-    /**
-     * Enables database tracking, database events will now be delivered to the client.
-     * @response `Database.enable`
-     */
-    export type EnableResponse = {};
-    /**
-     * undefined
-     * @request `Database.executeSQL`
-     */
-    export type ExecuteSQLRequest = {
-      databaseId: DatabaseId;
-      query: string;
-    };
-    /**
-     * undefined
-     * @response `Database.executeSQL`
-     */
-    export type ExecuteSQLResponse = {
-      columnNames?: string[] | undefined;
-      values?: unknown[] | undefined;
-      sqlError?: Error | undefined;
-    };
-    /**
-     * undefined
-     * @request `Database.getDatabaseTableNames`
-     */
-    export type GetDatabaseTableNamesRequest = {
-      databaseId: DatabaseId;
-    };
-    /**
-     * undefined
-     * @response `Database.getDatabaseTableNames`
-     */
-    export type GetDatabaseTableNamesResponse = {
-      tableNames: string[];
-    };
   }
   export namespace DeviceAccess {
     /**
@@ -4175,6 +5625,43 @@ export namespace V8 {
      */
     export type SetDeviceOrientationOverrideResponse = {};
   }
+  export namespace DigitalCredentials {
+    /**
+     * The type of virtual wallet action.
+     */
+    export type VirtualWalletAction = "respond" | "decline" | "wait" | "clear";
+    /**
+     * Sets the behavior of the virtual wallet for digital credential requests
+     * issued from this frame.
+     * @request `DigitalCredentials.setVirtualWalletBehavior`
+     */
+    export type SetVirtualWalletBehaviorRequest = {
+      /**
+       * The action of the virtual wallet.
+       */
+      action: VirtualWalletAction;
+      /**
+       * The protocol identifier (e.g. "openid4vp"). Required when |action| is
+       * "respond", forbidden otherwise.
+       */
+      protocol?: string | undefined;
+      /**
+       * The response data object returned by the wallet.
+       * Required when |action| is "respond", forbidden otherwise.
+       */
+      response?: Record<string, unknown> | undefined;
+      /**
+       * The frame to scope the virtual wallet behavior to.
+       */
+      frameId?: Page.FrameId | undefined;
+    };
+    /**
+     * Sets the behavior of the virtual wallet for digital credential requests
+     * issued from this frame.
+     * @response `DigitalCredentials.setVirtualWalletBehavior`
+     */
+    export type SetVirtualWalletBehaviorResponse = {};
+  }
   export namespace DOM {
     /**
      * Unique DOM node identifier.
@@ -4185,6 +5672,10 @@ export namespace V8 {
      * front-end.
      */
     export type BackendNodeId = number;
+    /**
+     * Unique identifier for a CSS stylesheet.
+     */
+    export type StyleSheetId = string;
     /**
      * Backend node with a friendly name.
      */
@@ -4205,16 +5696,25 @@ export namespace V8 {
     export type PseudoType =
       | "first-line"
       | "first-letter"
+      | "checkmark"
       | "before"
       | "after"
+      | "expand-icon"
+      | "picker-icon"
+      | "interest-button"
       | "marker"
       | "backdrop"
+      | "column"
       | "selection"
+      | "search-text"
       | "target-text"
       | "spelling-error"
       | "grammar-error"
       | "highlight"
       | "first-line-inherited"
+      | "scroll-marker"
+      | "scroll-marker-group"
+      | "scroll-button"
       | "scrollbar"
       | "scrollbar-thumb"
       | "scrollbar-button"
@@ -4226,8 +5726,17 @@ export namespace V8 {
       | "view-transition"
       | "view-transition-group"
       | "view-transition-image-pair"
+      | "view-transition-group-children"
       | "view-transition-old"
-      | "view-transition-new";
+      | "view-transition-new"
+      | "placeholder"
+      | "file-selector-button"
+      | "details-content"
+      | "picker"
+      | "select-listbox"
+      | "permission-icon"
+      | "overscroll-area-parent"
+      | "skeleton";
     /**
      * Shadow root type.
      */
@@ -4244,6 +5753,10 @@ export namespace V8 {
      * ContainerSelector logical axes
      */
     export type LogicalAxes = "Inline" | "Block" | "Both";
+    /**
+     * Physical scroll orientation
+     */
+    export type ScrollOrientation = "horizontal" | "vertical";
     /**
      * DOM interaction is implemented in terms of mirror objects that represent the actual DOM nodes.
      * DOMNode is a base node mirror type.
@@ -4372,6 +5885,17 @@ export namespace V8 {
       isSVG?: boolean | undefined;
       compatibilityMode?: CompatibilityMode | undefined;
       assignedSlot?: BackendNode | undefined;
+      isScrollable?: boolean | undefined;
+      affectedByStartingStyles?: boolean | undefined;
+      adoptedStyleSheets?: StyleSheetId[] | undefined;
+      adProvenance?: Network.AdProvenance | undefined;
+    };
+    /**
+     * A structure to hold the top-level node of a detached tree and an array of its retained descendants.
+     */
+    export type DetachedElementInfo = {
+      treeNode: Node;
+      retainedNodeIds: NodeId[];
     };
     /**
      * A structure holding an RGBA color.
@@ -4498,6 +6022,20 @@ export namespace V8 {
       value: string;
     };
     /**
+     * Fired when `Element`'s adoptedStyleSheets are modified.
+     * @event `DOM.adoptedStyleSheetsModified`
+     */
+    export type AdoptedStyleSheetsModifiedEvent = {
+      /**
+       * Id of the node that has changed.
+       */
+      nodeId: NodeId;
+      /**
+       * New adoptedStyleSheets array.
+       */
+      adoptedStyleSheets: StyleSheetId[];
+    };
+    /**
      * Fired when `Element`'s attribute is removed.
      * @event `DOM.attributeRemoved`
      */
@@ -4619,6 +6157,48 @@ export namespace V8 {
      * @event `DOM.topLayerElementsUpdated`
      */
     export type TopLayerElementsUpdatedEvent = {};
+    /**
+     * Fired when a node's scrollability state changes.
+     * @event `DOM.scrollableFlagUpdated`
+     */
+    export type ScrollableFlagUpdatedEvent = {
+      /**
+       * The id of the node.
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * If the node is scrollable.
+       */
+      isScrollable: boolean;
+    };
+    /**
+     * Fired when a node's ad related state changes.
+     * @event `DOM.adRelatedStateUpdated`
+     */
+    export type AdRelatedStateUpdatedEvent = {
+      /**
+       * The id of the node.
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * The provenance of the ad related node, if it is ad related.
+       */
+      adProvenance?: Network.AdProvenance | undefined;
+    };
+    /**
+     * Fired when a node's starting styles changes.
+     * @event `DOM.affectedByStartingStylesFlagUpdated`
+     */
+    export type AffectedByStartingStylesFlagUpdatedEvent = {
+      /**
+       * The id of the node.
+       */
+      nodeId: DOM.NodeId;
+      /**
+       * If the node has starting styles.
+       */
+      affectedByStartingStyles: boolean;
+    };
     /**
      * Called when a pseudo element is removed from an element.
      * @event `DOM.pseudoElementRemoved`
@@ -4870,7 +6450,7 @@ export namespace V8 {
      */
     export type GetAttributesRequest = {
       /**
-       * Id of the node to retrieve attibutes for.
+       * Id of the node to retrieve attributes for.
        */
       nodeId: NodeId;
     };
@@ -5088,6 +6668,10 @@ export namespace V8 {
        * JavaScript object id of the node wrapper.
        */
       objectId?: Runtime.RemoteObjectId | undefined;
+      /**
+       * Include all shadow roots. Equals to false if not specified.
+       */
+      includeShadowDOM?: boolean | undefined;
     };
     /**
      * Returns node's HTML markup.
@@ -5357,6 +6941,30 @@ export namespace V8 {
       nodeIds: NodeId[];
     };
     /**
+     * Returns the NodeId of the matched element according to certain relations.
+     * @request `DOM.getElementByRelation`
+     */
+    export type GetElementByRelationRequest = {
+      /**
+       * Id of the node from which to query the relation.
+       */
+      nodeId: NodeId;
+      /**
+       * Type of relation to get.
+       */
+      relation: "PopoverTarget" | "InterestTarget" | "CommandFor";
+    };
+    /**
+     * Returns the NodeId of the matched element according to certain relations.
+     * @response `DOM.getElementByRelation`
+     */
+    export type GetElementByRelationResponse = {
+      /**
+       * NodeId of the element matching the queried relation.
+       */
+      nodeId: NodeId;
+    };
+    /**
      * Re-does the last undone action.
      * @request `DOM.redo`
      */
@@ -5616,6 +7224,21 @@ export namespace V8 {
       path: string;
     };
     /**
+     * Returns list of detached nodes
+     * @request `DOM.getDetachedDomNodes`
+     */
+    export type GetDetachedDomNodesRequest = {};
+    /**
+     * Returns list of detached nodes
+     * @response `DOM.getDetachedDomNodes`
+     */
+    export type GetDetachedDomNodesResponse = {
+      /**
+       * The list of detached nodes
+       */
+      detachedNodes: DetachedElementInfo[];
+    };
+    /**
      * Enables console to refer to the node with given id via $x (see Command Line API for more details
      * $x functions).
      * @request `DOM.setInspectedNode`
@@ -5727,9 +7350,10 @@ export namespace V8 {
     };
     /**
      * Returns the query container of the given node based on container query
-     * conditions: containerName, physical, and logical axes. If no axes are
-     * provided, the style container is returned, which is the direct parent or the
-     * closest element with a matching container-name.
+     * conditions: containerName, physical and logical axes, and whether it queries
+     * scroll-state or anchored elements. If no axes are provided and
+     * queriesScrollState is false, the style container is returned, which is the
+     * direct parent or the closest element with a matching container-name.
      * @request `DOM.getContainerForNode`
      */
     export type GetContainerForNodeRequest = {
@@ -5737,12 +7361,15 @@ export namespace V8 {
       containerName?: string | undefined;
       physicalAxes?: PhysicalAxes | undefined;
       logicalAxes?: LogicalAxes | undefined;
+      queriesScrollState?: boolean | undefined;
+      queriesAnchored?: boolean | undefined;
     };
     /**
      * Returns the query container of the given node based on container query
-     * conditions: containerName, physical, and logical axes. If no axes are
-     * provided, the style container is returned, which is the direct parent or the
-     * closest element with a matching container-name.
+     * conditions: containerName, physical and logical axes, and whether it queries
+     * scroll-state or anchored elements. If no axes are provided and
+     * queriesScrollState is false, the style container is returned, which is the
+     * direct parent or the closest element with a matching container-name.
      * @response `DOM.getContainerForNode`
      */
     export type GetContainerForNodeResponse = {
@@ -5773,6 +7400,168 @@ export namespace V8 {
        */
       nodeIds: NodeId[];
     };
+    /**
+     * Returns the target anchor element of the given anchor query according to
+     * https://www.w3.org/TR/css-anchor-position-1/#target.
+     * @request `DOM.getAnchorElement`
+     */
+    export type GetAnchorElementRequest = {
+      /**
+       * Id of the positioned element from which to find the anchor.
+       */
+      nodeId: NodeId;
+      /**
+       * An optional anchor specifier, as defined in
+       * https://www.w3.org/TR/css-anchor-position-1/#anchor-specifier.
+       * If not provided, it will return the implicit anchor element for
+       * the given positioned element.
+       */
+      anchorSpecifier?: string | undefined;
+    };
+    /**
+     * Returns the target anchor element of the given anchor query according to
+     * https://www.w3.org/TR/css-anchor-position-1/#target.
+     * @response `DOM.getAnchorElement`
+     */
+    export type GetAnchorElementResponse = {
+      /**
+       * The anchor element of the given anchor query.
+       */
+      nodeId: NodeId;
+    };
+    /**
+     * When enabling, this API force-opens the popover identified by nodeId
+     * and keeps it open until disabled.
+     * @request `DOM.forceShowPopover`
+     */
+    export type ForceShowPopoverRequest = {
+      /**
+       * Id of the popover HTMLElement
+       */
+      nodeId: NodeId;
+      /**
+       * If true, opens the popover and keeps it open. If false, closes the
+       * popover if it was previously force-opened.
+       */
+      enable: boolean;
+      /**
+       * Optional ID of the element invoking this popover, used to establish the implicit anchor.
+       * If not provided, it will fall back to the first invoker in the document, preferring
+       * elements with a popovertarget attribute over those with a commandfor attribute. Note that
+       * if there are multiple invokers, this is just an estimate.
+       */
+      invokerNodeId?: BackendNodeId | undefined;
+    };
+    /**
+     * When enabling, this API force-opens the popover identified by nodeId
+     * and keeps it open until disabled.
+     * @response `DOM.forceShowPopover`
+     */
+    export type ForceShowPopoverResponse = {
+      /**
+       * List of popovers that were closed in order to respect popover stacking order.
+       */
+      nodeIds: NodeId[];
+    };
+    /**
+     * Returns candidate nodes that are configured as triggers for the given popover.
+     * @request `DOM.getImplicitAnchorCandidates`
+     */
+    export type GetImplicitAnchorCandidatesRequest = {
+      /**
+       * Id of the popover HTMLElement.
+       */
+      nodeId: NodeId;
+    };
+    /**
+     * Returns candidate nodes that are configured as triggers for the given popover.
+     * @response `DOM.getImplicitAnchorCandidates`
+     */
+    export type GetImplicitAnchorCandidatesResponse = {
+      /**
+       * Candidate elements that can invoke this popover.
+       */
+      backendNodeIds: BackendNodeId[];
+    };
+    /**
+     * When enabling, this API forces an element to gain interest in its target,
+     * keeping interest active until disabled.
+     * @request `DOM.forceShowInterest`
+     */
+    export type ForceShowInterestRequest = {
+      /**
+       * Id of the interest invoker HTMLElement.
+       */
+      nodeId: NodeId;
+      /**
+       * If true, opens and holds interest. If false, releases forced interest.
+       */
+      enable: boolean;
+    };
+    /**
+     * When enabling, this API forces an element to gain interest in its target,
+     * keeping interest active until disabled.
+     * @response `DOM.forceShowInterest`
+     */
+    export type ForceShowInterestResponse = {};
+    /**
+     * Sets a spelling or grammar error marker on the given range of text.
+     * See https://github.com/Igalia/explainers/blob/main/force-spelling-grammar-markers/README.md
+     * Note: exactly one between nodeId, backendNodeId and objectId should be passed
+     * to identify the node.
+     * @request `DOM.setTextMarker`
+     */
+    export type SetTextMarkerRequest = {
+      /**
+       * Identifier of the node.
+       */
+      nodeId?: NodeId | undefined;
+      /**
+       * Identifier of the backend node.
+       */
+      backendNodeId?: BackendNodeId | undefined;
+      /**
+       * JavaScript object id of the node wrapper.
+       */
+      objectId?: Runtime.RemoteObjectId | undefined;
+      /**
+       * The type of marker to set on the given range of text.
+       */
+      type: "spelling" | "grammar";
+      /**
+       * Start offset into the element's rendered text in UTF-16 code units.
+       * For a text control, an offset into the control's value.
+       * Offsets count text in DOM order and do not enter shadow trees.
+       * To mark text inside a shadow tree, pass the element inside the shadow tree.
+       */
+      start: number;
+      /**
+       * End offset (exclusive) in the same units and space as start.
+       */
+      end: number;
+    };
+    /**
+     * Sets a spelling or grammar error marker on the given range of text.
+     * See https://github.com/Igalia/explainers/blob/main/force-spelling-grammar-markers/README.md
+     * Note: exactly one between nodeId, backendNodeId and objectId should be passed
+     * to identify the node.
+     * @response `DOM.setTextMarker`
+     */
+    export type SetTextMarkerResponse = {};
+    /**
+     * Clears the spelling and grammar error text markers overlapping the ranges
+     * set by setTextMarker in this session. These markers are also removed when
+     * the DOM domain is disabled or the session ends.
+     * @request `DOM.clearTextMarkers`
+     */
+    export type ClearTextMarkersRequest = {};
+    /**
+     * Clears the spelling and grammar error text markers overlapping the ranges
+     * set by setTextMarker in this session. These markers are also removed when
+     * the DOM domain is disabled or the session ends.
+     * @response `DOM.clearTextMarkers`
+     */
+    export type ClearTextMarkersResponse = {};
   }
   export namespace DOMDebugger {
     /**
@@ -6697,6 +8486,40 @@ export namespace V8 {
     export type SetDOMStorageItemResponse = {};
   }
   export namespace Emulation {
+    export type SafeAreaInsets = {
+      /**
+       * Overrides safe-area-inset-top.
+       */
+      top?: number | undefined;
+      /**
+       * Overrides safe-area-max-inset-top.
+       */
+      topMax?: number | undefined;
+      /**
+       * Overrides safe-area-inset-left.
+       */
+      left?: number | undefined;
+      /**
+       * Overrides safe-area-max-inset-left.
+       */
+      leftMax?: number | undefined;
+      /**
+       * Overrides safe-area-inset-bottom.
+       */
+      bottom?: number | undefined;
+      /**
+       * Overrides safe-area-max-inset-bottom.
+       */
+      bottomMax?: number | undefined;
+      /**
+       * Overrides safe-area-inset-right.
+       */
+      right?: number | undefined;
+      /**
+       * Overrides safe-area-max-inset-right.
+       */
+      rightMax?: number | undefined;
+    };
     /**
      * Screen orientation.
      */
@@ -6745,14 +8568,14 @@ export namespace V8 {
      */
     export type VirtualTimePolicy = "advance" | "pause" | "pauseIfNetworkFetchesPending";
     /**
-     * Used to specify User Agent Cient Hints to emulate. See https://wicg.github.io/ua-client-hints
+     * Used to specify User Agent Client Hints to emulate. See https://wicg.github.io/ua-client-hints
      */
     export type UserAgentBrandVersion = {
       brand: string;
       version: string;
     };
     /**
-     * Used to specify User Agent Cient Hints to emulate. See https://wicg.github.io/ua-client-hints
+     * Used to specify User Agent Client Hints to emulate. See https://wicg.github.io/ua-client-hints
      * Missing optional values will be filled in by the target with what it would normally use.
      */
     export type UserAgentMetadata = {
@@ -6772,6 +8595,11 @@ export namespace V8 {
       mobile: boolean;
       bitness?: string | undefined;
       wow64?: boolean | undefined;
+      /**
+       * Used to specify User Agent form-factor values.
+       * See https://wicg.github.io/ua-client-hints/#sec-ch-ua-form-factors
+       */
+      formFactors?: string[] | undefined;
     };
     /**
      * Used to specify sensor types to emulate.
@@ -6785,7 +8613,6 @@ export namespace V8 {
       | "gyroscope"
       | "linear-acceleration"
       | "magnetometer"
-      | "proximity"
       | "relative-orientation";
     export type SensorMetadata = {
       available?: boolean | undefined;
@@ -6811,15 +8638,125 @@ export namespace V8 {
       xyz?: SensorReadingXYZ | undefined;
       quaternion?: SensorReadingQuaternion | undefined;
     };
+    export type PressureSource = "cpu";
+    export type PressureState = "nominal" | "fair" | "serious" | "critical";
+    export type PressureMetadata = {
+      available?: boolean | undefined;
+    };
+    export type WorkAreaInsets = {
+      /**
+       * Work area top inset in pixels. Default is 0;
+       */
+      top?: number | undefined;
+      /**
+       * Work area left inset in pixels. Default is 0;
+       */
+      left?: number | undefined;
+      /**
+       * Work area bottom inset in pixels. Default is 0;
+       */
+      bottom?: number | undefined;
+      /**
+       * Work area right inset in pixels. Default is 0;
+       */
+      right?: number | undefined;
+    };
+    export type ScreenId = string;
+    /**
+     * Screen information similar to the one returned by window.getScreenDetails() method,
+     * see https://w3c.github.io/window-management/#screendetailed.
+     */
+    export type ScreenInfo = {
+      /**
+       * Offset of the left edge of the screen.
+       */
+      left: number;
+      /**
+       * Offset of the top edge of the screen.
+       */
+      top: number;
+      /**
+       * Width of the screen.
+       */
+      width: number;
+      /**
+       * Height of the screen.
+       */
+      height: number;
+      /**
+       * Offset of the left edge of the available screen area.
+       */
+      availLeft: number;
+      /**
+       * Offset of the top edge of the available screen area.
+       */
+      availTop: number;
+      /**
+       * Width of the available screen area.
+       */
+      availWidth: number;
+      /**
+       * Height of the available screen area.
+       */
+      availHeight: number;
+      /**
+       * Specifies the screen's device pixel ratio.
+       */
+      devicePixelRatio: number;
+      /**
+       * Specifies the screen's orientation.
+       */
+      orientation: ScreenOrientation;
+      /**
+       * Specifies the screen's color depth in bits.
+       */
+      colorDepth: number;
+      /**
+       * Indicates whether the device has multiple screens.
+       */
+      isExtended: boolean;
+      /**
+       * Indicates whether the screen is internal to the device or external, attached to the device.
+       */
+      isInternal: boolean;
+      /**
+       * Indicates whether the screen is set as the the operating system primary screen.
+       */
+      isPrimary: boolean;
+      /**
+       * Specifies the descriptive label for the screen.
+       */
+      label: string;
+      /**
+       * Specifies the unique identifier of the screen.
+       */
+      id: ScreenId;
+    };
     /**
      * Enum of image types that can be disabled.
      */
-    export type DisabledImageType = "avif" | "webp";
+    export type DisabledImageType = "avif" | "jxl" | "webp";
     /**
      * Notification sent after the virtual time budget for the current VirtualTimePolicy has run out.
      * @event `Emulation.virtualTimeBudgetExpired`
      */
     export type VirtualTimeBudgetExpiredEvent = {};
+    /**
+     * Fired when a page calls screen.orientation.lock() or screen.orientation.unlock()
+     * while device emulation is enabled. This allows the DevTools frontend to update the
+     * emulated device orientation accordingly.
+     * @event `Emulation.screenOrientationLockChanged`
+     */
+    export type ScreenOrientationLockChangedEvent = {
+      /**
+       * Whether the screen orientation is currently locked.
+       */
+      locked: boolean;
+      /**
+       * The orientation lock type requested by the page. Only set when locked is true.
+       */
+      orientation?: ScreenOrientation | undefined;
+    };
     /**
      * Tells whether emulation is supported.
      * @request `Emulation.canEmulate`
@@ -6930,6 +8867,20 @@ export namespace V8 {
      */
     export type SetDefaultBackgroundColorOverrideResponse = {};
     /**
+     * Overrides the values for env(safe-area-inset-*) and env(safe-area-max-inset-*). Unset values will cause the
+     * respective variables to be undefined, even if previously overridden.
+     * @request `Emulation.setSafeAreaInsetsOverride`
+     */
+    export type SetSafeAreaInsetsOverrideRequest = {
+      insets: SafeAreaInsets;
+    };
+    /**
+     * Overrides the values for env(safe-area-inset-*) and env(safe-area-max-inset-*). Unset values will cause the
+     * respective variables to be undefined, even if previously overridden.
+     * @response `Emulation.setSafeAreaInsetsOverride`
+     */
+    export type SetSafeAreaInsetsOverrideResponse = {};
+    /**
      * Overrides the values of device screen dimensions (window.screen.width, window.screen.height,
      * window.innerWidth, window.innerHeight, and "device-width"/"device-height"-related CSS media
      * query results).
@@ -6989,13 +8940,37 @@ export namespace V8 {
       /**
        * If set, the display feature of a multi-segment screen. If not set, multi-segment support
        * is turned-off.
+       * Deprecated, use Emulation.setDisplayFeaturesOverride.
        */
       displayFeature?: DisplayFeature | undefined;
       /**
        * If set, the posture of a foldable device. If not set the posture is set
        * to continuous.
+       * Deprecated, use Emulation.setDevicePostureOverride.
        */
       devicePosture?: DevicePosture | undefined;
+      /**
+       * Scrollbar type. Default: `default`.
+       */
+      scrollbarType?: "overlay" | "default" | undefined;
+      /**
+       * If set to true, enables screen orientation lock emulation, which
+       * intercepts screen.orientation.lock() calls from the page and reports
+       * orientation changes via screenOrientationLockChanged events. This is
+       * useful for emulating mobile device orientation lock behavior in
+       * responsive design mode.
+       */
+      screenOrientationLockEmulation?: boolean | undefined;
+      /**
+       * Viewport meta tag behavior. Default: `default`. Note: if `mobile` is `true`,
+       * the viewport meta tag is always enabled.
+       */
+      viewportMeta?: "enable" | "default" | undefined;
+      /**
+       * Text layout mode. Default: `default`. Note: if `mobile` is `true`,
+       * mobile text layout mode (text autosizing) is always enabled.
+       */
+      textLayoutMode?: "mobile" | "default" | undefined;
     };
     /**
      * Overrides the values of device screen dimensions (window.screen.width, window.screen.height,
@@ -7004,6 +8979,66 @@ export namespace V8 {
      * @response `Emulation.setDeviceMetricsOverride`
      */
     export type SetDeviceMetricsOverrideResponse = {};
+    /**
+     * Start reporting the given posture value to the Device Posture API.
+     * This override can also be set in setDeviceMetricsOverride().
+     * @request `Emulation.setDevicePostureOverride`
+     */
+    export type SetDevicePostureOverrideRequest = {
+      posture: DevicePosture;
+    };
+    /**
+     * Start reporting the given posture value to the Device Posture API.
+     * This override can also be set in setDeviceMetricsOverride().
+     * @response `Emulation.setDevicePostureOverride`
+     */
+    export type SetDevicePostureOverrideResponse = {};
+    /**
+     * Clears a device posture override set with either setDeviceMetricsOverride()
+     * or setDevicePostureOverride() and starts using posture information from the
+     * platform again.
+     * Does nothing if no override is set.
+     * @request `Emulation.clearDevicePostureOverride`
+     */
+    export type ClearDevicePostureOverrideRequest = {};
+    /**
+     * Clears a device posture override set with either setDeviceMetricsOverride()
+     * or setDevicePostureOverride() and starts using posture information from the
+     * platform again.
+     * Does nothing if no override is set.
+     * @response `Emulation.clearDevicePostureOverride`
+     */
+    export type ClearDevicePostureOverrideResponse = {};
+    /**
+     * Start using the given display features to pupulate the Viewport Segments API.
+     * This override can also be set in setDeviceMetricsOverride().
+     * @request `Emulation.setDisplayFeaturesOverride`
+     */
+    export type SetDisplayFeaturesOverrideRequest = {
+      features: DisplayFeature[];
+    };
+    /**
+     * Start using the given display features to pupulate the Viewport Segments API.
+     * This override can also be set in setDeviceMetricsOverride().
+     * @response `Emulation.setDisplayFeaturesOverride`
+     */
+    export type SetDisplayFeaturesOverrideResponse = {};
+    /**
+     * Clears the display features override set with either setDeviceMetricsOverride()
+     * or setDisplayFeaturesOverride() and starts using display features from the
+     * platform again.
+     * Does nothing if no override is set.
+     * @request `Emulation.clearDisplayFeaturesOverride`
+     */
+    export type ClearDisplayFeaturesOverrideRequest = {};
+    /**
+     * Clears the display features override set with either setDeviceMetricsOverride()
+     * or setDisplayFeaturesOverride() and starts using display features from the
+     * platform again.
+     * Does nothing if no override is set.
+     * @response `Emulation.clearDisplayFeaturesOverride`
+     */
+    export type ClearDisplayFeaturesOverrideResponse = {};
     /**
      * undefined
      * @request `Emulation.setScrollbarsHidden`
@@ -7082,7 +9117,13 @@ export namespace V8 {
        * physiologically accurate emulations for medically recognized color vision deficiencies.
        */
       type:
-        "none" | "blurredVision" | "reducedContrast" | "achromatopsia" | "deuteranopia" | "protanopia" | "tritanopia";
+        | "none"
+        | "blurredVision"
+        | "reducedContrast"
+        | "achromatopsia"
+        | "deuteranopia"
+        | "protanopia"
+        | "tritanopia";
     };
     /**
      * Emulates the given vision deficiency.
@@ -7090,8 +9131,20 @@ export namespace V8 {
      */
     export type SetEmulatedVisionDeficiencyResponse = {};
     /**
-     * Overrides the Geolocation Position or Error. Omitting any of the parameters emulates position
-     * unavailable.
+     * Emulates the given OS text scale.
+     * @request `Emulation.setEmulatedOSTextScale`
+     */
+    export type SetEmulatedOSTextScaleRequest = {
+      scale?: number | undefined;
+    };
+    /**
+     * Emulates the given OS text scale.
+     * @response `Emulation.setEmulatedOSTextScale`
+     */
+    export type SetEmulatedOSTextScaleResponse = {};
+    /**
+     * Overrides the Geolocation Position or Error. Omitting latitude, longitude or
+     * accuracy emulates position unavailable.
      * @request `Emulation.setGeolocationOverride`
      */
     export type SetGeolocationOverrideRequest = {
@@ -7107,10 +9160,26 @@ export namespace V8 {
        * Mock accuracy
        */
       accuracy?: number | undefined;
+      /**
+       * Mock altitude
+       */
+      altitude?: number | undefined;
+      /**
+       * Mock altitudeAccuracy
+       */
+      altitudeAccuracy?: number | undefined;
+      /**
+       * Mock heading
+       */
+      heading?: number | undefined;
+      /**
+       * Mock speed
+       */
+      speed?: number | undefined;
     };
     /**
-     * Overrides the Geolocation Position or Error. Omitting any of the parameters emulates position
-     * unavailable.
+     * Overrides the Geolocation Position or Error. Omitting latitude, longitude or
+     * accuracy emulates position unavailable.
      * @response `Emulation.setGeolocationOverride`
      */
     export type SetGeolocationOverrideResponse = {};
@@ -7151,7 +9220,7 @@ export namespace V8 {
      */
     export type SetSensorOverrideEnabledResponse = {};
     /**
-     * Updates the sensor readings reported by a sensor type previously overriden
+     * Updates the sensor readings reported by a sensor type previously overridden
      * by setSensorOverrideEnabled.
      * @request `Emulation.setSensorOverrideReadings`
      */
@@ -7160,11 +9229,48 @@ export namespace V8 {
       reading: SensorReading;
     };
     /**
-     * Updates the sensor readings reported by a sensor type previously overriden
+     * Updates the sensor readings reported by a sensor type previously overridden
      * by setSensorOverrideEnabled.
      * @response `Emulation.setSensorOverrideReadings`
      */
     export type SetSensorOverrideReadingsResponse = {};
+    /**
+     * Overrides a pressure source of a given type, as used by the Compute
+     * Pressure API, so that updates to PressureObserver.observe() are provided
+     * via setPressureStateOverride instead of being retrieved from
+     * platform-provided telemetry data.
+     * @request `Emulation.setPressureSourceOverrideEnabled`
+     */
+    export type SetPressureSourceOverrideEnabledRequest = {
+      enabled: boolean;
+      source: PressureSource;
+      metadata?: PressureMetadata | undefined;
+    };
+    /**
+     * Overrides a pressure source of a given type, as used by the Compute
+     * Pressure API, so that updates to PressureObserver.observe() are provided
+     * via setPressureStateOverride instead of being retrieved from
+     * platform-provided telemetry data.
+     * @response `Emulation.setPressureSourceOverrideEnabled`
+     */
+    export type SetPressureSourceOverrideEnabledResponse = {};
+    /**
+     * Provides a given pressure state that will be processed and eventually be
+     * delivered to PressureObserver users. |source| must have been previously
+     * overridden by setPressureSourceOverrideEnabled.
+     * @request `Emulation.setPressureStateOverride`
+     */
+    export type SetPressureStateOverrideRequest = {
+      source: PressureSource;
+      state: PressureState;
+    };
+    /**
+     * Provides a given pressure state that will be processed and eventually be
+     * delivered to PressureObserver users. |source| must have been previously
+     * overridden by setPressureSourceOverrideEnabled.
+     * @response `Emulation.setPressureStateOverride`
+     */
+    export type SetPressureStateOverrideResponse = {};
     /**
      * Overrides the Idle state.
      * @request `Emulation.setIdleOverride`
@@ -7313,8 +9419,9 @@ export namespace V8 {
      */
     export type SetTimezoneOverrideRequest = {
       /**
-       * The timezone identifier. If empty, disables the override and
-       * restores default host system timezone.
+       * The timezone identifier. List of supported timezones:
+       * https://source.chromium.org/chromium/chromium/deps/icu.git/+/faee8bc70570192d82d2978a71e2a615788597d1:source/data/misc/metaZones.txt
+       * If empty, disables the override and restores default host system timezone.
        */
       timezoneId: string;
     };
@@ -7362,6 +9469,21 @@ export namespace V8 {
      */
     export type SetDisabledImageTypesResponse = {};
     /**
+     * Override the value of navigator.connection.saveData
+     * @request `Emulation.setDataSaverOverride`
+     */
+    export type SetDataSaverOverrideRequest = {
+      /**
+       * Override value. Omitting the parameter disables the override.
+       */
+      dataSaverEnabled?: boolean | undefined;
+    };
+    /**
+     * Override the value of navigator.connection.saveData
+     * @response `Emulation.setDataSaverOverride`
+     */
+    export type SetDataSaverOverrideResponse = {};
+    /**
      * undefined
      * @request `Emulation.setHardwareConcurrencyOverride`
      */
@@ -7377,7 +9499,23 @@ export namespace V8 {
      */
     export type SetHardwareConcurrencyOverrideResponse = {};
     /**
+     * Overrides the value of navigator.cpuPerformance
+     * @request `Emulation.setCPUPerformanceOverride`
+     */
+    export type SetCPUPerformanceOverrideRequest = {
+      /**
+       * Override value. Omitting the parameter disables the override.
+       */
+      performanceTier?: "unknown" | "low" | "mid" | "high" | "ultra" | undefined;
+    };
+    /**
+     * Overrides the value of navigator.cpuPerformance
+     * @response `Emulation.setCPUPerformanceOverride`
+     */
+    export type SetCPUPerformanceOverrideResponse = {};
+    /**
      * Allows overriding user agent with the given string.
+     * `userAgentMetadata` must be set for Client Hint headers to be sent.
      * @request `Emulation.setUserAgentOverride`
      */
     export type SetUserAgentOverrideRequest = {
@@ -7400,6 +9538,7 @@ export namespace V8 {
     };
     /**
      * Allows overriding user agent with the given string.
+     * `userAgentMetadata` must be set for Client Hint headers to be sent.
      * @response `Emulation.setUserAgentOverride`
      */
     export type SetUserAgentOverrideResponse = {};
@@ -7418,6 +9557,178 @@ export namespace V8 {
      * @response `Emulation.setAutomationOverride`
      */
     export type SetAutomationOverrideResponse = {};
+    /**
+     * Allows overriding the difference between the small and large viewport sizes, which determine the
+     * value of the `svh` and `lvh` unit, respectively. Only supported for top-level frames.
+     * @request `Emulation.setSmallViewportHeightDifferenceOverride`
+     */
+    export type SetSmallViewportHeightDifferenceOverrideRequest = {
+      /**
+       * This will cause an element of size 100svh to be `difference` pixels smaller than an element
+       * of size 100lvh.
+       */
+      difference: number;
+    };
+    /**
+     * Allows overriding the difference between the small and large viewport sizes, which determine the
+     * value of the `svh` and `lvh` unit, respectively. Only supported for top-level frames.
+     * @response `Emulation.setSmallViewportHeightDifferenceOverride`
+     */
+    export type SetSmallViewportHeightDifferenceOverrideResponse = {};
+    /**
+     * Returns device's screen configuration. In headful mode, the physical screens configuration is returned,
+     * whereas in headless mode, a virtual headless screen configuration is provided instead.
+     * @request `Emulation.getScreenInfos`
+     */
+    export type GetScreenInfosRequest = {};
+    /**
+     * Returns device's screen configuration. In headful mode, the physical screens configuration is returned,
+     * whereas in headless mode, a virtual headless screen configuration is provided instead.
+     * @response `Emulation.getScreenInfos`
+     */
+    export type GetScreenInfosResponse = {
+      screenInfos: ScreenInfo[];
+    };
+    /**
+     * Add a new screen to the device. Only supported in headless mode.
+     * @request `Emulation.addScreen`
+     */
+    export type AddScreenRequest = {
+      /**
+       * Offset of the left edge of the screen in pixels.
+       */
+      left: number;
+      /**
+       * Offset of the top edge of the screen in pixels.
+       */
+      top: number;
+      /**
+       * The width of the screen in pixels.
+       */
+      width: number;
+      /**
+       * The height of the screen in pixels.
+       */
+      height: number;
+      /**
+       * Specifies the screen's work area. Default is entire screen.
+       */
+      workAreaInsets?: WorkAreaInsets | undefined;
+      /**
+       * Specifies the screen's device pixel ratio. Default is 1.
+       */
+      devicePixelRatio?: number | undefined;
+      /**
+       * Specifies the screen's rotation angle. Available values are 0, 90, 180 and 270. Default is 0.
+       */
+      rotation?: number | undefined;
+      /**
+       * Specifies the screen's color depth in bits. Default is 24.
+       */
+      colorDepth?: number | undefined;
+      /**
+       * Specifies the descriptive label for the screen. Default is none.
+       */
+      label?: string | undefined;
+      /**
+       * Indicates whether the screen is internal to the device or external, attached to the device. Default is false.
+       */
+      isInternal?: boolean | undefined;
+    };
+    /**
+     * Add a new screen to the device. Only supported in headless mode.
+     * @response `Emulation.addScreen`
+     */
+    export type AddScreenResponse = {
+      screenInfo: ScreenInfo;
+    };
+    /**
+     * Updates specified screen parameters. Only supported in headless mode.
+     * @request `Emulation.updateScreen`
+     */
+    export type UpdateScreenRequest = {
+      /**
+       * Target screen identifier.
+       */
+      screenId: ScreenId;
+      /**
+       * Offset of the left edge of the screen in pixels.
+       */
+      left?: number | undefined;
+      /**
+       * Offset of the top edge of the screen in pixels.
+       */
+      top?: number | undefined;
+      /**
+       * The width of the screen in pixels.
+       */
+      width?: number | undefined;
+      /**
+       * The height of the screen in pixels.
+       */
+      height?: number | undefined;
+      /**
+       * Specifies the screen's work area.
+       */
+      workAreaInsets?: WorkAreaInsets | undefined;
+      /**
+       * Specifies the screen's device pixel ratio.
+       */
+      devicePixelRatio?: number | undefined;
+      /**
+       * Specifies the screen's rotation angle. Available values are 0, 90, 180 and 270.
+       */
+      rotation?: number | undefined;
+      /**
+       * Specifies the screen's color depth in bits.
+       */
+      colorDepth?: number | undefined;
+      /**
+       * Specifies the descriptive label for the screen.
+       */
+      label?: string | undefined;
+      /**
+       * Indicates whether the screen is internal to the device or external, attached to the device. Default is false.
+       */
+      isInternal?: boolean | undefined;
+    };
+    /**
+     * Updates specified screen parameters. Only supported in headless mode.
+     * @response `Emulation.updateScreen`
+     */
+    export type UpdateScreenResponse = {
+      screenInfo: ScreenInfo;
+    };
+    /**
+     * Remove screen from the device. Only supported in headless mode.
+     * @request `Emulation.removeScreen`
+     */
+    export type RemoveScreenRequest = {
+      screenId: ScreenId;
+    };
+    /**
+     * Remove screen from the device. Only supported in headless mode.
+     * @response `Emulation.removeScreen`
+     */
+    export type RemoveScreenResponse = {};
+    /**
+     * Set primary screen. Only supported in headless mode.
+     * Note that this changes the coordinate system origin to the top-left
+     * of the new primary screen, updating the bounds and work areas
+     * of all existing screens accordingly.
+     * @request `Emulation.setPrimaryScreen`
+     */
+    export type SetPrimaryScreenRequest = {
+      screenId: ScreenId;
+    };
+    /**
+     * Set primary screen. Only supported in headless mode.
+     * Note that this changes the coordinate system origin to the top-left
+     * of the new primary screen, updating the bounds and work areas
+     * of all existing screens accordingly.
+     * @response `Emulation.setPrimaryScreen`
+     */
+    export type SetPrimaryScreenResponse = {};
   }
   export namespace EventBreakpoints {
     /**
@@ -7461,6 +9772,205 @@ export namespace V8 {
      */
     export type DisableResponse = {};
   }
+  export namespace Extensions {
+    /**
+     * Storage areas.
+     */
+    export type StorageArea = "session" | "local" | "sync" | "managed";
+    /**
+     * Detailed information about an extension.
+     */
+    export type ExtensionInfo = {
+      /**
+       * Extension id.
+       */
+      id: string;
+      /**
+       * Extension name.
+       */
+      name: string;
+      /**
+       * Extension version.
+       */
+      version: string;
+      /**
+       * The path from which the extension was loaded.
+       */
+      path: string;
+      /**
+       * Extension enabled status.
+       */
+      enabled: boolean;
+    };
+    /**
+     * Runs an extension default action.
+     * @request `Extensions.triggerAction`
+     */
+    export type TriggerActionRequest = {
+      /**
+       * Extension id.
+       */
+      id: string;
+      /**
+       * A tab target ID to trigger the default extension action on.
+       */
+      targetId: string;
+    };
+    /**
+     * Runs an extension default action.
+     * @response `Extensions.triggerAction`
+     */
+    export type TriggerActionResponse = {};
+    /**
+     * Installs an unpacked extension from the filesystem similar to
+     * --load-extension CLI flags. Returns extension ID once the extension
+     * has been installed.
+     * @request `Extensions.loadUnpacked`
+     */
+    export type LoadUnpackedRequest = {
+      /**
+       * Absolute file path.
+       */
+      path: string;
+      /**
+       * Enable the extension in incognito
+       */
+      enableInIncognito?: boolean | undefined;
+    };
+    /**
+     * Installs an unpacked extension from the filesystem similar to
+     * --load-extension CLI flags. Returns extension ID once the extension
+     * has been installed.
+     * @response `Extensions.loadUnpacked`
+     */
+    export type LoadUnpackedResponse = {
+      /**
+       * Extension id.
+       */
+      id: string;
+    };
+    /**
+     * Gets a list of all unpacked extensions.
+     * @request `Extensions.getExtensions`
+     */
+    export type GetExtensionsRequest = {};
+    /**
+     * Gets a list of all unpacked extensions.
+     * @response `Extensions.getExtensions`
+     */
+    export type GetExtensionsResponse = {
+      extensions: ExtensionInfo[];
+    };
+    /**
+     * Uninstalls an unpacked extension (others not supported) from the profile.
+     * @request `Extensions.uninstall`
+     */
+    export type UninstallRequest = {
+      /**
+       * Extension id.
+       */
+      id: string;
+    };
+    /**
+     * Uninstalls an unpacked extension (others not supported) from the profile.
+     * @response `Extensions.uninstall`
+     */
+    export type UninstallResponse = {};
+    /**
+     * Gets data from extension storage in the given `storageArea`. If `keys` is
+     * specified, these are used to filter the result.
+     * @request `Extensions.getStorageItems`
+     */
+    export type GetStorageItemsRequest = {
+      /**
+       * ID of extension.
+       */
+      id: string;
+      /**
+       * StorageArea to retrieve data from.
+       */
+      storageArea: StorageArea;
+      /**
+       * Keys to retrieve.
+       */
+      keys?: string[] | undefined;
+    };
+    /**
+     * Gets data from extension storage in the given `storageArea`. If `keys` is
+     * specified, these are used to filter the result.
+     * @response `Extensions.getStorageItems`
+     */
+    export type GetStorageItemsResponse = {
+      data: Record<string, unknown>;
+    };
+    /**
+     * Removes `keys` from extension storage in the given `storageArea`.
+     * @request `Extensions.removeStorageItems`
+     */
+    export type RemoveStorageItemsRequest = {
+      /**
+       * ID of extension.
+       */
+      id: string;
+      /**
+       * StorageArea to remove data from.
+       */
+      storageArea: StorageArea;
+      /**
+       * Keys to remove.
+       */
+      keys: string[];
+    };
+    /**
+     * Removes `keys` from extension storage in the given `storageArea`.
+     * @response `Extensions.removeStorageItems`
+     */
+    export type RemoveStorageItemsResponse = {};
+    /**
+     * Clears extension storage in the given `storageArea`.
+     * @request `Extensions.clearStorageItems`
+     */
+    export type ClearStorageItemsRequest = {
+      /**
+       * ID of extension.
+       */
+      id: string;
+      /**
+       * StorageArea to remove data from.
+       */
+      storageArea: StorageArea;
+    };
+    /**
+     * Clears extension storage in the given `storageArea`.
+     * @response `Extensions.clearStorageItems`
+     */
+    export type ClearStorageItemsResponse = {};
+    /**
+     * Sets `values` in extension storage in the given `storageArea`. The provided `values`
+     * will be merged with existing values in the storage area.
+     * @request `Extensions.setStorageItems`
+     */
+    export type SetStorageItemsRequest = {
+      /**
+       * ID of extension.
+       */
+      id: string;
+      /**
+       * StorageArea to set data in.
+       */
+      storageArea: StorageArea;
+      /**
+       * Values to set.
+       */
+      values: Record<string, unknown>;
+    };
+    /**
+     * Sets `values` in extension storage in the given `storageArea`. The provided `values`
+     * will be merged with existing values in the storage area.
+     * @response `Extensions.setStorageItems`
+     */
+    export type SetStorageItemsResponse = {};
+  }
   export namespace FedCm {
     /**
      * Whether this is a sign-up or sign-in action for this account, i.e.
@@ -7475,6 +9985,10 @@ export namespace V8 {
      * The buttons on the FedCM dialog.
      */
     export type DialogButton = "ConfirmIdpLoginContinue" | "ErrorGotIt" | "ErrorMoreDetails";
+    /**
+     * The URLs that each account has
+     */
+    export type AccountUrlType = "TermsOfService" | "PrivacyPolicy";
     /**
      * Corresponds to IdentityRequestAccount
      */
@@ -7571,6 +10085,20 @@ export namespace V8 {
     export type ClickDialogButtonResponse = {};
     /**
      * undefined
+     * @request `FedCm.openUrl`
+     */
+    export type OpenUrlRequest = {
+      dialogId: string;
+      accountIndex: number;
+      accountUrlType: AccountUrlType;
+    };
+    /**
+     * undefined
+     * @response `FedCm.openUrl`
+     */
+    export type OpenUrlResponse = {};
+    /**
+     * undefined
      * @request `FedCm.dismissDialog`
      */
     export type DismissDialogRequest = {
@@ -7598,6 +10126,8 @@ export namespace V8 {
   export namespace Fetch {
     /**
      * Unique request identifier.
+     * Note that this does not identify individual HTTP requests that are part of
+     * a network request.
      */
     export type RequestId = string;
     /**
@@ -8021,6 +10551,109 @@ export namespace V8 {
       stream: IO.StreamHandle;
     };
   }
+  export namespace FileSystem {
+    export type File = {
+      name: string;
+      /**
+       * Timestamp
+       */
+      lastModified: Network.TimeSinceEpoch;
+      /**
+       * Size in bytes
+       */
+      size: number;
+      type: string;
+    };
+    export type Directory = {
+      name: string;
+      nestedDirectories: string[];
+      /**
+       * Files that are directly nested under this directory.
+       */
+      nestedFiles: File[];
+    };
+    export type BucketFileSystemLocator = {
+      /**
+       * Storage key
+       */
+      storageKey: Storage.SerializedStorageKey;
+      /**
+       * Bucket name. Not passing a `bucketName` will retrieve the default Bucket. (https://developer.mozilla.org/en-US/docs/Web/API/Storage_API#storage_buckets)
+       */
+      bucketName?: string | undefined;
+      /**
+       * Path to the directory using each path component as an array item.
+       */
+      pathComponents: string[];
+    };
+    /**
+     * undefined
+     * @request `FileSystem.getDirectory`
+     */
+    export type GetDirectoryRequest = {
+      bucketFileSystemLocator: BucketFileSystemLocator;
+    };
+    /**
+     * undefined
+     * @response `FileSystem.getDirectory`
+     */
+    export type GetDirectoryResponse = {
+      /**
+       * Returns the directory object at the path.
+       */
+      directory: Directory;
+    };
+  }
+  export namespace FindInPage {
+    /**
+     * Forwards `query` to the find-in-page facility, starting a new find session.
+     * Where exactly the search starts from is implementation-specific.
+     * @request `FindInPage.findFirst`
+     */
+    export type FindFirstRequest = {
+      query: string;
+    };
+    /**
+     * Forwards `query` to the find-in-page facility, starting a new find session.
+     * Where exactly the search starts from is implementation-specific.
+     * @response `FindInPage.findFirst`
+     */
+    export type FindFirstResponse = {};
+    /**
+     * Moves to the next match for the query passed to the most recent
+     * findFirst() call.
+     * @request `FindInPage.findNext`
+     */
+    export type FindNextRequest = {};
+    /**
+     * Moves to the next match for the query passed to the most recent
+     * findFirst() call.
+     * @response `FindInPage.findNext`
+     */
+    export type FindNextResponse = {};
+    /**
+     * Moves to the previous match for the query passed to the most recent
+     * findFirst() call.
+     * @request `FindInPage.findPrev`
+     */
+    export type FindPrevRequest = {};
+    /**
+     * Moves to the previous match for the query passed to the most recent
+     * findFirst() call.
+     * @response `FindInPage.findPrev`
+     */
+    export type FindPrevResponse = {};
+    /**
+     * Ends the current find session, if any, and clears its highlighting.
+     * @request `FindInPage.stop`
+     */
+    export type StopRequest = {};
+    /**
+     * Ends the current find session, if any, and clears its highlighting.
+     * @response `FindInPage.stop`
+     */
+    export type StopResponse = {};
+  }
   export namespace HeadlessExperimental {
     /**
      * Encoding options for a screenshot.
@@ -8387,9 +11020,9 @@ export namespace V8 {
        */
       objectStoreName: string;
       /**
-       * Index name, empty string for object store data requests.
+       * Index name. If not specified, it performs an object store data request.
        */
-      indexName: string;
+      indexName?: string | undefined;
       /**
        * Number of records to skip.
        */
@@ -8742,7 +11375,7 @@ export namespace V8 {
      */
     export type InsertTextResponse = {};
     /**
-     * This method sets the current candidate text for ime.
+     * This method sets the current candidate text for IME.
      * Use imeCommitComposition to commit the final text.
      * Use imeSetComposition with empty string as text to cancel composition.
      * @request `Input.imeSetComposition`
@@ -8770,7 +11403,7 @@ export namespace V8 {
       replacementEnd?: number | undefined;
     };
     /**
-     * This method sets the current candidate text for ime.
+     * This method sets the current candidate text for IME.
      * Use imeCommitComposition to commit the final text.
      * Use imeSetComposition with empty string as text to cancel composition.
      * @response `Input.imeSetComposition`
@@ -9130,7 +11763,7 @@ export namespace V8 {
        */
       handle: StreamHandle;
       /**
-       * Seek to the specified offset before reading (if not specificed, proceed with offset
+       * Seek to the specified offset before reading (if not specified, proceed with offset
        * following the last read). Some types of streams may only support sequential reads.
        */
       offset?: number | undefined;
@@ -9332,7 +11965,7 @@ export namespace V8 {
      */
     export type LayerTreeDidChangeEvent = {
       /**
-       * Layer tree, absent if not in the comspositing mode.
+       * Layer tree, absent if not in the compositing mode.
        */
       layers?: Layer[] | undefined;
     };
@@ -9739,6 +12372,10 @@ export namespace V8 {
        */
       data: Record<string, unknown>;
     };
+    export type Player = {
+      playerId: PlayerId;
+      domNodeId?: DOM.BackendNodeId | undefined;
+    };
     /**
      * This can be called multiple times, and can be used to set / override /
      * remove player properties. A null propValue indicates removal.
@@ -9775,12 +12412,12 @@ export namespace V8 {
     };
     /**
      * Called whenever a player is created, or when a new agent joins and receives
-     * a list of active players. If an agent is restored, it will receive the full
-     * list of player ids and all events again.
-     * @event `Media.playersCreated`
+     * a list of active players. If an agent is restored, it will receive one
+     * event for each active player.
+     * @event `Media.playerCreated`
      */
-    export type PlayersCreatedEvent = {
-      players: PlayerId[];
+    export type PlayerCreatedEvent = {
+      player: Player;
     };
     /**
      * Enables the Media domain
@@ -9809,7 +12446,7 @@ export namespace V8 {
      */
     export type SourceOrderConfig = {
       /**
-       * the color to outline the givent element in.
+       * the color to outline the given element in.
        */
       parentOutlineColor: DOM.RGBA;
       /**
@@ -9984,6 +12621,47 @@ export namespace V8 {
     };
     export type ContrastAlgorithm = "aa" | "aaa" | "apca";
     /**
+     * Configuration for Inset-Modified Containing Block (IMCB) and CSS Anchor Positioning highlight.
+     */
+    export type ImcbHighlightConfig = {
+      /**
+       * Border color for the Inset-Modified Containing Block (default: transparent).
+       */
+      imcbBorderColor?: DOM.RGBA | undefined;
+      /**
+       * Background fill color for the Inset-Modified Containing Block (default: transparent).
+       */
+      imcbBackgroundColor?: DOM.RGBA | undefined;
+      /**
+       * Fill color for the inset modifiers area (difference between CB and IMCB).
+       */
+      insetsBackgroundColor?: DOM.RGBA | undefined;
+      /**
+       * Hatch color for the inset modifiers area.
+       */
+      insetsHatchColor?: DOM.RGBA | undefined;
+      /**
+       * Border color for the referenced target anchor element(s) (when element is anchor-positioned).
+       */
+      anchorBorderColor?: DOM.RGBA | undefined;
+      /**
+       * Background fill color for the referenced target anchor element(s) (when element is anchor-positioned).
+       */
+      anchorBackgroundColor?: DOM.RGBA | undefined;
+      /**
+       * Whether to render the 3x3 position-area grid lines when position-area is used.
+       */
+      showPositionAreaGrid?: boolean | undefined;
+      /**
+       * Line color for the 3x3 position-area grid lines.
+       */
+      positionAreaGridLineColor?: DOM.RGBA | undefined;
+      /**
+       * Fill color for the active region within the position-area grid.
+       */
+      positionAreaActiveRegionColor?: DOM.RGBA | undefined;
+    };
+    /**
      * Configuration data for the highlighting of page elements.
      */
     export type HighlightConfig = {
@@ -10063,6 +12741,10 @@ export namespace V8 {
        * The container query container highlight configuration (default: all transparent).
        */
       containerQueryContainerHighlightConfig?: ContainerQueryContainerHighlightConfig | undefined;
+      /**
+       * The IMCB highlight configuration (default: all transparent).
+       */
+      imcbHighlightConfig?: ImcbHighlightConfig | undefined;
     };
     export type ColorFormat = "rgb" | "hsl" | "hwb" | "hex";
     /**
@@ -10134,6 +12816,51 @@ export namespace V8 {
       outlineColor?: DOM.RGBA | undefined;
     };
     /**
+     * Supported display cutout shapes.
+     */
+    export type DisplayCutoutShape = "pill" | "notch" | "circle" | "rectangle";
+    /**
+     * Configuration for a display cutout.
+     */
+    export type DisplayCutoutConfig = {
+      /**
+       * A rectangle representing the cutout bounds.
+       */
+      rect: DOM.Rect;
+      /**
+       * Shape used to draw the cutout.
+       */
+      shape: DisplayCutoutShape;
+      /**
+       * Border radius for rounded cutout shapes.
+       */
+      borderRadius?: number | undefined;
+      /**
+       * Upper shoulder radius for notch cutout shapes.
+       */
+      upperRadius?: number | undefined;
+      /**
+       * Lower transition radius for notch cutout shapes.
+       */
+      lowerRadius?: number | undefined;
+      /**
+       * Center x coordinate for circle cutout shapes.
+       */
+      cx?: number | undefined;
+      /**
+       * Center y coordinate for circle cutout shapes.
+       */
+      cy?: number | undefined;
+      /**
+       * Radius for circle cutout shapes.
+       */
+      radius?: number | undefined;
+      /**
+       * The cutout fill color (default: black).
+       */
+      contentColor?: DOM.RGBA | undefined;
+    };
+    /**
      * Configuration for Window Controls Overlay
      */
     export type WindowControlsOverlayConfig = {
@@ -10142,7 +12869,7 @@ export namespace V8 {
        */
       showCSS: boolean;
       /**
-       * Seleted platforms to show the overlay.
+       * Selected platforms to show the overlay.
        */
       selectedPlatform: string;
       /**
@@ -10194,8 +12921,17 @@ export namespace V8 {
        */
       maskColor?: DOM.RGBA | undefined;
     };
-    export type InspectMode =
-      "searchForNode" | "searchForUAShadowDOM" | "captureAreaScreenshot" | "showDistances" | "none";
+    export type InspectMode = "searchForNode" | "searchForUAShadowDOM" | "captureAreaScreenshot" | "none";
+    export type InspectedElementAnchorConfig = {
+      /**
+       * Identifier of the node to highlight.
+       */
+      nodeId?: DOM.NodeId | undefined;
+      /**
+       * Identifier of the backend node to highlight.
+       */
+      backendNodeId?: DOM.BackendNodeId | undefined;
+    };
     /**
      * Fired when the node should be inspected. This happens after call to `setInspectMode` or when
      * user manually inspects an element.
@@ -10223,6 +12959,26 @@ export namespace V8 {
        * Viewport to capture, in device independent pixels (dip).
        */
       viewport: Page.Viewport;
+    };
+    /**
+     * Fired when user asks to show the Inspect panel.
+     * @event `Overlay.inspectPanelShowRequested`
+     */
+    export type InspectPanelShowRequestedEvent = {
+      /**
+       * Id of the node to show in the panel.
+       */
+      backendNodeId: DOM.BackendNodeId;
+    };
+    /**
+     * Fired when user asks to restore the Inspected Element floating window.
+     * @event `Overlay.inspectedElementWindowRestored`
+     */
+    export type InspectedElementWindowRestoredEvent = {
+      /**
+       * Id of the node to restore the floating window for.
+       */
+      backendNodeId: DOM.BackendNodeId;
     };
     /**
      * Fired when user cancels the inspect mode.
@@ -10337,8 +13093,8 @@ export namespace V8 {
     export type HideHighlightResponse = {};
     /**
      * Highlights owner element of the frame with given id.
-     * Deprecated: Doesn't work reliablity and cannot be fixed due to process
-     * separatation (the owner node might be in a different process). Determine
+     * Deprecated: Doesn't work reliably and cannot be fixed due to process
+     * separation (the owner node might be in a different process). Determine
      * the owner node in the client and use highlightNode.
      * @request `Overlay.highlightFrame`
      */
@@ -10358,8 +13114,8 @@ export namespace V8 {
     };
     /**
      * Highlights owner element of the frame with given id.
-     * Deprecated: Doesn't work reliablity and cannot be fixed due to process
-     * separatation (the owner node might be in a different process). Determine
+     * Deprecated: Doesn't work reliably and cannot be fixed due to process
+     * separation (the owner node might be in a different process). Determine
      * the owner node in the client and use highlightNode.
      * @response `Overlay.highlightFrame`
      */
@@ -10422,6 +13178,9 @@ export namespace V8 {
     export type HighlightQuadResponse = {};
     /**
      * Highlights given rectangle. Coordinates are absolute with respect to the main frame viewport.
+     * Issue: the method does not handle device pixel ratio (DPR) correctly.
+     * The coordinates currently have to be adjusted by the client
+     * if DPR is not 1 (see crbug.com/437807128).
      * @request `Overlay.highlightRect`
      */
     export type HighlightRectRequest = {
@@ -10452,6 +13211,9 @@ export namespace V8 {
     };
     /**
      * Highlights given rectangle. Coordinates are absolute with respect to the main frame viewport.
+     * Issue: the method does not handle device pixel ratio (DPR) correctly.
+     * The coordinates currently have to be adjusted by the client
+     * if DPR is not 1 (see crbug.com/437807128).
      * @response `Overlay.highlightRect`
      */
     export type HighlightRectResponse = {};
@@ -10627,6 +13389,21 @@ export namespace V8 {
      */
     export type SetShowContainerQueryOverlaysResponse = {};
     /**
+     * undefined
+     * @request `Overlay.setShowInspectedElementAnchor`
+     */
+    export type SetShowInspectedElementAnchorRequest = {
+      /**
+       * Node identifier for which to show an anchor for.
+       */
+      inspectedElementAnchorConfig: InspectedElementAnchorConfig;
+    };
+    /**
+     * undefined
+     * @response `Overlay.setShowInspectedElementAnchor`
+     */
+    export type SetShowInspectedElementAnchorResponse = {};
+    /**
      * Requests that backend shows paint rectangles
      * @request `Overlay.setShowPaintRects`
      */
@@ -10687,14 +13464,14 @@ export namespace V8 {
      */
     export type SetShowHitTestBordersResponse = {};
     /**
-     * Request that backend shows an overlay with web vital metrics.
+     * Deprecated, no longer has any effect.
      * @request `Overlay.setShowWebVitals`
      */
     export type SetShowWebVitalsRequest = {
       show: boolean;
     };
     /**
-     * Request that backend shows an overlay with web vital metrics.
+     * Deprecated, no longer has any effect.
      * @response `Overlay.setShowWebVitals`
      */
     export type SetShowWebVitalsResponse = {};
@@ -10728,6 +13505,21 @@ export namespace V8 {
      * @response `Overlay.setShowHinge`
      */
     export type SetShowHingeResponse = {};
+    /**
+     * Add a display cutout overlay.
+     * @request `Overlay.setShowDisplayCutout`
+     */
+    export type SetShowDisplayCutoutRequest = {
+      /**
+       * display cutout data, null means hide display cutout
+       */
+      displayCutoutConfig?: DisplayCutoutConfig | undefined;
+    };
+    /**
+     * Add a display cutout overlay.
+     * @response `Overlay.setShowDisplayCutout`
+     */
+    export type SetShowDisplayCutoutResponse = {};
     /**
      * Show elements in isolation mode with overlays.
      * @request `Overlay.setShowIsolatedElements`
@@ -10777,21 +13569,6 @@ export namespace V8 {
       explanations?: AdFrameExplanation[] | undefined;
     };
     /**
-     * Identifies the bottom-most script which caused the frame to be labelled
-     * as an ad.
-     */
-    export type AdScriptId = {
-      /**
-       * Script Id of the bottom-most script which caused the frame to be labelled
-       * as an ad.
-       */
-      scriptId: Runtime.ScriptId;
-      /**
-       * Id of adScriptId's debugger.
-       */
-      debuggerId: Runtime.UniqueDebuggerId;
-    };
-    /**
      * Indicates whether the frame is a secure context and why it is the case.
      */
     export type SecureContextType = "Secure" | "SecureLocalhost" | "InsecureScheme" | "InsecureAncestor";
@@ -10800,18 +13577,23 @@ export namespace V8 {
      */
     export type CrossOriginIsolatedContextType = "Isolated" | "NotIsolated" | "NotIsolatedFeatureDisabled";
     export type GatedAPIFeatures =
-      "SharedArrayBuffers" | "SharedArrayBuffersTransferAllowed" | "PerformanceMeasureMemory" | "PerformanceProfile";
+      | "SharedArrayBuffers"
+      | "SharedArrayBuffersTransferAllowed"
+      | "PerformanceMeasureMemory"
+      | "PerformanceProfile";
     /**
      * All Permissions Policy features. This enum should match the one defined
-     * in third_party/blink/renderer/core/permissions_policy/permissions_policy_features.json5.
+     * in services/network/public/cpp/permissions_policy/permissions_policy_features.json5.
+     * LINT.IfChange(PermissionsPolicyFeature)
      */
     export type PermissionsPolicyFeature =
       | "accelerometer"
+      | "all-screens-capture"
       | "ambient-light-sensor"
-      | "attribution-reporting"
+      | "aria-notify"
+      | "autofill"
       | "autoplay"
       | "bluetooth"
-      | "browsing-topics"
       | "camera"
       | "captured-surface-control"
       | "ch-dpr"
@@ -10826,10 +13608,11 @@ export namespace V8 {
       | "ch-ua"
       | "ch-ua-arch"
       | "ch-ua-bitness"
+      | "ch-ua-high-entropy-values"
       | "ch-ua-platform"
       | "ch-ua-model"
       | "ch-ua-mobile"
-      | "ch-ua-form-factor"
+      | "ch-ua-form-factors"
       | "ch-ua-full-version"
       | "ch-ua-full-version-list"
       | "ch-ua-platform-version"
@@ -10840,8 +13623,15 @@ export namespace V8 {
       | "clipboard-read"
       | "clipboard-write"
       | "compute-pressure"
+      | "controlled-frame"
       | "cross-origin-isolated"
+      | "deferred-fetch"
+      | "deferred-fetch-minimal"
+      | "device-attributes"
+      | "digital-credentials-create"
+      | "digital-credentials-get"
       | "direct-sockets"
+      | "direct-sockets-multicast"
       | "display-capture"
       | "document-domain"
       | "encrypted-media"
@@ -10853,42 +13643,54 @@ export namespace V8 {
       | "gamepad"
       | "geolocation"
       | "gyroscope"
+      | "haptics"
       | "hid"
       | "identity-credentials-get"
       | "idle-detection"
-      | "interest-cohort"
-      | "join-ad-interest-group"
       | "keyboard-map"
+      | "language-detector"
+      | "language-model"
       | "local-fonts"
+      | "local-network"
+      | "local-network-access"
+      | "loopback-network"
       | "magnetometer"
+      | "manual-text"
+      | "media-playback-while-not-visible"
       | "microphone"
       | "midi"
+      | "on-device-speech-recognition"
       | "otp-credentials"
       | "payment"
       | "picture-in-picture"
-      | "private-aggregation"
       | "private-state-token-issuance"
       | "private-state-token-redemption"
       | "publickey-credentials-create"
       | "publickey-credentials-get"
-      | "run-ad-auction"
+      | "publickey-credentials-remote-client-data-json"
+      | "rewriter"
       | "screen-wake-lock"
+      | "semantic-embedder"
       | "serial"
-      | "shared-autofill"
-      | "shared-storage"
-      | "shared-storage-select-url"
       | "smart-card"
+      | "speaker-selection"
       | "storage-access"
       | "sub-apps"
+      | "summarizer"
       | "sync-xhr"
+      | "tools"
+      | "translator"
+      | "unbounded-element"
       | "unload"
       | "usb"
       | "usb-unrestricted"
       | "vertical-scroll"
+      | "web-app-installation"
+      | "webnn"
       | "web-printing"
       | "web-share"
       | "window-management"
-      | "window-placement"
+      | "writer"
       | "xr-spatial-tracking";
     /**
      * Reason for a permissions policy feature to be disabled.
@@ -10948,6 +13750,17 @@ export namespace V8 {
       tokensWithStatus: OriginTrialTokenWithStatus[];
     };
     /**
+     * Additional information about the frame document's security origin.
+     */
+    export type SecurityOriginDetails = {
+      /**
+       * Indicates whether the frame document's security origin is one
+       * of the local hostnames (e.g. "localhost") or IP addresses (IPv4
+       * 127.0.0.0/8 or IPv6 ::1).
+       */
+      isLocalhost: boolean;
+    };
+    /**
      * Information about the Frame on the page.
      */
     export type Frame = {
@@ -10986,6 +13799,10 @@ export namespace V8 {
        * Frame document's security origin.
        */
       securityOrigin: string;
+      /**
+       * Additional details about the frame document's security origin.
+       */
+      securityOriginDetails?: SecurityOriginDetails | undefined;
       /**
        * Frame document's mimeType as determined by the browser.
        */
@@ -11152,6 +13969,10 @@ export namespace V8 {
        * Frame swap timestamp.
        */
       timestamp?: Network.TimeSinceEpoch | undefined;
+      /**
+       * Frame swap timestamp as monotonic time.
+       */
+      monotonicTimestamp?: Network.MonotonicTime | undefined;
     };
     /**
      * Javascript dialog type.
@@ -11166,7 +13987,7 @@ export namespace V8 {
        */
       message: string;
       /**
-       * If criticial, this is a non-recoverable parse error.
+       * If critical, this is a non-recoverable parse error.
        */
       critical: number;
       /**
@@ -11330,14 +14151,16 @@ export namespace V8 {
       fixed?: number | undefined;
     };
     export type ClientNavigationReason =
+      | "anchorClick"
       | "formSubmissionGet"
       | "formSubmissionPost"
       | "httpHeaderRefresh"
-      | "scriptInitiated"
+      | "initialFrameNavigation"
       | "metaTagRefresh"
+      | "other"
       | "pageBlockInterstitial"
       | "reload"
-      | "anchorClick";
+      | "scriptInitiated";
     export type ClientNavigationDisposition = "currentTab" | "newTab" | "newWindow" | "download";
     export type InstallabilityErrorArgument = {
       /**
@@ -11388,10 +14211,142 @@ export namespace V8 {
        */
       eager?: boolean | undefined;
     };
+    export type FileFilter = {
+      name?: string | undefined;
+      accepts?: string[] | undefined;
+    };
+    export type FileHandler = {
+      action: string;
+      name: string;
+      /**
+       * Mimic a map, name is the key, accepts is the value.
+       */
+      accepts?: FileFilter[] | undefined;
+      /**
+       * Won't repeat the enums, using string for easy comparison. Same as the
+       * other enums below.
+       */
+      launchType: string;
+    };
     /**
-     * Enum of possible auto-reponse for permisison / prompt dialogs.
+     * The image definition used in both icon and screenshot.
      */
-    export type AutoResponseMode = "none" | "autoAccept" | "autoReject" | "autoOptOut";
+    export type ImageResource = {
+      /**
+       * The src field in the definition, but changing to url in favor of
+       * consistency.
+       */
+      url: string;
+      sizes?: string | undefined;
+      type?: string | undefined;
+    };
+    export type LaunchHandler = {
+      clientMode: string;
+    };
+    export type ProtocolHandler = {
+      protocol: string;
+      url: string;
+    };
+    export type RelatedApplication = {
+      id?: string | undefined;
+      url: string;
+    };
+    export type ScopeExtension = {
+      /**
+       * Instead of using tuple, this field always returns the serialized string
+       * for easy understanding and comparison.
+       */
+      origin: string;
+      hasOriginWildcard: boolean;
+    };
+    export type Screenshot = {
+      image: ImageResource;
+      formFactor: string;
+      label?: string | undefined;
+    };
+    export type ShareTarget = {
+      action: string;
+      method: string;
+      enctype: string;
+      /**
+       * Embed the ShareTargetParams
+       */
+      title?: string | undefined;
+      text?: string | undefined;
+      url?: string | undefined;
+      files?: FileFilter[] | undefined;
+    };
+    export type Shortcut = {
+      name: string;
+      url: string;
+    };
+    export type WebAppManifest = {
+      backgroundColor?: string | undefined;
+      /**
+       * The extra description provided by the manifest.
+       */
+      description?: string | undefined;
+      dir?: string | undefined;
+      display?: string | undefined;
+      /**
+       * The overrided display mode controlled by the user.
+       */
+      displayOverrides?: string[] | undefined;
+      /**
+       * The handlers to open files.
+       */
+      fileHandlers?: FileHandler[] | undefined;
+      icons?: ImageResource[] | undefined;
+      id?: string | undefined;
+      lang?: string | undefined;
+      /**
+       * TODO(crbug.com/1231886): This field is non-standard and part of a Chrome
+       * experiment. See:
+       * https://github.com/WICG/web-app-launch/blob/main/launch_handler.md
+       */
+      launchHandler?: LaunchHandler | undefined;
+      name?: string | undefined;
+      orientation?: string | undefined;
+      preferRelatedApplications?: boolean | undefined;
+      /**
+       * The handlers to open protocols.
+       */
+      protocolHandlers?: ProtocolHandler[] | undefined;
+      relatedApplications?: RelatedApplication[] | undefined;
+      scope?: string | undefined;
+      /**
+       * Non-standard, see
+       * https://github.com/WICG/manifest-incubations/blob/gh-pages/scope_extensions-explainer.md
+       */
+      scopeExtensions?: ScopeExtension[] | undefined;
+      /**
+       * The screenshots used by chromium.
+       */
+      screenshots?: Screenshot[] | undefined;
+      shareTarget?: ShareTarget | undefined;
+      shortName?: string | undefined;
+      shortcuts?: Shortcut[] | undefined;
+      startUrl?: string | undefined;
+      themeColor?: string | undefined;
+    };
+    export type SubApp = {
+      /**
+       * Display name of the sub-app.
+       */
+      name: string;
+      /**
+       * Scope of the sub-app.
+       */
+      scope: string;
+      /**
+       * Manifest id of the sub-app.
+       */
+      manifestId: string;
+      /**
+       * Start URL of the sub-app.
+       */
+      startUrl: string;
+    };
     /**
      * The type of a frameNavigated event.
      */
@@ -11440,6 +14395,7 @@ export namespace V8 {
       | "BackForwardCacheDisabledForPrerender"
       | "UserAgentOverrideDiffers"
       | "ForegroundCacheLimit"
+      | "ForwardCacheDisabled"
       | "BrowsingInstanceNotSwapped"
       | "BackForwardCacheDisabledForDelegate"
       | "UnloadHandlerExistsInMainFrame"
@@ -11456,6 +14412,12 @@ export namespace V8 {
       | "CookieDisabled"
       | "HTTPAuthRequired"
       | "CookieFlushed"
+      | "BroadcastChannelOnMessage"
+      | "WebViewSettingsChanged"
+      | "WebViewJavaScriptObjectChanged"
+      | "WebViewMessageListenerInjected"
+      | "WebViewSafeBrowsingAllowlistChanged"
+      | "WebViewDocumentStartJavascriptChanged"
       | "WebSocket"
       | "WebTransport"
       | "WebRTC"
@@ -11465,7 +14427,6 @@ export namespace V8 {
       | "SubresourceHasCacheControlNoCache"
       | "ContainsPlugins"
       | "DocumentLoaded"
-      | "DedicatedWorkerOrWorklet"
       | "OutstandingNetworkRequestOthers"
       | "RequestedMIDIPermission"
       | "RequestedAudioCapturePermission"
@@ -11475,8 +14436,12 @@ export namespace V8 {
       | "BroadcastChannel"
       | "WebXR"
       | "SharedWorker"
+      | "SharedWorkerMessage"
+      | "SharedWorkerWithNoActiveClient"
       | "WebLocks"
+      | "WebLocksContention"
       | "WebHID"
+      | "WebBluetooth"
       | "WebShare"
       | "RequestedStorageAccessGrant"
       | "WebNfc"
@@ -11486,7 +14451,6 @@ export namespace V8 {
       | "Printing"
       | "WebDatabase"
       | "PictureInPicture"
-      | "Portal"
       | "SpeechRecognizer"
       | "IdleManager"
       | "PaymentManager"
@@ -11500,12 +14464,13 @@ export namespace V8 {
       | "IndexedDBEvent"
       | "Dummy"
       | "JsNetworkRequestReceivedCacheControlNoStoreResource"
-      | "WebRTCSticky"
-      | "WebTransportSticky"
-      | "WebSocketSticky"
+      | "WebRTCUsedWithCCNS"
+      | "WebTransportUsedWithCCNS"
+      | "WebSocketUsedWithCCNS"
       | "SmartCard"
       | "LiveMediaStreamTrack"
       | "UnloadHandler"
+      | "ParserAborted"
       | "ContentSecurityHandler"
       | "ContentWebAuthenticationAPI"
       | "ContentFileChooser"
@@ -11516,6 +14481,7 @@ export namespace V8 {
       | "ContentWebUSB"
       | "ContentMediaSessionService"
       | "ContentScreenReader"
+      | "ContentDiscarded"
       | "EmbedderPopupBlockerTabHelper"
       | "EmbedderSafeBrowsingTriggeredPopupBlocker"
       | "EmbedderSafeBrowsingThreatDetails"
@@ -11530,7 +14496,14 @@ export namespace V8 {
       | "EmbedderExtensions"
       | "EmbedderExtensionMessaging"
       | "EmbedderExtensionMessagingForOpenPort"
-      | "EmbedderExtensionSentMessageToCachedFrame";
+      | "EmbedderExtensionSentMessageToCachedFrame"
+      | "EmbedderExtensionFrame"
+      | "EmbedderPrivilegedWebContents"
+      | "RequestedByWebViewClient"
+      | "PostMessageByWebViewClient"
+      | "CacheControlNoStoreDeviceBoundSessionTerminated"
+      | "CacheLimitPrunedOnModerateMemoryPressure"
+      | "CacheLimitPrunedOnCriticalMemoryPressure";
     /**
      * Types of not restored reasons for back-forward cache.
      */
@@ -11649,6 +14622,17 @@ export namespace V8 {
       reason: "remove" | "swap";
     };
     /**
+     * Fired before frame subtree is detached. Emitted before any frame of the
+     * subtree is actually detached.
+     * @event `Page.frameSubtreeWillBeDetached`
+     */
+    export type FrameSubtreeWillBeDetachedEvent = {
+      /**
+       * Id of the frame that is the root of the subtree that will be detached.
+       */
+      frameId: FrameId;
+    };
+    /**
      * Fired once navigation of the frame has completed. Frame is now associated with the new loader.
      * @event `Page.frameNavigated`
      */
@@ -11674,6 +14658,42 @@ export namespace V8 {
      * @event `Page.frameResized`
      */
     export type FrameResizedEvent = {};
+    /**
+     * Fired when a navigation starts. This event is fired for both
+     * renderer-initiated and browser-initiated navigations. For renderer-initiated
+     * navigations, the event is fired after `frameRequestedNavigation`.
+     * Navigation may still be cancelled after the event is issued. Multiple events
+     * can be fired for a single navigation, for example, when a same-document
+     * navigation becomes a cross-document navigation (such as in the case of a
+     * frameset).
+     * @event `Page.frameStartedNavigating`
+     */
+    export type FrameStartedNavigatingEvent = {
+      /**
+       * ID of the frame that is being navigated.
+       */
+      frameId: FrameId;
+      /**
+       * The URL the navigation started with. The final URL can be different.
+       */
+      url: string;
+      /**
+       * Loader identifier. Even though it is present in case of same-document
+       * navigation, the previously committed loaderId would not change unless
+       * the navigation changes from a same-document to a cross-document
+       * navigation.
+       */
+      loaderId: Network.LoaderId;
+      navigationType:
+        | "reload"
+        | "reloadBypassingCache"
+        | "restore"
+        | "restoreWithPost"
+        | "historySameDocument"
+        | "historyDifferentDocument"
+        | "sameDocument"
+        | "differentDocument";
+    };
     /**
      * Fired when a renderer-initiated navigation is requested.
      * Navigation may still be cancelled after the event is issued.
@@ -11803,6 +14823,10 @@ export namespace V8 {
      */
     export type JavascriptDialogClosedEvent = {
       /**
+       * Frame id.
+       */
+      frameId: FrameId;
+      /**
        * Whether dialog was confirmed.
        */
       result: boolean;
@@ -11821,6 +14845,10 @@ export namespace V8 {
        * Frame url.
        */
       url: string;
+      /**
+       * Frame id.
+       */
+      frameId: FrameId;
       /**
        * Message that will be displayed by the dialog.
        */
@@ -11841,7 +14869,8 @@ export namespace V8 {
       defaultPrompt?: string | undefined;
     };
     /**
-     * Fired for top level page lifecycle events such as navigation, load, paint, etc.
+     * Fired for lifecycle events (navigation, load, paint, etc) in the current
+     * target (including local frames).
      * @event `Page.lifecycleEvent`
      */
     export type LifecycleEventEvent = {
@@ -11865,7 +14894,7 @@ export namespace V8 {
      */
     export type BackForwardCacheNotUsedEvent = {
       /**
-       * The loader id for the associated navgation.
+       * The loader id for the associated navigation.
        */
       loaderId: Network.LoaderId;
       /**
@@ -11901,6 +14930,10 @@ export namespace V8 {
        * Frame's new url.
        */
       url: string;
+      /**
+       * Navigation type
+       */
+      navigationType: "fragment" | "historyApi" | "other";
     };
     /**
      * Compressed image data requested by the `startScreencast`.
@@ -11954,8 +14987,7 @@ export namespace V8 {
       userGesture: boolean;
     };
     /**
-     * Issued for every compilation cache generated. Is only available
-     * if Page.setGenerateCompilationCache is enabled.
+     * Issued for every compilation cache generated.
      * @event `Page.compilationCacheProduced`
      */
     export type CompilationCacheProducedEvent = {
@@ -12135,6 +15167,15 @@ export namespace V8 {
        * option, use with caution.
        */
       grantUniveralAccess?: boolean | undefined;
+      /**
+       * An optional content security policy to set for the isolated world.
+       * If omitted, any existing CSP for the world will be cleared.
+       * Note that clearing or updating the CSP does not immediately affect the active
+       * context in the same document because LocalDOMWindow caches the
+       * ContentSecurityPolicy object. The change takes effect on subsequent
+       * navigations when a new window context is created.
+       */
+      contentSecurityPolicy?: string | undefined;
     };
     /**
      * Creates an isolated world for the given frame.
@@ -12179,19 +15220,35 @@ export namespace V8 {
      * Enables page domain notifications.
      * @request `Page.enable`
      */
-    export type EnableRequest = {};
+    export type EnableRequest = {
+      /**
+       * If true, the `Page.fileChooserOpened` event will be emitted regardless of the state set by
+       * `Page.setInterceptFileChooserDialog` command (default: false).
+       */
+      enableFileChooserOpenedEvent?: boolean | undefined;
+    };
     /**
      * Enables page domain notifications.
      * @response `Page.enable`
      */
     export type EnableResponse = {};
     /**
-     * undefined
+     * Gets the processed manifest for this current document.
+     * This API always waits for the manifest to be loaded.
+     * If manifestId is provided, and it does not match the manifest of the
+     * current document, this API errors out.
+     * If there is not a loaded page, this API errors out immediately.
      * @request `Page.getAppManifest`
      */
-    export type GetAppManifestRequest = {};
+    export type GetAppManifestRequest = {
+      manifestId?: string | undefined;
+    };
     /**
-     * undefined
+     * Gets the processed manifest for this current document.
+     * This API always waits for the manifest to be loaded.
+     * If manifestId is provided, and it does not match the manifest of the
+     * current document, this API errors out.
+     * If there is not a loaded page, this API errors out immediately.
      * @response `Page.getAppManifest`
      */
     export type GetAppManifestResponse = {
@@ -12205,9 +15262,10 @@ export namespace V8 {
        */
       data?: string | undefined;
       /**
-       * Parsed manifest properties
+       * Parsed manifest properties. Deprecated, use manifest instead.
        */
       parsed?: AppManifestParsedProperties | undefined;
+      manifest: WebAppManifest;
     };
     /**
      * undefined
@@ -12234,13 +15292,13 @@ export namespace V8 {
       primaryIcon?: string | undefined;
     };
     /**
-     * Returns the unique (PWA) app id.
+     * Returns the unique (PWA) app id, along with IWA bundle ID and parent app info.
      * Only returns values if the feature flag 'WebAppEnableManifestId' is enabled
      * @request `Page.getAppId`
      */
     export type GetAppIdRequest = {};
     /**
-     * Returns the unique (PWA) app id.
+     * Returns the unique (PWA) app id, along with IWA bundle ID and parent app info.
      * Only returns values if the feature flag 'WebAppEnableManifestId' is enabled
      * @response `Page.getAppId`
      */
@@ -12253,24 +15311,79 @@ export namespace V8 {
        * Recommendation for manifest's id attribute to match current id computed from start_url
        */
       recommendedId?: string | undefined;
+      /**
+       * The bundle ID for an Isolated Web App (IWA)
+       */
+      bundleId?: string | undefined;
+      /**
+       * The name of the parent app if this app is a Sub-App
+       */
+      parentAppName?: string | undefined;
+    };
+    /**
+     * Returns the list of installed child Sub-Apps for the inspected parent app.
+     * @request `Page.getSubApps`
+     */
+    export type GetSubAppsRequest = {};
+    /**
+     * Returns the list of installed child Sub-Apps for the inspected parent app.
+     * @response `Page.getSubApps`
+     */
+    export type GetSubAppsResponse = {
+      subApps: SubApp[];
+    };
+    /**
+     * Returns the list of sibling Sub-Apps sharing the same parent app if the inspected context is a Sub-App.
+     * @request `Page.getSiblingSubApps`
+     */
+    export type GetSiblingSubAppsRequest = {};
+    /**
+     * Returns the list of sibling Sub-Apps sharing the same parent app if the inspected context is a Sub-App.
+     * @response `Page.getSiblingSubApps`
+     */
+    export type GetSiblingSubAppsResponse = {
+      subApps: SubApp[];
     };
     /**
      * undefined
-     * @request `Page.getAdScriptId`
+     * @request `Page.getAdScriptAncestry`
      */
-    export type GetAdScriptIdRequest = {
+    export type GetAdScriptAncestryRequest = {
       frameId: FrameId;
     };
     /**
      * undefined
-     * @response `Page.getAdScriptId`
+     * @response `Page.getAdScriptAncestry`
      */
-    export type GetAdScriptIdResponse = {
+    export type GetAdScriptAncestryResponse = {
       /**
-       * Identifies the bottom-most script which caused the frame to be labelled
-       * as an ad. Only sent if frame is labelled as an ad and id is available.
+       * The ancestry chain of ad script identifiers leading to this frame's
+       * creation, along with the root script's filterlist rule. The ancestry
+       * chain is ordered from the most immediate script (in the frame creation
+       * stack) to more distant ancestors (that created the immediately preceding
+       * script). Only sent if frame is labelled as an ad and ids are available.
        */
-      adScriptId?: AdScriptId | undefined;
+      adScriptAncestry?: Network.AdAncestry | undefined;
+    };
+    /**
+     * Returns the words that the frame's document added to its spell check custom
+     * dictionary with `document.spellCheckCustomDictionary.addWords()`, sorted.
+     * Page script cannot read the dictionary back; this lets developers inspect
+     * it.
+     * @request `Page.getSpellCheckCustomDictionary`
+     */
+    export type GetSpellCheckCustomDictionaryRequest = {
+      frameId: FrameId;
+    };
+    /**
+     * Returns the words that the frame's document added to its spell check custom
+     * dictionary with `document.spellCheckCustomDictionary.addWords()`, sorted.
+     * Page script cannot read the dictionary back; this lets developers inspect
+     * it.
+     * @response `Page.getSpellCheckCustomDictionary`
+     */
+    export type GetSpellCheckCustomDictionaryResponse = {
+      words: string[];
     };
     /**
      * Returns present frame tree structure.
@@ -12458,6 +15571,10 @@ export namespace V8 {
        * User friendly error message, present if and only if navigation has failed.
        */
       errorText?: string | undefined;
+      /**
+       * Whether the navigation resulted in a download.
+       */
+      isDownload?: boolean | undefined;
     };
     /**
      * Navigates current page to the given history entry.
@@ -12592,6 +15709,19 @@ export namespace V8 {
        * Argument will be ignored if reloading dataURL origin.
        */
       scriptToEvaluateOnLoad?: string | undefined;
+      /**
+       * If set, an error will be thrown if the target page's main frame's
+       * loader id does not match the provided id. This prevents accidentally
+       * reloading an unintended target in case there's a racing navigation.
+       */
+      loaderId?: Network.LoaderId | undefined;
+      /**
+       * If true and the page has POST data, the browser shows the form
+       * resubmission dialog before the reload. The command returns after the
+       * user responds to the dialog. If the user cancels the dialog, the
+       * command returns an error. The default value is false.
+       */
+      checkForRepost?: boolean | undefined;
     };
     /**
      * Reloads given page optionally ignoring the cache.
@@ -12972,15 +16102,75 @@ export namespace V8 {
        */
       maxHeight?: number | undefined;
       /**
-       * Send every n-th frame.
+       * Send every n-th frame. Must be a positive integer.
        */
       everyNthFrame?: number | undefined;
+      /**
+       * Maximum number of frames sent until screencastFrameAck is required.
+       * Defaults to 3. Must be a positive integer.
+       */
+      maxFramesInFlight?: number | undefined;
+      /**
+       * By default, after screencastFrameAck arrives, the next produced frame is sent.
+       * Passing this flag enables storing the last produced frame in memory, which is
+       * immediately sent upon screencastFrameAck. This way, overall performance is
+       * traded for a better latency.
+       */
+      sendLastFrame?: boolean | undefined;
     };
     /**
      * Starts sending each frame using the `screencastFrame` event.
      * @response `Page.startScreencast`
      */
     export type StartScreencastResponse = {};
+    /**
+     * Starts screencast video recording.
+     * @request `Page.startScreenRecording`
+     */
+    export type StartScreenRecordingRequest = {
+      audio?: boolean | undefined;
+      /**
+       * Maximum frame width in pixels.
+       */
+      maxWidth?: number | undefined;
+      /**
+       * Maximum frame height in pixels.
+       */
+      maxHeight?: number | undefined;
+      /**
+       * Maximum frame rate in frames per second.
+       */
+      frameRate?: number | undefined;
+      /**
+       * The area to record. Defaults to `target`.
+       */
+      captureArea?: "target" | "browserWindow" | undefined;
+    };
+    /**
+     * Starts screencast video recording.
+     * @response `Page.startScreenRecording`
+     */
+    export type StartScreenRecordingResponse = {
+      /**
+       * A handle of the stream that holds resulting screencast data.
+       */
+      stream: IO.StreamHandle;
+    };
+    /**
+     * Stops screencast video recording.
+     * @request `Page.stopScreenRecording`
+     */
+    export type StopScreenRecordingRequest = {};
+    /**
+     * Stops screencast video recording.
+     * @response `Page.stopScreenRecording`
+     */
+    export type StopScreenRecordingResponse = {
+      /**
+       * A handle of the stream that holds resulting screencast data.
+       */
+      stream: IO.StreamHandle;
+    };
     /**
      * Force the page stop all navigations and pending resource fetches.
      * @request `Page.stopLoading`
@@ -13042,7 +16232,7 @@ export namespace V8 {
     export type StopScreencastResponse = {};
     /**
      * Requests backend to produce compilation cache for the specified scripts.
-     * `scripts` are appeneded to the list of scripts for which the cache
+     * `scripts` are appended to the list of scripts for which the cache
      * would be produced. The list may be reset during page navigation.
      * When script with a matching URL is encountered, the cache is optionally
      * produced upon backend discretion, based on internal heuristics.
@@ -13054,7 +16244,7 @@ export namespace V8 {
     };
     /**
      * Requests backend to produce compilation cache for the specified scripts.
-     * `scripts` are appeneded to the list of scripts for which the cache
+     * `scripts` are appended to the list of scripts for which the cache
      * would be produced. The list may be reset during page navigation.
      * When script with a matching URL is encountered, the cache is optionally
      * produced upon backend discretion, based on internal heuristics.
@@ -13096,7 +16286,7 @@ export namespace V8 {
      * @request `Page.setSPCTransactionMode`
      */
     export type SetSPCTransactionModeRequest = {
-      mode: AutoResponseMode;
+      mode: "none" | "autoAccept" | "autoChooseToAuthAnotherWay" | "autoReject" | "autoOptOut";
     };
     /**
      * Sets the Secure Payment Confirmation transaction mode.
@@ -13110,7 +16300,7 @@ export namespace V8 {
      * @request `Page.setRPHRegistrationMode`
      */
     export type SetRPHRegistrationModeRequest = {
-      mode: AutoResponseMode;
+      mode: "none" | "autoAccept" | "autoReject";
     };
     /**
      * Extensions for Custom Handlers API:
@@ -13155,6 +16345,12 @@ export namespace V8 {
      */
     export type SetInterceptFileChooserDialogRequest = {
       enabled: boolean;
+      /**
+       * If true, cancels the dialog by emitting relevant events (if any)
+       * in addition to not showing it if the interception is enabled
+       * (default: false).
+       */
+      cancel?: boolean | undefined;
     };
     /**
      * Intercept file chooser requests and transfer control to protocol clients.
@@ -13187,6 +16383,45 @@ export namespace V8 {
      * @response `Page.setPrerenderingAllowed`
      */
     export type SetPrerenderingAllowedResponse = {};
+    /**
+     * Get the annotated page content for the main frame.
+     * This is an experimental command that is subject to change.
+     * @request `Page.getAnnotatedPageContent`
+     */
+    export type GetAnnotatedPageContentRequest = {
+      /**
+       * Whether to include actionable information. Defaults to true.
+       */
+      includeActionableInformation?: boolean | undefined;
+    };
+    /**
+     * Get the annotated page content for the main frame.
+     * This is an experimental command that is subject to change.
+     * @response `Page.getAnnotatedPageContent`
+     */
+    export type GetAnnotatedPageContentResponse = {
+      /**
+       * The annotated page content as a base64 encoded protobuf.
+       * The format is defined by the `AnnotatedPageContent` message in
+       * components/optimization_guide/proto/features/common_quality_data.proto (Encoded as a base64 string when passed over JSON)
+       */
+      content: string;
+    };
+    /**
+     * Configures input visualization on the page.
+     * @request `Page.setInputVisualization`
+     */
+    export type SetInputVisualizationRequest = {
+      /**
+       * Whether to enable click visualization.
+       */
+      clicks?: boolean | undefined;
+    };
+    /**
+     * Configures input visualization on the page.
+     * @response `Page.setInputVisualization`
+     */
+    export type SetInputVisualizationResponse = {};
   }
   export namespace Performance {
     /**
@@ -13321,7 +16556,7 @@ export namespace V8 {
       frameId: Page.FrameId;
       /**
        * The event type, as specified in https://w3c.github.io/performance-timeline/#dom-performanceentry-entrytype
-       * This determines which of the optional "details" fiedls is present.
+       * This determines which of the optional "details" fields is present.
        */
       type: string;
       /**
@@ -13416,14 +16651,19 @@ export namespace V8 {
        * TODO(https://crbug.com/1425354): Replace this property with structured error.
        */
       errorMessage?: string | undefined;
+      /**
+       * For more details, see:
+       * https://github.com/WICG/nav-speculation/blob/main/speculation-rules-tags.md
+       */
+      tag?: string | undefined;
     };
-    export type RuleSetErrorType = "SourceIsNotJsonObject" | "InvalidRulesSkipped";
+    export type RuleSetErrorType = "SourceIsNotJsonObject" | "InvalidRulesSkipped" | "InvalidRulesetLevelTag";
     /**
      * The type of preloading attempted. It corresponds to
      * mojom::SpeculationAction (although PrefetchWithSubresources is omitted as it
      * isn't being used by clients).
      */
-    export type SpeculationAction = "Prefetch" | "Prerender";
+    export type SpeculationAction = "Prefetch" | "Prerender" | "PrerenderUntilScript";
     /**
      * Corresponds to mojom::SpeculationTargetHint.
      * See https://github.com/WICG/nav-speculation/blob/main/triggers.md#window-name-targeting-hints
@@ -13441,6 +16681,7 @@ export namespace V8 {
       loaderId: Network.LoaderId;
       action: SpeculationAction;
       url: string;
+      formSubmission?: boolean | undefined;
       targetHint?: SpeculationTargetHint | undefined;
     };
     /**
@@ -13448,13 +16689,23 @@ export namespace V8 {
      * that had a speculation rule that triggered the attempt, and the
      * BackendNodeIds of <a href> or <area href> elements that triggered the
      * attempt (in the case of attempts triggered by a document rule). It is
-     * possible for mulitple rule sets and links to trigger a single attempt.
+     * possible for multiple rule sets and links to trigger a single attempt.
      */
     export type PreloadingAttemptSource = {
       key: PreloadingAttemptKey;
       ruleSetIds: RuleSetId[];
       nodeIds: DOM.BackendNodeId[];
     };
+    /**
+     * Chrome manages different types of preloads together using a
+     * concept of preloading pipeline. For example, if a site uses a
+     * SpeculationRules for prerender, Chrome first starts a prefetch and
+     * then upgrades it to prerender.
+     *
+     * CDP events for them are emitted separately but they share
+     * `PreloadPipelineId`.
+     */
+    export type PreloadPipelineId = string;
     /**
      * List of FinalStatus reasons for Prerender2.
      */
@@ -13465,7 +16716,6 @@ export namespace V8 {
       | "InvalidSchemeRedirect"
       | "InvalidSchemeNavigation"
       | "NavigationRequestBlockedByCsp"
-      | "MainFrameNavigation"
       | "MojoBinderPolicy"
       | "RendererProcessCrashed"
       | "RendererProcessKilled"
@@ -13523,7 +16773,22 @@ export namespace V8 {
       | "MaxNumOfRunningEmbedderPrerendersExceeded"
       | "PrerenderingUrlHasEffectiveUrl"
       | "RedirectedPrerenderingUrlHasEffectiveUrl"
-      | "ActivationUrlHasEffectiveUrl";
+      | "ActivationUrlHasEffectiveUrl"
+      | "JavaScriptInterfaceAdded"
+      | "JavaScriptInterfaceRemoved"
+      | "AllPrerenderingCanceled"
+      | "WindowClosed"
+      | "SlowNetwork"
+      | "OtherPrerenderedPageActivated"
+      | "V8OptimizerDisabled"
+      | "PrerenderFailedDuringPrefetch"
+      | "BrowsingDataRemoved"
+      | "PrerenderHostReused"
+      | "FormSubmitWhenPrerendering"
+      | "CrossDocumentRestart"
+      | "PrefetchFailedCrossOriginSubframe"
+      | "UnexpectedMainFrameNavigation"
+      | "AudioOutput";
     /**
      * Preloading status values, see also PreloadingTriggeringOutcome. This
      * status is shared by prefetchStatusUpdated and prerenderStatusUpdated.
@@ -13540,14 +16805,16 @@ export namespace V8 {
       | "PrefetchFailedMIMENotSupported"
       | "PrefetchFailedNetError"
       | "PrefetchFailedNon2XX"
-      | "PrefetchFailedPerPageLimitExceeded"
+      | "PrefetchEvictedAfterBrowsingDataRemoved"
       | "PrefetchEvictedAfterCandidateRemoved"
       | "PrefetchEvictedForNewerPrefetch"
       | "PrefetchHeldback"
       | "PrefetchIneligibleRetryAfter"
       | "PrefetchIsPrivacyDecoy"
       | "PrefetchIsStale"
+      | "PrefetchNotEligibleBlockedByConnectionAllowlist"
       | "PrefetchNotEligibleBrowserContextOffTheRecord"
+      | "PrefetchNotEligibleCrossOrigin"
       | "PrefetchNotEligibleDataSaverEnabled"
       | "PrefetchNotEligibleExistingProxy"
       | "PrefetchNotEligibleHostIsNonUnique"
@@ -13556,6 +16823,9 @@ export namespace V8 {
       | "PrefetchNotEligibleSchemeIsNotHttps"
       | "PrefetchNotEligibleUserHasCookies"
       | "PrefetchNotEligibleUserHasServiceWorker"
+      | "PrefetchNotEligibleUserHasServiceWorkerNoFetchHandler"
+      | "PrefetchNotEligibleRedirectFromServiceWorker"
+      | "PrefetchNotEligibleRedirectToServiceWorker"
       | "PrefetchNotEligibleBatterySaverEnabled"
       | "PrefetchNotEligiblePreloadingDisabled"
       | "PrefetchNotFinishedInTime"
@@ -13564,7 +16834,8 @@ export namespace V8 {
       | "PrefetchProxyNotAvailable"
       | "PrefetchResponseUsed"
       | "PrefetchSuccessfulButNotUsed"
-      | "PrefetchNotUsedProbeFailed";
+      | "PrefetchNotUsedProbeFailed"
+      | "PrefetchCancelledOnUserNavigation";
     /**
      * Information of headers to be displayed when the header mismatch occurred.
      */
@@ -13604,6 +16875,7 @@ export namespace V8 {
      */
     export type PrefetchStatusUpdatedEvent = {
       key: PreloadingAttemptKey;
+      pipelineId: PreloadPipelineId;
       /**
        * The frame id of the frame initiating prefetch.
        */
@@ -13619,7 +16891,14 @@ export namespace V8 {
      */
     export type PrerenderStatusUpdatedEvent = {
       key: PreloadingAttemptKey;
+      pipelineId: PreloadPipelineId;
       status: PreloadingStatus;
+      /**
+       * The action currently performed by this attempt. This differs from
+       * `key.action` after a prerender-until-script attempt is upgraded in place
+       * to a full prerender.
+       */
+      effectiveAction?: SpeculationAction | undefined;
       prerenderStatus?: PrerenderFinalStatus | undefined;
       /**
        * This is used to give users more information about the name of Mojo interface
@@ -13656,6 +16935,251 @@ export namespace V8 {
      * @response `Preload.disable`
      */
     export type DisableResponse = {};
+  }
+  export namespace PWA {
+    /**
+     * The following types are the replica of
+     * https://crsrc.org/c/chrome/browser/web_applications/proto/web_app_os_integration_state.proto;drc=9910d3be894c8f142c977ba1023f30a656bc13fc;l=67
+     */
+    export type FileHandlerAccept = {
+      /**
+       * New name of the mimetype according to
+       * https://www.iana.org/assignments/media-types/media-types.xhtml
+       */
+      mediaType: string;
+      fileExtensions: string[];
+    };
+    export type FileHandler = {
+      action: string;
+      accepts: FileHandlerAccept[];
+      displayName: string;
+    };
+    /**
+     * If user prefers opening the app in browser or an app window.
+     */
+    export type DisplayMode = "standalone" | "browser";
+    /**
+     * Returns the following OS state for the given manifest id.
+     * @request `PWA.getOsAppState`
+     */
+    export type GetOsAppStateRequest = {
+      /**
+       * The id from the webapp's manifest file, commonly it's the url of the
+       * site installing the webapp. See
+       * https://web.dev/learn/pwa/web-app-manifest.
+       */
+      manifestId: string;
+    };
+    /**
+     * Returns the following OS state for the given manifest id.
+     * @response `PWA.getOsAppState`
+     */
+    export type GetOsAppStateResponse = {
+      badgeCount: number;
+      fileHandlers: FileHandler[];
+    };
+    /**
+     * Installs the given manifest identity, optionally using the given installUrlOrBundleUrl
+     *
+     * IWA-specific install description:
+     * manifestId corresponds to isolated-app:// + web_package::SignedWebBundleId
+     *
+     * File installation mode:
+     * The installUrlOrBundleUrl can be either file:// or http(s):// pointing
+     * to a signed web bundle (.swbn). In this case SignedWebBundleId must correspond to
+     * The .swbn file's signing key.
+     *
+     * Dev proxy installation mode:
+     * installUrlOrBundleUrl must be http(s):// that serves dev mode IWA.
+     * web_package::SignedWebBundleId must be of type dev proxy.
+     *
+     * The advantage of dev proxy mode is that all changes to IWA
+     * automatically will be reflected in the running app without
+     * reinstallation.
+     *
+     * To generate bundle id for proxy mode:
+     * 1. Generate 32 random bytes.
+     * 2. Add a specific suffix at the end following the documentation
+     * https://github.com/WICG/isolated-web-apps/blob/main/Scheme.md#suffix
+     * 3. Encode the entire sequence using Base32 without padding.
+     *
+     * If Chrome is not in IWA dev
+     * mode, the installation will fail, regardless of the state of the allowlist.
+     * @request `PWA.install`
+     */
+    export type InstallRequest = {
+      manifestId: string;
+      /**
+       * The location of the app or bundle overriding the one derived from the
+       * manifestId.
+       */
+      installUrlOrBundleUrl?: string | undefined;
+    };
+    /**
+     * Installs the given manifest identity, optionally using the given installUrlOrBundleUrl
+     *
+     * IWA-specific install description:
+     * manifestId corresponds to isolated-app:// + web_package::SignedWebBundleId
+     *
+     * File installation mode:
+     * The installUrlOrBundleUrl can be either file:// or http(s):// pointing
+     * to a signed web bundle (.swbn). In this case SignedWebBundleId must correspond to
+     * The .swbn file's signing key.
+     *
+     * Dev proxy installation mode:
+     * installUrlOrBundleUrl must be http(s):// that serves dev mode IWA.
+     * web_package::SignedWebBundleId must be of type dev proxy.
+     *
+     * The advantage of dev proxy mode is that all changes to IWA
+     * automatically will be reflected in the running app without
+     * reinstallation.
+     *
+     * To generate bundle id for proxy mode:
+     * 1. Generate 32 random bytes.
+     * 2. Add a specific suffix at the end following the documentation
+     * https://github.com/WICG/isolated-web-apps/blob/main/Scheme.md#suffix
+     * 3. Encode the entire sequence using Base32 without padding.
+     *
+     * If Chrome is not in IWA dev
+     * mode, the installation will fail, regardless of the state of the allowlist.
+     * @response `PWA.install`
+     */
+    export type InstallResponse = {};
+    /**
+     * Uninstalls the given manifest_id and closes any opened app windows.
+     * @request `PWA.uninstall`
+     */
+    export type UninstallRequest = {
+      manifestId: string;
+    };
+    /**
+     * Uninstalls the given manifest_id and closes any opened app windows.
+     * @response `PWA.uninstall`
+     */
+    export type UninstallResponse = {};
+    /**
+     * Launches the installed web app, or an url in the same web app instead of the
+     * default start url if it is provided. Returns a page Target.TargetID which
+     * can be used to attach to via Target.attachToTarget or similar APIs.
+     * @request `PWA.launch`
+     */
+    export type LaunchRequest = {
+      manifestId: string;
+      url?: string | undefined;
+    };
+    /**
+     * Launches the installed web app, or an url in the same web app instead of the
+     * default start url if it is provided. Returns a page Target.TargetID which
+     * can be used to attach to via Target.attachToTarget or similar APIs.
+     * @response `PWA.launch`
+     */
+    export type LaunchResponse = {
+      /**
+       * ID of the tab target created as a result.
+       */
+      targetId: Target.TargetID;
+    };
+    /**
+     * Opens one or more local files from an installed web app identified by its
+     * manifestId. The web app needs to have file handlers registered to process
+     * the files. The API returns one or more page Target.TargetIDs which can be
+     * used to attach to via Target.attachToTarget or similar APIs.
+     * If some files in the parameters cannot be handled by the web app, they will
+     * be ignored. If none of the files can be handled, this API returns an error.
+     * If no files are provided as the parameter, this API also returns an error.
+     *
+     * According to the definition of the file handlers in the manifest file, one
+     * Target.TargetID may represent a page handling one or more files. The order
+     * of the returned Target.TargetIDs is not guaranteed.
+     *
+     * TODO(crbug.com/339454034): Check the existences of the input files.
+     * @request `PWA.launchFilesInApp`
+     */
+    export type LaunchFilesInAppRequest = {
+      manifestId: string;
+      files: string[];
+    };
+    /**
+     * Opens one or more local files from an installed web app identified by its
+     * manifestId. The web app needs to have file handlers registered to process
+     * the files. The API returns one or more page Target.TargetIDs which can be
+     * used to attach to via Target.attachToTarget or similar APIs.
+     * If some files in the parameters cannot be handled by the web app, they will
+     * be ignored. If none of the files can be handled, this API returns an error.
+     * If no files are provided as the parameter, this API also returns an error.
+     *
+     * According to the definition of the file handlers in the manifest file, one
+     * Target.TargetID may represent a page handling one or more files. The order
+     * of the returned Target.TargetIDs is not guaranteed.
+     *
+     * TODO(crbug.com/339454034): Check the existences of the input files.
+     * @response `PWA.launchFilesInApp`
+     */
+    export type LaunchFilesInAppResponse = {
+      /**
+       * IDs of the tab targets created as the result.
+       */
+      targetIds: Target.TargetID[];
+    };
+    /**
+     * Opens the current page in its web app identified by the manifest id, needs
+     * to be called on a page target. This function returns immediately without
+     * waiting for the app to finish loading.
+     * @request `PWA.openCurrentPageInApp`
+     */
+    export type OpenCurrentPageInAppRequest = {
+      manifestId: string;
+    };
+    /**
+     * Opens the current page in its web app identified by the manifest id, needs
+     * to be called on a page target. This function returns immediately without
+     * waiting for the app to finish loading.
+     * @response `PWA.openCurrentPageInApp`
+     */
+    export type OpenCurrentPageInAppResponse = {};
+    /**
+     * Changes user settings of the web app identified by its manifestId. If the
+     * app was not installed, this command returns an error. Unset parameters will
+     * be ignored; unrecognized values will cause an error.
+     *
+     * Unlike the ones defined in the manifest files of the web apps, these
+     * settings are provided by the browser and controlled by the users, they
+     * impact the way the browser handling the web apps.
+     *
+     * See the comment of each parameter.
+     * @request `PWA.changeAppUserSettings`
+     */
+    export type ChangeAppUserSettingsRequest = {
+      manifestId: string;
+      /**
+       * If user allows the links clicked on by the user in the app's scope, or
+       * extended scope if the manifest has scope extensions and the flags
+       * `DesktopPWAsLinkCapturingWithScopeExtensions` and
+       * `WebAppEnableScopeExtensions` are enabled.
+       *
+       * Note, the API does not support resetting the linkCapturing to the
+       * initial value, uninstalling and installing the web app again will reset
+       * it.
+       *
+       * TODO(crbug.com/339453269): Setting this value on ChromeOS is not
+       * supported yet.
+       */
+      linkCapturing?: boolean | undefined;
+      displayMode?: DisplayMode | undefined;
+    };
+    /**
+     * Changes user settings of the web app identified by its manifestId. If the
+     * app was not installed, this command returns an error. Unset parameters will
+     * be ignored; unrecognized values will cause an error.
+     *
+     * Unlike the ones defined in the manifest files of the web apps, these
+     * settings are provided by the browser and controlled by the users, they
+     * impact the way the browser handling the web apps.
+     *
+     * See the comment of each parameter.
+     * @response `PWA.changeAppUserSettings`
+     */
+    export type ChangeAppUserSettingsResponse = {};
   }
   export namespace Schema {
     /**
@@ -13750,7 +17274,7 @@ export namespace V8 {
        */
       certificateNetworkError?: string | undefined;
       /**
-       * True if the certificate uses a weak signature aglorithm.
+       * True if the certificate uses a weak signature algorithm.
        */
       certificateHasWeakSignature: boolean;
       /**
@@ -14023,7 +17547,62 @@ export namespace V8 {
     };
     export type ServiceWorkerVersionRunningStatus = "stopped" | "starting" | "running" | "stopping";
     export type ServiceWorkerVersionStatus =
-      "new" | "installing" | "installed" | "activating" | "activated" | "redundant";
+      | "new"
+      | "installing"
+      | "installed"
+      | "activating"
+      | "activated"
+      | "redundant";
+    /**
+     * Mostly corresponds to `RouterCondition` in ServiceWorker spec
+     * (https://www.w3.org/TR/service-workers/#dictdef-routercondition)
+     */
+    export type ServiceWorkerRouterCondition = {
+      /**
+       * Plain text, or JSON serialization of URLPatternInit or URLPattern
+       */
+      urlPattern?: string | undefined;
+      requestMethod?: string | undefined;
+      requestMode?: string | undefined;
+      requestDestination?: string | undefined;
+      runningStatus?: ServiceWorkerVersionRunningStatus | undefined;
+      or?: ServiceWorkerRouterCondition[] | undefined;
+      not?: ServiceWorkerRouterCondition | undefined;
+    };
+    export type ServiceWorkerRouterSourceType =
+      | "cache"
+      | "fetchEvent"
+      | "network"
+      | "raceNetworkAndFetchHandler"
+      | "raceNetworkAndCache"
+      | "sourceDict";
+    /**
+     * https://www.w3.org/TR/service-workers/#dictdef-routersourcedict
+     */
+    export type ServiceWorkerRouterSourceDict = {
+      cacheName: string;
+    };
+    /**
+     * Corresponds to `RouterSource` in the spec while the representation is different as follows.
+     * (https://www.w3.org/TR/service-workers/#typedefdef-routersource)
+     * - `RouterSourceEnum`: `type` equals `cache`, `sourceDict` is null.
+     * - `RouterSourceDict`: `type` equals `sourceDict`, `sourceDict` has valid value.
+     */
+    export type ServiceWorkerRouterSource = {
+      type: ServiceWorkerRouterSourceType;
+      /**
+       * Non-empty iff `type` equals "sourceDict".
+       */
+      sourceDict?: ServiceWorkerRouterSourceDict | undefined;
+    };
+    export type ServiceWorkerRouterRule = {
+      condition: ServiceWorkerRouterCondition;
+      source: ServiceWorkerRouterSource;
+      /**
+       * Rule ID assigned by the browser. Unique within each ServiceWorkerVersion.
+       */
+      id: number;
+    };
     /**
      * ServiceWorker version.
      */
@@ -14044,7 +17623,13 @@ export namespace V8 {
       scriptResponseTime?: number | undefined;
       controlledClients?: Target.TargetID[] | undefined;
       targetId?: Target.TargetID | undefined;
+      /**
+       * Migration to `typedRouterRules` is in progress. The browser sends either
+       * `routerRules` or `typedRouterRules`.
+       * TODO(crbug.com/540469610): Remove `routerRules` after the migration.
+       */
       routerRules?: string | undefined;
+      typedRouterRules?: ServiceWorkerRouterRule[] | undefined;
     };
     /**
      * ServiceWorker error message.
@@ -14143,18 +17728,6 @@ export namespace V8 {
     export type EnableResponse = {};
     /**
      * undefined
-     * @request `ServiceWorker.inspectWorker`
-     */
-    export type InspectWorkerRequest = {
-      versionId: string;
-    };
-    /**
-     * undefined
-     * @response `ServiceWorker.inspectWorker`
-     */
-    export type InspectWorkerResponse = {};
-    /**
-     * undefined
      * @request `ServiceWorker.setForceUpdateOnPageLoad`
      */
     export type SetForceUpdateOnPageLoadRequest = {
@@ -14236,13 +17809,563 @@ export namespace V8 {
      */
     export type UpdateRegistrationResponse = {};
   }
+  export namespace SmartCardEmulation {
+    /**
+     * Indicates the PC/SC error code.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__ErrorCodes.html
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/secauthn/authentication-return-values
+     */
+    export type ResultCode =
+      | "success"
+      | "removed-card"
+      | "reset-card"
+      | "unpowered-card"
+      | "unresponsive-card"
+      | "unsupported-card"
+      | "reader-unavailable"
+      | "sharing-violation"
+      | "not-transacted"
+      | "no-smartcard"
+      | "proto-mismatch"
+      | "system-cancelled"
+      | "not-ready"
+      | "cancelled"
+      | "insufficient-buffer"
+      | "invalid-handle"
+      | "invalid-parameter"
+      | "invalid-value"
+      | "no-memory"
+      | "timeout"
+      | "unknown-reader"
+      | "unsupported-feature"
+      | "no-readers-available"
+      | "service-stopped"
+      | "no-service"
+      | "comm-error"
+      | "internal-error"
+      | "server-too-busy"
+      | "unexpected"
+      | "shutdown"
+      | "unknown-card"
+      | "unknown";
+    /**
+     * Maps to the |SCARD_SHARE_*| values.
+     */
+    export type ShareMode = "shared" | "exclusive" | "direct";
+    /**
+     * Indicates what the reader should do with the card.
+     */
+    export type Disposition = "leave-card" | "reset-card" | "unpower-card" | "eject-card";
+    /**
+     * Maps to |SCARD_*| connection state values.
+     */
+    export type ConnectionState = "absent" | "present" | "swallowed" | "powered" | "negotiable" | "specific";
+    /**
+     * Maps to the |SCARD_STATE_*| flags.
+     */
+    export type ReaderStateFlags = {
+      unaware?: boolean | undefined;
+      ignore?: boolean | undefined;
+      changed?: boolean | undefined;
+      unknown?: boolean | undefined;
+      unavailable?: boolean | undefined;
+      empty?: boolean | undefined;
+      present?: boolean | undefined;
+      exclusive?: boolean | undefined;
+      inuse?: boolean | undefined;
+      mute?: boolean | undefined;
+      unpowered?: boolean | undefined;
+    };
+    /**
+     * Maps to the |SCARD_PROTOCOL_*| flags.
+     */
+    export type ProtocolSet = {
+      t0?: boolean | undefined;
+      t1?: boolean | undefined;
+      raw?: boolean | undefined;
+    };
+    /**
+     * Maps to the |SCARD_PROTOCOL_*| values.
+     */
+    export type Protocol = "t0" | "t1" | "raw";
+    export type ReaderStateIn = {
+      reader: string;
+      currentState: ReaderStateFlags;
+      currentInsertionCount: number;
+    };
+    export type ReaderStateOut = {
+      reader: string;
+      eventState: ReaderStateFlags;
+      eventCount: number;
+      atr: string;
+    };
+    /**
+     * Fired when |SCardEstablishContext| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaa1b8970169fd4883a6dc4a8f43f19b67
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardestablishcontext
+     * @event `SmartCardEmulation.establishContextRequested`
+     */
+    export type EstablishContextRequestedEvent = {
+      requestId: string;
+    };
+    /**
+     * Fired when |SCardReleaseContext| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga6aabcba7744c5c9419fdd6404f73a934
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardreleasecontext
+     * @event `SmartCardEmulation.releaseContextRequested`
+     */
+    export type ReleaseContextRequestedEvent = {
+      requestId: string;
+      contextId: number;
+    };
+    /**
+     * Fired when |SCardListReaders| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga93b07815789b3cf2629d439ecf20f0d9
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardlistreadersa
+     * @event `SmartCardEmulation.listReadersRequested`
+     */
+    export type ListReadersRequestedEvent = {
+      requestId: string;
+      contextId: number;
+    };
+    /**
+     * Fired when |SCardGetStatusChange| is called. Timeout is specified in milliseconds.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga33247d5d1257d59e55647c3bb717db24
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetstatuschangea
+     * @event `SmartCardEmulation.getStatusChangeRequested`
+     */
+    export type GetStatusChangeRequestedEvent = {
+      requestId: string;
+      contextId: number;
+      readerStates: ReaderStateIn[];
+      /**
+       * in milliseconds, if absent, it means "infinite"
+       */
+      timeout?: number | undefined;
+    };
+    /**
+     * Fired when |SCardCancel| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacbbc0c6d6c0cbbeb4f4debf6fbeeee6
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcancel
+     * @event `SmartCardEmulation.cancelRequested`
+     */
+    export type CancelRequestedEvent = {
+      requestId: string;
+      contextId: number;
+    };
+    /**
+     * Fired when |SCardConnect| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4e515829752e0a8dbc4d630696a8d6a5
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardconnecta
+     * @event `SmartCardEmulation.connectRequested`
+     */
+    export type ConnectRequestedEvent = {
+      requestId: string;
+      contextId: number;
+      reader: string;
+      shareMode: ShareMode;
+      preferredProtocols: ProtocolSet;
+    };
+    /**
+     * Fired when |SCardDisconnect| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4be198045c73ec0deb79e66c0ca1738a
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scarddisconnect
+     * @event `SmartCardEmulation.disconnectRequested`
+     */
+    export type DisconnectRequestedEvent = {
+      requestId: string;
+      handle: number;
+      disposition: Disposition;
+    };
+    /**
+     * Fired when |SCardTransmit| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga9a2d77242a271310269065e64633ab99
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardtransmit
+     * @event `SmartCardEmulation.transmitRequested`
+     */
+    export type TransmitRequestedEvent = {
+      requestId: string;
+      handle: number;
+      data: string;
+      protocol?: Protocol | undefined;
+    };
+    /**
+     * Fired when |SCardControl| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gac3454d4657110fd7f753b2d3d8f4e32f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcontrol
+     * @event `SmartCardEmulation.controlRequested`
+     */
+    export type ControlRequestedEvent = {
+      requestId: string;
+      handle: number;
+      controlCode: number;
+      data: string;
+    };
+    /**
+     * Fired when |SCardGetAttrib| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacfec51917255b7a25b94c5104961602
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetattrib
+     * @event `SmartCardEmulation.getAttribRequested`
+     */
+    export type GetAttribRequestedEvent = {
+      requestId: string;
+      handle: number;
+      attribId: number;
+    };
+    /**
+     * Fired when |SCardSetAttrib| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga060f0038a4ddfd5dd2b8fadf3c3a2e4f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardsetattrib
+     * @event `SmartCardEmulation.setAttribRequested`
+     */
+    export type SetAttribRequestedEvent = {
+      requestId: string;
+      handle: number;
+      attribId: number;
+      data: string;
+    };
+    /**
+     * Fired when |SCardStatus| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae49c3c894ad7ac12a5b896bde70d0382
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardstatusa
+     * @event `SmartCardEmulation.statusRequested`
+     */
+    export type StatusRequestedEvent = {
+      requestId: string;
+      handle: number;
+    };
+    /**
+     * Fired when |SCardBeginTransaction| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaddb835dce01a0da1d6ca02d33ee7d861
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardbegintransaction
+     * @event `SmartCardEmulation.beginTransactionRequested`
+     */
+    export type BeginTransactionRequestedEvent = {
+      requestId: string;
+      handle: number;
+    };
+    /**
+     * Fired when |SCardEndTransaction| is called.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae8742473b404363e5c587f570d7e2f3b
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardendtransaction
+     * @event `SmartCardEmulation.endTransactionRequested`
+     */
+    export type EndTransactionRequestedEvent = {
+      requestId: string;
+      handle: number;
+      disposition: Disposition;
+    };
+    /**
+     * Enables the |SmartCardEmulation| domain.
+     * @request `SmartCardEmulation.enable`
+     */
+    export type EnableRequest = {};
+    /**
+     * Enables the |SmartCardEmulation| domain.
+     * @response `SmartCardEmulation.enable`
+     */
+    export type EnableResponse = {};
+    /**
+     * Disables the |SmartCardEmulation| domain.
+     * @request `SmartCardEmulation.disable`
+     */
+    export type DisableRequest = {};
+    /**
+     * Disables the |SmartCardEmulation| domain.
+     * @response `SmartCardEmulation.disable`
+     */
+    export type DisableResponse = {};
+    /**
+     * Reports the successful result of a |SCardEstablishContext| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaa1b8970169fd4883a6dc4a8f43f19b67
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardestablishcontext
+     * @request `SmartCardEmulation.reportEstablishContextResult`
+     */
+    export type ReportEstablishContextResultRequest = {
+      requestId: string;
+      contextId: number;
+    };
+    /**
+     * Reports the successful result of a |SCardEstablishContext| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaa1b8970169fd4883a6dc4a8f43f19b67
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardestablishcontext
+     * @response `SmartCardEmulation.reportEstablishContextResult`
+     */
+    export type ReportEstablishContextResultResponse = {};
+    /**
+     * Reports the successful result of a |SCardReleaseContext| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga6aabcba7744c5c9419fdd6404f73a934
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardreleasecontext
+     * @request `SmartCardEmulation.reportReleaseContextResult`
+     */
+    export type ReportReleaseContextResultRequest = {
+      requestId: string;
+    };
+    /**
+     * Reports the successful result of a |SCardReleaseContext| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga6aabcba7744c5c9419fdd6404f73a934
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardreleasecontext
+     * @response `SmartCardEmulation.reportReleaseContextResult`
+     */
+    export type ReportReleaseContextResultResponse = {};
+    /**
+     * Reports the successful result of a |SCardListReaders| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga93b07815789b3cf2629d439ecf20f0d9
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardlistreadersa
+     * @request `SmartCardEmulation.reportListReadersResult`
+     */
+    export type ReportListReadersResultRequest = {
+      requestId: string;
+      readers: string[];
+    };
+    /**
+     * Reports the successful result of a |SCardListReaders| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga93b07815789b3cf2629d439ecf20f0d9
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardlistreadersa
+     * @response `SmartCardEmulation.reportListReadersResult`
+     */
+    export type ReportListReadersResultResponse = {};
+    /**
+     * Reports the successful result of a |SCardGetStatusChange| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga33247d5d1257d59e55647c3bb717db24
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetstatuschangea
+     * @request `SmartCardEmulation.reportGetStatusChangeResult`
+     */
+    export type ReportGetStatusChangeResultRequest = {
+      requestId: string;
+      readerStates: ReaderStateOut[];
+    };
+    /**
+     * Reports the successful result of a |SCardGetStatusChange| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga33247d5d1257d59e55647c3bb717db24
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetstatuschangea
+     * @response `SmartCardEmulation.reportGetStatusChangeResult`
+     */
+    export type ReportGetStatusChangeResultResponse = {};
+    /**
+     * Reports the result of a |SCardBeginTransaction| call.
+     * On success, this creates a new transaction object.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaddb835dce01a0da1d6ca02d33ee7d861
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardbegintransaction
+     * @request `SmartCardEmulation.reportBeginTransactionResult`
+     */
+    export type ReportBeginTransactionResultRequest = {
+      requestId: string;
+      handle: number;
+    };
+    /**
+     * Reports the result of a |SCardBeginTransaction| call.
+     * On success, this creates a new transaction object.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaddb835dce01a0da1d6ca02d33ee7d861
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardbegintransaction
+     * @response `SmartCardEmulation.reportBeginTransactionResult`
+     */
+    export type ReportBeginTransactionResultResponse = {};
+    /**
+     * Reports the successful result of a call that returns only a result code.
+     * Used for: |SCardCancel|, |SCardDisconnect|, |SCardSetAttrib|, |SCardEndTransaction|.
+     *
+     * This maps to:
+     * 1. SCardCancel
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacbbc0c6d6c0cbbeb4f4debf6fbeeee6
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcancel
+     *
+     * 2. SCardDisconnect
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4be198045c73ec0deb79e66c0ca1738a
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scarddisconnect
+     *
+     * 3. SCardSetAttrib
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga060f0038a4ddfd5dd2b8fadf3c3a2e4f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardsetattrib
+     *
+     * 4. SCardEndTransaction
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae8742473b404363e5c587f570d7e2f3b
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardendtransaction
+     * @request `SmartCardEmulation.reportPlainResult`
+     */
+    export type ReportPlainResultRequest = {
+      requestId: string;
+    };
+    /**
+     * Reports the successful result of a call that returns only a result code.
+     * Used for: |SCardCancel|, |SCardDisconnect|, |SCardSetAttrib|, |SCardEndTransaction|.
+     *
+     * This maps to:
+     * 1. SCardCancel
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacbbc0c6d6c0cbbeb4f4debf6fbeeee6
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcancel
+     *
+     * 2. SCardDisconnect
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4be198045c73ec0deb79e66c0ca1738a
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scarddisconnect
+     *
+     * 3. SCardSetAttrib
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga060f0038a4ddfd5dd2b8fadf3c3a2e4f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardsetattrib
+     *
+     * 4. SCardEndTransaction
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae8742473b404363e5c587f570d7e2f3b
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardendtransaction
+     * @response `SmartCardEmulation.reportPlainResult`
+     */
+    export type ReportPlainResultResponse = {};
+    /**
+     * Reports the successful result of a |SCardConnect| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4e515829752e0a8dbc4d630696a8d6a5
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardconnecta
+     * @request `SmartCardEmulation.reportConnectResult`
+     */
+    export type ReportConnectResultRequest = {
+      requestId: string;
+      handle: number;
+      activeProtocol?: Protocol | undefined;
+    };
+    /**
+     * Reports the successful result of a |SCardConnect| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga4e515829752e0a8dbc4d630696a8d6a5
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardconnecta
+     * @response `SmartCardEmulation.reportConnectResult`
+     */
+    export type ReportConnectResultResponse = {};
+    /**
+     * Reports the successful result of a call that sends back data on success.
+     * Used for |SCardTransmit|, |SCardControl|, and |SCardGetAttrib|.
+     *
+     * This maps to:
+     * 1. SCardTransmit
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga9a2d77242a271310269065e64633ab99
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardtransmit
+     *
+     * 2. SCardControl
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gac3454d4657110fd7f753b2d3d8f4e32f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcontrol
+     *
+     * 3. SCardGetAttrib
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacfec51917255b7a25b94c5104961602
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetattrib
+     * @request `SmartCardEmulation.reportDataResult`
+     */
+    export type ReportDataResultRequest = {
+      requestId: string;
+      data: string;
+    };
+    /**
+     * Reports the successful result of a call that sends back data on success.
+     * Used for |SCardTransmit|, |SCardControl|, and |SCardGetAttrib|.
+     *
+     * This maps to:
+     * 1. SCardTransmit
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#ga9a2d77242a271310269065e64633ab99
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardtransmit
+     *
+     * 2. SCardControl
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gac3454d4657110fd7f753b2d3d8f4e32f
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardcontrol
+     *
+     * 3. SCardGetAttrib
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gaacfec51917255b7a25b94c5104961602
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardgetattrib
+     * @response `SmartCardEmulation.reportDataResult`
+     */
+    export type ReportDataResultResponse = {};
+    /**
+     * Reports the successful result of a |SCardStatus| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae49c3c894ad7ac12a5b896bde70d0382
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardstatusa
+     * @request `SmartCardEmulation.reportStatusResult`
+     */
+    export type ReportStatusResultRequest = {
+      requestId: string;
+      readerName: string;
+      state: ConnectionState;
+      atr: string;
+      protocol?: Protocol | undefined;
+    };
+    /**
+     * Reports the successful result of a |SCardStatus| call.
+     *
+     * This maps to:
+     * PC/SC Lite: https://pcsclite.apdu.fr/api/group__API.html#gae49c3c894ad7ac12a5b896bde70d0382
+     * Microsoft: https://learn.microsoft.com/en-us/windows/win32/api/winscard/nf-winscard-scardstatusa
+     * @response `SmartCardEmulation.reportStatusResult`
+     */
+    export type ReportStatusResultResponse = {};
+    /**
+     * Reports an error result for the given request.
+     * @request `SmartCardEmulation.reportError`
+     */
+    export type ReportErrorRequest = {
+      requestId: string;
+      resultCode: ResultCode;
+    };
+    /**
+     * Reports an error result for the given request.
+     * @response `SmartCardEmulation.reportError`
+     */
+    export type ReportErrorResponse = {};
+  }
   export namespace Storage {
     export type SerializedStorageKey = string;
     /**
      * Enum of possible storage types.
      */
     export type StorageType =
-      | "appcache"
       | "cookies"
       | "file_systems"
       | "indexeddb"
@@ -14251,8 +18374,6 @@ export namespace V8 {
       | "websql"
       | "service_workers"
       | "cache_storage"
-      | "interest_groups"
-      | "shared_storage"
       | "storage_buckets"
       | "all"
       | "other";
@@ -14278,141 +18399,50 @@ export namespace V8 {
       count: number;
     };
     /**
-     * Enum of interest group access types.
+     * Details of a stored Private Verification Token.
      */
-    export type InterestGroupAccessType =
-      "join" | "leave" | "update" | "loaded" | "bid" | "win" | "additionalBid" | "additionalBidWin" | "clear";
-    /**
-     * Ad advertising element inside an interest group.
-     */
-    export type InterestGroupAd = {
-      renderURL: string;
-      metadata?: string | undefined;
-    };
-    /**
-     * The full details of an interest group.
-     */
-    export type InterestGroupDetails = {
-      ownerOrigin: string;
-      name: string;
-      expirationTime: Network.TimeSinceEpoch;
-      joiningOrigin: string;
-      biddingLogicURL?: string | undefined;
-      biddingWasmHelperURL?: string | undefined;
-      updateURL?: string | undefined;
-      trustedBiddingSignalsURL?: string | undefined;
-      trustedBiddingSignalsKeys: string[];
-      userBiddingSignals?: string | undefined;
-      ads: InterestGroupAd[];
-      adComponents: InterestGroupAd[];
-    };
-    /**
-     * Enum of shared storage access types.
-     */
-    export type SharedStorageAccessType =
-      | "documentAddModule"
-      | "documentSelectURL"
-      | "documentRun"
-      | "documentSet"
-      | "documentAppend"
-      | "documentDelete"
-      | "documentClear"
-      | "workletSet"
-      | "workletAppend"
-      | "workletDelete"
-      | "workletClear"
-      | "workletGet"
-      | "workletKeys"
-      | "workletEntries"
-      | "workletLength"
-      | "workletRemainingBudget";
-    /**
-     * Struct for a single key-value pair in an origin's shared storage.
-     */
-    export type SharedStorageEntry = {
-      key: string;
-      value: string;
-    };
-    /**
-     * Details for an origin's shared storage.
-     */
-    export type SharedStorageMetadata = {
+    export type PrivateVerificationToken = {
+      /**
+       * Unique identifier of the token in the database.
+       */
+      id: string;
+      /**
+       * Origin of the token issuer.
+       */
+      issuerOrigin: string;
+      /**
+       * Public key ID used to issue the token.
+       */
+      keyId: number;
+      /**
+       * Expiration timestamp in seconds since the epoch.
+       */
+      expiration: Network.TimeSinceEpoch;
+      /**
+       * Token creation timestamp in seconds since the epoch.
+       */
       creationTime: Network.TimeSinceEpoch;
-      length: number;
-      remainingBudget: number;
+      /**
+       * Token protocol version.
+       */
+      version: number;
+      /**
+       * Base64-encoded serialized token.
+       */
+      token: string;
     };
     /**
-     * Pair of reporting metadata details for a candidate URL for `selectURL()`.
+     * Configuration for a Private Verification Tokens issuer.
      */
-    export type SharedStorageReportingMetadata = {
-      eventType: string;
-      reportingUrl: string;
-    };
-    /**
-     * Bundles a candidate URL with its reporting metadata.
-     */
-    export type SharedStorageUrlWithMetadata = {
+    export type PrivateVerificationTokensIssuerConfig = {
       /**
-       * Spec of candidate URL.
+       * Origin of the token issuer.
        */
-      url: string;
+      issuerOrigin: string;
       /**
-       * Any associated reporting metadata.
+       * Origins authorized to redeem tokens from this issuer.
        */
-      reportingMetadata: SharedStorageReportingMetadata[];
-    };
-    /**
-     * Bundles the parameters for shared storage access events whose
-     * presence/absence can vary according to SharedStorageAccessType.
-     */
-    export type SharedStorageAccessParams = {
-      /**
-       * Spec of the module script URL.
-       * Present only for SharedStorageAccessType.documentAddModule.
-       */
-      scriptSourceUrl?: string | undefined;
-      /**
-       * Name of the registered operation to be run.
-       * Present only for SharedStorageAccessType.documentRun and
-       * SharedStorageAccessType.documentSelectURL.
-       */
-      operationName?: string | undefined;
-      /**
-       * The operation's serialized data in bytes (converted to a string).
-       * Present only for SharedStorageAccessType.documentRun and
-       * SharedStorageAccessType.documentSelectURL.
-       */
-      serializedData?: string | undefined;
-      /**
-       * Array of candidate URLs' specs, along with any associated metadata.
-       * Present only for SharedStorageAccessType.documentSelectURL.
-       */
-      urlsWithMetadata?: SharedStorageUrlWithMetadata[] | undefined;
-      /**
-       * Key for a specific entry in an origin's shared storage.
-       * Present only for SharedStorageAccessType.documentSet,
-       * SharedStorageAccessType.documentAppend,
-       * SharedStorageAccessType.documentDelete,
-       * SharedStorageAccessType.workletSet,
-       * SharedStorageAccessType.workletAppend,
-       * SharedStorageAccessType.workletDelete, and
-       * SharedStorageAccessType.workletGet.
-       */
-      key?: string | undefined;
-      /**
-       * Value for a specific entry in an origin's shared storage.
-       * Present only for SharedStorageAccessType.documentSet,
-       * SharedStorageAccessType.documentAppend,
-       * SharedStorageAccessType.workletSet, and
-       * SharedStorageAccessType.workletAppend.
-       */
-      value?: string | undefined;
-      /**
-       * Whether or not to set an entry for a key if that key is already present.
-       * Present only for SharedStorageAccessType.documentSet and
-       * SharedStorageAccessType.workletSet.
-       */
-      ignoreIfPresent?: boolean | undefined;
+      redeemerOrigins: string[];
     };
     export type StorageBucketsDurability = "relaxed" | "strict";
     export type StorageBucket = {
@@ -14433,154 +18463,6 @@ export namespace V8 {
       persistent: boolean;
       durability: StorageBucketsDurability;
     };
-    export type AttributionReportingSourceType = "navigation" | "event";
-    export type UnsignedInt64AsBase10 = string;
-    export type UnsignedInt128AsBase16 = string;
-    export type SignedInt64AsBase10 = string;
-    export type AttributionReportingFilterDataEntry = {
-      key: string;
-      values: string[];
-    };
-    export type AttributionReportingFilterConfig = {
-      filterValues: AttributionReportingFilterDataEntry[];
-      /**
-       * duration in seconds
-       */
-      lookbackWindow?: number | undefined;
-    };
-    export type AttributionReportingFilterPair = {
-      filters: AttributionReportingFilterConfig[];
-      notFilters: AttributionReportingFilterConfig[];
-    };
-    export type AttributionReportingAggregationKeysEntry = {
-      key: string;
-      value: UnsignedInt128AsBase16;
-    };
-    export type AttributionReportingEventReportWindows = {
-      /**
-       * duration in seconds
-       */
-      start: number;
-      /**
-       * duration in seconds
-       */
-      ends: number[];
-    };
-    export type AttributionReportingTriggerSpec = {
-      /**
-       * number instead of integer because not all uint32 can be represented by
-       * int
-       */
-      triggerData: number[];
-      eventReportWindows: AttributionReportingEventReportWindows;
-    };
-    export type AttributionReportingTriggerDataMatching = "exact" | "modulus";
-    export type AttributionReportingSourceRegistration = {
-      time: Network.TimeSinceEpoch;
-      /**
-       * duration in seconds
-       */
-      expiry: number;
-      triggerSpecs: AttributionReportingTriggerSpec[];
-      /**
-       * duration in seconds
-       */
-      aggregatableReportWindow: number;
-      type: AttributionReportingSourceType;
-      sourceOrigin: string;
-      reportingOrigin: string;
-      destinationSites: string[];
-      eventId: UnsignedInt64AsBase10;
-      priority: SignedInt64AsBase10;
-      filterData: AttributionReportingFilterDataEntry[];
-      aggregationKeys: AttributionReportingAggregationKeysEntry[];
-      debugKey?: UnsignedInt64AsBase10 | undefined;
-      triggerDataMatching: AttributionReportingTriggerDataMatching;
-    };
-    export type AttributionReportingSourceRegistrationResult =
-      | "success"
-      | "internalError"
-      | "insufficientSourceCapacity"
-      | "insufficientUniqueDestinationCapacity"
-      | "excessiveReportingOrigins"
-      | "prohibitedByBrowserPolicy"
-      | "successNoised"
-      | "destinationReportingLimitReached"
-      | "destinationGlobalLimitReached"
-      | "destinationBothLimitsReached"
-      | "reportingOriginsPerSiteLimitReached"
-      | "exceedsMaxChannelCapacity";
-    export type AttributionReportingSourceRegistrationTimeConfig = "include" | "exclude";
-    export type AttributionReportingAggregatableValueEntry = {
-      key: string;
-      /**
-       * number instead of integer because not all uint32 can be represented by
-       * int
-       */
-      value: number;
-    };
-    export type AttributionReportingEventTriggerData = {
-      data: UnsignedInt64AsBase10;
-      priority: SignedInt64AsBase10;
-      dedupKey?: UnsignedInt64AsBase10 | undefined;
-      filters: AttributionReportingFilterPair;
-    };
-    export type AttributionReportingAggregatableTriggerData = {
-      keyPiece: UnsignedInt128AsBase16;
-      sourceKeys: string[];
-      filters: AttributionReportingFilterPair;
-    };
-    export type AttributionReportingAggregatableDedupKey = {
-      dedupKey?: UnsignedInt64AsBase10 | undefined;
-      filters: AttributionReportingFilterPair;
-    };
-    export type AttributionReportingTriggerRegistration = {
-      filters: AttributionReportingFilterPair;
-      debugKey?: UnsignedInt64AsBase10 | undefined;
-      aggregatableDedupKeys: AttributionReportingAggregatableDedupKey[];
-      eventTriggerData: AttributionReportingEventTriggerData[];
-      aggregatableTriggerData: AttributionReportingAggregatableTriggerData[];
-      aggregatableValues: AttributionReportingAggregatableValueEntry[];
-      debugReporting: boolean;
-      aggregationCoordinatorOrigin?: string | undefined;
-      sourceRegistrationTimeConfig: AttributionReportingSourceRegistrationTimeConfig;
-      triggerContextId?: string | undefined;
-    };
-    export type AttributionReportingEventLevelResult =
-      | "success"
-      | "successDroppedLowerPriority"
-      | "internalError"
-      | "noCapacityForAttributionDestination"
-      | "noMatchingSources"
-      | "deduplicated"
-      | "excessiveAttributions"
-      | "priorityTooLow"
-      | "neverAttributedSource"
-      | "excessiveReportingOrigins"
-      | "noMatchingSourceFilterData"
-      | "prohibitedByBrowserPolicy"
-      | "noMatchingConfigurations"
-      | "excessiveReports"
-      | "falselyAttributedSource"
-      | "reportWindowPassed"
-      | "notRegistered"
-      | "reportWindowNotStarted"
-      | "noMatchingTriggerData";
-    export type AttributionReportingAggregatableResult =
-      | "success"
-      | "internalError"
-      | "noCapacityForAttributionDestination"
-      | "noMatchingSources"
-      | "excessiveAttributions"
-      | "excessiveReportingOrigins"
-      | "noHistograms"
-      | "insufficientBudget"
-      | "noMatchingSourceFilterData"
-      | "notRegistered"
-      | "prohibitedByBrowserPolicy"
-      | "deduplicated"
-      | "reportWindowPassed"
-      | "excessiveReports";
     /**
      * A cache's contents have been modified.
      * @event `Storage.cacheStorageContentUpdated`
@@ -14666,44 +18548,6 @@ export namespace V8 {
       bucketId: string;
     };
     /**
-     * One of the interest groups was accessed by the associated page.
-     * @event `Storage.interestGroupAccessed`
-     */
-    export type InterestGroupAccessedEvent = {
-      accessTime: Network.TimeSinceEpoch;
-      type: InterestGroupAccessType;
-      ownerOrigin: string;
-      name: string;
-    };
-    /**
-     * Shared storage was accessed by the associated page.
-     * The following parameters are included in all events.
-     * @event `Storage.sharedStorageAccessed`
-     */
-    export type SharedStorageAccessedEvent = {
-      /**
-       * Time of the access.
-       */
-      accessTime: Network.TimeSinceEpoch;
-      /**
-       * Enum value indicating the Shared Storage API method invoked.
-       */
-      type: SharedStorageAccessType;
-      /**
-       * DevTools Frame Token for the primary frame tree's root.
-       */
-      mainFrameId: Page.FrameId;
-      /**
-       * Serialized origin for the context that invoked the Shared Storage API.
-       */
-      ownerOrigin: string;
-      /**
-       * The sub-parameters warapped by `params` are all optional and their
-       * presence/absence depends on `type`.
-       */
-      params: SharedStorageAccessParams;
-    };
-    /**
      * undefined
      * @event `Storage.storageBucketCreatedOrUpdated`
      */
@@ -14718,24 +18562,13 @@ export namespace V8 {
       bucketId: string;
     };
     /**
-     * undefined
-     * @event `Storage.attributionReportingSourceRegistered`
+     * Private Verification Tokens have been stored or deleted.
+     * @event `Storage.privateVerificationTokensUpdated`
      */
-    export type AttributionReportingSourceRegisteredEvent = {
-      registration: AttributionReportingSourceRegistration;
-      result: AttributionReportingSourceRegistrationResult;
-    };
-    /**
-     * undefined
-     * @event `Storage.attributionReportingTriggerRegistered`
-     */
-    export type AttributionReportingTriggerRegisteredEvent = {
-      registration: AttributionReportingTriggerRegistration;
-      eventLevel: AttributionReportingEventLevelResult;
-      aggregatable: AttributionReportingAggregatableResult;
-    };
+    export type PrivateVerificationTokensUpdatedEvent = {};
     /**
      * Returns a storage key given a frame id.
+     * Deprecated. Please use Storage.getStorageKey instead.
      * @request `Storage.getStorageKeyForFrame`
      */
     export type GetStorageKeyForFrameRequest = {
@@ -14743,9 +18576,26 @@ export namespace V8 {
     };
     /**
      * Returns a storage key given a frame id.
+     * Deprecated. Please use Storage.getStorageKey instead.
      * @response `Storage.getStorageKeyForFrame`
      */
     export type GetStorageKeyForFrameResponse = {
+      storageKey: SerializedStorageKey;
+    };
+    /**
+     * Returns storage key for the given frame. If no frame ID is provided,
+     * the storage key of the target executing this command is returned.
+     * @request `Storage.getStorageKey`
+     */
+    export type GetStorageKeyRequest = {
+      frameId?: Page.FrameId | undefined;
+    };
+    /**
+     * Returns storage key for the given frame. If no frame ID is provided,
+     * the storage key of the target executing this command is returned.
+     * @response `Storage.getStorageKey`
+     */
+    export type GetStorageKeyResponse = {
       storageKey: SerializedStorageKey;
     };
     /**
@@ -15051,128 +18901,69 @@ export namespace V8 {
       didDeleteTokens: boolean;
     };
     /**
-     * Gets details for a named interest group.
-     * @request `Storage.getInterestGroupDetails`
+     * Returns all stored Private Verification Tokens for the current browsing
+     * context.
+     * @request `Storage.getPrivateVerificationTokens`
      */
-    export type GetInterestGroupDetailsRequest = {
-      ownerOrigin: string;
-      name: string;
+    export type GetPrivateVerificationTokensRequest = {};
+    /**
+     * Returns all stored Private Verification Tokens for the current browsing
+     * context.
+     * @response `Storage.getPrivateVerificationTokens`
+     */
+    export type GetPrivateVerificationTokensResponse = {
+      tokens: PrivateVerificationToken[];
     };
     /**
-     * Gets details for a named interest group.
-     * @response `Storage.getInterestGroupDetails`
+     * Returns the configured Private Verification Tokens issuers and their redeemer
+     * origins.
+     * @request `Storage.getPrivateVerificationTokensIssuerConfigs`
      */
-    export type GetInterestGroupDetailsResponse = {
-      details: InterestGroupDetails;
+    export type GetPrivateVerificationTokensIssuerConfigsRequest = {};
+    /**
+     * Returns the configured Private Verification Tokens issuers and their redeemer
+     * origins.
+     * @response `Storage.getPrivateVerificationTokensIssuerConfigs`
+     */
+    export type GetPrivateVerificationTokensIssuerConfigsResponse = {
+      configs: PrivateVerificationTokensIssuerConfig[];
     };
     /**
-     * Enables/Disables issuing of interestGroupAccessed events.
-     * @request `Storage.setInterestGroupTracking`
+     * Removes all Private Verification Tokens issued by the provided issuerOrigin.
+     * @request `Storage.clearPrivateVerificationTokens`
      */
-    export type SetInterestGroupTrackingRequest = {
+    export type ClearPrivateVerificationTokensRequest = {
+      issuerOrigin: string;
+    };
+    /**
+     * Removes all Private Verification Tokens issued by the provided issuerOrigin.
+     * @response `Storage.clearPrivateVerificationTokens`
+     */
+    export type ClearPrivateVerificationTokensResponse = {};
+    /**
+     * Removes a specific Private Verification Token by its ID.
+     * @request `Storage.deletePrivateVerificationToken`
+     */
+    export type DeletePrivateVerificationTokenRequest = {
+      tokenId: string;
+    };
+    /**
+     * Removes a specific Private Verification Token by its ID.
+     * @response `Storage.deletePrivateVerificationToken`
+     */
+    export type DeletePrivateVerificationTokenResponse = {};
+    /**
+     * Set tracking for Private Verification Tokens.
+     * @request `Storage.setPrivateVerificationTokensTracking`
+     */
+    export type SetPrivateVerificationTokensTrackingRequest = {
       enable: boolean;
     };
     /**
-     * Enables/Disables issuing of interestGroupAccessed events.
-     * @response `Storage.setInterestGroupTracking`
+     * Set tracking for Private Verification Tokens.
+     * @response `Storage.setPrivateVerificationTokensTracking`
      */
-    export type SetInterestGroupTrackingResponse = {};
-    /**
-     * Gets metadata for an origin's shared storage.
-     * @request `Storage.getSharedStorageMetadata`
-     */
-    export type GetSharedStorageMetadataRequest = {
-      ownerOrigin: string;
-    };
-    /**
-     * Gets metadata for an origin's shared storage.
-     * @response `Storage.getSharedStorageMetadata`
-     */
-    export type GetSharedStorageMetadataResponse = {
-      metadata: SharedStorageMetadata;
-    };
-    /**
-     * Gets the entries in an given origin's shared storage.
-     * @request `Storage.getSharedStorageEntries`
-     */
-    export type GetSharedStorageEntriesRequest = {
-      ownerOrigin: string;
-    };
-    /**
-     * Gets the entries in an given origin's shared storage.
-     * @response `Storage.getSharedStorageEntries`
-     */
-    export type GetSharedStorageEntriesResponse = {
-      entries: SharedStorageEntry[];
-    };
-    /**
-     * Sets entry with `key` and `value` for a given origin's shared storage.
-     * @request `Storage.setSharedStorageEntry`
-     */
-    export type SetSharedStorageEntryRequest = {
-      ownerOrigin: string;
-      key: string;
-      value: string;
-      /**
-       * If `ignoreIfPresent` is included and true, then only sets the entry if
-       * `key` doesn't already exist.
-       */
-      ignoreIfPresent?: boolean | undefined;
-    };
-    /**
-     * Sets entry with `key` and `value` for a given origin's shared storage.
-     * @response `Storage.setSharedStorageEntry`
-     */
-    export type SetSharedStorageEntryResponse = {};
-    /**
-     * Deletes entry for `key` (if it exists) for a given origin's shared storage.
-     * @request `Storage.deleteSharedStorageEntry`
-     */
-    export type DeleteSharedStorageEntryRequest = {
-      ownerOrigin: string;
-      key: string;
-    };
-    /**
-     * Deletes entry for `key` (if it exists) for a given origin's shared storage.
-     * @response `Storage.deleteSharedStorageEntry`
-     */
-    export type DeleteSharedStorageEntryResponse = {};
-    /**
-     * Clears all entries for a given origin's shared storage.
-     * @request `Storage.clearSharedStorageEntries`
-     */
-    export type ClearSharedStorageEntriesRequest = {
-      ownerOrigin: string;
-    };
-    /**
-     * Clears all entries for a given origin's shared storage.
-     * @response `Storage.clearSharedStorageEntries`
-     */
-    export type ClearSharedStorageEntriesResponse = {};
-    /**
-     * Resets the budget for `ownerOrigin` by clearing all budget withdrawals.
-     * @request `Storage.resetSharedStorageBudget`
-     */
-    export type ResetSharedStorageBudgetRequest = {
-      ownerOrigin: string;
-    };
-    /**
-     * Resets the budget for `ownerOrigin` by clearing all budget withdrawals.
-     * @response `Storage.resetSharedStorageBudget`
-     */
-    export type ResetSharedStorageBudgetResponse = {};
-    /**
-     * Enables/disables issuing of sharedStorageAccessed events.
-     * @request `Storage.setSharedStorageTracking`
-     */
-    export type SetSharedStorageTrackingRequest = {
-      enable: boolean;
-    };
-    /**
-     * Enables/disables issuing of sharedStorageAccessed events.
-     * @response `Storage.setSharedStorageTracking`
-     */
-    export type SetSharedStorageTrackingResponse = {};
+    export type SetPrivateVerificationTokensTrackingResponse = {};
     /**
      * Set tracking for a storage key's buckets.
      * @request `Storage.setStorageBucketTracking`
@@ -15210,33 +19001,6 @@ export namespace V8 {
     export type RunBounceTrackingMitigationsResponse = {
       deletedSites: string[];
     };
-    /**
-     * https://wicg.github.io/attribution-reporting-api/
-     * @request `Storage.setAttributionReportingLocalTestingMode`
-     */
-    export type SetAttributionReportingLocalTestingModeRequest = {
-      /**
-       * If enabled, noise is suppressed and reports are sent immediately.
-       */
-      enabled: boolean;
-    };
-    /**
-     * https://wicg.github.io/attribution-reporting-api/
-     * @response `Storage.setAttributionReportingLocalTestingMode`
-     */
-    export type SetAttributionReportingLocalTestingModeResponse = {};
-    /**
-     * Enables/disables issuing of Attribution Reporting events.
-     * @request `Storage.setAttributionReportingTracking`
-     */
-    export type SetAttributionReportingTrackingRequest = {
-      enable: boolean;
-    };
-    /**
-     * Enables/disables issuing of Attribution Reporting events.
-     * @response `Storage.setAttributionReportingTracking`
-     */
-    export type SetAttributionReportingTrackingResponse = {};
   }
   export namespace SystemInfo {
     /**
@@ -15337,28 +19101,6 @@ export namespace V8 {
      */
     export type ImageType = "jpeg" | "webp" | "unknown";
     /**
-     * Describes a supported image decoding profile with its associated minimum and
-     * maximum resolutions and subsampling.
-     */
-    export type ImageDecodeAcceleratorCapability = {
-      /**
-       * Image coded, e.g. Jpeg.
-       */
-      imageType: ImageType;
-      /**
-       * Maximum supported dimensions of the image in pixels.
-       */
-      maxDimensions: Size;
-      /**
-       * Minimum supported dimensions of the image in pixels.
-       */
-      minDimensions: Size;
-      /**
-       * Optional array of supported subsampling formats, e.g. 4:2:0, if known.
-       */
-      subsamplings: SubsamplingFormat[];
-    };
-    /**
      * Provides information about the GPU(s) on the system.
      */
     export type GPUInfo = {
@@ -15386,10 +19128,6 @@ export namespace V8 {
        * Supported accelerated video encoding capabilities.
        */
       videoEncoding: VideoEncodeAcceleratorCapability[];
-      /**
-       * Supported accelerated image decoding capabilities.
-       */
-      imageDecoding: ImageDecodeAcceleratorCapability[];
     };
     /**
      * Represents process info.
@@ -15477,6 +19215,9 @@ export namespace V8 {
     export type SessionID = string;
     export type TargetInfo = {
       targetId: TargetID;
+      /**
+       * List of types: https://source.chromium.org/chromium/chromium/src/+/main:content/browser/devtools/devtools_agent_host_impl.cc?ss=chromium&q=f:devtools%20-f:out%20%22::kTypeTab%5B%5D%22
+       */
       type: string;
       title: string;
       url: string;
@@ -15484,6 +19225,10 @@ export namespace V8 {
        * Whether the target has an attached client.
        */
       attached: boolean;
+      /**
+       * Id of the parent target, if any. For example, "iframe" target may have a "page" parent.
+       */
+      parentId?: TargetID | undefined;
       /**
        * Opener target Id
        */
@@ -15496,19 +19241,35 @@ export namespace V8 {
        * Frame id of originating window (is only set if target has an opener).
        */
       openerFrameId?: Page.FrameId | undefined;
+      /**
+       * Id of the parent frame, present for "iframe" and "worker" targets. For nested workers,
+       * this is the "ancestor" frame that created the first worker in the nested chain.
+       */
+      parentFrameId?: Page.FrameId | undefined;
       browserContextId?: Browser.BrowserContextID | undefined;
       /**
        * Provides additional details for specific target types. For example, for
-       * the type of "page", this may be set to "portal" or "prerender".
+       * the type of "page", this may be set to "prerender", and for "tab", this
+       * may be set to "unloaded". An unloaded tab has a history entry, but no
+       * document for it: for example, after the tab was discarded, after
+       * session restore without load, or after the renderer crashed. The tab
+       * stays unloaded until a new document commits. A new tab that has not
+       * navigated is not unloaded. Target.targetInfoChanged reports changes of
+       * this value for tabs.
        */
       subtype?: string | undefined;
+      /**
+       * Embedder-specific target metadata. This is only set for targets of
+       * type "tab".
+       */
+      embedderData?: Record<string, unknown> | undefined;
     };
     /**
      * A filter used by target query/discovery/auto-attach operations.
      */
     export type FilterEntry = {
       /**
-       * If set, causes exclusion of mathcing targets from the list.
+       * If set, causes exclusion of matching targets from the list.
        */
       exclude?: boolean | undefined;
       /**
@@ -15529,6 +19290,10 @@ export namespace V8 {
       host: string;
       port: number;
     };
+    /**
+     * The state of the target window.
+     */
+    export type WindowState = "normal" | "minimized" | "maximized" | "fullscreen";
     /**
      * Issued when attached to target because of auto-attach or `attachToTarget` command.
      * @event `Target.attachedToTarget`
@@ -15622,6 +19387,22 @@ export namespace V8 {
      */
     export type ActivateTargetResponse = {};
     /**
+     * Starts loading an unloaded tab target without focusing it and returns
+     * without waiting for the load to finish. Does nothing if the tab is already
+     * loaded, is loading, or crashed.
+     * @request `Target.loadTarget`
+     */
+    export type LoadTargetRequest = {
+      targetId: TargetID;
+    };
+    /**
+     * Starts loading an unloaded tab target without focusing it and returns
+     * without waiting for the load to finish. Does nothing if the tab is already
+     * loaded, is loading, or crashed.
+     * @response `Target.loadTarget`
+     */
+    export type LoadTargetResponse = {};
+    /**
      * Attaches to the target with given id.
      * @request `Target.attachToTarget`
      */
@@ -15682,7 +19463,7 @@ export namespace V8 {
      *
      * Injected object will be available as `window[bindingName]`.
      *
-     * The object has the follwing API:
+     * The object has the following API:
      * - `binding.send(json)` - a method to send messages over the remote debugging protocol
      * - `binding.onmessage = json => handleMessage(json)` - a callback that will be called for the protocol notifications and command responses.
      * @request `Target.exposeDevToolsProtocol`
@@ -15693,6 +19474,10 @@ export namespace V8 {
        * Binding name, 'cdp' if not specified.
        */
       bindingName?: string | undefined;
+      /**
+       * If true, inherits the current root session's permissions (default: false).
+       */
+      inheritPermissions?: boolean | undefined;
     };
     /**
      * Inject object to the target's main frame that provides a communication
@@ -15700,7 +19485,7 @@ export namespace V8 {
      *
      * Injected object will be available as `window[bindingName]`.
      *
-     * The object has the follwing API:
+     * The object has the following API:
      * - `binding.send(json)` - a method to send messages over the remote debugging protocol
      * - `binding.onmessage = json => handleMessage(json)` - a callback that will be called for the protocol notifications and command responses.
      * @response `Target.exposeDevToolsProtocol`
@@ -15755,6 +19540,10 @@ export namespace V8 {
        * An array of browser context ids.
        */
       browserContextIds: Browser.BrowserContextID[];
+      /**
+       * The id of the default browser context if available.
+       */
+      defaultBrowserContextId?: Browser.BrowserContextID | undefined;
     };
     /**
      * Creates a new page.
@@ -15766,35 +19555,62 @@ export namespace V8 {
        */
       url: string;
       /**
-       * Frame width in DIP (headless chrome only).
+       * Frame left origin in DIP (requires newWindow to be true or headless shell).
+       */
+      left?: number | undefined;
+      /**
+       * Frame top origin in DIP (requires newWindow to be true or headless shell).
+       */
+      top?: number | undefined;
+      /**
+       * Frame width in DIP (requires newWindow to be true or headless shell).
        */
       width?: number | undefined;
       /**
-       * Frame height in DIP (headless chrome only).
+       * Frame height in DIP (requires newWindow to be true or headless shell).
        */
       height?: number | undefined;
+      /**
+       * Frame window state (requires newWindow to be true or headless shell).
+       * Default is normal.
+       */
+      windowState?: WindowState | undefined;
       /**
        * The browser context to create the page in.
        */
       browserContextId?: Browser.BrowserContextID | undefined;
       /**
-       * Whether BeginFrames for this target will be controlled via DevTools (headless chrome only,
+       * Whether BeginFrames for this target will be controlled via DevTools (headless shell only,
        * not supported on MacOS yet, false by default).
        */
       enableBeginFrameControl?: boolean | undefined;
       /**
-       * Whether to create a new Window or Tab (chrome-only, false by default).
+       * Whether to create a new Window or Tab (false by default, not supported by headless shell).
        */
       newWindow?: boolean | undefined;
       /**
-       * Whether to create the target in background or foreground (chrome-only,
-       * false by default).
+       * Whether to create the target in background or foreground (false by default, not supported
+       * by headless shell).
        */
       background?: boolean | undefined;
       /**
        * Whether to create the target of type "tab".
        */
       forTab?: boolean | undefined;
+      /**
+       * Whether to create a hidden target. The hidden target is observable via protocol, but not
+       * present in the tab UI strip. Cannot be created with `forTab: true`, `newWindow: true` or
+       * `background: false`. The life-time of the tab is limited to the life-time of the session.
+       */
+      hidden?: boolean | undefined;
+      /**
+       * If specified, determines whether the new target should be focused.
+       * By default, the focus behavior depends on the `background` parameter:
+       * - If `background` is false (default) and `focus` is omitted, the new target is focused and the browser window is brought to the foreground.
+       * - If `background` is false and `focus` is false, the target is opened but the browser window's focus remains unchanged (e.g., if the window was in the background, it stays there).
+       * - If `background` is true, setting `focus` to true is not supported and will result in an error.
+       */
+      focus?: boolean | undefined;
     };
     /**
      * Creates a new page.
@@ -15900,11 +19716,14 @@ export namespace V8 {
      */
     export type SendMessageToTargetResponse = {};
     /**
-     * Controls whether to automatically attach to new targets which are considered to be related to
-     * this one. When turned on, attaches to all existing related targets as well. When turned off,
+     * Controls whether to automatically attach to new targets which are considered
+     * to be directly related to this one (for example, iframes or workers).
+     * When turned on, attaches to all existing related targets as well. When turned off,
      * automatically detaches from all currently attached targets.
      * This also clears all targets added by `autoAttachRelated` from the list of targets to watch
      * for creation of related targets.
+     * You might want to call this recursively for auto-attached targets to attach
+     * to all available targets.
      * @request `Target.setAutoAttach`
      */
     export type SetAutoAttachRequest = {
@@ -15929,11 +19748,14 @@ export namespace V8 {
       filter?: TargetFilter | undefined;
     };
     /**
-     * Controls whether to automatically attach to new targets which are considered to be related to
-     * this one. When turned on, attaches to all existing related targets as well. When turned off,
+     * Controls whether to automatically attach to new targets which are considered
+     * to be directly related to this one (for example, iframes or workers).
+     * When turned on, attaches to all existing related targets as well. When turned off,
      * automatically detaches from all currently attached targets.
      * This also clears all targets added by `autoAttachRelated` from the list of targets to watch
      * for creation of related targets.
+     * You might want to call this recursively for auto-attached targets to attach
+     * to all available targets.
      * @response `Target.setAutoAttach`
      */
     export type SetAutoAttachResponse = {};
@@ -16005,6 +19827,54 @@ export namespace V8 {
      * @response `Target.setRemoteLocations`
      */
     export type SetRemoteLocationsResponse = {};
+    /**
+     * Gets the targetId of the DevTools page target opened for the given target
+     * (if any).
+     * @request `Target.getDevToolsTarget`
+     */
+    export type GetDevToolsTargetRequest = {
+      /**
+       * Page or tab target ID.
+       */
+      targetId: TargetID;
+    };
+    /**
+     * Gets the targetId of the DevTools page target opened for the given target
+     * (if any).
+     * @response `Target.getDevToolsTarget`
+     */
+    export type GetDevToolsTargetResponse = {
+      /**
+       * The targetId of DevTools page target if exists.
+       */
+      targetId?: TargetID | undefined;
+    };
+    /**
+     * Opens a DevTools window for the target.
+     * @request `Target.openDevTools`
+     */
+    export type OpenDevToolsRequest = {
+      /**
+       * This can be the page or tab target ID.
+       */
+      targetId: TargetID;
+      /**
+       * The id of the panel we want DevTools to open initially. Currently
+       * supported panels are elements, console, network, sources, resources,
+       * timeline, chrome-recorder, heap-profiler, lighthouse, and security.
+       */
+      panelId?: string | undefined;
+    };
+    /**
+     * Opens a DevTools window for the target.
+     * @response `Target.openDevTools`
+     */
+    export type OpenDevToolsResponse = {
+      /**
+       * The targetId of DevTools page target.
+       */
+      targetId: TargetID;
+    };
   }
   export namespace Tethering {
     /**
@@ -16059,7 +19929,7 @@ export namespace V8 {
     export type MemoryDumpConfig = Record<string, unknown>;
     export type TraceConfig = {
       /**
-       * Controls how the trace buffer stores data.
+       * Controls how the trace buffer stores data. The default is `recordUntilFull`.
        */
       recordMode?: "recordUntilFull" | "recordContinuously" | "recordAsMuchAsPossible" | "echoToConsole" | undefined;
       /**
@@ -16172,6 +20042,27 @@ export namespace V8 {
       streamCompression?: StreamCompression | undefined;
     };
     /**
+     * Returns a snapshot of the trace data recorded so far by the active tracing
+     * session, without stopping it. Data sources are flushed before the snapshot
+     * is taken.
+     * @request `Tracing.clone`
+     */
+    export type CloneRequest = {};
+    /**
+     * Returns a snapshot of the trace data recorded so far by the active tracing
+     * session, without stopping it. Data sources are flushed before the snapshot
+     * is taken.
+     * @response `Tracing.clone`
+     */
+    export type CloneResponse = {
+      /**
+       * A handle of the stream that holds the snapshot as an uncompressed
+       * Perfetto protobuf trace, regardless of the session's `streamFormat` and
+       * `streamCompression`.
+       */
+      stream: IO.StreamHandle;
+    };
+    /**
      * Stop trace events collection.
      * @request `Tracing.end`
      */
@@ -16181,6 +20072,27 @@ export namespace V8 {
      * @response `Tracing.end`
      */
     export type EndResponse = {};
+    /**
+     * Flushes the data sources of the active tracing session into its trace
+     * buffer, e.g. to make data sources that only emit data when flushed (such as
+     * heap profilers) take a snapshot. The flushed data is part of the trace
+     * returned by `end` or `clone`.
+     * @request `Tracing.flush`
+     */
+    export type FlushRequest = {};
+    /**
+     * Flushes the data sources of the active tracing session into its trace
+     * buffer, e.g. to make data sources that only emit data when flushed (such as
+     * heap profilers) take a snapshot. The flushed data is part of the trace
+     * returned by `end` or `clone`.
+     * @response `Tracing.flush`
+     */
+    export type FlushResponse = {
+      /**
+       * Whether all data sources acknowledged the flush before it timed out.
+       */
+      success: boolean;
+    };
     /**
      * Gets supported tracing categories.
      * @request `Tracing.getCategories`
@@ -16195,6 +20107,21 @@ export namespace V8 {
        * A list of supported tracing categories.
        */
       categories: string[];
+    };
+    /**
+     * Return a descriptor for all available tracing categories.
+     * @request `Tracing.getTrackEventDescriptor`
+     */
+    export type GetTrackEventDescriptorRequest = {};
+    /**
+     * Return a descriptor for all available tracing categories.
+     * @response `Tracing.getTrackEventDescriptor`
+     */
+    export type GetTrackEventDescriptorResponse = {
+      /**
+       * Base64-encoded serialized perfetto.protos.TrackEventDescriptor protobuf message. (Encoded as a base64 string when passed over JSON)
+       */
+      descriptor: string;
     };
     /**
      * Record a clock sync marker in the trace.
@@ -16282,6 +20209,21 @@ export namespace V8 {
        * Backend type (defaults to `auto`)
        */
       tracingBackend?: TracingBackend | undefined;
+      /**
+       * Maximum width and height (in pixels) of each captured screenshot.
+       * Only used when the `disabled-by-default-devtools.screenshot` category is
+       * enabled. Defaults to 500. The combined memory footprint of screenshots
+       * (`screenshotMaxSize` * `screenshotMaxSize` * 4 * `screenshotMaxCount`)
+       * is clamped to the existing per-session budget.
+       */
+      screenshotMaxSize?: number | undefined;
+      /**
+       * Maximum number of screenshots captured during a single tracing session.
+       * Only used when the `disabled-by-default-devtools.screenshot` category is
+       * enabled. Defaults to 450. Clamped together with `screenshotMaxSize` to
+       * stay within the per-session screenshot memory budget.
+       */
+      screenshotMaxCount?: number | undefined;
     };
     /**
      * Start trace events collection.
@@ -16301,7 +20243,7 @@ export namespace V8 {
     /**
      * Enum of AudioContextState from the spec
      */
-    export type ContextState = "suspended" | "running" | "closed";
+    export type ContextState = "suspended" | "running" | "closed" | "interrupted";
     /**
      * Enum of AudioNode types
      */
@@ -16365,6 +20307,7 @@ export namespace V8 {
        * Context sample rate.
        */
       sampleRate: number;
+      renderQuantumSize: number;
     };
     /**
      * Protocol object for AudioListener
@@ -16546,8 +20489,11 @@ export namespace V8 {
   export namespace WebAuthn {
     export type AuthenticatorId = string;
     export type AuthenticatorProtocol = "u2f" | "ctap2";
-    export type Ctap2Version = "ctap2_0" | "ctap2_1";
-    export type AuthenticatorTransport = "usb" | "nfc" | "ble" | "cable" | "internal";
+    export type Ctap2Version = "ctap2_0" | "ctap2_1" | "ctap2_2";
+    /**
+     * LINT.IfChange(AuthenticatorTransport)
+     */
+    export type AuthenticatorTransport = "usb" | "nfc" | "ble" | "cable" | "hybrid" | "smart-card" | "internal";
     export type VirtualAuthenticatorOptions = {
       protocol: AuthenticatorProtocol;
       /**
@@ -16587,6 +20533,25 @@ export namespace V8 {
        * Defaults to false.
        */
       hasPrf?: boolean | undefined;
+      /**
+       * If set to true, the authenticator will support the hmac-secret extension.
+       * https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#sctn-hmac-secret-extension
+       * Defaults to false.
+       */
+      hasHmacSecret?: boolean | undefined;
+      /**
+       * If set to true, the authenticator will support the hmac-secret-mc extension.
+       * https://fidoalliance.org/specs/fido-v2.2-rd-20241003/fido-client-to-authenticator-protocol-v2.2-rd-20241003.html#sctn-hmac-secret-make-cred-extension
+       * Defaults to false.
+       */
+      hasHmacSecretMc?: boolean | undefined;
+      /**
+       * If set to true, the authenticator will support the cmtgKey (Credential
+       * Manager Trust Group Key) extension.
+       * https://github.com/w3c/webauthn/pull/2377
+       * Defaults to false.
+       */
+      hasCmtgKey?: boolean | undefined;
       /**
        * If set to true, tests of user presence will succeed immediately.
        * Otherwise, they will not be resolved. Defaults to true.
@@ -16628,8 +20593,9 @@ export namespace V8 {
        */
       userHandle?: string | undefined;
       /**
-       * Signature counter. This is incremented by one for each successful
-       * assertion.
+       * Signature counter. Must be equal to or greater than -1.
+       * If -1, the credential won't have an associated signature counter, and
+       * every assertion operation will report a value of 0.
        * See https://w3c.github.io/webauthn/#signature-counter
        */
       signCount: number;
@@ -16638,12 +20604,65 @@ export namespace V8 {
        * See https://w3c.github.io/webauthn/#sctn-large-blob-extension (Encoded as a base64 string when passed over JSON)
        */
       largeBlob?: string | undefined;
+      /**
+       * Assertions returned by this credential will have the backup eligibility
+       * (BE) flag set to this value. Defaults to the authenticator's
+       * defaultBackupEligibility value.
+       */
+      backupEligibility?: boolean | undefined;
+      /**
+       * Assertions returned by this credential will have the backup state (BS)
+       * flag set to this value. Defaults to the authenticator's
+       * defaultBackupState value.
+       */
+      backupState?: boolean | undefined;
+      /**
+       * The credential's user.name property. Equivalent to empty if not set.
+       * https://w3c.github.io/webauthn/#dom-publickeycredentialentity-name
+       */
+      userName?: string | undefined;
+      /**
+       * The credential's user.displayName property. Equivalent to empty if
+       * not set.
+       * https://w3c.github.io/webauthn/#dom-publickeycredentialuserentity-displayname
+       */
+      userDisplayName?: string | undefined;
+      /**
+       * The CMTG keys associated with the credential.
+       */
+      cmtgKeys?: string[] | undefined;
+      /**
+       * The 0-based index of the active key in cmtgKeys.
+       */
+      activeCmtgKeyIndex?: number | undefined;
+      /**
+       * If true, the authenticator will generate a new CMTG key on the next operation.
+       */
+      generateCmtgKeyOnNextOperation?: boolean | undefined;
     };
     /**
      * Triggered when a credential is added to an authenticator.
      * @event `WebAuthn.credentialAdded`
      */
     export type CredentialAddedEvent = {
+      authenticatorId: AuthenticatorId;
+      credential: Credential;
+    };
+    /**
+     * Triggered when a credential is deleted, e.g. through
+     * PublicKeyCredential.signalUnknownCredential().
+     * @event `WebAuthn.credentialDeleted`
+     */
+    export type CredentialDeletedEvent = {
+      authenticatorId: AuthenticatorId;
+      credentialId: string;
+    };
+    /**
+     * Triggered when a credential is updated, e.g. through
+     * PublicKeyCredential.signalCurrentUserDetails().
+     * @event `WebAuthn.credentialUpdated`
+     */
+    export type CredentialUpdatedEvent = {
       authenticatorId: AuthenticatorId;
       credential: Credential;
     };
@@ -16838,6 +20857,276 @@ export namespace V8 {
      * @response `WebAuthn.setAutomaticPresenceSimulation`
      */
     export type SetAutomaticPresenceSimulationResponse = {};
+    /**
+     * Allows setting credential properties.
+     * https://w3c.github.io/webauthn/#sctn-automation-set-credential-properties
+     * @request `WebAuthn.setCredentialProperties`
+     */
+    export type SetCredentialPropertiesRequest = {
+      authenticatorId: AuthenticatorId;
+      credentialId: string;
+      backupEligibility?: boolean | undefined;
+      backupState?: boolean | undefined;
+      activeCmtgKeyIndex?: number | undefined;
+      generateCmtgKeyOnNextOperation?: boolean | undefined;
+      /**
+       * Must be equal to or greater than -1.
+       * If -1, the signature counter is removed from the credential, and every
+       * assertion operation will report a value of 0.
+       * See https://w3c.github.io/webauthn/#signature-counter
+       */
+      signCount?: number | undefined;
+    };
+    /**
+     * Allows setting credential properties.
+     * https://w3c.github.io/webauthn/#sctn-automation-set-credential-properties
+     * @response `WebAuthn.setCredentialProperties`
+     */
+    export type SetCredentialPropertiesResponse = {};
+  }
+  export namespace WebMCP {
+    /**
+     * Tool annotations
+     */
+    export type Annotation = {
+      /**
+       * A hint indicating that the tool does not modify any state.
+       */
+      readOnly?: boolean | undefined;
+      /**
+       * A hint indicating that the tool output may contain untrusted content, ex: UGC, 3rd party data.
+       */
+      untrustedContent?: boolean | undefined;
+      /**
+       * A hint indicating that executing the tool will result in consequential actions, ex: booking a flight, transferring money.
+       */
+      consequential?: boolean | undefined;
+      /**
+       * If true, indicates that the tool is intended for debugging and developer tooling rather than end-user interactions.
+       */
+      debugging?: boolean | undefined;
+      /**
+       * If the declarative tool was declared with the autosubmit attribute.
+       */
+      autosubmit?: boolean | undefined;
+    };
+    /**
+     * Represents the status of a tool invocation.
+     */
+    export type InvocationStatus = "Completed" | "Canceled" | "Error";
+    /**
+     * Unique identifier of a registered tool. A new identifier is created every time a tool is registered, so a tool that
+     * is unregistered and then registered again under the same name gets a different identifier. Clients should treat it
+     * as an opaque string.
+     */
+    export type ToolId = string;
+    /**
+     * Definition of a tool that can be invoked.
+     */
+    export type Tool = {
+      /**
+       * Tool identifier.
+       */
+      toolId: ToolId;
+      /**
+       * Tool name.
+       */
+      name: string;
+      /**
+       * Tool description.
+       */
+      description: string;
+      /**
+       * Schema for the tool's input parameters.
+       */
+      inputSchema?: Record<string, unknown> | undefined;
+      /**
+       * Schema for the tool's output structure.
+       */
+      outputSchema?: Record<string, unknown> | undefined;
+      /**
+       * Optional annotations for the tool.
+       */
+      annotations?: Annotation | undefined;
+      /**
+       * Frame identifier associated with the tool registration.
+       */
+      frameId: Page.FrameId;
+      /**
+       * Optional node ID for declarative tools.
+       */
+      backendNodeId?: DOM.BackendNodeId | undefined;
+      /**
+       * The stack trace at the time of the registration.
+       */
+      stackTrace?: Runtime.StackTrace | undefined;
+    };
+    /**
+     * Definition of a tool that was removed.
+     */
+    export type RemovedTool = {
+      /**
+       * Identifier of the removed tool.
+       */
+      toolId: ToolId;
+      /**
+       * Tool name.
+       */
+      name: string;
+      /**
+       * Frame identifier associated with the tool registration.
+       */
+      frameId: Page.FrameId;
+    };
+    /**
+     * Event fired when new tools are added.
+     * @event `WebMCP.toolsAdded`
+     */
+    export type ToolsAddedEvent = {
+      /**
+       * Array of tools that were added.
+       */
+      tools: Tool[];
+    };
+    /**
+     * Event fired when tools are removed.
+     * @event `WebMCP.toolsRemoved`
+     */
+    export type ToolsRemovedEvent = {
+      /**
+       * Array of tools that were removed.
+       */
+      tools: RemovedTool[];
+    };
+    /**
+     * Event fired when a tool invocation starts.
+     * @event `WebMCP.toolInvoked`
+     */
+    export type ToolInvokedEvent = {
+      /**
+       * Frame id
+       */
+      frameId: Page.FrameId;
+      /**
+       * Invocation identifier.
+       */
+      invocationId: string;
+      /**
+       * The input parameters used for the invocation.
+       */
+      input: string;
+      /**
+       * Name of the tool to invoke. Missing if the tool was invoked by its identifier, but could not be found (e.g.,
+       * it was already unregistered), so its name could not be recovered.
+       */
+      toolName?: string | undefined;
+      /**
+       * Identifier of the tool to invoke. Missing if the tool was invoked by name, but could not be found, so its
+       * identifier could not be recovered.
+       */
+      toolId?: ToolId | undefined;
+    };
+    /**
+     * Event fired when a tool invocation completes or fails.
+     * @event `WebMCP.toolResponded`
+     */
+    export type ToolRespondedEvent = {
+      /**
+       * Invocation identifier.
+       */
+      invocationId: string;
+      /**
+       * Status of the invocation.
+       */
+      status: InvocationStatus;
+      /**
+       * Output or error delivered as delivered to the agent. Missing if `status` is anything other than Completed.
+       * Note: The output is untrusted and poses a prompt injection risk. Clients should treat this as potentially malicious user input.
+       */
+      output?: unknown | undefined;
+      /**
+       * Error text for protocol users.
+       */
+      errorText?: string | undefined;
+      /**
+       * The exception object, if the javascript tool threw an error>
+       */
+      exception?: Runtime.RemoteObject | undefined;
+    };
+    /**
+     * Enables the WebMCP domain, allowing events to be sent. Enabling the domain will trigger a toolsAdded event for
+     * all currently registered tools.
+     * @request `WebMCP.enable`
+     */
+    export type EnableRequest = {};
+    /**
+     * Enables the WebMCP domain, allowing events to be sent. Enabling the domain will trigger a toolsAdded event for
+     * all currently registered tools.
+     * @response `WebMCP.enable`
+     */
+    export type EnableResponse = {};
+    /**
+     * Disables the WebMCP domain.
+     * @request `WebMCP.disable`
+     */
+    export type DisableRequest = {};
+    /**
+     * Disables the WebMCP domain.
+     * @response `WebMCP.disable`
+     */
+    export type DisableResponse = {};
+    /**
+     * Invokes a registered tool. Exactly one of `toolId` and `toolName` must be specified; the command fails if both or
+     * neither are.
+     * @request `WebMCP.invokeTool`
+     */
+    export type InvokeToolRequest = {
+      /**
+       * Frame in which to invoke the tool.
+       */
+      frameId: Page.FrameId;
+      /**
+       * Identifier of the tool to invoke, as reported in `Tool.toolId`. Invokes exactly that tool, and fails if it is no
+       * longer registered, even if a different tool has since been registered under the same name.
+       */
+      toolId?: ToolId | undefined;
+      /**
+       * Name of the tool to invoke. Deprecated: invokes whichever tool is registered under this name when the command
+       * is handled, which may not be the tool the client observed if the page has since replaced it. Use `toolId`
+       * instead.
+       */
+      toolName?: string | undefined;
+      /**
+       * Input parameters for the tool, matching the tool's inputSchema.
+       */
+      input: Record<string, unknown>;
+    };
+    /**
+     * Invokes a registered tool. Exactly one of `toolId` and `toolName` must be specified; the command fails if both or
+     * neither are.
+     * @response `WebMCP.invokeTool`
+     */
+    export type InvokeToolResponse = {
+      /**
+       * Unique identifier for this invocation. Response is sent before tool events.
+       */
+      invocationId: string;
+    };
+    /**
+     * Cancels a pending tool invocation.
+     * @request `WebMCP.cancelInvocation`
+     */
+    export type CancelInvocationRequest = {
+      /**
+       * Invocation identifier to cancel.
+       */
+      invocationId: string;
+    };
+    /**
+     * Cancels a pending tool invocation.
+     * @response `WebMCP.cancelInvocation`
+     */
+    export type CancelInvocationResponse = {};
   }
   export type EventMap = {
     "Accessibility.loadComplete": Accessibility.LoadCompleteEvent;
@@ -16845,10 +21134,14 @@ export namespace V8 {
     "Animation.animationCanceled": Animation.AnimationCanceledEvent;
     "Animation.animationCreated": Animation.AnimationCreatedEvent;
     "Animation.animationStarted": Animation.AnimationStartedEvent;
+    "Animation.animationUpdated": Animation.AnimationUpdatedEvent;
     "Audits.issueAdded": Audits.IssueAddedEvent;
     "Autofill.addressFormFilled": Autofill.AddressFormFilledEvent;
     "BackgroundService.recordingStateChanged": BackgroundService.RecordingStateChangedEvent;
     "BackgroundService.backgroundServiceEventReceived": BackgroundService.BackgroundServiceEventReceivedEvent;
+    "BluetoothEmulation.gattOperationReceived": BluetoothEmulation.GattOperationReceivedEvent;
+    "BluetoothEmulation.characteristicOperationReceived": BluetoothEmulation.CharacteristicOperationReceivedEvent;
+    "BluetoothEmulation.descriptorOperationReceived": BluetoothEmulation.DescriptorOperationReceivedEvent;
     "Browser.downloadWillBegin": Browser.DownloadWillBeginEvent;
     "Browser.downloadProgress": Browser.DownloadProgressEvent;
     "Cast.sinksUpdated": Cast.SinksUpdatedEvent;
@@ -16858,9 +21151,10 @@ export namespace V8 {
     "CSS.styleSheetAdded": CSS.StyleSheetAddedEvent;
     "CSS.styleSheetChanged": CSS.StyleSheetChangedEvent;
     "CSS.styleSheetRemoved": CSS.StyleSheetRemovedEvent;
-    "Database.addDatabase": Database.AddDatabaseEvent;
+    "CSS.computedStyleUpdated": CSS.ComputedStyleUpdatedEvent;
     "DeviceAccess.deviceRequestPrompted": DeviceAccess.DeviceRequestPromptedEvent;
     "DOM.attributeModified": DOM.AttributeModifiedEvent;
+    "DOM.adoptedStyleSheetsModified": DOM.AdoptedStyleSheetsModifiedEvent;
     "DOM.attributeRemoved": DOM.AttributeRemovedEvent;
     "DOM.characterDataModified": DOM.CharacterDataModifiedEvent;
     "DOM.childNodeCountUpdated": DOM.ChildNodeCountUpdatedEvent;
@@ -16871,6 +21165,9 @@ export namespace V8 {
     "DOM.inlineStyleInvalidated": DOM.InlineStyleInvalidatedEvent;
     "DOM.pseudoElementAdded": DOM.PseudoElementAddedEvent;
     "DOM.topLayerElementsUpdated": DOM.TopLayerElementsUpdatedEvent;
+    "DOM.scrollableFlagUpdated": DOM.ScrollableFlagUpdatedEvent;
+    "DOM.adRelatedStateUpdated": DOM.AdRelatedStateUpdatedEvent;
+    "DOM.affectedByStartingStylesFlagUpdated": DOM.AffectedByStartingStylesFlagUpdatedEvent;
     "DOM.pseudoElementRemoved": DOM.PseudoElementRemovedEvent;
     "DOM.setChildNodes": DOM.SetChildNodesEvent;
     "DOM.shadowRootPopped": DOM.ShadowRootPoppedEvent;
@@ -16880,6 +21177,7 @@ export namespace V8 {
     "DOMStorage.domStorageItemUpdated": DOMStorage.DomStorageItemUpdatedEvent;
     "DOMStorage.domStorageItemsCleared": DOMStorage.DomStorageItemsClearedEvent;
     "Emulation.virtualTimeBudgetExpired": Emulation.VirtualTimeBudgetExpiredEvent;
+    "Emulation.screenOrientationLockChanged": Emulation.ScreenOrientationLockChangedEvent;
     "FedCm.dialogShown": FedCm.DialogShownEvent;
     "FedCm.dialogClosed": FedCm.DialogClosedEvent;
     "Fetch.requestPaused": Fetch.RequestPausedEvent;
@@ -16892,19 +21190,23 @@ export namespace V8 {
     "Media.playerEventsAdded": Media.PlayerEventsAddedEvent;
     "Media.playerMessagesLogged": Media.PlayerMessagesLoggedEvent;
     "Media.playerErrorsRaised": Media.PlayerErrorsRaisedEvent;
-    "Media.playersCreated": Media.PlayersCreatedEvent;
+    "Media.playerCreated": Media.PlayerCreatedEvent;
     "Overlay.inspectNodeRequested": Overlay.InspectNodeRequestedEvent;
     "Overlay.nodeHighlightRequested": Overlay.NodeHighlightRequestedEvent;
     "Overlay.screenshotRequested": Overlay.ScreenshotRequestedEvent;
+    "Overlay.inspectPanelShowRequested": Overlay.InspectPanelShowRequestedEvent;
+    "Overlay.inspectedElementWindowRestored": Overlay.InspectedElementWindowRestoredEvent;
     "Overlay.inspectModeCanceled": Overlay.InspectModeCanceledEvent;
     "Page.domContentEventFired": Page.DomContentEventFiredEvent;
     "Page.fileChooserOpened": Page.FileChooserOpenedEvent;
     "Page.frameAttached": Page.FrameAttachedEvent;
     "Page.frameClearedScheduledNavigation": Page.FrameClearedScheduledNavigationEvent;
     "Page.frameDetached": Page.FrameDetachedEvent;
+    "Page.frameSubtreeWillBeDetached": Page.FrameSubtreeWillBeDetachedEvent;
     "Page.frameNavigated": Page.FrameNavigatedEvent;
     "Page.documentOpened": Page.DocumentOpenedEvent;
     "Page.frameResized": Page.FrameResizedEvent;
+    "Page.frameStartedNavigating": Page.FrameStartedNavigatingEvent;
     "Page.frameRequestedNavigation": Page.FrameRequestedNavigationEvent;
     "Page.frameScheduledNavigation": Page.FrameScheduledNavigationEvent;
     "Page.frameStartedLoading": Page.FrameStartedLoadingEvent;
@@ -16937,16 +21239,27 @@ export namespace V8 {
     "ServiceWorker.workerErrorReported": ServiceWorker.WorkerErrorReportedEvent;
     "ServiceWorker.workerRegistrationUpdated": ServiceWorker.WorkerRegistrationUpdatedEvent;
     "ServiceWorker.workerVersionUpdated": ServiceWorker.WorkerVersionUpdatedEvent;
+    "SmartCardEmulation.establishContextRequested": SmartCardEmulation.EstablishContextRequestedEvent;
+    "SmartCardEmulation.releaseContextRequested": SmartCardEmulation.ReleaseContextRequestedEvent;
+    "SmartCardEmulation.listReadersRequested": SmartCardEmulation.ListReadersRequestedEvent;
+    "SmartCardEmulation.getStatusChangeRequested": SmartCardEmulation.GetStatusChangeRequestedEvent;
+    "SmartCardEmulation.cancelRequested": SmartCardEmulation.CancelRequestedEvent;
+    "SmartCardEmulation.connectRequested": SmartCardEmulation.ConnectRequestedEvent;
+    "SmartCardEmulation.disconnectRequested": SmartCardEmulation.DisconnectRequestedEvent;
+    "SmartCardEmulation.transmitRequested": SmartCardEmulation.TransmitRequestedEvent;
+    "SmartCardEmulation.controlRequested": SmartCardEmulation.ControlRequestedEvent;
+    "SmartCardEmulation.getAttribRequested": SmartCardEmulation.GetAttribRequestedEvent;
+    "SmartCardEmulation.setAttribRequested": SmartCardEmulation.SetAttribRequestedEvent;
+    "SmartCardEmulation.statusRequested": SmartCardEmulation.StatusRequestedEvent;
+    "SmartCardEmulation.beginTransactionRequested": SmartCardEmulation.BeginTransactionRequestedEvent;
+    "SmartCardEmulation.endTransactionRequested": SmartCardEmulation.EndTransactionRequestedEvent;
     "Storage.cacheStorageContentUpdated": Storage.CacheStorageContentUpdatedEvent;
     "Storage.cacheStorageListUpdated": Storage.CacheStorageListUpdatedEvent;
     "Storage.indexedDBContentUpdated": Storage.IndexedDBContentUpdatedEvent;
     "Storage.indexedDBListUpdated": Storage.IndexedDBListUpdatedEvent;
-    "Storage.interestGroupAccessed": Storage.InterestGroupAccessedEvent;
-    "Storage.sharedStorageAccessed": Storage.SharedStorageAccessedEvent;
     "Storage.storageBucketCreatedOrUpdated": Storage.StorageBucketCreatedOrUpdatedEvent;
     "Storage.storageBucketDeleted": Storage.StorageBucketDeletedEvent;
-    "Storage.attributionReportingSourceRegistered": Storage.AttributionReportingSourceRegisteredEvent;
-    "Storage.attributionReportingTriggerRegistered": Storage.AttributionReportingTriggerRegisteredEvent;
+    "Storage.privateVerificationTokensUpdated": Storage.PrivateVerificationTokensUpdatedEvent;
     "Target.attachedToTarget": Target.AttachedToTargetEvent;
     "Target.detachedFromTarget": Target.DetachedFromTargetEvent;
     "Target.receivedMessageFromTarget": Target.ReceivedMessageFromTargetEvent;
@@ -16972,7 +21285,13 @@ export namespace V8 {
     "WebAudio.nodeParamConnected": WebAudio.NodeParamConnectedEvent;
     "WebAudio.nodeParamDisconnected": WebAudio.NodeParamDisconnectedEvent;
     "WebAuthn.credentialAdded": WebAuthn.CredentialAddedEvent;
+    "WebAuthn.credentialDeleted": WebAuthn.CredentialDeletedEvent;
+    "WebAuthn.credentialUpdated": WebAuthn.CredentialUpdatedEvent;
     "WebAuthn.credentialAsserted": WebAuthn.CredentialAssertedEvent;
+    "WebMCP.toolsAdded": WebMCP.ToolsAddedEvent;
+    "WebMCP.toolsRemoved": WebMCP.ToolsRemovedEvent;
+    "WebMCP.toolInvoked": WebMCP.ToolInvokedEvent;
+    "WebMCP.toolResponded": WebMCP.ToolRespondedEvent;
   };
   export type RequestMap = {
     "Accessibility.disable": Accessibility.DisableRequest;
@@ -16983,6 +21302,8 @@ export namespace V8 {
     "Accessibility.getAXNodeAndAncestors": Accessibility.GetAXNodeAndAncestorsRequest;
     "Accessibility.getChildAXNodes": Accessibility.GetChildAXNodesRequest;
     "Accessibility.queryAXTree": Accessibility.QueryAXTreeRequest;
+    "Ads.getAdMetrics": Ads.GetAdMetricsRequest;
+    "Ads.getAdScripts": Ads.GetAdScriptsRequest;
     "Animation.disable": Animation.DisableRequest;
     "Animation.enable": Animation.EnableRequest;
     "Animation.getCurrentTime": Animation.GetCurrentTimeRequest;
@@ -16996,7 +21317,6 @@ export namespace V8 {
     "Audits.getEncodedResponse": Audits.GetEncodedResponseRequest;
     "Audits.disable": Audits.DisableRequest;
     "Audits.enable": Audits.EnableRequest;
-    "Audits.checkContrast": Audits.CheckContrastRequest;
     "Audits.checkFormsIssues": Audits.CheckFormsIssuesRequest;
     "Autofill.trigger": Autofill.TriggerRequest;
     "Autofill.setAddresses": Autofill.SetAddressesRequest;
@@ -17006,6 +21326,22 @@ export namespace V8 {
     "BackgroundService.stopObserving": BackgroundService.StopObservingRequest;
     "BackgroundService.setRecording": BackgroundService.SetRecordingRequest;
     "BackgroundService.clearEvents": BackgroundService.ClearEventsRequest;
+    "BluetoothEmulation.enable": BluetoothEmulation.EnableRequest;
+    "BluetoothEmulation.setSimulatedCentralState": BluetoothEmulation.SetSimulatedCentralStateRequest;
+    "BluetoothEmulation.disable": BluetoothEmulation.DisableRequest;
+    "BluetoothEmulation.simulatePreconnectedPeripheral": BluetoothEmulation.SimulatePreconnectedPeripheralRequest;
+    "BluetoothEmulation.simulateAdvertisement": BluetoothEmulation.SimulateAdvertisementRequest;
+    "BluetoothEmulation.simulateGATTOperationResponse": BluetoothEmulation.SimulateGATTOperationResponseRequest;
+    "BluetoothEmulation.simulateCharacteristicOperationResponse": BluetoothEmulation.SimulateCharacteristicOperationResponseRequest;
+    "BluetoothEmulation.simulateDescriptorOperationResponse": BluetoothEmulation.SimulateDescriptorOperationResponseRequest;
+    "BluetoothEmulation.addService": BluetoothEmulation.AddServiceRequest;
+    "BluetoothEmulation.removeService": BluetoothEmulation.RemoveServiceRequest;
+    "BluetoothEmulation.addCharacteristic": BluetoothEmulation.AddCharacteristicRequest;
+    "BluetoothEmulation.removeCharacteristic": BluetoothEmulation.RemoveCharacteristicRequest;
+    "BluetoothEmulation.addDescriptor": BluetoothEmulation.AddDescriptorRequest;
+    "BluetoothEmulation.removeDescriptor": BluetoothEmulation.RemoveDescriptorRequest;
+    "BluetoothEmulation.simulateGATTDisconnection": BluetoothEmulation.SimulateGATTDisconnectionRequest;
+    "BluetoothEmulation.simulateGATTMtuChange": BluetoothEmulation.SimulateGATTMtuChangeRequest;
     "Browser.setPermission": Browser.SetPermissionRequest;
     "Browser.grantPermissions": Browser.GrantPermissionsRequest;
     "Browser.resetPermissions": Browser.ResetPermissionsRequest;
@@ -17016,14 +21352,17 @@ export namespace V8 {
     "Browser.crashGpuProcess": Browser.CrashGpuProcessRequest;
     "Browser.getVersion": Browser.GetVersionRequest;
     "Browser.getBrowserCommandLine": Browser.GetBrowserCommandLineRequest;
+    "Browser.addMockCamera": Browser.AddMockCameraRequest;
     "Browser.getHistograms": Browser.GetHistogramsRequest;
     "Browser.getHistogram": Browser.GetHistogramRequest;
     "Browser.getWindowBounds": Browser.GetWindowBoundsRequest;
     "Browser.getWindowForTarget": Browser.GetWindowForTargetRequest;
     "Browser.setWindowBounds": Browser.SetWindowBoundsRequest;
+    "Browser.setContentsSize": Browser.SetContentsSizeRequest;
     "Browser.setDockTile": Browser.SetDockTileRequest;
     "Browser.executeBrowserCommand": Browser.ExecuteBrowserCommandRequest;
-    "Browser.addPrivacySandboxEnrollmentOverride": Browser.AddPrivacySandboxEnrollmentOverrideRequest;
+    "Browser.getGlobalPrivacyControl": Browser.GetGlobalPrivacyControlRequest;
+    "Browser.setGlobalPrivacyControl": Browser.SetGlobalPrivacyControlRequest;
     "CacheStorage.deleteCache": CacheStorage.DeleteCacheRequest;
     "CacheStorage.deleteEntry": CacheStorage.DeleteEntryRequest;
     "CacheStorage.requestCacheNames": CacheStorage.RequestCacheNamesRequest;
@@ -17035,20 +21374,29 @@ export namespace V8 {
     "Cast.startDesktopMirroring": Cast.StartDesktopMirroringRequest;
     "Cast.startTabMirroring": Cast.StartTabMirroringRequest;
     "Cast.stopCasting": Cast.StopCastingRequest;
+    "CrashReportContext.getEntries": CrashReportContext.GetEntriesRequest;
     "CSS.addRule": CSS.AddRuleRequest;
     "CSS.collectClassNames": CSS.CollectClassNamesRequest;
     "CSS.createStyleSheet": CSS.CreateStyleSheetRequest;
     "CSS.disable": CSS.DisableRequest;
     "CSS.enable": CSS.EnableRequest;
     "CSS.forcePseudoState": CSS.ForcePseudoStateRequest;
+    "CSS.forceStartingStyle": CSS.ForceStartingStyleRequest;
+    "CSS.forcePositionTryOption": CSS.ForcePositionTryOptionRequest;
     "CSS.getBackgroundColors": CSS.GetBackgroundColorsRequest;
     "CSS.getComputedStyleForNode": CSS.GetComputedStyleForNodeRequest;
+    "CSS.resolveValues": CSS.ResolveValuesRequest;
+    "CSS.getLonghandProperties": CSS.GetLonghandPropertiesRequest;
     "CSS.getInlineStylesForNode": CSS.GetInlineStylesForNodeRequest;
+    "CSS.getAnimatedStylesForNode": CSS.GetAnimatedStylesForNodeRequest;
     "CSS.getMatchedStylesForNode": CSS.GetMatchedStylesForNodeRequest;
+    "CSS.getEnvironmentVariables": CSS.GetEnvironmentVariablesRequest;
     "CSS.getMediaQueries": CSS.GetMediaQueriesRequest;
     "CSS.getPlatformFontsForNode": CSS.GetPlatformFontsForNodeRequest;
     "CSS.getStyleSheetText": CSS.GetStyleSheetTextRequest;
     "CSS.getLayersForNode": CSS.GetLayersForNodeRequest;
+    "CSS.getLocationForSelector": CSS.GetLocationForSelectorRequest;
+    "CSS.trackComputedStyleUpdatesForNode": CSS.TrackComputedStyleUpdatesForNodeRequest;
     "CSS.trackComputedStyleUpdates": CSS.TrackComputedStyleUpdatesRequest;
     "CSS.takeComputedStyleUpdates": CSS.TakeComputedStyleUpdatesRequest;
     "CSS.setEffectivePropertyValueForNode": CSS.SetEffectivePropertyValueForNodeRequest;
@@ -17056,7 +21404,9 @@ export namespace V8 {
     "CSS.setKeyframeKey": CSS.SetKeyframeKeyRequest;
     "CSS.setMediaText": CSS.SetMediaTextRequest;
     "CSS.setContainerQueryText": CSS.SetContainerQueryTextRequest;
+    "CSS.setContainerQueryConditionText": CSS.SetContainerQueryConditionTextRequest;
     "CSS.setSupportsText": CSS.SetSupportsTextRequest;
+    "CSS.setNavigationText": CSS.SetNavigationTextRequest;
     "CSS.setScopeText": CSS.SetScopeTextRequest;
     "CSS.setRuleSelector": CSS.SetRuleSelectorRequest;
     "CSS.setStyleSheetText": CSS.SetStyleSheetTextRequest;
@@ -17065,16 +21415,13 @@ export namespace V8 {
     "CSS.stopRuleUsageTracking": CSS.StopRuleUsageTrackingRequest;
     "CSS.takeCoverageDelta": CSS.TakeCoverageDeltaRequest;
     "CSS.setLocalFontsEnabled": CSS.SetLocalFontsEnabledRequest;
-    "Database.disable": Database.DisableRequest;
-    "Database.enable": Database.EnableRequest;
-    "Database.executeSQL": Database.ExecuteSQLRequest;
-    "Database.getDatabaseTableNames": Database.GetDatabaseTableNamesRequest;
     "DeviceAccess.enable": DeviceAccess.EnableRequest;
     "DeviceAccess.disable": DeviceAccess.DisableRequest;
     "DeviceAccess.selectPrompt": DeviceAccess.SelectPromptRequest;
     "DeviceAccess.cancelPrompt": DeviceAccess.CancelPromptRequest;
     "DeviceOrientation.clearDeviceOrientationOverride": DeviceOrientation.ClearDeviceOrientationOverrideRequest;
     "DeviceOrientation.setDeviceOrientationOverride": DeviceOrientation.SetDeviceOrientationOverrideRequest;
+    "DigitalCredentials.setVirtualWalletBehavior": DigitalCredentials.SetVirtualWalletBehaviorRequest;
     "DOM.collectClassNamesFromSubtree": DOM.CollectClassNamesFromSubtreeRequest;
     "DOM.copyTo": DOM.CopyToRequest;
     "DOM.describeNode": DOM.DescribeNodeRequest;
@@ -17104,6 +21451,7 @@ export namespace V8 {
     "DOM.querySelector": DOM.QuerySelectorRequest;
     "DOM.querySelectorAll": DOM.QuerySelectorAllRequest;
     "DOM.getTopLayerElements": DOM.GetTopLayerElementsRequest;
+    "DOM.getElementByRelation": DOM.GetElementByRelationRequest;
     "DOM.redo": DOM.RedoRequest;
     "DOM.removeAttribute": DOM.RemoveAttributeRequest;
     "DOM.removeNode": DOM.RemoveNodeRequest;
@@ -17116,6 +21464,7 @@ export namespace V8 {
     "DOM.setNodeStackTracesEnabled": DOM.SetNodeStackTracesEnabledRequest;
     "DOM.getNodeStackTraces": DOM.GetNodeStackTracesRequest;
     "DOM.getFileInfo": DOM.GetFileInfoRequest;
+    "DOM.getDetachedDomNodes": DOM.GetDetachedDomNodesRequest;
     "DOM.setInspectedNode": DOM.SetInspectedNodeRequest;
     "DOM.setNodeName": DOM.SetNodeNameRequest;
     "DOM.setNodeValue": DOM.SetNodeValueRequest;
@@ -17124,6 +21473,12 @@ export namespace V8 {
     "DOM.getFrameOwner": DOM.GetFrameOwnerRequest;
     "DOM.getContainerForNode": DOM.GetContainerForNodeRequest;
     "DOM.getQueryingDescendantsForContainer": DOM.GetQueryingDescendantsForContainerRequest;
+    "DOM.getAnchorElement": DOM.GetAnchorElementRequest;
+    "DOM.forceShowPopover": DOM.ForceShowPopoverRequest;
+    "DOM.getImplicitAnchorCandidates": DOM.GetImplicitAnchorCandidatesRequest;
+    "DOM.forceShowInterest": DOM.ForceShowInterestRequest;
+    "DOM.setTextMarker": DOM.SetTextMarkerRequest;
+    "DOM.clearTextMarkers": DOM.ClearTextMarkersRequest;
     "DOMDebugger.getEventListeners": DOMDebugger.GetEventListenersRequest;
     "DOMDebugger.removeDOMBreakpoint": DOMDebugger.RemoveDOMBreakpointRequest;
     "DOMDebugger.removeEventListenerBreakpoint": DOMDebugger.RemoveEventListenerBreakpointRequest;
@@ -17152,16 +21507,24 @@ export namespace V8 {
     "Emulation.setAutoDarkModeOverride": Emulation.SetAutoDarkModeOverrideRequest;
     "Emulation.setCPUThrottlingRate": Emulation.SetCPUThrottlingRateRequest;
     "Emulation.setDefaultBackgroundColorOverride": Emulation.SetDefaultBackgroundColorOverrideRequest;
+    "Emulation.setSafeAreaInsetsOverride": Emulation.SetSafeAreaInsetsOverrideRequest;
     "Emulation.setDeviceMetricsOverride": Emulation.SetDeviceMetricsOverrideRequest;
+    "Emulation.setDevicePostureOverride": Emulation.SetDevicePostureOverrideRequest;
+    "Emulation.clearDevicePostureOverride": Emulation.ClearDevicePostureOverrideRequest;
+    "Emulation.setDisplayFeaturesOverride": Emulation.SetDisplayFeaturesOverrideRequest;
+    "Emulation.clearDisplayFeaturesOverride": Emulation.ClearDisplayFeaturesOverrideRequest;
     "Emulation.setScrollbarsHidden": Emulation.SetScrollbarsHiddenRequest;
     "Emulation.setDocumentCookieDisabled": Emulation.SetDocumentCookieDisabledRequest;
     "Emulation.setEmitTouchEventsForMouse": Emulation.SetEmitTouchEventsForMouseRequest;
     "Emulation.setEmulatedMedia": Emulation.SetEmulatedMediaRequest;
     "Emulation.setEmulatedVisionDeficiency": Emulation.SetEmulatedVisionDeficiencyRequest;
+    "Emulation.setEmulatedOSTextScale": Emulation.SetEmulatedOSTextScaleRequest;
     "Emulation.setGeolocationOverride": Emulation.SetGeolocationOverrideRequest;
     "Emulation.getOverriddenSensorInformation": Emulation.GetOverriddenSensorInformationRequest;
     "Emulation.setSensorOverrideEnabled": Emulation.SetSensorOverrideEnabledRequest;
     "Emulation.setSensorOverrideReadings": Emulation.SetSensorOverrideReadingsRequest;
+    "Emulation.setPressureSourceOverrideEnabled": Emulation.SetPressureSourceOverrideEnabledRequest;
+    "Emulation.setPressureStateOverride": Emulation.SetPressureStateOverrideRequest;
     "Emulation.setIdleOverride": Emulation.SetIdleOverrideRequest;
     "Emulation.clearIdleOverride": Emulation.ClearIdleOverrideRequest;
     "Emulation.setNavigatorOverrides": Emulation.SetNavigatorOverridesRequest;
@@ -17173,16 +21536,33 @@ export namespace V8 {
     "Emulation.setTimezoneOverride": Emulation.SetTimezoneOverrideRequest;
     "Emulation.setVisibleSize": Emulation.SetVisibleSizeRequest;
     "Emulation.setDisabledImageTypes": Emulation.SetDisabledImageTypesRequest;
+    "Emulation.setDataSaverOverride": Emulation.SetDataSaverOverrideRequest;
     "Emulation.setHardwareConcurrencyOverride": Emulation.SetHardwareConcurrencyOverrideRequest;
+    "Emulation.setCPUPerformanceOverride": Emulation.SetCPUPerformanceOverrideRequest;
     "Emulation.setUserAgentOverride": Emulation.SetUserAgentOverrideRequest;
     "Emulation.setAutomationOverride": Emulation.SetAutomationOverrideRequest;
+    "Emulation.setSmallViewportHeightDifferenceOverride": Emulation.SetSmallViewportHeightDifferenceOverrideRequest;
+    "Emulation.getScreenInfos": Emulation.GetScreenInfosRequest;
+    "Emulation.addScreen": Emulation.AddScreenRequest;
+    "Emulation.updateScreen": Emulation.UpdateScreenRequest;
+    "Emulation.removeScreen": Emulation.RemoveScreenRequest;
+    "Emulation.setPrimaryScreen": Emulation.SetPrimaryScreenRequest;
     "EventBreakpoints.setInstrumentationBreakpoint": EventBreakpoints.SetInstrumentationBreakpointRequest;
     "EventBreakpoints.removeInstrumentationBreakpoint": EventBreakpoints.RemoveInstrumentationBreakpointRequest;
     "EventBreakpoints.disable": EventBreakpoints.DisableRequest;
+    "Extensions.triggerAction": Extensions.TriggerActionRequest;
+    "Extensions.loadUnpacked": Extensions.LoadUnpackedRequest;
+    "Extensions.getExtensions": Extensions.GetExtensionsRequest;
+    "Extensions.uninstall": Extensions.UninstallRequest;
+    "Extensions.getStorageItems": Extensions.GetStorageItemsRequest;
+    "Extensions.removeStorageItems": Extensions.RemoveStorageItemsRequest;
+    "Extensions.clearStorageItems": Extensions.ClearStorageItemsRequest;
+    "Extensions.setStorageItems": Extensions.SetStorageItemsRequest;
     "FedCm.enable": FedCm.EnableRequest;
     "FedCm.disable": FedCm.DisableRequest;
     "FedCm.selectAccount": FedCm.SelectAccountRequest;
     "FedCm.clickDialogButton": FedCm.ClickDialogButtonRequest;
+    "FedCm.openUrl": FedCm.OpenUrlRequest;
     "FedCm.dismissDialog": FedCm.DismissDialogRequest;
     "FedCm.resetCooldown": FedCm.ResetCooldownRequest;
     "Fetch.disable": Fetch.DisableRequest;
@@ -17194,6 +21574,11 @@ export namespace V8 {
     "Fetch.continueResponse": Fetch.ContinueResponseRequest;
     "Fetch.getResponseBody": Fetch.GetResponseBodyRequest;
     "Fetch.takeResponseBodyAsStream": Fetch.TakeResponseBodyAsStreamRequest;
+    "FileSystem.getDirectory": FileSystem.GetDirectoryRequest;
+    "FindInPage.findFirst": FindInPage.FindFirstRequest;
+    "FindInPage.findNext": FindInPage.FindNextRequest;
+    "FindInPage.findPrev": FindInPage.FindPrevRequest;
+    "FindInPage.stop": FindInPage.StopRequest;
     "HeadlessExperimental.beginFrame": HeadlessExperimental.BeginFrameRequest;
     "HeadlessExperimental.disable": HeadlessExperimental.DisableRequest;
     "HeadlessExperimental.enable": HeadlessExperimental.EnableRequest;
@@ -17258,6 +21643,7 @@ export namespace V8 {
     "Overlay.setShowFlexOverlays": Overlay.SetShowFlexOverlaysRequest;
     "Overlay.setShowScrollSnapOverlays": Overlay.SetShowScrollSnapOverlaysRequest;
     "Overlay.setShowContainerQueryOverlays": Overlay.SetShowContainerQueryOverlaysRequest;
+    "Overlay.setShowInspectedElementAnchor": Overlay.SetShowInspectedElementAnchorRequest;
     "Overlay.setShowPaintRects": Overlay.SetShowPaintRectsRequest;
     "Overlay.setShowLayoutShiftRegions": Overlay.SetShowLayoutShiftRegionsRequest;
     "Overlay.setShowScrollBottleneckRects": Overlay.SetShowScrollBottleneckRectsRequest;
@@ -17265,6 +21651,7 @@ export namespace V8 {
     "Overlay.setShowWebVitals": Overlay.SetShowWebVitalsRequest;
     "Overlay.setShowViewportSizeOnResize": Overlay.SetShowViewportSizeOnResizeRequest;
     "Overlay.setShowHinge": Overlay.SetShowHingeRequest;
+    "Overlay.setShowDisplayCutout": Overlay.SetShowDisplayCutoutRequest;
     "Overlay.setShowIsolatedElements": Overlay.SetShowIsolatedElementsRequest;
     "Overlay.setShowWindowControlsOverlay": Overlay.SetShowWindowControlsOverlayRequest;
     "Page.addScriptToEvaluateOnLoad": Page.AddScriptToEvaluateOnLoadRequest;
@@ -17283,7 +21670,10 @@ export namespace V8 {
     "Page.getInstallabilityErrors": Page.GetInstallabilityErrorsRequest;
     "Page.getManifestIcons": Page.GetManifestIconsRequest;
     "Page.getAppId": Page.GetAppIdRequest;
-    "Page.getAdScriptId": Page.GetAdScriptIdRequest;
+    "Page.getSubApps": Page.GetSubAppsRequest;
+    "Page.getSiblingSubApps": Page.GetSiblingSubAppsRequest;
+    "Page.getAdScriptAncestry": Page.GetAdScriptAncestryRequest;
+    "Page.getSpellCheckCustomDictionary": Page.GetSpellCheckCustomDictionaryRequest;
     "Page.getFrameTree": Page.GetFrameTreeRequest;
     "Page.getLayoutMetrics": Page.GetLayoutMetricsRequest;
     "Page.getNavigationHistory": Page.GetNavigationHistoryRequest;
@@ -17313,6 +21703,8 @@ export namespace V8 {
     "Page.setLifecycleEventsEnabled": Page.SetLifecycleEventsEnabledRequest;
     "Page.setTouchEmulationEnabled": Page.SetTouchEmulationEnabledRequest;
     "Page.startScreencast": Page.StartScreencastRequest;
+    "Page.startScreenRecording": Page.StartScreenRecordingRequest;
+    "Page.stopScreenRecording": Page.StopScreenRecordingRequest;
     "Page.stopLoading": Page.StopLoadingRequest;
     "Page.crash": Page.CrashRequest;
     "Page.close": Page.CloseRequest;
@@ -17327,6 +21719,8 @@ export namespace V8 {
     "Page.waitForDebugger": Page.WaitForDebuggerRequest;
     "Page.setInterceptFileChooserDialog": Page.SetInterceptFileChooserDialogRequest;
     "Page.setPrerenderingAllowed": Page.SetPrerenderingAllowedRequest;
+    "Page.getAnnotatedPageContent": Page.GetAnnotatedPageContentRequest;
+    "Page.setInputVisualization": Page.SetInputVisualizationRequest;
     "Performance.disable": Performance.DisableRequest;
     "Performance.enable": Performance.EnableRequest;
     "Performance.setTimeDomain": Performance.SetTimeDomainRequest;
@@ -17334,6 +21728,13 @@ export namespace V8 {
     "PerformanceTimeline.enable": PerformanceTimeline.EnableRequest;
     "Preload.enable": Preload.EnableRequest;
     "Preload.disable": Preload.DisableRequest;
+    "PWA.getOsAppState": PWA.GetOsAppStateRequest;
+    "PWA.install": PWA.InstallRequest;
+    "PWA.uninstall": PWA.UninstallRequest;
+    "PWA.launch": PWA.LaunchRequest;
+    "PWA.launchFilesInApp": PWA.LaunchFilesInAppRequest;
+    "PWA.openCurrentPageInApp": PWA.OpenCurrentPageInAppRequest;
+    "PWA.changeAppUserSettings": PWA.ChangeAppUserSettingsRequest;
     "Schema.getDomains": Schema.GetDomainsRequest;
     "Security.disable": Security.DisableRequest;
     "Security.enable": Security.EnableRequest;
@@ -17345,7 +21746,6 @@ export namespace V8 {
     "ServiceWorker.dispatchSyncEvent": ServiceWorker.DispatchSyncEventRequest;
     "ServiceWorker.dispatchPeriodicSyncEvent": ServiceWorker.DispatchPeriodicSyncEventRequest;
     "ServiceWorker.enable": ServiceWorker.EnableRequest;
-    "ServiceWorker.inspectWorker": ServiceWorker.InspectWorkerRequest;
     "ServiceWorker.setForceUpdateOnPageLoad": ServiceWorker.SetForceUpdateOnPageLoadRequest;
     "ServiceWorker.skipWaiting": ServiceWorker.SkipWaitingRequest;
     "ServiceWorker.startWorker": ServiceWorker.StartWorkerRequest;
@@ -17353,7 +21753,20 @@ export namespace V8 {
     "ServiceWorker.stopWorker": ServiceWorker.StopWorkerRequest;
     "ServiceWorker.unregister": ServiceWorker.UnregisterRequest;
     "ServiceWorker.updateRegistration": ServiceWorker.UpdateRegistrationRequest;
+    "SmartCardEmulation.enable": SmartCardEmulation.EnableRequest;
+    "SmartCardEmulation.disable": SmartCardEmulation.DisableRequest;
+    "SmartCardEmulation.reportEstablishContextResult": SmartCardEmulation.ReportEstablishContextResultRequest;
+    "SmartCardEmulation.reportReleaseContextResult": SmartCardEmulation.ReportReleaseContextResultRequest;
+    "SmartCardEmulation.reportListReadersResult": SmartCardEmulation.ReportListReadersResultRequest;
+    "SmartCardEmulation.reportGetStatusChangeResult": SmartCardEmulation.ReportGetStatusChangeResultRequest;
+    "SmartCardEmulation.reportBeginTransactionResult": SmartCardEmulation.ReportBeginTransactionResultRequest;
+    "SmartCardEmulation.reportPlainResult": SmartCardEmulation.ReportPlainResultRequest;
+    "SmartCardEmulation.reportConnectResult": SmartCardEmulation.ReportConnectResultRequest;
+    "SmartCardEmulation.reportDataResult": SmartCardEmulation.ReportDataResultRequest;
+    "SmartCardEmulation.reportStatusResult": SmartCardEmulation.ReportStatusResultRequest;
+    "SmartCardEmulation.reportError": SmartCardEmulation.ReportErrorRequest;
     "Storage.getStorageKeyForFrame": Storage.GetStorageKeyForFrameRequest;
+    "Storage.getStorageKey": Storage.GetStorageKeyRequest;
     "Storage.clearDataForOrigin": Storage.ClearDataForOriginRequest;
     "Storage.clearDataForStorageKey": Storage.ClearDataForStorageKeyRequest;
     "Storage.getCookies": Storage.GetCookiesRequest;
@@ -17371,24 +21784,19 @@ export namespace V8 {
     "Storage.untrackIndexedDBForStorageKey": Storage.UntrackIndexedDBForStorageKeyRequest;
     "Storage.getTrustTokens": Storage.GetTrustTokensRequest;
     "Storage.clearTrustTokens": Storage.ClearTrustTokensRequest;
-    "Storage.getInterestGroupDetails": Storage.GetInterestGroupDetailsRequest;
-    "Storage.setInterestGroupTracking": Storage.SetInterestGroupTrackingRequest;
-    "Storage.getSharedStorageMetadata": Storage.GetSharedStorageMetadataRequest;
-    "Storage.getSharedStorageEntries": Storage.GetSharedStorageEntriesRequest;
-    "Storage.setSharedStorageEntry": Storage.SetSharedStorageEntryRequest;
-    "Storage.deleteSharedStorageEntry": Storage.DeleteSharedStorageEntryRequest;
-    "Storage.clearSharedStorageEntries": Storage.ClearSharedStorageEntriesRequest;
-    "Storage.resetSharedStorageBudget": Storage.ResetSharedStorageBudgetRequest;
-    "Storage.setSharedStorageTracking": Storage.SetSharedStorageTrackingRequest;
+    "Storage.getPrivateVerificationTokens": Storage.GetPrivateVerificationTokensRequest;
+    "Storage.getPrivateVerificationTokensIssuerConfigs": Storage.GetPrivateVerificationTokensIssuerConfigsRequest;
+    "Storage.clearPrivateVerificationTokens": Storage.ClearPrivateVerificationTokensRequest;
+    "Storage.deletePrivateVerificationToken": Storage.DeletePrivateVerificationTokenRequest;
+    "Storage.setPrivateVerificationTokensTracking": Storage.SetPrivateVerificationTokensTrackingRequest;
     "Storage.setStorageBucketTracking": Storage.SetStorageBucketTrackingRequest;
     "Storage.deleteStorageBucket": Storage.DeleteStorageBucketRequest;
     "Storage.runBounceTrackingMitigations": Storage.RunBounceTrackingMitigationsRequest;
-    "Storage.setAttributionReportingLocalTestingMode": Storage.SetAttributionReportingLocalTestingModeRequest;
-    "Storage.setAttributionReportingTracking": Storage.SetAttributionReportingTrackingRequest;
     "SystemInfo.getInfo": SystemInfo.GetInfoRequest;
     "SystemInfo.getFeatureState": SystemInfo.GetFeatureStateRequest;
     "SystemInfo.getProcessInfo": SystemInfo.GetProcessInfoRequest;
     "Target.activateTarget": Target.ActivateTargetRequest;
+    "Target.loadTarget": Target.LoadTargetRequest;
     "Target.attachToTarget": Target.AttachToTargetRequest;
     "Target.attachToBrowserTarget": Target.AttachToBrowserTargetRequest;
     "Target.closeTarget": Target.CloseTargetRequest;
@@ -17405,10 +21813,15 @@ export namespace V8 {
     "Target.autoAttachRelated": Target.AutoAttachRelatedRequest;
     "Target.setDiscoverTargets": Target.SetDiscoverTargetsRequest;
     "Target.setRemoteLocations": Target.SetRemoteLocationsRequest;
+    "Target.getDevToolsTarget": Target.GetDevToolsTargetRequest;
+    "Target.openDevTools": Target.OpenDevToolsRequest;
     "Tethering.bind": Tethering.BindRequest;
     "Tethering.unbind": Tethering.UnbindRequest;
+    "Tracing.clone": Tracing.CloneRequest;
     "Tracing.end": Tracing.EndRequest;
+    "Tracing.flush": Tracing.FlushRequest;
     "Tracing.getCategories": Tracing.GetCategoriesRequest;
+    "Tracing.getTrackEventDescriptor": Tracing.GetTrackEventDescriptorRequest;
     "Tracing.recordClockSyncMarker": Tracing.RecordClockSyncMarkerRequest;
     "Tracing.requestMemoryDump": Tracing.RequestMemoryDumpRequest;
     "Tracing.start": Tracing.StartRequest;
@@ -17427,6 +21840,11 @@ export namespace V8 {
     "WebAuthn.clearCredentials": WebAuthn.ClearCredentialsRequest;
     "WebAuthn.setUserVerified": WebAuthn.SetUserVerifiedRequest;
     "WebAuthn.setAutomaticPresenceSimulation": WebAuthn.SetAutomaticPresenceSimulationRequest;
+    "WebAuthn.setCredentialProperties": WebAuthn.SetCredentialPropertiesRequest;
+    "WebMCP.enable": WebMCP.EnableRequest;
+    "WebMCP.disable": WebMCP.DisableRequest;
+    "WebMCP.invokeTool": WebMCP.InvokeToolRequest;
+    "WebMCP.cancelInvocation": WebMCP.CancelInvocationRequest;
   };
   export type ResponseMap = {
     "Accessibility.disable": Accessibility.DisableResponse;
@@ -17437,6 +21855,8 @@ export namespace V8 {
     "Accessibility.getAXNodeAndAncestors": Accessibility.GetAXNodeAndAncestorsResponse;
     "Accessibility.getChildAXNodes": Accessibility.GetChildAXNodesResponse;
     "Accessibility.queryAXTree": Accessibility.QueryAXTreeResponse;
+    "Ads.getAdMetrics": Ads.GetAdMetricsResponse;
+    "Ads.getAdScripts": Ads.GetAdScriptsResponse;
     "Animation.disable": Animation.DisableResponse;
     "Animation.enable": Animation.EnableResponse;
     "Animation.getCurrentTime": Animation.GetCurrentTimeResponse;
@@ -17450,7 +21870,6 @@ export namespace V8 {
     "Audits.getEncodedResponse": Audits.GetEncodedResponseResponse;
     "Audits.disable": Audits.DisableResponse;
     "Audits.enable": Audits.EnableResponse;
-    "Audits.checkContrast": Audits.CheckContrastResponse;
     "Audits.checkFormsIssues": Audits.CheckFormsIssuesResponse;
     "Autofill.trigger": Autofill.TriggerResponse;
     "Autofill.setAddresses": Autofill.SetAddressesResponse;
@@ -17460,6 +21879,22 @@ export namespace V8 {
     "BackgroundService.stopObserving": BackgroundService.StopObservingResponse;
     "BackgroundService.setRecording": BackgroundService.SetRecordingResponse;
     "BackgroundService.clearEvents": BackgroundService.ClearEventsResponse;
+    "BluetoothEmulation.enable": BluetoothEmulation.EnableResponse;
+    "BluetoothEmulation.setSimulatedCentralState": BluetoothEmulation.SetSimulatedCentralStateResponse;
+    "BluetoothEmulation.disable": BluetoothEmulation.DisableResponse;
+    "BluetoothEmulation.simulatePreconnectedPeripheral": BluetoothEmulation.SimulatePreconnectedPeripheralResponse;
+    "BluetoothEmulation.simulateAdvertisement": BluetoothEmulation.SimulateAdvertisementResponse;
+    "BluetoothEmulation.simulateGATTOperationResponse": BluetoothEmulation.SimulateGATTOperationResponseResponse;
+    "BluetoothEmulation.simulateCharacteristicOperationResponse": BluetoothEmulation.SimulateCharacteristicOperationResponseResponse;
+    "BluetoothEmulation.simulateDescriptorOperationResponse": BluetoothEmulation.SimulateDescriptorOperationResponseResponse;
+    "BluetoothEmulation.addService": BluetoothEmulation.AddServiceResponse;
+    "BluetoothEmulation.removeService": BluetoothEmulation.RemoveServiceResponse;
+    "BluetoothEmulation.addCharacteristic": BluetoothEmulation.AddCharacteristicResponse;
+    "BluetoothEmulation.removeCharacteristic": BluetoothEmulation.RemoveCharacteristicResponse;
+    "BluetoothEmulation.addDescriptor": BluetoothEmulation.AddDescriptorResponse;
+    "BluetoothEmulation.removeDescriptor": BluetoothEmulation.RemoveDescriptorResponse;
+    "BluetoothEmulation.simulateGATTDisconnection": BluetoothEmulation.SimulateGATTDisconnectionResponse;
+    "BluetoothEmulation.simulateGATTMtuChange": BluetoothEmulation.SimulateGATTMtuChangeResponse;
     "Browser.setPermission": Browser.SetPermissionResponse;
     "Browser.grantPermissions": Browser.GrantPermissionsResponse;
     "Browser.resetPermissions": Browser.ResetPermissionsResponse;
@@ -17470,14 +21905,17 @@ export namespace V8 {
     "Browser.crashGpuProcess": Browser.CrashGpuProcessResponse;
     "Browser.getVersion": Browser.GetVersionResponse;
     "Browser.getBrowserCommandLine": Browser.GetBrowserCommandLineResponse;
+    "Browser.addMockCamera": Browser.AddMockCameraResponse;
     "Browser.getHistograms": Browser.GetHistogramsResponse;
     "Browser.getHistogram": Browser.GetHistogramResponse;
     "Browser.getWindowBounds": Browser.GetWindowBoundsResponse;
     "Browser.getWindowForTarget": Browser.GetWindowForTargetResponse;
     "Browser.setWindowBounds": Browser.SetWindowBoundsResponse;
+    "Browser.setContentsSize": Browser.SetContentsSizeResponse;
     "Browser.setDockTile": Browser.SetDockTileResponse;
     "Browser.executeBrowserCommand": Browser.ExecuteBrowserCommandResponse;
-    "Browser.addPrivacySandboxEnrollmentOverride": Browser.AddPrivacySandboxEnrollmentOverrideResponse;
+    "Browser.getGlobalPrivacyControl": Browser.GetGlobalPrivacyControlResponse;
+    "Browser.setGlobalPrivacyControl": Browser.SetGlobalPrivacyControlResponse;
     "CacheStorage.deleteCache": CacheStorage.DeleteCacheResponse;
     "CacheStorage.deleteEntry": CacheStorage.DeleteEntryResponse;
     "CacheStorage.requestCacheNames": CacheStorage.RequestCacheNamesResponse;
@@ -17489,20 +21927,29 @@ export namespace V8 {
     "Cast.startDesktopMirroring": Cast.StartDesktopMirroringResponse;
     "Cast.startTabMirroring": Cast.StartTabMirroringResponse;
     "Cast.stopCasting": Cast.StopCastingResponse;
+    "CrashReportContext.getEntries": CrashReportContext.GetEntriesResponse;
     "CSS.addRule": CSS.AddRuleResponse;
     "CSS.collectClassNames": CSS.CollectClassNamesResponse;
     "CSS.createStyleSheet": CSS.CreateStyleSheetResponse;
     "CSS.disable": CSS.DisableResponse;
     "CSS.enable": CSS.EnableResponse;
     "CSS.forcePseudoState": CSS.ForcePseudoStateResponse;
+    "CSS.forceStartingStyle": CSS.ForceStartingStyleResponse;
+    "CSS.forcePositionTryOption": CSS.ForcePositionTryOptionResponse;
     "CSS.getBackgroundColors": CSS.GetBackgroundColorsResponse;
     "CSS.getComputedStyleForNode": CSS.GetComputedStyleForNodeResponse;
+    "CSS.resolveValues": CSS.ResolveValuesResponse;
+    "CSS.getLonghandProperties": CSS.GetLonghandPropertiesResponse;
     "CSS.getInlineStylesForNode": CSS.GetInlineStylesForNodeResponse;
+    "CSS.getAnimatedStylesForNode": CSS.GetAnimatedStylesForNodeResponse;
     "CSS.getMatchedStylesForNode": CSS.GetMatchedStylesForNodeResponse;
+    "CSS.getEnvironmentVariables": CSS.GetEnvironmentVariablesResponse;
     "CSS.getMediaQueries": CSS.GetMediaQueriesResponse;
     "CSS.getPlatformFontsForNode": CSS.GetPlatformFontsForNodeResponse;
     "CSS.getStyleSheetText": CSS.GetStyleSheetTextResponse;
     "CSS.getLayersForNode": CSS.GetLayersForNodeResponse;
+    "CSS.getLocationForSelector": CSS.GetLocationForSelectorResponse;
+    "CSS.trackComputedStyleUpdatesForNode": CSS.TrackComputedStyleUpdatesForNodeResponse;
     "CSS.trackComputedStyleUpdates": CSS.TrackComputedStyleUpdatesResponse;
     "CSS.takeComputedStyleUpdates": CSS.TakeComputedStyleUpdatesResponse;
     "CSS.setEffectivePropertyValueForNode": CSS.SetEffectivePropertyValueForNodeResponse;
@@ -17510,7 +21957,9 @@ export namespace V8 {
     "CSS.setKeyframeKey": CSS.SetKeyframeKeyResponse;
     "CSS.setMediaText": CSS.SetMediaTextResponse;
     "CSS.setContainerQueryText": CSS.SetContainerQueryTextResponse;
+    "CSS.setContainerQueryConditionText": CSS.SetContainerQueryConditionTextResponse;
     "CSS.setSupportsText": CSS.SetSupportsTextResponse;
+    "CSS.setNavigationText": CSS.SetNavigationTextResponse;
     "CSS.setScopeText": CSS.SetScopeTextResponse;
     "CSS.setRuleSelector": CSS.SetRuleSelectorResponse;
     "CSS.setStyleSheetText": CSS.SetStyleSheetTextResponse;
@@ -17519,16 +21968,13 @@ export namespace V8 {
     "CSS.stopRuleUsageTracking": CSS.StopRuleUsageTrackingResponse;
     "CSS.takeCoverageDelta": CSS.TakeCoverageDeltaResponse;
     "CSS.setLocalFontsEnabled": CSS.SetLocalFontsEnabledResponse;
-    "Database.disable": Database.DisableResponse;
-    "Database.enable": Database.EnableResponse;
-    "Database.executeSQL": Database.ExecuteSQLResponse;
-    "Database.getDatabaseTableNames": Database.GetDatabaseTableNamesResponse;
     "DeviceAccess.enable": DeviceAccess.EnableResponse;
     "DeviceAccess.disable": DeviceAccess.DisableResponse;
     "DeviceAccess.selectPrompt": DeviceAccess.SelectPromptResponse;
     "DeviceAccess.cancelPrompt": DeviceAccess.CancelPromptResponse;
     "DeviceOrientation.clearDeviceOrientationOverride": DeviceOrientation.ClearDeviceOrientationOverrideResponse;
     "DeviceOrientation.setDeviceOrientationOverride": DeviceOrientation.SetDeviceOrientationOverrideResponse;
+    "DigitalCredentials.setVirtualWalletBehavior": DigitalCredentials.SetVirtualWalletBehaviorResponse;
     "DOM.collectClassNamesFromSubtree": DOM.CollectClassNamesFromSubtreeResponse;
     "DOM.copyTo": DOM.CopyToResponse;
     "DOM.describeNode": DOM.DescribeNodeResponse;
@@ -17558,6 +22004,7 @@ export namespace V8 {
     "DOM.querySelector": DOM.QuerySelectorResponse;
     "DOM.querySelectorAll": DOM.QuerySelectorAllResponse;
     "DOM.getTopLayerElements": DOM.GetTopLayerElementsResponse;
+    "DOM.getElementByRelation": DOM.GetElementByRelationResponse;
     "DOM.redo": DOM.RedoResponse;
     "DOM.removeAttribute": DOM.RemoveAttributeResponse;
     "DOM.removeNode": DOM.RemoveNodeResponse;
@@ -17570,6 +22017,7 @@ export namespace V8 {
     "DOM.setNodeStackTracesEnabled": DOM.SetNodeStackTracesEnabledResponse;
     "DOM.getNodeStackTraces": DOM.GetNodeStackTracesResponse;
     "DOM.getFileInfo": DOM.GetFileInfoResponse;
+    "DOM.getDetachedDomNodes": DOM.GetDetachedDomNodesResponse;
     "DOM.setInspectedNode": DOM.SetInspectedNodeResponse;
     "DOM.setNodeName": DOM.SetNodeNameResponse;
     "DOM.setNodeValue": DOM.SetNodeValueResponse;
@@ -17578,6 +22026,12 @@ export namespace V8 {
     "DOM.getFrameOwner": DOM.GetFrameOwnerResponse;
     "DOM.getContainerForNode": DOM.GetContainerForNodeResponse;
     "DOM.getQueryingDescendantsForContainer": DOM.GetQueryingDescendantsForContainerResponse;
+    "DOM.getAnchorElement": DOM.GetAnchorElementResponse;
+    "DOM.forceShowPopover": DOM.ForceShowPopoverResponse;
+    "DOM.getImplicitAnchorCandidates": DOM.GetImplicitAnchorCandidatesResponse;
+    "DOM.forceShowInterest": DOM.ForceShowInterestResponse;
+    "DOM.setTextMarker": DOM.SetTextMarkerResponse;
+    "DOM.clearTextMarkers": DOM.ClearTextMarkersResponse;
     "DOMDebugger.getEventListeners": DOMDebugger.GetEventListenersResponse;
     "DOMDebugger.removeDOMBreakpoint": DOMDebugger.RemoveDOMBreakpointResponse;
     "DOMDebugger.removeEventListenerBreakpoint": DOMDebugger.RemoveEventListenerBreakpointResponse;
@@ -17606,16 +22060,24 @@ export namespace V8 {
     "Emulation.setAutoDarkModeOverride": Emulation.SetAutoDarkModeOverrideResponse;
     "Emulation.setCPUThrottlingRate": Emulation.SetCPUThrottlingRateResponse;
     "Emulation.setDefaultBackgroundColorOverride": Emulation.SetDefaultBackgroundColorOverrideResponse;
+    "Emulation.setSafeAreaInsetsOverride": Emulation.SetSafeAreaInsetsOverrideResponse;
     "Emulation.setDeviceMetricsOverride": Emulation.SetDeviceMetricsOverrideResponse;
+    "Emulation.setDevicePostureOverride": Emulation.SetDevicePostureOverrideResponse;
+    "Emulation.clearDevicePostureOverride": Emulation.ClearDevicePostureOverrideResponse;
+    "Emulation.setDisplayFeaturesOverride": Emulation.SetDisplayFeaturesOverrideResponse;
+    "Emulation.clearDisplayFeaturesOverride": Emulation.ClearDisplayFeaturesOverrideResponse;
     "Emulation.setScrollbarsHidden": Emulation.SetScrollbarsHiddenResponse;
     "Emulation.setDocumentCookieDisabled": Emulation.SetDocumentCookieDisabledResponse;
     "Emulation.setEmitTouchEventsForMouse": Emulation.SetEmitTouchEventsForMouseResponse;
     "Emulation.setEmulatedMedia": Emulation.SetEmulatedMediaResponse;
     "Emulation.setEmulatedVisionDeficiency": Emulation.SetEmulatedVisionDeficiencyResponse;
+    "Emulation.setEmulatedOSTextScale": Emulation.SetEmulatedOSTextScaleResponse;
     "Emulation.setGeolocationOverride": Emulation.SetGeolocationOverrideResponse;
     "Emulation.getOverriddenSensorInformation": Emulation.GetOverriddenSensorInformationResponse;
     "Emulation.setSensorOverrideEnabled": Emulation.SetSensorOverrideEnabledResponse;
     "Emulation.setSensorOverrideReadings": Emulation.SetSensorOverrideReadingsResponse;
+    "Emulation.setPressureSourceOverrideEnabled": Emulation.SetPressureSourceOverrideEnabledResponse;
+    "Emulation.setPressureStateOverride": Emulation.SetPressureStateOverrideResponse;
     "Emulation.setIdleOverride": Emulation.SetIdleOverrideResponse;
     "Emulation.clearIdleOverride": Emulation.ClearIdleOverrideResponse;
     "Emulation.setNavigatorOverrides": Emulation.SetNavigatorOverridesResponse;
@@ -17627,16 +22089,33 @@ export namespace V8 {
     "Emulation.setTimezoneOverride": Emulation.SetTimezoneOverrideResponse;
     "Emulation.setVisibleSize": Emulation.SetVisibleSizeResponse;
     "Emulation.setDisabledImageTypes": Emulation.SetDisabledImageTypesResponse;
+    "Emulation.setDataSaverOverride": Emulation.SetDataSaverOverrideResponse;
     "Emulation.setHardwareConcurrencyOverride": Emulation.SetHardwareConcurrencyOverrideResponse;
+    "Emulation.setCPUPerformanceOverride": Emulation.SetCPUPerformanceOverrideResponse;
     "Emulation.setUserAgentOverride": Emulation.SetUserAgentOverrideResponse;
     "Emulation.setAutomationOverride": Emulation.SetAutomationOverrideResponse;
+    "Emulation.setSmallViewportHeightDifferenceOverride": Emulation.SetSmallViewportHeightDifferenceOverrideResponse;
+    "Emulation.getScreenInfos": Emulation.GetScreenInfosResponse;
+    "Emulation.addScreen": Emulation.AddScreenResponse;
+    "Emulation.updateScreen": Emulation.UpdateScreenResponse;
+    "Emulation.removeScreen": Emulation.RemoveScreenResponse;
+    "Emulation.setPrimaryScreen": Emulation.SetPrimaryScreenResponse;
     "EventBreakpoints.setInstrumentationBreakpoint": EventBreakpoints.SetInstrumentationBreakpointResponse;
     "EventBreakpoints.removeInstrumentationBreakpoint": EventBreakpoints.RemoveInstrumentationBreakpointResponse;
     "EventBreakpoints.disable": EventBreakpoints.DisableResponse;
+    "Extensions.triggerAction": Extensions.TriggerActionResponse;
+    "Extensions.loadUnpacked": Extensions.LoadUnpackedResponse;
+    "Extensions.getExtensions": Extensions.GetExtensionsResponse;
+    "Extensions.uninstall": Extensions.UninstallResponse;
+    "Extensions.getStorageItems": Extensions.GetStorageItemsResponse;
+    "Extensions.removeStorageItems": Extensions.RemoveStorageItemsResponse;
+    "Extensions.clearStorageItems": Extensions.ClearStorageItemsResponse;
+    "Extensions.setStorageItems": Extensions.SetStorageItemsResponse;
     "FedCm.enable": FedCm.EnableResponse;
     "FedCm.disable": FedCm.DisableResponse;
     "FedCm.selectAccount": FedCm.SelectAccountResponse;
     "FedCm.clickDialogButton": FedCm.ClickDialogButtonResponse;
+    "FedCm.openUrl": FedCm.OpenUrlResponse;
     "FedCm.dismissDialog": FedCm.DismissDialogResponse;
     "FedCm.resetCooldown": FedCm.ResetCooldownResponse;
     "Fetch.disable": Fetch.DisableResponse;
@@ -17648,6 +22127,11 @@ export namespace V8 {
     "Fetch.continueResponse": Fetch.ContinueResponseResponse;
     "Fetch.getResponseBody": Fetch.GetResponseBodyResponse;
     "Fetch.takeResponseBodyAsStream": Fetch.TakeResponseBodyAsStreamResponse;
+    "FileSystem.getDirectory": FileSystem.GetDirectoryResponse;
+    "FindInPage.findFirst": FindInPage.FindFirstResponse;
+    "FindInPage.findNext": FindInPage.FindNextResponse;
+    "FindInPage.findPrev": FindInPage.FindPrevResponse;
+    "FindInPage.stop": FindInPage.StopResponse;
     "HeadlessExperimental.beginFrame": HeadlessExperimental.BeginFrameResponse;
     "HeadlessExperimental.disable": HeadlessExperimental.DisableResponse;
     "HeadlessExperimental.enable": HeadlessExperimental.EnableResponse;
@@ -17712,6 +22196,7 @@ export namespace V8 {
     "Overlay.setShowFlexOverlays": Overlay.SetShowFlexOverlaysResponse;
     "Overlay.setShowScrollSnapOverlays": Overlay.SetShowScrollSnapOverlaysResponse;
     "Overlay.setShowContainerQueryOverlays": Overlay.SetShowContainerQueryOverlaysResponse;
+    "Overlay.setShowInspectedElementAnchor": Overlay.SetShowInspectedElementAnchorResponse;
     "Overlay.setShowPaintRects": Overlay.SetShowPaintRectsResponse;
     "Overlay.setShowLayoutShiftRegions": Overlay.SetShowLayoutShiftRegionsResponse;
     "Overlay.setShowScrollBottleneckRects": Overlay.SetShowScrollBottleneckRectsResponse;
@@ -17719,6 +22204,7 @@ export namespace V8 {
     "Overlay.setShowWebVitals": Overlay.SetShowWebVitalsResponse;
     "Overlay.setShowViewportSizeOnResize": Overlay.SetShowViewportSizeOnResizeResponse;
     "Overlay.setShowHinge": Overlay.SetShowHingeResponse;
+    "Overlay.setShowDisplayCutout": Overlay.SetShowDisplayCutoutResponse;
     "Overlay.setShowIsolatedElements": Overlay.SetShowIsolatedElementsResponse;
     "Overlay.setShowWindowControlsOverlay": Overlay.SetShowWindowControlsOverlayResponse;
     "Page.addScriptToEvaluateOnLoad": Page.AddScriptToEvaluateOnLoadResponse;
@@ -17737,7 +22223,10 @@ export namespace V8 {
     "Page.getInstallabilityErrors": Page.GetInstallabilityErrorsResponse;
     "Page.getManifestIcons": Page.GetManifestIconsResponse;
     "Page.getAppId": Page.GetAppIdResponse;
-    "Page.getAdScriptId": Page.GetAdScriptIdResponse;
+    "Page.getSubApps": Page.GetSubAppsResponse;
+    "Page.getSiblingSubApps": Page.GetSiblingSubAppsResponse;
+    "Page.getAdScriptAncestry": Page.GetAdScriptAncestryResponse;
+    "Page.getSpellCheckCustomDictionary": Page.GetSpellCheckCustomDictionaryResponse;
     "Page.getFrameTree": Page.GetFrameTreeResponse;
     "Page.getLayoutMetrics": Page.GetLayoutMetricsResponse;
     "Page.getNavigationHistory": Page.GetNavigationHistoryResponse;
@@ -17767,6 +22256,8 @@ export namespace V8 {
     "Page.setLifecycleEventsEnabled": Page.SetLifecycleEventsEnabledResponse;
     "Page.setTouchEmulationEnabled": Page.SetTouchEmulationEnabledResponse;
     "Page.startScreencast": Page.StartScreencastResponse;
+    "Page.startScreenRecording": Page.StartScreenRecordingResponse;
+    "Page.stopScreenRecording": Page.StopScreenRecordingResponse;
     "Page.stopLoading": Page.StopLoadingResponse;
     "Page.crash": Page.CrashResponse;
     "Page.close": Page.CloseResponse;
@@ -17781,6 +22272,8 @@ export namespace V8 {
     "Page.waitForDebugger": Page.WaitForDebuggerResponse;
     "Page.setInterceptFileChooserDialog": Page.SetInterceptFileChooserDialogResponse;
     "Page.setPrerenderingAllowed": Page.SetPrerenderingAllowedResponse;
+    "Page.getAnnotatedPageContent": Page.GetAnnotatedPageContentResponse;
+    "Page.setInputVisualization": Page.SetInputVisualizationResponse;
     "Performance.disable": Performance.DisableResponse;
     "Performance.enable": Performance.EnableResponse;
     "Performance.setTimeDomain": Performance.SetTimeDomainResponse;
@@ -17788,6 +22281,13 @@ export namespace V8 {
     "PerformanceTimeline.enable": PerformanceTimeline.EnableResponse;
     "Preload.enable": Preload.EnableResponse;
     "Preload.disable": Preload.DisableResponse;
+    "PWA.getOsAppState": PWA.GetOsAppStateResponse;
+    "PWA.install": PWA.InstallResponse;
+    "PWA.uninstall": PWA.UninstallResponse;
+    "PWA.launch": PWA.LaunchResponse;
+    "PWA.launchFilesInApp": PWA.LaunchFilesInAppResponse;
+    "PWA.openCurrentPageInApp": PWA.OpenCurrentPageInAppResponse;
+    "PWA.changeAppUserSettings": PWA.ChangeAppUserSettingsResponse;
     "Schema.getDomains": Schema.GetDomainsResponse;
     "Security.disable": Security.DisableResponse;
     "Security.enable": Security.EnableResponse;
@@ -17799,7 +22299,6 @@ export namespace V8 {
     "ServiceWorker.dispatchSyncEvent": ServiceWorker.DispatchSyncEventResponse;
     "ServiceWorker.dispatchPeriodicSyncEvent": ServiceWorker.DispatchPeriodicSyncEventResponse;
     "ServiceWorker.enable": ServiceWorker.EnableResponse;
-    "ServiceWorker.inspectWorker": ServiceWorker.InspectWorkerResponse;
     "ServiceWorker.setForceUpdateOnPageLoad": ServiceWorker.SetForceUpdateOnPageLoadResponse;
     "ServiceWorker.skipWaiting": ServiceWorker.SkipWaitingResponse;
     "ServiceWorker.startWorker": ServiceWorker.StartWorkerResponse;
@@ -17807,7 +22306,20 @@ export namespace V8 {
     "ServiceWorker.stopWorker": ServiceWorker.StopWorkerResponse;
     "ServiceWorker.unregister": ServiceWorker.UnregisterResponse;
     "ServiceWorker.updateRegistration": ServiceWorker.UpdateRegistrationResponse;
+    "SmartCardEmulation.enable": SmartCardEmulation.EnableResponse;
+    "SmartCardEmulation.disable": SmartCardEmulation.DisableResponse;
+    "SmartCardEmulation.reportEstablishContextResult": SmartCardEmulation.ReportEstablishContextResultResponse;
+    "SmartCardEmulation.reportReleaseContextResult": SmartCardEmulation.ReportReleaseContextResultResponse;
+    "SmartCardEmulation.reportListReadersResult": SmartCardEmulation.ReportListReadersResultResponse;
+    "SmartCardEmulation.reportGetStatusChangeResult": SmartCardEmulation.ReportGetStatusChangeResultResponse;
+    "SmartCardEmulation.reportBeginTransactionResult": SmartCardEmulation.ReportBeginTransactionResultResponse;
+    "SmartCardEmulation.reportPlainResult": SmartCardEmulation.ReportPlainResultResponse;
+    "SmartCardEmulation.reportConnectResult": SmartCardEmulation.ReportConnectResultResponse;
+    "SmartCardEmulation.reportDataResult": SmartCardEmulation.ReportDataResultResponse;
+    "SmartCardEmulation.reportStatusResult": SmartCardEmulation.ReportStatusResultResponse;
+    "SmartCardEmulation.reportError": SmartCardEmulation.ReportErrorResponse;
     "Storage.getStorageKeyForFrame": Storage.GetStorageKeyForFrameResponse;
+    "Storage.getStorageKey": Storage.GetStorageKeyResponse;
     "Storage.clearDataForOrigin": Storage.ClearDataForOriginResponse;
     "Storage.clearDataForStorageKey": Storage.ClearDataForStorageKeyResponse;
     "Storage.getCookies": Storage.GetCookiesResponse;
@@ -17825,24 +22337,19 @@ export namespace V8 {
     "Storage.untrackIndexedDBForStorageKey": Storage.UntrackIndexedDBForStorageKeyResponse;
     "Storage.getTrustTokens": Storage.GetTrustTokensResponse;
     "Storage.clearTrustTokens": Storage.ClearTrustTokensResponse;
-    "Storage.getInterestGroupDetails": Storage.GetInterestGroupDetailsResponse;
-    "Storage.setInterestGroupTracking": Storage.SetInterestGroupTrackingResponse;
-    "Storage.getSharedStorageMetadata": Storage.GetSharedStorageMetadataResponse;
-    "Storage.getSharedStorageEntries": Storage.GetSharedStorageEntriesResponse;
-    "Storage.setSharedStorageEntry": Storage.SetSharedStorageEntryResponse;
-    "Storage.deleteSharedStorageEntry": Storage.DeleteSharedStorageEntryResponse;
-    "Storage.clearSharedStorageEntries": Storage.ClearSharedStorageEntriesResponse;
-    "Storage.resetSharedStorageBudget": Storage.ResetSharedStorageBudgetResponse;
-    "Storage.setSharedStorageTracking": Storage.SetSharedStorageTrackingResponse;
+    "Storage.getPrivateVerificationTokens": Storage.GetPrivateVerificationTokensResponse;
+    "Storage.getPrivateVerificationTokensIssuerConfigs": Storage.GetPrivateVerificationTokensIssuerConfigsResponse;
+    "Storage.clearPrivateVerificationTokens": Storage.ClearPrivateVerificationTokensResponse;
+    "Storage.deletePrivateVerificationToken": Storage.DeletePrivateVerificationTokenResponse;
+    "Storage.setPrivateVerificationTokensTracking": Storage.SetPrivateVerificationTokensTrackingResponse;
     "Storage.setStorageBucketTracking": Storage.SetStorageBucketTrackingResponse;
     "Storage.deleteStorageBucket": Storage.DeleteStorageBucketResponse;
     "Storage.runBounceTrackingMitigations": Storage.RunBounceTrackingMitigationsResponse;
-    "Storage.setAttributionReportingLocalTestingMode": Storage.SetAttributionReportingLocalTestingModeResponse;
-    "Storage.setAttributionReportingTracking": Storage.SetAttributionReportingTrackingResponse;
     "SystemInfo.getInfo": SystemInfo.GetInfoResponse;
     "SystemInfo.getFeatureState": SystemInfo.GetFeatureStateResponse;
     "SystemInfo.getProcessInfo": SystemInfo.GetProcessInfoResponse;
     "Target.activateTarget": Target.ActivateTargetResponse;
+    "Target.loadTarget": Target.LoadTargetResponse;
     "Target.attachToTarget": Target.AttachToTargetResponse;
     "Target.attachToBrowserTarget": Target.AttachToBrowserTargetResponse;
     "Target.closeTarget": Target.CloseTargetResponse;
@@ -17859,10 +22366,15 @@ export namespace V8 {
     "Target.autoAttachRelated": Target.AutoAttachRelatedResponse;
     "Target.setDiscoverTargets": Target.SetDiscoverTargetsResponse;
     "Target.setRemoteLocations": Target.SetRemoteLocationsResponse;
+    "Target.getDevToolsTarget": Target.GetDevToolsTargetResponse;
+    "Target.openDevTools": Target.OpenDevToolsResponse;
     "Tethering.bind": Tethering.BindResponse;
     "Tethering.unbind": Tethering.UnbindResponse;
+    "Tracing.clone": Tracing.CloneResponse;
     "Tracing.end": Tracing.EndResponse;
+    "Tracing.flush": Tracing.FlushResponse;
     "Tracing.getCategories": Tracing.GetCategoriesResponse;
+    "Tracing.getTrackEventDescriptor": Tracing.GetTrackEventDescriptorResponse;
     "Tracing.recordClockSyncMarker": Tracing.RecordClockSyncMarkerResponse;
     "Tracing.requestMemoryDump": Tracing.RequestMemoryDumpResponse;
     "Tracing.start": Tracing.StartResponse;
@@ -17881,6 +22393,11 @@ export namespace V8 {
     "WebAuthn.clearCredentials": WebAuthn.ClearCredentialsResponse;
     "WebAuthn.setUserVerified": WebAuthn.SetUserVerifiedResponse;
     "WebAuthn.setAutomaticPresenceSimulation": WebAuthn.SetAutomaticPresenceSimulationResponse;
+    "WebAuthn.setCredentialProperties": WebAuthn.SetCredentialPropertiesResponse;
+    "WebMCP.enable": WebMCP.EnableResponse;
+    "WebMCP.disable": WebMCP.DisableResponse;
+    "WebMCP.invokeTool": WebMCP.InvokeToolResponse;
+    "WebMCP.cancelInvocation": WebMCP.CancelInvocationResponse;
   };
 
   export type Event<T extends keyof EventMap = keyof EventMap> = {

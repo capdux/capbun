@@ -107,6 +107,10 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
     if (cp >= 0x1d173 && cp <= 0x1d17a)
         return true;
 
+    // Shorthand format controls
+    if (cp >= 0x1bca0 && cp <= 0x1bca3)
+        return true;
+
     // Tag characters
     if (cp >= 0xe0000 && cp <= 0xe007f)
         return true;
@@ -114,6 +118,40 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
     if (cp >= 0xe0100 && cp <= 0xe01ef)
         // Variation Selectors Supplement
         return true;
+
+    if (cp >= 0x483) {
+        return switch (cp) {
+            0x483...0x489, 0x591...0x5bd, 0x5bf, 0x5c1...0x5c2, 0x5c4...0x5c5, 0x5c7, 0x610...0x61a, 0x64b...0x65f, 0x670, 0x6d6...0x6dc, 0x6df...0x6e4, 0x6e7...0x6e8,
+            0x6ea...0x6ed, 0x711, 0x730...0x74a, 0x7a6...0x7b0, 0x7eb...0x7f3, 0x7fd, 0x816...0x819, 0x81b...0x823, 0x825...0x827, 0x829...0x82d, 0x859...0x85b, 0x898...0x89f,
+            0x8ca...0x8e1, 0x8e3...0x902, 0x93a, 0x93c, 0x941...0x948, 0x94d, 0x951...0x957, 0x962...0x963, 0x981, 0x9bc, 0x9c1...0x9c4, 0x9cd,
+            0x9e2...0x9e3, 0x9fe, 0xa01...0xa02, 0xa3c, 0xa41...0xa42, 0xa47...0xa48, 0xa4b...0xa4d, 0xa51, 0xa70...0xa71, 0xa75, 0xa81...0xa82, 0xabc,
+            0xac1...0xac5, 0xac7...0xac8, 0xacd, 0xae2...0xae3, 0xafa...0xaff, 0xb01, 0xb3c, 0xb3f, 0xb41...0xb44, 0xb4d, 0xb55...0xb56, 0xb62...0xb63,
+            0xb82, 0xbc0, 0xbcd, 0xc00, 0xc04, 0xc3c, 0xc3e...0xc40, 0xc46...0xc48, 0xc4a...0xc4d, 0xc55...0xc56, 0xc62...0xc63, 0xc81,
+            0xcbc, 0xcbf, 0xcc6, 0xccc...0xccd, 0xce2...0xce3, 0xd00...0xd01, 0xd3b...0xd3c, 0xd41...0xd44, 0xd4d, 0xd62...0xd63, 0xd81, 0xdca,
+            0xdd2...0xdd4, 0xdd6, 0xf18...0xf19, 0xf35, 0xf37, 0xf39, 0xf71...0xf7e, 0xf80...0xf84, 0xf86...0xf87, 0xf8d...0xf97, 0xf99...0xfbc, 0xfc6,
+            0x102d...0x1030, 0x1032...0x1037, 0x1039...0x103a, 0x103d...0x103e, 0x1058...0x1059, 0x105e...0x1060, 0x1071...0x1074, 0x1082, 0x1085...0x1086, 0x108d, 0x109d, 0x135d...0x135f,
+            0x1712...0x1714, 0x1732...0x1733, 0x1752...0x1753, 0x1772...0x1773, 0x17b4...0x17b5, 0x17b7...0x17bd, 0x17c6, 0x17c9...0x17d3, 0x17dd, 0x1885...0x1886, 0x18a9, 0x1920...0x1922,
+            0x1927...0x1928, 0x1932, 0x1939...0x193b, 0x1a17...0x1a18, 0x1a1b, 0x1a56, 0x1a58...0x1a5e, 0x1a60, 0x1a62, 0x1a65...0x1a6c, 0x1a73...0x1a7c, 0x1a7f,
+            0x1b00...0x1b03, 0x1b34, 0x1b36...0x1b3a, 0x1b3c, 0x1b42, 0x1b6b...0x1b73, 0x1b80...0x1b81, 0x1ba2...0x1ba5, 0x1ba8...0x1ba9, 0x1bab...0x1bad, 0x1be6, 0x1be8...0x1be9,
+            0x1bed, 0x1bef...0x1bf1, 0x1c2c...0x1c33, 0x1c36...0x1c37, 0x1cd0...0x1cd2, 0x1cd4...0x1ce0, 0x1ce2...0x1ce8, 0x1ced, 0x1cf4, 0x1cf8...0x1cf9, 0x2cef...0x2cf1, 0x2d7f,
+            0x2de0...0x2dff, 0x302a...0x302d, 0xa66f...0xa672, 0xa674...0xa67d, 0xa69e...0xa69f, 0xa6f0...0xa6f1, 0xa802, 0xa806, 0xa80b, 0xa825...0xa826, 0xa82c, 0xa8c4...0xa8c5,
+            0xa8e0...0xa8f1, 0xa8ff, 0xa926...0xa92d, 0xa947...0xa951, 0xa980...0xa982, 0xa9b3, 0xa9b6...0xa9b9, 0xa9bc...0xa9bd, 0xa9e5, 0xaa29...0xaa2e, 0xaa31...0xaa32, 0xaa35...0xaa36,
+            0xaa43, 0xaa4c, 0xaa7c, 0xaab0, 0xaab2...0xaab4, 0xaab7...0xaab8, 0xaabe...0xaabf, 0xaac1, 0xaaec...0xaaed, 0xaaf6, 0xabe5, 0xabe8,
+            0xabed, 0xfb1e, 0x101fd, 0x102e0, 0x10376...0x1037a, 0x10a01...0x10a03, 0x10a05...0x10a06, 0x10a0c...0x10a0f, 0x10a38...0x10a3a, 0x10a3f, 0x10ae5...0x10ae6, 0x10d24...0x10d27,
+            0x10eab...0x10eac, 0x10efd...0x10eff, 0x10f46...0x10f50, 0x10f82...0x10f85, 0x11001, 0x11038...0x11046, 0x11070, 0x11073...0x11074, 0x1107f...0x11081, 0x110b3...0x110b6, 0x110b9...0x110ba, 0x110c2,
+            0x11100...0x11102, 0x11127...0x1112b, 0x1112d...0x11134, 0x11173, 0x11180...0x11181, 0x111b6...0x111be, 0x111c9...0x111cc, 0x111cf, 0x1122f...0x11231, 0x11234, 0x11236...0x11237, 0x1123e,
+            0x11241, 0x112df, 0x112e3...0x112ea, 0x11300...0x11301, 0x1133b...0x1133c, 0x11340, 0x11366...0x1136c, 0x11370...0x11374, 0x11438...0x1143f, 0x11442...0x11444, 0x11446, 0x1145e,
+            0x114b3...0x114b8, 0x114ba, 0x114bf...0x114c0, 0x114c2...0x114c3, 0x115b2...0x115b5, 0x115bc...0x115bd, 0x115bf...0x115c0, 0x115dc...0x115dd, 0x11633...0x1163a, 0x1163d, 0x1163f...0x11640, 0x116ab,
+            0x116ad, 0x116b0...0x116b5, 0x116b7, 0x1171d...0x1171f, 0x11722...0x11725, 0x11727...0x1172b, 0x1182f...0x11837, 0x11839...0x1183a, 0x1193b...0x1193c, 0x1193e, 0x11943, 0x119d4...0x119d7,
+            0x119da...0x119db, 0x119e0, 0x11a01...0x11a0a, 0x11a33...0x11a38, 0x11a3b...0x11a3e, 0x11a47, 0x11a51...0x11a56, 0x11a59...0x11a5b, 0x11a8a...0x11a96, 0x11a98...0x11a99, 0x11c30...0x11c36, 0x11c38...0x11c3d,
+            0x11c3f, 0x11c92...0x11ca7, 0x11caa...0x11cb0, 0x11cb2...0x11cb3, 0x11cb5...0x11cb6, 0x11d31...0x11d36, 0x11d3a, 0x11d3c...0x11d3d, 0x11d3f...0x11d45, 0x11d47, 0x11d90...0x11d91, 0x11d95,
+            0x11d97, 0x11ef3...0x11ef4, 0x11f00...0x11f01, 0x11f36...0x11f3a, 0x11f40, 0x11f42, 0x13440, 0x13447...0x13455, 0x16af0...0x16af4, 0x16b30...0x16b36, 0x16f4f, 0x16f8f...0x16f92,
+            0x16fe4, 0x1bc9d...0x1bc9e, 0x1cf00...0x1cf2d, 0x1cf30...0x1cf46, 0x1d167...0x1d169, 0x1d17b...0x1d182, 0x1d185...0x1d18b, 0x1d1aa...0x1d1ad, 0x1d242...0x1d244, 0x1da00...0x1da36, 0x1da3b...0x1da6c, 0x1da75,
+            0x1da84, 0x1da9b...0x1da9f, 0x1daa1...0x1daaf, 0x1e000...0x1e006, 0x1e008...0x1e018, 0x1e01b...0x1e021, 0x1e023...0x1e024, 0x1e026...0x1e02a, 0x1e08f, 0x1e130...0x1e136, 0x1e2ae, 0x1e2ec...0x1e2ef,
+            0x1e4ec...0x1e4ef, 0x1e8d0...0x1e8d6, 0x1e944...0x1e94a => true,
+            else => false,
+        };
+    }
 
     return false;
 }
@@ -148,8 +186,10 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x23F3, //              [W] So         HOURGLASS WITH FLOWING SAND
         0x25FD...0x25FE, //     [W] Sm     [2] WHITE MEDIUM SMALL SQUARE..BLACK MEDIUM SMALL SQUARE
         0x2614...0x2615, //     [W] So     [2] UMBRELLA WITH RAIN DROPS..HOT BEVERAGE
+        0x2630...0x2637, //     [W] So     [8] TRIGRAMS
         0x2648...0x2653, //     [W] So    [12] ARIES..PISCES
         0x267F, //              [W] So         WHEELCHAIR SYMBOL
+        0x268A...0x268F, //     [W] So     [6] MONOGRAMS..DIGRAMS
         0x2693, //              [W] So         ANCHOR
         0x26A1, //              [W] So         HIGH VOLTAGE SIGN
         0x26AA...0x26AB, //     [W] So     [2] MEDIUM WHITE CIRCLE..MEDIUM BLACK CIRCLE
@@ -179,36 +219,7 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x2E9B...0x2EF3, //     [W] So    [89] CJK RADICAL CHOKE..CJK RADICAL C-SIMPLIFIED TURTLE
         0x2F00...0x2FD5, //     [W] So   [214] KANGXI RADICAL ONE..KANGXI RADICAL FLUTE
         0x2FF0...0x2FFF, //     [W] So    [16] IDEOGRAPHIC DESCRIPTION CHARACTER LEFT TO RIGHT..IDEOGRAPHIC DESCRIPTION CHARACTER ROTATION
-        0x3000, //              [F] Zs         IDEOGRAPHIC SPACE
-        0x3001...0x3003, //     [W] Po     [3] IDEOGRAPHIC COMMA..DITTO MARK
-        0x3004, //              [W] So         JAPANESE INDUSTRIAL STANDARD SYMBOL
-        0x3005, //              [W] Lm         IDEOGRAPHIC ITERATION MARK
-        0x3006, //              [W] Lo         IDEOGRAPHIC CLOSING MARK
-        0x3007, //              [W] Nl         IDEOGRAPHIC NUMBER ZERO
-        0x3008, //              [W] Ps         LEFT ANGLE BRACKET
-        0x3009, //              [W] Pe         RIGHT ANGLE BRACKET
-        0x300A, //              [W] Ps         LEFT DOUBLE ANGLE BRACKET
-        0x300B, //              [W] Pe         RIGHT DOUBLE ANGLE BRACKET
-        0x300C, //              [W] Ps         LEFT CORNER BRACKET
-        0x300D, //              [W] Pe         RIGHT CORNER BRACKET
-        0x300E, //              [W] Ps         LEFT WHITE CORNER BRACKET
-        0x300F, //              [W] Pe         RIGHT WHITE CORNER BRACKET
-        0x3010, //              [W] Ps         LEFT BLACK LENTICULAR BRACKET
-        0x3011, //              [W] Pe         RIGHT BLACK LENTICULAR BRACKET
-        0x3012...0x3013, //     [W] So     [2] POSTAL MARK..GETA MARK
-        0x3014, //              [W] Ps         LEFT TORTOISE SHELL BRACKET
-        0x3015, //              [W] Pe         RIGHT TORTOISE SHELL BRACKET
-        0x3016, //              [W] Ps         LEFT WHITE LENTICULAR BRACKET
-        0x3017, //              [W] Pe         RIGHT WHITE LENTICULAR BRACKET
-        0x3018, //              [W] Ps         LEFT WHITE TORTOISE SHELL BRACKET
-        0x3019, //              [W] Pe         RIGHT WHITE TORTOISE SHELL BRACKET
-        0x301A, //              [W] Ps         LEFT WHITE SQUARE BRACKET
-        0x301B, //              [W] Pe         RIGHT WHITE SQUARE BRACKET
-        0x301C, //              [W] Pd         WAVE DASH
-        0x301D, //              [W] Ps         REVERSED DOUBLE PRIME QUOTATION MARK
-        0x301E...0x301F, //     [W] Pe     [2] DOUBLE PRIME QUOTATION MARK..LOW DOUBLE PRIME QUOTATION MARK
-        0x3020, //              [W] So         POSTAL MARK FACE
-        0x3021...0x3029, //     [W] Nl     [9] HANGZHOU NUMERAL ONE..HANGZHOU NUMERAL NINE
+        0x3000...0x3029, //     [F/W] IDEOGRAPHIC SPACE..HANGZHOU NUMERAL NINE
         0x302A...0x302D, //     [W] Mn     [4] IDEOGRAPHIC LEVEL TONE MARK..IDEOGRAPHIC ENTERING TONE MARK
         0x302E...0x302F, //     [W] Mc     [2] HANGUL SINGLE DOT TONE MARK..HANGUL DOUBLE DOT TONE MARK
         0x3030, //              [W] Pd         WAVY DASH
@@ -250,6 +261,7 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x32C0...0x32FF, //     [W] So    [64] IDEOGRAPHIC TELEGRAPH SYMBOL FOR JANUARY..SQUARE ERA NAME REIWA
         0x3300...0x33FF, //     [W] So   [256] SQUARE APAATO..SQUARE GAL
         0x3400...0x4DBF, //     [W] Lo  [6592] CJK UNIFIED IDEOGRAPH-3400..CJK UNIFIED IDEOGRAPH-4DBF
+        0x4DC0...0x4DFF, //     [W] So    [64] YIJING HEXAGRAM SYMBOLS
         0x4E00...0x9FFF, //     [W] Lo [20992] CJK UNIFIED IDEOGRAPH-4E00..CJK UNIFIED IDEOGRAPH-9FFF
         0xA000...0xA014, //     [W] Lo    [21] YI SYLLABLE IT..YI SYLLABLE E
         0xA015, //              [W] Lm         YI SYLLABLE WU
@@ -265,74 +277,11 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0xFE17, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT WHITE LENTICULAR BRACKET
         0xFE18, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT WHITE LENTICULAR BRAKCET
         0xFE19, //              [W] Po         PRESENTATION FORM FOR VERTICAL HORIZONTAL ELLIPSIS
-        0xFE30, //              [W] Po         PRESENTATION FORM FOR VERTICAL TWO DOT LEADER
-        0xFE31...0xFE32, //     [W] Pd     [2] PRESENTATION FORM FOR VERTICAL EM DASH..PRESENTATION FORM FOR VERTICAL EN DASH
-        0xFE33...0xFE34, //     [W] Pc     [2] PRESENTATION FORM FOR VERTICAL LOW LINE..PRESENTATION FORM FOR VERTICAL WAVY LOW LINE
-        0xFE35, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT PARENTHESIS
-        0xFE36, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT PARENTHESIS
-        0xFE37, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT CURLY BRACKET
-        0xFE38, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT CURLY BRACKET
-        0xFE39, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT TORTOISE SHELL BRACKET
-        0xFE3A, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT TORTOISE SHELL BRACKET
-        0xFE3B, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT BLACK LENTICULAR BRACKET
-        0xFE3C, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT BLACK LENTICULAR BRACKET
-        0xFE3D, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT DOUBLE ANGLE BRACKET
-        0xFE3E, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT DOUBLE ANGLE BRACKET
-        0xFE3F, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT ANGLE BRACKET
-        0xFE40, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT ANGLE BRACKET
-        0xFE41, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT CORNER BRACKET
-        0xFE42, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT CORNER BRACKET
-        0xFE43, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT WHITE CORNER BRACKET
-        0xFE44, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT WHITE CORNER BRACKET
-        0xFE45...0xFE46, //     [W] Po     [2] SESAME DOT..WHITE SESAME DOT
-        0xFE47, //              [W] Ps         PRESENTATION FORM FOR VERTICAL LEFT SQUARE BRACKET
-        0xFE48, //              [W] Pe         PRESENTATION FORM FOR VERTICAL RIGHT SQUARE BRACKET
-        0xFE49...0xFE4C, //     [W] Po     [4] DASHED OVERLINE..DOUBLE WAVY OVERLINE
-        0xFE4D...0xFE4F, //     [W] Pc     [3] DASHED LOW LINE..WAVY LOW LINE
+        0xFE30...0xFE4F, //     [W] PRESENTATION FORMS FOR VERTICAL
         0xFE50...0xFE52, //     [W] Po     [3] SMALL COMMA..SMALL FULL STOP
-        0xFE54...0xFE57, //     [W] Po     [4] SMALL SEMICOLON..SMALL EXCLAMATION MARK
-        0xFE58, //              [W] Pd         SMALL EM DASH
-        0xFE59, //              [W] Ps         SMALL LEFT PARENTHESIS
-        0xFE5A, //              [W] Pe         SMALL RIGHT PARENTHESIS
-        0xFE5B, //              [W] Ps         SMALL LEFT CURLY BRACKET
-        0xFE5C, //              [W] Pe         SMALL RIGHT CURLY BRACKET
-        0xFE5D, //              [W] Ps         SMALL LEFT TORTOISE SHELL BRACKET
-        0xFE5E, //              [W] Pe         SMALL RIGHT TORTOISE SHELL BRACKET
-        0xFE5F...0xFE61, //     [W] Po     [3] SMALL NUMBER SIGN..SMALL ASTERISK
-        0xFE62, //              [W] Sm         SMALL PLUS SIGN
-        0xFE63, //              [W] Pd         SMALL HYPHEN-MINUS
-        0xFE64...0xFE66, //     [W] Sm     [3] SMALL LESS-THAN SIGN..SMALL EQUALS SIGN
-        0xFE68, //              [W] Po         SMALL REVERSE SOLIDUS
-        0xFE69, //              [W] Sc         SMALL DOLLAR SIGN
-        0xFE6A...0xFE6B, //     [W] Po     [2] SMALL PERCENT SIGN..SMALL COMMERCIAL AT
-        0xFF01...0xFF03, //     [F] Po     [3] FULLWIDTH EXCLAMATION MARK..FULLWIDTH NUMBER SIGN
-        0xFF04, //              [F] Sc         FULLWIDTH DOLLAR SIGN
-        0xFF05...0xFF07, //     [F] Po     [3] FULLWIDTH PERCENT SIGN..FULLWIDTH APOSTROPHE
-        0xFF08, //              [F] Ps         FULLWIDTH LEFT PARENTHESIS
-        0xFF09, //              [F] Pe         FULLWIDTH RIGHT PARENTHESIS
-        0xFF0A, //              [F] Po         FULLWIDTH ASTERISK
-        0xFF0B, //              [F] Sm         FULLWIDTH PLUS SIGN
-        0xFF0C, //              [F] Po         FULLWIDTH COMMA
-        0xFF0D, //              [F] Pd         FULLWIDTH HYPHEN-MINUS
-        0xFF0E...0xFF0F, //     [F] Po     [2] FULLWIDTH FULL STOP..FULLWIDTH SOLIDUS
-        0xFF10...0xFF19, //     [F] Nd    [10] FULLWIDTH DIGIT ZERO..FULLWIDTH DIGIT NINE
-        0xFF1A...0xFF1B, //     [F] Po     [2] FULLWIDTH COLON..FULLWIDTH SEMICOLON
-        0xFF1C...0xFF1E, //     [F] Sm     [3] FULLWIDTH LESS-THAN SIGN..FULLWIDTH GREATER-THAN SIGN
-        0xFF1F...0xFF20, //     [F] Po     [2] FULLWIDTH QUESTION MARK..FULLWIDTH COMMERCIAL AT
-        0xFF21...0xFF3A, //     [F] Lu    [26] FULLWIDTH LATIN CAPITAL LETTER A..FULLWIDTH LATIN CAPITAL LETTER Z
-        0xFF3B, //              [F] Ps         FULLWIDTH LEFT SQUARE BRACKET
-        0xFF3C, //              [F] Po         FULLWIDTH REVERSE SOLIDUS
-        0xFF3D, //              [F] Pe         FULLWIDTH RIGHT SQUARE BRACKET
-        0xFF3E, //              [F] Sk         FULLWIDTH CIRCUMFLEX ACCENT
-        0xFF3F, //              [F] Pc         FULLWIDTH LOW LINE
-        0xFF40, //              [F] Sk         FULLWIDTH GRAVE ACCENT
-        0xFF41...0xFF5A, //     [F] Ll    [26] FULLWIDTH LATIN SMALL LETTER A..FULLWIDTH LATIN SMALL LETTER Z
-        0xFF5B, //              [F] Ps         FULLWIDTH LEFT CURLY BRACKET
-        0xFF5C, //              [F] Sm         FULLWIDTH VERTICAL LINE
-        0xFF5D, //              [F] Pe         FULLWIDTH RIGHT CURLY BRACKET
-        0xFF5E, //              [F] Sm         FULLWIDTH TILDE
-        0xFF5F, //              [F] Ps         FULLWIDTH LEFT WHITE PARENTHESIS
-        0xFF60, //              [F] Pe         FULLWIDTH RIGHT WHITE PARENTHESIS
+        0xFE54...0xFE66, //     [W] SMALL SEMICOLON..SMALL EQUALS SIGN
+        0xFE68...0xFE6B, //     [W] SMALL REVERSE SOLIDUS..SMALL COMMERCIAL AT
+        0xFF01...0xFF60, //     [F] FULLWIDTH ASCII VARIANTS..RIGHT WHITE PARENTHESIS
         0xFFE0...0xFFE1, //     [F] Sc     [2] FULLWIDTH CENT SIGN..FULLWIDTH POUND SIGN
         0xFFE2, //              [F] Sm         FULLWIDTH NOT SIGN
         0xFFE3, //              [F] Sk         FULLWIDTH MACRON
@@ -343,10 +292,12 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x16FE3, //             [W] Lm         OLD CHINESE ITERATION MARK
         0x16FE4, //             [W] Mn         KHITAN SMALL SCRIPT FILLER
         0x16FF0...0x16FF1, //   [W] Mc     [2] VIETNAMESE ALTERNATE READING MARK CA..VIETNAMESE ALTERNATE READING MARK NHAY
-        0x17000...0x187F7, //   [W] Lo  [6136] TANGUT IDEOGRAPH-17000..TANGUT IDEOGRAPH-187F7
+        0x17000...0x187FF, //   [W] Lo  [6144] TANGUT IDEOGRAPH-17000..TANGUT IDEOGRAPH-187FF
         0x18800...0x18AFF, //   [W] Lo   [768] TANGUT COMPONENT-001..TANGUT COMPONENT-768
         0x18B00...0x18CD5, //   [W] Lo   [470] KHITAN SMALL SCRIPT CHARACTER-18B00..KHITAN SMALL SCRIPT CHARACTER-18CD5
         0x18D00...0x18D08, //   [W] Lo     [9] TANGUT IDEOGRAPH-18D00..TANGUT IDEOGRAPH-18D08
+        0x18D80...0x18DF2, //   [W] Lo   [115] TANGUT SUPPLEMENT
+        0x1D300...0x1D356, 0x1D360...0x1D378, // [W] TAI XUAN JING & COUNTING RODS
         0x1AFF0...0x1AFF3, //   [W] Lm     [4] KATAKANA LETTER MINNAN TONE-2..KATAKANA LETTER MINNAN TONE-5
         0x1AFF5...0x1AFFB, //   [W] Lm     [7] KATAKANA LETTER MINNAN TONE-7..KATAKANA LETTER MINNAN NASALIZED TONE-5
         0x1AFFD...0x1AFFE, //   [W] Lm     [2] KATAKANA LETTER MINNAN NASALIZED TONE-7..KATAKANA LETTER MINNAN NASALIZED TONE-8
@@ -390,7 +341,7 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x1F680...0x1F6C5, //   [W] So    [70] ROCKET..LEFT LUGGAGE
         0x1F6CC, //             [W] So         SLEEPING ACCOMMODATION
         0x1F6D0...0x1F6D2, //   [W] So     [3] PLACE OF WORSHIP..SHOPPING TROLLEY
-        0x1F6D5...0x1F6D7, //   [W] So     [3] HINDU TEMPLE..ELEVATOR
+        0x1F6D5...0x1F6D8, //   [W] So     [4] HINDU TEMPLE..LANDSLIDE
         0x1F6DC...0x1F6DF, //   [W] So     [4] WIRELESS..RING BUOY
         0x1F6EB...0x1F6EC, //   [W] So     [2] AIRPLANE DEPARTURE..AIRPLANE ARRIVING
         0x1F6F4...0x1F6FC, //   [W] So     [9] SCOOTER..ROLLER SKATE
@@ -400,11 +351,10 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
         0x1F93C...0x1F945, //   [W] So    [10] WRESTLERS..GOAL NET
         0x1F947...0x1F9FF, //   [W] So   [185] FIRST PLACE MEDAL..NAZAR AMULET
         0x1FA70...0x1FA7C, //   [W] So    [13] BALLET SHOES..CRUTCH
-        0x1FA80...0x1FA88, //   [W] So     [9] YO-YO..FLUTE
-        0x1FA90...0x1FABD, //   [W] So    [46] RINGED PLANET..WING
-        0x1FABF...0x1FAC5, //   [W] So     [7] GOOSE..PERSON WITH CROWN
-        0x1FACE...0x1FADB, //   [W] So    [14] MOOSE..PEA POD
-        0x1FAE0...0x1FAE8, //   [W] So     [9] MELTING FACE..SHAKING FACE
+        0x1FA80...0x1FA8F, //   [W] So    [16] YO-YO..SHOVEL
+        0x1FA90...0x1FAC6, 0x1FAC8, 0x1FACD, // [W] So
+        0x1FACE...0x1FADC, 0x1FADF, // [W] So
+        0x1FAE0...0x1FAEA, 0x1FAEF, // [W] So
         0x1FAF0...0x1FAF8, //   [W] So     [9] HAND WITH INDEX FINGER AND THUMB CROSSED..RIGHTWARDS PUSHING HAND
         0x20000...0x2A6DF, //   [W] Lo [42720] CJK UNIFIED IDEOGRAPH-20000..CJK UNIFIED IDEOGRAPH-2A6DF
         0x2A6E0...0x2A6FF, //   [W] Cn    [32] <reserved-2A6E0>..<reserved-2A6FF>
@@ -760,12 +710,12 @@ struct GraphemeState {
 
         // Handle variation selectors
         if (s.vs15 || s.vs16) {
+            if (s.base_width == 0) return 0;
             if (s.base_width == 2) return 2;
             if (s.vs16) {
                 const cp = _.first_cp;
-                if ((cp >= 0x30 && cp <= 0x39) || cp == 0x23 || cp == 0x2A) return 1;
-                if (cp < 0x80) return 1;
-                return 2;
+                if (s.emoji_base && !((cp >= 0x30 && cp <= 0x39) || cp == 0x23 || cp == 0x2A)) return 2;
+                return s.base_width;
             }
             return 1;
         }
@@ -775,6 +725,7 @@ struct GraphemeState {
 
     static fn isEmojiBase(cp: u32): bool {
         // Note: ASCII fast path is handled in reset(), so cp >= 0x80 here
+        if (cp == 0x00A9 || cp == 0x00AE) return true;
 
         // Fast path: nothing below U+203C can be an emoji base
         if (cp < 0x203C) return false;
@@ -811,7 +762,7 @@ pub struct VisibleWidthExcludeAnsiColors {
     }
 
     pub static fn utf8(input: []const u8): usize {
-        return visible.visibleUTF8WidthFn(input, visible.visibleLatin1WidthExcludeANSIColors);
+        return visible.visibleUTF8WidthFn(input, true);
     }
 
     pub static fn utf16(input: []const u16, ambiguousAsWide: bool): usize {
@@ -837,7 +788,7 @@ pub struct VisibleWidth {
     }
 
     pub static fn utf8(input: []const u8): usize {
-        return visible.visibleUTF8WidthFn(input, visible.visibleLatin1Width);
+        return visible.visibleUTF8WidthFn(input, false);
     }
 
     pub static fn utf16(input: []const u16, ambiguousAsWide: bool): usize {
@@ -850,13 +801,16 @@ pub struct VisibleWidth {
 const osc_terms_u8: [5]u8 = [0x07, 0x9c, 0x1b, 0x18, 0x1a];
 const st_terms_u8: [4]u8 = [0x9c, 0x1b, 0x18, 0x1a];
 const ansi_introducers_u8: [7]u8 = [0x1b, 0x90, 0x98, 0x9b, 0x9d, 0x9e, 0x9f];
-const osc_terms_u16: [2]u16 = [0x07, 0x1b];
+const osc_terms_u16: [4]u16 = [0x07, 0x1b, 0x18, 0x1a];
+const st_terms_u16: [3]u16 = [0x1b, 0x18, 0x1a];
 
 const AnsiSeqState = enum {
+    none,
     got_esc,
     in_csi,
     in_osc,
     need_st,
+    in_nf,
 };
 
 pub struct visible {
@@ -1014,6 +968,30 @@ pub struct visible {
         return null;
     }
 
+    static fn scanCsiTermU16(slice: []const u16): usize? {
+        const stride = 8;
+        const MaskInt = u8;
+        let i: usize = 0;
+        const lo: @Vector(stride, u16) = @splat(0x40);
+        const range: @Vector(stride, u16) = @splat(0x7E - 0x40);
+        const esc_v: @Vector(stride, u16) = @splat(0x1b);
+        const can_v: @Vector(stride, u16) = @splat(0x18);
+        const sub_v: @Vector(stride, u16) = @splat(0x1a);
+
+        while (slice.len - i >= stride) : (i += stride) {
+            const chunk: @Vector(stride, u16) = unsafe { slice[i..][0..stride].* };
+            const shifted = chunk -% lo;
+            const hit = (shifted <= range) | (chunk == esc_v) | (chunk == can_v) | (chunk == sub_v);
+            const mask: MaskInt = @bitCast(@as(@Vector(stride, u1), @bitCast(hit)));
+            if (mask != 0) return i + @ctz(mask);
+        }
+        while (i < slice.len) : (i += 1) {
+            const c = slice[i];
+            if ((c -% 0x40 <= 0x7E - 0x40) || c == 0x1b || c == 0x18 || c == 0x1a) return i;
+        }
+        return null;
+    }
+
     pub static fn visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input_: []const u8, ambiguousAsWide: bool): usize {
         return visibleLatin1WidthExcludeANSIColorsImpl(input_, ambiguousAsWide);
     }
@@ -1023,27 +1001,44 @@ pub struct visible {
     }
 
     static fn visibleLatin1WidthExcludeANSIColorsImpl(input_: anytype, ambiguousAsWide: bool): usize {
+        let st: AnsiSeqState = .none;
+        return visibleLatin1WidthExcludeANSIColorsStateful(input_, &st, ambiguousAsWide);
+    }
+
+    static fn visibleLatin1WidthExcludeANSIColorsStateful(input_: []const u8, state_ptr: *AnsiSeqState, ambiguousAsWide: bool): usize {
         let length: usize = 0;
         let input = input_;
+        let resumed = state_ptr.* != .none;
 
-        while (i := scanLaneAnyOf(u8, &ansi_introducers_u8, input)) {
-            length += visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide);
-            input = input[i..];
-
-            let state: AnsiSeqState = switch (input[0]) {
-                0x1b => .got_esc,
-                0x9b => .in_csi,
-                0x9d => .in_osc,
-                else => .need_st,
-            };
-            if (state != .got_esc) {
-                input = input[1..];
+        while (true) {
+            let state: AnsiSeqState = undefined;
+            if (resumed) {
+                state = state_ptr.*;
+                resumed = false;
+            } else if (i := scanLaneAnyOf(u8, &ansi_introducers_u8, input)) {
+                length += visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide);
+                input = input[i..];
+                state = switch (input[0]) {
+                    0x1b => .got_esc,
+                    0x9b => .in_csi,
+                    0x9d => .in_osc,
+                    else => .need_st,
+                };
+                if (state != .got_esc) {
+                    input = input[1..];
+                }
+            } else {
+                state_ptr.* = .none;
+                break;
             }
 
             while (true) {
                 switch (state) {
                     .got_esc => {
-                        if (input.len < 2) return length;
+                        if (input.len < 2) {
+                            state_ptr.* = .got_esc;
+                            return length;
+                        }
                         const c = input[1];
                         switch (c) {
                             0x1b => {
@@ -1067,13 +1062,8 @@ pub struct visible {
                                 state = .need_st;
                             },
                             0x20...0x2f => {
-                                if (input.len < 3) return length;
-                                if (input[2] == 0x1b) {
-                                    input = input[2..];
-                                    continue;
-                                }
-                                input = input[3..];
-                                break;
+                                input = input[2..];
+                                state = .in_nf;
                             },
                             else => {
                                 if (c >= 0x30 && c <= 0x7e) {
@@ -1083,6 +1073,19 @@ pub struct visible {
                                 input = input[1..];
                                 break;
                             },
+                        }
+                    },
+                    .in_nf => {
+                        if (input.len == 0) {
+                            state_ptr.* = .in_nf;
+                            return length;
+                        }
+                        const c = input[0];
+                        if (c == 0x1b) {
+                            state = .got_esc;
+                        } else {
+                            input = input[1..];
+                            break;
                         }
                     },
                     .in_csi => {
@@ -1095,6 +1098,7 @@ pub struct visible {
                                 break;
                             }
                         } else {
+                            state_ptr.* = .in_csi;
                             return length;
                         }
                     },
@@ -1113,11 +1117,14 @@ pub struct visible {
                                 break;
                             }
                         } else {
+                            state_ptr.* = if (state == .in_osc) .in_osc else .need_st;
                             return length;
                         }
                     },
+                    .none => unreachable,
                 }
             }
+            state_ptr.* = .none;
         }
 
         length += visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide);
@@ -1125,11 +1132,16 @@ pub struct visible {
         return length;
     }
 
-    pub static fn visibleUTF8WidthFn(input: []const u8, comptime asciiFn: anytype): usize {
+    pub static fn visibleUTF8WidthFn(input: []const u8, comptime exclude_ansi: bool): usize {
         let bytes = input;
         let len: usize = 0;
+        let ansi_state: AnsiSeqState = .none;
         while (i := bun.strings.firstNonASCII(bytes)) {
-            len += asciiFn(bytes[0..i]);
+            if (comptime exclude_ansi) {
+                len += visibleLatin1WidthExcludeANSIColorsStateful(bytes[0..i], &ansi_state, false);
+            } else {
+                len += visibleLatin1Width(bytes[0..i]);
+            }
             const this_chunk = bytes[i..];
             const byte = this_chunk[0];
 
@@ -1143,12 +1155,45 @@ pub struct visible {
             ];
 
             const cp = if (skip > 1) decodeWTF8RuneTMultibyte(&cp_bytes, skip, u32, unicode_replacement) else unicode_replacement;
-            len += @as(usize, visibleCodepointWidth(cp, false));
-
             bytes = bytes[@min(i + skip, bytes.len)..];
+
+            if (comptime exclude_ansi) {
+                if (ansi_state != .none) {
+                    switch (ansi_state) {
+                        .in_osc, .need_st => {
+                            if (cp == 0x9c) ansi_state = .none;
+                            continue;
+                        },
+                        .in_csi, .in_nf => {
+                            ansi_state = .none;
+                            continue;
+                        },
+                        .got_esc => {
+                            ansi_state = .none;
+                            if (cp == 0x9c) continue;
+                        },
+                        .none => unreachable,
+                    }
+                } else if (cp == 0x9b) {
+                    ansi_state = .in_csi;
+                    continue;
+                } else if (cp == 0x9d) {
+                    ansi_state = .in_osc;
+                    continue;
+                } else if (cp == 0x90 || cp == 0x98 || cp == 0x9e || cp == 0x9f) {
+                    ansi_state = .need_st;
+                    continue;
+                }
+            }
+
+            len += @as(usize, visibleCodepointWidth(cp, false));
         }
 
-        len += asciiFn(bytes);
+        if (comptime exclude_ansi) {
+            len += visibleLatin1WidthExcludeANSIColorsStateful(bytes, &ansi_state, false);
+        } else {
+            len += visibleLatin1Width(bytes);
+        }
 
         return len;
     }
@@ -1219,6 +1264,8 @@ pub struct visible {
         let saw_1b = false;
         let saw_csi = false; // CSI: ESC [
         let saw_osc = false; // OSC: ESC ]
+        let need_st = false; // DCS/SOS/PM/APC: ESC P/X/^/_
+        let saw_nf = false; // nF escape sequence: ESC 0x20..0x2f
         let stretch_len: usize = 0;
 
         while (true) {
@@ -1227,7 +1274,7 @@ pub struct visible {
 
                 // Fast path: bulk ASCII processing when not in escape sequence
                 // ASCII chars are always their own graphemes, so we can count directly
-                if (idx > 0 && !saw_1b && !saw_csi && !saw_osc) {
+                if (idx > 0 && !saw_1b && !saw_csi && !saw_osc && !need_st && !saw_nf) {
                     // Find how much we can bulk process
                     // If stripping ANSI, stop at first ESC; otherwise process entire run
                     const bulk_end = if (exclude_ansi_colors)
@@ -1276,55 +1323,63 @@ pub struct visible {
                     // and only fires on visible codepoints, so the escape body bytes
                     // don't need per-byte processing here.
                     if (saw_csi) {
-                        // CSI final byte is in [0x40, 0x7E].
+                        // CSI final byte is in [0x40, 0x7E], or CAN/SUB/ESC abort.
                         const sub = input[j..idx];
-                        if (t := scanLaneInRange(u16, 0x40, 0x7E, sub)) {
-                            saw_1b = false;
+                        if (t := scanCsiTermU16(sub)) {
+                            saw_1b = sub[t] == 0x1b;
                             saw_csi = false;
                             stretch_len = 0;
                             prev = sub[t];
                             j += t + 1;
                             continue;
                         }
-                        // Terminator not in this ASCII run — stay in CSI state and
-                        // advance to end. The next outer iteration (or non-ASCII
-                        // codepoint handler) will continue parsing.
                         if (idx > j) prev = input[idx - 1];
                         break;
                     }
-                    if (saw_osc) {
-                        // OSC payload terminates at BEL (0x07) or ESC + '\\' (ST).
-                        // SIMD scan for either ESC or BEL — for ESC we then peek
-                        // the next byte to see if it's '\\'.
+                    if (saw_osc || need_st) {
                         const sub = input[j..idx];
-                        if (t := scanLaneAnyOf(u16, &osc_terms_u16, sub)) {
+                        const found = if (saw_osc) scanLaneAnyOf(u16, &osc_terms_u16, sub) else scanLaneAnyOf(u16, &st_terms_u16, sub);
+                        if (t := found) {
                             const term = sub[t];
-                            if (term == 0x07) {
+                            if (term == 0x07 || term == 0x18 || term == 0x1a) {
                                 saw_1b = false;
                                 saw_osc = false;
+                                need_st = false;
                                 stretch_len = 0;
-                                prev = 0x07;
+                                prev = term;
                                 j += t + 1;
                                 continue;
                             }
-                            // ESC found at offset t. Peek next byte for '\\' (ST).
                             if (j + t + 1 < idx && input[j + t + 1] == '\\') {
                                 saw_1b = false;
                                 saw_osc = false;
+                                need_st = false;
                                 stretch_len = 0;
                                 prev = '\\';
                                 j += t + 2;
                                 continue;
                             }
-                            // Lone ESC inside OSC — skip it and keep scanning. The
-                            // next outer iteration will SIMD-scan again from j+t+1.
+                            saw_osc = false;
+                            need_st = false;
+                            saw_1b = true;
                             prev = 0x1b;
                             j += t + 1;
                             continue;
                         }
-                        // Terminator not in this ASCII run — stay in OSC state.
                         if (idx > j) prev = input[idx - 1];
                         break;
+                    }
+                    if (saw_nf) {
+                        const c: u32 = input[j];
+                        j += 1;
+                        prev = c;
+                        if (c == 0x1b) {
+                            saw_nf = false;
+                            saw_1b = true;
+                        } else {
+                            saw_nf = false;
+                        }
+                        continue;
                     }
 
                     // Per-byte path for everything else.
@@ -1334,21 +1389,35 @@ pub struct visible {
 
                     if (saw_1b) {
                         if (cp == '[') {
+                            saw_1b = false;
                             saw_csi = true;
                             stretch_len = 0;
                             continue;
                         } else if (cp == ']') {
+                            saw_1b = false;
                             saw_osc = true;
                             stretch_len = 0;
                             continue;
+                        } else if (cp == 'P' || cp == 'X' || cp == '^' || cp == '_') {
+                            saw_1b = false;
+                            need_st = true;
+                            stretch_len = 0;
+                            continue;
                         } else if (cp == 0x1b) {
-                            // Another ESC - this one starts a new potential sequence
-                            // Keep saw_1b = true, don't add width (ESC is control char anyway)
+                            continue;
+                        } else if (cp == 0x18 || cp == 0x1a) {
+                            saw_1b = false;
+                            continue;
+                        } else if (cp >= 0x20 && cp <= 0x2f) {
+                            saw_1b = false;
+                            saw_nf = true;
+                            continue;
+                        } else if (cp >= 0x30 && cp <= 0x7e) {
+                            saw_1b = false;
                             continue;
                         }
-                        len += @as(usize, visibleCodepointWidth(cp, ambiguousAsWide));
                         saw_1b = false;
-                        continue;
+                        j -= 1;
                     }
                     if (!exclude_ansi_colors || cp != 0x1b) {
                         if (prev_ := prev_visible) {
@@ -1370,7 +1439,7 @@ pub struct visible {
                 }
                 // Only add stretch_len if we completed the escape sequence
                 // (unterminated sequences should not contribute to width)
-                if (!saw_csi && !saw_osc) {
+                if (!saw_csi && !saw_osc && !need_st && !saw_nf) {
                     len += stretch_len;
                 }
                 stretch_len = 0;
@@ -1385,34 +1454,47 @@ pub struct visible {
             defer prev = cp;
 
             // Handle non-ASCII characters inside escape sequences
-            if (saw_osc) {
-                // In OSC sequence, look for BEL (0x07) or C1 ST (0x9C). The
-                // 7-bit ST (ESC \) only uses ASCII chars and is handled above.
-                // Non-ASCII chars inside OSC should not contribute to width.
-                if (cp == 0x07 || cp == 0x9c) {
+            if (saw_osc || need_st) {
+                if ((saw_osc && cp == 0x07) || cp == 0x9c) {
                     saw_1b = false;
                     saw_osc = false;
+                    need_st = false;
                     stretch_len = 0;
                 }
                 continue;
             }
             if (saw_csi) {
-                // CSI sequences should only contain ASCII parameters and final bytes
-                // Non-ASCII char ends the CSI sequence abnormally - don't count it
-                saw_1b = false;
-                saw_csi = true;
-                stretch_len = 0;
+                if (cp == 0x9c) {
+                    saw_1b = false;
+                    saw_csi = false;
+                    stretch_len = 0;
+                }
+                continue;
+            }
+            if (saw_nf) {
+                saw_nf = false;
                 continue;
             }
             if (saw_1b) {
                 // ESC followed by non-ASCII - not a valid sequence start
                 saw_1b = false;
+                if (cp == 0x9c) continue;
                 // Don't count this char as part of escape, treat normally below
             }
-            if (exclude_ansi_colors && cp == 0x9b) {
-                saw_csi = true;
-                stretch_len = 0;
-                continue;
+            if (exclude_ansi_colors) {
+                if (cp == 0x9b) {
+                    saw_csi = true;
+                    stretch_len = 0;
+                    continue;
+                } else if (cp == 0x9d) {
+                    saw_osc = true;
+                    stretch_len = 0;
+                    continue;
+                } else if (cp == 0x90 || cp == 0x98 || cp == 0x9e || cp == 0x9f) {
+                    need_st = true;
+                    stretch_len = 0;
+                    continue;
+                }
             }
 
             if (prev_ := prev_visible) {
@@ -1445,35 +1527,64 @@ pub struct visible {
             const run_start = unsafe { @intFromPtr(input.ptr) - @intFromPtr(input_.ptr) };
             if (stop := utf8WalkRun(input_, run_start, esc, max_width, &w)) return stop;
             input = input[esc..];
-            // Same CSI/OSC skip as visibleLatin1WidthExcludeANSIColors.
             if (input.len < 2) return input_.len;
-            if (input[1] == '[') {
-                if (input.len < 3) return input_.len;
-                input = input[2..];
-                if (t := scanLaneInRange(u8, 0x40, 0x7E, input)) {
-                    input = input[t + 1 ..];
-                } else return input_.len;
-            } else if (input[1] == ']') {
-                input = input[2..];
-                while (true) {
-                    if (t := scanLaneAnyOf(u8, &osc_terms_u8, input)) {
-                        const term = input[t];
-                        if (term == 0x07 || term == 0x9c || term == 0x18 || term == 0x1a) {
+            const c = input[1];
+            switch (c) {
+                0x1b => {
+                    input = input[1..];
+                },
+                0x18, 0x1a, 0x9c => {
+                    input = input[2..];
+                },
+                '[' => {
+                    input = input[2..];
+                    if (t := scanCsiTermU8(input)) {
+                        if (input[t] == 0x1b) {
+                            input = input[t..];
+                        } else {
+                            input = input[t + 1 ..];
+                        }
+                    } else return input_.len;
+                },
+                ']', 'P', 'X', '^', '_' => {
+                    const is_osc = c == ']';
+                    input = input[2..];
+                    while (true) {
+                        const found = if (is_osc) scanLaneAnyOf(u8, &osc_terms_u8, input) else scanLaneAnyOf(u8, &st_terms_u8, input);
+                        if (t := found) {
+                            const term = input[t];
+                            if (term == 0x1b) {
+                                if (t + 1 < input.len && input[t + 1] == '\\') {
+                                    input = input[t + 2 ..];
+                                    break;
+                                }
+                                input = input[t..];
+                                break;
+                            }
                             input = input[t + 1 ..];
                             break;
-                        }
-                        if (t + 1 < input.len && input[t + 1] == '\\') {
-                            input = input[t + 2 ..];
+                        } else {
+                            input = input[input.len..];
                             break;
                         }
-                        input = input[t + 1 ..];
-                    } else {
-                        input = input[input.len..];
-                        break;
                     }
-                }
-            } else {
-                input = input[1..];
+                },
+                0x20...0x2f => {
+                    input = input[2..];
+                    while (input.len > 0 && input[0] >= 0x20 && input[0] <= 0x2f) {
+                        input = input[1..];
+                    }
+                    if (input.len > 0 && input[0] != 0x1b) {
+                        input = input[1..];
+                    }
+                },
+                else => {
+                    if (c >= 0x30 && c <= 0x7e) {
+                        input = input[2..];
+                    } else {
+                        input = input[1..];
+                    }
+                },
             }
         }
         const run_start = unsafe { @intFromPtr(input.ptr) - @intFromPtr(input_.ptr) };

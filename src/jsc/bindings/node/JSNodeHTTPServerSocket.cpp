@@ -15,6 +15,9 @@
 
 extern "C" void Bun__NodeHTTPResponse_setClosed(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_onClose(void* zigResponse, JSC::EncodedJSValue jsValue);
+extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
+extern "C" bool Bun__NodeHTTPResponse_activatePipeline(void* zigResponse, bool isConnectionClose, bool fromAncientRequest);
+extern "C" bool Bun__NodeHTTPResponse_isClosedOrCompleted(void* zigResponse);
 extern "C" void us_socket_free_stream_buffer(us_socket_stream_buffer_t* streamBuffer);
 extern "C" uint64_t uws_res_get_remote_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
 extern "C" uint64_t uws_res_get_local_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
@@ -166,7 +169,53 @@ void JSNodeHTTPServerSocket::detach()
 {
     this->m_duplex.clear();
     this->currentResponseObject.clear();
+    this->clearPipelinedResponses();
     this->strongThis.clear();
+}
+
+void JSNodeHTTPServerSocket::enqueuePipelinedResponse(JSC::VM& vm, WebCore::JSNodeHTTPResponse* response)
+{
+    if (!response)
+        return;
+    this->pipelineQueue.append(JSC::WriteBarrier<WebCore::JSNodeHTTPResponse>(vm, this, response));
+}
+
+void JSNodeHTTPServerSocket::clearPipelinedResponses()
+{
+    for (auto& entry : this->pipelineQueue) {
+        if (auto* res = entry.get(); res != nullptr && res->m_ctx != nullptr) {
+            Bun__NodeHTTPResponse_markDisplaced(res->m_ctx);
+        }
+    }
+    this->pipelineQueue.clear();
+}
+
+bool JSNodeHTTPServerSocket::startPipelinedResponse(JSC::VM& vm, WebCore::JSNodeHTTPResponse* response, bool isConnectionClose, bool fromAncientRequest)
+{
+    if (!response || !response->m_ctx || this->isClosed() || this->upgraded) {
+        return false;
+    }
+
+    while (!this->pipelineQueue.isEmpty()) {
+        auto* head = this->pipelineQueue.first().get();
+        if (head == response) {
+            this->pipelineQueue.removeAt(0);
+            if (auto* prev = this->currentResponseObject.get(); prev != nullptr && prev != response && prev->m_ctx != nullptr) {
+                Bun__NodeHTTPResponse_markDisplaced(prev->m_ctx);
+            }
+            if (!Bun__NodeHTTPResponse_activatePipeline(response->m_ctx, isConnectionClose, fromAncientRequest)) {
+                return false;
+            }
+            this->currentResponseObject.set(vm, this, response);
+            return true;
+        }
+        if (!head || !head->m_ctx || Bun__NodeHTTPResponse_isClosedOrCompleted(head->m_ctx)) {
+            this->pipelineQueue.removeAt(0);
+            continue;
+        }
+        return false;
+    }
+    return false;
 }
 
 void JSNodeHTTPServerSocket::onClose()
@@ -175,6 +224,7 @@ void JSNodeHTTPServerSocket::onClose()
     if (auto* res = this->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
         Bun__NodeHTTPResponse_setClosed(res->m_ctx);
     }
+    this->clearPipelinedResponses();
 
     // This function can be called during GC!
     Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(this->globalObject());
@@ -189,9 +239,10 @@ void JSNodeHTTPServerSocket::onClose()
     WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
 
     if (scriptExecutionContext) {
-        scriptExecutionContext->postTask([self = this](ScriptExecutionContext& context) {
+        auto& vm = globalObject->vm();
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this)](ScriptExecutionContext& context) {
             auto* globalObject = defaultGlobalObject(context.globalObject());
-            auto* thisObject = self;
+            auto* thisObject = protectedThis.get();
             auto* callbackObject = thisObject->functionToCallOnClose.get();
             if (!callbackObject) {
                 if (auto* res = thisObject->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
@@ -201,7 +252,7 @@ void JSNodeHTTPServerSocket::onClose()
                 return;
             }
             MarkedArgumentBuffer args;
-            EnsureStillAliveScope ensureStillAlive(self);
+            EnsureStillAliveScope ensureStillAlive(thisObject);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
                 if (auto* res = thisObject->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
@@ -212,6 +263,11 @@ void JSNodeHTTPServerSocket::onClose()
             }
             thisObject->detach();
         });
+    } else {
+        if (auto* res = this->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
+            Bun__NodeHTTPResponse_onClose(res->m_ctx, JSValue::encode(res));
+        }
+        this->detach();
     }
 }
 
@@ -243,15 +299,16 @@ void JSNodeHTTPServerSocket::onDrain()
     WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
 
     if (scriptExecutionContext) {
-        scriptExecutionContext->postTask([self = this](ScriptExecutionContext& context) {
+        auto& vm = globalObject->vm();
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this)](ScriptExecutionContext& context) {
             auto* globalObject = defaultGlobalObject(context.globalObject());
-            auto* thisObject = self;
+            auto* thisObject = protectedThis.get();
             auto* callbackObject = thisObject->functionToCallOnDrain.get();
             if (!callbackObject) {
                 return;
             }
             MarkedArgumentBuffer args;
-            EnsureStillAliveScope ensureStillAlive(self);
+            EnsureStillAliveScope ensureStillAlive(thisObject);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
                 callStoredCallback(globalObject, callbackObject, thisObject, args);
@@ -285,9 +342,9 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
 
     if (vm.heap.currentThreadIsDoingGCWork()) {
         gcProtect(chunk);
-        scriptExecutionContext->postTask([self = this, chunk = chunk, last = last](ScriptExecutionContext& context) {
+        scriptExecutionContext->postTask([protectedThis = JSC::Strong<JSNodeHTTPServerSocket>(vm, this), chunk = chunk, last = last](ScriptExecutionContext& context) {
             auto* globalObject = defaultGlobalObject(context.globalObject());
-            auto* thisObject = self;
+            auto* thisObject = protectedThis.get();
             auto* callbackObject = thisObject->functionToCallOnData.get();
             EnsureStillAliveScope ensureChunkStillAlive(chunk);
             gcUnprotect(chunk);
@@ -298,7 +355,7 @@ void JSNodeHTTPServerSocket::onData(const char* data, int length, bool last)
             MarkedArgumentBuffer args;
             args.append(chunk);
             args.append(JSC::jsBoolean(last));
-            EnsureStillAliveScope ensureStillAlive(self);
+            EnsureStillAliveScope ensureStillAlive(thisObject);
 
             if (globalObject->scriptExecutionStatus(globalObject, thisObject) == ScriptExecutionStatus::Running) {
                 callStoredCallback(globalObject, callbackObject, thisObject, args);
@@ -344,6 +401,9 @@ void JSNodeHTTPServerSocket::visitChildrenImpl(JSCell* cell, Visitor& visitor)
     visitor.append(fn->m_remoteAddress);
     visitor.append(fn->m_localAddress);
     visitor.append(fn->m_duplex);
+    for (auto& entry : fn->pipelineQueue) {
+        visitor.append(entry);
+    }
 }
 
 DEFINE_VISIT_CHILDREN(JSNodeHTTPServerSocket);
@@ -351,7 +411,13 @@ DEFINE_VISIT_CHILDREN(JSNodeHTTPServerSocket);
 template<bool SSL>
 static JSNodeHTTPServerSocket* getNodeHTTPServerSocket(us_socket_t* socket)
 {
+    if (!socket) {
+        return nullptr;
+    }
     auto* httpResponseData = (uWS::HttpResponseData<SSL>*)us_socket_ext(socket);
+    if (!httpResponseData) {
+        return nullptr;
+    }
     return reinterpret_cast<JSNodeHTTPServerSocket*>(httpResponseData->socketData);
 }
 

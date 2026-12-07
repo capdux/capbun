@@ -377,6 +377,10 @@ void *us_socket_group_connect(us_socket_group_r group, unsigned char kind,
     struct ssl_ctx_st *ssl_ctx, const char *host, int port, int options,
     int socket_ext_size, int *is_connecting)
     __attribute__((nonnull(1, 4, 8)));  /* ssl_ctx nullable */
+struct us_socket_t *us_socket_group_connect_fd(us_socket_group_r group, unsigned char kind,
+    struct ssl_ctx_st *ssl_ctx, LIBUS_SOCKET_DESCRIPTOR fd, const char *host, int port, int options,
+    int socket_ext_size, int *has_dns_resolved)
+    __attribute__((nonnull(1, 5, 9)));  /* ssl_ctx nullable */
 struct us_socket_t *us_socket_group_connect_unix(us_socket_group_r group,
     unsigned char kind, struct ssl_ctx_st *ssl_ctx,
     const char *server_path, size_t pathlen, int options, int socket_ext_size)

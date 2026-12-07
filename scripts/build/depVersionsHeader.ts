@@ -117,7 +117,9 @@ export function generateDepVersionsHeader(cfg: Config): string {
     "",
   ];
 
-  mkdirSync(cfg.buildDir, { recursive: true });
+  mkdirSync(cfg.buildDir, {
+    recursive: true,
+  });
   writeIfChanged(outPath, lines.join("\n"));
   return outPath;
 }

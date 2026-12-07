@@ -28,8 +28,8 @@ pub struct JUnitTotals {
 
 pub struct SortCtx {
     keys: []const []const u8,
-    pub fn lessThan(ctx: SortCtx, a: usize, b: usize): bool {
-        return std.mem.lessThan(u8, ctx.keys[a], ctx.keys[b]);
+    fn lessThan(a: usize, b: usize): bool {
+        return std.mem.lessThan(u8, _.keys[a], _.keys[b]);
     }
 }
 
@@ -39,6 +39,13 @@ pub struct FileCoverage {
     fnh: u32 = 0,
     /// 1-based line number -> summed hit count.
     da: std.AutoArrayHashMapUnmanaged(u32, u32) = .empty,
+    /// 0-based function index -> whether any worker executed it.
+    fn_hits: std.AutoArrayHashMapUnmanaged(u32, bool) = .empty,
+
+    fn deinit(*_, alloc: std.mem.Allocator) {
+        _.da.deinit(alloc);
+        _.fn_hits.deinit(alloc);
+    }
 
     fn lh(): u32 {
         let n: u32 = 0;
@@ -150,6 +157,7 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
             .err => continue,
         };
         let cur: (*FileCoverage)? = null;
+        let last_fc: (*FileCoverage)? = null;
         let lines = std.mem.splitScalar(u8, data, 10);
         while (raw := lines.next()) {
             const line = std.mem.trimEnd(u8, raw, "\r");
@@ -161,8 +169,17 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
                     gop.value_ptr.* = FileCoverage{ path: gop.key_ptr.* };
                 }
                 cur = gop.value_ptr;
+                last_fc = gop.value_ptr;
             } else if (bun.strings.eqlComptime(line, "end_of_record")) {
                 cur = null;
+            } else if (bun.strings.hasPrefixComptime(line, "#FN:")) {
+                if (fc := cur ?? last_fc) {
+                    let parts = std.mem.splitScalar(u8, line[4..], 44);
+                    const fn_idx = std.fmt.parseInt(u32, parts.next() ?? continue, 10) catch continue;
+                    const hit = (std.fmt.parseInt(u32, parts.next() ?? continue, 10) catch continue) != 0;
+                    let gop = bun.handleOom(fc.fn_hits.getOrPut(arena_alloc, fn_idx));
+                    gop.value_ptr.* = if (gop.found_existing) (gop.value_ptr.* || hit) else hit;
+                }
             } else if (fc := cur) {
                 if (bun.strings.hasPrefixComptime(line, "DA:")) {
                     let parts = std.mem.splitScalar(u8, line[3..], 44);
@@ -181,6 +198,17 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
 
     if (by_file.count() == 0) return;
 
+    for (*fc of by_file.values()) {
+        if (fc.fn_hits.count() > 0) {
+            fc.fnf = @max(fc.fnf, @as(u32, @intCast(fc.fn_hits.count())));
+            let hits: u32 = 0;
+            for (h of fc.fn_hits.values()) {
+                hits += @intFromBool(h);
+            }
+            fc.fnh = @max(fc.fnh, hits);
+        }
+    }
+
     // Stable output order.
     by_file.sort(SortCtx{ keys: by_file.keys() });
 
@@ -191,7 +219,9 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
             always_return_none: true,
         });
         let path_buf: bun.PathBuffer = undefined;
-        const out_path = bun.path.joinAbsStringBufZ(bun.fs.FileSystem.instance.top_level_dir, &path_buf, &.{ opts.reports_directory, "lcov.info" }, .auto);
+        const joined_path = bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, path_buf[0 .. path_buf.len - 1], &.{ opts.reports_directory, "lcov.info" }, .auto) ?? err_blk: { Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write merged lcov.info", {}); bun.Global.exit(1); };
+        path_buf[joined_path.len] = 0;
+        const out_path = path_buf[0..joined_path.len :0];
         switch (bun.sys.File.openat(.cwd(), out_path, bun.O.CREAT | bun.O.WRONLY | bun.O.TRUNC | bun.O.CLOEXEC, 0o644)) {
             .err => |e| Output.err(.lcovCoverageError, "Failed to write merged lcov.info\n{f}", .{e}),
             .result => |f| {

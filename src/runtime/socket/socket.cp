@@ -5,16 +5,13 @@ import _Handlers from "./Handlers.zig";
 import _Listener from "./Listener.zig";
 import tls_socket_functions from "./tls_socket_functions.zig";
 import _h2_frame_parser from "../api/bun/h2_frame_parser.zig";
-
 pub const SocketAddress = _SocketAddress;
-
 fn unwrapBracketedIPv6(raw: string): string {
     if (raw.len > 2 && raw[0] == '[' && raw[raw.len - 1] == ']' && (std.net.Ip6Address.parse(raw[1 .. raw.len - 1], 0) catch null) != null) {
         return raw[1 .. raw.len - 1];
     }
     return raw;
 }
-
 fn JSSocketType(comptime ssl: bool): type {
     if (!ssl) {
         return jsc.Codegen.JSTCPSocket;
@@ -22,9 +19,7 @@ fn JSSocketType(comptime ssl: bool): type {
         return jsc.Codegen.JSTLSSocket;
     }
 }
-
 let alpn_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
-
 fn getALPNExDataIndex(): c_int {
     const existing = alpn_ex_data_idx_val.load(.acquire);
     if (existing >= 0) return existing;
@@ -34,78 +29,122 @@ fn getALPNExDataIndex(): c_int {
     }
     return alpn_ex_data_idx_val.load(.acquire);
 }
-
+fn attachALPN(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) {
+    if (tls.protos == null && !tls.alpn_callback.has()) return;
+    if (is_server) {
+        * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), tls);
+        BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
+    } else if (protos := tls.protos) {
+        * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
+    }
+}
 @c
 pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: *!?): c_int {
     const ex_data = BoringSSL.SSL_get_ex_data(ssl, getALPNExDataIndex());
     if (ex_data == null) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
     const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
-    if (protos := this_ptr.protos) {
-        if (protos.len == 0) {
-            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+    if (cb := this_ptr.alpn_callback.get()) {
+        const h = this_ptr.handlers ?? return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        const g = h.globalObject;
+        const in_slice: []const u8 = if (unsafe { @intFromPtr(in_buf) != 0 } && inlen > 0) unsafe { in_buf[0..inlen] } else "";
+        const proto_array = jsc.JSValue.createEmptyArray(g, 0) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+        let off: usize = 0;
+        let idx: u32 = 0;
+        while (off < in_slice.len) {
+            const plen: usize = @as(usize, in_slice[off]);
+            off += 1;
+            if (off + plen > in_slice.len) break;
+            const p_js = bun.String.createUTF8ForJS(g, in_slice[off .. off + plen]) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            proto_array.putIndex(g, idx, p_js) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            idx += 1;
+            off += plen;
         }
+        let js_sn = jsc.JSValue.js_undefined;
+        if (sn := BoringSSL.SSL_get_servername(ssl, BoringSSL.TLSEXT_NAMETYPE_host_name)) {
+            js_sn = bun.String.createUTF8ForJS(g, std.mem.span(sn)) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+        }
+        const arg_obj = jsc.JSValue.createEmptyObject(g, 2);
+        arg_obj.put(g, ZigString.static("servername"), js_sn);
+        arg_obj.put(g, ZigString.static("protocols"), proto_array);
+        const args = [ arg_obj ];
+        const result = cb.call(g, .js_undefined, &args) catch e => {
+            g.reportActiveExceptionAsUnhandled(e);
+            return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+        };
+        if (result.isUndefinedOrNull()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        if (!result.isString()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+        let sel = result.toSlice(g, bun.default_allocator) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+        const _guard_sel = DeinitGuard<@TypeOf(sel)>{ ptr: unsafe { &sel } };
+        const sel_bytes = sel.slice();
+        let m_off: usize = 0;
+        while (m_off < in_slice.len) {
+            const plen: usize = @as(usize, in_slice[m_off]);
+            m_off += 1;
+            if (m_off + plen > in_slice.len) break;
+            const cand = in_slice[m_off .. m_off + plen];
+            if (std.mem.eql(u8, cand, sel_bytes)) {
+                unsafe {
+                    out[0] = bun.cast([*c]const u8, cand.ptr);
+                    outlen[0] = @as(u8, @intCast(plen));
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_OK;
+            }
+            m_off += plen;
+        }
+        return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+    }
+    if (protos := this_ptr.protos) {
+        if (protos.len == 0) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
         const status = BoringSSL.SSL_select_next_proto(bun.cast([*c][*c]u8, out), outlen, protos.ptr, @as(c_uint, @intCast(protos.len)), in_buf, inlen);
         return if (status == BoringSSL.OPENSSL_NPN_NEGOTIATED) BoringSSL.SSL_TLSEXT_ERR_OK else BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
-    } else {
-        return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     }
+    return BoringSSL.SSL_TLSEXT_ERR_NOACK;
 }
-
 pub const Handlers = _Handlers;
 pub const SocketConfig = Handlers.SocketConfig;
-
 pub const Listener = _Listener;
 pub const WindowsNamedPipeContext = if (Environment.isWindows) @import("./WindowsNamedPipeContext.zig") else void;
-
 pub struct DerefGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.deref(); }
     }
 }
-
 pub struct SSLSessionGuard {
     ptr: *BoringSSL.SSL_SESSION!,
     ~init() {
         BoringSSL.SSL_SESSION_free(_.ptr);
     }
 }
-
 pub type SessionOpt = (*BoringSSL.SSL_SESSION)?;
 pub const SessionOnNewSessionFn = *const fn (*!?, SessionOpt) callconv(.c) void;
 pub const SessionOnFreeFn = *const fn (*!?) callconv(.c) void;
-
 extern fn us_ssl_set_session_sink(
     ssl: *BoringSSL.SSL!,
     owner: *!?,
     on_new_session: SessionOnNewSessionFn?,
     on_free: SessionOnFreeFn?,
 );
-
 pub struct StoredVerifyError {
     code: []u8,
     reason: []u8,
-
     pub fn deinit(*_) {
         default_allocator.free(_.code);
         default_allocator.free(_.reason);
     }
 }
-
 fn tlsTrueDefaults(vm: *jsc.VirtualMachine, is_server: bool): jsc.API.ServerConfig.SSLConfig {
     let cfg = jsc.API.ServerConfig.SSLConfig.zero;
     cfg.reject_unauthorized = @intFromBool(is_server || vm.getTLSRejectUnauthorized());
     return cfg;
 }
-
 fn resolveRejectUnauthorized(vm: *jsc.VirtualMachine, cfg_opt: OptSSLConfig, is_server: bool): bool {
     if (cfg := cfg_opt) {
         return (!is_server || cfg.request_cert != 0) && cfg.reject_unauthorized != 0;
     }
     return !is_server && vm.getTLSRejectUnauthorized();
 }
-
 fn upgradeRejectPolicy(vm: *jsc.VirtualMachine, cfg_opt: OptSSLConfig, is_server: bool, ctx: (*BoringSSL.SSL_CTX)?): bool {
     if (cfg_opt == null && is_server) {
         if (c := ctx) {
@@ -116,7 +155,6 @@ fn upgradeRejectPolicy(vm: *jsc.VirtualMachine, cfg_opt: OptSSLConfig, is_server
     }
     return resolveRejectUnauthorized(vm, cfg_opt, is_server);
 }
-
 pub struct OptDerefGuard<T> {
     ptr: (*T!)? = null,
     ~init() {
@@ -125,14 +163,12 @@ pub struct OptDerefGuard<T> {
         }
     }
 }
-
 pub struct MarkInactiveGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.markInactive(); }
     }
 }
-
 pub struct FreeSliceGuard<T> {
     alloc: std.mem.Allocator,
     slice: []const T,
@@ -140,7 +176,6 @@ pub struct FreeSliceGuard<T> {
         _.alloc.free(_.slice);
     }
 }
-
 pub struct HandlersScopeGuard<T, S> {
     socket: *T!,
     scope: S,
@@ -159,14 +194,12 @@ pub struct HandlersScopeGuard<T, S> {
         }
     }
 }
-
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.deinit(); }
     }
 }
-
 pub struct CondDeinitGuard<T> {
     ptr: *T!,
     active: bool = true,
@@ -176,7 +209,6 @@ pub struct CondDeinitGuard<T> {
         }
     }
 }
-
 pub struct OptValDeinitGuard<T> {
     val: T? = null,
     ~init() {
@@ -185,7 +217,6 @@ pub struct OptValDeinitGuard<T> {
         }
     }
 }
-
 pub struct SSLCTXGuard {
     ctx: (*BoringSSL.SSL_CTX)? = null,
     ~init() {
@@ -194,7 +225,6 @@ pub struct SSLCTXGuard {
         }
     }
 }
-
 pub struct SSLErrClearGuard {
     has_err: bool,
     ~init() {
@@ -203,7 +233,6 @@ pub struct SSLErrClearGuard {
         }
     }
 }
-
 fn readErrorFromCloseCode(code: c_int): bun.sys.Error {
     if (!Environment.isWindows) {
         return bun.sys.Error.fromCodeInt(code, .read);
@@ -220,7 +249,6 @@ fn readErrorFromCloseCode(code: c_int): bun.sys.Error {
         .syscall = .read,
     };
 }
-
 pub fn NewSocket(comptime ssl: bool): type {
     return struct {
         const This = @This();
@@ -228,17 +256,13 @@ pub fn NewSocket(comptime ssl: bool): type {
         pub const toJS = js.toJS;
         pub const fromJS = js.fromJS;
         pub const fromJSDirect = js.fromJSDirect;
-
         pub const new = bun.TrivialNew(@This());
-
         const RefCount = bun.ptr.RefCount(@This(), "ref_count", deinit, .{});
         pub const ref = RefCount.ref;
         pub const deref = RefCount.deref;
-
         pub const Socket = uws.NewSocketHandler(ssl);
         socket: Socket,
         owned_ssl_ctx: (*BoringSSL.SSL_CTX)? = null,
-
         flags: Flags = .{},
         ref_count: RefCount,
         handlers: (*Handlers)?,
@@ -247,35 +271,37 @@ pub fn NewSocket(comptime ssl: bool): type {
         ref_pollref_on_connect: bool = true,
         connection: Listener.UnixOrHost? = null,
         protos: ([]const u8)?,
+        alpn_callback: jsc.Strong.Optional = .empty,
         server_name: ([]const u8)? = null,
         verify_error: StoredVerifyError? = null,
         buffered_data_for_node_net: bun.ByteList = .{},
         bytes_written: u64 = 0,
-
         native_callback: NativeCallbacks = .none,
         twin: (*This)? = null,
         test_isolation_generation: u32 = 0,
-
+        bound_fd: bun.FD? = null,
+        fn closeBoundFd(*_) {
+            if (fd := _.bound_fd) {
+                _.bound_fd = null;
+                fd.close();
+            }
+        }
         pub fn memoryCost(*_): usize {
             const ssl_cost: usize = if (ssl && !_.flags.bypass_tls) 40 * 1024 else 0;
             return @sizeOf(This) + _.buffered_data_for_node_net.cap + ssl_cost;
         }
-
         pub fn attachNativeCallback(*_, callback: NativeCallbacks): bool {
             if (_.native_callback != .none) return false;
             _.native_callback = callback;
-
             switch (callback) {
                 .h2 h2 => h2.ref(),
                 .none => {},
             }
             return true;
         }
-
         pub fn detachNativeCallback(*_) {
             const native_callback = _.native_callback;
             _.native_callback = .none;
-
             switch (native_callback) {
                 .h2 h2 => {
                     h2.onNativeClose();
@@ -284,18 +310,15 @@ pub fn NewSocket(comptime ssl: bool): type {
                 .none => {},
             }
         }
-
         pub fn doConnect(*_, connection: Listener.UnixOrHost): ! {
             _.ref();
             const _deref_guard = DerefGuard<This>{ ptr: _ };
-
             const vm = _.getHandlers().vm;
             _.test_isolation_generation = vm.test_isolation_generation;
             const group = vm.rareData().bunConnectGroup(vm, ssl);
             const kind: uws.SocketKind = if (ssl) .bun_socket_tls else .bun_socket_tcp;
             const flags: i32 = if (_.flags.allow_half_open) uws.LIBUS_SOCKET_ALLOW_HALF_OPEN else 0;
             const ssl_ctx: (*uws.SslCtx)? = if (ssl) _.owned_ssl_ctx else null;
-
             switch (connection) {
                 .host host => {
                     let sf = std.heap.stackFallback(1024, bun.default_allocator);
@@ -303,18 +326,25 @@ pub fn NewSocket(comptime ssl: bool): type {
                     const clean = unwrapBracketedIPv6(host.host);
                     const hostz = bun.handleOom(alloc.dupeZ(u8, clean));
                     const _hostz_guard = FreeSliceGuard<u8>{ alloc: alloc, slice: hostz };
-
                     const ThisPtr = @FieldType(struct { p: *This }, "p");
-                    switch (group.connect(kind, ssl_ctx, hostz, host.port, flags, @sizeOf(OpaquePtr))) {
-                        .failed => return error.FailedToOpenSocket,
-                        .socket s => {
-                            s.ext(ThisPtr).* = _;
-                            _.socket = Socket.from(s);
-                        },
-                        .connecting conn_socket => {
-                            conn_socket.ext(ThisPtr).* = _;
-                            _.socket = Socket.fromConnecting(conn_socket);
-                        },
+                    if (bound_fd := _.bound_fd) {
+                        _.bound_fd = null;
+                        const s = group.connectWithFd(kind, ssl_ctx, bound_fd, hostz, host.port, flags, @sizeOf(OpaquePtr)) ??
+                            return error.FailedToOpenSocket;
+                        s.ext(ThisPtr).* = _;
+                        _.socket = Socket.from(s);
+                    } else {
+                        switch (group.connect(kind, ssl_ctx, hostz, host.port, flags, @sizeOf(OpaquePtr))) {
+                            .failed => return error.FailedToOpenSocket,
+                            .socket s => {
+                                s.ext(ThisPtr).* = _;
+                                _.socket = Socket.from(s);
+                            },
+                            .connecting conn_socket => {
+                                conn_socket.ext(ThisPtr).* = _;
+                                _.socket = Socket.fromConnecting(conn_socket);
+                            },
+                        }
                     }
                 },
                 .unix u => {
@@ -323,7 +353,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                     const alloc = sf.get();
                     const pathz = bun.handleOom(alloc.dupeZ(u8, u));
                     const _pathz_guard = FreeSliceGuard<u8>{ alloc: alloc, slice: pathz };
-
                     const s = group.connectUnix(kind, ssl_ctx, pathz, flags, @sizeOf(OpaquePtr)) ??
                         return error.FailedToOpenSocket;
                     s.ext(ThisPtr).* = _;
@@ -339,11 +368,9 @@ pub fn NewSocket(comptime ssl: bool): type {
                 },
             }
         }
-
         pub static fn constructor(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!*This {
             return globalObject.throw("Cannot construct Socket", .{});
         }
-
         pub fn resumeFromJS(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return JSValue.js_undefined;
@@ -352,7 +379,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (_.flags.is_paused) _.flags.is_paused = !_.socket.resumeStream();
             return JSValue.js_undefined;
         }
-
         pub fn pauseFromJS(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return JSValue.js_undefined;
@@ -361,13 +387,10 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (!_.flags.is_paused) _.flags.is_paused = _.socket.pauseStream();
             return JSValue.js_undefined;
         }
-
         pub fn setKeepAlive(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             const args = callframe.arguments_old(2);
-
             const enabled: bool = if (args.len >= 1) args.ptr[0].toBoolean() else false;
-
             // `initialDelay` is documented in milliseconds; TCP_KEEPIDLE is seconds.
             const initialDelayMs: u32 = if (args.len > 1)
                 @intCast(globalThis.validateIntegerRange(args.ptr[1], i32, 0, .{ .min = 0, .field_name = "initialDelay" })?)
@@ -375,21 +398,16 @@ pub fn NewSocket(comptime ssl: bool): type {
                 0;
             const initialDelay = initialDelayMs / 1000;
             log("setKeepAlive({}, {})", .{ enabled, initialDelay });
-
             return JSValue.jsBoolean(_.socket.setKeepAlive(enabled, initialDelay));
         }
-
         pub fn setNoDelay(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             * = globalThis;
-
             const args = callframe.arguments_old(1);
             const enabled: bool = if (args.len >= 1) args.ptr[0].toBoolean() else true;
             log("setNoDelay({})", .{enabled});
-
             return JSValue.jsBoolean(_.socket.setNoDelay(enabled));
         }
-
         pub fn handleError(*_, err_value: jsc.JSValue) {
             log("handleError", .{});
             const h = _.getHandlers();
@@ -402,7 +420,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             const this_value = _.getThisValue(globalObject);
             * = h.callErrorHandler(this_value, &.{ this_value, err_value });
         }
-
         pub fn handleSSLError(*_, code: [*:0]const u8, message: [*:0]const u8) {
             const h = _.getHandlers();
             if (h.vm.scriptExecutionStatus() != .running || (h.vm.test_isolation_enabled && _.test_isolation_generation != h.vm.test_isolation_generation)) {
@@ -424,7 +441,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             };
             _.handleError(sys_err.toErrorInstance(globalObject));
         }
-
         pub fn onWritable(*_, _: Socket) {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return;
@@ -432,7 +448,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             const h = _.getHandlers();
             const callback = h.onWritable;
             if (callback == .zero) return;
-
             let vm = h.vm;
             if (vm.scriptExecutionStatus() != .running) {
                 return;
@@ -442,16 +457,13 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.internalFlush();
             log("onWritable buffered_data_for_node_net {d}", .{_.buffered_data_for_node_net.len});
             if (_.buffered_data_for_node_net.len > 0 || _.socket.isDetached()) return;
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
-
         pub fn onTimeout(*_, _: Socket) {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return;
@@ -462,32 +474,26 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (h.vm.isShuttingDown()) {
                 return;
             }
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
-
         pub fn getHandlers(): *Handlers {
             return _.handlers ?? @panic("No handlers set on Socket");
         }
-
         pub fn handleConnectError(*_, errno: c_int): bun.JSError!void {
             const h = _.getHandlers();
             log("onConnectError {s} ({d}, {d})", .{ if (h.mode == .server) "S" else "C", errno, _.ref_count.get() });
             _.ref();
             const _deref_guard = DerefGuard<This>{ ptr: _ };
             _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
-
             const needs_deref = !_.socket.isDetached();
             _.socket = Socket.detached;
             const _inactive_guard = MarkInactiveGuard<This>{ ptr: _ };
             const _opt_deref_guard = OptDerefGuard<This>{ ptr: if (needs_deref) _ else null };
-
             const vm = h.vm;
             _.poll_ref.unrefOnNextTick(vm);
             if (vm.scriptExecutionStatus() != .running || (vm.test_isolation_enabled && _.test_isolation_generation != vm.test_isolation_generation)) {
@@ -497,7 +503,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                 h.promise.deinit();
                 return;
             }
-
             bun.assert(errno >= 0);
             let normalized_errno = errno;
             if (Environment.isWindows && errno >= 10000) {
@@ -534,7 +539,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                     else => @intFromEnum(bun.sys.SystemErrno.UV_ECONNREFUSED),
                 };
             }
-
             const callback = h.onConnectError;
             const globalObject = h.globalObject;
             const sys_err = jsc.SystemError{
@@ -543,31 +547,24 @@ pub fn NewSocket(comptime ssl: bool): type {
                 .syscall = bun.String.static("connect"),
                 .code = code_,
             };
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-
             if (callback == .zero) {
                 if (_.this_value != .finalized) {
                     _.this_value.downgrade();
                 }
                 if (promise := h.promise.trySwap()) {
                     h.promise.deinit();
-
                     const js_promise = promise.asPromise().?;
                     const err_value = sys_err.toErrorInstanceWithAsyncStack(globalObject, js_promise);
                     js_promise.reject(globalObject, err_value)?;
                 }
-
                 return;
             }
-
             const this_value = _.getThisValue(globalObject);
             this_value.ensureStillAlive();
             _.this_value.downgrade();
-
             const err_value = sys_err.toErrorInstance(globalObject);
             const result = callback.call(globalObject, this_value, &.{ this_value, err_value }) catch e => globalObject.takeException(e);
-
             if (err_val := result.toError()) {
                 if (h.rejectPromise(err_val) catch true) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, err_val });
@@ -577,7 +574,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                 promise.rejectAsHandled(globalObject, err_)?;
             }
         }
-
         pub fn onConnectError(*_, _: Socket, errno: c_int): bun.JSError!void {
             jsc.markBinding(@src());
             _.handleConnectError(errno)?;
@@ -592,18 +588,15 @@ pub fn NewSocket(comptime ssl: bool): type {
                 }
             }
         }
-
         pub fn closeAndDetach(*_, code: uws.Socket.CloseCode) {
             const socket = _.socket;
             _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
-
             _.socket.detach();
             _.detachNativeCallback();
-
             socket.close(code);
         }
-
         pub fn teardownForReconnect(*_, vm: *jsc.VirtualMachine) {
+            _.closeBoundFd();
             if (!_.socket.isDetached()) {
                 const OptThisPtr = @FieldType(struct { p: (*This)? }, "p");
                 switch (_.socket.socket) {
@@ -630,14 +623,12 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.flags.hostname_mismatch = false;
             _.flags.peer_ended = false;
         }
-
         pub fn markInactive(*_) {
             if (_.flags.is_active) {
                 if (!_.socket.isClosed()) {
                     _.closeAndDetach(.normal);
                     return;
                 }
-
                 _.flags.is_active = false;
                 if (_.this_value != .finalized) {
                     _.this_value.downgrade();
@@ -654,12 +645,10 @@ pub fn NewSocket(comptime ssl: bool): type {
                 _.poll_ref.unref(vm);
             }
         }
-
         pub fn isServer(): bool {
             const handlers = _.handlers ?? return false;
             return handlers.mode.isServer();
         }
-
         static fn onNewSessionCallback(owner: *!?, session_opt: SessionOpt) callconv(.c) {
             const session = session_opt ?? return;
             const owner_ptr = owner orelse {
@@ -669,13 +658,11 @@ pub fn NewSocket(comptime ssl: bool): type {
             let self_ptr: *This! = unsafe { @ptrCast(@alignCast(owner_ptr)) };
             self_ptr.handleNewSession(session);
         }
-
         static fn onFreeSessionSink(owner: *!?) callconv(.c) {
             const owner_ptr = owner ?? return;
             let self_ptr: *This! = unsafe { @ptrCast(@alignCast(owner_ptr)) };
             self_ptr.deref();
         }
-
         fn handleNewSession(*_, session: *BoringSSL.SSL_SESSION!) {
             const _session_guard = SSLSessionGuard{ ptr: session };
             if (_.flags.finalizing || _.socket.isDetached()) return;
@@ -686,7 +673,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (vm.scriptExecutionStatus() != .running) return;
             const globalObject = h.globalObject;
             if (globalObject.hasException()) return;
-
             const size = BoringSSL.i2d_SSL_SESSION(session, null);
             if (size <= 0) return;
             const buffer_size = @as(usize, @intCast(size));
@@ -697,7 +683,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             let buffer_ptr = unsafe { @as([*c]u8, @ptrCast(buffer.asArrayBuffer(globalObject).?.ptr)) };
             const result_size = BoringSSL.i2d_SSL_SESSION(session, &buffer_ptr);
             bun.assert(result_size == size);
-
             const this_value = _.getThisValue(globalObject);
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
             * = callback.call(globalObject, this_value, &.{
@@ -707,12 +692,10 @@ pub fn NewSocket(comptime ssl: bool): type {
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
-
         pub fn onOpen(*_, socket: Socket) {
             log("onOpen {s} {*} {} {}", .{ if (_.isServer()) "S" else "C", _, _.socket.isDetached(), _.ref_count.get() });
             _.ref();
             const _deref_guard = DerefGuard<This>{ ptr: _ };
-
             _.socket = socket;
             _.flags.is_paused = false;
             if (!_.ref_pollref_on_connect) {
@@ -725,7 +708,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                 }
             }
             jsc.markBinding(@src());
-
             if (comptime ssl) {
                 if (ssl_ptr := _.socket.ssl()) {
                     if (!ssl_ptr.isInitFinished()) {
@@ -746,14 +728,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                                 }
                             }
                         }
-                        if (protos := _.protos) {
-                            if (_.isServer()) {
-                                * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), _);
-                                BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
-                            } else {
-                                * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
-                            }
-                        }
+                        if (ssl) attachALPN(ssl_ptr, _, _.isServer());
                         if (!_.isServer() && !_.flags.tls_server_role) {
                             if (h_sess := _.handlers) {
                                 if (h_sess.onSession != .zero) {
@@ -765,11 +740,9 @@ pub fn NewSocket(comptime ssl: bool): type {
                     }
                 }
             }
-
             if (ctx := socket.ext(OpaquePtrPtr)) {
                 ctx.* = bun.cast(OpaquePtrPtr, _);
             }
-
             const h = _.getHandlers();
             if (h.vm.scriptExecutionStatus() != .running || (h.vm.test_isolation_enabled && _.test_isolation_generation != h.vm.test_isolation_generation)) {
                 if (!_.socket.isClosed()) {
@@ -783,25 +756,20 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
             const callback = h.onOpen;
             const handshake_callback = h.onHandshake;
-
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
-
             _.markActive();
             h.resolvePromise(this_value) catch {};
             if (globalObject.hasException()) {
                 return;
             }
-
             if (comptime ssl) {
                 if (callback == .zero || handshake_callback == .zero) return;
             } else {
                 if (callback == .zero) return;
             }
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
             const result = callback.call(globalObject, this_value, &.{this_value}) catch e => globalObject.takeException(e);
-
             if (e := result.toError()) {
                 const _inactive_guard = MarkInactiveGuard<This>{ ptr: _ };
                 if (!_.socket.isClosed()) {
@@ -809,12 +777,10 @@ pub fn NewSocket(comptime ssl: bool): type {
                 } else {
                     log("Already closed", .{});
                 }
-
                 if (h.rejectPromise(e) catch true) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, e });
             }
         }
-
         pub fn getThisValue(*_, globalObject: *jsc.JSGlobalObject): JSValue {
             if (value := _.this_value.tryGet()) return value;
             if (_.this_value == .finalized) {
@@ -825,7 +791,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.this_value.setStrong(value, globalObject);
             return value;
         }
-
         pub fn getWeakThisValue(*_, globalObject: *jsc.JSGlobalObject): JSValue {
             if (value := _.this_value.tryGet()) return value;
             if (_.this_value == .finalized) {
@@ -836,7 +801,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.this_value.setWeak(value);
             return value;
         }
-
         pub fn onEnd(*_, _: Socket) {
             jsc.markBinding(@src());
             if (_.socket.isDetached()) return;
@@ -845,16 +809,13 @@ pub fn NewSocket(comptime ssl: bool): type {
             log("onEnd {s}", .{if (h.mode == .server) "S" else "C"});
             _.ref();
             const _deref_guard = DerefGuard<This>{ ptr: _ };
-
             const callback = h.onEnd;
             if (callback == .zero || h.vm.isShuttingDown()) {
                 _.poll_ref.unref(h.vm);
                 _.markInactive();
                 return;
             }
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
@@ -864,20 +825,17 @@ pub fn NewSocket(comptime ssl: bool): type {
                 _.markInactive();
             }
         }
-
         /// TLS role: `upgradeTLS({ isServer: true })` sockets act as the server
         /// even though their `Handlers` mode is `Client`.
         pub fn actsAsTLSServer(): bool {
             return _.isServer() || _.flags.tls_server_role;
         }
-
         fn rejectUnauthorizedConnection(*_) {
             if (_.socket.isDetached() || _.socket.isClosed()) {
                 return;
             }
             _.closeAndDetach(.fast_shutdown);
         }
-
         fn storedVerifyErrorToJS(globalObject: *jsc.JSGlobalObject): JSValue? {
             if (stored := _.verify_error) {
                 const err = jsc.SystemError{
@@ -888,7 +846,6 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
             return null;
         }
-
         pub fn onHandshake(*_, s: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t): bun.JSError!void {
             jsc.markBinding(@src());
             _.flags.handshake_complete = true;
@@ -898,11 +855,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             const _keepalive = DerefGuard<This>{ ptr: _ };
             const h = _.getHandlers();
             log("onHandshake {s} ({d})", .{ if (h.mode == .server) "S" else "C", success });
-
             let authorized = success == 1;
             let hostname_mismatch = false;
             let hostname_mismatch_reason: ([]u8)? = null;
-
             if (comptime ssl) {
                 if (authorized && !_.actsAsTLSServer()) {
                     if (ssl_ptr := _.socket.ssl()) {
@@ -925,7 +880,6 @@ pub fn NewSocket(comptime ssl: bool): type {
                     }
                 }
             }
-
             const verify_failed = (comptime ssl) && ssl_error.error_no != 0;
             if (*old_ve := _.verify_error) {
                 old_ve.deinit();
@@ -947,9 +901,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                     reason: reason_buf,
                 };
             }
-
             const reject_unauthorized = success == 1 && _.flags.reject_unauthorized && (verify_failed || (hostname_mismatch && !_.flags.defers_server_identity));
-
             _.flags.authorized = authorized && !verify_failed;
             _.flags.hostname_mismatch = hostname_mismatch;
             _.flags.rejected = reject_unauthorized;
@@ -958,17 +910,14 @@ pub fn NewSocket(comptime ssl: bool): type {
                     twin.flags.rejected = true;
                 }
             }
-
             let callback = h.onHandshake;
             let is_open = false;
-
             if (h.vm.isShuttingDown()) {
                 if (reject_unauthorized) {
                     _.rejectUnauthorizedConnection();
                 }
                 return;
             }
-
             if (callback == .zero) {
                 callback = h.onOpen;
                 if (callback == .zero) {
@@ -979,9 +928,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                 }
                 is_open = true;
             }
-
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
 
@@ -1238,6 +1185,51 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
 
             return JSValue.jsNumber(_.socket.localPort());
+        }
+        pub fn bind(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+            return _.bindImpl(globalThis, callframe, false);
+        }
+        pub fn bind6(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+            return _.bindImpl(globalThis, callframe, true);
+        }
+        static fn negBindErrno(e: anyerror): c_int {
+            const SE = bun.sys.SystemErrno;
+            const p = switch (e) {
+                error.AccessDenied => @intFromEnum(if (Environment.isWindows) SE.UV_EACCES else SE.EACCES),
+                error.AddressInUse => @intFromEnum(if (Environment.isWindows) SE.UV_EADDRINUSE else SE.EADDRINUSE),
+                error.AddressNotAvailable => @intFromEnum(if (Environment.isWindows) SE.UV_EADDRNOTAVAIL else SE.EADDRNOTAVAIL),
+                error.AddressFamilyNotSupported => @intFromEnum(if (Environment.isWindows) SE.UV_EAFNOSUPPORT else SE.EAFNOSUPPORT),
+                error.SystemResources => @intFromEnum(if (Environment.isWindows) SE.UV_ENOBUFS else SE.ENOBUFS),
+                error.FileNotFound => @intFromEnum(if (Environment.isWindows) SE.UV_ENOENT else SE.ENOENT),
+                else => @intFromEnum(if (Environment.isWindows) SE.UV_EINVAL else SE.EINVAL),
+            };
+            return -@as(c_int, p);
+        }
+        fn bindImpl(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime is_v6: bool): bun.JSError!JSValue {
+            const args = callframe.arguments_old(if (is_v6) 3 else 2);
+            if (args.len < 1 || !args.ptr[0].isString()) return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
+            let port_i32: i32 = 0;
+            if (args.len >= 2 && !args.ptr[1].isUndefined()) {
+                if (!args.ptr[1].isNumber()) return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
+                port_i32 = args.ptr[1].toInt32();
+                if (port_i32 < 0 || port_i32 > 65535) return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
+            }
+            const addr_utf8 = (args.ptr[0].toBunString(globalThis) catch return JSValue.jsNumber(negBindErrno(error.InvalidArgument))).toUTF8(default_allocator);
+            defer addr_utf8.deinit();
+            const addr = (if (is_v6) std.net.Address.parseIp6(addr_utf8.slice(), @intCast(port_i32)) else std.net.Address.parseIp4(addr_utf8.slice(), @intCast(port_i32))) catch return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
+            const sock = std.posix.socket(addr.any.family, std.posix.SOCK.STREAM | std.posix.SOCK.NONBLOCK | std.posix.SOCK.CLOEXEC, 0) catch |e| return JSValue.jsNumber(negBindErrno(e));
+            const fd = bun.FD.fromNative(if (Environment.isWindows) unsafe { @ptrCast(sock) } else sock);
+            if (!Environment.isWindows) {
+                const one: i32 = 1;
+                * = std.posix.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.REUSEADDR, std.mem.asBytes(&one)) catch {};
+            }
+            std.posix.bind(sock, &addr.any, addr.getOsSockLen()) catch |e| {
+                fd.close();
+                return JSValue.jsNumber(negBindErrno(e));
+            };
+            _.closeBoundFd();
+            _.bound_fd = fd;
+            return JSValue.jsNumber(0);
         }
 
         pub fn getRemoteFamily(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!JSValue {
@@ -1742,6 +1734,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
 
         pub fn release(*_) {
+            _.closeBoundFd();
             _.markInactive();
             _.detachNativeCallback();
             _.this_value.deinit();
@@ -1749,6 +1742,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.buffered_data_for_node_net.deinit(bun.default_allocator);
 
             _.poll_ref.unref(jsc.VirtualMachine.get());
+            _.alpn_callback.deinit();
             if (_.flags.owned_protos) {
                 if (protos := _.protos) {
                     _.protos = null;
@@ -1793,36 +1787,28 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
 
         pub fn reload(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+            _.ref();
+            defer _.deref();
             const args = callframe.arguments_old(1);
-
-            if (args.len < 1) {
-                return globalObject.throw("Expected 1 argument", .{});
-            }
-
-            if (_.socket.isDetached()) {
-                return JSValue.js_undefined;
-            }
-
+            if (args.len < 1) return globalObject.throw("Expected 1 argument", .{});
+            if (_.socket.isDetached() || _.handlers == null) return JSValue.js_undefined;
             const opts = args.ptr[0];
-            if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) {
-                return globalObject.throw("Expected options object", .{});
-            }
-
+            if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) return globalObject.throw("Expected options object", .{});
             const socket_obj_opt = opts.get(globalObject, "socket")?;
-            if (socket_obj_opt == null) {
-                return globalObject.throw("Expected \"socket\" option", .{});
-            }
-            const socket_obj = socket_obj_opt.?;
-
+            if (_.socket.isDetached() || _.handlers == null) return JSValue.js_undefined;
+            const socket_obj = socket_obj_opt ?? return globalObject.throw("Expected \"socket\" option", .{});
             const this_handlers = _.getHandlers();
             const prev_mode = this_handlers.mode;
-            const handlers = Handlers.fromJS(globalObject, socket_obj, prev_mode == .server)?;
+            let new_handlers = Handlers.fromJS(globalObject, socket_obj, prev_mode == .server)?;
+            if (_.socket.isDetached() || _.handlers == null) {
+                new_handlers.deinit();
+                return JSValue.js_undefined;
+            }
             const active_connections = this_handlers.active_connections;
             this_handlers.deinit();
-            this_handlers.* = handlers;
+            this_handlers.* = new_handlers;
             this_handlers.mode = prev_mode;
             this_handlers.active_connections = active_connections;
-
             return JSValue.js_undefined;
         }
 
@@ -1842,6 +1828,8 @@ pub fn NewSocket(comptime ssl: bool): type {
 
         pub fn upgradeTLSImpl(*_, globalObject: *jsc.JSGlobalObject, opts: JSValue, defers_server_identity: bool): bun.JSError!JSValue {
             if (comptime ssl) return JSValue.js_undefined;
+            _.ref();
+            defer _.deref();
             const raw_socket = _.socket.socket.get() ?? {
                 return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
             };
@@ -1933,6 +1921,11 @@ pub fn NewSocket(comptime ssl: bool): type {
                 default_data.ensureStillAlive();
             }
 
+            const cur_raw = _.socket.socket.get();
+            if (cur_raw == null || cur_raw.? != raw_socket || _.handlers == null) {
+                return globalObject.throwInvalidArguments("upgradeTLS requires an established socket", .{});
+            }
+
             const vm = h.vm;
             const handlers_ptr = bun.handleOom(vm.allocator.create(Handlers));
             handlers_ptr.* = h;
@@ -2012,15 +2005,8 @@ pub fn NewSocket(comptime ssl: bool): type {
             tls.socket = TLSSocket.Socket.from(new_raw);
             tls.ref();
 
-            if (protos := tls.protos) {
-                if (ssl_ptr := new_raw.ssl()) {
-                    if (is_server) {
-                        * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), tls);
-                        BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
-                    } else {
-                        * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
-                    }
-                }
+            if (ssl) {
+                if (ssl_ptr := new_raw.ssl()) attachALPN(ssl_ptr, tls, is_server);
             }
 
             let raw = bun.new(TLSSocket, .{
@@ -2295,10 +2281,12 @@ pub class DuplexUpgradeContext {
     fn startUpgradeTLS(*_, is_client: bool): ! {
         if (ctx := _.owned_ctx) {
             _.owned_ctx = null;
-            return _.upgrade.startTLSWithCTX(ctx, is_client);
+            _.upgrade.startTLSWithCTX(ctx, is_client)?;
+        } else if (config := _.ssl_config) {
+            _.upgrade.startTLS(config, is_client)?;
         }
-        if (config := _.ssl_config) {
-            return _.upgrade.startTLS(config, is_client);
+        if (tls := _.tls) {
+            if (ssl_ptr := _.upgrade.ssl()) attachALPN(ssl_ptr, tls, !is_client);
         }
     }
 
@@ -2504,6 +2492,17 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         }
     }
 
+    let alpn_callback_strong: jsc.Strong.Optional = .empty;
+    if (tls_val := opts.getTruthy(globalObject, "tls")?) {
+        if (tls_val.isObject()) {
+            if (alpn_cb := tls_val.getTruthy(globalObject, "ALPNCallback")?) {
+                if (alpn_cb.isCallable()) {
+                    alpn_callback_strong = .create(alpn_cb, globalObject);
+                }
+            }
+        }
+    }
+
     const reject_unauthorized = upgradeRejectPolicy(handlers.vm, socket_config, is_server, _ctx_guard.ctx);
     let tls = bun.new(TLSSocket, .{
         .ref_count = .init(),
@@ -2511,6 +2510,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         .socket = TLSSocket.Socket.detached,
         .connection = null,
         .protos = duped_protos,
+        .alpn_callback = alpn_callback_strong,
         .server_name = duped_server_name,
         .flags = .{
             .reject_unauthorized = reject_unauthorized,

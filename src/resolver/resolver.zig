@@ -1254,7 +1254,7 @@ pub fn finalizeResult(r: *ThisResolver, result: *Result, kind: ast.ImportKind) !
                 }
                 if (result.package_json == null) { result.package_json = dir.enclosing_package_json; }
                 if (needs_side_effects) {
-                    if (result.package_json) |package_json| {
+                    if (((dir.package_json_for_side_effects) orelse (result.package_json))) |package_json| {
                         _ = &package_json;
                         result.primary_side_effects_data = (switch (package_json.side_effects) {
 .unspecified => .has_side_effects,
@@ -1780,6 +1780,10 @@ pub fn assertValidCacheKey(path: []const u8) void {
 pub fn bustDirCache(r: *ThisResolver, path: []const u8) bool {
             _ = assertValidCacheKey(path);
             const first_bust = r.fs.fs.bustEntriesCache(path);
+            _ = r.mutex.lock();
+            defer {
+            _ = r.mutex.unlock();
+            }
             const second_bust = r.dir_cache.remove(path);
             _ = dev("Bust {s} = {}, {}", .{ path, first_bust, second_bust });
             return (first_bust or second_bust);
@@ -2153,6 +2157,24 @@ else => r.opts.conditions.@"import",
                         _ = &debug;
                         _ = (debug.*).addNoteFmt("Checking for a package in the directory \"{s}\"", .{ abs_path });
                     }
+                    if ((((r.care_about_browser_field and (!strings.eqlComptime(esm.subpath, "."))) and (pkg_dir_info.package_json != null)) and (pkg_dir_info.package_json.?.browser_map.count() > 0))) {
+                        if (r.checkBrowserMap(pkg_dir_info, esm.subpath, .PackagePath)) |remapped| {
+                            _ = &remapped;
+                            if ((remapped.len == 0)) {
+                                var disabled_path = Path.init(abs_path);
+                                _ = &disabled_path;
+                                disabled_path.is_disabled = true;
+                                return .{ .success = MatchResult{ .path_pair = PathPair{ .primary = disabled_path }, .package_json = pkg_dir_info.package_json, .is_node_module = true } };
+                            } else {
+                                var remapped_union = r.resolveWithoutRemapping(pkg_dir_info, remapped, kind, global_cache);
+                                _ = &remapped_union;
+                                if ((remapped_union == .success)) {
+                                    remapped_union.success.is_node_module = true;
+                                }
+                                return remapped_union;
+                            }
+                        }
+                    }
                     var tmp = r.loadAsFileOrDirectory(abs_path, kind);
                     _ = &tmp;
                     if ((tmp != null)) {
@@ -2176,6 +2198,10 @@ pub fn dirInfoForResolution(r: *ThisResolver, dir_path_maybe_trail_slash: []cons
             }
             var rfs = (&r.fs.fs);
             _ = &rfs;
+            _ = rfs.entries_mutex.lock();
+            defer {
+            _ = rfs.entries_mutex.unlock();
+            }
             var cached_dir_entry_result = bun.handleOom(rfs.entries.getOrPut(dir_path));
             _ = &cached_dir_entry_result;
             var dir_entries_option: *Fs.FileSystem.RealFS.EntriesOption = undefined;
@@ -3274,7 +3300,7 @@ pub fn loadAsFileOrDirectory(r: *ThisResolver, path: []const u8, kind: ast.Impor
                         }
                         var _result = loaded_res.?;
                         _ = &_result;
-                        if ((auto_main and strings.eqlComptime(key, "module"))) {
+                        if ((auto_main and (strings.eqlComptime(key, "module") or strings.eqlComptime(key, "jsnext:main")))) {
                             var absolute_result: ?MatchResult = null;
                             _ = &absolute_result;
                             if (main_field_values.get("main")) |main_rel_path| {
@@ -3571,6 +3597,9 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                     if ((((if (@typeInfo(@TypeOf(parent_package_json)) == .@"enum" or @typeInfo(@TypeOf(parent_package_json)) == .@"union") @tagName(parent_package_json) else parent_package_json.name).len > 0) or r.care_about_bin_folder)) {
                         info.enclosing_package_json = parent_package_json;
                     }
+                    if (((parent_package_json.side_effects != .unspecified) or ((if (@typeInfo(@TypeOf(parent_package_json)) == .@"enum" or @typeInfo(@TypeOf(parent_package_json)) == .@"union") @tagName(parent_package_json) else parent_package_json.name).len > 0))) {
+                        info.package_json_for_side_effects = parent_package_json;
+                    }
                     if (((parent_package_json.dependencies.map.count() > 0) or (parent_package_json.package_manager_package_id != Install.invalid_package_id))) {
                         info.package_json_for_dependencies = parent_package_json;
                     }
@@ -3578,6 +3607,7 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                 if (info.enclosing_package_json == null) { info.enclosing_package_json = parent_.enclosing_package_json; }
                 info.package_json_for_module_type = parent_.package_json_for_module_type;
                 if (info.package_json_for_dependencies == null) { info.package_json_for_dependencies = parent_.package_json_for_dependencies; }
+                if (info.package_json_for_side_effects == null) { info.package_json_for_side_effects = parent_.package_json_for_side_effects; }
                 if ((!r.opts.preserve_symlinks)) {
                     if (parent_.getEntries(r.generation)) |parent_entries| {
                         _ = &parent_entries;
@@ -3641,6 +3671,9 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                             }
                             if ((((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else pkg.name).len > 0) or r.care_about_bin_folder)) {
                                 info.enclosing_package_json = pkg;
+                            }
+                            if (((pkg.side_effects != .unspecified) or ((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else pkg.name).len > 0))) {
+                                info.package_json_for_side_effects = pkg;
                             }
                             if (((pkg.dependencies.map.count() > 0) or (pkg.package_manager_package_id != Install.invalid_package_id))) {
                                 info.package_json_for_dependencies = pkg;

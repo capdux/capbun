@@ -7,6 +7,7 @@ const Bitset = bun.bit_set.DynamicBitSetUnmanaged;
 const LineOffsetTable = bun.SourceMap.LineOffsetTable;
 const LineOffsetList = LineOffsetTable.List;
 const BlockList = std.ArrayListUnmanaged(Block);
+const SourceIDList = std.ArrayListUnmanaged(i32);
 const Output = bun.Output;
 const prettyFmt = Output.prettyFmt;
 const ByteRangeMappingHashMap = std.HashMap(u64, ByteRangeMapping, bun.IdentityContext(u64), std.hash_map.default_max_load_percentage);
@@ -80,8 +81,9 @@ struct Generator {
         function_start_offset: usize,
         ignore_sourcemap: bool,
     ) {
+        const end = blocks_len;
         const blocks = unsafe { blocks_ptr[0..function_start_offset] };
-        let function_blocks = unsafe { blocks_ptr[function_start_offset..blocks_len] };
+        let function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
         if (function_blocks.len > 1) {
             function_blocks = function_blocks[1..];
         }
@@ -90,15 +92,20 @@ struct Generator {
             return;
         }
 
-        const rep = _.byte_range_mapping.generateReportFromBlocks(
+        let rep = _.byte_range_mapping.generateReportFromBlocks(
             _.allocator,
             _.byte_range_mapping.source_url,
             blocks,
             function_blocks,
             ignore_sourcemap,
-        ) catch null;
+        ) catch return;
         unsafe {
-            _.result.* = rep;
+            if (_.result.* != null) {
+                _.result.*.?.merge(_.allocator, &rep);
+                rep.deinit(_.allocator);
+            } else {
+                _.result.* = rep;
+            }
         }
     }
 }
@@ -175,6 +182,60 @@ pub struct Report {
         _.stmts_which_have_executed.deinit(allocator);
     }
 
+    static fn mergeBitset(dst: *Bitset, src: Bitset) {
+        if (dst.bit_length == src.bit_length) {
+            dst.setUnion(src);
+        } else {
+            let it = src.iterator({});
+            while (line := it.next()) {
+                if (line < dst.bit_length) dst.set(line);
+            }
+        }
+    }
+
+    pub fn merge(*_, allocator: std.mem.Allocator, other: *const Report) {
+        mergeBitset(&_.executable_lines, other.executable_lines);
+        mergeBitset(&_.lines_which_have_executed, other.lines_which_have_executed);
+        const hits_len = @min(_.line_hits.len, other.line_hits.len);
+        let dst_hits = _.line_hits.slice();
+        const src_hits = other.line_hits.slice();
+        for (idx of 0..hits_len) dst_hits[idx] +|= src_hits[idx];
+
+        let fn_it = other.functions_which_have_executed.iterator({});
+        while (fn_idx := fn_it.next()) {
+            if (fn_idx >= other.functions.items.len) continue;
+            const target_fn = other.functions.items[fn_idx];
+            let matched = false;
+            for (k of 0.._.functions.items.len) {
+                const cur_fn = _.functions.items[k];
+                if (cur_fn.start_line == target_fn.start_line && cur_fn.end_line == target_fn.end_line) {
+                    _.functions_which_have_executed.set(@as(usize, @intCast(k)));
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                const new_idx = _.functions.items.len;
+                bun.handleOom(_.functions.append(allocator, target_fn));
+                bun.handleOom(_.functions_which_have_executed.resize(allocator, new_idx + 1, false));
+                _.functions_which_have_executed.set(new_idx);
+            }
+        }
+
+        let stmt_it = other.stmts_which_have_executed.iterator({});
+        while (stmt_idx := stmt_it.next()) {
+            if (stmt_idx >= other.stmts.items.len) continue;
+            const target_stmt = other.stmts.items[stmt_idx];
+            for (k of 0.._.stmts.items.len) {
+                const cur_stmt = _.stmts.items[k];
+                if (cur_stmt.start_line == target_stmt.start_line && cur_stmt.end_line == target_stmt.end_line) {
+                    _.stmts_which_have_executed.set(@as(usize, @intCast(k)));
+                    break;
+                }
+            }
+        }
+    }
+
     pub static fn generate(
         globalThis: *bun.jsc.JSGlobalObject,
         allocator: std.mem.Allocator,
@@ -183,28 +244,26 @@ pub struct Report {
     ): Report? {
         bun.jsc.markBinding(@src());
         const vm = globalThis.vm();
-
         let result: Report? = null;
-        let generator = Generator{
-            result: unsafe { *result! },
-            allocator: allocator,
-            byte_range_mapping: byte_range_mapping,
-        };
-
-        const ok = unsafe {
-            CodeCoverage__withBlocksAndFunctions(
-                vm,
-                byte_range_mapping.source_id,
-                *generator as *!,
-                ignore_sourcemap_,
-                &Generator.do,
-            )
-        };
-        if (!ok) {
-            return null;
+        let generator = Generator{ result: unsafe { *result! }, allocator: allocator, byte_range_mapping: byte_range_mapping };
+        let any_ok = false;
+        for (sid of byte_range_mapping.source_ids.items) {
+            if (unsafe { CodeCoverage__withBlocksAndFunctions(vm, sid, *generator as *!, ignore_sourcemap_, &Generator.do) }) any_ok = true;
         }
+        return if (any_ok) result else null;
+    }
 
-        return result;
+    /// Returns `source_url` relative to `base_path` when it is a filesystem path
+    /// that fits within `bun.PathBuffer`; otherwise returns `source_url` as-is
+    /// (e.g. long `data:` URLs) to avoid overflowing `bun.path.relative`'s fixed buffer.
+    pub static fn relativeSourceUrl(base_path: []const u8, source_url: []const u8): []const u8 {
+        if (base_path.len == 0 ||
+            bun.strings.startsWith(source_url, "data:") ||
+            base_path.len + source_url.len + 2 >= bun.MAX_PATH_BYTES)
+        {
+            return source_url;
+        }
+        return bun.path.relative(base_path, source_url);
     }
 }
 
@@ -277,10 +336,7 @@ pub struct ReportText {
         const failed = fns < failing.functions || lines < failing.lines;
         fraction.failing = failed;
 
-        let filename = report.source_url.slice();
-        if (base_path.len > 0) {
-            filename = bun.path.relative(base_path, filename);
-        }
+        const filename = Report.relativeSourceUrl(base_path, report.source_url.slice());
 
         const current_frac: Fraction = unsafe { fraction.* };
         writeFormatWithValues(
@@ -354,10 +410,7 @@ pub struct ReportLcov {
         base_path: []const u8,
         writer: *std.Io.Writer,
     ): ! {
-        let filename = report.source_url.slice();
-        if (base_path.len > 0) {
-            filename = bun.path.relative(base_path, filename);
-        }
+        const filename = Report.relativeSourceUrl(base_path, report.source_url.slice());
 
         writer.writeAll("TN:\n")?;
         writer.print("SF:{s}\n", [filename])?;
@@ -383,6 +436,9 @@ pub struct ByteRangeMapping {
     line_offset_table: LineOffsetList = {},
     source_id: i32,
     source_url: bun.jsc.ZigString.Slice,
+    source_ids: SourceIDList = {},
+    content_hash: u64 = 0,
+    content_len: usize = 0,
 
     pub const HashMap = ByteRangeMappingHashMap;
     @tls pub let map: (*ByteRangeMappingHashMap)? = null;
@@ -393,6 +449,7 @@ pub struct ByteRangeMapping {
 
     pub fn deinit(*_) {
         _.line_offset_table.deinit(bun.default_allocator);
+        _.source_ids.deinit(bun.default_allocator);
     }
 
     @c pub static fn generate(str: bun.String, source_contents_str: bun.String, source_id: i32) {
@@ -408,14 +465,30 @@ pub struct ByteRangeMapping {
         let slice = str.toUTF8(bun.default_allocator);
         const hash = bun.hash(slice.slice());
         let entry = bun.handleOom(_map.getOrPut(hash));
-        if (entry.found_existing) {
-            entry.value_ptr.deinit();
-        }
 
         let source_contents = source_contents_str.toUTF8(bun.default_allocator);
         const _guard_source_contents = DeinitGuard<bun.jsc.ZigString.Slice>{ ptr: &source_contents };
+        const contents_slice = source_contents.slice();
+        const content_hash = bun.hash(contents_slice);
+        const content_len = contents_slice.len;
 
-        const computed = compute(source_contents.slice(), source_id, slice);
+        if (entry.found_existing) {
+            unsafe {
+                if (entry.value_ptr.content_hash == content_hash && entry.value_ptr.content_len == content_len) {
+                    let already_has = false;
+                    for (existing_id of entry.value_ptr.source_ids.items) {
+                        if (existing_id == source_id) { already_has = true; break; }
+                    }
+                    if (!already_has) bun.handleOom(entry.value_ptr.source_ids.append(bun.default_allocator, source_id));
+                    entry.value_ptr.source_id = source_id;
+                    slice.deinit();
+                    return;
+                }
+                entry.value_ptr.deinit();
+            }
+        }
+
+        const computed = compute(contents_slice, source_id, slice, content_hash, content_len);
         unsafe {
             entry.value_ptr.* = computed;
         }
@@ -435,6 +508,21 @@ pub struct ByteRangeMapping {
         let map_ = map.?;
         const hash = bun.hash(slice.slice());
         return map_.getPtr(hash);
+    }
+
+    static fn markUnexecFn(executable_lines: *Bitset, lines_exec: *Bitset, line_hits_slice: []u32, min_line: u32, max_line: u32, line_count: u32) {
+        const end = @min(max_line + 1, line_count);
+        if (min_line < end) @memset(line_hits_slice[min_line..end], 0);
+        let line: u32 = min_line;
+        while (line < end) : (line += 1) {
+            executable_lines.set(line);
+            lines_exec.unset(line);
+        }
+    }
+
+    static fn commitBlockHits(block_lines: *Bitset, line_hits_slice: []u32) {
+        let block_iter = block_lines.iterator({});
+        while (line := block_iter.next()) line_hits_slice[line] += 1;
     }
 
     pub fn generateReportFromBlocks(
@@ -481,6 +569,9 @@ pub struct ByteRangeMapping {
             @memset(line_hits_slice, 0);
             _guard_line_hits.armed = true;
 
+            let block_lines: Bitset = Bitset.initEmpty(allocator, line_count)?;
+            const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
+
             for (i of 0..blocks.len) {
                 const block = blocks[i];
                 if (block.endOffset < 0 || block.startOffset < 0) continue;
@@ -490,6 +581,9 @@ pub struct ByteRangeMapping {
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
                 const has_executed = block.hasExecuted || block.executionCount > 0;
+                if (has_executed) {
+                    block_lines.setRangeValue({ start: 0, end: line_count }, false);
+                }
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
@@ -505,9 +599,10 @@ pub struct ByteRangeMapping {
                     executable_lines.set(line);
                     if (has_executed) {
                         lines_which_have_executed.set(line);
-                        line_hits_slice[line] += 1;
+                        block_lines.set(line);
                     }
                 }
+                if (has_executed) commitBlockHits(&block_lines, line_hits_slice);
 
                 if (min_line != std.math.maxInt(u32)) {
                     if (has_executed) stmts_which_have_executed.set(i as usize);
@@ -538,13 +633,8 @@ pub struct ByteRangeMapping {
 
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
-                    const end = @min(max_line, line_count);
-                    @memset(line_hits_slice[min_line..end], 0);
-                    let line: u32 = min_line;
-                    while (line < end) : (line += 1) {
-                        executable_lines.set(line);
-                        lines_which_have_executed.unset(line);
-                    }
+                    if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
+                    markUnexecFn(&executable_lines, &lines_which_have_executed, line_hits_slice, min_line, max_line, line_count);
                 }
 
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;
@@ -563,6 +653,9 @@ pub struct ByteRangeMapping {
             _guard_line_hits.armed = true;
 
             let cur_: Cursor? = parsed_mapping.internalCursor();
+            let block_lines: Bitset = Bitset.initEmpty(allocator, line_count)?;
+            const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
+            const object_braces = parsed_mapping.objectBraces();
 
             for (i of 0..blocks.len) {
                 const block = blocks[i];
@@ -573,6 +666,9 @@ pub struct ByteRangeMapping {
                 let min_line: u32 = std.math.maxInt(u32);
                 let max_line: u32 = 0;
                 const has_executed = block.hasExecuted || block.executionCount > 0;
+                if (has_executed) {
+                    block_lines.setRangeValue({ start: 0, end: line_count }, false);
+                }
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
@@ -593,15 +689,40 @@ pub struct ByteRangeMapping {
                     if (point := found) {
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
+                        if (line >= line_count) continue;
                         executable_lines.set(line);
                         if (has_executed) {
                             lines_which_have_executed.set(line);
-                            line_hits_slice[line] += 1;
+                            block_lines.set(line);
                         }
                         min_line = @min(min_line, line);
                         max_line = @max(max_line, line);
                     }
                 }
+
+                for (brace of object_braces) {
+                    const orig_line_i32 = brace.original.lines.zeroBased();
+                    if (orig_line_i32 < 0) continue;
+                    const gen_line_i32 = brace.generated.lines.zeroBased();
+                    const gen_col_i32 = brace.generated.columns.zeroBased();
+                    if (gen_line_i32 < 0 || gen_col_i32 < 0) continue;
+                    const gen_line: usize = @intCast(gen_line_i32);
+                    if (gen_line >= line_starts.len) continue;
+                    const gen_offset: usize = @as(usize, line_starts[gen_line]) + @as(usize, @intCast(gen_col_i32));
+                    if (gen_offset < min || gen_offset >= max) continue;
+
+                    const orig_line: u32 = @intCast(orig_line_i32);
+                    if (orig_line >= line_count) continue;
+                    executable_lines.set(orig_line);
+                    if (has_executed) {
+                        lines_which_have_executed.set(orig_line);
+                        block_lines.set(orig_line);
+                    }
+                    min_line = @min(min_line, orig_line);
+                    max_line = @max(max_line, orig_line);
+                }
+
+                if (has_executed) commitBlockHits(&block_lines, line_hits_slice);
 
                 if (min_line != std.math.maxInt(u32)) {
                     stmts.append(allocator, { start_line: min_line, end_line: max_line })?;
@@ -646,13 +767,8 @@ pub struct ByteRangeMapping {
 
                 const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
                 if (!did_fn_execute) {
-                    const end = @min(max_line, line_count);
-                    let line: u32 = min_line;
-                    while (line < end) : (line += 1) {
-                        executable_lines.set(line);
-                        lines_which_have_executed.unset(line);
-                        line_hits_slice[line] = 0;
-                    }
+                    if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
+                    markUnexecFn(&executable_lines, &lines_which_have_executed, line_hits_slice, min_line, max_line, line_count);
                 }
 
                 functions.append(allocator, { start_line: min_line, end_line: max_line })?;
@@ -697,8 +813,9 @@ pub struct ByteRangeMapping {
         }
         let mapping = mapping_opt.?;
 
+        const end = blocks_len;
         const blocks = unsafe { blocks_ptr[0..function_start_offset] };
-        let function_blocks = unsafe { blocks_ptr[function_start_offset..blocks_len] };
+        let function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
         if (function_blocks.len > 1) {
             function_blocks = function_blocks[1..];
         }
@@ -708,6 +825,21 @@ pub struct ByteRangeMapping {
             return globalThis.throwOutOfMemoryValue();
         };
         const _guard_report = DeinitWithAllocGuard<Report>{ ptr: &report, allocator: bun.default_allocator };
+
+        if (mapping.source_ids.items.len > 1) {
+            const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
+            let extra_result: Report? = null;
+            let generator = Generator{ result: unsafe { *extra_result! }, allocator: bun.default_allocator, byte_range_mapping: mapping };
+            for (sid of mapping.source_ids.items) {
+                if (sid == mapping.source_id) continue;
+                * = unsafe { CodeCoverage__withBlocksAndFunctions(vm.jsc_vm, sid, *generator as *!, ignore_sourcemap, &Generator.do) };
+            }
+            if (extra_result != null) {
+                let extra = extra_result.?;
+                report.merge(bun.default_allocator, &extra);
+                extra.deinit(bun.default_allocator);
+            }
+        }
 
         let coverage_fraction: Fraction = Fraction{};
 
@@ -726,12 +858,23 @@ pub struct ByteRangeMapping {
         return bun.String.createUTF8ForJS(globalThis, allocating_writer.written()) catch bun.jsc.JSValue.zero;
     }
 
-    pub static fn compute(source_contents: []const u8, source_id: i32, source_url: bun.jsc.ZigString.Slice): ByteRangeMapping {
+    pub static fn compute(
+        source_contents: []const u8,
+        source_id: i32,
+        source_url: bun.jsc.ZigString.Slice,
+        content_hash: u64,
+        content_len: usize,
+    ): ByteRangeMapping {
         const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
+        let source_ids = SourceIDList{};
+        bun.handleOom(source_ids.append(bun.default_allocator, source_id));
         return ByteRangeMapping{
             line_offset_table: LineOffsetTable.generate(vm.allocator, source_contents, 0),
             source_id: source_id,
             source_url: source_url,
+            source_ids: source_ids,
+            content_hash: content_hash,
+            content_len: content_len,
         };
     }
 }

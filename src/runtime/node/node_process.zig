@@ -426,7 +426,7 @@ pub fn getEval(globalObject: *jsc.JSGlobalObject) callconv(.c) jsc.JSValue {
         const vm = globalObject.bunVM();
         if (vm.module_loader.eval_source) |source| {
             _ = &source;
-            return jsc.ZigString.init(source.contents).toJS(globalObject);
+            return jsc.ZigString.init(source.contents).withEncoding().toJS(globalObject);
         }
         return .js_undefined;
 }

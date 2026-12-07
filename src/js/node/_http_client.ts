@@ -52,18 +52,23 @@ const {
   reqSymbol,
   callCloseCallback,
   emitCloseNTAndComplete,
+  fakeSocketSymbol,
   kProxyConfig,
   checkShouldUseProxy,
   kBuiltInHttpsCreateConnection,
+  kWaitForProxyTunnel,
 } = require("internal/http");
 
-const { Agent, globalAgent } = require("node:_http_agent");
+const { Agent, globalAgent, kRequestOptions, installListeners } = require("node:_http_agent");
 const { IncomingMessage } = require("node:_http_incoming");
-const { OutgoingMessage } = require("node:_http_outgoing");
+const { OutgoingMessage, FakeSocket } = require("node:_http_outgoing");
 
 const globalReportError = globalThis.reportError;
 const setTimeout = globalThis.setTimeout;
 const INVALID_PATH_REGEX = /[^\u0021-\u00ff]/;
+const kPendingSocket = Symbol("kPendingSocket");
+const kConnectionFailed = Symbol("kConnectionFailed");
+const kDeferredSocketEmit = Symbol("kDeferredSocketEmit");
 
 const { URL } = globalThis;
 
@@ -71,6 +76,17 @@ const { URL } = globalThis;
 const ObjectAssign = Object.assign;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const StringPrototypeToUpperCase = String.prototype.toUpperCase;
+
+function emitClientCloseNTAndComplete(self) {
+  const wasClosed = self._closed;
+  emitCloseNTAndComplete(self);
+  if (!wasClosed) {
+    const socket = self[fakeSocketSymbol];
+    if (socket instanceof FakeSocket) {
+      socket.emit("close");
+    }
+  }
+}
 
 function emitErrorEventNT(self, err) {
   if (self.destroyed) return;
@@ -269,7 +285,9 @@ function ClientRequest(input, options, cb) {
     }
 
     // If request is destroyed we abort the current response
-    this[kAbortController]?.abort?.();
+    if (!pendingSocket && !pendingProxyTunnel) {
+      this[kAbortController]?.abort?.();
+    }
     this.socket.destroy(err);
 
     return this;
@@ -294,6 +312,7 @@ function ClientRequest(input, options, cb) {
         callCloseCallback(this);
         this.emit("close");
         this.socket?.emit?.("close");
+        cleanupAgentSocket();
       }
       if (!res.aborted && res.readable) {
         res.push(null);
@@ -303,6 +322,7 @@ function ClientRequest(input, options, cb) {
       callCloseCallback(this);
       this.emit("close");
       this.socket?.emit?.("close");
+      cleanupAgentSocket();
     }
   };
 
@@ -316,6 +336,37 @@ function ClientRequest(input, options, cb) {
   };
 
   let fetching = false;
+  let pendingSocket = false;
+  let connectionFailed = false;
+  let deferredFinishEmit = false;
+  let pendingProxyTunnel = false;
+  let agentSocket: any = undefined;
+
+  const flushDeferredSocketEvents = () => {
+    if (this[kDeferredSocketEmit]) {
+      this[kDeferredSocketEmit] = false;
+      process.nextTick(emitContinueAndSocketNT, this);
+    }
+    if (deferredFinishEmit) {
+      deferredFinishEmit = false;
+      process.nextTick(emitFinishAndDeferredCloseNT);
+    }
+  };
+
+  const cleanupAgentSocket = () => {
+    if (!agentSocket) return;
+    const s = agentSocket;
+    agentSocket = undefined;
+    if (s.destroyed) return;
+    const connectionHeader = this.res?.headers?.connection;
+    const serverClose =
+      typeof connectionHeader === "string" && connectionHeader.toLowerCase() === "close";
+    if (this[kAgent]?.keepAlive && this.shouldKeepAlive && !serverClose && !this.destroyed) {
+      s.emit("free");
+    } else if (typeof s.destroy === "function") {
+      s.destroy();
+    }
+  };
 
   const startFetch = (customBody?) => {
     if (fetching) {
@@ -379,7 +430,6 @@ function ClientRequest(input, options, cb) {
           ? {
               ...this[kTls],
               serverName: this[kTls]?.servername,
-              checkServerIdentity: this[kTls]?.checkServerIdentity ?? tlsModule().checkServerIdentity,
             }
           : undefined;
 
@@ -463,9 +513,14 @@ function ClientRequest(input, options, cb) {
         fetchOptions.unix = socketPath;
       }
 
+      if (proxy && protocol === "https:") {
+        pendingProxyTunnel = true;
+      }
+
       //@ts-ignore
       this[kFetchRequest] = nodeHttpClient(url, fetchOptions).then(response => {
-        if (this.aborted) {
+        pendingProxyTunnel = false;
+        if (this.aborted || this.destroyed) {
           maybeEmitClose();
           return;
         }
@@ -545,6 +600,7 @@ function ClientRequest(input, options, cb) {
         // This is for the happy eyeballs implementation.
         this[kFetchRequest]
           .catch(err => {
+            pendingProxyTunnel = false;
             if (err.code === "ConnectionRefused") {
               err = new Error("ECONNREFUSED");
               err.code = "ECONNREFUSED";
@@ -592,28 +648,104 @@ function ClientRequest(input, options, cb) {
       path: this[kSocketPath] || undefined,
     };
 
+    const emitConnectionError = err => {
+      connectionFailed = true;
+      this[kConnectionFailed] = true;
+      if (!!$debug) globalReportError(err);
+      if (err?.code === "ERR_PROXY_TUNNEL") {
+        if (err.proxyTunnelTimeout) {
+          this.emit("timeout");
+        } else {
+          try {
+            this.emit("error", err);
+          } catch (_err) {
+            void _err;
+          }
+        }
+        if (!this._closed) {
+          process.nextTick(emitClientCloseNTAndComplete, this);
+          if (agentSocket) {
+            process.nextTick(cleanupAgentSocket);
+          }
+        }
+      } else {
+        process.nextTick(
+          (self, err) => {
+            try {
+              self.emit("error", err);
+            } catch (_err) {
+              void _err;
+            }
+            if (!self._closed) {
+              emitClientCloseNTAndComplete(self);
+            }
+          },
+          this,
+          err,
+        );
+      }
+    };
+
+    const enqueueAgentRequest = name => {
+      pendingSocket = true;
+      this[kPendingSocket] = true;
+      this[kRequestOptions] = reqOptions;
+      const [url, proxy] = getURL(host);
+      this.onSocket = once((socket, err) => {
+        pendingSocket = false;
+        this[kPendingSocket] = false;
+        if (err || !socket) {
+          emitConnectionError(err || new Error("No socket"));
+          return;
+        }
+        if (this.destroyed || this.aborted) {
+          if (typeof socket.destroy === "function") {
+            socket.destroy();
+          }
+          maybeEmitClose();
+          return;
+        }
+        agentSocket = socket;
+        go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false);
+        flushDeferredSocketEvents();
+      });
+      this[kAgent].requests[name] ||= [];
+      this[kAgent].requests[name].push(this);
+    };
+
     const customAddRequest =
       typeof this[kAgent]?.addRequest === "function" &&
       this[kAgent].addRequest !== Agent.prototype.addRequest;
 
     if (customAddRequest) {
       const [url, proxy] = getURL(host);
+      pendingSocket = true;
+      this[kPendingSocket] = true;
       this.onSocket = once((socket, err) => {
+        pendingSocket = false;
+        this[kPendingSocket] = false;
         if (err || !socket) {
-          if (!!$debug) globalReportError(err);
-          try {
-            this.emit("error", err || new Error("No socket"));
-          } catch (_err) {
-            void _err;
+          emitConnectionError(err || new Error("No socket"));
+          return;
+        }
+        if (this.destroyed || this.aborted) {
+          if (typeof socket.destroy === "function") {
+            socket.destroy();
           }
           maybeEmitClose();
           return;
         }
+        agentSocket = socket;
         go(url, proxy, false);
+        flushDeferredSocketEvents();
       });
       try {
         this[kAgent].addRequest(this, reqOptions);
       } catch (err) {
+        pendingSocket = false;
+        this[kPendingSocket] = false;
+        connectionFailed = true;
+        this[kConnectionFailed] = true;
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
@@ -622,7 +754,9 @@ function ClientRequest(input, options, cb) {
             } catch (_err) {
               void _err;
             }
-            maybeEmitClose();
+            if (!self._closed) {
+              emitClientCloseNTAndComplete(self);
+            }
           },
           this,
           err,
@@ -636,26 +770,44 @@ function ClientRequest(input, options, cb) {
       this[kAgent].createSocket !== Agent.prototype.createSocket;
 
     if (customCreateSocket) {
+      const agent = this[kAgent];
+      const name = typeof agent.getName === "function" ? agent.getName(reqOptions) : undefined;
+      const maxSockets = agent.maxSockets ?? Infinity;
+      if (name !== undefined && (agent.sockets?.[name]?.length || 0) >= maxSockets) {
+        enqueueAgentRequest(name);
+        return true;
+      }
       const [url, proxy] = getURL(host);
+      pendingSocket = true;
+      this[kPendingSocket] = true;
       try {
-        this[kAgent].createSocket(
+        agent.createSocket(
           this,
           reqOptions,
           once((err, _socket) => {
+            pendingSocket = false;
+            this[kPendingSocket] = false;
             if (err) {
-              if (!!$debug) globalReportError(err);
-              try {
-                this.emit("error", err);
-              } catch (_err) {
-                void _err;
+              emitConnectionError(err);
+              return;
+            }
+            if (this.destroyed || this.aborted) {
+              if (_socket && typeof _socket.destroy === "function") {
+                _socket.destroy();
               }
               maybeEmitClose();
               return;
             }
-            go(url, proxy, false);
+            agentSocket = _socket;
+            go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false);
+            flushDeferredSocketEvents();
           }),
         );
       } catch (err) {
+        pendingSocket = false;
+        this[kPendingSocket] = false;
+        connectionFailed = true;
+        this[kConnectionFailed] = true;
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
@@ -664,7 +816,9 @@ function ClientRequest(input, options, cb) {
             } catch (_err) {
               void _err;
             }
-            maybeEmitClose();
+            if (!self._closed) {
+              emitClientCloseNTAndComplete(self);
+            }
           },
           this,
           err,
@@ -679,7 +833,16 @@ function ClientRequest(input, options, cb) {
       !this[kAgent].createConnection[kBuiltInHttpsCreateConnection];
 
     if (customCreateConnection) {
+      const agent = this[kAgent];
+      const name = typeof agent.getName === "function" ? agent.getName(reqOptions) : undefined;
+      const maxSockets = agent.maxSockets ?? Infinity;
+      if (name !== undefined && (agent.sockets?.[name]?.length || 0) >= maxSockets) {
+        enqueueAgentRequest(name);
+        return true;
+      }
       const [url, proxy] = getURL(host);
+      pendingSocket = true;
+      this[kPendingSocket] = true;
       try {
         let socket;
         let settled = false;
@@ -693,25 +856,47 @@ function ClientRequest(input, options, cb) {
           }
         };
         const onCreateConnection = once((err, _socket) => {
+          pendingSocket = false;
+          this[kPendingSocket] = false;
           settled = true;
           cleanupSocket();
           if (err) {
-            if (!!$debug) globalReportError(err);
-            try {
-              this.emit("error", err);
-            } catch (_err) {
-              void _err;
+            emitConnectionError(err);
+            return;
+          }
+          if (this.destroyed || this.aborted) {
+            if (_socket && typeof _socket.destroy === "function") {
+              _socket.destroy();
             }
             maybeEmitClose();
             return;
           }
-          go(url, proxy, false);
+          if (_socket && typeof _socket === "object" && name !== undefined && agent.sockets) {
+            agent.sockets[name] ||= [];
+            agent.sockets[name].push(_socket);
+            if (typeof agent.totalSocketCount === "number") {
+              agent.totalSocketCount++;
+            }
+            if (typeof agent.removeSocket === "function") {
+              installListeners(agent, _socket, reqOptions);
+            }
+          }
+          agentSocket = _socket;
+          go(url, undefined, false);
+          flushDeferredSocketEvents();
         });
-        socket = this[kAgent].createConnection(reqOptions, onCreateConnection);
+        socket = agent.createConnection(reqOptions, onCreateConnection);
+        if (socket && !socket[kWaitForProxyTunnel]) {
+          onCreateConnection(null, socket);
+        }
         if (!settled && socket && typeof socket.on === "function") {
           socket.on("error", onSocketError);
         }
       } catch (err) {
+        pendingSocket = false;
+        this[kPendingSocket] = false;
+        connectionFailed = true;
+        this[kConnectionFailed] = true;
         if (!!$debug) globalReportError(err);
         process.nextTick(
           (self, err) => {
@@ -720,7 +905,9 @@ function ClientRequest(input, options, cb) {
             } catch (_err) {
               void _err;
             }
-            maybeEmitClose();
+            if (!self._closed) {
+              emitClientCloseNTAndComplete(self);
+            }
           },
           this,
           err,
@@ -805,6 +992,11 @@ function ClientRequest(input, options, cb) {
   let deferredRequestClose = false;
 
   function emitFinishAndDeferredCloseNT() {
+    if (connectionFailed) return;
+    if (pendingSocket) {
+      deferredFinishEmit = true;
+      return;
+    }
     maybeEmitFinish();
     if (deferredRequestClose) {
       deferredRequestClose = false;
@@ -832,7 +1024,7 @@ function ClientRequest(input, options, cb) {
 
   // --- For faking the events in the right order ---
   const maybeEmitSocket = () => {
-    if (this.destroyed) return;
+    if (this.destroyed || this[kPendingSocket] || this[kConnectionFailed]) return;
     if (!(this[kEmitState] & (1 << ClientRequestEmitState.socket))) {
       this[kEmitState] |= 1 << ClientRequestEmitState.socket;
       this.emit("socket", this.socket);
@@ -861,7 +1053,10 @@ function ClientRequest(input, options, cb) {
     maybeEmitPrefinish();
 
     if (!this._closed) {
-      process.nextTick(emitCloseNTAndComplete, this);
+      process.nextTick(emitClientCloseNTAndComplete, this);
+      if (agentSocket) {
+        process.nextTick(cleanupAgentSocket);
+      }
     }
   };
 
@@ -869,7 +1064,9 @@ function ClientRequest(input, options, cb) {
     if (this.aborted) return;
     this[abortedSymbol] = true;
     process.nextTick(emitAbortNextTick, this);
-    this[kAbortController]?.abort?.();
+    if (!pendingSocket && !pendingProxyTunnel) {
+      this[kAbortController]?.abort?.();
+    }
     this.destroy();
   };
 
@@ -1036,8 +1233,53 @@ function ClientRequest(input, options, cb) {
   if (mergedTlsOptions.checkServerIdentity !== undefined) {
     validateFunction(mergedTlsOptions.checkServerIdentity, "options.checkServerIdentity");
     const checkServerIdentity = mergedTlsOptions.checkServerIdentity;
-    this._ensureTls().checkServerIdentity = (hostname, cert) =>
-      checkServerIdentity.$call(mergedTlsOptions, hostname, cert);
+    if (checkServerIdentity !== tlsModule().checkServerIdentity) {
+      this._ensureTls().checkServerIdentity = (hostname, cert) =>
+        checkServerIdentity.$call(mergedTlsOptions, hostname, cert);
+    }
+  }
+  if (mergedTlsOptions.certFile) {
+    validateString(mergedTlsOptions.certFile, "options.certFile");
+    this._ensureTls().certFile = mergedTlsOptions.certFile;
+  }
+  if (mergedTlsOptions.keyFile) {
+    validateString(mergedTlsOptions.keyFile, "options.keyFile");
+    this._ensureTls().keyFile = mergedTlsOptions.keyFile;
+  }
+  if (mergedTlsOptions.caFile) {
+    validateString(mergedTlsOptions.caFile, "options.caFile");
+    this._ensureTls().caFile = mergedTlsOptions.caFile;
+  }
+  if (mergedTlsOptions.allowPartialTrustChain !== undefined) {
+    validateBoolean(mergedTlsOptions.allowPartialTrustChain, "options.allowPartialTrustChain");
+    this._ensureTls().allowPartialTrustChain = mergedTlsOptions.allowPartialTrustChain;
+  }
+  if (mergedTlsOptions.secureContext) {
+    this._ensureTls().secureContext = mergedTlsOptions.secureContext;
+  }
+  if (mergedTlsOptions.minVersion) {
+    validateString(mergedTlsOptions.minVersion, "options.minVersion");
+    this._ensureTls().minVersion = mergedTlsOptions.minVersion;
+  }
+  if (mergedTlsOptions.maxVersion) {
+    validateString(mergedTlsOptions.maxVersion, "options.maxVersion");
+    this._ensureTls().maxVersion = mergedTlsOptions.maxVersion;
+  }
+  if (mergedTlsOptions.secureProtocol) {
+    validateString(mergedTlsOptions.secureProtocol, "options.secureProtocol");
+    this._ensureTls().secureProtocol = mergedTlsOptions.secureProtocol;
+  }
+  if (mergedTlsOptions.crl) {
+    throwOnInvalidTLSArray("options.crl", mergedTlsOptions.crl);
+    this._ensureTls().crl = mergedTlsOptions.crl;
+  }
+  if (mergedTlsOptions.ecdhCurve) {
+    validateString(mergedTlsOptions.ecdhCurve, "options.ecdhCurve");
+    this._ensureTls().ecdhCurve = mergedTlsOptions.ecdhCurve;
+  }
+  if (mergedTlsOptions.sigalgs) {
+    validateString(mergedTlsOptions.sigalgs, "options.sigalgs");
+    this._ensureTls().sigalgs = mergedTlsOptions.sigalgs;
   }
   this[kPath] = options.path || "/";
   if (cb) {
@@ -1283,7 +1525,11 @@ function validateHost(host, name) {
 }
 
 function emitContinueAndSocketNT(self) {
-  if (self.destroyed) return;
+  if (self.destroyed || self._closed || self[kConnectionFailed]) return;
+  if (self[kPendingSocket]) {
+    self[kDeferredSocketEmit] = true;
+    return;
+  }
   // Ref: https://github.com/nodejs/node/blob/f63e8b7fa7a4b5e041ddec67307609ec8837154f/lib/_http_client.js#L803-L839
   if (!(self[kEmitState] & (1 << ClientRequestEmitState.socket))) {
     self[kEmitState] |= 1 << ClientRequestEmitState.socket;

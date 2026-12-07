@@ -758,8 +758,11 @@ function emitReadable_(stream) {
   const state = stream._readableState;
   $debug("emitReadable_");
   if ((state[kState] & (kDestroyed | kErrored)) === 0 && (state.length || (state[kState] & kEnded) !== 0)) {
-    stream.emit("readable");
-    state[kState] &= ~kEmittedReadable;
+    try {
+      stream.emit("readable");
+    } finally {
+      state[kState] &= ~kEmittedReadable;
+    }
   }
 
   // The stream needs another readable event if:

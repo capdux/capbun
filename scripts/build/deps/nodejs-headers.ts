@@ -32,7 +32,9 @@ export const nodejsHeaders: Dependency = {
     destDir: resolve(cfg.cacheDir, `nodejs-headers-${cfg.nodejsVersion}`),
   }),
 
-  build: () => ({ kind: "none" }),
+  build: () => ({
+    kind: "none",
+  }),
 
   provides: () => ({
     libs: [],

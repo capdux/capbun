@@ -345,6 +345,7 @@ pub struct ShellAsyncSubprocessDone {
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         while (_.state != .done) {
             switch (_.state) {
                 .idle => {
@@ -450,6 +451,7 @@ pub struct ShellAsyncSubprocessDone {
     fn onIOWriterChunk(*_, _len: usize, e: (jsc.SystemError)?): Yield {
         if (err_val := e) {
             _.base.throw(&bun.shell.ShellErr.newSys(err_val));
+            _.base.interpreter.rejectWithPendingException();
             return .failed;
         }
         assert(_.state == .waiting_write_err);

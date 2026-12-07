@@ -85,6 +85,7 @@ pub union(enum) ScriptState {
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         switch (_.state) {
             .normal => {
                 if (_.state.normal.idx >= _.node.stmts.len) return .suspended;

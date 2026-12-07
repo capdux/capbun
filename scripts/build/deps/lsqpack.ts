@@ -28,7 +28,10 @@ export const lsqpack: Dependency = {
   // pointing at lsquic-internal headers. This dep just provides lsqpack.h.
   build: cfg => {
     void cfg;
-    const spec: DirectBuild = { kind: "direct", sources: [] };
+    const spec: DirectBuild = {
+      kind: "direct",
+      sources: [],
+    };
     return spec;
   },
 

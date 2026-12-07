@@ -1142,52 +1142,45 @@ struct Parser {
                 quote => {
                     end += 1;
                     _.pos = end;
-                    _.skipWhitespaces();
-                    if (_.pos >= _.src.len ||
-                        _.src[_.pos] == '#' ||
-                        strings.indexOfChar(_.src[end.._.pos], '\n') != null ||
-                        strings.indexOfChar(_.src[end.._.pos], '\r') != null)
-                    {
-                        let i = start;
-                        while (i < end) {
-                            switch (_.src[i]) {
-                                '\\' => {
-                                    if (comptime quote == '"') {
-                                        if (comptime Environment.allow_assert) bun.assert(i + 1 < end);
-                                        switch (_.src[i + 1]) {
-                                            'n' => {
-                                                _.value_buffer.append('\n')?;
-                                                i += 2;
-                                            },
-                                            'r' => {
-                                                _.value_buffer.append('\r')?;
-                                                i += 2;
-                                            },
-                                            else => {
-                                                _.value_buffer.appendSlice(_.src[i..][0..2])?;
-                                                i += 2;
-                                            },
-                                        }
-                                    } else {
-                                        _.value_buffer.append('\\')?;
-                                        i += 1;
+                    _.skipLine();
+                    let i = start;
+                    while (i < end) {
+                        switch (_.src[i]) {
+                            '\\' => {
+                                if (comptime quote == '"') {
+                                    if (comptime Environment.allow_assert) bun.assert(i + 1 < end);
+                                    switch (_.src[i + 1]) {
+                                        'n' => {
+                                            _.value_buffer.append('\n')?;
+                                            i += 2;
+                                        },
+                                        'r' => {
+                                            _.value_buffer.append('\r')?;
+                                            i += 2;
+                                        },
+                                        else => {
+                                            _.value_buffer.appendSlice(_.src[i..][0..2])?;
+                                            i += 2;
+                                        },
                                     }
-                                },
-                                '\r' => {
+                                } else {
+                                    _.value_buffer.append('\\')?;
                                     i += 1;
-                                    if (i >= end || _.src[i] != '\n') {
-                                        _.value_buffer.append('\n')?;
-                                    }
-                                },
-                                else => |c| {
-                                    _.value_buffer.append(c)?;
-                                    i += 1;
-                                },
-                            }
+                                }
+                            },
+                            '\r' => {
+                                i += 1;
+                                if (i >= end || _.src[i] != '\n') {
+                                    _.value_buffer.append('\n')?;
+                                }
+                            },
+                            else => |c| {
+                                _.value_buffer.append(c)?;
+                                i += 1;
+                            },
                         }
-                        return _.value_buffer.items;
                     }
-                    _.pos = start;
+                    return _.value_buffer.items;
                 },
                 else => {},
             }
@@ -1219,53 +1212,105 @@ struct Parser {
         return strings.trim(_.src[start..end], whitespace_chars);
     }
 
-    fn expandValue(*_, map: *EnvMap, value: string): !string? {
-        if (value.len < 2) return null;
-
-        _.value_buffer.clearRetainingCapacity();
-
-        let pos = value.len - 2;
-        let last = value.len;
-        while (true) : (pos -= 1) {
-            if (value[pos] == '$') {
-                if (pos > 0 && value[pos - 1] == '\\') {
-                    _.value_buffer.insertSlice(0, value[pos..last])?;
-                    pos -= 1;
-                } else {
-                    let end = if (value[pos + 1] == '{') pos + 2 else pos + 1;
-                    const key_start = end;
-                    while (end < value.len) : (end += 1) {
-                        switch (value[end]) {
-                            'a'..='z', 'A'..='Z', '0'..='9', '_' => continue,
-                            else => break,
-                        }
+    fn expandValueInto(*_, map: *EnvMap, src: string, depth: u8): !bool {
+        if (depth >= 32) {
+            _.value_buffer.appendSlice(src)?;
+            return false;
+        }
+        let changed = false;
+        let pos: usize = 0;
+        while (pos < src.len) {
+            if (src[pos] == '\\' && pos + 1 < src.len && src[pos + 1] == '$') {
+                _.value_buffer.append('$')?;
+                pos += 2;
+                changed = true;
+                continue;
+            }
+            if (src[pos] != '$') {
+                _.value_buffer.append(src[pos])?;
+                pos += 1;
+                continue;
+            }
+            if (pos + 1 >= src.len) {
+                _.value_buffer.append('$')?;
+                pos += 1;
+                continue;
+            }
+            const next = src[pos + 1];
+            if (next == '{') {
+                let i = pos + 2;
+                let brace_depth: usize = 1;
+                while (i < src.len && brace_depth > 0) : (i += 1) {
+                    switch (src[i]) {
+                        '\\' => {
+                            if (i + 1 < src.len) i += 1;
+                        },
+                        '{' => brace_depth += 1,
+                        '}' => {
+                            brace_depth -= 1;
+                            if (brace_depth == 0) break;
+                        },
+                        else => {},
                     }
-                    const lookup_value = map.get(value[key_start..end]);
-                    const default_value = if (strings.hasPrefixComptime(value[end..], ":-")) brk: {
-                        end += ":-".len;
-                        const value_start = end;
-                        while_loop: while (end < value.len) : (end += 1) {
-                            switch (value[end]) {
-                                '}', '\\' => break :while_loop,
-                                else => continue,
+                }
+                if (brace_depth != 0) {
+                    _.value_buffer.appendSlice("${")?;
+                    pos += 2;
+                    continue;
+                }
+                const inner = src[pos + 2 .. i];
+                let key_end: usize = 0;
+                while (key_end < inner.len) : (key_end += 1) {
+                    switch (inner[key_end]) {
+                        'a'..='z', 'A'..='Z', '0'..='9', '_' => continue,
+                        else => break,
+                    }
+                }
+                const key = inner[0..key_end];
+                if (key_end == inner.len) {
+                    _.value_buffer.appendSlice(map.get(key) ?? "")?;
+                    changed = true;
+                } else if (strings.hasPrefixComptime(inner[key_end..], ":-")) {
+                    const val = map.get(key);
+                    if (val != null && val.?.len > 0) {
+                        _.value_buffer.appendSlice(val.?)?;
+                    } else {
+                        * = _.expandValueInto(map, inner[key_end + 2 ..], depth + 1)?;
+                    }
+                    changed = true;
+                } else {
+                    _.value_buffer.appendSlice(src[pos .. i + 1])?;
+                }
+                pos = i + 1;
+            } else {
+                switch (next) {
+                    'a'..='z', 'A'..='Z', '0'..='9', '_' => {
+                        let end = pos + 1;
+                        while (end < src.len) : (end += 1) {
+                            switch (src[end]) {
+                                'a'..='z', 'A'..='Z', '0'..='9', '_' => continue,
+                                else => break,
                             }
                         }
-                        break :brk value[value_start..end];
-                    } else "";
-                    if (end < value.len && value[end] == '}') end += 1;
-                    _.value_buffer.insertSlice(0, value[end..last])?;
-                    _.value_buffer.insertSlice(0, lookup_value ?? default_value)?;
+                        _.value_buffer.appendSlice(map.get(src[pos + 1 .. end]) ?? "")?;
+                        pos = end;
+                        changed = true;
+                    },
+                    else => {
+                        _.value_buffer.append('$')?;
+                        pos += 1;
+                    },
                 }
-                last = pos;
-            }
-            if (pos == 0) {
-                if (last == value.len) return null;
-                break;
             }
         }
-        if (last > 0) {
-            _.value_buffer.insertSlice(0, value[0..last])?;
-        }
+        return changed;
+    }
+
+    fn expandValue(*_, map: *EnvMap, value: string): !string? {
+        if (value.len < 2) return null;
+        _.value_buffer.clearRetainingCapacity();
+        const expanded = _.expandValueInto(map, value, 0)?;
+        if (!expanded) return null;
         return _.value_buffer.items;
     }
 

@@ -1000,6 +1000,13 @@ export class UDPSocket {
         return JSValue.jsBoolean(_.closed);
     }
 
+    pub fn getFD(*_, globalThis: *jsc.JSGlobalObject): JSValue {
+        * = globalThis;
+        if (_.closed) return JSValue.jsNumber(-1);
+        const sock = _.socket ?? return JSValue.jsNumber(-1);
+        return sock.fd().toJSWithoutMakingLibUVOwned();
+    }
+
     pub fn getHostname(_: *JSGlobalObject): JSValue ! bun.JSError {
         return _.config.hostname.toJS(_.globalThis);
     }

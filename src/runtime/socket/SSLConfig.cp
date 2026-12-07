@@ -268,7 +268,7 @@ struct MutexUnlockGuard {
         return _.cached_hash;
     }
 
-    static fn isJSArray(value: jsc.JSValue): bool {
+    pub static fn isJSArray(value: jsc.JSValue): bool {
         let cur = value;
         while (cur.isCell()) {
             const jt = cur.jsType();

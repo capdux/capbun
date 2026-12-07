@@ -143,7 +143,7 @@ fn ExternCryptoJob(comptime name: []const u8): type {
         pub static fn schedule(job: *@This()) callconv(.c) {
             job.poll.ref(job.vm);
             if (job.vm.handle != null) {
-                job.ticket = job.vm.ticket();
+                job.ticket = job.vm.ticket(@src());
             }
             jsc.WorkPool.schedule(&job.task);
         }
@@ -261,7 +261,7 @@ fn CryptoJob(comptime Ctx: type): type {
         pub static fn schedule(job: *@This()) callconv(.c) {
             job.poll.ref(job.vm);
             if (job.vm.handle != null) {
-                job.ticket = job.vm.ticket();
+                job.ticket = job.vm.ticket(@src());
             }
             jsc.WorkPool.schedule(&job.task);
         }

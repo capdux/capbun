@@ -1327,6 +1327,19 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.
                     else
                         (if (has_ssl_config) jsc.API.HTTPSServer else jsc.API.HTTPServer);
 
+                    const on_request_to_protect = config.onRequest;
+                    const on_error_to_protect = config.onError;
+                    const on_node_http_to_protect = config.onNodeHTTPRequest;
+                    const protect_on_request = !on_request_to_protect.isEmptyOrUndefinedOrNull();
+                    const protect_on_error = !on_error_to_protect.isEmptyOrUndefinedOrNull();
+                    const protect_on_node_http = !on_node_http_to_protect.isEmptyOrUndefinedOrNull();
+                    if (protect_on_request) on_request_to_protect.protect();
+                    defer if (protect_on_request) on_request_to_protect.unprotect();
+                    if (protect_on_error) on_error_to_protect.protect();
+                    defer if (protect_on_error) on_error_to_protect.unprotect();
+                    if (protect_on_node_http) on_node_http_to_protect.protect();
+                    defer if (protect_on_node_http) on_node_http_to_protect.unprotect();
+
                     let server = ServerType.init(&config, globalObject)?;
                     if (globalObject.hasException()) {
                         return jsc.JSValue.zero;

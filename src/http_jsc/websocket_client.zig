@@ -508,12 +508,14 @@ pub fn NewInitialDataHandler(comptime WebSocket: type) type {
     adopted: ?*WebSocket,
     ws: *CppWebSocket,
     slice: []u8,
+    task: jsc.AnyTask,
 
 pub fn handleWithoutDeinit(self: *@This()) void {
             var this_socket = ((self.adopted) orelse { return; });
             _ = &this_socket;
             self.adopted = null;
             this_socket.initial_data_handler = null;
+            this_socket.initial_data_scheduled = false;
             var ws = self.ws;
             _ = &ws;
             var _ws_unref = UnrefGuard(CppWebSocket){ .ptr = (blk: {
@@ -530,6 +532,13 @@ pub fn handleWithoutDeinit(self: *@This()) void {
     }
 
 pub fn handle(self: *@This()) void {
+            if (self.adopted) |this_socket| {
+                _ = &this_socket;
+                this_socket.initial_data_scheduled = false;
+                if (this_socket.is_paused) {
+                    return;
+                }
+            }
             _ = self.handleWithoutDeinit();
             _ = self.deinit();
     }
@@ -540,6 +549,43 @@ pub fn deinit(self: *@This()) void {
     }
     pub const Handle = jsc.AnyTask.New(@This(), handle);
     pub const @"new" = bun.TrivialNew(@This());
+};
+}
+
+pub fn NewResumeDrainTask(comptime WebSocket: type) type {
+        return struct {
+    ws: *WebSocket,
+    task: jsc.AnyTask,
+
+pub fn run(self: *@This()) void {
+            const ws = self.ws;
+            _ = bun.default_allocator.destroy(self);
+            var _deref_guard = DerefGuard(WebSocket){ .ptr = ws };
+            _ = &_deref_guard;
+            var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+            defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            if (ws.is_paused) {
+                return;
+            }
+            if (ws.initial_data_handler) |handler| {
+                _ = &handler;
+                if ((!ws.initial_data_scheduled)) {
+                    _ = handler.handle();
+                }
+            }
+            if (ws.is_paused) {
+                return;
+            }
+            if (ws.pending_end) {
+                ws.pending_end = false;
+                _ = ws.handleEnd(ws.tcp);
+            }
+            if (((!ws.is_paused) and ws.pending_close)) {
+                ws.pending_close = false;
+                _ = ws.handleClose(ws.tcp, 0, null);
+            }
+    }
+    pub const Handle = jsc.AnyTask.New(@This(), run);
 };
 }
 
@@ -575,6 +621,10 @@ pub fn NewWebSocketClient(comptime ssl: bool) type {
     deflate: ?*WebSocketDeflate = null,
     receiving_compressed: bool = false,
     message_is_compressed: bool = false,
+    is_paused: bool = false,
+    pending_end: bool = false,
+    pending_close: bool = false,
+    initial_data_scheduled: bool = false,
     secure: ?*uws.SslCtx = null,
     proxy_tunnel: ?*WebSocketProxyTunnel = null,
 
@@ -712,11 +762,24 @@ pub fn handleHandshake(self: *@This(), socket: Socket, success: i32, ssl_error: 
 pub fn handleClose(self: *@This(), _: Socket, _: c_int, _: ?*anyopaque) void {
             _ = log("onClose", .{});
             _ = jsc.markBinding(@src());
+            if (self.is_paused) {
+                self.pending_close = true;
+                _ = self.tcp.detach();
+                return;
+            }
             _ = self.ref();
             var _deref_guard = DerefGuard(WebSocket){ .ptr = self };
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            if (self.initial_data_handler) |initial_handler| {
+                _ = &initial_handler;
+                if ((!self.initial_data_scheduled)) {
+                    _ = initial_handler.handle();
+                } else {
+                    _ = initial_handler.handleWithoutDeinit();
+                }
+            }
             if ((self.outgoing_websocket != null)) {
                 if (self.close_received) {
                     var reason = self.close_reason;
@@ -735,7 +798,7 @@ pub fn handleClose(self: *@This(), _: Socket, _: c_int, _: ?*anyopaque) void {
 
 pub fn failProtocolError(self: *@This(), code: ErrorCode, close_code: u16) void {
             if (((!self.close_sent) and self.hasTCP())) {
-                _ = self.sendCloseWithBody(self.tcp, close_code, null, 0);
+                _ = self.sendCloseWithBody(self.tcp, close_code, null, 0, false);
                 _ = self.initiateHalfClose(self.tcp);
             }
             _ = self.terminate(code);
@@ -1131,10 +1194,7 @@ if ((!self.ping_received)) {
                 }
                 const ping_data = self.ping_frame_bytes[6..][0..ping_len];
                 if ((!self.close_sent)) {
-                    if ((!self.sendPong(socket))) {
-                        terminated = true;
-                        break;
-                    }
+                    _ = self.sendPong(socket);
                 }
                 _ = self.dispatchData(ping_data, .Ping);
                 receive_state = .need_header;
@@ -1214,7 +1274,7 @@ if ((!self.close_frame_buffering)) {
                             }
                         }
                         if ((!self.close_sent)) {
-                            _ = self.sendCloseWithBody(socket, 1005, null, 0);
+                            _ = self.sendCloseWithBody(socket, 1005, null, 0, true);
                         } else {
                             if (((self.send_buffer.count == 0) and (!self.hasBackpressure()))) {
                                 _ = self.initiateHalfClose(socket);
@@ -1268,9 +1328,9 @@ if ((!self.close_frame_buffering)) {
                         var buf: [125]u8 = undefined;
                         _ = &buf;
                         _ = @memcpy(buf[0..reason_bytes.len], reason_bytes);
-                        _ = self.sendCloseWithBody(socket, code, (&buf), reason_bytes.len);
+                        _ = self.sendCloseWithBody(socket, code, (&buf), reason_bytes.len, true);
                     } else {
-                        _ = self.sendCloseWithBody(socket, code, null, 0);
+                        _ = self.sendCloseWithBody(socket, code, null, 0, true);
                     }
                 } else {
                     if (((self.send_buffer.count == 0) and (!self.hasBackpressure()))) {
@@ -1293,14 +1353,21 @@ _ = self.failProtocolError(ErrorCode.unexpected_opcode, 1002);
     }
 
 pub fn sendClose(self: *@This()) void {
-            _ = self.sendCloseWithBody(self.tcp, 1000, null, 0);
+            _ = self.sendCloseWithBody(self.tcp, 1000, null, 0, false);
     }
 
 pub fn enqueueEncodedBytes(self: *@This(), socket: Socket, bytes: []const u8) bool {
+            return self.enqueueEncodedBytesImpl(socket, bytes, false);
+    }
+
+pub fn enqueueEncodedBytesImpl(self: *@This(), socket: Socket, bytes: []const u8, allow_write_failure: bool) bool {
             if ((!self.hasBackpressure())) {
                 if (self.proxy_tunnel) |tunnel| {
                     _ = &tunnel;
-                    const wrote = (blk_catch_4: { break :blk_catch_4 ((tunnel.write(bytes)) catch |__ce_4| { _ = &__ce_4; _ = self.terminate(ErrorCode.failed_to_write);
+                    const wrote = (blk_catch_4: { break :blk_catch_4 ((tunnel.write(bytes)) catch |__ce_4| { _ = &__ce_4; if (allow_write_failure) {
+                        return false;
+                    }
+                    _ = self.terminate(ErrorCode.failed_to_write);
                     return false; }); });
                     if ((wrote < bytes.len)) {
                         _ = self.copyToSendBuffer(bytes[wrote..], false);
@@ -1313,6 +1380,9 @@ pub fn enqueueEncodedBytes(self: *@This(), socket: Socket, bytes: []const u8) bo
                     return true;
                 }
                 if ((wrote < 0)) {
+                    if (allow_write_failure) {
+                        return false;
+                    }
                     _ = self.terminate(ErrorCode.failed_to_write);
                     return false;
                 }
@@ -1464,10 +1534,10 @@ pub fn sendPong(self: *@This(), socket: Socket) bool {
             }
             if ((to_mask.len > 0)) {
                 _ = Mask.fill(self.globalThis, self.ping_frame_bytes[2..6], to_mask, to_mask);
-                return self.enqueueEncodedBytes(socket, self.ping_frame_bytes[0..(6 + (if (comptime @typeInfo(@TypeOf(self.ping_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.ping_len)) else cp_cast_int(usize, self.ping_len)))]);
+                return self.enqueueEncodedBytesImpl(socket, self.ping_frame_bytes[0..(6 + (if (comptime @typeInfo(@TypeOf(self.ping_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.ping_len)) else cp_cast_int(usize, self.ping_len)))], true);
             } else {
                 _ = @memset(self.ping_frame_bytes[2..6], 0);
-                return self.enqueueEncodedBytes(socket, self.ping_frame_bytes[0..6]);
+                return self.enqueueEncodedBytesImpl(socket, self.ping_frame_bytes[0..6], true);
             }
     }
 
@@ -1494,7 +1564,7 @@ pub fn flushSendQueue(self: *@This(), socket: Socket) void {
             }
     }
 
-pub fn sendCloseWithBody(self: *@This(), socket: Socket, code: u16, body: ?*[125]u8, body_len: usize) void {
+pub fn sendCloseWithBody(self: *@This(), socket: Socket, code: u16, body: ?*[125]u8, body_len: usize, allow_write_failure: bool) void {
             if (self.close_sent) {
                 return;
             }
@@ -1545,7 +1615,7 @@ pub fn sendCloseWithBody(self: *@This(), socket: Socket, code: u16, body: ?*[125
                 slice = masked_slice;
             }
             self.close_sent = true;
-            if ((!self.enqueueEncodedBytes(socket, slice))) {
+            if ((!self.enqueueEncodedBytesImpl(socket, slice, allow_write_failure))) {
                 return;
             }
             if (((self.close_received and (self.send_buffer.count == 0)) and (!self.hasBackpressure()))) {
@@ -1567,6 +1637,21 @@ pub fn handleEnd(self: *@This(), socket: Socket) void {
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            if (self.is_paused) {
+                self.pending_end = true;
+                return;
+            }
+            if (self.initial_data_handler) |initial_handler| {
+                _ = &initial_handler;
+                if ((!self.initial_data_scheduled)) {
+                    _ = initial_handler.handle();
+                } else {
+                    _ = initial_handler.handleWithoutDeinit();
+                }
+                if (((self.outgoing_websocket == null) or (!self.hasTCP()))) {
+                    return;
+                }
+            }
             if (self.close_received) {
                 var reason = self.close_reason;
                 _ = &reason;
@@ -1631,7 +1716,8 @@ pub fn bufferedAmount(self: @This()) usize {
             return total;
     }
 
-pub fn pauseStream(self: @This()) bool {
+pub fn pauseStream(self: *@This()) bool {
+            self.is_paused = true;
             if (self.proxy_tunnel) |tunnel| {
                 _ = &tunnel;
                 return tunnel.pauseStream();
@@ -1639,12 +1725,16 @@ pub fn pauseStream(self: @This()) bool {
             return self.tcp.pauseStream();
     }
 
-pub fn resumeStream(self: @This()) bool {
-            if (self.proxy_tunnel) |tunnel| {
-                _ = &tunnel;
-                return tunnel.resumeStream();
+pub fn resumeStream(self: *@This()) bool {
+            self.is_paused = false;
+            const res = (if (self.proxy_tunnel) |tunnel| tunnel.resumeStream() else self.tcp.resumeStream());
+            if ((((self.initial_data_handler != null) or self.pending_end) or self.pending_close)) {
+                const drain_task = bun.handleOom(bun.default_allocator.create(ResumeDrainTask));
+                drain_task.* = ResumeDrainTask{ .ws = self, .task = ResumeDrainTask.Handle.init(drain_task) };
+                _ = self.ref();
+                _ = self.event_loop.enqueueTask(jsc.Task.init((&drain_task.task)));
             }
-            return self.tcp.resumeStream();
+            return res;
     }
 
 pub fn fd(self: @This()) bun.FD {
@@ -1798,6 +1888,7 @@ pub fn close(ws: *WebSocket, code: u16, reason: ?*const jsc.ZigString) callconv(
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            _ = ws.resumeStream();
             if ((!ws.hasTCP())) {
                 return;
             }
@@ -1814,11 +1905,11 @@ pub fn close(ws: *WebSocket, code: u16, reason: ?*const jsc.ZigString) callconv(
                     _ = ws.sendCloseWithBody(tcp, code, (blk: {
                     break :blk wrote.ptr[0..125];
 
-}), wrote.len);
+}), wrote.len, false);
                     return;
                 }
             }
-            _ = ws.sendCloseWithBody(tcp, code, null, 0);
+            _ = ws.sendCloseWithBody(tcp, code, null, 0, false);
     }
 
 pub fn init(outgoing: *CppWebSocket, input_socket: *anyopaque, globalThis: *jsc.JSGlobalObject, buffered_data: [*]u8, buffered_data_len: usize, deflate_params: ?*const WebSocketDeflate.Params, secure_ptr: ?*anyopaque) callconv(.c) ?*anyopaque {
@@ -1857,8 +1948,11 @@ pub fn init(outgoing: *CppWebSocket, input_socket: *anyopaque, globalThis: *jsc.
 
 });
             if ((buffered_slice.len > 0)) {
-                const initial_data = InitialDataHandler.@"new"(.{ .adopted = ws, .slice = buffered_slice, .ws = outgoing });
-                _ = globalThis.queueMicrotaskCallback(initial_data, InitialDataHandler.handle);
+                const initial_data = InitialDataHandler.@"new"(.{ .adopted = ws, .slice = buffered_slice, .ws = outgoing, .task = undefined });
+                initial_data.task = InitialDataHandler.Handle.init(initial_data);
+                ws.initial_data_handler = initial_data;
+                ws.initial_data_scheduled = true;
+                _ = ws.event_loop.enqueueTask(jsc.Task.init((&initial_data.task)));
                 _ = outgoing.ref();
             }
             _ = ws.ref();
@@ -1897,8 +1991,11 @@ pub fn initWithTunnel(outgoing: *CppWebSocket, tunnel_ptr: *anyopaque, globalThi
 
 });
             if ((buffered_slice.len > 0)) {
-                const initial_data = InitialDataHandler.@"new"(.{ .adopted = ws, .slice = buffered_slice, .ws = outgoing });
-                _ = globalThis.queueMicrotaskCallback(initial_data, InitialDataHandler.handle);
+                const initial_data = InitialDataHandler.@"new"(.{ .adopted = ws, .slice = buffered_slice, .ws = outgoing, .task = undefined });
+                initial_data.task = InitialDataHandler.Handle.init(initial_data);
+                ws.initial_data_handler = initial_data;
+                ws.initial_data_scheduled = true;
+                _ = ws.event_loop.enqueueTask(jsc.Task.init((&initial_data.task)));
                 _ = outgoing.ref();
             }
             _ = ws.ref();
@@ -1950,8 +2047,11 @@ pub fn deinit(self: *@This()) void {
             self.deflate = null;
             if (self.initial_data_handler) |handler| {
                 _ = &handler;
-                self.initial_data_handler = null;
-                _ = handler.deinit();
+                const scheduled = self.initial_data_scheduled;
+                _ = handler.handleWithoutDeinit();
+                if ((!scheduled)) {
+                    _ = handler.deinit();
+                }
             }
             _ = bun.destroy(self);
     }
@@ -2009,6 +2109,7 @@ pub fn exportAll() void {
     const COMPRESSION_OVERHEAD = 4;
     const WebSocket = @This();
     const InitialDataHandler = NewInitialDataHandler(WebSocket);
+    const ResumeDrainTask = NewResumeDrainTask(WebSocket);
     pub const onClose = handleClose;
     pub const onData = handleData;
     pub const onWritable = handleWritable;

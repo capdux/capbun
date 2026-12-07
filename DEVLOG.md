@@ -2227,3 +2227,14 @@
 ## 2026-12-07 Batch 947A–948A 技术要点
 - **`resolver.cp` 256 层越界与 `package_json.cp` 百分号顺序**：`dir_entry_paths_to_resolve` 为定长 `[256]`，循环后命中 `strings.eql(top, root_path)` 时 `i` 已达 256 需边界检查；`exports` 校验必须在 `PercentEncoding.decode` 前对原始 `result.path` 检查 `%2f`/`%5c`。
 - **`visible.cp` Latin-1 扩位**：`visibleLatin1WidthWithAmbiguous` 调用 `visibleCodepointWidthType(u32, @as(u32, c), true)` 时需先将 `u8` 扩位为 `u32`，否则 Zig 推导 switch 分支字面量 `257` 无法由 `u8` 表示。
+
+## 2026-12-07 Batch 953A–971A 关键技术收获
+- **Worker TLA 消息挂起根因**：启用转译时 `bun:main` 包装模块会在 `vm.main` 的 TLA settled 后才求值，导致 `WebWorker__isEntryModule` 仅匹配 `bun:main` 时 `onEntryEvaluated` 永不触发；优先匹配 `vm.main`（依托 `worker.status != .starting` 幂等保护）使 `worker.test.ts` 43/43 全绿。
+- **`visible.cp` 状态机与 CP 指针优先级**：`AnsiSeqState` 引入 `.none` 枚举值替代 `*AnsiSeqState?`，避开 `?*T` 与 `*?T` 歧义；补齐 C1/ST 终止态与 `saw_csi = false` 笔误后 `stringWidth.test.ts` 从 14 fail 收敛至 5 fail。
+- **`ERR_OUT_OF_RANGE` 错误文案格式**：`ERR::OUT_OF_RANGE(scope, global, name, 0, INT_MAX, ...)` 会拼接 `"The value of ... is out of range"`，与预期 `"<field> is too big"` 不符，改用 `createError(..., ErrorCode::ERR_OUT_OF_RANGE, ...)` 后 `node-crypto.test.js` 217/217 全绿。
+
+## [2026-12-08] Batch 1035A–1073A 关键技术攻关纪要
+1. **WebSocket `server_max_window_bits=8` 下溢 ASan 根因**：`vendor/zlib/deflate.c:279` 在 raw deflate（`wrap != 1`）下拒绝 `windowBits == -8` 并返回 `Z_STREAM_ERROR`，导致 `avail_out` 未消耗，输出长度计算 `DEFLATE_OUTPUT_CHUNK - avail_out - 4` 发生无符号下溢（`4294967292`）。在 `DeflationStream` 构造中将 `-8` 归整为 `-9` 并补充 `out_len >= 4` 保护后 `websocket-server-permessage-deflate` 61/61 全绿。
+2. **`FileSystemRouter` 并发 `reload()` 与 `Bun.build()` 竞态/Use-After-Poison 根因**：包含两层问题：① `reload()` 中 `allocator.dupe(string, _.router.config.extensions)` 仅浅拷贝切片头导致旧 `arena.deinit()` 后二次 `reload()` 读取已毒化扩展名；② `RealFS.entriesAt(generation > 0)` 在原地刷新 `DirEntry` 时未持有 `entries_mutex`，且外层 `resolver.cp` 存在同线程重入。将 `RealFS.entries_mutex` 升级为基于 `std.atomic.Value(usize)` + `depth` 的 `ReentrantEntriesMutex` 并深拷贝配置字符串后，`filesystem_router` 50/50 全绿。
+3. **`Bun.inspect(Bun)` 异常跳过 UBSan**：`Lookup.h:541` `reifyStaticProperty` 未校验 `PropertyCallback` 返回值是否为空即直接调用 `putDirect` 解引用空 `JSCell*`。在 `BunObject.cpp` 异常路径改返回 `jsUndefined()`，并在 `bindings.cpp` `forEachPropertyImpl` 检查 `scope.exception()` 时 `continue` 跳过，`inspect.test.js` 104/104 全绿。
+4. **`ReadableStream` 终态屏障释放**：`initialize*Stream` 内部箭头函数 `_resolveParkedWrite` 捕获词法环境中的 `Bun.ArrayBufferSink`，且终态未清空 `controller.$underlyingSource`/`$underlyingByteSource`。提取模块级 `resolveParkedWriteDirectStream` 并在终态将源对象置 `null`（配合 `isReadableByteStreamController` 改为 `!== undefined` 判别），`readable-stream-terminal-barrier-release` 2/2 全绿。

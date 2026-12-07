@@ -133,6 +133,10 @@ bool JSHash::initZig(JSGlobalObject* globalObject, ThrowScope& scope, ExternZigH
 
 bool JSHash::update(std::span<const uint8_t> input)
 {
+    if (m_digest) {
+        return input.empty();
+    }
+
     if (m_ctx) {
         ncrypto::Buffer<const void> buffer {
             .data = input.data(),
@@ -233,8 +237,14 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncDigest, (JSC::JSGlobalObject * lexicalGl
         return Bun::ERR::INVALID_THIS(scope, lexicalGlobalObject, "Hash"_s);
     }
 
+    bool finalized = true;
+    JSValue setFinalizedValue = callFrame->argument(1);
+    if (setFinalizedValue.isBoolean()) {
+        finalized = setFinalizedValue.asBoolean();
+    }
+
     // Check if already finalized
-    if (hash->m_finalized) {
+    if (hash->m_finalized && (finalized || !hash->m_digest)) {
         return Bun::ERR::CRYPTO_HASH_FINALIZED(scope, globalObject);
     }
 
@@ -251,16 +261,17 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncDigest, (JSC::JSGlobalObject * lexicalGl
         RETURN_IF_EXCEPTION(scope, {});
     }
 
-    bool finalized = true;
-    JSValue setFinalizedValue = callFrame->argument(1);
-    if (setFinalizedValue.isBoolean()) {
-        finalized = setFinalizedValue.asBoolean();
+    if (hash->m_finalized) {
+        RELEASE_AND_RETURN(scope, StringBytes::encode(lexicalGlobalObject, scope, std::span<const uint8_t> { reinterpret_cast<const uint8_t*>(hash->m_digest.data()), hash->m_mdLen }, encoding));
     }
 
     uint32_t len = hash->m_mdLen;
 
     if (hash->m_zigHasher) {
         if (hash->m_digest || len == 0) {
+            if (finalized) {
+                hash->m_finalized = true;
+            }
             RELEASE_AND_RETURN(scope, StringBytes::encode(lexicalGlobalObject, scope, std::span<const uint8_t> { reinterpret_cast<const uint8_t*>(hash->m_digest.data()), hash->m_mdLen }, encoding));
         }
 
@@ -336,7 +347,7 @@ JSC_DEFINE_HOST_FUNCTION(constructHash, (JSC::JSGlobalObject * globalObject, JSC
     ExternZigHash::Hasher* zigHasher = nullptr;
     if (algorithmOrHashInstanceValue.inherits(JSHash::info())) {
         original = dynamicDowncast<JSHash>(algorithmOrHashInstanceValue);
-        if (!original || original->m_finalized) {
+        if (!original || original->m_finalized || original->m_digest) {
             return Bun::ERR::CRYPTO_HASH_FINALIZED(scope, globalObject);
         }
 

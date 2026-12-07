@@ -533,6 +533,7 @@ class PooledPostgresConnection {
         connectionTimeout,
         maxLifetime,
         !prepare,
+        options.transform?.column.from ?? null,
       );
     } catch (e) {
       // defer so the callback never runs while the adapter is still filling

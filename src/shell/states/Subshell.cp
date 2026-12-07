@@ -120,6 +120,7 @@ struct AllocDeinitConstPtrGuard<T> {
     }
 
     fn next(*_): Yield {
+        if (_.base.interpreter.flags.failed) return .failed;
         while (_.state != .done) {
             switch (_.state) {
                 .idle => {

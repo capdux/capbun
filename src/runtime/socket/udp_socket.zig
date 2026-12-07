@@ -950,6 +950,15 @@ pub fn getClosed(self: *const UDPSocket, _: *JSGlobalObject) JSValue {
             return JSValue.jsBoolean(self.closed);
     }
 
+pub fn getFD(self: *UDPSocket, globalThis: *jsc.JSGlobalObject) JSValue {
+            _ = &globalThis;
+            if (self.closed) {
+                return JSValue.jsNumber(-1);
+            }
+            const sock = ((self.socket) orelse { return JSValue.jsNumber(-1); });
+            return sock.fd().toJSWithoutMakingLibUVOwned();
+    }
+
 pub fn getHostname(self: *const UDPSocket, _: *JSGlobalObject) bun.JSError!JSValue {
             return self.config.hostname.toJS(self.globalThis);
     }

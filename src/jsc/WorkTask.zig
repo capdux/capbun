@@ -120,7 +120,6 @@ pub fn onFinish(self: *@This()) void {
             if (self.ticket) |*t| {
                 _ = &t;
                 _ = (t.*).post(ct);
-                self.ticket = null;
             } else {
                 _ = self.event_loop.enqueueTaskConcurrent(ct);
             }

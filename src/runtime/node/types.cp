@@ -989,17 +989,17 @@ pub struct VectorArrayBuffer {
         };
 
         for (element of out.views.items) {
+            if (pin) {
+                out.pinned = true;
+                unsafe { * = JSC__JSValue__pinArrayBuffer(element); }
+                element.protect();
+            }
             const array_buf_opt = element.asArrayBuffer(globalObject);
             if (array_buf_opt == null) {
                 out.release();
                 out.views.deinit();
                 out.buffers.deinit();
                 return globalObject.throwInvalidArguments("Expected ArrayBufferView[]", .{});
-            }
-            if (pin) {
-                out.pinned = true;
-                unsafe { * = JSC__JSValue__pinArrayBuffer(element); }
-                element.protect();
             }
             const array_buffer = array_buf_opt.?;
             const buf = array_buffer.byteSlice();

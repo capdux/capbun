@@ -219,6 +219,7 @@ pub struct TranspilerJobInternal {
     globalThis: *JSGlobalObject,
     fetcher: Fetcher,
     poll_ref: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
     generation_number: u32 = 0,
     log: logger.Log,
     parse_error: anyerror? = null,
@@ -233,6 +234,10 @@ pub struct TranspilerJobInternal {
         bun.default_allocator.free(_.path.text);
 
         _.poll_ref.disable();
+        if (*t := _.ticket) {
+            t.deinit();
+            _.ticket = null;
+        }
         _.fetcher.deinit();
         _.loader = options.Loader.file;
         _.non_threadsafe_input_specifier.deref();
@@ -246,9 +251,16 @@ pub struct TranspilerJobInternal {
     fn dispatchToMainThread(*_) {
         const vm = _.vm;
         const transpiler_store = &vm.transpiler_store;
+        let ticket: jsc.Ticket? = if (t := _.ticket) t.clone() else null;
         transpiler_store.queue.push(_);
         // Another thread may free `this` at any time after .push, so we cannot use it any more.
-        vm.eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(transpiler_store));
+        const ct = jsc.ConcurrentTask.createFrom(transpiler_store);
+        if (*t := ticket) {
+            t.post(ct);
+            t.deinit();
+        } else {
+            vm.eventLoop().enqueueTaskConcurrent(ct);
+        }
     }
 
     fn runFromJSThread(*_)! {
@@ -289,6 +301,9 @@ pub struct TranspilerJobInternal {
 
     fn schedule(*_) {
         _.poll_ref.ref(_.vm);
+        if (_.vm.handle != null) {
+            _.ticket = _.vm.ticket(@src());
+        }
         jsc.WorkPool.schedule(&_.work_task);
     }
 

@@ -177,6 +177,7 @@ pub struct ShellDirTask {
     kind_hint: DirTaskEntryKindHint,
     task: jsc.WorkPoolTask = { callback: runFromThreadPool },
     deleted_entries: std.array_list.Managed(u8),
+    poster: jsc.ConcurrentPoster? = null,
     concurrent_task: jsc.EventLoopTask,
 
     pub const EntryKindHint = DirTaskEntryKindHint;
@@ -333,13 +334,22 @@ pub struct ShellDirTask {
             return;
         }
         if (_.task_manager.event_loop == .js) {
-            _.task_manager.event_loop.js.enqueueTaskConcurrent(_.concurrent_task.js.from(_, .manual_deinit));
+            const ct = _.concurrent_task.js.from(_, .manual_deinit);
+            if (p := _.poster) {
+                p.postJs(ct);
+            } else {
+                _.task_manager.event_loop.js.enqueueTaskConcurrent(ct);
+            }
         } else {
             _.task_manager.event_loop.mini.enqueueTaskConcurrent(_.concurrent_task.mini.from(_, "runFromMainThreadMini"));
         }
     }
 
     pub fn deinit(*_) {
+        if (*p := _.poster) {
+            p.deinit();
+            _.poster = null;
+        }
         _.deleted_entries.deinit();
         if (_.parent_task != null) {
             bun.default_allocator.free(_.path);
@@ -432,6 +442,7 @@ pub struct ShellRmTask {
     pending_main_callbacks: std.atomic.Value(u32) = std.atomic.Value(u32).init(1),
     e: Syscall.Error? = null,
     event_loop: jsc.EventLoopHandle,
+    poster: jsc.ConcurrentPoster? = null,
     concurrent_task: jsc.EventLoopTask,
     task: jsc.WorkPoolTask = { callback: workPoolCallback },
     join_style: ShellJoinStyle,
@@ -442,6 +453,8 @@ pub struct ShellRmTask {
     pub const ParentRmTask = ShellRmTask;
 
     pub static fn create(root_path: bun.PathString, rm: *Rm, cwd: bun.FD, error_signal: *std.atomic.Value(bool), is_absolute: bool): *ShellRmTask {
+        const evtloop = rm.bltn().eventLoop();
+        const poster: jsc.ConcurrentPoster? = if (evtloop != .js || evtloop.js.virtual_machine.handle != null) jsc.ConcurrentPoster.fromEventLoopHandle(evtloop, @src()) else null;
         let task = bun.handleOom(bun.default_allocator.create(ShellRmTask));
         task.* = ShellRmTask{
             rm: rm,
@@ -455,10 +468,12 @@ pub struct ShellRmTask {
                 subtask_count: std.atomic.Value(usize).init(1),
                 kind_hint: .idk,
                 deleted_entries: std.array_list.Managed(u8).init(bun.default_allocator),
-                concurrent_task: jsc.EventLoopTask.fromEventLoop(rm.bltn().eventLoop()),
+                poster: if (p := poster) p.clone() else null,
+                concurrent_task: jsc.EventLoopTask.fromEventLoop(evtloop),
             },
-            event_loop: rm.bltn().eventLoop(),
-            concurrent_task: jsc.EventLoopTask.fromEventLoop(rm.bltn().eventLoop()),
+            event_loop: evtloop,
+            poster: poster,
+            concurrent_task: jsc.EventLoopTask.fromEventLoop(evtloop),
             error_signal: error_signal,
             root_is_absolute: is_absolute,
             join_style: ShellJoinStyle.fromPath(root_path),
@@ -502,6 +517,7 @@ pub struct ShellRmTask {
             subtask_count: std.atomic.Value(usize).init(1),
             kind_hint: kind_hint,
             deleted_entries: std.array_list.Managed(u8).init(bun.default_allocator),
+            poster: if (p := _.poster) p.clone() else null,
             concurrent_task: jsc.EventLoopTask.fromEventLoop(_.event_loop),
         };
 
@@ -532,7 +548,12 @@ pub struct ShellRmTask {
     pub fn finishConcurrently(*_) {
         debug("finishConcurrently", .{});
         if (_.event_loop == .js) {
-            _.event_loop.js.enqueueTaskConcurrent(_.concurrent_task.js.from(_, .manual_deinit));
+            const ct = _.concurrent_task.js.from(_, .manual_deinit);
+            if (p := _.poster) {
+                p.postJs(ct);
+            } else {
+                _.event_loop.js.enqueueTaskConcurrent(ct);
+            }
         } else {
             _.event_loop.mini.enqueueTaskConcurrent(_.concurrent_task.mini.from(_, "runFromMainThreadMini"));
         }
@@ -868,6 +889,14 @@ pub struct ShellRmTask {
     }
 
     pub fn deinit(*_) {
+        if (*p := _.poster) {
+            p.deinit();
+            _.poster = null;
+        }
+        if (*p := _.root_task.poster) {
+            p.deinit();
+            _.root_task.poster = null;
+        }
         if (bun.Environment.isWindows) {
             if (p := _.cwd_path) bun.default_allocator.free(p);
         }

@@ -107,6 +107,7 @@ void HTTPParser::init(llhttp_type_t type, uint64_t maxHttpHeaderSize, uint32_t l
     m_statusMessage.reset();
     m_numFields = 0;
     m_numValues = 0;
+    m_totalFields = 0;
     m_haveFlushed = false;
     m_headersCompleted = false;
     m_maxHttpHeaderSize = maxHttpHeaderSize;
@@ -352,6 +353,7 @@ int HTTPParser::onMessageBegin()
 
     m_numFields = 0;
     m_numValues = 0;
+    m_totalFields = 0;
     m_headersCompleted = false;
     m_chunkExtensionsNread = 0;
     m_lastMessageStart = uv_hrtime();
@@ -412,11 +414,23 @@ int HTTPParser::onHeaderField(const char* at, size_t length)
 
     if (m_numFields == m_numValues) {
         // start of new field name
+        if (m_parserData.type == HTTP_REQUEST) {
+            m_totalFields++;
+            JSValue maxHeaderPairsVal = m_thisParser->get(globalObject, Identifier::fromString(vm, "maxHeaderPairs"_s));
+            RETURN_IF_EXCEPTION(scope, -1);
+            if (maxHeaderPairsVal.isNumber()) {
+                double maxHeaderPairs = maxHeaderPairsVal.asNumber();
+                if (maxHeaderPairs > 0 && static_cast<double>(m_totalFields) > maxHeaderPairs / 2.0) {
+                    llhttp_set_error_reason(&m_parserData, "HPE_HEADER_OVERFLOW:Header overflow");
+                    return HPE_USER;
+                }
+            }
+        }
         m_numFields++;
         if (m_numFields == kMaxHeaderFieldsCount) {
             // ran out of space - flush to javascript land
             flush();
-            RETURN_IF_EXCEPTION(scope, 0);
+            RETURN_IF_EXCEPTION(scope, -1);
             m_numFields = 1;
             m_numValues = 0;
         }
@@ -526,6 +540,7 @@ int HTTPParser::onHeadersComplete()
 
     m_numFields = 0;
     m_numValues = 0;
+    m_totalFields = 0;
 
     if (m_parserData.type == HTTP_REQUEST) {
         args.at(A_METHOD) = jsNumber(m_parserData.method);

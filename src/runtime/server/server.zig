@@ -41,6 +41,7 @@ comptime {
     _ = @export((&jsc.host_fn.wrap3(Server__setOnClientError_)), .{ .name = "Server__setOnClientError" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnConnection_)), .{ .name = "Server__setOnConnection" });
     _ = @export((&jsc.host_fn.wrap3(Server__setMaxHTTPHeaderSize_)), .{ .name = "Server__setMaxHTTPHeaderSize" });
+    _ = @export((&jsc.host_fn.wrap3(Server__setMaxHeadersCount_)), .{ .name = "Server__setMaxHeadersCount" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -1457,6 +1458,10 @@ pub fn stop(self: AnyServer, abrupt: bool) void {
 
 const httplog = Output.scoped(.Server, .visible);
 const ctxLog = Output.scoped(.RequestContext, .visible);
+const CountHeaderCtx = struct {
+    name: []const u8,
+    count: usize = 0,
+};
 pub const WebSocketServerContext = _WebSocketServerContext;
 pub const HTTPStatusText = _HTTPStatusText;
 pub const HTMLBundle = _HTMLBundle;
@@ -1519,6 +1524,35 @@ const Fetch = WebCore.Fetch;
 const Headers = WebCore.Headers;
 const Request = WebCore.Request;
 const Response = WebCore.Response;
+
+extern "c" fn uws_req_for_each_header(res: *uws.Request, handler: *const fn ([*]const u8, usize, [*]const u8, usize, ?*anyopaque) callconv(.c) void, user_data: ?*anyopaque) callconv(.c) void;
+
+pub fn countHeaderCallback(header_name: [*]const u8, header_name_size: usize, header_value: [*]const u8, header_value_size: usize, user_data: ?*anyopaque) callconv(.c) void {
+    _ = header_value;
+    _ = header_value_size;
+        const ctx: *CountHeaderCtx = (blk: {
+        break :blk @ptrCast(@alignCast(user_data.?));
+
+});
+        const name_len = header_name_size;
+        const key = (blk: {
+        break :blk header_name[0..name_len];
+
+});
+        if (((key.len == (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else ctx.name).len) and std.mem.eql(u8, key, (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else ctx.name)))) {
+            ctx.count = (ctx.count + 1);
+        }
+}
+
+pub fn countUwsReqHeader(req: *uws.Request, name: []const u8) usize {
+        var ctx = CountHeaderCtx{ .name = name, .count = 0 };
+        _ = &ctx;
+        _ = uws_req_for_each_header(req, (&countHeaderCallback), (blk: {
+        break :blk (&ctx);
+
+}));
+        return ctx.count;
+}
 
 pub fn writeStatus(comptime ssl: bool, resp_ptr: ?*uws.NewApp(ssl).Response, status: u16) void {
         if (resp_ptr) |resp| {
@@ -1681,6 +1715,13 @@ pub fn setMaxHTTPHeaderSize(self: *@This(), max_header_size: u64) void {
             if (self.app) |app| {
                 _ = &app;
                 _ = app.setMaxHTTPHeaderSize(max_header_size);
+            }
+    }
+
+pub fn setMaxHeadersCount(self: *@This(), max_headers_count: u64) void {
+            if (self.app) |app| {
+                _ = &app;
+                _ = app.setMaxHeadersCount(max_headers_count);
             }
     }
 
@@ -1905,8 +1946,35 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = &_guard_ws_ext_owned;
             var ___guard_ws_ext_owned_moved = false; _ = &___guard_ws_ext_owned_moved;
             defer if (!___guard_ws_ext_owned_moved) { ___guard_ws_ext_owned_moved = true; const __T = @TypeOf(_guard_ws_ext_owned); if (@typeInfo(__T) == .optional) { if (_guard_ws_ext_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws_ext_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws_ext_owned; _drop_val.__cp_deinit(); } };
+            var sec_ws_version_owned = ZigString.Slice.empty;
+            _ = &sec_ws_version_owned;
+            var _guard_ws_ver_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk: {
+            break :blk (&sec_ws_version_owned);
+
+}) };
+            _ = &_guard_ws_ver_owned;
+            var ___guard_ws_ver_owned_moved = false; _ = &___guard_ws_ver_owned_moved;
+            defer if (!___guard_ws_ver_owned_moved) { ___guard_ws_ver_owned_moved = true; const __T = @TypeOf(_guard_ws_ver_owned); if (@typeInfo(__T) == .optional) { if (_guard_ws_ver_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws_ver_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws_ver_owned; _drop_val.__cp_deinit(); } };
+            var sec_ws_version: []const u8 = "";
+            _ = &sec_ws_version;
+            var upgrade_header_owned = ZigString.Slice.empty;
+            _ = &upgrade_header_owned;
+            var _guard_upgrade_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk: {
+            break :blk (&upgrade_header_owned);
+
+}) };
+            _ = &_guard_upgrade_owned;
+            var ___guard_upgrade_owned_moved = false; _ = &___guard_upgrade_owned_moved;
+            defer if (!___guard_upgrade_owned_moved) { ___guard_upgrade_owned_moved = true; const __T = @TypeOf(_guard_upgrade_owned); if (@typeInfo(__T) == .optional) { if (_guard_upgrade_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_upgrade_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_upgrade_owned; _drop_val.__cp_deinit(); } };
+            var upgrade_header: []const u8 = "";
+            _ = &upgrade_header;
             if (request.getFetchHeaders()) |head| {
                 _ = &head;
+                if (head.fastGet(.Upgrade)) |upg| {
+                    _ = &upg;
+                    upgrade_header_owned = bun.handleOom(upg.toSliceClone(bun.default_allocator));
+                    upgrade_header = upgrade_header_owned.slice();
+                }
                 if (head.fastGet(.SecWebSocketKey)) |key| {
                     _ = &key;
                     sec_websocket_key_owned = bun.handleOom(key.toSliceClone(bun.default_allocator));
@@ -1922,55 +1990,36 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                     sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
                     sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
                 }
-            }
-            if (upgrader.req) |req| {
-                _ = &req;
-                if ((sec_websocket_key_str.len == 0)) {
+                if (head.fastGet(.SecWebSocketVersion)) |ver| {
+                    _ = &ver;
+                    sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
+                    sec_ws_version = sec_ws_version_owned.slice();
+                }
+            } else {
+                if (upgrader.req) |req| {
+                    _ = &req;
+                    upgrade_header = ((req.header("upgrade")) orelse (""));
+                    if ((countUwsReqHeader(req, "sec-websocket-key") > 1)) {
+                        return JSValue.@"false";
+                    }
                     sec_websocket_key_str = ZigString.init(((req.header("sec-websocket-key")) orelse ("")));
-                }
-                if ((sec_websocket_protocol.len == 0)) {
                     sec_websocket_protocol = ZigString.init(((req.header("sec-websocket-protocol")) orelse ("")));
-                }
-                if ((sec_websocket_extensions.len == 0)) {
                     sec_websocket_extensions = ZigString.init(((req.header("sec-websocket-extensions")) orelse ("")));
+                    sec_ws_version = ((req.header("sec-websocket-version")) orelse (""));
                 }
+            }
+            if ((!std.ascii.eqlIgnoreCase(upgrade_header, "websocket"))) {
+                return JSValue.@"false";
             }
             if ((sec_websocket_key_str.len != 24)) {
                 return JSValue.@"false";
             }
-            {
-                var sec_ws_version_owned = ZigString.Slice.empty;
-                _ = &sec_ws_version_owned;
-                var _guard_ws_ver_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk: {
-                break :blk (&sec_ws_version_owned);
-
-}) };
-                _ = &_guard_ws_ver_owned;
-                var ___guard_ws_ver_owned_moved = false; _ = &___guard_ws_ver_owned_moved;
-                defer if (!___guard_ws_ver_owned_moved) { ___guard_ws_ver_owned_moved = true; const __T = @TypeOf(_guard_ws_ver_owned); if (@typeInfo(__T) == .optional) { if (_guard_ws_ver_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws_ver_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws_ver_owned; _drop_val.__cp_deinit(); } };
-                var sec_ws_version: []const u8 = "";
-                _ = &sec_ws_version;
-                if (request.getFetchHeaders()) |head| {
-                    _ = &head;
-                    if (head.fastGet(.SecWebSocketVersion)) |ver| {
-                        _ = &ver;
-                        sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
-                        sec_ws_version = sec_ws_version_owned.slice();
-                    }
-                }
-                if ((sec_ws_version.len == 0)) {
-                    if (upgrader.req) |req| {
-                        _ = &req;
-                        sec_ws_version = ((req.header("sec-websocket-version")) orelse (""));
-                    }
-                }
-                if (((sec_ws_version.len > 0) and (!std.mem.eql(u8, sec_ws_version, "13")))) {
-                    _ = resp.writeStatus("426 Upgrade Required");
-                    _ = resp.writeHeader("Sec-WebSocket-Version", "13");
-                    _ = resp.writeHeaderInt("Content-Length", 0);
-                    _ = resp.endWithoutBody(resp.shouldCloseConnection());
-                    return JSValue.@"false";
-                }
+            if (((sec_ws_version.len > 0) and (!std.mem.eql(u8, sec_ws_version, "13")))) {
+                _ = resp.writeStatus("426 Upgrade Required");
+                _ = resp.writeHeader("Sec-WebSocket-Version", "13");
+                _ = resp.writeHeaderInt("Content-Length", 0);
+                _ = resp.endWithoutBody(resp.shouldCloseConnection());
+                return JSValue.@"false";
             }
             if ((sec_websocket_protocol.len > 0)) {
                 _ = sec_websocket_protocol.markUTF8();
@@ -2297,6 +2346,36 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
                 _ = new_config.deinit();
                 return error.JSError;
             }
+            const on_request_to_protect = new_config.onRequest;
+            const on_error_to_protect = new_config.onError;
+            const on_node_http_to_protect = new_config.onNodeHTTPRequest;
+            const protect_on_request = (!on_request_to_protect.isEmptyOrUndefinedOrNull());
+            const protect_on_error = (!on_error_to_protect.isEmptyOrUndefinedOrNull());
+            const protect_on_node_http = (!on_node_http_to_protect.isEmptyOrUndefinedOrNull());
+            if (protect_on_request) {
+                _ = on_request_to_protect.protect();
+            }
+            defer {
+            if (protect_on_request) {
+                _ = on_request_to_protect.unprotect();
+            }
+            }
+            if (protect_on_error) {
+                _ = on_error_to_protect.protect();
+            }
+            defer {
+            if (protect_on_error) {
+                _ = on_error_to_protect.unprotect();
+            }
+            }
+            if (protect_on_node_http) {
+                _ = on_node_http_to_protect.protect();
+            }
+            defer {
+            if (protect_on_node_http) {
+                _ = on_node_http_to_protect.unprotect();
+            }
+            }
             _ = self.onReloadFromZig((&new_config), globalThis);
             return ((self.js_value.tryGet()) orelse (.js_undefined));
     }
@@ -2347,7 +2426,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                 }
                 var url = URL.parse(temp_url_str);
                 _ = &url;
-                const owned_url_buf: []const u8 = (if ((url.hostname.len == 0)) bun.handleOom(strings.append(self.allocator, self.base_url_string_for_joining, url.pathname)) else bun.handleOom(self.allocator.dupe(u8, temp_url_str)));
+                const owned_url_buf: []const u8 = (if ((url.hostname.len == 0)) (if (((url.search.len > 0) and (!strings.endsWith(url.pathname, url.search)))) bun.handleOom(std.fmt.allocPrint(self.allocator, "{s}{s}{s}", .{ self.base_url_string_for_joining, url.pathname, url.search })) else bun.handleOom(strings.append(self.allocator, self.base_url_string_for_joining, url.pathname))) else bun.handleOom(self.allocator.dupe(u8, temp_url_str)));
                 var _guard_owned_url_buf = FreeGuard(@TypeOf(owned_url_buf)){ .alloc = self.allocator, .slice = owned_url_buf };
                 _ = &_guard_owned_url_buf;
                 var ___guard_owned_url_buf_moved = false; _ = &___guard_owned_url_buf_moved;
@@ -2434,23 +2513,23 @@ pub fn closeIdleConnections(self: *@This(), globalObject: *jsc.JSGlobalObject, c
 
 pub fn stopFromJS(self: *@This(), abruptly: ?JSValue) jsc.JSValue {
             const rc = self.getAllClosedPromise(self.globalThis);
-            if (self.hasListener()) {
-                const abrupt = brk: {
-                if (abruptly) |val| {
-                    _ = &val;
-                    if ((val.isBoolean() and val.toBoolean())) {
-                        break :brk true;
-                    }
+            const abrupt = brk: {
+            if (abruptly) |val| {
+                _ = &val;
+                if ((val.isBoolean() and val.toBoolean())) {
+                    break :brk true;
                 }
-                break :brk false;
+            }
+            break :brk false;
 };
+            if ((self.hasListener() or (abrupt and (!self.flags.terminated)))) {
                 _ = self.stop(abrupt);
             }
             return rc;
     }
 
 pub fn disposeFromJS(self: *@This()) jsc.JSValue {
-            if (self.hasListener()) {
+            if ((self.hasListener() or (!self.flags.terminated))) {
                 _ = self.stop(true);
             }
             return .js_undefined;
@@ -2704,12 +2783,12 @@ pub fn hasListener(self: @This()) bool {
     }
 
 pub fn getAllClosedPromise(self: *@This(), globalThis: *jsc.JSGlobalObject) jsc.JSValue {
-            if (((!self.hasListener()) and (self.pending_requests == 0))) {
-                return jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
-            }
             const prom = (&self.all_closed_promise);
             if (prom.strong.has()) {
                 return prom.value();
+            }
+            if ((((!self.hasListener()) and (self.pending_requests == 0)) and (!self.hasActiveWebSockets()))) {
+                return jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
             }
             prom.* = jsc.JSPromise.Strong.init(globalThis);
             return prom.value();
@@ -2768,62 +2847,67 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
                     }
                 }
             }
-            var listener = ((self.listener) orelse {
-            if (comptime has_h3) {
-                if ((self.h3_app != null)) {
-                    _ = self.unref();
-                    _ = self.notifyInspectorServerStopped();
-                    if (abrupt) {
-                        self.flags.terminated = true;
+            if (self.listener) |listener| {
+                _ = &listener;
+                self.listener = null;
+                _ = self.unref();
+                if ((!ssl_enabled)) {
+                    _ = self.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
+                }
+                if (self.vm.test_isolation_enabled) {
+                    if (self.vm.rare_data) |rare| {
+                        _ = &rare;
+                        _ = rare.removeServerForIsolation(AnyServer.from(self));
                     }
                 }
-            }
-            return;
-});
-            _ = &listener;
-            self.listener = null;
-            _ = self.unref();
-            if ((!ssl_enabled)) {
-                _ = self.vm.removeListeningSocketForWatchMode(listener.socket(ssl_enabled).fd());
-            }
-            if (self.vm.test_isolation_enabled) {
-                if (self.vm.rare_data) |rare| {
-                    _ = &rare;
-                    _ = rare.removeServerForIsolation(AnyServer.from(self));
+                _ = self.notifyInspectorServerStopped();
+                if ((self.config.address == .unix)) {
+                    const path = self.config.address.unix;
+                    if (((path.len > 0) and (path[0] != 0))) {
+                        _ = bun.sys.unlink(path);
+                    }
                 }
-            }
-            _ = self.notifyInspectorServerStopped();
-            if ((self.config.address == .unix)) {
-                const path = self.config.address.unix;
-                if (((path.len > 0) and (path[0] != 0))) {
-                    _ = bun.sys.unlink(path);
-                }
-            }
-            if ((!abrupt)) {
-                _ = listener.close();
-                if (self.app) |app| {
-                    _ = &app;
-                    _ = app.closeIdleConnections(true);
+                if ((!abrupt)) {
+                    _ = listener.close();
+                    if (self.app) |app| {
+                        _ = &app;
+                        _ = app.closeIdleConnections(true);
+                    }
                 }
             } else {
-                if ((!self.flags.terminated)) {
-                    if (self.config.websocket) |*ws| {
-                        _ = &ws;
-                        (ws.*).handler.app = null;
-                    }
-                    self.flags.terminated = true;
-                    if (self.active_dispatch_ctx) |ctx| {
-                        _ = &ctx;
-                        if (ctx.req) |req| {
-                            _ = &req;
-                            if (ctx.request_weakref.get()) |request| {
-                                _ = &request;
-                                _ = ctx.toAsyncWithoutAbortHandler(req, request);
+                if (((!abrupt) or self.flags.terminated)) {
+                    if (comptime has_h3) {
+                        if ((self.h3_app != null)) {
+                            _ = self.unref();
+                            _ = self.notifyInspectorServerStopped();
+                            if (abrupt) {
+                                self.flags.terminated = true;
                             }
-                            ctx.req = null;
                         }
                     }
-                    _ = self.app.?.close();
+                    return;
+                }
+            }
+            if ((abrupt and (!self.flags.terminated))) {
+                if (self.config.websocket) |*ws| {
+                    _ = &ws;
+                    (ws.*).handler.app = null;
+                }
+                self.flags.terminated = true;
+                if (self.active_dispatch_ctx) |ctx| {
+                    _ = &ctx;
+                    if (ctx.req) |req| {
+                        _ = &req;
+                        if (ctx.request_weakref.get()) |request| {
+                            _ = &request;
+                            _ = ctx.toAsyncWithoutAbortHandler(req, request);
+                        }
+                        ctx.req = null;
+                    }
+                }
+                if (self.app) |app| {
+                    _ = &app;
+                    _ = app.close();
                 }
             }
     }
@@ -4737,6 +4821,34 @@ pub fn Server__setMaxHTTPHeaderSize_(globalThis: *jsc.JSGlobalObject, server: js
                         _ = srv.setMaxHTTPHeaderSize(max_header_size);
                     } else {
                         return globalThis.throw("Failed to set maxHeaderSize: The 'this' value is not a Server.", .{});
+                    }
+                }
+            }
+        }
+        return JSValue.js_undefined;
+}
+
+pub fn Server__setMaxHeadersCount_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, max_headers_count: u64) bun.JSError!jsc.JSValue {
+        if ((!server.isObject())) {
+            return globalThis.throw("Failed to set maxHeadersCount: The 'this' value is not a Server.", .{});
+        }
+        if (server.as(HTTPServer)) |srv| {
+            _ = &srv;
+            _ = srv.setMaxHeadersCount(max_headers_count);
+        } else {
+            if (server.as(HTTPSServer)) |srv| {
+                _ = &srv;
+                _ = srv.setMaxHeadersCount(max_headers_count);
+            } else {
+                if (server.as(DebugHTTPServer)) |srv| {
+                    _ = &srv;
+                    _ = srv.setMaxHeadersCount(max_headers_count);
+                } else {
+                    if (server.as(DebugHTTPSServer)) |srv| {
+                        _ = &srv;
+                        _ = srv.setMaxHeadersCount(max_headers_count);
+                    } else {
+                        return globalThis.throw("Failed to set maxHeadersCount: The 'this' value is not a Server.", .{});
                     }
                 }
             }

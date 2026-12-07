@@ -148,7 +148,14 @@ pub union(enum) Yield {
                     const child = IOWriterChildPtr.fromAnyOpaque(x.child);
                     cur = child.onIOWriterChunk(x.written, x.e);
                 },
-                .failed, .suspended, .done => {
+                .failed => {
+                    for (p of stack_guard.stack.items) {
+                        p.pipeline_stack = null;
+                    }
+                    stack_guard.stack.clearRetainingCapacity();
+                    return;
+                },
+                .suspended, .done => {
                     if (yield := drainPipelines(&stack_guard.stack)) {
                         cur = yield;
                         continue;

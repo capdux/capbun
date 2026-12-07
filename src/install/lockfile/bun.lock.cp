@@ -4,7 +4,10 @@ pub enum Version: u32 {
     // fixed unnecessary listing of workspace dependencies
     v1,
 
-    const current: Version = .v1;
+    // enforce integrity hash for off-registry npm tarballs and safe git dependency tags
+    v2,
+
+    const current: Version = .v2;
 }
 
 pub struct DeinitGuard<T> {
@@ -136,7 +139,8 @@ pub struct Stringifier {
         writer.writeAll("{\n")?;
         incIndent(writer, indent)?;
         {
-            writer.print("\"lockfileVersion\": {d},\n", .{@intFromEnum(Version.current)})?;
+            const output_version: Version = if (lockfile.text_lockfile_version == .v0) .v1 else lockfile.text_lockfile_version;
+            writer.print("\"lockfileVersion\": {d},\n", .{@intFromEnum(output_version)})?;
             writeIndent(writer, indent)?;
 
             const config_version: bun.ConfigVersion = options.config_version ?? .current;
@@ -1183,6 +1187,11 @@ fn PkgMap(comptime T: type): type {
 
 // const PkgMap = struct {};
 
+fn urlIsUnderRegistry(url: string, registry: string): bool {
+    const reg = strings.withoutTrailingSlash(registry);
+    return strings.startsWith(url, reg) && (url.len == reg.len || url[reg.len] == '/');
+}
+
 pub fn parseIntoBinaryLockfile(
     lockfile: *BinaryLockfile,
     allocator: std.mem.Allocator,
@@ -1998,6 +2007,14 @@ pub fn parseIntoBinaryLockfile(
                         log.addWarning(source, integrity_expr.loc, "Unsupported or malformed integrity hash; ignoring")?;
                         pkg.@"meta".integrity = Integrity{};
                     }
+                    if (@intFromEnum(lockfile_version) >= @intFromEnum(Version.v2) && !pkg.@"meta".integrity.tag.isSupported()) {
+                        const res_url = res.value.npm.url.slice(string_buf.bytes.items);
+                        const configured_registry = if (mgr := manager) mgr.scopeForPackageName(name_str).url.href else Npm.Registry.default_url;
+                        if (!urlIsUnderRegistry(res_url, configured_registry) && !urlIsUnderRegistry(res_url, Npm.Registry.default_url)) {
+                            log.addError(source, integrity_expr.loc, "Missing integrity hash for npm package resolved to a tarball URL outside the configured registry")?;
+                            return error.InvalidPackageInfo;
+                        }
+                    }
                 },
                 .local_tarball, .remote_tarball => {
                     // integrity is optional for tarball deps (backward compat)
@@ -2030,7 +2047,12 @@ pub fn parseIntoBinaryLockfile(
                     }
                     const bun_tag_str = bun_tag_str_opt.?;
 
-                    if (!Repository.isSafeResolvedTag(bun_tag_str)) {
+                    const check_safe_tag = tag == .github || @intFromEnum(lockfile_version) >= @intFromEnum(Version.v2);
+                    const tag_invalid = if (check_safe_tag)
+                        !Repository.isSafeResolvedTag(bun_tag_str)
+                    else
+                        bun_tag_str.len == 0 || bun_tag_str.len >= bun.MAX_PATH_BYTES - 32;
+                    if (tag_invalid) {
                         log.addError(source, bun_tag.loc, "Invalid git dependency tag")?;
                         return error.InvalidPackageInfo;
                     }

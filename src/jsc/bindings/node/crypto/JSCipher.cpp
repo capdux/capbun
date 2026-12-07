@@ -112,6 +112,10 @@ JSValue rsaFunction(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* ca
             // detach a borrowed label buffer, so copy the bytes instead of holding a view.
             auto view = getArrayBufferOrView2(lexicalGlobalObject, scope, oaepLabelValue, "options.oaepLabel"_s, encodingValue);
             RETURN_IF_EXCEPTION(scope, {});
+            if (view->size() > INT_MAX) {
+                scope.throwException(lexicalGlobalObject, createError(lexicalGlobalObject, ErrorCode::ERR_OUT_OF_RANGE, "oaepLabel is too big"_s));
+                return {};
+            }
             oaepLabel = WTF::Vector<uint8_t>(std::span<const uint8_t> { view->data(), view->size() });
         }
     }

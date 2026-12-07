@@ -85,6 +85,7 @@
 
 #include "wtf/Assertions.h"
 #include "wtf/Compiler.h"
+#include "wtf/HashSet.h"
 #include "wtf/StackCheck.h"
 #include "wtf/text/ExternalStringImpl.h"
 #include "wtf/text/OrdinalNumber.h"
@@ -388,7 +389,9 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         }
 
         case AsymmetricMatcherConstructorType::Array: {
-            if (JSC::isArray(globalObject, otherProp)) {
+            bool isArr = JSC::isArray(globalObject, otherProp);
+            RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+            if (isArr) {
                 return AsymmetricMatcherResult::PASS;
             }
             break;
@@ -457,7 +460,10 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
             } else if (expectedTestValue.isCell() and expectedTestValue.asCell()->type() == RegExpObjectType) {
                 if (auto* regex = dynamicDowncast<RegExpObject>(expectedTestValue)) {
                     JSString* otherString = otherProp.toString(globalObject);
-                    if (regex->match(globalObject, otherString)) {
+                    RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+                    auto matchResult = regex->match(globalObject, otherString);
+                    RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+                    if (matchResult) {
                         return AsymmetricMatcherResult::PASS;
                     }
                 }
@@ -486,10 +492,12 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
             // O(m*n) but works for now
             for (unsigned m = 0; m < expectedLength; m++) {
                 JSValue expectedValue = expectedArray->getIndex(globalObject, m);
+                RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
                 bool found = false;
 
                 for (unsigned n = 0; n < otherLength; n++) {
                     JSValue otherValue = otherArray->getIndex(globalObject, n);
+                    RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
                     Vector<std::pair<JSValue, JSValue>, 16> stack;
                     MarkedArgumentBuffer gcBuffer;
                     bool foundNow = Bun__deepEquals<false, true>(globalObject, expectedValue, otherValue, gcBuffer, stack, throwScope, true);
@@ -736,6 +744,7 @@ bool Bun__deepEquals(JSC::JSGlobalObject* globalObject, JSValue v1, JSValue v2, 
     RETURN_IF_EXCEPTION(scope, false);
     if (isSpecialEqual.has_value()) return WTF::move(*isSpecialEqual);
     isSpecialEqual = specialObjectsDequal<isStrict, enableAsymmetricMatchers, skipPrototype>(globalObject, gcBuffer, stack, scope, c2, c1);
+    RETURN_IF_EXCEPTION(scope, false);
     if (isSpecialEqual.has_value()) return WTF::move(*isSpecialEqual);
     JSObject* o1 = v1.getObject();
     JSObject* o2 = v2.getObject();
@@ -1671,7 +1680,11 @@ bool Bun__deepMatch(
     // similar to what is done in deepEquals (canPerformFastPropertyEnumerationForIterationBun)
 
     // arrays should match exactly
-    if (isArray(globalObject, objValue) && isArray(globalObject, subsetValue)) {
+    bool objIsArray = isArray(globalObject, objValue);
+    RETURN_IF_EXCEPTION(throwScope, false);
+    bool subsetIsArray = isArray(globalObject, subsetValue);
+    RETURN_IF_EXCEPTION(throwScope, false);
+    if (objIsArray && subsetIsArray) {
         if (obj->getArrayLength() != subsetObj->getArrayLength()) {
             return false;
         }
@@ -4664,7 +4677,9 @@ JSC::EncodedJSValue JSC__JSValue__getIfPropertyExistsFromPath(JSC::EncodedJSValu
         return JSValue::encode(currProp);
     }
 
-    if (isArray(globalObject, path)) {
+    bool pathIsArray = isArray(globalObject, path);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (pathIsArray) {
         // each item in array is property name, ignore dot/bracket notation
         JSValue currProp = value;
         auto* pathObject = path.toObject(globalObject);
@@ -5394,9 +5409,9 @@ static void JSC__JSValue__forEachPropertyImpl(JSC::EncodedJSValue JSValue0, JSC:
         return;
 
     auto& vm = JSC::getVM(globalObject);
-    auto throwScopeForStackOverflowException = DECLARE_THROW_SCOPE(vm);
 
     if (!vm.isSafeToRecurse()) [[unlikely]] {
+        auto throwScopeForStackOverflowException = DECLARE_THROW_SCOPE(vm);
         throwStackOverflowError(globalObject, throwScopeForStackOverflowException);
         return;
     }
@@ -5412,7 +5427,9 @@ static void JSC__JSValue__forEachPropertyImpl(JSC::EncodedJSValue JSValue0, JSC:
         if (structure->outOfLineSize() == 0 && structure->inlineSize() == 0) {
             fast = false;
 
-            if (JSValue proto = object->getPrototype(globalObject)) {
+            JSValue proto = object->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, );
+            if (proto) {
                 if ((structure = proto.structureOrNull())) {
                     prototypeObject = proto;
                     fast = canPerformFastPropertyEnumerationForIterationBun(structure);
@@ -5423,12 +5440,40 @@ static void JSC__JSValue__forEachPropertyImpl(JSC::EncodedJSValue JSValue0, JSC:
     }
     auto* propertyNames = vm.propertyNames;
     auto& builtinNames = WebCore::builtinNames(vm);
-    WTF::Vector<Identifier, 6> visitedProperties;
+    constexpr size_t inlineThreshold = 16;
+    struct VisitedProperties {
+        WTF::Vector<UniquedStringImpl*, 16> inlineList;
+        WTF::HashSet<UniquedStringImpl*> set;
+
+        bool add(UniquedStringImpl* uid)
+        {
+            if (set.isEmpty()) {
+                if (inlineList.contains(uid))
+                    return false;
+                if (inlineList.size() < inlineThreshold) {
+                    inlineList.append(uid);
+                    return true;
+                }
+                for (auto* existing : inlineList)
+                    set.add(existing);
+                inlineList.clear();
+            }
+            return set.add(uid).isNewEntry;
+        }
+    };
+    VisitedProperties visitedProperties;
 
 restart:
     if (fast) {
         bool anyHits = false;
         JSC::JSObject* objectToUse = prototypeObject.getObject();
+        struct MaterializedProperty {
+            Identifier id;
+            UniquedStringImpl* prop;
+            PropertyOffset offset;
+            unsigned attributes;
+        };
+        WTF::Vector<MaterializedProperty, 16> materializedProperties;
         structure->forEachProperty(vm, [&](const PropertyTableEntry& entry) -> bool {
             if ((entry.attributes() & (PropertyAttribute::Function)) == 0 && (entry.attributes() & (PropertyAttribute::Builtin)) != 0) {
                 return true;
@@ -5443,53 +5488,55 @@ restart:
             if (builtinNames.bunNativePtrPrivateName() == prop)
                 return true;
 
-            if (visitedProperties.contains(Identifier::fromUid(vm, prop))) {
+            if (!visitedProperties.add(prop)) {
                 return true;
             }
-            visitedProperties.append(Identifier::fromUid(vm, prop));
 
-            ZigString key = toZigString(prop);
+            materializedProperties.append({ Identifier::fromUid(vm, prop), prop, entry.offset(), entry.attributes() });
+            return true;
+        });
+
+        for (auto& entry : materializedProperties) {
+            auto* prop = entry.prop;
+            bool isPrivate = prop->isSymbol() && entry.id.isPrivateName();
+
+            if (isPrivate && !JSC::Options::showPrivateScriptsInStackTraces())
+                continue;
+
             JSC::JSValue propertyValue = JSValue();
 
-            if (objectToUse == object) {
-                propertyValue = objectToUse->getDirect(entry.offset());
+            if (objectToUse == object && objectToUse->structure() == structure) {
+                propertyValue = objectToUse->getDirect(entry.offset);
                 if (!propertyValue) {
                     (void)scope.tryClearException();
-                    return true;
+                    continue;
                 }
             }
 
-            if (!propertyValue || propertyValue.isGetterSetter() && !((entry.attributes() & PropertyAttribute::Accessor) != 0)) {
-                propertyValue = objectToUse->getIfPropertyExists(globalObject, prop);
+            if (!propertyValue || (propertyValue.isGetterSetter() && !((entry.attributes & PropertyAttribute::Accessor) != 0))) {
+                propertyValue = objectToUse->getIfPropertyExists(globalObject, entry.id);
             }
 
             // Ignore exceptions due to getters.
             CLEAR_IF_EXCEPTION(scope);
 
             if (!propertyValue)
-                return true;
+                continue;
 
             anyHits = true;
             JSC::EnsureStillAliveScope ensureStillAliveScope(propertyValue);
-
-            bool isPrivate = prop->isSymbol() && Identifier::fromUid(vm, prop).isPrivateName();
-
-            if (isPrivate && !JSC::Options::showPrivateScriptsInStackTraces())
-                return true;
+            ZigString key = toZigString(prop);
 
             iter(globalObject, arg2, &key, JSC::JSValue::encode(propertyValue), prop->isSymbol(), isPrivate);
             // Propagate exceptions from callbacks.
-            RETURN_IF_EXCEPTION(scope, false);
-            return true;
-        });
-
-        // Propagate exceptions from callbacks.
-        RETURN_IF_EXCEPTION(scope, );
+            RETURN_IF_EXCEPTION(scope, );
+        }
 
         if (anyHits) {
             if (prototypeCount++ < 5) {
-
-                if (JSValue proto = prototypeObject.getPrototype(globalObject)) {
+                JSValue proto = prototypeObject.getPrototype(globalObject);
+                RETURN_IF_EXCEPTION(scope, );
+                if (proto) {
                     if (!(proto == globalObject->objectPrototype() || proto == globalObject->functionPrototype() || (proto.inherits<JSGlobalProxy>() && uncheckedDowncast<JSGlobalProxy>(proto)->target() != globalObject))) {
                         if ((structure = proto.structureOrNull())) {
                             prototypeObject = proto;
@@ -5498,8 +5545,6 @@ restart:
                         }
                     }
                 }
-                // Ignore exceptions from Proxy "getPrototype" trap.
-                CLEAR_IF_EXCEPTION(scope);
             }
             return;
         }
@@ -5536,7 +5581,10 @@ restart:
                 JSC::PropertySlot slot(object, PropertySlot::InternalMethodType::Get);
                 bool hasProperty = object->getPropertySlot(globalObject, property, slot);
                 // Ignore exceptions from "Get" proxy traps and lazy initializers; they also report the property as not found.
-                CLEAR_IF_EXCEPTION(scope);
+                if (scope.exception()) [[unlikely]] {
+                    (void)scope.tryClearException();
+                    continue;
+                }
                 if (!hasProperty)
                     continue;
 
@@ -5546,9 +5594,8 @@ restart:
                         continue;
                 }
 
-                if (visitedProperties.contains(property))
+                if (!visitedProperties.add(static_cast<UniquedStringImpl*>(property.impl())))
                     continue;
-                visitedProperties.append(property);
 
                 ZigString key = toZigString(property.isSymbol() && !property.isPrivateName() ? property.impl() : property.string());
 
@@ -5582,11 +5629,13 @@ restart:
                     propertyValue = slot.getValue(globalObject, property);
                 }
 
-                // Ignore exceptions from getters.
+                // Ignore exceptions from getters / lazy initializers and skip the property.
                 if (scope.exception()) [[unlikely]] {
                     (void)scope.tryClearException();
-                    propertyValue = jsUndefined();
+                    continue;
                 }
+                if (!propertyValue)
+                    continue;
 
                 JSC::EnsureStillAliveScope ensureStillAliveScope(propertyValue);
 
@@ -5611,8 +5660,10 @@ restart:
             if (iterating == globalObject)
                 break;
             JSValue prototype = iterating->getPrototype(globalObject);
-            // Ignore exceptions from Proxy "getPrototypeOf" trap.
-            CLEAR_IF_EXCEPTION(scope);
+            if (scope.exception()) [[unlikely]] {
+                properties.releaseData();
+                RETURN_IF_EXCEPTION(scope, void());
+            }
             if (!prototype)
                 break;
             iterating = prototype.getObject();
@@ -5620,11 +5671,6 @@ restart:
     }
 
     properties.releaseData();
-
-    if (scope.exception()) [[unlikely]] {
-        (void)scope.tryClearException();
-        return;
-    }
 }
 
 [[ZIG_EXPORT(check_slow)]] void JSC__JSValue__forEachProperty(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)([[ZIG_NONNULL]] JSC::JSGlobalObject* arg0, void* ctx, [[ZIG_NONNULL]] ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
@@ -5635,6 +5681,42 @@ restart:
 extern "C" void JSC__JSValue__forEachPropertyNonIndexed(JSC::EncodedJSValue JSValue0, JSC::JSGlobalObject* globalObject, void* arg2, void (*iter)(JSC::JSGlobalObject* arg0, void* ctx, ZigString* arg2, JSC::EncodedJSValue JSValue3, bool isSymbol, bool isPrivateSymbol))
 {
     JSC__JSValue__forEachPropertyImpl<true>(JSValue0, globalObject, arg2, iter);
+}
+
+extern "C" void JSC__JSValue__forEachOwnIndexedProperty(
+    JSC::EncodedJSValue JSValue0,
+    JSC::JSGlobalObject* globalObject,
+    void* ctx,
+    bool (*iter)(JSC::JSGlobalObject* globalObject, void* ctx, uint32_t index, JSC::EncodedJSValue value))
+{
+    JSC::JSValue value = JSC::JSValue::decode(JSValue0);
+    JSC::JSObject* object = value.getObject();
+    if (!object)
+        return;
+
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
+    JSC::JSObject::getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Include);
+    RETURN_IF_EXCEPTION(scope, void());
+
+    size_t count = 0;
+    for (auto& property : properties) {
+        if (property.isNull()) [[unlikely]]
+            continue;
+        auto index = JSC::parseIndex(property);
+        if (!index.has_value())
+            continue;
+        uint32_t idx = index.value();
+        JSC::JSValue elem = object->getDirectIndex(globalObject, idx);
+        if (!elem)
+            continue;
+        if (!iter(globalObject, ctx, idx, JSC::JSValue::encode(elem)))
+            break;
+        if (++count >= 101)
+            break;
+    }
 }
 
 extern "C" [[ZIG_EXPORT(nothrow)]] bool JSC__isBigIntInUInt64Range(JSC::EncodedJSValue value, uint64_t max, uint64_t min)
@@ -5738,7 +5820,7 @@ extern "C" [[ZIG_EXPORT(nothrow)]] bool JSC__isBigIntInInt64Range(JSC::EncodedJS
 
         if (scope.exception()) [[unlikely]] {
             (void)scope.tryClearException();
-            propertyValue = jsUndefined();
+            continue;
         }
 
         const WTF::StringImpl* name = property.isSymbol() && !property.isPrivateName() ? property.impl() : property.string().impl();

@@ -27,16 +27,21 @@ function ensureCallback(callback) {
   return callback;
 }
 
-// Micro-optimization: avoid creating a new function for every call
-// bind() is slightly more optimized in JSC
-// This code is equivalent to:
-//
-// function () { callback(null); }
-//
-function nullcallback(callback) {
-  return FunctionPrototypeBind.$call(callback, undefined, null);
+const nextTick = process.nextTick;
+
+function bindVoidCallback(promise, callback) {
+  promise.then(
+    () => nextTick(callback, null),
+    err => nextTick(callback, err),
+  );
 }
-const FunctionPrototypeBind = nullcallback.bind;
+
+function bindValueCallback(promise, callback) {
+  promise.then(
+    val => nextTick(callback, null, val),
+    err => nextTick(callback, err),
+  );
+}
 
 class FSWatcher extends EventEmitter {
   #watcher;
@@ -144,7 +149,7 @@ class StatWatcher extends EventEmitter {
   stop() {
     if (!this._handle) return;
 
-    process.nextTick(emitStop, this);
+    nextTick(emitStop, this);
 
     this._handle.close();
     this._handle = null;
@@ -166,7 +171,10 @@ var access = function access(path, mode, callback) {
     }
 
     ensureCallback(callback);
-    fs.access(path, mode).then(callback, callback);
+    fs.access(path, mode).then(
+      res => nextTick(callback, res),
+      err => nextTick(callback, err),
+    );
   },
   appendFile = function appendFile(path, data, options, callback) {
     if (!$isCallable(callback)) {
@@ -176,11 +184,11 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.appendFile(path, data, options).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.appendFile(path, data, options), callback);
   },
   close = function close(fd, callback) {
     if ($isCallable(callback)) {
-      fs.close(fd).then(() => callback(null), callback);
+      bindVoidCallback(fs.close(fd), callback);
     } else if (callback === undefined) {
       fs.close(fd).then(() => {});
     } else {
@@ -194,7 +202,7 @@ var access = function access(path, mode, callback) {
     }
 
     ensureCallback(callback);
-    fs.rm(path, options).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.rm(path, options), callback);
   },
   rmdir = function rmdir(path, options, callback) {
     if ($isCallable(options)) {
@@ -202,7 +210,8 @@ var access = function access(path, mode, callback) {
       options = undefined;
     }
 
-    fs.rmdir(path, options).then(nullcallback(callback), callback);
+    ensureCallback(callback);
+    bindVoidCallback(fs.rmdir(path, options), callback);
   },
   copyFile = function copyFile(src, dest, mode, callback) {
     if ($isCallable(mode)) {
@@ -212,39 +221,39 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.copyFile(src, dest, mode).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.copyFile(src, dest, mode), callback);
   },
   exists = function exists(path, callback) {
     ensureCallback(callback);
 
     try {
       fs.exists.$apply(fs, [path]).then(
-        existed => callback(existed),
-        _ => callback(false),
+        existed => nextTick(callback, existed),
+        _ => nextTick(callback, false),
       );
     } catch {
-      callback(false);
+      nextTick(callback, false);
     }
   },
   chown = function chown(path, uid, gid, callback) {
     ensureCallback(callback);
 
-    fs.chown(path, uid, gid).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.chown(path, uid, gid), callback);
   },
   chmod = function chmod(path, mode, callback) {
     ensureCallback(callback);
 
-    fs.chmod(path, mode).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.chmod(path, mode), callback);
   },
   fchmod = function fchmod(fd, mode, callback) {
     ensureCallback(callback);
 
-    fs.fchmod(fd, mode).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.fchmod(fd, mode), callback);
   },
   fchown = function fchown(fd, uid, gid, callback) {
     ensureCallback(callback);
 
-    fs.fchown(fd, uid, gid).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.fchown(fd, uid, gid), callback);
   },
   fstat = function fstat(fd, options, callback) {
     if ($isCallable(options)) {
@@ -252,14 +261,12 @@ var access = function access(path, mode, callback) {
       options = undefined;
     }
 
-    fs.fstat(fd, options).then(function (stats) {
-      callback(null, stats);
-    }, callback);
+    bindValueCallback(fs.fstat(fd, options), callback);
   },
   fsync = function fsync(fd, callback) {
     ensureCallback(callback);
 
-    fs.fsync(fd).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.fsync(fd), callback);
   },
   ftruncate = function ftruncate(fd, len = 0, callback) {
     if ($isCallable(len)) {
@@ -269,30 +276,30 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.ftruncate(fd, len).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.ftruncate(fd, len), callback);
   },
   futimes = function futimes(fd, atime, mtime, callback) {
     ensureCallback(callback);
 
-    fs.futimes(fd, atime, mtime).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.futimes(fd, atime, mtime), callback);
   },
   lchmod =
     constants.O_SYMLINK !== undefined
       ? function lchmod(path, mode, callback) {
           ensureCallback(callback);
 
-          fs.lchmod(path, mode).then(nullcallback(callback), callback);
+          bindVoidCallback(fs.lchmod(path, mode), callback);
         }
       : undefined, // lchmod is only available on macOS
   lchown = function lchown(path, uid, gid, callback) {
     ensureCallback(callback);
 
-    fs.lchown(path, uid, gid).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.lchown(path, uid, gid), callback);
   },
   link = function link(existingPath, newPath, callback) {
     ensureCallback(callback);
 
-    fs.link(existingPath, newPath).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.link(existingPath, newPath), callback);
   },
   mkdir = function mkdir(path, options, callback) {
     if ($isCallable(options)) {
@@ -302,7 +309,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.mkdir(path, options).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.mkdir(path, options), callback);
   },
   mkdtemp = function mkdtemp(prefix, options, callback) {
     if ($isCallable(options)) {
@@ -312,9 +319,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.mkdtemp(prefix, options).then(function (folder) {
-      callback(null, folder);
-    }, callback);
+    bindValueCallback(fs.mkdtemp(prefix, options), callback);
   },
   open = function open(path, flags, mode, callback) {
     if (arguments.length < 3) {
@@ -326,14 +331,12 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.open(path, flags, mode).then(function (fd) {
-      callback(null, fd);
-    }, callback);
+    bindValueCallback(fs.open(path, flags, mode), callback);
   },
   fdatasync = function fdatasync(fd, callback) {
     ensureCallback(callback);
 
-    fs.fdatasync(fd).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.fdatasync(fd), callback);
   },
   read = function read(fd, buffer, offsetOrOptions, length, position, callback) {
     // fd = getValidatedFd(fd); DEFERRED TO NATIVE
@@ -374,13 +377,16 @@ var access = function access(path, mode, callback) {
       throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
     }
     fs.read(fd, buffer, offset, length, position).then(
-      bytesRead => void callback(null, bytesRead, buffer),
-      err => callback(err),
+      bytesRead => nextTick(callback, null, bytesRead, buffer),
+      err => nextTick(callback, err, 0, buffer),
     );
   },
   write = function write(fd, buffer, offsetOrOptions, length, position, callback) {
     function wrapper(bytesWritten) {
-      callback(null, bytesWritten, buffer);
+      nextTick(callback, null, bytesWritten, buffer);
+    }
+    function onError(err) {
+      nextTick(callback, err, 0, buffer);
     }
 
     if ($isTypedArrayView(buffer)) {
@@ -395,7 +401,7 @@ var access = function access(path, mode, callback) {
         } = offsetOrOptions ?? {});
       }
 
-      fs.write(fd, buffer, offsetOrOptions, length, position).then(wrapper, callback);
+      fs.write(fd, buffer, offsetOrOptions, length, position).then(wrapper, onError);
       return;
     }
 
@@ -412,7 +418,7 @@ var access = function access(path, mode, callback) {
     callback = position;
     ensureCallback(callback);
 
-    fs.write(fd, buffer, offsetOrOptions, length).then(wrapper, callback);
+    fs.write(fd, buffer, offsetOrOptions, length).then(wrapper, onError);
   },
   readdir = function readdir(path, options, callback) {
     if ($isCallable(options)) {
@@ -422,23 +428,19 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.readdir(path, options).then(function (files) {
-      callback(null, files);
-    }, callback);
+    bindValueCallback(fs.readdir(path, options), callback);
   },
   readFile = function readFile(path, options, callback) {
     callback ||= options;
     ensureCallback(callback);
 
-    fs.readFile(path, options).then(function (data) {
-      callback(null, data);
-    }, callback);
+    bindValueCallback(fs.readFile(path, options), callback);
   },
   writeFile = function writeFile(path, data, options, callback) {
     callback ||= options;
     ensureCallback(callback);
 
-    fs.writeFile(path, data, options).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.writeFile(path, data, options), callback);
   },
   readlink = function readlink(path, options, callback?) {
     if ($isCallable(options)) {
@@ -448,14 +450,12 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.readlink(path, options).then(function (linkString) {
-      callback(null, linkString);
-    }, callback);
+    bindValueCallback(fs.readlink(path, options), callback);
   },
   rename = function rename(oldPath, newPath, callback) {
     ensureCallback(callback);
 
-    fs.rename(oldPath, newPath).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.rename(oldPath, newPath), callback);
   },
   lstat = function lstat(path, options, callback?) {
     if ($isCallable(options)) {
@@ -465,9 +465,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.lstat(path, options).then(function (stats) {
-      callback(null, stats);
-    }, callback);
+    bindValueCallback(fs.lstat(path, options), callback);
   },
   stat = function stat(path, options, callback?) {
     if ($isCallable(options)) {
@@ -477,9 +475,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.stat(path, options).then(function (stats) {
-      callback(null, stats);
-    }, callback);
+    bindValueCallback(fs.stat(path, options), callback);
   },
   statfs = function statfs(path, options, callback) {
     if ($isCallable(options)) {
@@ -489,9 +485,7 @@ var access = function access(path, mode, callback) {
 
     ensureCallback(callback);
 
-    fs.statfs(path, options).then(function (stats) {
-      callback(null, stats);
-    }, callback);
+    bindValueCallback(fs.statfs(path, options), callback);
   },
   symlink = function symlink(target, path, type, callback) {
     if (callback === undefined) {
@@ -500,7 +494,14 @@ var access = function access(path, mode, callback) {
       type = undefined;
     }
 
-    fs.symlink(target, path, type).then(callback, callback);
+    if ($isCallable(callback)) {
+      fs.symlink(target, path, type).then(
+        res => nextTick(callback, res),
+        err => nextTick(callback, err),
+      );
+    } else {
+      fs.symlink(target, path, type);
+    }
   },
   truncate = function truncate(path, len, callback) {
     if (typeof path === "number") {
@@ -517,22 +518,22 @@ var access = function access(path, mode, callback) {
     }
 
     ensureCallback(callback);
-    fs.truncate(path, len).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.truncate(path, len), callback);
   },
   unlink = function unlink(path, callback) {
     ensureCallback(callback);
 
-    fs.unlink(path).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.unlink(path), callback);
   },
   utimes = function utimes(path, atime, mtime, callback) {
     ensureCallback(callback);
 
-    fs.utimes(path, atime, mtime).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.utimes(path, atime, mtime), callback);
   },
   lutimes = function lutimes(path, atime, mtime, callback) {
     ensureCallback(callback);
 
-    fs.lutimes(path, atime, mtime).then(nullcallback(callback), callback);
+    bindVoidCallback(fs.lutimes(path, atime, mtime), callback);
   },
   accessSync = fs.accessSync.bind(fs),
   appendFileSync = fs.appendFileSync.bind(fs),
@@ -601,7 +602,10 @@ var access = function access(path, mode, callback) {
 
     callback = ensureCallback(callback);
 
-    fs.writev(fd, buffers, position).$then(bytesWritten => callback(null, bytesWritten, buffers), callback);
+    fs.writev(fd, buffers, position).$then(
+      bytesWritten => nextTick(callback, null, bytesWritten, buffers),
+      err => nextTick(callback, err, 0, buffers),
+    );
   },
   writevSync = fs.writevSync.bind(fs),
   readv = function readv(fd, buffers, position, callback) {
@@ -612,7 +616,10 @@ var access = function access(path, mode, callback) {
 
     callback = ensureCallback(callback);
 
-    fs.readv(fd, buffers, position).$then(bytesRead => callback(null, bytesRead, buffers), callback);
+    fs.readv(fd, buffers, position).$then(
+      bytesRead => nextTick(callback, null, bytesRead, buffers),
+      err => nextTick(callback, err, 0, buffers),
+    );
   },
   readvSync = fs.readvSync.bind(fs),
   Dirent = fs.Dirent,
@@ -634,13 +641,13 @@ var access = function access(path, mode, callback) {
       encoding: opts?.encoding,
       recursive: opts?.recursive,
     }).then(
-      entries => callback(null, new Dir(1, path, opts, entries)),
+      entries => nextTick(callback, null, new Dir(1, path, opts, entries)),
       e => {
         if (e && typeof e === "object" && e.syscall === "scandir") {
           e.syscall = "opendir";
           if (typeof e.message === "string") e.message = e.message.replace(", scandir ", ", opendir ");
         }
-        callback(e);
+        nextTick(callback, e);
       },
     );
   };
@@ -860,9 +867,7 @@ const realpath: typeof import("node:fs").realpath =
         }
         ensureCallback(callback);
 
-        fs.realpath(p, options, false).then(function (resolvedPath) {
-          callback(null, resolvedPath);
-        }, callback);
+        bindValueCallback(fs.realpath(p, options, false), callback);
       } as typeof import("node:fs").realpath)
     : (function realpath(p, options, callback) {
         if ($isCallable(options)) {
@@ -919,7 +924,7 @@ const realpath: typeof import("node:fs").realpath =
             LOOP();
           });
         } else {
-          process.nextTick(LOOP);
+          nextTick(LOOP);
         }
 
         // Walk down the path, swapping out linked path parts for their real
@@ -963,7 +968,7 @@ const realpath: typeof import("node:fs").realpath =
           // If not a symlink, skip to the next path part
           if (!stats.isSymbolicLink()) {
             knownHard.add(base);
-            return process.nextTick(LOOP);
+            return nextTick(LOOP);
           }
 
           // Stat & read the link if not read before.
@@ -998,7 +1003,7 @@ const realpath: typeof import("node:fs").realpath =
               LOOP();
             });
           } else {
-            process.nextTick(LOOP);
+            nextTick(LOOP);
           }
         }
       } as typeof import("node:fs").realpath);
@@ -1010,9 +1015,7 @@ realpath.native = function realpath(p, options, callback) {
 
   ensureCallback(callback);
 
-  fs.realpathNative(p, options).then(function (resolvedPath) {
-    callback(null, resolvedPath);
-  }, callback);
+  bindValueCallback(fs.realpathNative(p, options), callback);
 };
 realpathSync.native = fs.realpathNativeSync.bind(fs);
 
@@ -1038,7 +1041,10 @@ function cp(src, dest, options, callback) {
 
   ensureCallback(callback);
 
-  promises.cp(src, dest, options).then(() => callback(), callback);
+  promises.cp(src, dest, options).then(
+    () => nextTick(callback),
+    err => nextTick(callback, err),
+  );
 }
 
 function _toUnixTimestamp(time: any, name = "time") {
@@ -1138,7 +1144,10 @@ class Dir {
 
     if (!$isUndefinedOrNull(cb)) {
       validateFunction(cb, "callback");
-      return this.read().then(entry => cb(null, entry));
+      return this.read().then(
+        entry => nextTick(cb, null, entry),
+        err => nextTick(cb, err),
+      );
     }
 
     if (this.#entries) return Promise.$resolve(this.#entries.shift() ?? null);
@@ -1160,7 +1169,7 @@ class Dir {
     if (handle < 0) throw $ERR_DIR_CLOSED();
     if (!$isUndefinedOrNull(cb)) {
       validateFunction(cb, "callback");
-      process.nextTick(cb);
+      nextTick(cb);
     }
     if (handle > 2) fs.closeSync(handle);
     this.#handle = -1;
@@ -1204,9 +1213,10 @@ function glob(pattern: string | string[], options, callback) {
   }
   validateFunction(callback, "callback");
 
-  Array.fromAsync(lazyGlob().glob(pattern, options ?? kEmptyObject))
-    .then(result => callback(null, result))
-    .catch(callback);
+  Array.fromAsync(lazyGlob().glob(pattern, options ?? kEmptyObject)).then(
+    result => nextTick(callback, null, result),
+    err => nextTick(callback, err),
+  );
 }
 
 function globSync(pattern: string | string[], options): string[] {

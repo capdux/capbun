@@ -150,6 +150,14 @@ export default [
         length: 0,
         passThis: true,
       },
+      pauseReads: {
+        fn: "pauseReads",
+        length: 0,
+      },
+      notifyWhenReadParsed: {
+        fn: "notifyWhenReadParsed",
+        length: 0,
+      },
       drainRequestBody: {
         fn: "drainRequestBody",
         length: 0,

@@ -35,6 +35,29 @@ const kHeaders = Symbol("kHeaders");
 const kBody = Symbol("kBody");
 const HeadersPrototype = Headers.prototype;
 
+function legacyStreamToWeb(body: any) {
+  const { Readable, Writable, PassThrough } = require("node:stream");
+  if (body instanceof Readable) {
+    return Readable.toWeb(body);
+  }
+  const passthrough = new PassThrough();
+  if (body instanceof Writable || typeof body.pipe !== "function") {
+    passthrough.destroy($ERR_STREAM_CANNOT_PIPE());
+    return Readable.toWeb(passthrough);
+  }
+  let ended = false;
+  body.once("end", () => {
+    ended = true;
+  });
+  body.on("error", (err: any) => {
+    if (!ended) {
+      passthrough.destroy(err);
+    }
+  });
+  body.pipe(passthrough);
+  return Readable.toWeb(passthrough);
+}
+
 class Response extends WebResponse {
   [kBody]: any;
   [kHeaders];
@@ -42,7 +65,7 @@ class Response extends WebResponse {
   constructor(body, init) {
     const { Readable, Stream } = require("node:stream");
     if (body && typeof body === "object" && (body instanceof Stream || body instanceof Readable)) {
-      body = Readable.toWeb(body);
+      body = legacyStreamToWeb(body);
     }
 
     super(body, init);
@@ -53,7 +76,24 @@ class Response extends WebResponse {
     if (!body) {
       var web = super.body;
       if (!web) return null;
-      body = this[kBody] = new (require("internal/webstreams_adapters")._ReadableFromWeb)({}, web);
+      if (web.locked) {
+        const { Readable } = require("node:stream");
+        body = this[kBody] = Readable.from([]);
+      } else {
+        body = this[kBody] = new (require("internal/webstreams_adapters")._ReadableFromWeb)({}, web);
+        let started = false;
+        const origRead = body._read;
+        body._read = function () {
+          if (!started) {
+            started = true;
+            if (web.locked) {
+              this.push(null);
+              return;
+            }
+          }
+          return origRead.$call(this);
+        };
+      }
     }
 
     return body;
@@ -68,40 +108,28 @@ class Response extends WebResponse {
   }
 
   async arrayBuffer() {
-    // load the getter
-    void this.body;
     return await super.arrayBuffer();
   }
 
   async blob() {
-    // load the getter
-    void this.body;
     return await super.blob();
   }
 
   async formData() {
-    // load the getter
-    void this.body;
     return await super.formData();
   }
 
   async json() {
-    // load the getter
-    void this.body;
     return await super.json();
   }
 
   // This is a deprecated function in node-fetch
   // but is still used by some libraries and frameworks (like Astro)
   async buffer() {
-    // load the getter
-    void this.body;
     return new $Buffer(await super.arrayBuffer());
   }
 
   async text() {
-    // load the getter
-    void this.body;
     return await super.text();
   }
 
@@ -150,23 +178,58 @@ async function fetch(
   url: any,
 
   // eslint-disable-next-line no-unused-vars
-  init?: RequestInit & { body?: any },
+  init?: RequestInit & { body?: any; agent?: any; tls?: any },
 ) {
+  if (init && typeof init === "object" && Object.hasOwn(init, "agent")) {
+    let agent = init.agent;
+    if (typeof agent === "function") {
+      const urlStr = typeof url === "string" ? url : url instanceof URL ? url.href : url?.url;
+      agent = agent(typeof urlStr === "string" && URL.canParse(urlStr) ? new URL(urlStr) : url);
+    }
+    const agentOpts = agent && typeof agent === "object" && Object.hasOwn(agent, "options") ? agent.options : undefined;
+    if (agentOpts && typeof agentOpts === "object") {
+      const tlsFromAgent: Record<string, any> = {};
+      let hasTlsFromAgent = false;
+      for (const key of [
+        "ca",
+        "cert",
+        "key",
+        "pfx",
+        "passphrase",
+        "servername",
+        "checkServerIdentity",
+        "ciphers",
+        "minVersion",
+        "maxVersion",
+        "secureOptions",
+        "crl",
+        "sigalgs",
+      ]) {
+        if (agentOpts[key] !== undefined) {
+          tlsFromAgent[key] = agentOpts[key];
+          hasTlsFromAgent = true;
+        }
+      }
+      if (agentOpts.rejectUnauthorized !== undefined) {
+        tlsFromAgent.rejectUnauthorized = agentOpts.rejectUnauthorized !== false;
+        hasTlsFromAgent = true;
+      }
+      if (agentOpts.allowPartialTrustChain === true) {
+        tlsFromAgent.allowPartialTrustChain = true;
+        hasTlsFromAgent = true;
+      }
+      if (hasTlsFromAgent) {
+        init = { ...init, tls: { ...tlsFromAgent, ...init.tls } };
+      }
+    }
+  }
   // Convert Node.js streams to Web ReadableStream if they don't have Symbol.asyncIterator.
   // This is needed for libraries like `form-data` that use CombinedStream which extends
   // Node.js Stream but doesn't implement Symbol.asyncIterator.
   if (init?.body && typeof init.body === "object" && !init.body[Symbol.asyncIterator]) {
-    const { Readable, Stream, PassThrough } = require("node:stream");
+    const { Readable, Stream } = require("node:stream");
     if (init.body instanceof Stream || init.body instanceof Readable) {
-      // For old-style streams that don't have asyncIterator (like CombinedStream used by form-data),
-      // pipe through a PassThrough stream to convert to a Readable that can be converted to a web stream.
-      let readable = init.body;
-      if (!(readable instanceof Readable)) {
-        const passthrough = new PassThrough();
-        readable.pipe(passthrough);
-        readable = passthrough;
-      }
-      init = { ...init, body: Readable.toWeb(readable) };
+      init = { ...init, body: legacyStreamToWeb(init.body) };
     }
   }
   const response = await nativeFetch.$call(undefined, url, init);

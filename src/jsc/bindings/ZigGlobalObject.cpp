@@ -2270,31 +2270,6 @@ void GlobalObject::finishCreation(VM& vm)
             init.set(ErrorCodeCache::create(init.vm, structure));
         });
 
-    m_utilInspectStylizeColorFunction.initLater(
-        [](const Initializer<JSFunction>& init) {
-            auto scope = DECLARE_THROW_SCOPE(init.vm);
-            JSC::MarkedArgumentBuffer args;
-            auto* inspectFn = uncheckedDowncast<Zig::GlobalObject>(init.owner)->utilInspectFunction();
-            RETURN_IF_EXCEPTION(scope, );
-            if (!inspectFn)
-                return;
-            args.append(inspectFn);
-
-            JSC::JSFunction* getStylize = JSC::JSFunction::create(init.vm, init.owner, utilInspectGetStylizeWithColorCodeGenerator(init.vm), init.owner);
-            RETURN_IF_EXCEPTION(scope, );
-
-            JSC::CallData callData = JSC::getCallData(getStylize);
-            NakedPtr<JSC::Exception> returnedException = nullptr;
-            auto result = JSC::profiledCall(init.owner, ProfilingReason::API, getStylize, callData, jsNull(), args, returnedException);
-            RETURN_IF_EXCEPTION(scope, );
-
-            if (returnedException) {
-                throwException(init.owner, scope, returnedException.get());
-            }
-            RETURN_IF_EXCEPTION(scope, );
-            init.set(uncheckedDowncast<JSFunction>(result));
-        });
-
     m_utilInspectStylizeNoColorFunction.initLater(
         [](const Initializer<JSFunction>& init) {
             init.set(JSC::JSFunction::create(init.vm, init.owner, utilInspectStylizeWithNoColorCodeGenerator(init.vm), init.owner));
@@ -3867,13 +3842,32 @@ JSC::JSObject* GlobalObject::moduleLoaderCreateImportMetaProperties(JSGlobalObje
     return Zig::ImportMetaObject::create(globalObject, key);
 }
 
+extern "C" bool WebWorker__isEntryModule(void*, EncodedJSValue);
+extern "C" void WebWorker__onEntryEvaluated(void*);
+
 JSC::JSValue GlobalObject::moduleLoaderEvaluate(JSGlobalObject* lexicalGlobalObject,
     JSModuleLoader* moduleLoader, JSValue key,
     JSValue moduleRecordValue, RefPtr<JSC::ScriptFetcher> scriptFetcher,
     JSValue sentValue, JSValue resumeMode)
 {
-    return moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+    Zig::GlobalObject* globalObject = (lexicalGlobalObject && lexicalGlobalObject->inherits<Zig::GlobalObject>()) ? static_cast<Zig::GlobalObject*>(lexicalGlobalObject) : nullptr;
+    if (!globalObject) {
+        return moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+            WTF::move(scriptFetcher), sentValue, resumeMode);
+    }
+
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::JSValue result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
         WTF::move(scriptFetcher), sentValue, resumeMode);
+    RETURN_IF_EXCEPTION(scope, result);
+    scope.release();
+
+    if (WebWorker__isEntryModule(globalObject->bunVM(), JSValue::encode(key))) {
+        WebWorker__onEntryEvaluated(globalObject->bunVM());
+    }
+    return result;
 }
 
 extern "C" bool Bun__VM__specifierIsEvalEntryPoint(void*, EncodedJSValue);
@@ -4146,13 +4140,13 @@ JSC::JSFunction* GlobalObject::utilInspectFunction()
 
     auto& vm = this->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
-    JSValue nodeUtilValue = internalModuleRegistry()->requireId(this, vm, Bun::InternalModuleRegistry::Field::NodeUtil);
+    JSValue internalUtilInspectValue = internalModuleRegistry()->requireId(this, vm, Bun::InternalModuleRegistry::Field::InternalUtilInspect);
     RETURN_IF_EXCEPTION(scope, nullptr);
-    if (!nodeUtilValue.isObject()) {
-        throwTypeError(this, scope, "node:util did not return an object"_s);
+    if (!internalUtilInspectValue.isObject()) {
+        throwTypeError(this, scope, "internal/util/inspect did not return an object"_s);
         return nullptr;
     }
-    auto prop = nodeUtilValue.getObject()->getIfPropertyExists(this, Identifier::fromString(vm, "inspect"_s));
+    auto prop = internalUtilInspectValue.getObject()->getIfPropertyExists(this, Identifier::fromString(vm, "inspect"_s));
     RETURN_IF_EXCEPTION(scope, nullptr);
     auto* inspectFn = (prop.isCell() && prop.asCell()->inherits<JSC::JSFunction>()) ? static_cast<JSC::JSFunction*>(prop.asCell()) : nullptr;
     if (!inspectFn) {
@@ -4161,6 +4155,41 @@ JSC::JSFunction* GlobalObject::utilInspectFunction()
     }
     m_utilInspectFunction.set(vm, this, inspectFn);
     return inspectFn;
+}
+
+JSC::JSFunction* GlobalObject::utilInspectStylizeColorFunction()
+{
+    if (auto* fn = m_utilInspectStylizeColorFunction.get())
+        return fn;
+
+    auto& vm = this->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::MarkedArgumentBuffer args;
+    auto* inspectFn = utilInspectFunction();
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (!inspectFn)
+        return nullptr;
+    args.append(inspectFn);
+
+    JSC::JSFunction* getStylize = JSC::JSFunction::create(vm, this, utilInspectGetStylizeWithColorCodeGenerator(vm), this);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+
+    JSC::CallData callData = JSC::getCallData(getStylize);
+    NakedPtr<JSC::Exception> returnedException = nullptr;
+    auto result = JSC::profiledCall(this, ProfilingReason::API, getStylize, callData, jsNull(), args, returnedException);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+
+    if (returnedException) {
+        throwException(this, scope, returnedException.get());
+        return nullptr;
+    }
+    RETURN_IF_EXCEPTION(scope, nullptr);
+
+    auto* fn = (result.isCell() && result.asCell()->inherits<JSC::JSFunction>()) ? static_cast<JSC::JSFunction*>(result.asCell()) : nullptr;
+    if (!fn)
+        return nullptr;
+    m_utilInspectStylizeColorFunction.set(vm, this, fn);
+    return fn;
 }
 
 extern "C" void Zig__GlobalObject__destructOnExit(Zig::GlobalObject* globalObject)

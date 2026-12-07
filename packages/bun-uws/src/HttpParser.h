@@ -782,7 +782,7 @@ namespace uWS
         }
 
         /* End is only used for the proxy parser. The HTTP parser recognizes "\ra" as invalid "\r\n" scan and breaks. */
-        static HttpParserResult getHeaders(char *postPaddedBuffer, char *end, struct HttpRequest::Header *headers, void *reserved, bool &isAncientHTTP, bool &isConnectRequest, bool useStrictMethodValidation, uint64_t maxHeaderSize) {
+        static HttpParserResult getHeaders(char *postPaddedBuffer, char *end, struct HttpRequest::Header *headers, void *reserved, bool &isAncientHTTP, bool &isConnectRequest, bool useStrictMethodValidation, uint64_t maxHeaderSize, uint64_t maxHeadersCount = 0) {
             char *preliminaryKey, *preliminaryValue, *start = postPaddedBuffer;
             #ifdef UWS_WITH_PROXY
                 /* ProxyParser is passed as reserved parameter */
@@ -857,7 +857,10 @@ namespace uWS
 
             headers++;
 
-            for (unsigned int i = 1; i < UWS_HTTP_MAX_HEADERS_COUNT - 1; i++) {
+            const unsigned int maxHeadersLoop = (maxHeadersCount && maxHeadersCount < UWS_HTTP_MAX_HEADERS_COUNT - 2)
+                ? static_cast<unsigned int>(maxHeadersCount + 1)
+                : (UWS_HTTP_MAX_HEADERS_COUNT - 1);
+            for (unsigned int i = 1; i < maxHeadersLoop; i++) {
                 /* Lower case and consume the field name */
                 preliminaryKey = postPaddedBuffer;
                 postPaddedBuffer = consumeFieldName(postPaddedBuffer);
@@ -955,7 +958,7 @@ namespace uWS
 
     /* This is the only caller of getHeaders and is thus the deepest part of the parser. */
     template <bool ConsumeMinimally>
-    HttpParserResult fenceAndConsumePostPadded(uint64_t maxHeaderSize, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, HttpRequest *req, MoveOnlyFunction<void *(void *, HttpRequest *)> &requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler) {
+    HttpParserResult fenceAndConsumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, HttpRequest *req, MoveOnlyFunction<void *(void *, HttpRequest *)> &requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &dataHandler) {
 
         /* How much data we CONSUMED (to throw away) */
         unsigned int consumedTotal = 0;
@@ -970,7 +973,7 @@ namespace uWS
                 consumedTotal += length;
                 break;
             }
-            auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize);
+            auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnectRequest, useStrictMethodValidation, maxHeaderSize, maxHeadersCount);
             if(result.isError()) {
                 return result;
             }
@@ -1131,7 +1134,7 @@ namespace uWS
                     length = (unsigned int) dataToConsume.length();
                     consumedTotal += consumed;
                 }
-            } else if (contentLengthStringLen) {
+            } else if (!isConnectRequest && contentLengthStringLen) {
                 if constexpr (!ConsumeMinimally) {
                     unsigned int emittable = (unsigned int) std::min<uint64_t>(remainingStreamingBytes, length);
                     void *returnedUser = dataHandler(user, std::string_view(data, emittable), emittable == remainingStreamingBytes);
@@ -1159,6 +1162,11 @@ namespace uWS
                 if (returnedUser != user) {
                     return HttpParserResult::success(consumedTotal, returnedUser);
                 }
+                if (isConnectRequest) {
+                    remainingStreamingBytes = STATE_IS_CHUNKED;
+                    consumedTotal += length;
+                    break;
+                }
             }
 
             /* Consume minimally should break as easrly as possible */
@@ -1171,23 +1179,24 @@ namespace uWS
     }
 
 public:
-    HttpParserResult consumePostPadded(uint64_t maxHeaderSize, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, MoveOnlyFunction<void *(void *, HttpRequest *)> &&requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &&dataHandler) {
+    HttpParserResult consumePostPadded(uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool& isConnectRequest, bool requireHostHeader, bool useStrictMethodValidation, char *data, unsigned int length, void *user, void *reserved, MoveOnlyFunction<void *(void *, HttpRequest *)> &&requestHandler, MoveOnlyFunction<void *(void *, std::string_view, bool)> &&dataHandler) {
         const size_t maxFallbackSize = maxHeaderSize > BUN_DEFAULT_MAX_HTTP_HEADER_SIZE
             ? static_cast<size_t>(std::min<uint64_t>(maxHeaderSize, std::numeric_limits<size_t>::max()))
             : BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
         /* This resets BloomFilter by construction, but later we also reset it again.
         * Optimize this to skip resetting twice (req could be made global) */
         HttpRequest req;
+        unsigned int packetOffset = 0;
         if (remainingStreamingBytes == 0 && isClosing) {
             return HttpParserResult::success(0, user);
         }
         if (remainingStreamingBytes || isConnectRequest) {
             if (isConnectRequest) {
-                dataHandler(user, std::string_view(data, length), false);
+                dataHandler(user, std::string_view(data ? data : "", length), false);
                 return HttpParserResult::success(0, user);
             } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                  /* It's either chunked or with a content-length */
-                std::string_view dataToConsume(data, length);
+                std::string_view dataToConsume(data ? data : "", length);
                 for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
                     void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
                     if (returnedUser != user) {
@@ -1200,6 +1209,8 @@ public:
                 if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
                     return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
                 }
+                unsigned int chunkConsumed = length - (unsigned int) dataToConsume.length();
+                packetOffset += chunkConsumed;
                 data = (char *) dataToConsume.data();
                 length = (unsigned int) dataToConsume.length();
             } else {
@@ -1207,19 +1218,20 @@ public:
                 // this is exactly the same as below!
                 // todo: refactor this
                 if (remainingStreamingBytes >= length) {
-                    void *returnedUser = dataHandler(user, std::string_view(data, length), remainingStreamingBytes == length);
+                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == length);
                     remainingStreamingBytes -= length;
                     return HttpParserResult::success(0, returnedUser);
                 } else {
-                    void *returnedUser = dataHandler(user, std::string_view(data, remainingStreamingBytes), true);
+                    void *returnedUser = dataHandler(user, std::string_view(data ? data : "", remainingStreamingBytes), true);
 
+                    packetOffset += (unsigned int) remainingStreamingBytes;
                     data += (unsigned int) remainingStreamingBytes;
                     length -= (unsigned int) remainingStreamingBytes;
 
                     remainingStreamingBytes = 0;
 
                     if (returnedUser != user) {
-                        return HttpParserResult::success(0, returnedUser);
+                        return HttpParserResult::success(packetOffset, returnedUser);
                     }
                 }
             }
@@ -1231,12 +1243,22 @@ public:
 
             /* We don't want fallback to be short string optimized, since we want to move it */
             fallback.reserve(fallback.length() + maxCopyDistance + std::max<unsigned int>(MINIMUM_HTTP_POST_PADDING, sizeof(std::string)));
-            fallback.append(data, maxCopyDistance);
+            if (data && maxCopyDistance) {
+                fallback.append(data, maxCopyDistance);
+            }
 
             // break here on break
-            HttpParserResult consumed = fenceAndConsumePostPadded<true>(maxHeaderSize, isConnectRequest, requireHostHeader, useStrictMethodValidation, fallback.data(), (unsigned int) fallback.length(), user, reserved, &req, requestHandler, dataHandler);
+            HttpParserResult consumed = fenceAndConsumePostPadded<true>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, fallback.data(), (unsigned int) fallback.length(), user, reserved, &req, requestHandler, dataHandler);
             /* Return data will be different than user if we are upgraded to WebSocket or have an error */
             if (consumed.returnedData != user) {
+                if (!consumed.httpErrorStatusCode()) {
+                    if (consumed.consumedBytes() >= had) {
+                        consumed.errorStatusCodeOrConsumedBytes -= had;
+                    } else {
+                        consumed.errorStatusCodeOrConsumedBytes = 0;
+                    }
+                }
+                fallback.clear();
                 return consumed;
             }
             /* safe to call consumed.consumedBytes() because consumed.returnedData == user */
@@ -1247,20 +1269,22 @@ public:
                 * This is critically important, as we will get an integer overflow in case
                 * of "had" being larger than what we consumed, and that we would drop data */
                 fallback.clear();
-                data += consumedBytes - had;
-                length -= consumedBytes - had;
+                unsigned int delta = consumedBytes - had;
+                packetOffset += delta;
+                data += delta;
+                length -= delta;
 
                 if (remainingStreamingBytes) {
                     if(isConnectRequest) {
-                        dataHandler(user, std::string_view(data, length), false);
+                        dataHandler(user, std::string_view(data ? data : "", length), false);
                         return HttpParserResult::success(0, user);
                     } else if (isParsingChunkedEncoding(remainingStreamingBytes)) {
                         /* It's either chunked or with a content-length */
-                        std::string_view dataToConsume(data, length);
+                        std::string_view dataToConsume(data ? data : "", length);
                         for (auto chunk : uWS::ChunkIterator(&dataToConsume, &remainingStreamingBytes, false, &chunkExtensionBytes)) {
                             void *returnedUser = dataHandler(user, chunk, chunk.length() == 0);
                             if (returnedUser != user) {
-                                return HttpParserResult::success(0, returnedUser);
+                                return HttpParserResult::success(packetOffset, returnedUser);
                             }
                         }
                         if (isParsingChunkExtensionTooLarge(remainingStreamingBytes)) [[unlikely]] {
@@ -1269,24 +1293,27 @@ public:
                         if (isParsingInvalidChunkedEncoding(remainingStreamingBytes)) {
                             return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CHUNKED_ENCODING);
                         }
+                        unsigned int chunkConsumed = length - (unsigned int) dataToConsume.length();
+                        packetOffset += chunkConsumed;
                         data = (char *) dataToConsume.data();
                         length = (unsigned int) dataToConsume.length();
                     } else {
                         // this is exactly the same as above!
                         if (remainingStreamingBytes >= (unsigned int) length) {
-                            void *returnedUser = dataHandler(user, std::string_view(data, length), remainingStreamingBytes == (unsigned int) length);
+                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", length), remainingStreamingBytes == (unsigned int) length);
                             remainingStreamingBytes -= length;
                             return HttpParserResult::success(0, returnedUser);
                         } else {
-                            void *returnedUser = dataHandler(user, std::string_view(data, remainingStreamingBytes), true);
+                            void *returnedUser = dataHandler(user, std::string_view(data ? data : "", remainingStreamingBytes), true);
 
+                            packetOffset += (unsigned int) remainingStreamingBytes;
                             data += (unsigned int) remainingStreamingBytes;
                             length -= (unsigned int) remainingStreamingBytes;
 
                             remainingStreamingBytes = 0;
 
                             if (returnedUser != user) {
-                                return HttpParserResult::success(0, returnedUser);
+                                return HttpParserResult::success(packetOffset, returnedUser);
                             }
                         }
                     }
@@ -1304,9 +1331,12 @@ public:
             return HttpParserResult::success(0, user);
         }
 
-        HttpParserResult consumed = fenceAndConsumePostPadded<false>(maxHeaderSize, isConnectRequest, requireHostHeader, useStrictMethodValidation, data, length, user, reserved, &req, requestHandler, dataHandler);
+        HttpParserResult consumed = fenceAndConsumePostPadded<false>(maxHeaderSize, maxHeadersCount, isConnectRequest, requireHostHeader, useStrictMethodValidation, data, length, user, reserved, &req, requestHandler, dataHandler);
         /* Return data will be different than user if we are upgraded to WebSocket or have an error */
         if (consumed.returnedData != user) {
+            if (!consumed.httpErrorStatusCode()) {
+                consumed.errorStatusCodeOrConsumedBytes += packetOffset;
+            }
             return consumed;
         }
         /* safe to call consumed.consumedBytes() because consumed.returnedData == user */
@@ -1315,7 +1345,7 @@ public:
         data += consumedBytes;
         length -= consumedBytes;
 
-        if (length) {
+        if (data && length) {
             if (length < maxFallbackSize) {
                 fallback.append(data, length);
             } else {

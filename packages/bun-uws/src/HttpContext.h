@@ -292,7 +292,7 @@ private:
 
         /* The return value is entirely up to us to interpret. The HttpParser cares only for whether the returned value is DIFFERENT from passed user */
 
-        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData](void *s, HttpRequest *httpRequest) -> void * {
+        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData](void *s, HttpRequest *httpRequest) -> void * {
 
             HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
 
@@ -439,10 +439,10 @@ private:
                  * requests on the same socket won't trigger any previously registered behavior */
                 if (fin) {
                     httpResponseData->inStream = nullptr;
-                    if (httpResponseData->isUpgradeRequest && httpResponseData->socketData && httpContextData->onSocketData) {
-                        httpResponseData->isConnectRequest = true;
-                    }
                 }
+            }
+            if (fin && httpResponseData->isUpgradeRequest && httpResponseData->socketData && httpContextData->onSocketData) {
+                httpResponseData->isConnectRequest = true;
             }
             return user;
         });
@@ -457,15 +457,17 @@ private:
             if(httpContextData->onClientError) {
                 httpContextData->onClientError(SSL, s, result.parserError, data, length);
             }
-            /* The error response below bypasses the cork buffer. Responses to
-             * valid requests earlier in this read can still sit there, so send
-             * them first. */
-            ((AsyncSocket<SSL> *) s)->uncork();
-            /* For errors, we only deliver them "at most once". We don't care if they get halfways delivered or not. */
-            us_socket_write(s, httpErrorResponses[httpErrorStatusCode].data(), (int) httpErrorResponses[httpErrorStatusCode].length());
-            us_socket_shutdown(s);
-            /* Close any socket on HTTP errors */
-            us_socket_close(s, 0, nullptr);
+            if (!us_socket_is_closed((us_socket_t *) s) && !us_socket_is_shut_down((us_socket_t *) s)) {
+                /* The error response below bypasses the cork buffer. Responses to
+                 * valid requests earlier in this read can still sit there, so send
+                 * them first. */
+                ((AsyncSocket<SSL> *) s)->uncork();
+                /* For errors, we only deliver them "at most once". We don't care if they get halfways delivered or not. */
+                us_socket_write(s, httpErrorResponses[httpErrorStatusCode].data(), (int) httpErrorResponses[httpErrorStatusCode].length());
+                us_socket_shutdown(s);
+                /* Close any socket on HTTP errors */
+                us_socket_close(s, 0, nullptr);
+            }
         }
 
         auto returnedData = result.returnedData;
@@ -514,6 +516,15 @@ private:
 
             /* Reset upgradedWebSocket before we return */
             httpContextData->upgradedWebSocket = nullptr;
+
+            /* Deliver any remaining bytes from the same packet to the upgraded WebSocket */
+            unsigned int consumed = result.consumedBytes();
+            if (data && length > 0 && consumed < (unsigned int) length && !us_socket_is_closed((us_socket_t *) asyncSocket)) {
+                struct us_socket_group_t *group = us_socket_group((us_socket_t *) asyncSocket);
+                if (group && group->vtable && group->vtable->on_data) {
+                    return group->vtable->on_data((us_socket_t *) asyncSocket, data + consumed, length - (int) consumed);
+                }
+            }
 
             /* Return the new upgraded websocket */
             return (us_socket_t *) asyncSocket;
@@ -608,6 +619,11 @@ private:
     static us_socket_t *onEnd(us_socket_t *s) {
         auto *asyncSocket = reinterpret_cast<AsyncSocket<SSL> *>(s);
         HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext(s);
+        auto *httpContextData = getSocketContextDataS(s);
+        if (httpResponseData->isConnectRequest && httpResponseData->socketData && httpContextData->onSocketData) {
+            httpContextData->onSocketData(httpResponseData->socketData, SSL, s, "", 0, true);
+            return s;
+        }
         uint32_t state = httpResponseData->state;
         bool tryEndTail = (state & HttpResponseData<SSL>::HTTP_END_CALLED)
             && (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING);

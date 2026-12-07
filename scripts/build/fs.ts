@@ -42,7 +42,9 @@ export function mkdirAll(dirs: Iterable<string>): void {
   const seen = new Set<string>();
   for (const dir of dirs) {
     if (seen.has(dir)) continue;
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, {
+      recursive: true,
+    });
     seen.add(dir);
   }
 }

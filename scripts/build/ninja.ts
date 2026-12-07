@@ -323,7 +323,9 @@ export class Ninja {
    * on an unchanged re-configure (same flags, same sources), stay quiet.
    */
   async write(): Promise<boolean> {
-    await mkdir(this.buildDir, { recursive: true });
+    await mkdir(this.buildDir, {
+      recursive: true,
+    });
 
     // Only write files whose content actually changed — preserves mtimes
     // for idempotent re-configures. A ninja run after an unchanged

@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const AnyMySQLError = @import("../../sql/mysql/protocol/AnyMySQLError.zig");
@@ -218,11 +220,11 @@ pub fn __cp_deinit(self: *TlsSetupGuard) void {
 pub const JSMySQLConnection = @This();
 
 __ref_count: RefCount = RefCount.init(),
-#js_value: jsc.JSRef = jsc.JSRef.empty(),
-#globalObject: *jsc.JSGlobalObject,
-#vm: *jsc.VirtualMachine,
-#poll_ref: bun.Async.KeepAlive = .{},
-#connection: MySQLConnection,
+@"#js_value": jsc.JSRef = jsc.JSRef.empty(),
+@"#globalObject": *jsc.JSGlobalObject,
+@"#vm": *jsc.VirtualMachine,
+@"#poll_ref": bun.Async.KeepAlive = .{},
+@"#connection": MySQLConnection,
 auto_flusher: AutoFlusher = .{},
 idle_timeout_interval_ms: u32 = 0,
 connection_timeout_ms: u32 = 0,
@@ -232,26 +234,26 @@ max_lifetime_timer: bun.api.Timer.EventLoopTimer = .{ .tag = .MySQLConnectionMax
 
 pub fn onAutoFlush(self: *JSMySQLConnection) bool {
         _ = debug("onAutoFlush", .{});
-        if (self.#connection.hasBackpressure()) {
+        if (self.@"#connection".hasBackpressure()) {
             self.auto_flusher.registered = false;
             return false;
         }
         _ = self.drainInternal();
-        const keep_flusher_registered = self.#connection.canFlush();
+        const keep_flusher_registered = self.@"#connection".canFlush();
         self.auto_flusher.registered = keep_flusher_registered;
         return keep_flusher_registered;
 }
 
 pub fn registerAutoFlusher(self: *JSMySQLConnection) void {
-        if (((!self.auto_flusher.registered) and self.#connection.canFlush())) {
-            _ = AutoFlusher.registerDeferredMicrotaskWithTypeUnchecked(@This(), self, self.#vm);
+        if (((!self.auto_flusher.registered) and self.@"#connection".canFlush())) {
+            _ = AutoFlusher.registerDeferredMicrotaskWithTypeUnchecked(@This(), self, self.@"#vm");
             self.auto_flusher.registered = true;
         }
 }
 
 pub fn unregisterAutoFlusher(self: *JSMySQLConnection) void {
         if (self.auto_flusher.registered) {
-            _ = AutoFlusher.unregisterDeferredMicrotaskWithType(@This(), self, self.#vm);
+            _ = AutoFlusher.unregisterDeferredMicrotaskWithType(@This(), self, self.@"#vm");
             self.auto_flusher.registered = false;
         }
 }
@@ -259,18 +261,18 @@ pub fn unregisterAutoFlusher(self: *JSMySQLConnection) void {
 pub fn stopTimers(self: *JSMySQLConnection) void {
         _ = debug("stopTimers", .{});
         if ((self.timer.state == .ACTIVE)) {
-            _ = self.#vm.timer.remove((&self.timer));
+            _ = self.@"#vm".timer.remove((&self.timer));
         }
         if ((self.max_lifetime_timer.state == .ACTIVE)) {
-            _ = self.#vm.timer.remove((&self.max_lifetime_timer));
+            _ = self.@"#vm".timer.remove((&self.max_lifetime_timer));
         }
 }
 
 pub fn getTimeoutInterval(self: JSMySQLConnection) u32 {
-        return (switch (self.#connection.status) {
+        return (switch (self.@"#connection".status) {
 .connected => {
 {
-            if (self.#connection.isIdle()) {
+            if (self.@"#connection".isIdle()) {
                 return self.idle_timeout_interval_ms;
             }
             return 0;
@@ -285,28 +287,28 @@ pub fn resetConnectionTimeout(self: *JSMySQLConnection) void {
         const interval = self.getTimeoutInterval();
         _ = debug("resetConnectionTimeout {d}", .{ interval });
         if ((self.timer.state == .ACTIVE)) {
-            _ = self.#vm.timer.remove((&self.timer));
+            _ = self.@"#vm".timer.remove((&self.timer));
         }
-        if ((((self.#connection.status == .failed) or self.#connection.isProcessingData()) or (interval == 0))) {
+        if ((((self.@"#connection".status == .failed) or self.@"#connection".isProcessingData()) or (interval == 0))) {
             return;
         }
         self.timer.next = bun.timespec.msFromNow(.allow_mocked_time, @intCast(interval));
-        _ = self.#vm.timer.insert((&self.timer));
+        _ = self.@"#vm".timer.insert((&self.timer));
 }
 
 pub fn onConnectionTimeout(self: *JSMySQLConnection) void {
         self.timer.state = .FIRED;
-        if (self.#connection.isProcessingData()) {
+        if (self.@"#connection".isProcessingData()) {
             return;
         }
-        if ((self.#connection.status == .failed)) {
+        if ((self.@"#connection".status == .failed)) {
             return;
         }
         if ((self.getTimeoutInterval() == 0)) {
             _ = self.resetConnectionTimeout();
             return;
         }
-        switch (self.#connection.status) {
+        switch (self.@"#connection".status) {
 .connected => {
 _ = self.failFmt(error.IdleTimeout, "Idle timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.idle_timeout_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.idle_timeout_interval_ms)) else cp_cast_int(u64, self.idle_timeout_interval_ms)) * std.time.ns_per_ms)) });
 },
@@ -324,7 +326,7 @@ _ = self.failFmt(error.ConnectionTimedOut, "Connection timeout after {f} (during
 
 pub fn onMaxLifetimeTimeout(self: *JSMySQLConnection) void {
         self.max_lifetime_timer.state = .FIRED;
-        if ((self.#connection.status == .failed)) {
+        if ((self.@"#connection".status == .failed)) {
             return;
         }
         _ = self.failFmt(error.LifetimeTimeout, "Max lifetime timeout reached after {f}", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.max_lifetime_interval_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.max_lifetime_interval_ms)) else cp_cast_int(u64, self.max_lifetime_interval_ms)) * std.time.ns_per_ms)) });
@@ -338,7 +340,7 @@ pub fn setupMaxLifetimeTimerIfNecessary(self: *JSMySQLConnection) void {
             return;
         }
         self.max_lifetime_timer.next = bun.timespec.msFromNow(.allow_mocked_time, @intCast(self.max_lifetime_interval_ms));
-        _ = self.#vm.timer.insert((&self.max_lifetime_timer));
+        _ = self.@"#vm".timer.insert((&self.max_lifetime_timer));
 }
 
 pub fn constructor(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!*@This() {
@@ -348,7 +350,7 @@ pub fn constructor(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
 
 pub fn enqueueRequest(self: *JSMySQLConnection, item: *JSMySQLQuery) void {
         _ = debug("enqueueRequest", .{});
-        _ = self.#connection.enqueueRequest(item);
+        _ = self.@"#connection".enqueueRequest(item);
         _ = self.resetConnectionTimeout();
         _ = self.registerAutoFlusher();
 }
@@ -362,16 +364,16 @@ pub fn close(self: *JSMySQLConnection) void {
         var ___guard_close_moved = false; _ = &___guard_close_moved;
         defer if (!___guard_close_moved) { ___guard_close_moved = true; const __T = @TypeOf(_guard_close); if (@typeInfo(__T) == .optional) { if (_guard_close) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_close.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_close; _drop_val.__cp_deinit(); } };
         _ = (&_guard_close);
-        if (self.#vm.isShuttingDown()) {
-            _ = self.#connection.close();
+        if (self.@"#vm".isShuttingDown()) {
+            _ = self.@"#connection".close();
         } else {
-            _ = self.#connection.cleanQueueAndClose(null, self.getQueriesArray());
+            _ = self.@"#connection".cleanQueueAndClose(null, self.getQueriesArray());
         }
 }
 
 pub fn drainInternal(self: *JSMySQLConnection) void {
         _ = debug("drainInternal", .{});
-        if (self.#vm.isShuttingDown()) {
+        if (self.@"#vm".isShuttingDown()) {
             return self.close();
         }
         _ = self.ref();
@@ -380,7 +382,7 @@ pub fn drainInternal(self: *JSMySQLConnection) void {
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
         _ = (&_guard_deref);
-        const event_loop = self.#vm.eventLoop();
+        const event_loop = self.@"#vm".eventLoop();
         _ = event_loop.enter();
         var _guard_loop = EventLoopExitGuard{ .loop = event_loop };
         _ = &_guard_loop;
@@ -388,21 +390,21 @@ pub fn drainInternal(self: *JSMySQLConnection) void {
         defer if (!___guard_loop_moved) { ___guard_loop_moved = true; const __T = @TypeOf(_guard_loop); if (@typeInfo(__T) == .optional) { if (_guard_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_loop; _drop_val.__cp_deinit(); } };
         _ = (&_guard_loop);
         _ = self.ensureJSValueIsAlive();
-        if (self.#connection.flushQueue()) |_| {} else |e| { _ = &e; _ = bun.assert_eql(e, error.AuthenticationFailed);
+        if (self.@"#connection".flushQueue()) |_| {} else |e| { _ = &e; _ = bun.assert_eql(e, error.AuthenticationFailed);
         _ = self.fail("Authentication failed", e);
         return; }
 }
 
 pub fn deinit(self: *JSMySQLConnection) void {
         _ = self.stopTimers();
-        _ = self.#poll_ref.unref(self.#vm);
+        _ = self.@"#poll_ref".unref(self.@"#vm");
         _ = self.unregisterAutoFlusher();
-        _ = self.#connection.cleanup();
+        _ = self.@"#connection".cleanup();
         _ = bun.destroy(self);
 }
 
 pub fn ensureJSValueIsAlive(self: *JSMySQLConnection) void {
-        if (self.#js_value.tryGet()) |value| {
+        if (self.@"#js_value".tryGet()) |value| {
             _ = &value;
             _ = value.ensureStillAlive();
         }
@@ -410,7 +412,7 @@ pub fn ensureJSValueIsAlive(self: *JSMySQLConnection) void {
 
 pub fn finalize(self: *JSMySQLConnection) void {
         _ = debug("finalize", .{});
-        _ = self.#js_value.finalize();
+        _ = self.@"#js_value".finalize();
         _ = self.deref();
 }
 
@@ -426,9 +428,9 @@ pub fn _socket(s: SocketType) uws.AnySocket {
 
 pub fn onOpen(conn: *JSMySQLConnection, s: SocketType) void {
             const socket = _socket(s);
-            _ = conn.#connection.setSocket(socket);
+            _ = conn.@"#connection".setSocket(socket);
             if ((socket == .SocketTCP)) {
-                conn.#connection.status = .handshaking;
+                conn.@"#connection".status = .handshaking;
                 _ = conn.ref();
             }
             _ = conn.setupMaxLifetimeTimerIfNecessary();
@@ -438,9 +440,13 @@ pub fn onOpen(conn: *JSMySQLConnection, s: SocketType) void {
 
 pub fn onHandshake_(conn: *JSMySQLConnection, s: anytype, success: i32, ssl_error: uws.us_bun_verify_error_t) void {
             _ = &s;
-            const handshakeWasSuccessful = (blk_catch_0: { break :blk_catch_0 ((conn.#connection.doHandshake(success, ssl_error)) catch |e| { _ = &e; return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{}); }); });
+            const handshakeWasSuccessful = (blk_catch_0: { break :blk_catch_0 ((conn.@"#connection".doHandshake(success, ssl_error)) catch |e| { _ = &e; return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{}); }); });
             if ((!handshakeWasSuccessful)) {
-                _ = conn.failWithJSValue((blk_catch_1: { break :blk_catch_1 ((ssl_error.toJS(conn.#globalObject)) catch |__ce_1| { _ = &__ce_1; return; }); }));
+                if ((ssl_error.error_no != 0)) {
+                    _ = conn.failWithJSValue((blk_catch_1: { break :blk_catch_1 ((ssl_error.toJS(conn.@"#globalObject")) catch |__ce_1| { _ = &__ce_1; return; }); }));
+                } else {
+                    _ = conn.fail("Hostname/IP does not match certificate's altnames", error.UnknownError);
+                }
             }
     }
 
@@ -453,7 +459,7 @@ pub fn onClose(conn: *JSMySQLConnection, s: SocketType, code: i32, data: ?*anyop
             var ___guard_deref_moved = false; _ = &___guard_deref_moved;
             defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
             _ = (&_guard_deref);
-            _ = conn.#connection.setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
+            _ = conn.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
             _ = conn.fail("Connection closed", error.ConnectionClosed);
     }
 
@@ -465,7 +471,7 @@ pub fn onEnd(conn: *JSMySQLConnection, socket: SocketType) void {
 pub fn onConnectError(conn: *JSMySQLConnection, s: SocketType, code: i32) void {
             _ = &s;
             _ = &code;
-            _ = conn.#connection.setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
+            _ = conn.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
             _ = conn.fail("Failed to connect", error.ConnectionRefused);
     }
 
@@ -482,17 +488,17 @@ pub fn onData(conn: *JSMySQLConnection, s: SocketType, data: []const u8) void {
             var ___guard_deref_moved = false; _ = &___guard_deref_moved;
             defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
             _ = (&_guard_deref);
-            const vm = conn.#vm;
+            const vm = conn.@"#vm";
             defer {
             {
-                if ((conn.#connection.status == .connected)) {
+                if ((conn.@"#connection".status == .connected)) {
                     _ = conn.resetConnectionTimeout();
                 }
                 _ = conn.updateReferenceType();
                 _ = conn.registerAutoFlusher();
             }
             }
-            if (conn.#vm.isShuttingDown()) {
+            if (conn.@"#vm".isShuttingDown()) {
                 return;
             }
             const event_loop = vm.eventLoop();
@@ -503,12 +509,12 @@ pub fn onData(conn: *JSMySQLConnection, s: SocketType, data: []const u8) void {
             defer if (!___guard_loop_moved) { ___guard_loop_moved = true; const __T = @TypeOf(_guard_loop); if (@typeInfo(__T) == .optional) { if (_guard_loop) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_loop.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_loop; _drop_val.__cp_deinit(); } };
             _ = (&_guard_loop);
             _ = conn.ensureJSValueIsAlive();
-            if (conn.#connection.readAndProcessData(data)) |_| {} else |e| { _ = &e; _ = conn.onError(null, @errorCast(e)); }
+            if (conn.@"#connection".readAndProcessData(data)) |_| {} else |e| { _ = &e; _ = conn.onError(null, @errorCast(e)); }
     }
 
 pub fn onWritable(conn: *JSMySQLConnection, s: SocketType) void {
             _ = &s;
-            _ = conn.#connection.resetBackpressure();
+            _ = conn.@"#connection".resetBackpressure();
             _ = conn.drainInternal();
     }
     pub const SocketType = uws.NewSocketHandler(ssl);
@@ -517,23 +523,23 @@ pub fn onWritable(conn: *JSMySQLConnection, s: SocketType) void {
 }
 
 pub fn updateReferenceType(self: *JSMySQLConnection) void {
-        if (self.#connection.isActive()) {
+        if (self.@"#connection".isActive()) {
             _ = debug("connection is active", .{});
-            if ((self.#js_value.isNotEmpty() and (self.#js_value == .weak))) {
+            if ((self.@"#js_value".isNotEmpty() and (self.@"#js_value" == .weak))) {
                 _ = debug("strong ref until connection is closed", .{});
-                _ = self.#js_value.upgrade(self.#globalObject);
+                _ = self.@"#js_value".upgrade(self.@"#globalObject");
             }
-            if (((self.#connection.status == .connected) and self.#connection.isIdle())) {
-                _ = self.#poll_ref.unref(self.#vm);
+            if (((self.@"#connection".status == .connected) and self.@"#connection".isIdle())) {
+                _ = self.@"#poll_ref".unref(self.@"#vm");
             } else {
-                _ = self.#poll_ref.ref(self.#vm);
+                _ = self.@"#poll_ref".ref(self.@"#vm");
             }
             return;
         }
-        if ((self.#js_value.isNotEmpty() and (self.#js_value == .strong))) {
-            _ = self.#js_value.downgrade();
+        if ((self.@"#js_value".isNotEmpty() and (self.@"#js_value" == .strong))) {
+            _ = self.@"#js_value".downgrade();
         }
-        _ = self.#poll_ref.unref(self.#vm);
+        _ = self.@"#poll_ref".unref(self.@"#vm");
 }
 
 pub fn createInstance(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -715,7 +721,7 @@ else => .disable,
         const connection_timeout = arguments[12].toInt32();
         const max_lifetime = arguments[13].toInt32();
         _ = arguments[14].asBoolean();
-        var ptr = bun.new(JSMySQLConnection, .{ .#globalObject = globalObject, .#vm = vm, .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .#connection = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode) });
+        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode) });
         _ = &ptr;
         _guard_tls.committed = true;
         secure = null;
@@ -735,14 +741,14 @@ else => .disable,
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .mysql, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .mysql, null, hostname.slice(), port, ptr, false));
             const tcp_sock = (blk_catch_3: { break :blk_catch_3 ((result) catch |e| { _ = &e; _ = ptr.deref();
             return globalObject.throwError(e, "failed to connect to mysql"); }); });
-            _ = ptr.#connection.setSocket(uws.AnySocket{ .SocketTCP = tcp_sock });
+            _ = ptr.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = tcp_sock });
         }
-        ptr.#connection.status = .connecting;
+        ptr.@"#connection".status = .connecting;
         _ = ptr.resetConnectionTimeout();
-        _ = ptr.#poll_ref.ref(vm);
+        _ = ptr.@"#poll_ref".ref(vm);
         const js_value = ptr.toJS(globalObject);
         _ = js_value.ensureStillAlive();
-        _ = ptr.#js_value.setStrong(js_value, globalObject);
+        _ = ptr.@"#js_value".setStrong(js_value, globalObject);
         _ = js.onconnectSetCached(js_value, globalObject, on_connect);
         _ = js.oncloseSetCached(js_value, globalObject, on_close);
         return js_value;
@@ -761,7 +767,7 @@ pub fn getQueries(self: *JSMySQLConnection, thisValue: jsc.JSValue, globalObject
 
 pub fn getConnected(self: *JSMySQLConnection, globalObject: *jsc.JSGlobalObject) JSValue {
         _ = &globalObject;
-        return JSValue.jsBoolean((self.#connection.status == .connected));
+        return JSValue.jsBoolean((self.@"#connection".status == .connected));
 }
 
 pub fn getOnConnect(self: *JSMySQLConnection, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject) jsc.JSValue {
@@ -797,14 +803,14 @@ pub fn setOnClose(self: *JSMySQLConnection, thisValue: jsc.JSValue, globalObject
 pub fn doRef(self: *JSMySQLConnection, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         _ = &globalObject;
         _ = &callframe;
-        _ = self.#poll_ref.ref(self.#vm);
+        _ = self.@"#poll_ref".ref(self.@"#vm");
         return JSValue.js_undefined;
 }
 
 pub fn doUnref(self: *JSMySQLConnection, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
         _ = &globalObject;
         _ = &callframe;
-        _ = self.#poll_ref.unref(self.#vm);
+        _ = self.@"#poll_ref".unref(self.@"#vm");
         return JSValue.js_undefined;
 }
 
@@ -819,22 +825,22 @@ pub fn doClose(self: *JSMySQLConnection, globalObject: *jsc.JSGlobalObject, call
         _ = &globalObject;
         _ = &callframe;
         _ = self.stopTimers();
-        if ((((self.#connection.status != .connected) and (self.#connection.status != .disconnected)) and (self.#connection.status != .failed))) {
+        if ((((self.@"#connection".status != .connected) and (self.@"#connection".status != .disconnected)) and (self.@"#connection".status != .failed))) {
             _ = self.fail("Connection closed", error.ConnectionClosed);
             return JSValue.js_undefined;
         }
         defer {
         _ = self.updateReferenceType();
         }
-        _ = self.#connection.cleanQueueAndClose(null, self.getQueriesArray());
+        _ = self.@"#connection".cleanQueueAndClose(null, self.getQueriesArray());
         return JSValue.js_undefined;
 }
 
 pub fn consumeOnConnectCallback(self: JSMySQLConnection, globalObject: *jsc.JSGlobalObject) ?jsc.JSValue {
-        if (self.#vm.isShuttingDown()) {
+        if (self.@"#vm".isShuttingDown()) {
             return null;
         }
-        if (self.#js_value.tryGet()) |value| {
+        if (self.@"#js_value".tryGet()) |value| {
             _ = &value;
             const on_connect_opt = js.onconnectGetCached(value);
             if ((on_connect_opt == null)) {
@@ -848,10 +854,10 @@ pub fn consumeOnConnectCallback(self: JSMySQLConnection, globalObject: *jsc.JSGl
 }
 
 pub fn consumeOnCloseCallback(self: JSMySQLConnection, globalObject: *jsc.JSGlobalObject) ?jsc.JSValue {
-        if (self.#vm.isShuttingDown()) {
+        if (self.@"#vm".isShuttingDown()) {
             return null;
         }
-        if (self.#js_value.tryGet()) |value| {
+        if (self.@"#js_value".tryGet()) |value| {
             _ = &value;
             const on_close_opt = js.oncloseGetCached(value);
             if ((on_close_opt == null)) {
@@ -865,10 +871,10 @@ pub fn consumeOnCloseCallback(self: JSMySQLConnection, globalObject: *jsc.JSGlob
 }
 
 pub fn getQueriesArray(self: *JSMySQLConnection) JSValue {
-        if (self.#vm.isShuttingDown()) {
+        if (self.@"#vm".isShuttingDown()) {
             return .js_undefined;
         }
-        if (self.#js_value.tryGet()) |value| {
+        if (self.@"#js_value".tryGet()) |value| {
             _ = &value;
             return ((js.queriesGetCached(value)) orelse (.js_undefined));
         }
@@ -876,27 +882,27 @@ pub fn getQueriesArray(self: *JSMySQLConnection) JSValue {
 }
 
 pub inline fn isAbleToWrite(self: JSMySQLConnection) bool {
-        return self.#connection.isAbleToWrite();
+        return self.@"#connection".isAbleToWrite();
 }
 
 pub inline fn isConnected(self: JSMySQLConnection) bool {
-        return (self.#connection.status == .connected);
+        return (self.@"#connection".status == .connected);
 }
 
 pub inline fn canPipeline(self: *JSMySQLConnection) bool {
-        return self.#connection.canPipeline();
+        return self.@"#connection".canPipeline();
 }
 
 pub inline fn canPrepareQuery(self: *JSMySQLConnection) bool {
-        return self.#connection.canPrepareQuery();
+        return self.@"#connection".canPrepareQuery();
 }
 
 pub inline fn canExecuteQuery(self: *JSMySQLConnection) bool {
-        return self.#connection.canExecuteQuery();
+        return self.@"#connection".canExecuteQuery();
 }
 
 pub inline fn getWriter(self: *JSMySQLConnection) NewWriter(MySQLConnection.Writer) {
-        return self.#connection.writer();
+        return self.@"#connection".writer();
 }
 
 pub fn failFmt(self: *JSMySQLConnection, error_code: AnyMySQLError.Error, comptime fmt: [:0]const u8, args: anytype) void {
@@ -906,15 +912,15 @@ pub fn failFmt(self: *JSMySQLConnection, error_code: AnyMySQLError.Error, compti
         var ___guard_msg_moved = false; _ = &___guard_msg_moved;
         defer if (!___guard_msg_moved) { ___guard_msg_moved = true; const __T = @TypeOf(_guard_msg); if (@typeInfo(__T) == .optional) { if (_guard_msg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_msg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_msg; _drop_val.__cp_deinit(); } };
         _ = (&_guard_msg);
-        const e = AnyMySQLError.mysqlErrorToJS(self.#globalObject, message, error_code);
+        const e = AnyMySQLError.mysqlErrorToJS(self.@"#globalObject", message, error_code);
         _ = self.failWithJSValue(e);
 }
 
 pub fn finishFailClose(self: *JSMySQLConnection, value: JSValue) void {
-        if (self.#vm.isShuttingDown()) {
-            _ = self.#connection.close();
+        if (self.@"#vm".isShuttingDown()) {
+            _ = self.@"#connection".close();
         } else {
-            _ = self.#connection.cleanQueueAndClose(value, self.getQueriesArray());
+            _ = self.@"#connection".cleanQueueAndClose(value, self.getQueriesArray());
         }
         _ = self.updateReferenceType();
         _ = self.deref();
@@ -928,53 +934,53 @@ pub fn failWithJSValue(self: *JSMySQLConnection, value: JSValue) void {
         defer if (!___guard_fail_moved) { ___guard_fail_moved = true; const __T = @TypeOf(_guard_fail); if (@typeInfo(__T) == .optional) { if (_guard_fail) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fail.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fail; _drop_val.__cp_deinit(); } };
         _ = (&_guard_fail);
         _ = self.stopTimers();
-        if ((self.#connection.status == .failed)) {
+        if ((self.@"#connection".status == .failed)) {
             return;
         }
-        self.#connection.status = .failed;
-        if (self.#vm.isShuttingDown()) {
+        self.@"#connection".status = .failed;
+        if (self.@"#vm".isShuttingDown()) {
             return;
         }
-        const on_close_opt = self.consumeOnCloseCallback(self.#globalObject);
+        const on_close_opt = self.consumeOnCloseCallback(self.@"#globalObject");
         if ((on_close_opt == null)) {
             return;
         }
         const on_close = on_close_opt.?;
         _ = on_close.ensureStillAlive();
-        const loop = self.#vm.eventLoop();
+        const loop = self.@"#vm".eventLoop();
         _ = self.ensureJSValueIsAlive();
         var js_error = ((value.toError()) orelse (value));
         _ = &js_error;
         if ((js_error == .zero)) {
-            js_error = AnyMySQLError.mysqlErrorToJS(self.#globalObject, "Connection closed", error.ConnectionClosed);
+            js_error = AnyMySQLError.mysqlErrorToJS(self.@"#globalObject", "Connection closed", error.ConnectionClosed);
         }
         _ = js_error.ensureStillAlive();
         const queries_array = self.getQueriesArray();
         _ = queries_array.ensureStillAlive();
         const cb_args: [2]JSValue = .{ js_error, queries_array };
-        _ = loop.runCallback(on_close, self.#globalObject, .js_undefined, (&cb_args));
+        _ = loop.runCallback(on_close, self.@"#globalObject", .js_undefined, (&cb_args));
 }
 
 pub fn fail(self: *JSMySQLConnection, message: []const u8, mysql_err: AnyMySQLError.Error) void {
-        const instance = AnyMySQLError.mysqlErrorToJS(self.#globalObject, message, mysql_err);
+        const instance = AnyMySQLError.mysqlErrorToJS(self.@"#globalObject", message, mysql_err);
         _ = self.failWithJSValue(instance);
 }
 
 pub fn onConnectionEstabilished(self: *JSMySQLConnection) void {
-        if (self.#vm.isShuttingDown()) {
+        if (self.@"#vm".isShuttingDown()) {
             return;
         }
-        const on_connect_opt = self.consumeOnConnectCallback(self.#globalObject);
+        const on_connect_opt = self.consumeOnConnectCallback(self.@"#globalObject");
         if ((on_connect_opt == null)) {
             return;
         }
         const on_connect = on_connect_opt.?;
         _ = on_connect.ensureStillAlive();
-        var js_value = ((self.#js_value.tryGet()) orelse (.js_undefined));
+        var js_value = ((self.@"#js_value".tryGet()) orelse (.js_undefined));
         _ = &js_value;
         _ = js_value.ensureStillAlive();
         const cb_args: [2]JSValue = .{ JSValue.jsNull(), js_value };
-        _ = self.#globalObject.queueMicrotask(on_connect, (&cb_args));
+        _ = self.@"#globalObject".queueMicrotask(on_connect, (&cb_args));
 }
 
 pub fn onQueryResult(self: *JSMySQLConnection, request: *JSMySQLQuery, result: MySQLQueryResult) void {
@@ -986,7 +992,7 @@ pub fn onResultRow(self: *JSMySQLConnection, request: *JSMySQLQuery, statement: 
         var stack_fallback = std.heap.stackFallback(4096, bun.default_allocator);
         _ = &stack_fallback;
         const allocator = stack_fallback.get();
-        var row = ResultSet.Row{ .globalObject = self.#globalObject, .columns = statement.columns, .binary = (!request.isSimple()), .raw = (result_mode == .raw), .bigint = request.isBigintSupported() };
+        var row = ResultSet.Row{ .globalObject = self.@"#globalObject", .columns = statement.columns, .binary = (!request.isSimple()), .raw = (result_mode == .raw), .bigint = request.isBigintSupported() };
         _ = &row;
         var structure: JSValue = .js_undefined;
         _ = &structure;
@@ -994,8 +1000,8 @@ pub fn onResultRow(self: *JSMySQLConnection, request: *JSMySQLQuery, statement: 
         _ = &cached_structure;
         switch (result_mode) {
 .objects => {
-const owner = ((self.#js_value.tryGet()) orelse (JSValue.zero));
-        cached_structure = statement.structure(owner, self.#globalObject);
+const owner = ((self.@"#js_value".tryGet()) orelse (JSValue.zero));
+        cached_structure = statement.structure(owner, self.@"#globalObject");
         if (cached_structure) |cs| {
             _ = &cs;
             if (cs.jsValue()) |v| {
@@ -1023,14 +1029,14 @@ const owner = ((self.#js_value.tryGet()) orelse (JSValue.zero));
         if (row.decode(allocator, reader)) |_| {} else |e| { _ = &e; if ((e == error.ShortRead)) {
             return error.ShortRead;
         }
-        _ = self.#connection.queue.markCurrentRequestAsFinished(request);
+        _ = self.@"#connection".queue.markCurrentRequestAsFinished(request);
         _ = request.reject(self.getQueriesArray(), @errorCast(e));
         return; }
         const pending_value = ((request.getPendingValue()) orelse (.js_undefined));
-        const row_value = (blk_catch_5: { break :blk_catch_5 ((row.toJS(self.#globalObject, pending_value, structure, statement.fields_flags, result_mode, cached_structure)) catch |e| { _ = &e; return @errorCast(e); }); });
-        if (self.#globalObject.tryTakeException()) |e| {
+        const row_value = (blk_catch_5: { break :blk_catch_5 ((row.toJS(self.@"#globalObject", pending_value, structure, statement.fields_flags, result_mode, cached_structure)) catch |e| { _ = &e; return @errorCast(e); }); });
+        if (self.@"#globalObject".tryTakeException()) |e| {
             _ = &e;
-            _ = self.#connection.queue.markCurrentRequestAsFinished(request);
+            _ = self.@"#connection".queue.markCurrentRequestAsFinished(request);
             _ = request.rejectWithJSValue(self.getQueriesArray(), e);
             return;
         }
@@ -1043,22 +1049,22 @@ const owner = ((self.#js_value.tryGet()) orelse (JSValue.zero));
 pub fn onError(self: *JSMySQLConnection, request: ?*JSMySQLQuery, mysql_err: AnyMySQLError.Error) void {
         if (request) |_request| {
             _ = &_request;
-            if (self.#vm.isShuttingDown()) {
+            if (self.@"#vm".isShuttingDown()) {
                 _ = _request.markAsFailed();
                 return;
             }
-            if (self.#globalObject.tryTakeException()) |err_| {
+            if (self.@"#globalObject".tryTakeException()) |err_| {
                 _ = &err_;
                 _ = _request.rejectWithJSValue(self.getQueriesArray(), err_);
             } else {
                 _ = _request.reject(self.getQueriesArray(), mysql_err);
             }
         } else {
-            if (self.#vm.isShuttingDown()) {
+            if (self.@"#vm".isShuttingDown()) {
                 _ = self.close();
                 return;
             }
-            if (self.#globalObject.tryTakeException()) |err_| {
+            if (self.@"#globalObject".tryTakeException()) |err_| {
                 _ = &err_;
                 _ = self.failWithJSValue(err_);
             } else {
@@ -1070,32 +1076,32 @@ pub fn onError(self: *JSMySQLConnection, request: ?*JSMySQLQuery, mysql_err: Any
 pub fn onErrorPacket(self: *JSMySQLConnection, request: ?*JSMySQLQuery, pkt: ErrorPacket) void {
         if (request) |_request| {
             _ = &_request;
-            if (self.#vm.isShuttingDown()) {
+            if (self.@"#vm".isShuttingDown()) {
                 _ = _request.markAsFailed();
             } else {
-                if (self.#globalObject.tryTakeException()) |err_| {
+                if (self.@"#globalObject".tryTakeException()) |err_| {
                     _ = &err_;
                     _ = _request.rejectWithJSValue(self.getQueriesArray(), err_);
                 } else {
-                    _ = _request.rejectWithJSValue(self.getQueriesArray(), pkt.toJS(self.#globalObject));
+                    _ = _request.rejectWithJSValue(self.getQueriesArray(), pkt.toJS(self.@"#globalObject"));
                 }
             }
         } else {
-            if (self.#vm.isShuttingDown()) {
+            if (self.@"#vm".isShuttingDown()) {
                 _ = self.close();
                 return;
             }
-            if (self.#globalObject.tryTakeException()) |err_| {
+            if (self.@"#globalObject".tryTakeException()) |err_| {
                 _ = &err_;
                 _ = self.failWithJSValue(err_);
             } else {
-                _ = self.failWithJSValue(pkt.toJS(self.#globalObject));
+                _ = self.failWithJSValue(pkt.toJS(self.@"#globalObject"));
             }
         }
 }
 
 pub fn getStatementFromSignatureHash(self: *JSMySQLConnection, signature_hash: u64) !MySQLConnection.PreparedStatementsMapGetOrPutResult {
-        return try self.#connection.statements.getOrPut(bun.default_allocator, signature_hash);
+        return try self.@"#connection".statements.getOrPut(bun.default_allocator, signature_hash);
 }
 const RefCount = bun.ptr.RefCount(@This(), "__ref_count", deinit, .{});
 pub const ref = RefCount.ref;

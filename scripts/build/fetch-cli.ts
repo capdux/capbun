@@ -101,7 +101,9 @@ async function main(): Promise<void> {
       break;
 
     default:
-      throw new BuildError(`Unknown fetch kind: ${kind}`, { hint: USAGE });
+      throw new BuildError(`Unknown fetch kind: ${kind}`, {
+        hint: USAGE,
+      });
   }
 }
 
@@ -178,7 +180,9 @@ async function fetchDep(
   const urlHash = createHash("sha256").update(url).digest("hex").slice(0, 16);
   const tarballPath = join(cache, `${name}-${urlHash}.tar.gz`);
 
-  await mkdir(cache, { recursive: true });
+  await mkdir(cache, {
+    recursive: true,
+  });
 
   if (!existsSync(tarballPath)) {
     await downloadWithRetry(url, tarballPath, name);
@@ -186,8 +190,13 @@ async function fetchDep(
 
   // ─── Extract ───
   // Wipe dest first — we don't want leftover files from a previous version.
-  await rm(dest, { recursive: true, force: true });
-  await mkdir(dest, { recursive: true });
+  await rm(dest, {
+    recursive: true,
+    force: true,
+  });
+  await mkdir(dest, {
+    recursive: true,
+  });
 
   // Github archives have a top-level directory <repo>-<commit>/. Strip it.
   await extractTarGz(tarballPath, dest);
@@ -261,7 +270,9 @@ function applyPatch(dest: string, patchPath: string, patchBody: string): void {
   });
 
   if (result.error) {
-    throw new BuildError(`Failed to spawn git apply`, { cause: result.error });
+    throw new BuildError(`Failed to spawn git apply`, {
+      cause: result.error,
+    });
   }
 
   if (result.status !== 0) {

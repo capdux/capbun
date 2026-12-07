@@ -10,6 +10,7 @@ import protocol from "../../sql/postgres/PostgresProtocol.zig";
 import AuthenticationStateMod from "./AuthenticationState.zig";
 import ConnectionFlagsMod from "../../sql/shared/ConnectionFlags.zig";
 import DataMod from "../../sql/shared/Data.zig";
+import ColumnIdentifierMod from "../../sql/shared/ColumnIdentifier.zig";
 import SSLModeMod from "../../sql/postgres/SSLMode.zig";
 import StatusMod from "../../sql/postgres/Status.zig";
 import TLSStatusMod from "../../sql/postgres/TLSStatus.zig";
@@ -18,6 +19,7 @@ import AnyPostgresErrorMod from "../../sql/postgres/AnyPostgresError.zig";
 const AuthenticationState = AuthenticationStateMod.AuthenticationState;
 const ConnectionFlags = ConnectionFlagsMod.ConnectionFlags;
 const Data = DataMod.Data;
+const ColumnIdentifier = ColumnIdentifierMod.ColumnIdentifier;
 const SSLMode = SSLModeMod.SSLMode;
 const Status = StatusMod.Status;
 const TLSStatus = TLSStatusMod.TLSStatus;
@@ -480,6 +482,7 @@ pub struct DataCellsGuard<P, C> {
     connection_timeout_ms: u32 = 0,
 
     flags: ConnectionFlags = .{},
+    column_transform: jsc.Strong.Optional = .empty,
 
     timer: bun.api.Timer.EventLoopTimer = {
         tag: .PostgresSQLConnectionTimeout,
@@ -620,11 +623,17 @@ pub struct DataCellsGuard<P, C> {
         }
         const secure = _.secure.?;
         const tls_group = _.vm.rareData().postgresGroup(_.vm, true);
+        let sni: ([*:0]const u8)? = _.tls_config.server_name;
+        if (sn := sni) {
+            if ((std.net.Address.parseIp(std.mem.span(sn), 0) catch null) != null) {
+                sni = null;
+            }
+        }
         const new_socket_opt = _.socket.SocketTCP.socket.connected.adoptTLS(
             tls_group,
             .postgres_tls,
             secure,
-            _.tls_config.server_name,
+            sni,
             @sizeOf(*PostgresSQLConnection),
             @sizeOf(*PostgresSQLConnection),
         );
@@ -903,10 +912,19 @@ pub struct DataCellsGuard<P, C> {
                         }
 
                         const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(_.socket.getNativeHandle()) };
+                        let verify_host: ([]const u8)? = null;
                         if (servername := BoringSSL.c.SSL_get_servername(ssl_ptr, 0)) {
-                            const hostname = unsafe { servername[0..bun.len(servername)] };
-                            if (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
-                                _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+                            verify_host = unsafe { servername[0..bun.len(servername)] };
+                        } else if (cfg_name := _.tls_config.server_name) {
+                            verify_host = std.mem.span(cfg_name);
+                        }
+                        if (hostname := verify_host) {
+                            if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                                if (ssl_error.error_no != 0) {
+                                    _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+                                } else {
+                                    _.fail("Hostname/IP does not match certificate's altnames", error.TLSUpgradeFailed);
+                                }
                             }
                         }
                     },
@@ -1142,6 +1160,11 @@ pub struct DataCellsGuard<P, C> {
         const connection_timeout = arguments[12].toInt32();
         const max_lifetime = arguments[13].toInt32();
         const use_unnamed_prepared_statements = arguments[14].asBoolean();
+        const column_transform_val = if (arguments.len > 15) arguments[15] else .js_undefined;
+        const column_transform = if (column_transform_val.isCallable())
+            jsc.Strong.Optional.create(column_transform_val, globalObject)
+        else
+            jsc.Strong.Optional.empty;
 
         let ptr: *PostgresSQLConnection = bun.default_allocator.create(PostgresSQLConnection)?;
 
@@ -1168,6 +1191,7 @@ pub struct DataCellsGuard<P, C> {
                 flags: {
                     use_unnamed_prepared_statements: use_unnamed_prepared_statements,
                 },
+                column_transform: column_transform,
             };
         }
         _tls_guard.active = false;
@@ -1261,6 +1285,7 @@ pub struct DataCellsGuard<P, C> {
         bun.freeSensitive(bun.default_allocator, _.options_buf);
 
         _.tls_config.deinit();
+        _.column_transform.deinit();
         if (s := _.secure) bun.BoringSSL.c.SSL_CTX_free(s);
         bun.default_allocator.destroy(_);
     }
@@ -1460,14 +1485,14 @@ pub struct DataCellsGuard<P, C> {
                                     const thisValue = thisValue_opt.?;
                                     const binding_value = PostgresSQLQuery.js.bindingGetCached(thisValue) ?? .zero;
                                     const columns_value = PostgresSQLQuery.js.columnsGetCached(thisValue) ?? .zero;
-                                    req.flags.binary = statement.fields.len > 0;
+                                    req.flags.binary = !_.flags.use_unnamed_prepared_statements && statement.fields.len > 0;
 
                                     if (_.flags.use_unnamed_prepared_statements) {
                                         debug("parse, bind and execute unnamed stmt", .{});
                                         let query_str = req.query.toUTF8(bun.default_allocator);
                                         const _query_str_deinit_guard = DeinitGuard<@TypeOf(query_str)>{ val: query_str };
                                         const saved_write_len = _.write_buffer.byte_list.len;
-                                        PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, false, Writer, _.writer()) catch e => {
+                                        PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, false, req.flags.result_mode == .raw, Writer, _.writer()) catch e => {
                                             _.write_buffer.byte_list.len = saved_write_len;
                                             if (err_ := _.globalObject.tryTakeException()) {
                                                 req.onJSError(err_, _.globalObject);
@@ -1487,7 +1512,7 @@ pub struct DataCellsGuard<P, C> {
                                     } else {
                                         debug("binding and executing stmt", .{});
                                         const saved_write_len = _.write_buffer.byte_list.len;
-                                        PostgresRequest.bindAndExecute(_.globalObject, statement, binding_value, columns_value, Writer, _.writer()) catch e => {
+                                        PostgresRequest.bindAndExecute(_.globalObject, statement, binding_value, columns_value, req.flags.result_mode == .raw, Writer, _.writer()) catch e => {
                                             _.write_buffer.byte_list.len = saved_write_len;
                                             if (err_ := _.globalObject.tryTakeException()) {
                                                 req.onJSError(err_, _.globalObject);
@@ -1565,6 +1590,8 @@ pub struct DataCellsGuard<P, C> {
                                         _.flags.waiting_to_prepare = true;
                                         req.status = .binding;
                                         statement.status = .parsing;
+                                        req.flags.pipelined = true;
+                                        _.pipelined_requests += 1;
                                         _.flushDataAndResetTimeout();
                                         return;
                                     }
@@ -1602,7 +1629,7 @@ pub struct DataCellsGuard<P, C> {
                                         if (!needs_param_types) {
                                             debug("parseAndBindAndExecute (unnamed, first execution)", .{});
                                             const saved_write_len = _.write_buffer.byte_list.len;
-                                            PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, true, Writer, _.writer()) catch e => {
+                                            PostgresRequest.parseAndBindAndExecute(_.globalObject, query_str.slice(), statement, binding_value, columns_value, true, req.flags.result_mode == .raw, Writer, _.writer()) catch e => {
                                                 _.write_buffer.byte_list.len = saved_write_len;
                                                 if (err_ := _.globalObject.tryTakeException()) {
                                                     req.onJSError(err_, _.globalObject);
@@ -1956,6 +1983,36 @@ pub struct DataCellsGuard<P, C> {
                 const statement_opt = request.statement;
                 if (statement_opt == null) return error.ExpectedStatement;
                 let statement = statement_opt.?;
+                if (transform_fn := _.column_transform.get()) {
+                    for (i of 0..description.fields.len) {
+                        let idx_buf: [20]u8 = undefined;
+                        const name_slice: []const u8 = switch (description.fields[i].name_or_index) {
+                            .name n => n.slice(),
+                            .index idx => std.fmt.bufPrint(&idx_buf, "{d}", .{idx}) catch "",
+                            .duplicate => continue,
+                        };
+                        const js_name = bun.String.createUTF8ForJS(_.globalObject, name_slice) catch {
+                            return error.JSError;
+                        };
+                        const call_args: [1]JSValue = [js_name];
+                        const transformed_js = transform_fn.call(_.globalObject, .js_undefined, &call_args) catch {
+                            return error.JSError;
+                        };
+                        const transformed_str = transformed_js.toBunString(_.globalObject) catch {
+                            return error.JSError;
+                        };
+                        const _t_guard = DerefGuard<@TypeOf(transformed_str)>{ val: transformed_str };
+                        const utf8 = transformed_str.toUTF8WithoutRef(bun.default_allocator);
+                        const _u_guard = DeinitGuard<@TypeOf(utf8)>{ val: utf8 };
+                        let new_data = Data.create(utf8.slice(), bun.default_allocator)?;
+                        const new_col_id = ColumnIdentifier.init(new_data) catch e => {
+                            new_data.deinit();
+                            return e;
+                        };
+                        description.fields[i].name_or_index.deinit();
+                        description.fields[i].name_or_index = new_col_id;
+                    }
+                }
                 if (statement.fields.len > 0) {
                     for (field_idx of 0..statement.fields.len) {
                         statement.fields[field_idx].deinit();

@@ -667,6 +667,7 @@ pub fn run(ctx: Command.Context): !noreturn {
 
         let discovered = std.array_list.Managed(DiscoveredPackage).init(ctx.allocator);
         let candidates = std.array_list.Managed(workspace_selection.Candidate).init(ctx.allocator);
+        let deps_list = std.array_list.Managed(package_json_mod.DependencyMap).init(ctx.allocator);
 
         while (package_json_path := package_json_iter.next()?) {
             const dirpath = ctx.allocator.dupe(u8, std.fs.path.dirname(package_json_path) ?? Global.crash())?;
@@ -695,6 +696,7 @@ pub fn run(ctx: Command.Context): !noreturn {
                 abs_posix_dir: posix_path,
                 is_root: false,
             })?;
+            deps_list.append(pkgjson.dependencies)?;
             discovered.append(.{
                 name: pkg_name,
                 dirpath: dirpath,
@@ -702,12 +704,18 @@ pub fn run(ctx: Command.Context): !noreturn {
             })?;
         }
 
+        let graph: workspace_selection.WorkspaceGraph? = null;
+        defer if (*g := graph) g.deinit();
+        if (workspace_selection.firstRelational(filters_to_use) != null) {
+            graph = workspace_selection.WorkspaceGraph.fromDependencyMaps(ctx.allocator, candidates.items, deps_list.items)?;
+        }
+
         let sel = workspace_selection.select(
             ctx.allocator,
             filters_to_use,
             cwd,
             candidates.items,
-            null,
+            if (graph != null) &graph.? else null,
             .implicit,
         )?;
         defer sel.selected.deinit();
@@ -953,7 +961,8 @@ fn hasRunnableExtension(name: []const u8): bool {
 }
 
 import FilterArg from "./filter_arg.zig";
-import workspace_selection from "../install/PackageManager/workspace_selection.zig";
+import workspace_selection from "../install/PackageManager/workspace_selection.cp";
+import package_json_mod from "../resolver/package_json.cp";
 import RunCommandPkg from "./run_command.zig";
 const RunCommand = RunCommandPkg.RunCommand;
 

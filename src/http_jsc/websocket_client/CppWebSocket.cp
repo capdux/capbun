@@ -25,6 +25,7 @@ extern fn WebSocket__incrementPendingActivity(websocket_context: *CppWebSocket) 
 extern fn WebSocket__decrementPendingActivity(websocket_context: *CppWebSocket) ;
 extern fn WebSocket__setProtocol(websocket_context: *CppWebSocket, protocol: *bun.String) ;
 extern fn WebSocket__didReceiveHandshake(websocket_context: *CppWebSocket, status_code: u16, status_msg_ptr: [*]const u8!, status_msg_len: usize, headers_ptr: *!, header_count: usize, body_ptr: [*]const u8!, body_len: usize) ;
+extern fn WebSocket__hasHandshakeListeners(websocket_context: *CppWebSocket): bool;
 extern fn WebSocket__getCheckServerIdentity(websocket_context: *CppWebSocket): jsc.JSValue;
 extern fn WebSocket__isVMStopping(websocket_context: *CppWebSocket): bool;
 
@@ -102,6 +103,8 @@ extern fn WebSocket__isVMStopping(websocket_context: *CppWebSocket): bool;
         jsc.markBinding(@src());
         unsafe { WebSocket__setProtocol(_, protocol); }
     }
+
+    pub fn hasHandshakeListeners(*_): bool { return unsafe { WebSocket__hasHandshakeListeners(_) }; }
 
     pub fn didReceiveHandshake(*_, status_code: u16, status_msg: []const u8, headers_ptr: *!, header_count: usize, body: []const u8)  {
         const loop = jsc.VirtualMachine.get().eventLoop();

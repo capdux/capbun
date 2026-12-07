@@ -2613,11 +2613,13 @@ inline else => Encoding.utf8,
                 break :parse (switch (buffer) {
 else => {
 {
-                    if (current.isNumber()) {
-                        const d = current.asNumber();
-                        if ((((std.math.isFinite(d) and (@trunc(d) == d)) and (d >= 0)) and (d <= std.math.maxInt(i52)))) {
-                            const pos: ReadPosition = @intFromFloat(d);
-                            args.position = pos;
+                    if ((current.isNumber() or current.isUndefinedOrNull())) {
+                        if (current.isNumber()) {
+                            const d = current.asNumber();
+                            if ((((std.math.isFinite(d) and (@trunc(d) == d)) and (d >= 0)) and (d <= std.math.maxInt(i52)))) {
+                                const pos: ReadPosition = @intFromFloat(d);
+                                args.position = pos;
+                            }
                         }
                         _ = arguments.eat();
                         if (arguments.next()) |next_cur| {
@@ -2626,10 +2628,19 @@ else => {
                         } else {
                             break :parse;
                         }
+                    } else {
+                        break :parse;
                     }
                     if (current.isString()) {
                         args.encoding = try Encoding.assert(current, ctx, args.encoding);
                         _ = arguments.eat();
+                        if (((args.encoding != .utf8) and (args.encoding != .buffer))) {
+                            if (try StringOrBuffer.fromJSWithEncoding(ctx, bun.default_allocator, buffer_value.?, args.encoding)) |encoded_buf| {
+                                _ = &encoded_buf;
+                                _ = args.buffer.deinit();
+                                args.buffer = encoded_buf;
+                            }
+                        }
                     }
                 }
 },

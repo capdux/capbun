@@ -104,20 +104,33 @@ export async function tryPrefetchExtracted(dest: string, stampFile: string, expe
   // Stage-then-rename so an interrupted copy doesn't leave a stamped-but-
   // incomplete tree at dest (same publish discipline as fetchPrebuilt).
   const staging = `${dest}.${process.pid}.prefetch`;
-  await rm(staging, { recursive: true, force: true });
-  await mkdir(resolve(dest, ".."), { recursive: true });
+  await rm(staging, {
+    recursive: true,
+    force: true,
+  });
+  await mkdir(resolve(dest, ".."), {
+    recursive: true,
+  });
   try {
-    await cp(src, staging, { recursive: true });
+    await cp(src, staging, {
+      recursive: true,
+    });
     // cp preserves source modes, and bootstrap chmod's the prefetch dir
     // read-only. Restore u+w on the copy so a future version bump can
     // `rm -rf dest` (force only suppresses ENOENT, not EACCES on a 555 dir).
     await chmodRecursiveWritable(staging);
-    await rm(dest, { recursive: true, force: true });
+    await rm(dest, {
+      recursive: true,
+      force: true,
+    });
     await rename(staging, dest);
   } finally {
     // Best-effort: staging may still have 555 dirs if chmod failed partway.
     await chmodRecursiveWritable(staging).catch(() => {});
-    await rm(staging, { recursive: true, force: true }).catch(() => {});
+    await rm(staging, {
+      recursive: true,
+      force: true,
+    }).catch(() => {});
   }
   return true;
 }
@@ -144,7 +157,9 @@ export async function downloadWithRetry(url: string, dest: string, logPrefix: st
   const prefetched = prefetchPathForUrl(url);
   if (prefetched !== undefined && existsSync(prefetched)) {
     console.log(`using prefetch cache: ${prefetched}`);
-    await mkdir(resolve(dest, ".."), { recursive: true });
+    await mkdir(resolve(dest, ".."), {
+      recursive: true,
+    });
     // Same temp-then-rename atomicity as the network path below — an
     // interrupted copy must not leave a partial file claiming to be complete.
     const tmp = `${dest}.${process.pid}.partial`;
@@ -167,7 +182,9 @@ export async function downloadWithRetry(url: string, dest: string, logPrefix: st
     const tmpPath = `${dest}.${process.pid}.partial`;
     try {
       const res = await fetch(url, {
-        headers: { "User-Agent": "bun-build-system" },
+        headers: {
+          "User-Agent": "bun-build-system",
+        },
       });
       if (!res.ok || res.body === null) {
         lastError = new BuildError(`HTTP ${res.status} ${res.statusText} for ${url}`);
@@ -187,7 +204,9 @@ export async function downloadWithRetry(url: string, dest: string, logPrefix: st
       // Swallow cleanup errors: on Windows, AV/indexer can briefly lock the
       // partial; a failed unlink must not abort the retry loop. Next attempt's
       // createWriteStream truncates anyway.
-      await rm(tmpPath, { force: true }).catch(() => {});
+      await rm(tmpPath, {
+        force: true,
+      }).catch(() => {});
     }
   }
 
@@ -235,7 +254,9 @@ export async function extractTarGz(tarball: string, dest: string, stripComponent
     });
   }
   if (result.status !== 0) {
-    throw new BuildError(`tar extraction failed (exit ${result.status}): ${result.stderr}`, { file: tarball });
+    throw new BuildError(`tar extraction failed (exit ${result.status}): ${result.stderr}`, {
+      file: tarball,
+    });
   }
 
   const entries = await readdir(dest);
@@ -328,7 +349,9 @@ export async function fetchPrebuilt(
 
   // ─── Download ───
   const destParent = resolve(dest, "..");
-  await mkdir(destParent, { recursive: true });
+  await mkdir(destParent, {
+    recursive: true,
+  });
   const tarballPath = `${dest}${suffix}.tar.gz`;
   await downloadWithRetry(url, tarballPath, name);
 
@@ -337,24 +360,33 @@ export async function fetchPrebuilt(
   // into dest/ because the tarball's top-level dir name is unpredictable
   // (e.g. `bun-webkit/` vs `libfoo-1.2.3/`).
   const stagingDir = `${dest}${suffix}.staging`;
-  await mkdir(stagingDir, { recursive: true });
+  await mkdir(stagingDir, {
+    recursive: true,
+  });
 
   try {
     // stripComponents=0: keep top-level dir for hoisting.
     await extractTarGz(tarballPath, stagingDir, 0);
-    await rm(tarballPath, { force: true });
+    await rm(tarballPath, {
+      force: true,
+    });
 
     // Hoist: if single top-level dir, promote its contents to dest.
     // If multiple entries (unusual), the staging dir becomes dest.
     const entries = await readdir(stagingDir);
-    assert(entries.length > 0, `tarball extracted nothing`, { file: url });
+    assert(entries.length > 0, `tarball extracted nothing`, {
+      file: url,
+    });
     const hoistFrom = entries.length === 1 ? resolve(stagingDir, entries[0]!) : stagingDir;
 
     // ─── Post-extract cleanup + stamp (inside staging) ───
     // Done BEFORE publish so the rename below is the single step that makes
     // a complete, stamped tree visible at dest.
     for (const p of rmPaths) {
-      await rm(resolve(hoistFrom, p), { recursive: true, force: true });
+      await rm(resolve(hoistFrom, p), {
+        recursive: true,
+        force: true,
+      });
     }
     await writeFile(resolve(hoistFrom, ".identity"), identity + "\n");
 
@@ -363,7 +395,10 @@ export async function fetchPrebuilt(
     // concurrent fetch won the race, our rename fails — treat a matching
     // stamp at dest as success.
     try {
-      await rm(dest, { recursive: true, force: true });
+      await rm(dest, {
+        recursive: true,
+        force: true,
+      });
       await rename(hoistFrom, dest);
     } catch (err) {
       const landed = existsSync(stampPath) ? readFileSync(stampPath, "utf8").trim() : undefined;
@@ -376,7 +411,12 @@ export async function fetchPrebuilt(
 
     console.log(`extracted to ${dest}`);
   } finally {
-    await rm(stagingDir, { recursive: true, force: true });
-    await rm(tarballPath, { force: true });
+    await rm(stagingDir, {
+      recursive: true,
+      force: true,
+    });
+    await rm(tarballPath, {
+      force: true,
+    });
   }
 }

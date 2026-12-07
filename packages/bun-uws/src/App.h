@@ -375,6 +375,17 @@ public:
          * here without us holding raw pointers to them across loop ticks. */
         us_socket_group_close_all(httpContext->getSocketGroup());
         for (us_socket_group_t *g : webSocketGroups) {
+            if (g->iterator) continue;
+            g->iterator = g->head_sockets;
+            while (g->iterator) {
+                struct us_socket_t *s = g->iterator;
+                g->iterator = s->next;
+                ((WebSocket<SSL, true, void> *) s)->end(1001, "Server closed");
+                if (!us_socket_is_closed(s) && ((AsyncSocket<SSL> *) s)->isCorked()) {
+                    ((AsyncSocket<SSL> *) s)->uncork();
+                }
+            }
+            g->iterator = nullptr;
             us_socket_group_close_all(g);
         }
 
@@ -785,6 +796,11 @@ public:
 
     TemplatedApp &&setMaxHTTPHeaderSize(uint64_t maxHeaderSize) {
         httpContext->getSocketContextData()->maxHeaderSize = maxHeaderSize;
+        return std::move(*this);
+    }
+
+    TemplatedApp &&setMaxHeadersCount(uint64_t maxHeadersCount) {
+        httpContext->getSocketContextData()->maxHeadersCount = maxHeadersCount;
         return std::move(*this);
     }
 

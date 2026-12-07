@@ -302,7 +302,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCryptoKeyPrototype_inspectCustom, (JSGlobalObject * l
     JSValue thisValue = callFrame->thisValue();
     auto* thisObject = dynamicDowncast<JSCryptoKey>(thisValue);
     if (!thisObject) [[unlikely]]
-        return JSValue::encode(thisValue);
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
 
     auto& impl = thisObject->wrapped();
     auto& globalObject = *thisObject->globalObject();

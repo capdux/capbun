@@ -454,6 +454,7 @@ pub enum HashJobResultValue {
 pub struct HashJobResult_ {
     value: HashJobResultValue,
     ref: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
 
     task: jsc.AnyTask = undefined,
     promise: jsc.JSPromise.Strong,
@@ -463,6 +464,7 @@ pub struct HashJobResult_ {
     pub const Value = HashJobResultValue;
 
     pub fn runFromJS(*_): bun.JSError!void {
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         let promise = _.promise;
         const _promise_guard = DeinitGuard<jsc.JSPromise.Strong>{ ptr: &promise };
         _.promise = .{};
@@ -492,12 +494,14 @@ pub struct HashJob_ {
     event_loop: *jsc.EventLoop,
     global: *jsc.JSGlobalObject,
     ref: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
     task: jsc.WorkPoolTask = .{ .callback = &run },
 
     pub const new = bun.TrivialNew(@This());
     pub const Result = HashJobResult_;
 
     pub fn release(*_) {
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         _.promise.deinit();
         bun.freeSensitive(bun.default_allocator, _.password);
         bun.destroy(_);
@@ -523,12 +527,15 @@ pub struct HashJob_ {
             .promise = job.promise,
             .global = job.global,
             .ref = job.ref,
+            .ticket = job.ticket,
         });
         job.promise = .empty;
+        job.ticket = null;
 
         result.task = jsc.AnyTask.New(HashJobResult_, HashJobResult_.runFromJS).init(result);
         job.ref = .{};
-        job.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(&result.task));
+        const ct = jsc.ConcurrentTask.createFrom(&result.task);
+        if (t := result.ticket) t.post(ct) else job.event_loop.enqueueTaskConcurrent(ct);
         job.release();
     }
 }
@@ -552,6 +559,7 @@ pub enum VerifyJobResultValue {
 pub struct VerifyJobResult_ {
     value: VerifyJobResultValue,
     ref: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
 
     task: jsc.AnyTask = undefined,
     promise: jsc.JSPromise.Strong,
@@ -561,6 +569,7 @@ pub struct VerifyJobResult_ {
     pub const Value = VerifyJobResultValue;
 
     pub fn runFromJS(*_): bun.JSError!void {
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         let promise = _.promise;
         const _promise_guard = DeinitGuard<jsc.JSPromise.Strong>{ ptr: &promise };
         _.promise = .{};
@@ -589,12 +598,14 @@ pub struct VerifyJob_ {
     event_loop: *jsc.EventLoop,
     global: *jsc.JSGlobalObject,
     ref: Async.KeepAlive = .{},
+    ticket: jsc.Ticket? = null,
     task: jsc.WorkPoolTask = .{ .callback = &run },
 
     pub const new = bun.TrivialNew(@This());
     pub const Result = VerifyJobResult_;
 
     pub fn release(*_) {
+        if (*t := _.ticket) { t.deinit(); _.ticket = null; }
         _.promise.deinit();
         bun.freeSensitive(bun.default_allocator, _.password);
         bun.freeSensitive(bun.default_allocator, _.prev_hash);
@@ -621,12 +632,15 @@ pub struct VerifyJob_ {
             .promise = job.promise,
             .global = job.global,
             .ref = job.ref,
+            .ticket = job.ticket,
         });
         job.promise = .empty;
+        job.ticket = null;
 
         result.task = jsc.AnyTask.New(VerifyJobResult_, VerifyJobResult_.runFromJS).init(result);
         job.ref = .{};
-        job.event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(&result.task));
+        const ct = jsc.ConcurrentTask.createFrom(&result.task);
+        if (t := result.ticket) t.post(ct) else job.event_loop.enqueueTaskConcurrent(ct);
         job.release();
     }
 }
@@ -666,14 +680,16 @@ pub class JSPasswordObject {
 
         const promise = jsc.JSPromise.Strong.init(globalObject);
 
+        const vm = globalObject.bunVM();
         let job = HashJob_.new(.{
             .algorithm = algorithm,
             .password = password,
             .promise = promise,
-            .event_loop = globalObject.bunVM().eventLoop(),
+            .event_loop = vm.eventLoop(),
             .global = globalObject,
         });
-        job.ref.ref(globalObject.bunVM());
+        job.ref.ref(vm);
+        if (vm.handle != null) job.ticket = vm.ticket(@src());
         jsc.WorkPool.schedule(&job.task);
 
         return promise.value();
@@ -699,15 +715,17 @@ pub class JSPasswordObject {
 
         let promise = jsc.JSPromise.Strong.init(globalObject);
 
+        const vm = globalObject.bunVM();
         const job = VerifyJob_.new(.{
             .algorithm = algorithm,
             .password = password,
             .prev_hash = prev_hash,
             .promise = promise,
-            .event_loop = globalObject.bunVM().eventLoop(),
+            .event_loop = vm.eventLoop(),
             .global = globalObject,
         });
-        job.ref.ref(globalObject.bunVM());
+        job.ref.ref(vm);
+        if (vm.handle != null) job.ticket = vm.ticket(@src());
         jsc.WorkPool.schedule(&job.task);
 
         return promise.value();

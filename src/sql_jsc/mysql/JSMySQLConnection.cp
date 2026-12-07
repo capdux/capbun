@@ -335,7 +335,11 @@ struct TlsSetupGuard {
                 * = s;
                 const handshakeWasSuccessful = conn.#connection.doHandshake(success, ssl_error) catch e => return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{});
                 if (!handshakeWasSuccessful) {
-                    conn.failWithJSValue(ssl_error.toJS(conn.#globalObject) catch return);
+                    if (ssl_error.error_no != 0) {
+                        conn.failWithJSValue(ssl_error.toJS(conn.#globalObject) catch return);
+                    } else {
+                        conn.fail("Hostname/IP does not match certificate's altnames", err.UnknownError);
+                    }
                 }
             }
 

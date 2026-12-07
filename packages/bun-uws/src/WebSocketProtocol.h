@@ -43,8 +43,10 @@ const std::string_view ERR_INVALID_OPCODE("Received invalid opcode");
 const std::string_view ERR_FRAGMENTED_CONTROL("Received fragmented control frame");
 const std::string_view ERR_TOO_BIG_CONTROL("Received too big control frame");
 const std::string_view ERR_INTERLEAVED_MESSAGE("Received new message inside a fragmented message");
-const std::string_view ERR_UNEXPECTED_CONTINUATION("Received unexpected continuation frame");
+const std::string_view ERR_UNEXPECTED_CONTINUATION("Received continuation frame outside a fragmented message");
+const std::string_view ERR_INVALID_CLOSE_CODE("Received invalid close code");
 const std::string_view ERR_UNMASKED_FRAME("Received an incorrectly masked frame");
+const std::string_view ERR_OOM("Received message that does not fit in memory");
 
 enum OpCode : unsigned char {
     CONTINUATION = 0,
@@ -127,24 +129,38 @@ static bool isValidUtf8(unsigned char *s, size_t length)
 }
 
 struct CloseFrame {
+    enum Status : uint8_t {
+        VALID = 0,
+        INVALID_PAYLOAD = 1,
+        INVALID_CODE = 2,
+        INVALID_TEXT = 3
+    };
     uint16_t code;
     char *message;
     size_t length;
+    Status status = VALID;
 };
 
 static inline CloseFrame parseClosePayload(char *src, size_t length) {
     /* If we get no code or message, default to reporting 1005 no status code present */
-    CloseFrame cf = {1005, nullptr, 0};
-    if (length >= 2) {
-        memcpy(&cf.code, src, 2);
-        cf = {cond_byte_swap<uint16_t>(cf.code), src + 2, length - 2};
-        if (cf.code < 1000 || cf.code > 4999 || (cf.code > 1014 && cf.code < 3000) ||
-            (cf.code >= 1004 && cf.code <= 1006) || !isValidUtf8((unsigned char *) cf.message, cf.length)) {
-            /* Even though we got a WebSocket close frame, it in itself is abnormal */
-            return {1006, nullptr, 0};
-        }
+    if (length == 0) {
+        return {1005, nullptr, 0, CloseFrame::VALID};
     }
-    return cf;
+    if (length == 1) {
+        return {1002, nullptr, 0, CloseFrame::INVALID_PAYLOAD};
+    }
+    uint16_t code;
+    memcpy(&code, src, 2);
+    code = cond_byte_swap<uint16_t>(code);
+    char *message = src + 2;
+    size_t msgLength = length - 2;
+    if (code < 1000 || (code >= 1004 && code <= 1006) || (code >= 1015 && code <= 2999) || code >= 5000) {
+        return {1002, nullptr, 0, CloseFrame::INVALID_CODE};
+    }
+    if (!isValidUtf8((unsigned char *) message, msgLength)) {
+        return {1007, nullptr, 0, CloseFrame::INVALID_TEXT};
+    }
+    return {code, message, msgLength, CloseFrame::VALID};
 }
 
 static inline size_t formatClosePayload(char *dst, uint16_t code, const char *message, size_t length) {
@@ -287,18 +303,26 @@ protected:
     template <unsigned int MESSAGE_HEADER, typename T>
     static inline bool consumeMessage(T payLength, char *&src, unsigned int &length, WebSocketState<isServer> *wState, void *user) {
         if (getOpCode(src)) {
-            if (wState->state.opStack == 1 || (!wState->state.lastFin && getOpCode(src) < 2)) {
+            if (getOpCode(src) < 3) {
+                if (wState->state.opStack >= 0) {
+                    Impl::forceClose(wState, user, ERR_INTERLEAVED_MESSAGE, 1002);
+                    return true;
+                }
+                wState->state.lastFin = isFin(src);
+            } else if (wState->state.opStack == 1) {
                 Impl::forceClose(wState, user, ERR_INTERLEAVED_MESSAGE, 1002);
                 return true;
             }
             wState->state.opCode[++wState->state.opStack] = (OpCode) getOpCode(src);
-        } else if (wState->state.opStack == -1) {
-            Impl::forceClose(wState, user, ERR_UNEXPECTED_CONTINUATION, 1002);
-            return true;
+        } else {
+            if (wState->state.opStack == -1) {
+                Impl::forceClose(wState, user, ERR_UNEXPECTED_CONTINUATION, 1002);
+                return true;
+            }
+            wState->state.lastFin = isFin(src);
         }
-        wState->state.lastFin = isFin(src);
 
-        if (Impl::refusePayloadLength(payLength, wState, user)) {
+        if (getOpCode(src) <= 2 && Impl::refusePayloadLength(payLength, wState, user)) {
             Impl::forceClose(wState, user, ERR_TOO_BIG_MESSAGE, 1009);
             return true;
         }
@@ -357,11 +381,12 @@ protected:
                 }
             }
 
-            if (Impl::handleFragment(src, wState->remainingBytes, 0, wState->state.opCode[wState->state.opStack], wState->state.lastFin, wState, user)) {
+            bool fin = (wState->state.opCode[wState->state.opStack] > 2) || wState->state.lastFin;
+            if (Impl::handleFragment(src, wState->remainingBytes, 0, wState->state.opCode[wState->state.opStack], fin, wState, user)) {
                 return false;
             }
 
-            if (wState->state.lastFin) {
+            if (fin) {
                 wState->state.opStack--;
             }
 
@@ -383,8 +408,9 @@ protected:
                 }
             }
 
+            bool fin = (wState->state.opCode[wState->state.opStack] > 2) || wState->state.lastFin;
             wState->remainingBytes -= length;
-            if (Impl::handleFragment(src, length, wState->remainingBytes, wState->state.opCode[wState->state.opStack], wState->state.lastFin, wState, user)) {
+            if (Impl::handleFragment(src, length, wState->remainingBytes, wState->state.opCode[wState->state.opStack], fin, wState, user)) {
                 return false;
             }
 

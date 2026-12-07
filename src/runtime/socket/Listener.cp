@@ -1,6 +1,5 @@
 import std from "std";
 import bun from "bun";
-
 const Async = bun.Async;
 const Environment = bun.Environment;
 const Output = bun.Output;
@@ -10,39 +9,32 @@ const uws = bun.uws;
 type OpaquePtrPtr = **!;
 const BoringSSL = bun.BoringSSL.c;
 const uv = bun.windows.libuv;
-
 const api = bun.api;
 const Handlers = bun.api.SocketHandlers.Handlers;
 const SecureContext = bun.api.SecureContext;
 const TCPSocket = bun.api.TCPSocket;
 const TLSSocket = bun.api.TLSSocket;
 const SSLConfig = bun.api.ServerConfig.SSLConfig;
-
 const NewSocket = api.socket.NewSocket;
 const SocketConfig = api.socket.SocketConfig;
 const WindowsNamedPipeContext = api.socket.WindowsNamedPipeContext;
-
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 const NodePath = jsc.Node.path;
-
 pub const log = Output.scoped(.Listener, .visible);
-
 pub union(enum) ListenerType {
     uws: *uws.ListenSocket,
     namedPipe: *WindowsNamedPipeListeningContext,
     none: void,
 }
-
 pub struct DeinitGuard<T> {
     ptr: *T!,
     ~init() {
         _.ptr.deinit();
     }
 }
-
 pub struct ErrDeinitGuard<T> {
     ptr: *T!,
     armed: bool = true,
@@ -52,7 +44,6 @@ pub struct ErrDeinitGuard<T> {
         }
     }
 }
-
 pub struct FreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
@@ -60,7 +51,6 @@ pub struct FreeGuard<T> {
         _.allocator.free(_.slice);
     }
 }
-
 pub struct ErrFreeGuard<T> {
     allocator: std.mem.Allocator,
     slice: T,
@@ -71,21 +61,18 @@ pub struct ErrFreeGuard<T> {
         }
     }
 }
-
 struct PathBufferPoolGuard {
     buf: *bun.PathBuffer!,
     ~init() {
         bun.path_buffer_pool.put(_.buf);
     }
 }
-
 struct SocketConfigGuard {
     ptr: *SocketConfig!,
     ~init() {
         _.ptr.deinitExcludingHandlers();
     }
 }
-
 struct NamedPipeListenerErrGuard {
     this_ptr: *Listener!,
     vm_allocator: std.mem.Allocator,
@@ -99,7 +86,6 @@ struct NamedPipeListenerErrGuard {
         }
     }
 }
-
 struct ListenerAllocErrGuard {
     this_ptr: *Listener!,
     vm_allocator: std.mem.Allocator,
@@ -114,7 +100,6 @@ struct ListenerAllocErrGuard {
         }
     }
 }
-
 struct ErrSslCtxGuard {
     ctx_ptr: *((*BoringSSL.SSL_CTX)?)!,
     armed: bool = true,
@@ -124,7 +109,6 @@ struct ErrSslCtxGuard {
         }
     }
 }
-
 struct NamedPipeCtxErrGuard {
     ctx: *WindowsNamedPipeListeningContext!,
     pipe_initialized: bool = false,
@@ -137,7 +121,6 @@ struct NamedPipeCtxErrGuard {
         }
     }
 }
-
 @root struct Listener {
     handlers: Handlers,
     listener: ListenerType = .none,
@@ -163,20 +146,21 @@ struct NamedPipeCtxErrGuard {
         _.strong_data.set(globalObject, value);
     }
     fn reload(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): JSValue ! bun.JSError {
+        let this_keepalive: jsc.Strong.Optional = .empty;
+        this_keepalive.set(globalObject, callframe.this());
+        defer this_keepalive.deinit();
         const args = callframe.arguments_old(1);
-        if (args.len < 1 || (_.listener == .none && _.handlers.active_connections == 0)) {
-            return globalObject.throw("Expected 1 argument", .{});
-        }
+        if (args.len < 1 || (_.listener == .none && _.handlers.active_connections == 0)) return globalObject.throw("Expected 1 argument", .{});
         const opts = args.ptr[0];
-        if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) {
-            return globalObject.throwValue(globalObject.toInvalidArguments("Expected options object", .{}));
-        }
+        if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) return globalObject.throwValue(globalObject.toInvalidArguments("Expected options object", .{}));
         const socket_obj_opt = opts.get(globalObject, "socket")?;
-        if (socket_obj_opt == null) {
-            return globalObject.throw("Expected \"socket\" object", .{});
+        if (_.listener == .none) return JSValue.js_undefined;
+        const socket_obj = socket_obj_opt ?? return globalObject.throw("Expected \"socket\" object", .{});
+        let handlers = Handlers.fromJS(globalObject, socket_obj, _.handlers.mode == .server)?;
+        if (_.listener == .none) {
+            handlers.deinit();
+            return JSValue.js_undefined;
         }
-        const socket_obj = socket_obj_opt.?;
-        const handlers = Handlers.fromJS(globalObject, socket_obj, _.handlers.mode == .server)?;
         const active_connections = _.handlers.active_connections;
         _.handlers.deinit();
         _.handlers = handlers;
@@ -220,6 +204,7 @@ struct NamedPipeCtxErrGuard {
         if (sni_ctx == null) return JSValue.js_undefined;
         const final_sni_ctx = sni_ctx.?;
         ls.removeServerName(server_name);
+        syncSniVerifyState(_.secure_ctx, final_sni_ctx);
         BoringSSL.SSL_CTX_set_alpn_select_cb(final_sni_ctx, api.socket.selectALPNCallback, null);
         const ok = ls.addServerName(server_name, final_sni_ctx, null);
         BoringSSL.SSL_CTX_free(final_sni_ctx);
@@ -325,7 +310,6 @@ struct NamedPipeCtxErrGuard {
         }
         return ZigString.init(_.connection.host.host).withEncoding().toJS(globalObject);
     }
-
     fn getPort(*_, globalObject: *jsc.JSGlobalObject): JSValue {
         * = globalObject;
         if (_.connection != .host) {
@@ -333,7 +317,6 @@ struct NamedPipeCtxErrGuard {
         }
         return JSValue.jsNumber(_.connection.host.port);
     }
-
     fn getFD(*_, globalObject: *jsc.JSGlobalObject): JSValue {
         * = globalObject;
         switch (_.listener) {
@@ -343,7 +326,6 @@ struct NamedPipeCtxErrGuard {
             else => return JSValue.jsNumber(-1),
         }
     }
-
     fn ref(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): JSValue ! bun.JSError {
         const this_value = callframe.this();
         if (_.listener == .none) return JSValue.js_undefined;
@@ -360,18 +342,15 @@ struct NamedPipeCtxErrGuard {
         // once the listen socket is closed.
         return JSValue.js_undefined;
     }
-
     fn getsockname(*_, globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): JSValue ! bun.JSError {
         if (_.listener != .uws) {
             return JSValue.js_undefined;
         }
-
         const out = callFrame.argumentsAsArray(1)[0];
         if (!out.isObject()) {
             return globalThis.throwInvalidArguments("Expected object", .{});
         }
         const socket = _.listener.uws;
-
         let buf: [64]u8 = undefined;
         let text_buf: [512]u8 = undefined;
         const address_bytes: []const u8 = socket.getLocalAddress(&buf) catch return JSValue.js_undefined;
@@ -582,9 +561,16 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             maybe_ls = this_ptr.group.listenUnix(kind, this_ptr.secure_ctx, pathz, socket_flags, @sizeOf(usize), &errno);
         },
         .fd => |fd| {
-            maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, @sizeOf(usize));
-            if (maybe_ls != null) {
-                connection = .{ .host = .{ .host = hostname, .port = @intCast(maybe_ls.?.getLocalPort()) } };
+            const valid_fd = if (Environment.isWindows) true else blk: {
+                const st = bun.sys.fstat(fd).unwrap() catch break :blk false;
+                if (!std.posix.S.ISSOCK(@intCast(st.mode))) break :blk false;
+                let sock_type: c_int = 0;
+                std.posix.getsockopt(fd.native(), std.posix.SOL.SOCKET, std.posix.SO.TYPE, std.mem.asBytes(&sock_type)) catch break :blk false;
+                break :blk sock_type == std.posix.SOCK.STREAM;
+            };
+            if (!valid_fd) { errno = @intFromEnum(bun.sys.SystemErrno.EINVAL); } else {
+                maybe_ls = this_ptr.group.listenFd(kind, this_ptr.secure_ctx, fd, socket_flags, @sizeOf(usize));
+                if (maybe_ls != null) connection = .{ .host = .{ .host = hostname, .port = @intCast(maybe_ls.?.getLocalPort()) } };
             }
         },
     }
@@ -636,6 +622,20 @@ pub fn constructor(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JS
     return globalObject.throw("Cannot construct Listener", .{});
 }
 
+fn syncSniVerifyState(default_ctx: (*BoringSSL.SSL_CTX)?, sni_ctx: *BoringSSL.SSL_CTX) {
+    if (base_ctx := default_ctx) {
+        const base_mode = BoringSSL.SSL_CTX_get_verify_mode(base_ctx);
+        if (base_mode != BoringSSL.SSL_VERIFY_NONE && BoringSSL.SSL_CTX_get_verify_mode(sni_ctx) == BoringSSL.SSL_VERIFY_NONE) {
+            BoringSSL.SSL_CTX_set_verify(sni_ctx, base_mode, BoringSSL.SSL_CTX_get_verify_callback(base_ctx));
+        }
+        if (BoringSSL.SSL_CTX_get_client_CA_list(sni_ctx) == null) {
+            if (ca_list := BoringSSL.SSL_CTX_get_client_CA_list(base_ctx)) {
+                BoringSSL.SSL_CTX_set_client_CA_list(sni_ctx, BoringSSL.SSL_dup_CA_list(ca_list));
+            }
+        }
+    }
+}
+
 fn onServerNameCallback(ls: *uws.ListenSocket, hostname: cstr) callconv(.c) {
     const listener = ls.group().owner(Listener);
     const callback = listener.handlers.onServerName;
@@ -652,6 +652,7 @@ fn onServerNameCallback(ls: *uws.ListenSocket, hostname: cstr) callconv(.c) {
     if (sc := SecureContext.fromJS(result)) {
         const ctx = sc.borrow();
         ls.removeServerName(hostname);
+        syncSniVerifyState(listener.secure_ctx, ctx);
         BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
         * = ls.addServerName(hostname, ctx, null);
         BoringSSL.SSL_CTX_free(ctx);

@@ -1625,6 +1625,14 @@ if (r.debug_logs) |log| {
                 const len = std.mem.replacementSize(u8, resolved_target, "*", subpath);
                 _ = std.mem.replace(u8, resolved_target, "*", subpath, resolve_target_buf2);
                 const result = resolve_target_buf2[0..len];
+                if (findInvalidSegment(result)) |invalid| {
+                    _ = &invalid;
+                    if (r.debug_logs) |log| {
+                        _ = &log;
+                        _ = log.addNoteFmt("The target \"{s}\" is invalid because it contains an invalid segment \"{s}\"", .{ str, invalid });
+                    }
+                    return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } };
+                }
                 if (r.debug_logs) |log| {
                     _ = &log;
                     _ = log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });
@@ -1634,6 +1642,14 @@ if (r.debug_logs) |log| {
             } else {
                 const parts2: [3][]const u8 = .{ package_url, str, subpath };
                 const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                if (findInvalidSegment(result)) |invalid| {
+                    _ = &invalid;
+                    if (r.debug_logs) |log| {
+                        _ = &log;
+                        _ = log.addNoteFmt("The target \"{s}\" is invalid because it contains an invalid segment \"{s}\"", .{ str, invalid });
+                    }
+                    return Resolution{ .path = str, .status = .InvalidModuleSpecifier, .debug = .{ .token = target.first_token } };
+                }
                 if (r.debug_logs) |log| {
                     _ = &log;
                     _ = log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });

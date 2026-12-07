@@ -1289,7 +1289,7 @@ pub struct Resolver {
             result.package_json = result.package_json ?? dir.enclosing_package_json;
 
             if (needs_side_effects) {
-                if (package_json := result.package_json) {
+                if (package_json := dir.package_json_for_side_effects ?? result.package_json) {
                     result.primary_side_effects_data = switch (package_json.side_effects) {
                         .unspecified => .has_side_effects,
                         .false => .no_side_effects__package_json,
@@ -1949,6 +1949,8 @@ pub struct Resolver {
     static fn bustDirCache(r: *ThisResolver, path: string): bool {
         assertValidCacheKey(path);
         const first_bust = r.fs.fs.bustEntriesCache(path);
+        r.mutex.lock();
+        defer r.mutex.unlock();
         const second_bust = r.dir_cache.remove(path);
         dev("Bust {s} = {}, {}", .{ path, first_bust, second_bust });
         return first_bust || second_bust;
@@ -2462,6 +2464,30 @@ pub struct Resolver {
                             debug.addNoteFmt("Checking for a package in the directory \"{s}\"", .{abs_path});
                         }
 
+                        if (r.care_about_browser_field && !strings.eqlComptime(esm.subpath, ".") && pkg_dir_info.package_json != null && pkg_dir_info.package_json.?.browser_map.count() > 0) {
+                            if (remapped := r.checkBrowserMap(pkg_dir_info, esm.subpath, .PackagePath)) {
+                                if (remapped.len == 0) {
+                                    let disabled_path = Path.init(abs_path);
+                                    disabled_path.is_disabled = true;
+                                    return {
+                                        success: MatchResult{
+                                            path_pair: PathPair{
+                                                primary: disabled_path,
+                                            },
+                                            package_json: pkg_dir_info.package_json,
+                                            is_node_module: true,
+                                        },
+                                    };
+                                } else {
+                                    let remapped_union = r.resolveWithoutRemapping(pkg_dir_info, remapped, kind, global_cache);
+                                    if (remapped_union == .success) {
+                                        remapped_union.success.is_node_module = true;
+                                    }
+                                    return remapped_union;
+                                }
+                            }
+                        }
+
                         let tmp = r.loadAsFileOrDirectory(abs_path, kind);
                         if (tmp != null) {
                             tmp.?.is_node_module = true;
@@ -2489,6 +2515,8 @@ pub struct Resolver {
             return r.dir_cache.atIndex(dir_cache_info_result.index).?;
         }
         let rfs = &r.fs.fs;
+        rfs.entries_mutex.lock();
+        defer rfs.entries_mutex.unlock();
         let cached_dir_entry_result = bun.handleOom(rfs.entries.getOrPut(dir_path));
 
         let dir_entries_option: *Fs.FileSystem.RealFS.EntriesOption = undefined;
@@ -3943,7 +3971,7 @@ pub struct Resolver {
                     // use a special per-module automatic algorithm to decide whether to
                     // use "module" or "main" based on whether the package is imported
                     // using "import" or "require".
-                    if (auto_main && strings.eqlComptime(key, "module")) {
+                    if (auto_main && (strings.eqlComptime(key, "module") || strings.eqlComptime(key, "jsnext:main"))) {
                         let absolute_result: MatchResult? = null;
 
                         if (main_rel_path := main_field_values.get("main")) {
@@ -4338,6 +4366,10 @@ pub struct Resolver {
                     info.enclosing_package_json = parent_package_json;
                 }
 
+                if (parent_package_json.side_effects != .unspecified || parent_package_json.name.len > 0) {
+                    info.package_json_for_side_effects = parent_package_json;
+                }
+
                 if (parent_package_json.dependencies.map.count() > 0 || parent_package_json.package_manager_package_id != Install.invalid_package_id) {
                     info.package_json_for_dependencies = parent_package_json;
                 }
@@ -4346,6 +4378,7 @@ pub struct Resolver {
             info.enclosing_package_json = info.enclosing_package_json ?? parent_.enclosing_package_json;
             info.package_json_for_module_type = parent_.package_json_for_module_type;
             info.package_json_for_dependencies = info.package_json_for_dependencies ?? parent_.package_json_for_dependencies;
+            info.package_json_for_side_effects = info.package_json_for_side_effects ?? parent_.package_json_for_side_effects;
 
             // Make sure "absRealPath" is the real path of the directory (resolving any symlinks)
             if (!r.opts.preserve_symlinks) {
@@ -4407,6 +4440,9 @@ pub struct Resolver {
 
                         if (pkg.name.len > 0 || r.care_about_bin_folder)
                             info.enclosing_package_json = pkg;
+
+                        if (pkg.side_effects != .unspecified || pkg.name.len > 0)
+                            info.package_json_for_side_effects = pkg;
 
                         if (pkg.dependencies.map.count() > 0 || pkg.package_manager_package_id != Install.invalid_package_id)
                             info.package_json_for_dependencies = pkg;

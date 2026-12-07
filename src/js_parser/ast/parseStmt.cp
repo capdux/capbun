@@ -46,6 +46,16 @@ pub fn ParseStmt(
                     return p.parseStmt(opts);
                 },
 
+                T.t_at => {
+                    if (is_typescript_enabled || p.options.features.standard_decorators) {
+                        opts.is_export = true;
+                        return p.parseStmt(opts);
+                    }
+
+                    p.lexer.unexpected()?;
+                    return error.SyntaxError;
+                },
+
                 T.t_import => {
                     // "export import foo = bar"
                     if (is_typescript_enabled && (opts.is_module_scope || opts.is_namespace_scope)) {
@@ -489,7 +499,7 @@ pub fn ParseStmt(
                 // "@decorator export declare abstract class Foo {}"
                 // "@decorator export default class Foo {}"
                 // "@decorator export default abstract class Foo {}"
-                if (p.lexer.token != .t_class && p.lexer.token != .t_export &&
+                if (p.lexer.token != .t_class && (opts.is_export || p.lexer.token != .t_export) &&
                     !(is_typescript_enabled && p.lexer.isContextualKeyword("abstract")) &&
                     !(is_typescript_enabled && p.lexer.isContextualKeyword("declare")))
                 {

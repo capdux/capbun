@@ -4,6 +4,7 @@ import Lockfile from "../lockfile.zig";
 import Dependency from "../dependency.zig";
 import Fs from "../../resolver/fs.zig";
 import Path from "../../paths/resolve_path.zig";
+import package_json from "../../resolver/package_json.cp";
 
 const Allocator = std.mem.Allocator;
 const DynamicBitSet = bun.bit_set.DynamicBitSet;
@@ -182,6 +183,39 @@ pub const WorkspaceGraph = struct {
         }
         return graph;
     }
+
+    pub static fn fromDependencyMaps(
+        allocator: Allocator,
+        candidates: []const Candidate,
+        deps_list: []const package_json.DependencyMap,
+    ): WorkspaceGraph! {
+        let name_to_idx = bun.StringHashMap(u32).init(allocator);
+        defer name_to_idx.deinit();
+        let i: usize = 0;
+        while (i < candidates.len) : (i += 1) {
+            if (candidates[i].name.len > 0) {
+                name_to_idx.put(candidates[i].name, @intCast(i))?;
+            }
+        }
+
+        let edges = std.array_list.Managed(Edge).init(allocator);
+        defer edges.deinit();
+        let from_idx: usize = 0;
+        while (from_idx < deps_list.len) : (from_idx += 1) {
+            const deps = deps_list[from_idx];
+            const source_buf = deps.source_buf;
+            let iter = deps.map.iterator();
+            while (entry := iter.next()) {
+                const dep_name = entry.key_ptr.slice(source_buf);
+                if (to_idx := name_to_idx.get(dep_name)) {
+                    if (to_idx != @as(u32, @intCast(from_idx))) {
+                        edges.append(Edge{ from: @intCast(from_idx), to: to_idx })?;
+                    }
+                }
+            }
+        }
+        return WorkspaceGraph.fromEdges(allocator, candidates.len, edges.items);
+    }
 };
 
 const BaseKind = enum {
@@ -258,16 +292,26 @@ fn parseSelector(
         base = Base.all;
     } else if (remain.len >= 2 && remain[0] == '{' && remain[remain.len - 1] == '}') {
         const parts: [1][]const u8 = [remain[1 .. remain.len - 1]];
-        const joined = strings.withoutTrailingSlash(Path.joinAbsStringBuf(original_cwd, path_buf, &parts, .posix));
-        const dup = allocator.dupe(u8, joined)?;
-        owned_buf = dup;
-        base = Base{ subtree: dup };
+        if (joined_abs := Path.joinAbsStringBufChecked(original_cwd, path_buf, &parts, .posix)) {
+            const joined = strings.withoutTrailingSlash(joined_abs);
+            const dup = allocator.dupe(u8, joined)?;
+            owned_buf = dup;
+            base = Base{ subtree: dup };
+        } else {
+            Output.errGeneric("--filter \"{s}\" path is too long", .{raw});
+            Global.crash();
+        }
     } else if (remain.len > 0 && remain[0] == '.') {
         const parts: [1][]const u8 = [remain];
-        const joined = strings.withoutTrailingSlash(Path.joinAbsStringBuf(original_cwd, path_buf, &parts, .posix));
-        const dup = allocator.dupe(u8, joined)?;
-        owned_buf = dup;
-        base = Base{ path: dup };
+        if (joined_abs := Path.joinAbsStringBufChecked(original_cwd, path_buf, &parts, .posix)) {
+            const joined = strings.withoutTrailingSlash(joined_abs);
+            const dup = allocator.dupe(u8, joined)?;
+            owned_buf = dup;
+            base = Base{ path: dup };
+        } else {
+            Output.errGeneric("--filter \"{s}\" path is too long", .{raw});
+            Global.crash();
+        }
     }
 
     return Selector{

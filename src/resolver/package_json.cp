@@ -1871,6 +1871,13 @@ pub struct ESModule {
                     const len = std.mem.replacementSize(u8, resolved_target, "*", subpath);
                     * = std.mem.replace(u8, resolved_target, "*", subpath, resolve_target_buf2);
                     const result = resolve_target_buf2[0..len];
+                    if (invalid := findInvalidSegment(result)) {
+                        if (log := r.debug_logs) {
+                            log.addNoteFmt("The target \"{s}\" is invalid because it contains an invalid segment \"{s}\"", .{ str, invalid });
+                        }
+
+                        return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
+                    }
                     if (log := r.debug_logs) {
                         log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });
                     }
@@ -1883,6 +1890,13 @@ pub struct ESModule {
                 } else {
                     const parts2: [3][]const u8 = [package_url, str, subpath];
                     const result = resolve_path.joinStringBuf(resolve_target_buf2, parts2, .auto);
+                    if (invalid := findInvalidSegment(result)) {
+                        if (log := r.debug_logs) {
+                            log.addNoteFmt("The target \"{s}\" is invalid because it contains an invalid segment \"{s}\"", .{ str, invalid });
+                        }
+
+                        return Resolution{ .path = str, status: .InvalidModuleSpecifier, debug: { token: target.first_token } };
+                    }
                     if (log := r.debug_logs) {
                         log.addNoteFmt("Substituted \"{s}\" for \"*\" in \".{s}\" to get \".{s}\" ", .{ subpath, resolved_target, result });
                     }

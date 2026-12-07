@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -136,7 +138,116 @@ pub fn needsParameterTypes(globalObject: *jsc.JSGlobalObject, values: JSValue) b
         return false;
 }
 
-pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.JSGlobalObject, values_array: JSValue, columns_value: JSValue, parameter_fields: []const int4, result_fields: []const protocol.FieldDescription, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
+pub fn shouldForceText(tag: types.Tag, value: JSValue) bool {
+        if ((!tag.isParamBinarySupported())) {
+            return false;
+        }
+        if (value.isEmptyOrUndefinedOrNull()) {
+            return true;
+        }
+        if (value.isString()) {
+            return true;
+        }
+        if (value.isDate()) {
+            if (((tag != .timestamp) and (tag != .timestamptz))) {
+                return true;
+            }
+            const ts = value.getUnixTimestamp();
+            if ((std.math.isNan(ts) or std.math.isInf(ts))) {
+                return true;
+            }
+        }
+        if (value.isCell()) {
+            const js_type = value.jsType();
+            if (isList(js_type)) {
+                if (((js_type == .Int32Array) and (tag == .bytea))) {
+                    return false;
+                }
+                return true;
+            }
+            if ((((js_type.isObject() and (!js_type.isStringLike())) and (!isBytes(js_type))) and (js_type != .HeapBigInt))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn writeStringEncoded(as_json: bool, escape_pg_array: bool, globalObject: *jsc.JSGlobalObject, value: JSValue, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
+        var str_guard = DerefGuard(bun.String){ .val = bun.String.empty };
+        _ = &str_guard;
+        var __str_guard_moved = false; _ = &__str_guard_moved;
+        defer if (!__str_guard_moved) { __str_guard_moved = true; const __T = @TypeOf(str_guard); if (@typeInfo(__T) == .optional) { if (str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str_guard; _drop_val.__cp_deinit(); } };
+        if (as_json) {
+            _ = try value.jsonStringifyFast(globalObject, (&str_guard.val));
+        } else {
+            const str_val = try String.fromJS(value, globalObject);
+            if ((str_val.tag == .Dead)) {
+                return error.OutOfMemory;
+            }
+            str_guard.val = str_val;
+        }
+        const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
+        var slice_guard = DeinitGuard(@TypeOf(raw_slice)){ .val = raw_slice };
+        _ = &slice_guard;
+        var __slice_guard_moved = false; _ = &__slice_guard_moved;
+        defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
+        const slice = slice_guard.val.slice();
+        if (escape_pg_array) {
+            var start: usize = 0;
+            _ = &start;
+            {
+                var idx: i32 = 0;
+                _ = &idx;
+                const __end_0 = slice.len;
+                while (idx < __end_0) : (idx += 1) {
+                    const i = @as(usize, @intCast(idx));
+                    const ch = slice[@as(usize, @intCast(i))];
+                    if (((ch == 34) or (ch == 92))) {
+                        if ((i > start)) {
+                            _ = try writer.write(slice[start..i]);
+                        }
+                        _ = try writer.write((if ((ch == 34)) "\\\"" else "\\\\"));
+                        start = (i + 1);
+                    }
+                }
+            }
+            if ((start < slice.len)) {
+                _ = try writer.write(slice[start..]);
+            }
+        } else {
+            const l = try writer.length();
+            _ = try writer.write(slice);
+            _ = try l.writeExcludingSelf();
+        }
+}
+
+pub fn writePgArray(tag: types.Tag, globalObject: *jsc.JSGlobalObject, value: JSValue, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
+        const l = try writer.length();
+        _ = try writer.write("{");
+        const delim: []const u8 = (if ((tag == .box_array)) ";" else ",");
+        const is_json_arr = ((tag == .json_array) or (tag == .jsonb_array));
+        var arr_iter = try jsc.JSArrayIterator.init(value, globalObject);
+        _ = &arr_iter;
+        var first = true;
+        _ = &first;
+        while (try arr_iter.next()) |elem| {
+            if ((!first)) {
+                _ = try writer.write(delim);
+            }
+            first = false;
+            if (elem.isEmptyOrUndefinedOrNull()) {
+                _ = try writer.write("NULL");
+                continue;
+            }
+            _ = try writer.write("\"");
+            _ = try writeStringEncoded(is_json_arr, true, globalObject, elem, Context, writer);
+            _ = try writer.write("\"");
+        }
+        _ = try writer.write("}");
+        _ = try l.writeExcludingSelf();
+}
+
+pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.JSGlobalObject, values_array: JSValue, columns_value: JSValue, parameter_fields: []const int4, result_fields: []const protocol.FieldDescription, is_raw: bool, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
         _ = try writer.write("B");
         const length = try writer.length();
         _ = try writer.String(cursor_name);
@@ -151,16 +262,16 @@ pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.J
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_0 = len;
-            while (i < __end_0) : (i += 1) {
+            const __end_1 = len;
+            while (i < __end_1) : (i += 1) {
                 const parameter_field = parameter_fields[@as(usize, @intCast(i))];
                 const is_custom_type = (std.math.maxInt(short) < parameter_field);
                 const tag: types.Tag = (if (is_custom_type) .text else @enumFromInt(@as(short, @intCast(parameter_field))));
-                const force_text = (is_custom_type or (tag.isBinaryFormatSupported() and brk: {
+                const force_text = (is_custom_type or (tag.isParamBinarySupported() and brk: {
                 _ = iter.to(@intCast(i));
                 if (try iter.next()) |value| {
                     _ = &value;
-                    break :brk value.isString();
+                    break :brk shouldForceText(tag, value);
                 }
                 if (iter.anyFailed()) {
                     return error.InvalidQueryBinding;
@@ -171,7 +282,7 @@ pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.J
                     _ = try writer.short(0);
                     continue;
                 }
-                _ = try writer.short(tag.formatCode());
+                _ = try writer.short(tag.paramFormatCode());
             }
         }
         _ = try writer.short(len);
@@ -199,22 +310,48 @@ pub fn writeBind(name: []const u8, cursor_name: bun.String, globalObject: *jsc.J
             if (comptime bun.Environment.enable_logs) {
                 _ = debug("  -> {s}", .{ ((tag.tagName()) orelse ("(unknown)")) });
             }
-            switch ((if ((tag.isBinaryFormatSupported() and value.isString())) .text else tag)) {
-.jsonb, .json => {
-var str_guard = DerefGuard(bun.String){ .val = bun.String.empty };
-            _ = &str_guard;
-            var __str_guard_moved = false; _ = &__str_guard_moved;
-            defer if (!__str_guard_moved) { __str_guard_moved = true; const __T = @TypeOf(str_guard); if (@typeInfo(__T) == .optional) { if (str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str_guard; _drop_val.__cp_deinit(); } };
-            _ = try value.jsonStringifyFast(globalObject, (&str_guard.val));
-            const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
-            var slice_guard = DeinitGuard(@TypeOf(raw_slice)){ .val = raw_slice };
-            _ = &slice_guard;
-            var __slice_guard_moved = false; _ = &__slice_guard_moved;
-            defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
-            const l = try writer.length();
-            _ = try writer.write(slice_guard.val.slice());
-            _ = try l.writeExcludingSelf();
-},
+            if (((!tag.isParamBinarySupported()) or shouldForceText(tag, value))) {
+                const is_json = ((tag == .json) or (tag == .jsonb));
+                if (value.isDate()) {
+                    const ts = value.getUnixTimestamp();
+                    if ((std.math.isNan(ts) or std.math.isInf(ts))) {
+                        const l = try writer.length();
+                        _ = try writer.write("Invalid Date");
+                        _ = try l.writeExcludingSelf();
+                    } else {
+                        if (is_json) {
+                            _ = try writeStringEncoded(true, false, globalObject, value, Context, writer);
+                        } else {
+                            var iso_buf: [28]u8 = undefined;
+                            _ = &iso_buf;
+                            const iso = value.toISOString(globalObject, (&iso_buf));
+                            if ((tag == .time)) {
+                                if (std.mem.indexOfScalar(u8, iso, 84)) |t_idx| {
+                                    _ = &t_idx;
+                                    iso_buf[cp_cast_int(usize, t_idx)] = 32;
+                                }
+                            }
+                            const l = try writer.length();
+                            _ = try writer.write(iso_buf[0..iso.len]);
+                            _ = try l.writeExcludingSelf();
+                        }
+                    }
+                } else {
+                    if (value.isCell()) {
+                        const js_type = value.jsType();
+                        if (((isList(js_type) and (!is_json)) and tag.isArray())) {
+                            _ = try writePgArray(tag, globalObject, value, Context, writer);
+                        } else {
+                            const is_plain_obj = ((((((!isList(js_type)) and js_type.isObject()) and (!js_type.isStringLike())) and (!isBytes(js_type))) and (js_type != .HeapBigInt)) and (!try value.implementsToString(globalObject)));
+                            _ = try writeStringEncoded((is_json or is_plain_obj), false, globalObject, value, Context, writer);
+                        }
+                    } else {
+                        _ = try writeStringEncoded(is_json, false, globalObject, value, Context, writer);
+                    }
+                }
+                continue;
+            }
+            switch (tag) {
 .@"bool" => {
 const l = try writer.length();
             const b: [1]u8 = .{ @intFromBool(value.toBoolean()) };
@@ -243,33 +380,13 @@ const l = try writer.length();
             _ = try writer.int4(@bitCast(try value.coerceToInt32(globalObject)));
             _ = try l.writeExcludingSelf();
 },
-.int4_array => {
-const l = try writer.length();
-            _ = try writer.int4(@bitCast(try value.coerceToInt32(globalObject)));
-            _ = try l.writeExcludingSelf();
-},
 .float8 => {
 const l = try writer.length();
             _ = try writer.@"f64"(@bitCast(try value.toNumber(globalObject)));
             _ = try l.writeExcludingSelf();
 },
 else => {
-const str_val = try String.fromJS(value, globalObject);
-            if ((str_val.tag == .Dead)) {
-                return error.OutOfMemory;
-            }
-            var str_guard = DerefGuard(bun.String){ .val = str_val };
-            _ = &str_guard;
-            var __str_guard_moved = false; _ = &__str_guard_moved;
-            defer if (!__str_guard_moved) { __str_guard_moved = true; const __T = @TypeOf(str_guard); if (@typeInfo(__T) == .optional) { if (str_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { str_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = str_guard; _drop_val.__cp_deinit(); } };
-            const raw_slice = str_guard.val.toUTF8WithoutRef(bun.default_allocator);
-            var slice_guard = DeinitGuard(@TypeOf(raw_slice)){ .val = raw_slice };
-            _ = &slice_guard;
-            var __slice_guard_moved = false; _ = &__slice_guard_moved;
-            defer if (!__slice_guard_moved) { __slice_guard_moved = true; const __T = @TypeOf(slice_guard); if (@typeInfo(__T) == .optional) { if (slice_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { slice_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = slice_guard; _drop_val.__cp_deinit(); } };
-            const l = try writer.length();
-            _ = try writer.write(slice_guard.val.slice());
-            _ = try l.writeExcludingSelf();
+_ = try writeStringEncoded(false, false, globalObject, value, Context, writer);
 },
 }
         }
@@ -277,7 +394,7 @@ const str_val = try String.fromJS(value, globalObject);
         _ = &any_non_text_fields;
         for (cp_iter_slice(result_fields)) |field| {
             _ = &field;
-            if (field.typeTag().isBinaryFormatSupported()) {
+            if (field.typeTag().isResultBinarySupported(is_raw)) {
                 any_non_text_fields = true;
                 break;
             }
@@ -289,7 +406,7 @@ const str_val = try String.fromJS(value, globalObject);
             _ = try writer.short(result_fields.len);
             for (cp_iter_slice(result_fields)) |field| {
                 _ = &field;
-                _ = try writer.short(field.typeTag().formatCode());
+                _ = try writer.short(field.typeTag().resultFormatCode(is_raw));
             }
         } else {
             _ = try writer.short(0);
@@ -316,7 +433,7 @@ pub fn prepareAndQueryWithSignature(globalObject: *jsc.JSGlobalObject, query: []
         _ = try writeQuery(query, signature.prepared_statement_name, signature.fields, Context, writer);
         const empty_params: [0]int4 = undefined;
         const empty_fields: [0]protocol.FieldDescription = undefined;
-        _ = try writeBind(signature.prepared_statement_name, bun.String.empty, globalObject, array_value, .zero, (&empty_params), (&empty_fields), Context, writer);
+        _ = try writeBind(signature.prepared_statement_name, bun.String.empty, globalObject, array_value, .zero, (&empty_params), (&empty_fields), false, Context, writer);
         var exec = protocol.Execute{ .p = .{ .prepared_statement = signature.prepared_statement_name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);
@@ -324,8 +441,8 @@ pub fn prepareAndQueryWithSignature(globalObject: *jsc.JSGlobalObject, query: []
         _ = try writer.write((&sync));
 }
 
-pub fn bindAndExecute(globalObject: *jsc.JSGlobalObject, statement: *PostgresSQLStatement, array_value: JSValue, columns_value: JSValue, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
-        _ = try writeBind(statement.signature.prepared_statement_name, bun.String.empty, globalObject, array_value, columns_value, statement.parameters, statement.fields, Context, writer);
+pub fn bindAndExecute(globalObject: *jsc.JSGlobalObject, statement: *PostgresSQLStatement, array_value: JSValue, columns_value: JSValue, is_raw: bool, comptime Context: type, writer: protocol.NewWriter(Context)) !void {
+        _ = try writeBind(statement.signature.prepared_statement_name, bun.String.empty, globalObject, array_value, columns_value, statement.parameters, statement.fields, is_raw, Context, writer);
         var exec = protocol.Execute{ .p = .{ .prepared_statement = statement.signature.prepared_statement_name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);
@@ -333,7 +450,7 @@ pub fn bindAndExecute(globalObject: *jsc.JSGlobalObject, statement: *PostgresSQL
         _ = try writer.write((&sync));
 }
 
-pub fn parseAndBindAndExecute(globalObject: *jsc.JSGlobalObject, query: []const u8, statement: *PostgresSQLStatement, array_value: JSValue, columns_value: JSValue, include_describe: bool, comptime Context: type, writer: protocol.NewWriter(Context)) AnyPostgresError!void {
+pub fn parseAndBindAndExecute(globalObject: *jsc.JSGlobalObject, query: []const u8, statement: *PostgresSQLStatement, array_value: JSValue, columns_value: JSValue, include_describe: bool, is_raw: bool, comptime Context: type, writer: protocol.NewWriter(Context)) AnyPostgresError!void {
         const name = statement.signature.prepared_statement_name;
         {
             var q = protocol.Parse{ .name = name, .params = statement.signature.fields, .query = query };
@@ -348,8 +465,9 @@ pub fn parseAndBindAndExecute(globalObject: *jsc.JSGlobalObject, query: []const 
             _ = debug("Describe: {f}", .{ bun.fmt.quote(name) });
         }
         const param_fields = (if ((statement.parameters.len > 0)) statement.parameters else statement.signature.fields);
-        const result_fields = statement.fields;
-        _ = try writeBind(name, bun.String.empty, globalObject, array_value, columns_value, param_fields, result_fields, Context, writer);
+        const empty_fields: [0]protocol.FieldDescription = undefined;
+        const result_fields: []const protocol.FieldDescription = (&empty_fields);
+        _ = try writeBind(name, bun.String.empty, globalObject, array_value, columns_value, param_fields, result_fields, is_raw, Context, writer);
         var exec = protocol.Execute{ .p = .{ .prepared_statement = name } };
         _ = &exec;
         _ = try exec.writeInternal(Context, writer);

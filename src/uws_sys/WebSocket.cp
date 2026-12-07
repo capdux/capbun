@@ -54,6 +54,7 @@ export @opaque struct RawWebSocket {
     fn uws_ws_send_first_fragment_with_opcode(ssl: i32, ws: (*RawWebSocket)?, message: [*c]const u8, length: usize, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus;
     fn uws_ws_send_last_fragment(ssl: i32, ws: (*RawWebSocket)?, message: [*c]const u8, length: usize, compress: bool): bun.uws.SendStatus;
     fn uws_ws_end(ssl: i32, ws: (*RawWebSocket)?, code: i32, message: [*c]const u8, length: usize);
+    fn uws_ws_force_close(ssl: i32, ws: (*RawWebSocket)?, code: i32, message: [*c]const u8, length: usize);
     fn uws_ws_cork(ssl: i32, ws: (*RawWebSocket)?, handler: CorkCallback, user_data: *!?);
     fn uws_ws_subscribe(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, length: usize): bool;
     fn uws_ws_unsubscribe(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, length: usize): bool;
@@ -98,6 +99,10 @@ pub fn WebSocket(comptime ssl_flag: i32): type {
 
         fn end(*_, code: i32, message: string) {
             uws_ws_end(ssl_flag, _.raw(), code, message.ptr, message.len);
+        }
+
+        fn forceClose(*_, code: i32, message: string) {
+            uws_ws_force_close(ssl_flag, _.raw(), code, message.ptr, message.len);
         }
 
         fn cork(*_, ctx: auto, comptime callback: auto) {
@@ -191,6 +196,13 @@ export enum AnyWebSocket {
         switch (_) {
             .ssl(w) => w.end(code, message),
             .tcp(w) => w.end(code, message),
+        };
+    }
+
+    fn forceClose(code: i32, message: string) {
+        switch (_) {
+            .ssl(w) => w.forceClose(code, message),
+            .tcp(w) => w.forceClose(code, message),
         };
     }
 

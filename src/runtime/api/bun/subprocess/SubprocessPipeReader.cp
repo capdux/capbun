@@ -163,21 +163,23 @@ pub union(enum) State {
                 _.state = State{ done: empty_u8[0..0] };
                 return jsc.WebCore.ReadableStream.fromOwnedSlice(globalObject, bytes, 0);
             },
-            .@"err" => {
-                
+            .@"err" e => {
                 const empty = (jsc.WebCore.ReadableStream.empty(globalObject))?;
                 let stream = (jsc.WebCore.ReadableStream.fromJS(empty, globalObject)?).?;
-                stream.cancel(globalObject);
+                stream.@"error"(globalObject, e.toJS(globalObject)?);
                 return empty;
             },
         }
     }
 
-    fn toBuffer(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue {
+    fn toBuffer(*_, globalThis: *jsc.JSGlobalObject): jsc.JSValue ! bun.JSError {
         switch (_.state) {
             .done bytes => {
                 defer _.state = State{ done: empty_u8[0..0] };
                 return jsc.MarkedArrayBuffer.fromBytes(bytes, bun.default_allocator, .Uint8Array).toNodeBuffer(globalThis);
+            },
+            .@"err" e => {
+                return globalThis.throwValue(e.toJS(globalThis)?);
             },
             else => {
                 return .js_undefined;

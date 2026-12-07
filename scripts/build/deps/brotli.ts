@@ -46,9 +46,15 @@ export const brotli: Dependency = {
       // Windows is detected via _WIN32 directly so needs no define here.
       defines: {
         BROTLI_HAVE_LOG2: 1,
-        ...(cfg.linux && { OS_LINUX: true }),
-        ...(cfg.darwin && { OS_MACOSX: true }),
-        ...(cfg.freebsd && { OS_FREEBSD: true }),
+        ...(cfg.linux && {
+          OS_LINUX: true,
+        }),
+        ...(cfg.darwin && {
+          OS_MACOSX: true,
+        }),
+        ...(cfg.freebsd && {
+          OS_FREEBSD: true,
+        }),
       },
       pic: true,
     };

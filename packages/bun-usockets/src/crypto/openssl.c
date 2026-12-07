@@ -1759,8 +1759,8 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
       ERR_clear_error();
       s->ssl_fatal_error = 1;
     }
-    us_internal_socket_raw_shutdown(s);
   }
+  us_internal_socket_raw_shutdown(s);
 }
 
 void us_internal_ssl_handshake_abort(struct us_socket_t *s) {

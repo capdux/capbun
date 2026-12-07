@@ -1,4 +1,4 @@
-const { validateInteger } = require("internal/validators");
+const { validateInteger, validateObject } = require("internal/validators");
 const { Agent, globalAgent } = require("node:_http_agent");
 const { ClientRequest } = require("node:_http_client");
 const { validateHeaderName, validateHeaderValue, parsers } = require("node:_http_common");
@@ -6,7 +6,15 @@ const { IncomingMessage } = require("node:_http_incoming");
 const { OutgoingMessage } = require("node:_http_outgoing");
 const { Server, ServerResponse } = require("node:_http_server");
 
-const { METHODS, STATUS_CODES, setMaxHTTPHeaderSize, getMaxHTTPHeaderSize } = require("internal/http");
+const {
+  METHODS,
+  STATUS_CODES,
+  setMaxHTTPHeaderSize,
+  getMaxHTTPHeaderSize,
+  kProxyConfig,
+  parseProxyConfigFromEnv,
+  stripProxyUrlUserinfo,
+} = require("internal/http");
 
 const { WebSocket, CloseEvent, MessageEvent } = globalThis;
 
@@ -38,6 +46,47 @@ function get(url, options, cb) {
   return req;
 }
 
+function validateProxyEnvUrl(proxyUrl) {
+  if (!proxyUrl || typeof proxyUrl !== "string") return;
+  if (proxyUrl.includes("\r") || proxyUrl.includes("\n")) return;
+  try {
+    new URL(proxyUrl);
+  } catch {
+    throw $ERR_PROXY_INVALID_CONFIG(stripProxyUrlUserinfo(proxyUrl));
+  }
+}
+
+/**
+ * Temporarily updates the global HTTP and HTTPS agents' proxy configuration
+ * from the given environment object (defaulting to `process.env`) and returns
+ * a `restore()` function that reverts the change.
+ */
+function setGlobalProxyFromEnv(proxyEnv = process.env) {
+  validateObject(proxyEnv, "proxyEnv");
+  const https = require("node:https");
+  const httpAgent = http_exports.globalAgent;
+  const httpsAgent = https.globalAgent;
+
+  const prevHttpProxyConfig = httpAgent[kProxyConfig];
+  const prevHttpsProxyConfig = httpsAgent[kProxyConfig];
+
+  const httpProxyUrl = proxyEnv.http_proxy || proxyEnv.HTTP_PROXY;
+  const httpsProxyUrl = proxyEnv.https_proxy || proxyEnv.HTTPS_PROXY;
+
+  validateProxyEnvUrl(httpProxyUrl);
+  const nextHttpProxyConfig = parseProxyConfigFromEnv(proxyEnv, "http:", httpAgent.keepAlive);
+  validateProxyEnvUrl(httpsProxyUrl);
+  const nextHttpsProxyConfig = parseProxyConfigFromEnv(proxyEnv, "https:", httpsAgent.keepAlive);
+
+  httpAgent[kProxyConfig] = nextHttpProxyConfig;
+  httpsAgent[kProxyConfig] = nextHttpsProxyConfig;
+
+  return function restore() {
+    httpAgent[kProxyConfig] = prevHttpProxyConfig;
+    httpsAgent[kProxyConfig] = prevHttpsProxyConfig;
+  };
+}
+
 const http_exports = {
   Agent,
   Server,
@@ -67,6 +116,7 @@ const http_exports = {
   WebSocket,
   CloseEvent,
   MessageEvent,
+  setGlobalProxyFromEnv,
 };
 
 export default http_exports;

@@ -484,6 +484,16 @@ static const Char* parseCsi(const Char* start, const Char* end, bool& isSgr, boo
             return it + 1;
         }
 
+        if (c == 0x18 || c == 0x1a || c == 0x9c) {
+            isSgr = false;
+            return it + 1;
+        }
+
+        if (c == 0x1b) {
+            isSgr = false;
+            return it;
+        }
+
         // CSI parameter byte: 0x30-0x3F
         if (c >= 0x30 && c <= 0x3F) {
             // SGR only allows digits, semicolons, colons
@@ -531,8 +541,11 @@ static const Char* parseHyperlink(const Char* start, const Char* end, bool& isOp
     const Char* uriStart = nullptr;
     {
         const Char* p = it;
-        while (p < end && *p != ';')
+        while (p < end && *p != ';') {
+            if (*p == 0x1b || *p == 0x18 || *p == 0x1a || *p == 0x07 || *p == 0x9c)
+                return nullptr;
             p++;
+        }
         if (p >= end)
             return nullptr; // no semicolon found - not a valid hyperlink
         uriStart = p + 1;
@@ -575,6 +588,9 @@ static const Char* parseHyperlink(const Char* start, const Char* end, bool& isOp
             }
             terminator = "\x1b\\"_s;
             return p + 2;
+        }
+        if (*p == 0x1b || *p == 0x18 || *p == 0x1a) {
+            return nullptr;
         }
         if (*p == 0x9c) {
             // C1 ST terminator
@@ -652,6 +668,10 @@ static const Char* parseControlString(const Char* start, const Char* end)
                 return it + 1;
             if (*it == 0x1b && it + 1 < end && *(it + 1) == '\\')
                 return it + 2;
+            if (*it == 0x1b)
+                return it;
+            if (*it == 0x18 || *it == 0x1a)
+                return it + 1;
             if (*it == 0x9c)
                 return it + 1;
             it++;
@@ -718,11 +738,9 @@ static const Char* tryParseAnsi(const Char* start, const Char* end, TokenType& t
         }
         if (next >= 0x20 && next <= 0x2F) {
             const Char* it = start + 2;
-            while (it < end && *it >= 0x20 && *it <= 0x2F)
-                it++;
-            if (it < end && *it >= 0x30 && *it <= 0x7E) {
+            if (it < end) {
                 type = TokenType::Control;
-                return it + 1;
+                return (*it == 0x1b) ? it : it + 1;
             }
         }
     }

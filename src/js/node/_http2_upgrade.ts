@@ -1,5 +1,6 @@
 const { Duplex } = require("node:stream");
 const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
+const bunSocketServerOptions = Symbol.for("::bunnetserveroptions::");
 
 interface NativeHandle {
   resume(): void;
@@ -25,6 +26,7 @@ interface Http2SecureServer {
   ALPNProtocols?: Buffer;
   _requestCert?: boolean;
   _rejectUnauthorized?: boolean;
+  [bunSocketServerOptions]?: any;
   emit(event: string, ...args: any[]): boolean;
 }
 
@@ -259,6 +261,7 @@ function onTlsClose(this: TLSProxySocket) {
   raw.removeListener("end", ev[1]);
   raw.removeListener("drain", ev[2]);
   raw.removeListener("close", ev[3]);
+  if (!raw.destroyed) raw.destroy();
 }
 
 // ---------------------------------------------------------------------------
@@ -339,22 +342,42 @@ function upgradeRawSocketToH2(
     //
     // ALPNProtocols: server.ALPNProtocols is a Buffer in wire format (e.g. <Buffer 02 68 32>
     // for ["h2"]). The Zig SSLConfig expects an ArrayBuffer, so we slice the underlying buffer.
+    const serverOptions = server[bunSocketServerOptions];
+    const tlsOptions: Record<string, any> = {
+      key: server.key,
+      cert: server.cert,
+      ca: server.ca,
+      passphrase: server.passphrase,
+      requestCert: server._requestCert,
+      rejectUnauthorized: server._rejectUnauthorized,
+      ALPNProtocols: server.ALPNProtocols
+        ? server.ALPNProtocols.buffer.slice(
+            server.ALPNProtocols.byteOffset,
+            server.ALPNProtocols.byteOffset + server.ALPNProtocols.byteLength,
+          )
+        : null,
+    };
+    if (serverOptions) {
+      for (const k of [
+        "minVersion",
+        "maxVersion",
+        "ciphers",
+        "ecdhCurve",
+        "honorCipherOrder",
+        "secureOptions",
+        "secureProtocol",
+        "dhparam",
+        "crl",
+        "pfx",
+        "sessionIdContext",
+        "ticketKeys",
+      ]) {
+        if (serverOptions[k] !== undefined) tlsOptions[k] = serverOptions[k];
+      }
+    }
     [handle, events] = upgradeDuplexToTLS(rawSocket, {
       isServer: true,
-      tls: {
-        key: server.key,
-        cert: server.cert,
-        ca: server.ca,
-        passphrase: server.passphrase,
-        requestCert: server._requestCert,
-        rejectUnauthorized: server._rejectUnauthorized,
-        ALPNProtocols: server.ALPNProtocols
-          ? server.ALPNProtocols.buffer.slice(
-              server.ALPNProtocols.byteOffset,
-              server.ALPNProtocols.byteOffset + server.ALPNProtocols.byteLength,
-            )
-          : null,
-      },
+      tls: tlsOptions,
       socket: {
         open: socketOpen,
         data: socketData.bind(tlsSocket),

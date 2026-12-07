@@ -79,8 +79,16 @@ const X86: SimdKernel[] = [
     flags: ["-mssse3"],
     sources: ["adler32_ssse3", "chunkset_ssse3"],
   },
-  { define: "X86_SSE41", flags: ["-msse4.1"], sources: ["chorba_sse41"] },
-  { define: "X86_SSE42", flags: ["-msse4.2"], sources: ["adler32_sse42"] },
+  {
+    define: "X86_SSE41",
+    flags: ["-msse4.1"],
+    sources: ["chorba_sse41"],
+  },
+  {
+    define: "X86_SSE42",
+    flags: ["-msse4.2"],
+    sources: ["adler32_sse42"],
+  },
   {
     define: "X86_PCLMULQDQ_CRC",
     flags: ["-msse4.2", "-mpclmul"],
@@ -170,7 +178,10 @@ export const zlib: Dependency = {
       HAVE_BUILTIN_CTZ: true,
       HAVE_BUILTIN_CTZLL: true,
       ...(cfg.windows
-        ? { _CRT_SECURE_NO_WARNINGS: true, _CRT_NONSTDC_NO_WARNINGS: true }
+        ? {
+            _CRT_SECURE_NO_WARNINGS: true,
+            _CRT_NONSTDC_NO_WARNINGS: true,
+          }
         : {
             HAVE_VISIBILITY_HIDDEN: true,
             HAVE_VISIBILITY_INTERNAL: true,
@@ -178,7 +189,9 @@ export const zlib: Dependency = {
             _LARGEFILE64_SOURCE: 1,
             __USE_LARGEFILE64: true,
           }),
-      ...(cfg.linux && { HAVE_SYS_AUXV_H: true }),
+      ...(cfg.linux && {
+        HAVE_SYS_AUXV_H: true,
+      }),
     };
 
     // ─── Per-arch SIMD kernels ───
@@ -196,7 +209,10 @@ export const zlib: Dependency = {
       if (cfg.windows) defines.HAVE_CPUID_MS = true;
       else defines.HAVE_CPUID_GNU = true;
       sources.push(...x64Generic().map(s => `arch/generic/${s}.c`));
-      sources.push({ path: "arch/x86/x86_features.c", cflags: ["-mxsave"] });
+      sources.push({
+        path: "arch/x86/x86_features.c",
+        cflags: ["-mxsave"],
+      });
     } else if (cfg.arm64) {
       kernels = ARM;
       archDir = "arm";

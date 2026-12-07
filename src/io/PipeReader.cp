@@ -331,6 +331,12 @@ struct PosixBufferedReader {
     }
 
     fn onError(*_, err_val: bun.sys.Error) {
+        _.closeWithoutReporting();
+        _.flags.closed_without_reporting = false;
+        if (!_.flags.is_done) {
+            _.flags.is_done = true;
+            _._buffer.shrinkAndFree(_._buffer.items.len);
+        }
         _.vtable.onReaderError(err_val);
     }
 

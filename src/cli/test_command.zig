@@ -527,7 +527,7 @@ pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
                 defer {
                 _ = source_url.deinit();
                 }
-                const file = bun.path.relative(dir, source_url.slice());
+                const file = CodeCoverageReport.relativeSourceUrl(dir, source_url.slice());
                 var func = frame.function_name.toUTF8(allocator);
                 _ = &func;
                 defer {
@@ -1371,6 +1371,7 @@ this_reporter.summary().fail = (this_reporter.summary().fail + 1);
                 _ = Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ this_reporter.jest.bail, (if ((this_reporter.jest.bail == 1)) "" else "s") });
                 _ = Output.flush();
                 _ = this_reporter.writeJUnitReportIfNeeded();
+                _ = this_reporter.writeTimingsIfNeeded((this_reporter.jest.test_options.shard != null));
                 _ = Global.exit(1);
             }
 },
@@ -1479,7 +1480,7 @@ pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: 
             while ((entry_i < byte_ranges.items.len)) : (entry_i = (entry_i + 1)) {
                 const entry = (&byte_ranges.items[@as(usize, @intCast(entry_i))]);
                 if ((opts.ignore_patterns.len > 0)) {
-                    const rel = bun.path.relative(relative_dir, entry.source_url.slice());
+                    const rel = CodeCoverageReport.relativeSourceUrl(relative_dir, entry.source_url.slice());
                     var skip = false;
                     _ = &skip;
                     for (cp_iter_slice(opts.ignore_patterns)) |p| {
@@ -1504,6 +1505,12 @@ pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: 
                 var ___guard_report_moved = false; _ = &___guard_report_moved;
                 defer if (!___guard_report_moved) { ___guard_report_moved = true; const __T = @TypeOf(_guard_report); if (@typeInfo(__T) == .optional) { if (_guard_report) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_report.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_report; _drop_val.__cp_deinit(); } };
                 if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) |_| {} else |__ce_37| { _ = &__ce_37; continue; }
+                var fn_i: usize = 0;
+                _ = &fn_i;
+                while ((fn_i < report.functions.items.len)) : (fn_i = (fn_i + 1)) {
+                    const hit: u8 = (if (report.functions_which_have_executed.isSet(fn_i)) 1 else 0);
+                    if (writer.print("#FN:{d},{d}\n", .{ fn_i, hit })) |_| {} else |__ce_38| { _ = &__ce_38; break; }
+                }
             }
             _ = try writer.flush();
     }
@@ -1527,7 +1534,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             while ((entry_i < byte_ranges.len)) : (entry_i = (entry_i + 1)) {
                 const entry = (&byte_ranges[@as(usize, @intCast(entry_i))]);
                 const utf8 = entry.source_url.slice();
-                const relative_path = bun.path.relative(relative_dir, utf8);
+                const relative_path = CodeCoverageReport.relativeSourceUrl(relative_dir, utf8);
                 if ((opts.ignore_patterns.len > 0)) {
                     var should_ignore = false;
                     _ = &should_ignore;
@@ -1552,15 +1559,15 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             var failing = false;
             _ = &failing;
             if (comptime reporters.text) {
-                if (console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) |_| {} else |__ce_38| { _ = &__ce_38; return; }
-                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_39| { _ = &__ce_39; return; }
-                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_40| { _ = &__ce_40; return; }
-                if (console.writeAll("File")) |_| {} else |__ce_41| { _ = &__ce_41; return; }
-                if (console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) |_| {} else |__ce_42| { _ = &__ce_42; return; }
-                if (console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) |_| {} else |__ce_43| { _ = &__ce_43; return; }
-                if (console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) |_| {} else |__ce_44| { _ = &__ce_44; return; }
-                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_45| { _ = &__ce_45; return; }
-                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_46| { _ = &__ce_46; return; }
+                if (console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) |_| {} else |__ce_39| { _ = &__ce_39; return; }
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_40| { _ = &__ce_40; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_41| { _ = &__ce_41; return; }
+                if (console.writeAll("File")) |_| {} else |__ce_42| { _ = &__ce_42; return; }
+                if (console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) |_| {} else |__ce_43| { _ = &__ce_43; return; }
+                if (console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) |_| {} else |__ce_44| { _ = &__ce_44; return; }
+                if (console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) |_| {} else |__ce_45| { _ = &__ce_45; return; }
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_46| { _ = &__ce_46; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_47| { _ = &__ce_47; return; }
             }
             var console_buffer = std.Io.Writer.Allocating.init(bun.default_allocator);
             _ = &console_buffer;
@@ -1584,7 +1591,13 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             _ = &shortname_buf;
             _ = bun.csprng((&base64_bytes));
             const tmpname = ((std.fmt.bufPrintZ((&shortname_buf), ".lcov.info.{x}.tmp", .{ (&base64_bytes) })) catch unreachable);
-            const path = bun.path.joinAbsStringBufZ(relative_dir, (&lcov_name_buf), (&.{ opts.reports_directory, tmpname }), .auto);
+            const joined_tmp = ((bun.path.joinAbsStringBufChecked(relative_dir, lcov_name_buf[0..(lcov_name_buf.len - 1)], (&.{ opts.reports_directory, tmpname }), .auto)) orelse (err_blk: {
+            _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
+            break :err_blk Global.exit(1);
+
+}));
+            lcov_name_buf[cp_cast_int(usize, joined_tmp.len)] = 0;
+            const path = lcov_name_buf[0..joined_tmp.len :0];
             const file = bun.sys.File.openat(.cwd(), path, (((bun.O.CREAT | bun.O.WRONLY) | bun.O.TRUNC) | bun.O.CLOEXEC), 420);
             if ((file == .err)) {
                 _ = Output.err(.lcovCoverageError, "Failed to create lcov file", .{});
@@ -1620,7 +1633,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 const entry = (&byte_ranges[@as(usize, @intCast(entry_i))]);
                 if ((opts.ignore_patterns.len > 0)) {
                     const utf8 = entry.source_url.slice();
-                    const relative_path = bun.path.relative(relative_dir, utf8);
+                    const relative_path = CodeCoverageReport.relativeSourceUrl(relative_dir, utf8);
                     var should_ignore = false;
                     _ = &should_ignore;
                     for (cp_iter_slice(opts.ignore_patterns)) |pattern| {
@@ -1647,7 +1660,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 if (comptime reporters.text) {
                     var fraction = base_fraction;
                     _ = &fraction;
-                    if (CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) |_| {} else |__ce_48| { _ = &__ce_48; continue; }
+                    if (CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) |_| {} else |__ce_49| { _ = &__ce_49; continue; }
                     avg.functions = (avg.functions + fraction.functions);
                     avg.lines = (avg.lines + fraction.lines);
                     avg.stmts = (avg.stmts + fraction.stmts);
@@ -1655,10 +1668,10 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     if (fraction.failing) {
                         failing = true;
                     }
-                    if (console_writer.writeAll("\n")) |_| {} else |__ce_49| { _ = &__ce_49; continue; }
+                    if (console_writer.writeAll("\n")) |_| {} else |__ce_50| { _ = &__ce_50; continue; }
                 }
                 if (comptime reporters.lcov) {
-                    if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) |_| {} else |__ce_50| { _ = &__ce_50; continue; }
+                    if (CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) |_| {} else |__ce_51| { _ = &__ce_51; continue; }
                 }
             }
             if (comptime reporters.text) {
@@ -1676,11 +1689,11 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = try CodeCoverageReport.Text.writeFormatWithValues("All files", max_filepath_length, avg, failed, failing, console, false, enable_ansi_colors);
                     _ = try console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_ansi_colors));
                 }
-                if (console_writer.flush()) |_| {} else |__ce_51| { _ = &__ce_51; return; }
+                if (console_writer.flush()) |_| {} else |__ce_52| { _ = &__ce_52; return; }
                 _ = try console.writeAll(console_buffer.written());
                 _ = try console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors));
-                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_52| { _ = &__ce_52; return; }
-                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_53| { _ = &__ce_53; return; }
+                if (console.splatByteAll(45, (max_filepath_length + 2))) |_| {} else |__ce_53| { _ = &__ce_53; return; }
+                if (console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) |_| {} else |__ce_54| { _ = &__ce_54; return; }
                 opts.fractions.failing = failing;
                 _ = Output.flush();
             }
@@ -1689,7 +1702,15 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 _guard_lcov.armed = false;
                 _ = lcov_file.close();
                 const cwd = bun.FD.cwd();
-                if (bun.sys.moveFileZ(cwd, lcov_name, cwd, bun.path.joinAbsStringZ(relative_dir, (&.{ opts.reports_directory, "lcov.info" }), .auto))) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
+                var final_lcov_buf: bun.PathBuffer = undefined;
+                _ = &final_lcov_buf;
+                const final_lcov = ((bun.path.joinAbsStringBufChecked(relative_dir, final_lcov_buf[0..(final_lcov_buf.len - 1)], (&.{ opts.reports_directory, "lcov.info" }), .auto)) orelse (err_blk: {
+                _ = Output.err(bun.sys.Error.fromCode(.NAMETOOLONG, .open), "Failed to write lcov.info", .{});
+                break :err_blk Global.exit(1);
+
+}));
+                final_lcov_buf[cp_cast_int(usize, final_lcov.len)] = 0;
+                if (bun.sys.moveFileZ(cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) |_| {} else |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
                 _ = Global.exit(1); }
             }
     }
@@ -1711,15 +1732,15 @@ pub fn exec(ctx: Command.Context) !void {
             if ((!ctx.test_options.test_worker)) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
-                if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_55| { _ = &__ce_55;  }
+                if (w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) |_| {} else |__ce_56| { _ = &__ce_56;  }
                 if ((ctx.test_options.parallel > 0)) {
                     if (colors) {
-                        if (w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) |_| {} else |__ce_56| { _ = &__ce_56;  }
+                        if (w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) |_| {} else |__ce_57| { _ = &__ce_57;  }
                     } else {
-                        if (w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) |_| {} else |__ce_57| { _ = &__ce_57;  }
+                        if (w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) |_| {} else |__ce_58| { _ = &__ce_58;  }
                     }
                 }
-                if (w.writeAll("\n")) |_| {} else |__ce_58| { _ = &__ce_58;  }
+                if (w.writeAll("\n")) |_| {} else |__ce_59| { _ = &__ce_59;  }
                 _ = Output.flush();
             }
             var env_loader = brk: {
@@ -1834,18 +1855,66 @@ pub fn exec(ctx: Command.Context) !void {
             var ___guard_scanner_moved = false; _ = &___guard_scanner_moved;
             defer if (!___guard_scanner_moved) { ___guard_scanner_moved = true; const __T = @TypeOf(_guard_scanner); if (@typeInfo(__T) == .optional) { if (_guard_scanner) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_scanner.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_scanner; _drop_val.__cp_deinit(); } };
             scanner.path_ignore_patterns = ctx.test_options.path_ignore_patterns;
+            const positional_args = (if ((ctx.positionals.len > 1)) ctx.positionals[1..] else ctx.positionals[0..0]);
             var has_relative_path = false;
             _ = &has_relative_path;
-            for (cp_iter_slice(ctx.positionals)) |arg| {
+            for (cp_iter_slice(positional_args)) |arg| {
                 _ = &arg;
                 if ((((std.fs.path.isAbsolute(arg) or strings.startsWith(arg, "./")) or strings.startsWith(arg, "../")) or (Environment.isWindows and (strings.startsWith(arg, ".\\") or strings.startsWith(arg, "..\\"))))) {
                     has_relative_path = true;
                     break;
                 }
             }
+            var filter_args: std.ArrayListUnmanaged(string) = .{};
+            _ = &filter_args;
+            defer {
+            _ = filter_args.deinit(ctx.allocator);
+            }
             if (has_relative_path) {
-                const file_or_dirnames = ctx.positionals[1..];
+                const file_or_dirnames = positional_args;
+                var paths_to_scan: std.ArrayListUnmanaged(string) = .{};
+                _ = &paths_to_scan;
+                defer {
+                _ = paths_to_scan.deinit(ctx.allocator);
+                }
                 for (cp_iter_slice(file_or_dirnames)) |arg| {
+                    _ = &arg;
+                    const is_explicit_path = (((std.fs.path.isAbsolute(arg) or strings.startsWith(arg, "./")) or strings.startsWith(arg, "../")) or (Environment.isWindows and (strings.startsWith(arg, ".\\") or strings.startsWith(arg, "..\\"))));
+                    if (is_explicit_path) {
+                        _ = bun.handleOom(paths_to_scan.append(ctx.allocator, arg));
+                    } else {
+                        var stat_buf: bun.PathBuffer = undefined;
+                        _ = &stat_buf;
+                        const parts: [2][]const u8 = .{ scanner.fs.top_level_dir, arg };
+                        const is_existing_path = (if (scanner.fs.absBufChecked((&parts), (&stat_buf))) |abs_path| bun.sys.exists(abs_path) else false);
+                        if (is_existing_path) {
+                            _ = bun.handleOom(paths_to_scan.append(ctx.allocator, arg));
+                        } else {
+                            _ = bun.handleOom(filter_args.append(ctx.allocator, arg));
+                        }
+                    }
+                }
+                const filter_names_normalized = (if (((!Environment.isWindows) or (filter_args.items.len == 0))) filter_args.items else brk: {
+                var normalized = try ctx.allocator.alloc(string, filter_args.items.len);
+                _ = &normalized;
+                {
+                    var ni: i32 = 0;
+                    _ = &ni;
+                    const __end_16 = filter_args.items.len;
+                    while (ni < __end_16) : (ni += 1) {
+                        const to_normalize = try ctx.allocator.dupe(u8, filter_args.items[@as(usize, @intCast(ni))]);
+                        _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
+                        normalized[cp_cast_int(usize, ni)] = to_normalize;
+                    }
+                }
+                break :brk normalized;
+});
+                var _guard_filters = FreeStringsIfWindowsGuard{ .allocator = ctx.allocator, .items = filter_names_normalized };
+                _ = &_guard_filters;
+                var ___guard_filters_moved = false; _ = &___guard_filters_moved;
+                defer if (!___guard_filters_moved) { ___guard_filters_moved = true; const __T = @TypeOf(_guard_filters); if (@typeInfo(__T) == .optional) { if (_guard_filters) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_filters.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_filters; _drop_val.__cp_deinit(); } };
+                scanner.filter_names = filter_names_normalized;
+                for (paths_to_scan.items) |arg| {
                     _ = &arg;
                     if (scanner.scan(arg)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
@@ -1873,8 +1942,8 @@ pub fn exec(ctx: Command.Context) !void {
                 {
                     var ni: i32 = 0;
                     _ = &ni;
-                    const __end_16 = filter_names.len;
-                    while (ni < __end_16) : (ni += 1) {
+                    const __end_18 = filter_names.len;
+                    while (ni < __end_18) : (ni += 1) {
                         const to_normalize = try ctx.allocator.dupe(u8, filter_names[@as(usize, @intCast(ni))]);
                         _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
                         normalized[cp_cast_int(usize, ni)] = to_normalize;
@@ -1977,8 +2046,8 @@ pub fn lessThan(_: void, a: @This(), b: @This()) bool {
             if (ctx.test_options.changed) |changed_since| {
                 _ = &changed_since;
                 if ((all_test_files.len > 0)) {
-                    const result = (blk_catch_61: { break :blk_catch_61 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
-                    break :blk_catch_61 Global.exit(1); }); });
+                    const result = (blk_catch_62: { break :blk_catch_62 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
+                    break :blk_catch_62 Global.exit(1); }); });
                     changed_module_graph_files = result.module_graph_files;
                     _guard_changed.slice = changed_module_graph_files;
                     if (((result.test_files.len == 0) and (result.changed_count == 0))) {
@@ -2074,7 +2143,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.skips_to_repeat_buf.items)) |_| {} else |__ce_62| { _ = &__ce_62;  }
+                    if (error_writer.writeAll(reporter.skips_to_repeat_buf.items)) |_| {} else |__ce_63| { _ = &__ce_63;  }
                 }
                 if ((reporter.summary().todo > 0)) {
                     if ((reporter.summary().skip > 0)) {
@@ -2084,7 +2153,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.todos_to_repeat_buf.items)) |_| {} else |__ce_63| { _ = &__ce_63;  }
+                    if (error_writer.writeAll(reporter.todos_to_repeat_buf.items)) |_| {} else |__ce_64| { _ = &__ce_64;  }
                 }
                 if ((reporter.summary().fail > 0)) {
                     if (((reporter.summary().skip > 0) or (reporter.summary().todo > 0))) {
@@ -2094,7 +2163,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    if (error_writer.writeAll(reporter.failures_to_repeat_buf.items)) |_| {} else |__ce_64| { _ = &__ce_64;  }
+                    if (error_writer.writeAll(reporter.failures_to_repeat_buf.items)) |_| {} else |__ce_65| { _ = &__ce_65;  }
                 }
             }
             _ = Output.flush();

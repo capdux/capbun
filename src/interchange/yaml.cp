@@ -325,7 +325,7 @@ pub struct EncodingChars<const encoding: Encoding> {
             .utf16 => switch (c) {
                 ' ', '\t' => false,
                 '\n', '\r' => false,
-                // TODO: exclude BOM
+                0xFEFF => false,
 
                 0x21..=0x7e => true,
 
@@ -718,9 +718,19 @@ fn yamlMergeKeyExprEql(l: Expr, r: Expr): bool {
 
 struct ParserMappingProps {
     #list: bun.collections.ArrayList(G.Property),
+    #merged_objects: std.AutoHashMapUnmanaged(*E.Object, void),
+    #allocator: std.mem.Allocator,
 
     static fn init(allocator: std.mem.Allocator): ParserMappingProps {
-        return .{ .#list = .initIn(allocator) };
+        return .{
+            .#list = .initIn(allocator),
+            .#merged_objects = .{},
+            .#allocator = allocator,
+        };
+    }
+
+    pub fn deinit(*_) {
+        _.#merged_objects.deinit(_.#allocator);
     }
 
     pub fn merge(*_, merge_props: []const G.Property): OOM!void {
@@ -750,15 +760,28 @@ struct ParserMappingProps {
             return _.#list.append({ key: key, value: value });
         }
 
+        const unit_val: void = undefined;
         return switch (value.data) {
-            .e_object => |value_obj| _.merge(value_obj.properties.slice()),
-            .e_array => |value_arr| {
+            .e_object value_obj => {
+                const entry = _.#merged_objects.getOrPut(_.#allocator, value_obj)?;
+                if (entry.found_existing) {
+                    return;
+                }
+                entry.value_ptr.* = unit_val;
+                return _.merge(value_obj.properties.slice());
+            },
+            .e_array value_arr => {
                 for (item of value_arr.items.slice()) {
                     const item_obj = switch (item.data) {
-                        .e_object => |obj| obj,
+                        .e_object obj => obj,
                         else => continue,
                     };
 
+                    const entry = _.#merged_objects.getOrPut(_.#allocator, item_obj)?;
+                    if (entry.found_existing) {
+                        continue;
+                    }
+                    entry.value_ptr.* = unit_val;
                     _.merge(item_obj.properties.slice())?;
                 }
             },
@@ -911,6 +934,7 @@ struct ParserParseNodeOptions<const enc: Encoding> {
     explicit_mapping_key: bool = false,
     scanned_tag: Token<enc>? = null,
     scanned_anchor: Token<enc>? = null,
+    flow_value: bool = false,
 }
 
 enum ScalarResolverKeywords {
@@ -2065,8 +2089,18 @@ pub struct Parser<const enc: Encoding> {
     type Whitespace = ParserWhitespace<enc>;
 
     pub fn init(allocator: std.mem.Allocator, input: []const enc.unit()): @This() {
+        let actual_input = input;
+        if (comptime enc == .utf8) {
+            if (input.len >= 3 && input[0] == 0xEF && input[1] == 0xBB && input[2] == 0xBF) {
+                actual_input = input[3..];
+            }
+        } else if (comptime enc == .utf16) {
+            if (input.len >= 1 && input[0] == 0xFEFF) {
+                actual_input = input[1..];
+            }
+        }
         return {
-            input: input,
+            input: actual_input,
             allocator: allocator,
             pos: Pos.@"from"(0),
             line_indent: .none,
@@ -2173,7 +2207,8 @@ pub struct Parser<const enc: Encoding> {
     }
 
     fn slice(off: Pos, end: Pos): []const enc.unit() {
-        return _.input[off.cast()..end.cast()];
+        const end_idx = end.cast();
+        return _.input[off.cast()..end_idx];
     }
 
     fn remain(): []const enc.unit() {
@@ -2347,7 +2382,7 @@ pub struct Parser<const enc: Encoding> {
                     _.scan({})?;
                 }
 
-                if (_.token.line == document_end_line) {
+                if (_.token.data != .eof && _.token.line == document_end_line) {
                     return error.UnexpectedToken;
                 }
             },
@@ -2359,12 +2394,17 @@ pub struct Parser<const enc: Encoding> {
         return { root: root, directives: directives };
     }
 
-    fn parseFlowSequence(*_): ParseError!Expr {
+    fn parseFlowSequence(*_, anchor: String.Range?): ParseError!Expr {
         const sequence_start = _.token.start;
         const sequence_indent = _.token.indent;
         * = sequence_indent;
         const sequence_line = _.line;
         * = sequence_line;
+
+        const seq_expr = Expr.init(E.Array, E.Array{ items: .{} }, sequence_start.loc());
+        if (a := anchor) {
+            _.anchors.put(a.slice(_.input), seq_expr)?;
+        }
 
         let seq: std.array_list.Managed(Expr) = .init(_.allocator);
         errdefer seq.deinit();
@@ -2375,8 +2415,42 @@ pub struct Parser<const enc: Encoding> {
 
             _.scan({})?;
             while (_.token.data != .sequence_end) {
-                const item = _.parseNode({})?;
-                seq.append(item)?;
+                if (_.token.data == .mapping_key) {
+                    const key_start = _.token.start;
+                    _.scan({})?;
+
+                    const key: Expr = if (_.token.data == .mapping_value || _.token.data == .collect_entry || _.token.data == .sequence_end)
+                        Expr.init(E.Null, {}, _.token.start.loc())
+                    else blk: {
+                        _.context.set(.flow_key)?;
+                        defer _.context.unset(.flow_key);
+                        break :blk _.parseNode({ flow_value: true })?;
+                    };
+
+                    let value: Expr = undefined;
+                    switch (_.token.data) {
+                        .collect_entry, .sequence_end => {
+                            value = Expr.init(E.Null, {}, _.token.start.loc());
+                        },
+                        .mapping_value => {
+                            _.scan({})?;
+                            if (_.token.data == .collect_entry || _.token.data == .sequence_end) {
+                                value = Expr.init(E.Null, {}, _.token.start.loc());
+                            } else {
+                                value = _.parseNode({ current_mapping_indent: _.token.indent, flow_value: true })?;
+                            }
+                        },
+                        else => return error.UnexpectedToken,
+                    }
+
+                    let pair_props: MappingProps = .init(_.allocator);
+                    defer pair_props.deinit();
+                    pair_props.appendMaybeMerge(key, value)?;
+                    seq.append(Expr.init(E.Object, { properties: pair_props.moveList() }, key_start.loc()))?;
+                } else {
+                    const item = _.parseNode({})?;
+                    seq.append(item)?;
+                }
 
                 if (_.token.data == .sequence_end) {
                     break;
@@ -2398,17 +2472,24 @@ pub struct Parser<const enc: Encoding> {
             _.scan({})?;
         }
 
-        return Expr.init(E.Array, E.Array{ items: bun.BabyList(Expr).moveFromList(&seq) }, sequence_start.loc());
+        seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList(&seq);
+        return seq_expr;
     }
 
-    fn parseFlowMapping(*_): ParseError!Expr {
+    fn parseFlowMapping(*_, anchor: String.Range?): ParseError!Expr {
         const mapping_start = _.token.start;
         const mapping_indent = _.token.indent;
         * = mapping_indent;
         const mapping_line = _.token.line;
         * = mapping_line;
 
+        const map_expr = Expr.init(E.Object, E.Object{ properties: .{} }, mapping_start.loc());
+        if (a := anchor) {
+            _.anchors.put(a.slice(_.input), map_expr)?;
+        }
+
         let props: MappingProps = .init(_.allocator);
+        defer props.deinit();
 
         {
             _.context.set(.flow_in)?;
@@ -2422,17 +2503,13 @@ pub struct Parser<const enc: Encoding> {
 
             while (_.token.data != .mapping_end) {
                 const key = if (_.token.data == .mapping_key) blk: {
-                    {
-                        _.context.set(.flow_key)?;
-                        defer _.context.unset(.flow_key);
-                        _.scan({})?;
-                    }
+                    _.scan({})?;
                     if (_.token.data == .mapping_value || _.token.data == .collect_entry || _.token.data == .mapping_end) {
                         break :blk Expr.init(E.Null, {}, _.token.start.loc());
                     }
                     _.context.set(.flow_key)?;
                     defer _.context.unset(.flow_key);
-                    break :blk _.parseNode({})?;
+                    break :blk _.parseNode({ flow_value: true })?;
                 } else key: {
                     _.context.set(.flow_key)?;
                     defer _.context.unset(.flow_key);
@@ -2482,7 +2559,7 @@ pub struct Parser<const enc: Encoding> {
                     // arm's cmi==scalar_indent check return the bare scalar
                     // instead of consuming a trailing `: …` as a nested
                     // mapping (`{a: b: c}`).
-                    const value = _.parseNode({ current_mapping_indent: _.token.indent })?;
+                    const value = _.parseNode({ current_mapping_indent: _.token.indent, flow_value: true })?;
                     props.appendMaybeMerge(key, value)?;
                 }
 
@@ -2507,13 +2584,19 @@ pub struct Parser<const enc: Encoding> {
             _.scan({})?;
         }
 
-        return Expr.init(E.Object, { properties: props.moveList() }, mapping_start.loc());
+        map_expr.data.e_object.properties = props.moveList();
+        return map_expr;
     }
 
-    fn parseBlockSequence(*_): ParseError!Expr {
+    fn parseBlockSequence(*_, anchor: String.Range?): ParseError!Expr {
         const sequence_start = _.token.start;
         const sequence_indent = _.token.indent;
         // const sequence_line = _.token.line;
+
+        const seq_expr = Expr.init(E.Array, E.Array{ items: .{} }, sequence_start.loc());
+        if (a := anchor) {
+            _.anchors.put(a.slice(_.input), seq_expr)?;
+        }
 
         _.block_indents.push(sequence_indent)?;
         defer _.block_indents.pop();
@@ -2551,7 +2634,8 @@ pub struct Parser<const enc: Encoding> {
             seq.append(item)?;
         }
 
-        return Expr.init(E.Array, E.Array{ items: bun.BabyList(Expr).moveFromList(&seq) }, sequence_start.loc());
+        seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList(&seq);
+        return seq_expr;
     }
 
     /// Should only be used with expressions created with the YAML parser. It assumes
@@ -2566,12 +2650,18 @@ pub struct Parser<const enc: Encoding> {
         mapping_start: Pos,
         mapping_indent: Indent,
         mapping_line: Line,
+        anchor: String.Range?,
     ): ParseError!Expr {
         if (explicit_document_start_line := _.explicit_document_start_line) {
             if (mapping_line == explicit_document_start_line) {
                 // TODO: more specific error
                 return error.UnexpectedToken;
             }
+        }
+
+        const map_expr = Expr.init(E.Object, E.Object{ properties: .{} }, mapping_start.loc());
+        if (a := anchor) {
+            _.anchors.put(a.slice(_.input), map_expr)?;
         }
 
         const pushed_block_indent = _.context.get() != .flow_in && _.context.get() != .flow_key;
@@ -2585,6 +2675,7 @@ pub struct Parser<const enc: Encoding> {
         }
 
         let props: MappingProps = .init(_.allocator);
+        defer props.deinit();
         let first_entry_end_line = mapping_line;
 
         {
@@ -2621,6 +2712,13 @@ pub struct Parser<const enc: Encoding> {
                     const parent_indent: Indent? = if (mapping_value_line != mapping_line) mapping_indent.add(1) else null;
                     _.scan({ additional_parent_indent: parent_indent })?;
 
+                    if (_.context.get() == .flow_in) {
+                        if (_.token.data == .collect_entry || _.token.data == .sequence_end) {
+                            break :value Expr.init(E.Null, {}, _.token.start.loc());
+                        }
+                        break :value _.parseNode({ current_mapping_indent: _.token.indent, flow_value: true })?;
+                    }
+
                     break :value _.parseBlockIndented(
                         mapping_indent,
                         mapping_value_line,
@@ -2635,7 +2733,8 @@ pub struct Parser<const enc: Encoding> {
         }
 
         if (_.context.get() == .flow_in) {
-            return Expr.init(E.Object, { properties: props.moveList() }, mapping_start.loc());
+            map_expr.data.e_object.properties = props.moveList();
+            return map_expr;
         }
 
         _.context.set(.block_in)?;
@@ -2737,7 +2836,8 @@ pub struct Parser<const enc: Encoding> {
             props.appendMaybeMerge(key, value)?;
         }
 
-        return Expr.init(E.Object, { properties: props.moveList() }, mapping_start.loc());
+        map_expr.data.e_object.properties = props.moveList();
+        return map_expr;
     }
 
     type NodeProperties = ParserNodeProperties<enc>;
@@ -2932,7 +3032,7 @@ pub struct Parser<const enc: Encoding> {
                     {
                         node = copy; break :node_sw;
                     }
-                    if (_.context.get() == .flow_key) {
+                    if (_.context.get() == .flow_key || opts.flow_value) {
                         return copy;
                     }
                     if (alias_line != _.token.line && !opts.explicit_mapping_key) {
@@ -2953,6 +3053,7 @@ pub struct Parser<const enc: Encoding> {
                         alias_start,
                         alias_indent,
                         alias_line,
+                        node_props.mappingAnchor(),
                     )?;
 
                     return map;
@@ -2966,7 +3067,8 @@ pub struct Parser<const enc: Encoding> {
                 const sequence_indent = _.token.indent;
                 const sequence_line = _.token.line;
                 const sequence_tab_after_indent = _.tab_after_indent;
-                const seq = _.parseFlowSequence()?;
+                const seq_anchor: String.Range? = if (anchor_line := node_props.anchorLine()) (if (anchor_line == sequence_line) node_props.anchor() else null) else null;
+                const seq = _.parseFlowSequence(seq_anchor)?;
 
                 if (_.token.data == .mapping_value) {
                     if (_.token.indent.isLessThan(sequence_indent) ||
@@ -2974,7 +3076,7 @@ pub struct Parser<const enc: Encoding> {
                     {
                         node = seq; break :node_sw;
                     }
-                    if (_.context.get() == .flow_key) {
+                    if (_.context.get() == .flow_key || opts.flow_value) {
                         node = seq; break :node_sw;
                     }
                     if (sequence_line != _.token.line && !opts.explicit_mapping_key) {
@@ -3001,6 +3103,7 @@ pub struct Parser<const enc: Encoding> {
                         sequence_start,
                         sequence_indent,
                         sequence_line,
+                        implicit_key_anchors.mapping_anchor,
                     )?;
 
                     if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
@@ -3033,7 +3136,7 @@ pub struct Parser<const enc: Encoding> {
                     }
                 }
 
-                node = _.parseBlockSequence()?; break :node_sw;
+                node = _.parseBlockSequence(node_props.anchor())?; break :node_sw;
             },
             .mapping_start => {
                 const mapping_start = _.token.start;
@@ -3041,7 +3144,8 @@ pub struct Parser<const enc: Encoding> {
                 const mapping_line = _.token.line;
                 const mapping_tab_after_indent = _.tab_after_indent;
 
-                const map = _.parseFlowMapping()?;
+                const map_anchor: String.Range? = if (anchor_line := node_props.anchorLine()) (if (anchor_line == mapping_line) node_props.anchor() else null) else null;
+                const map = _.parseFlowMapping(map_anchor)?;
 
                 if (_.token.data == .mapping_value) {
                     if (_.token.indent.isLessThan(mapping_indent) ||
@@ -3049,7 +3153,7 @@ pub struct Parser<const enc: Encoding> {
                     {
                         node = map; break :node_sw;
                     }
-                    if (_.context.get() == .flow_key) {
+                    if (_.context.get() == .flow_key || opts.flow_value) {
                         node = map; break :node_sw;
                     }
                     if (mapping_line != _.token.line && !opts.explicit_mapping_key) {
@@ -3076,6 +3180,7 @@ pub struct Parser<const enc: Encoding> {
                         mapping_start,
                         mapping_indent,
                         mapping_line,
+                        implicit_key_anchors.mapping_anchor,
                     )?;
 
                     if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
@@ -3088,6 +3193,9 @@ pub struct Parser<const enc: Encoding> {
             },
 
             .mapping_key => {
+                if (opts.flow_value) {
+                    return error.UnexpectedToken;
+                }
                 if (_.tab_after_indent) {
                     return error.TabIndentation;
                 }
@@ -3121,10 +3229,11 @@ pub struct Parser<const enc: Encoding> {
                     mapping_start,
                     mapping_indent,
                     mapping_line,
+                    node_props.mappingAnchor(),
                 )?; break :node_sw;
             },
             .mapping_value => {
-                if (_.context.get() == .flow_key) {
+                if (_.context.get() == .flow_key || opts.flow_value) {
                     node = Expr.init(E.Null, {}, _.token.start.loc()); break :node_sw;
                 }
                 if (_.tab_after_indent && _.context.get() != .flow_in) {
@@ -3149,6 +3258,7 @@ pub struct Parser<const enc: Encoding> {
                     _.token.start,
                     _.token.indent,
                     colon_line,
+                    implicit_key_anchors.mapping_anchor,
                 )?;
 
                 if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
@@ -3211,24 +3321,20 @@ pub struct Parser<const enc: Encoding> {
                             // 1
                             node = scalar.data.toExpr(scalar_start, _.input); break :node_sw;
                         },
-                        // => {
-                        //     // 2
-                        //     // can be multiline
-                        // },
-                        .flow_in,
+                        .flow_in => {
+                            if (opts.flow_value) {
+                                node = scalar.data.toExpr(scalar_start, _.input); break :node_sw;
+                            }
+                            if (scalar_line != _.token.line && !opts.explicit_mapping_key) {
+                                return error.MultilineImplicitKey;
+                            }
+                        },
                         .block_out,
                         .block_in
                         => {
                             if (scalar_line != _.token.line && !opts.explicit_mapping_key) {
                                 return error.MultilineImplicitKey;
                             }
-                            // if (scalar.multiline) {
-                            //     // TODO: maybe get rid of multiline and just check
-                            //     // `scalar_line != _.token.line`. this will depend
-                            //     // on how we decide scalar_line. if that's including
-                            //     // whitespace for plain scalars it might not work
-                            //     return error.MultilineImplicitKey;
-                            // }
                         },
                     }
 
@@ -3245,6 +3351,7 @@ pub struct Parser<const enc: Encoding> {
                         scalar_start,
                         scalar_indent,
                         scalar_line,
+                        implicit_key_anchors.mapping_anchor,
                     )?;
 
                     if (mapping_anchor := implicit_key_anchors.mapping_anchor) {
@@ -4060,7 +4167,7 @@ pub struct Parser<const enc: Encoding> {
             0 => return error.UnexpectedCharacter,
 
             '.' => {
-                if (nl && _.isAtCol0() && _.remainStartsWith("...") && _.isSWhiteOrBCharAt(3)) {
+                if (nl && _.isAtCol0() && _.remainStartsWith("...") && _.isSWhiteOrBCharOrEofAt(3)) {
                     return error.UnexpectedDocumentEnd;
                 }
                 nl = false;
@@ -4070,7 +4177,7 @@ pub struct Parser<const enc: Encoding> {
             },
 
             '-' => {
-                if (nl && _.isAtCol0() && _.remainStartsWith("---") && _.isSWhiteOrBCharAt(3)) {
+                if (nl && _.isAtCol0() && _.remainStartsWith("---") && _.isSWhiteOrBCharOrEofAt(3)) {
                     return error.UnexpectedDocumentStart;
                 }
                 nl = false;
@@ -4164,7 +4271,7 @@ pub struct Parser<const enc: Encoding> {
             0 => return error.UnexpectedCharacter,
 
             '.' => {
-                if (nl && _.isAtCol0() && _.remainStartsWith("...") && _.isSWhiteOrBCharAt(3)) {
+                if (nl && _.isAtCol0() && _.remainStartsWith("...") && _.isSWhiteOrBCharOrEofAt(3)) {
                     return error.UnexpectedDocumentEnd;
                 }
                 nl = false;
@@ -4174,7 +4281,7 @@ pub struct Parser<const enc: Encoding> {
             },
 
             '-' => {
-                if (nl && _.isAtCol0() && _.remainStartsWith("---") && _.isSWhiteOrBCharAt(3)) {
+                if (nl && _.isAtCol0() && _.remainStartsWith("---") && _.isSWhiteOrBCharOrEofAt(3)) {
                     return error.UnexpectedDocumentStart;
                 }
                 nl = false;
@@ -5171,6 +5278,15 @@ pub struct Parser<const enc: Encoding> {
     fn isNsChar(*_): bool {
         const pos = _.pos;
         if (pos.isLessThan(_.input.len)) {
+            if (comptime enc == .utf8) {
+                if (_.remainStartsWith(enc.literal("\xEF\xBB\xBF"))) {
+                    return false;
+                }
+            } else if (comptime enc == .utf16) {
+                if (_.input[pos.cast()] == 0xFEFF) {
+                    return false;
+                }
+            }
             return chars.isNsChar(_.input[pos.cast()]);
         }
         return false;

@@ -80,15 +80,36 @@ pub fn stringify(global: *JSGlobalObject, callFrame: *jsc.CallFrame): JSError!JS
     let stringifier: Stringifier = .init(scope.allocator(), global, space_value)?;
     let _stringifier_guard = DeinitGuard<Stringifier>{ ptr: unsafe { &stringifier } };
 
-    stringifier.findAnchorsAndAliases(global, value, .root) catch e => {
-        return stringifyErrorToJSError(e, global);
+    let ctx: StringifyCtx = {
+        stringifier: unsafe { &stringifier },
+        global: global,
+        value: value,
+        result: .zero,
+        err: null,
     };
 
-    stringifier.stringifyValue(global, value) catch e => {
-        return stringifyErrorToJSError(e, global);
-    };
+    MarkedArgumentBuffer.run(StringifyCtx, &ctx, &StringifyCtx.run);
 
-    return stringifier.builder.toString(global);
+    if (e := ctx.err) {
+        return stringifyErrorToJSError(e, global);
+    }
+
+    return ctx.result;
+}
+
+struct StringifyCtx {
+    stringifier: *Stringifier,
+    global: *JSGlobalObject,
+    value: JSValue,
+    result: JSValue,
+    err: StringifyError?,
+
+    @callconv("c") static fn run(ctx: *StringifyCtx, args: *MarkedArgumentBuffer) {
+        ctx.stringifier.findAnchorsAndAliases(ctx.global, ctx.value, .root, args) catch e => { ctx.err = e; return; };
+        ctx.stringifier.stringifyValue(ctx.global, ctx.value) catch e => { ctx.err = e; return; };
+        const res = ctx.stringifier.buildJSValue(ctx.global) catch e => { ctx.err = e; return; };
+        ctx.result = res;
+    }
 }
 
 fn stringifyErrorToJSError(e: anyerror, global: *JSGlobalObject): JSError {
@@ -115,6 +136,7 @@ pub enum AnchorOrigin {
 pub struct PropValue {
     prop_name: String,
     counter: usize,
+    use_value_fallback: bool,
 }
 
 pub union(AnchorOrigin) Name {
@@ -141,7 +163,7 @@ pub struct AnchorAlias {
             name: switch (origin) {
                 .root => .root,
                 .array_item => Name{ array_item: 0 },
-                .prop_value => Name{ prop_value: PropValue{ prop_name: origin.prop_value, counter: 0 } },
+                .prop_value => Name{ prop_value: PropValue{ prop_name: origin.prop_value, counter: 0, use_value_fallback: false } },
             },
         };
     }
@@ -193,128 +215,157 @@ pub err StringifyError {
 }
 pub const PropIter = jsc.JSPropertyIterator({ skip_empty_name: false, include_value: true, include_symbols: false });
 
+fn isValidAnchorName(str: String): bool {
+    const len = str.length();
+    if (len == 0) return false;
+    let i: usize = 0;
+    while (i < len) : (i += 1) {
+        const c = str.charAt(i);
+        if (c <= 0x20 || c == 0x7F || (c >= 0x80 && c <= 0x9F) || c == 0xFEFF || c == ',' || c == '[' || c == ']' || c == '{' || c == '}') return false;
+    }
+    return true;
+}
+
+fn isReservedAnchorName(bytes: []const u8): bool {
+    if (std.mem.eql(u8, bytes, "root")) return true;
+    const prefix_len: usize = if (std.mem.startsWith(u8, bytes, "item") && bytes.len > 4) 4 else if (std.mem.startsWith(u8, bytes, "value") && bytes.len > 5) 5 else return false;
+    for (c of bytes[prefix_len..]) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
 pub struct Stringifier {
+    allocator: std.mem.Allocator,
     stack_check: bun.StackCheck,
     builder: wtf.StringBuilder.StringBuilder,
     indent: usize,
+    seq_indent: usize,
 
     known_collections: std.AutoHashMap(JSValue, AnchorAlias),
     array_item_counter: usize,
+    value_anchor_counter: usize,
     prop_names: bun.StringHashMap(usize),
+    used_anchor_names: bun.StringHashMap(void),
+    owned_anchor_names: std.ArrayListUnmanaged([]const u8),
 
     space: Space,
 
     static fn init(allocator: std.mem.Allocator, global: *JSGlobalObject, space_value: JSValue): JSError!Stringifier {
         let prop_names: bun.StringHashMap(usize) = bun.StringHashMap(usize).init(allocator);
-        // always rename anchors named "root" to avoid collision with
-        // root anchor/alias
         prop_names.put("root", 0)?;
-
+        let used_anchor_names: bun.StringHashMap(void) = bun.StringHashMap(void).init(allocator);
+        const unit_val: void = undefined;
+        used_anchor_names.put("root", unit_val)?;
         return {
+            allocator: allocator,
             stack_check: .init(),
             builder: .init(),
             indent: 0,
+            seq_indent: 0,
             known_collections: .init(allocator),
             array_item_counter: 0,
+            value_anchor_counter: 0,
             prop_names: prop_names,
+            used_anchor_names: used_anchor_names,
+            owned_anchor_names: .{},
             space: Space.init(global, space_value)?,
         };
+    }
+
+    fn buildJSValue(*_, global: *JSGlobalObject): JSError!JSValue {
+        return _.builder.toString(global);
     }
 
     fn deinit(*_) {
         _.builder.deinit();
         _.known_collections.deinit();
         _.prop_names.deinit();
+        _.used_anchor_names.deinit();
+        for (k of _.owned_anchor_names.items) {
+            _.allocator.free(k);
+        }
+        _.owned_anchor_names.deinit(_.allocator);
         _.space.deinit();
     }
 
-    fn findAnchorsAndAliases(*_, global: *JSGlobalObject, value: JSValue, origin: ValueOrigin): StringifyError!void {
-        if (!_.stack_check.isSafeToRecurse()) {
-            return error.StackOverflow;
+    fn nextUniqueAnchor(*_, prefix: []const u8, counter: *usize): StringifyError!usize {
+        const unit_val: void = undefined;
+        while (true) {
+            const c = counter.*;
+            counter.* += 1;
+            const candidate = std.fmt.allocPrint(_.allocator, "{s}{d}", { prefix, c })?;
+            if (!_.used_anchor_names.contains(candidate)) {
+                _.owned_anchor_names.append(_.allocator, candidate) catch e => {
+                    _.allocator.free(candidate);
+                    return e;
+                };
+                _.used_anchor_names.put(candidate, unit_val)?;
+                return c;
+            }
+            _.allocator.free(candidate);
         }
+    }
 
+    fn findAnchorsAndAliases(*_, global: *JSGlobalObject, value: JSValue, origin: ValueOrigin, args: *MarkedArgumentBuffer): StringifyError!void {
+        if (!_.stack_check.isSafeToRecurse()) return error.StackOverflow;
         const unwrapped = value.unwrapBoxedPrimitive(global)?;
-
-        if (unwrapped.isNull()) {
-            return;
-        }
-
-        if (unwrapped.isNumber()) {
-            return;
-        }
-
-        if (unwrapped.isBigInt()) {
-            return global.throw("YAML.stringify cannot serialize BigInt", {});
-        }
-
-        if (unwrapped.isBoolean()) {
-            return;
-        }
-
-        if (unwrapped.isString()) {
-            return;
-        }
-
-        if (comptime Environment.ci_assert) {
-            bun.assertWithLocation(unwrapped.isObject(), @src());
-        }
+        if (unwrapped.isNull() || unwrapped.isNumber() || unwrapped.isBoolean() || unwrapped.isString()) return;
+        if (unwrapped.isBigInt()) return global.throw("YAML.stringify cannot serialize BigInt", {});
+        if (comptime Environment.ci_assert) bun.assertWithLocation(unwrapped.isObject(), @src());
 
         const object_entry = _.known_collections.getOrPut(unwrapped)?;
         if (object_entry.found_existing) {
-            // this will become an alias. increment counters here because
-            // now the anchor/alias is confirmed used.
-
-            if (object_entry.value_ptr.used) {
-                return;
-            }
-
+            if (object_entry.value_ptr.used) return;
             object_entry.value_ptr.used = true;
+            const unit_val: void = undefined;
 
             switch (object_entry.value_ptr.name) {
                 .root => {},
                 .array_item => {
-                    object_entry.value_ptr.name.array_item = _.array_item_counter;
-                    _.array_item_counter += 1;
+                    object_entry.value_ptr.name.array_item = _.nextUniqueAnchor("item", unsafe { &_.array_item_counter })?;
                 },
                 .prop_value => {
-                    const name_entry = _.prop_names.getOrPut(object_entry.value_ptr.name.prop_value.prop_name.byteSlice())?;
-                    if (name_entry.found_existing) {
-                        name_entry.value_ptr.* += 1;
-                    } else {
-                        name_entry.value_ptr.* = 0;
+                    const prop_name = object_entry.value_ptr.name.prop_value.prop_name;
+                    const utf8 = prop_name.toUTF8(_.allocator).slice();
+                    if (!isValidAnchorName(prop_name) || isReservedAnchorName(utf8)) {
+                        object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor("value", unsafe { &_.value_anchor_counter })?;
+                        object_entry.value_ptr.name.prop_value.use_value_fallback = true;
+                        return;
                     }
-
-                    object_entry.value_ptr.name.prop_value.counter = name_entry.value_ptr.*;
+                    const name_entry = _.prop_names.getOrPut(utf8)?;
+                    if (!name_entry.found_existing && !_.used_anchor_names.contains(utf8)) {
+                        name_entry.value_ptr.* = 0;
+                        _.used_anchor_names.put(utf8, unit_val)?;
+                        object_entry.value_ptr.name.prop_value.counter = 0;
+                    } else {
+                        if (!name_entry.found_existing) name_entry.value_ptr.* = 0;
+                        name_entry.value_ptr.* += 1;
+                        object_entry.value_ptr.name.prop_value.counter = _.nextUniqueAnchor(utf8, name_entry.value_ptr)?;
+                    }
+                    object_entry.value_ptr.name.prop_value.use_value_fallback = false;
                 },
             }
             return;
         }
 
+        args.append(unwrapped);
         object_entry.value_ptr.* = AnchorAlias.init(origin);
 
         if (unwrapped.isArray()) {
             let iter = unwrapped.arrayIterator(global)?;
             while (item := iter.next()?) {
-                if (item.isUndefined() || item.isSymbol() || item.isFunction()) {
-                    continue;
-                }
-
-                _.findAnchorsAndAliases(global, item, .array_item)?;
+                if (item.isUndefined() || item.isSymbol() || item.isFunction()) continue;
+                _.findAnchorsAndAliases(global, item, .array_item, args)?;
             }
             return;
         }
 
-        let iter_props: PropIter = (PropIter.init(
-            global,
-            (unwrapped.toObject(global))?,
-        ))?;
+        let iter_props: PropIter = (PropIter.init(global, (unwrapped.toObject(global))?))?;
         let _iter_props_guard = DeinitGuard<PropIter>{ ptr: unsafe { &iter_props } };
-
         while (prop_name := iter_props.next()?) {
-            if (iter_props.value.isUndefined() || iter_props.value.isSymbol() || iter_props.value.isFunction()) {
-                continue;
-            }
-            _.findAnchorsAndAliases(global, iter_props.value, ValueOrigin{ prop_value: prop_name })?;
+            if (iter_props.value.isUndefined() || iter_props.value.isSymbol() || iter_props.value.isFunction()) continue;
+            _.findAnchorsAndAliases(global, iter_props.value, ValueOrigin{ prop_value: prop_name }, args)?;
         }
     }
 
@@ -407,7 +458,7 @@ pub struct Stringifier {
                     _.builder.append(.@"usize", anchor.name.array_item);
                 },
                 .prop_value prop_value => {
-                    if (prop_value.prop_name.length() == 0) {
+                    if (prop_value.use_value_fallback || prop_value.prop_name.length() == 0) {
                         _.builder.append(.latin1, "value");
                         _.builder.append(.@"usize", prop_value.counter);
                     } else {
@@ -477,9 +528,9 @@ pub struct Stringifier {
 
                         // don't need to print a newline here for any value
 
-                        _.indent += 1;
+                        _.seq_indent += 2;
                         _.stringifyValue(global, item)?;
-                        _.indent -= 1;
+                        _.seq_indent -= 2;
                     }
                     if (first) {
                         _.builder.append(.latin1, "[]");
@@ -597,13 +648,15 @@ pub struct Stringifier {
 
     fn newline(*_) {
         const indent_count = _.indent;
+        const extra_spaces = _.seq_indent;
 
         switch (_.space) {
             .minified => {},
             .number space_num => {
                 _.builder.append(.lchar, '\n');
-                _.builder.ensureUnusedCapacity(indent_count * space_num);
-                for (loop_num of 0..indent_count * space_num) {
+                const total_spaces = indent_count * space_num + extra_spaces;
+                _.builder.ensureUnusedCapacity(total_spaces);
+                for (loop_num of 0..total_spaces) {
                     _.builder.append(.lchar, ' ');
                 }
             },
@@ -615,9 +668,12 @@ pub struct Stringifier {
                 else
                     space_str;
 
-                _.builder.ensureUnusedCapacity(indent_count * clamped.length());
+                _.builder.ensureUnusedCapacity(indent_count * clamped.length() + extra_spaces);
                 for (loop_str of 0..indent_count) {
                     _.builder.append(.@"string", clamped);
+                }
+                for (loop_extra of 0..extra_spaces) {
+                    _.builder.append(.lchar, ' ');
                 }
             },
         }

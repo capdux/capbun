@@ -264,7 +264,7 @@ JSC_DEFINE_HOST_FUNCTION(jsPerformanceEntryPrototype_inspectCustom, (JSGlobalObj
 
     JSValue thisValue = callFrame->thisValue();
     if (!dynamicDowncast<JSPerformanceEntry>(thisValue))
-        return JSValue::encode(thisValue.isObject() ? thisValue : jsUndefined());
+        return JSValue::encode(thisValue.isObject() && !thisValue.inherits<JSC::JSScope>() ? thisValue : jsUndefined());
     JSObject* thisObject = thisValue.getObject();
 
     JSValue depthValue = callFrame->argument(0);

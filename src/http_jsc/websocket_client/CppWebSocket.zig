@@ -155,6 +155,13 @@ pub fn setProtocol(self: *CppWebSocket, protocol: *bun.String) void {
             }
     }
 
+pub fn hasHandshakeListeners(self: *CppWebSocket) bool {
+            return (blk: {
+            break :blk WebSocket__hasHandshakeListeners(self);
+
+});
+    }
+
 pub fn didReceiveHandshake(self: *CppWebSocket, status_code: u16, status_msg: []const u8, headers_ptr: *anyopaque, header_count: usize, body: []const u8) void {
             const loop = jsc.VirtualMachine.get().eventLoop();
             _ = loop.enter();
@@ -195,6 +202,8 @@ extern "c" fn WebSocket__decrementPendingActivity(websocket_context: *CppWebSock
 extern "c" fn WebSocket__setProtocol(websocket_context: *CppWebSocket, protocol: *bun.String) callconv(.c) void;
 
 extern "c" fn WebSocket__didReceiveHandshake(websocket_context: *CppWebSocket, status_code: u16, status_msg_ptr: [*]const u8, status_msg_len: usize, headers_ptr: *anyopaque, header_count: usize, body_ptr: [*]const u8, body_len: usize) callconv(.c) void;
+
+extern "c" fn WebSocket__hasHandshakeListeners(websocket_context: *CppWebSocket) callconv(.c) bool;
 
 extern "c" fn WebSocket__getCheckServerIdentity(websocket_context: *CppWebSocket) callconv(.c) jsc.JSValue;
 

@@ -162,6 +162,8 @@ extern "c" fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, s
 
 extern "c" fn uws_app_set_max_http_header_size(ssl: i32, app: *uws_app_t, max_sz: u64) callconv(.c) void;
 
+extern "c" fn uws_app_set_max_headers_count(ssl: i32, app: *uws_app_t, max_count: u64) callconv(.c) void;
+
 extern "c" fn uws_app_listen(ssl: i32, app: *uws_app_t, host: ?[*:0]const u8, port: i32, options: i32, handler: ListenHandler, user_data: ?*anyopaque) callconv(.c) void;
 
 extern "c" fn uws_app_listen_with_config(ssl: i32, app: *uws_app_t, host: ?[*:0]const u8, port: u16, options: i32, handler: ListenConfigHandler, user_data: ?*anyopaque) callconv(.c) void;
@@ -300,6 +302,10 @@ pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_val
 
 pub fn setMaxHTTPHeaderSize(self: *@This(), max_header_size: u64) void {
             _ = uws_app_set_max_http_header_size(ssl_flag, bun.cast(*uws_app_t, self), max_header_size);
+    }
+
+pub fn setMaxHeadersCount(self: *@This(), max_headers_count: u64) void {
+            _ = uws_app_set_max_headers_count(ssl_flag, bun.cast(*uws_app_t, self), max_headers_count);
     }
 
 pub fn clearRoutes(self: *@This()) void {

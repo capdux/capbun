@@ -321,7 +321,7 @@ describe("web worker", () => {
     const timer = setTimeout(() => {
       x.kill();
       done(new Error("timeout"));
-    }, 1000);
+    }, isDebug ? 5000 : 1000);
 
     x.exited.then(async code => {
       clearTimeout(timer);
@@ -349,7 +349,7 @@ describe("web worker", () => {
     const timer = setTimeout(() => {
       x.kill();
       done(new Error("timeout"));
-    }, 1000);
+    }, isDebug ? 5000 : 1000);
 
     x.exited.then(async code => {
       clearTimeout(timer);
@@ -735,7 +735,7 @@ describe("web worker", () => {
       const [stdout, exitCode] = await Promise.all([proc.stdout.text(), proc.exited]);
       expect(stdout).toBe("PASS\n");
       expect(exitCode).toBe(0);
-    });
+    }, isDebug ? 30_000 : 15_000);
   });
 });
 

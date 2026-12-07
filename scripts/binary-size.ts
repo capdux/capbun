@@ -23,15 +23,28 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-type Target = { triplet: string };
+type Target = {
+  triplet: string;
+};
 type Sizes = Record<string, number>;
 
 const { values } = parseArgs({
   options: {
-    targets: { type: "string" },
-    "threshold-mb": { type: "string", default: "0.5" },
-    "no-fail": { type: "boolean", default: false },
-    release: { type: "boolean", default: false },
+    targets: {
+      type: "string",
+    },
+    "threshold-mb": {
+      type: "string",
+      default: "0.5",
+    },
+    "no-fail": {
+      type: "boolean",
+      default: false,
+    },
+    release: {
+      type: "boolean",
+      default: false,
+    },
   },
 });
 
@@ -53,7 +66,9 @@ const branch = process.env.BUILDKITE_BRANCH;
 
 function agent(
   args: string[],
-  opts: { quiet?: boolean } = {},
+  opts: {
+    quiet?: boolean;
+  } = {},
 ): string | undefined {
   const { exitCode, stdout } = Bun.spawnSync(["buildkite-agent", ...args], {
     stderr: opts.quiet ? "ignore" : "inherit",
@@ -62,10 +77,9 @@ function agent(
 }
 
 async function getSecret(name: string): Promise<string | undefined> {
-  const { exitCode, stdout } = Bun.spawnSync(
-    ["buildkite-agent", "secret", "get", name],
-    { stderr: "ignore" },
-  );
+  const { exitCode, stdout } = Bun.spawnSync(["buildkite-agent", "secret", "get", name], {
+    stderr: "ignore",
+  });
   if (exitCode !== 0) return undefined;
   return stdout.toString().trim() || undefined;
 }
@@ -85,15 +99,18 @@ for (const { triplet } of targets) {
     continue;
   }
   sizes[triplet] = parseInt(v, 10);
-  console.log(
-    `  ${triplet.padEnd(30)} ${fmtBytes(sizes[triplet]).padStart(10)}`,
-  );
+  console.log(`  ${triplet.padEnd(30)} ${fmtBytes(sizes[triplet]).padStart(10)}`);
 }
 
 await Bun.write(
   "binary-sizes.json",
   JSON.stringify(
-    { build: buildNumber, branch, release: isRelease, sizes },
+    {
+      build: buildNumber,
+      branch,
+      release: isRelease,
+      sizes,
+    },
     null,
     2,
   ),
@@ -102,11 +119,17 @@ agent(["artifact", "upload", "binary-sizes.json"]);
 
 // ─── Baselines ───
 
-type Baseline = { label: string; href?: string; sizes: Sizes };
+type Baseline = {
+  label: string;
+  href?: string;
+  sizes: Sizes;
+};
 
 const ghToken = (await getSecret("GITHUB_TOKEN")) ?? process.env.GITHUB_TOKEN;
 const ghHeaders: Record<string, string> = ghToken
-  ? { Authorization: `Bearer ${ghToken}` }
+  ? {
+      Authorization: `Bearer ${ghToken}`,
+    }
   : {};
 
 async function githubJson<T>(path: string): Promise<T> {
@@ -119,28 +142,39 @@ async function githubJson<T>(path: string): Promise<T> {
 
 async function buildNumberForCommit(sha: string): Promise<number | undefined> {
   const { statuses } = await githubJson<{
-    statuses: { context: string; target_url: string }[];
+    statuses: {
+      context: string;
+      target_url: string;
+    }[];
   }>(`commits/${sha}/status`);
   const bk = statuses.find(s => s.context.startsWith("buildkite/"));
   const m = bk?.target_url.match(/\/builds\/(\d+)/);
   return m ? parseInt(m[1], 10) : undefined;
 }
 
-async function sizesFromBuild(
-  n: number,
-): Promise<{ sizes: Sizes; release?: boolean } | undefined> {
-  const res = await fetch(
-    `https://buildkite.com/${org}/${pipeline}/builds/${n}.json`,
-  );
+async function sizesFromBuild(n: number): Promise<
+  | {
+      sizes: Sizes;
+      release?: boolean;
+    }
+  | undefined
+> {
+  const res = await fetch(`https://buildkite.com/${org}/${pipeline}/builds/${n}.json`);
   if (!res.ok) return;
-  const { id } = (await res.json()) as { id: string };
+  const { id } = (await res.json()) as {
+    id: string;
+  };
   const dir = "binary-size-tmp";
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const ok = agent(
-    ["artifact", "download", "binary-sizes.json", dir, "--build", id],
-    { quiet: true },
-  );
+  rmSync(dir, {
+    recursive: true,
+    force: true,
+  });
+  mkdirSync(dir, {
+    recursive: true,
+  });
+  const ok = agent(["artifact", "download", "binary-sizes.json", dir, "--build", id], {
+    quiet: true,
+  });
   if (ok === undefined) return;
   return (await Bun.file(`${dir}/binary-sizes.json`).json()) as {
     sizes: Sizes;
@@ -148,10 +182,7 @@ async function sizesFromBuild(
   };
 }
 
-async function baselineFromCommit(
-  sha: string,
-  label: (n: number) => string,
-): Promise<Baseline | undefined> {
+async function baselineFromCommit(sha: string, label: (n: number) => string): Promise<Baseline | undefined> {
   const n = await buildNumberForCommit(sha);
   if (!n || String(n) === String(buildNumber)) return;
   const record = await sizesFromBuild(n);
@@ -172,9 +203,11 @@ async function baselineFromCommit(
 console.log(`--- Fetching ${buildKind} baseline`);
 let canaryNote = "";
 const canary: Baseline | undefined = await (async () => {
-  const commits = await githubJson<{ sha: string }[]>(
-    "commits?sha=main&per_page=15",
-  );
+  const commits = await githubJson<
+    {
+      sha: string;
+    }[]
+  >("commits?sha=main&per_page=15");
   for (const { sha } of commits) {
     const b = await baselineFromCommit(sha, n => `main #${n}`);
     if (b) return b;
@@ -187,12 +220,22 @@ console.log(canary ? `  ${canary.label}` : `  unavailable: ${canaryNote}`);
 
 console.log("--- Results");
 
-type Delta = { base: number; bytes: number };
-type Row = { triplet: string; now: number; canary?: Delta };
+type Delta = {
+  base: number;
+  bytes: number;
+};
+type Row = {
+  triplet: string;
+  now: number;
+  canary?: Delta;
+};
 
 function delta(now: number, base: number | undefined): Delta | undefined {
   if (!base) return undefined;
-  return { base, bytes: now - base };
+  return {
+    base,
+    bytes: now - base,
+  };
 }
 
 // Preserve --targets order (buildPlatforms in ci.mjs) so OS families stay grouped.
@@ -204,15 +247,11 @@ const rows: Row[] = targets
     canary: delta(sizes[triplet], canary?.sizes[triplet]),
   }));
 
-const overThreshold = rows.filter(
-  r => r.canary && r.canary.bytes > thresholdBytes,
-);
+const overThreshold = rows.filter(r => r.canary && r.canary.bytes > thresholdBytes);
 const failed = !noFail && overThreshold.length > 0;
 
 const link = (b: Baseline | undefined, fallback: string) =>
-  b?.href
-    ? `<a href="${b.href}">${b.label}</a>`
-    : (b?.label ?? `${fallback} (n/a)`);
+  b?.href ? `<a href="${b.href}">${b.label}</a>` : (b?.label ?? `${fallback} (n/a)`);
 
 const deltaCells = (d: Delta | undefined, over: boolean) => {
   if (!d) return `<td align="right">—</td><td align="right">—</td>`;
@@ -267,20 +306,19 @@ Bun.spawnSync(
     "--priority",
     failed ? "5" : "2",
   ],
-  { stdin: new Blob([annotation]), stderr: "inherit" },
+  {
+    stdin: new Blob([annotation]),
+    stderr: "inherit",
+  },
 );
 
 for (const r of rows) {
-  const c = r.canary
-    ? `  ${buildKind} ${fmtDelta(r.canary.bytes).padStart(10)}`
-    : "";
+  const c = r.canary ? `  ${buildKind} ${fmtDelta(r.canary.bytes).padStart(10)}` : "";
   console.log(`  ${r.triplet.padEnd(30)} ${fmtBytes(r.now).padStart(10)}${c}`);
 }
 
 if (failed) {
-  console.error(
-    `\nerror: ${overThreshold.length} target(s) exceeded ${limit} vs ${buildKind}`,
-  );
+  console.error(`\nerror: ${overThreshold.length} target(s) exceeded ${limit} vs ${buildKind}`);
   process.exit(1);
 }
 
@@ -292,21 +330,24 @@ function fmtBytes(n: number): string {
 function fmtDelta(n: number): string {
   const sign = n >= 0 ? "+" : "-";
   const abs = Math.abs(n);
-  return abs >= 1024 * 1024
-    ? `${sign}${(abs / 1024 / 1024).toFixed(2)} MB`
-    : `${sign}${(abs / 1024).toFixed(1)} KB`;
+  return abs >= 1024 * 1024 ? `${sign}${(abs / 1024 / 1024).toFixed(2)} MB` : `${sign}${(abs / 1024).toFixed(1)} KB`;
 }
 
 // ─── local mode: canary vs latest tagged release ───
 
 type GithubRelease = {
   tag_name: string;
-  assets: { name: string; browser_download_url: string }[];
+  assets: {
+    name: string;
+    browser_download_url: string;
+  }[];
 };
 
 async function compareGithubReleases() {
   const auth = process.env.GITHUB_TOKEN
-    ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
+    ? {
+        Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+      }
     : undefined;
   const gh = (p: string) =>
     fetch(`https://api.github.com/repos/oven-sh/bun/${p}`, {
@@ -316,32 +357,20 @@ async function compareGithubReleases() {
       return r.json() as Promise<GithubRelease>;
     });
 
-  const [latest, canary] = await Promise.all([
-    gh("releases/latest"),
-    gh("releases/tags/canary"),
-  ]);
+  const [latest, canary] = await Promise.all([gh("releases/latest"), gh("releases/tags/canary")]);
 
   // The release zips we care about are the stripped runtime binaries:
   // bun-<os>-<arch>[-musl][-baseline].zip. Skip -profile (unstripped) and
   // anything that isn't a single-binary zip.
-  const isBinaryZip = (n: string) =>
-    /^bun-[a-z0-9-]+\.zip$/.test(n) && !n.includes("-profile");
+  const isBinaryZip = (n: string) => /^bun-[a-z0-9-]+\.zip$/.test(n) && !n.includes("-profile");
   const assetMap = (r: GithubRelease) =>
-    new Map(
-      r.assets
-        .filter(a => isBinaryZip(a.name))
-        .map(a => [a.name.replace(/\.zip$/, ""), a.browser_download_url]),
-    );
+    new Map(r.assets.filter(a => isBinaryZip(a.name)).map(a => [a.name.replace(/\.zip$/, ""), a.browser_download_url]));
 
   const latestAssets = assetMap(latest);
   const canaryAssets = assetMap(canary);
-  const triplets = [...latestAssets.keys()]
-    .filter(t => canaryAssets.has(t))
-    .sort();
+  const triplets = [...latestAssets.keys()].filter(t => canaryAssets.has(t)).sort();
 
-  process.stderr.write(
-    `Reading ${triplets.length} zips from each of ${latest.tag_name} and canary…\n`,
-  );
+  process.stderr.write(`Reading ${triplets.length} zips from each of ${latest.tag_name} and canary…\n`);
   const [latestSizes, canarySizes] = await Promise.all([
     sizesFromZips(triplets, latestAssets),
     sizesFromZips(triplets, canaryAssets),
@@ -363,15 +392,10 @@ async function compareGithubReleases() {
     );
   }
   console.log("─".repeat(w + 39));
-  console.log(
-    `${"average".padEnd(w)}  ${" ".repeat(24)}  ${fmtDelta(dTotal / triplets.length).padStart(11)}`,
-  );
+  console.log(`${"average".padEnd(w)}  ${" ".repeat(24)}  ${fmtDelta(dTotal / triplets.length).padStart(11)}`);
 }
 
-async function sizesFromZips(
-  triplets: string[],
-  urls: Map<string, string>,
-): Promise<Sizes> {
+async function sizesFromZips(triplets: string[], urls: Map<string, string>): Promise<Sizes> {
   const out: Sizes = {};
   await Promise.all(
     triplets.map(async t => {
@@ -386,23 +410,23 @@ async function sizesFromZips(
 // of the file; a 64 KB Range request is more than enough for our two-entry
 // (`<triplet>/` + `<triplet>/bun[.exe]`) zips.
 async function zipBinarySize(url: string): Promise<number> {
-  const head = await fetch(url, { method: "HEAD" });
+  const head = await fetch(url, {
+    method: "HEAD",
+  });
   if (!head.ok) throw new Error(`HEAD ${url}: ${head.status}`);
   const total = Number(head.headers.get("content-length"));
   const tail = Math.min(65536, total);
   const res = await fetch(url, {
-    headers: { Range: `bytes=${total - tail}-${total - 1}` },
+    headers: {
+      Range: `bytes=${total - tail}-${total - 1}`,
+    },
   });
   if (!res.ok) throw new Error(`Range ${url}: ${res.status}`);
   const buf = new Uint8Array(await res.arrayBuffer());
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 
   let eocd = -1;
-  for (
-    let i = buf.length - 22;
-    i >= Math.max(0, buf.length - 22 - 65535);
-    i--
-  ) {
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
     if (dv.getUint32(i, true) === 0x06054b50) {
       eocd = i;
       break;
@@ -411,16 +435,13 @@ async function zipBinarySize(url: string): Promise<number> {
   if (eocd < 0) throw new Error(`no zip EOCD in ${url}`);
 
   let p = dv.getUint32(eocd + 16, true) - (total - tail);
-  if (p < 0)
-    throw new Error(`zip central directory not within tail for ${url}`);
+  if (p < 0) throw new Error(`zip central directory not within tail for ${url}`);
 
   let size = 0;
   while (p + 46 <= eocd && dv.getUint32(p, true) === 0x02014b50) {
     const uncompressed = dv.getUint32(p + 24, true);
     const nameLen = dv.getUint16(p + 28, true);
-    const name = new TextDecoder().decode(
-      buf.subarray(p + 46, p + 46 + nameLen),
-    );
+    const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
     // The binary is the only non-directory entry; take the largest in case the
     // zip ever grows extra metadata files.
     if (!name.endsWith("/") && uncompressed > size) size = uncompressed;

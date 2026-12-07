@@ -90,8 +90,7 @@ export const docker = {
   async pullImage(url, platform) {
     const done = await this.spawn($`pull ${url}`, {
       platform,
-      throwOnError: error =>
-        !/No such image|manifest unknown/i.test(inspect(error)),
+      throwOnError: error => !/No such image|manifest unknown/i.test(inspect(error)),
     });
     return !!done;
   },
@@ -117,10 +116,7 @@ export const docker = {
 
     const { os, arch } = platform || {};
     return images
-      ?.filter(
-        ({ Os, Architecture }) =>
-          !os || !arch || (Os === os && Architecture === arch),
-      )
+      ?.filter(({ Os, Architecture }) => !os || !arch || (Os === os && Architecture === arch))
       ?.find((a, b) => (a.Created < b.Created ? 1 : -1));
   },
 
@@ -188,9 +184,7 @@ export const docker = {
     const { detach, command = [], ...containerOptions } = options;
     const args = Object.entries(containerOptions)
       .filter(([_, value]) => typeof value !== "undefined")
-      .map(([key, value]) =>
-        typeof value === "boolean" ? `--${key}` : `--${key}=${value}`,
-      );
+      .map(([key, value]) => (typeof value === "boolean" ? `--${key}` : `--${key}=${value}`));
     if (detach) {
       args.push("--detach");
     } else {
@@ -261,12 +255,9 @@ export const docker = {
     };
 
     const attach = async () => {
-      const { exitCode, error } = await spawn(
-        ["docker", "exec", "-it", containerId, "sh"],
-        {
-          stdio: "inherit",
-        },
-      );
+      const { exitCode, error } = await spawn(["docker", "exec", "-it", containerId, "sh"], {
+        stdio: "inherit",
+      });
 
       if (exitCode === 0 || exitCode === 130) {
         return;
@@ -301,11 +292,7 @@ export const docker = {
    * @returns {Promise<Machine>}
    */
   async createMachine(options) {
-    const {
-      Id: imageId,
-      Os,
-      Architecture,
-    } = await docker.getBaseImage(options);
+    const { Id: imageId, Os, Architecture } = await docker.getBaseImage(options);
 
     const container = await docker.runContainer(imageId, {
       platform: `${Os}/${Architecture}`,

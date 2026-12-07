@@ -73,7 +73,7 @@ pub const ConnectResult = union(enum) {
 pub const SocketGroup = extern struct {
     loop: ?*Loop = null,
     vtable: ?*const VTable = null,
-    #ext: ?*anyopaque = null,
+    @"#ext": ?*anyopaque = null,
     head_sockets: ?*us_socket_t = null,
     head_connecting_sockets: ?*ConnectingSocket = null,
     head_listen_sockets: ?*ListenSocket = null,
@@ -108,7 +108,7 @@ pub fn getLoop(self: *const SocketGroup) *Loop {
 
 pub fn owner(self: *const SocketGroup, comptime T: type) *T {
             {
-                return @as(*T, @ptrCast(@alignCast(self.#ext.?)));
+                return @as(*T, @ptrCast(@alignCast(self.@"#ext".?)));
             }
     }
 
@@ -147,6 +147,12 @@ pub fn connect(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, 
 
 });
             }
+    }
+
+pub fn connectWithFd(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, fd: bun.FD, host: [*:0]const u8, port: i32, options: i32, socket_ext_size: i32) ?*us_socket_t {
+            var has_dns_resolved: i32 = 0;
+            _ = &has_dns_resolved;
+            return us_socket_group_connect_fd(self, (if (comptime @typeInfo(@TypeOf(kind)) == .@"enum") cp_cast_int(u8, @intFromEnum(kind)) else cp_cast_int(u8, kind)), ssl_ctx, fd.native(), host, port, options, socket_ext_size, (&has_dns_resolved));
     }
 
 pub fn connectUnix(self: *SocketGroup, kind: SocketKind, ssl_ctx: ?*bun.uws.SslCtx, path: []const u8, options: i32, socket_ext_size: i32) ?*us_socket_t {
@@ -205,6 +211,8 @@ extern "c" fn us_socket_group_listen_unix(g: *SocketGroup, kind: u8, ssl_ctx: ?*
 extern "c" fn us_socket_group_listen_fd(g: *SocketGroup, kind: u8, ssl_ctx: ?*bun.uws.SslCtx, fd: i32, options: i32, ext_size: i32) callconv(.c) ?*ListenSocket;
 
 extern "c" fn us_socket_group_connect(g: *SocketGroup, kind: u8, ssl_ctx: ?*bun.uws.SslCtx, host: [*:0]const u8, port: i32, options: i32, ext_size: i32, dns_resolved: *i32) callconv(.c) ?*anyopaque;
+
+extern "c" fn us_socket_group_connect_fd(g: *SocketGroup, kind: u8, ssl_ctx: ?*bun.uws.SslCtx, fd: i32, host: [*:0]const u8, port: i32, options: i32, ext_size: i32, dns_resolved: *i32) callconv(.c) ?*us_socket_t;
 
 extern "c" fn us_socket_group_connect_unix(g: *SocketGroup, kind: u8, ssl_ctx: ?*bun.uws.SslCtx, path: [*]const u8, pathlen: usize, options: i32, ext_size: i32) callconv(.c) ?*us_socket_t;
 

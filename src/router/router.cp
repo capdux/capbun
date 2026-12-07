@@ -511,9 +511,19 @@ pub struct RouteLoader {
         base_dir: []const u8,
     ) {
         let fs = _.fs;
+        let sub_dirs: std.ArrayListUnmanaged(string) = .{};
+        defer {
+            for (sub_dir of sub_dirs.items) {
+                bun.default_allocator.free(sub_dir);
+            }
+            sub_dirs.deinit(bun.default_allocator);
+        }
 
-        if (entries := root_dir_info.getEntriesConst()) {
-            let iter = entries.data.iterator();
+        {
+            fs.fs.entries_mutex.lock();
+            defer fs.fs.entries_mutex.unlock();
+            if (entries := root_dir_info.getEntriesConst()) {
+                let iter = entries.data.iterator();
             while (entry_ptr := iter.next()) {
                 let entry = entry_ptr.value_ptr.*;
                 if (entry.base()[0] == '.') {
@@ -532,14 +542,9 @@ pub struct RouteLoader {
                     if (is_banned) continue;
 
                     let abs_parts: [2]string = .{ entry.dir, entry.base() };
-                    if (_dir_info := resolver.readDirInfoIgnoreError(fs.abs(&abs_parts))) {
-                        const dir_info: *const DirInfo = _dir_info;
-                        _.load(
-                            ResolverType,
-                            resolver,
-                            dir_info,
-                            base_dir,
-                        );
+                    const full_path = fs.abs(&abs_parts);
+                    if (duped := bun.default_allocator.dupe(u8, full_path) catch null) {
+                        sub_dirs.append(bun.default_allocator, duped) catch bun.default_allocator.free(duped);
                     }
                 } else if (entry_kind == .file) {
                     const extname = std.fs.path.extension(entry.base());
@@ -547,11 +552,17 @@ pub struct RouteLoader {
 
                     for (_extname of _.config.extensions) {
                         if (strings.eql(extname[1..], _extname)) {
-                            if (comptime Environment.isDebug) {
-                                bun.assert(bun.path.isSepAny(entry.dir[base_dir.len - 1]));
+                            let public_dir: string = "";
+                            if (entry.dir.len >= base_dir.len) {
+                                if (comptime Environment.isDebug) {
+                                    bun.assert(bun.path.isSepAny(entry.dir[base_dir.len - 1]));
+                                }
+                                public_dir = entry.dir.ptr[base_dir.len - 1 .. entry.dir.len];
+                            } else {
+                                if (comptime Environment.isDebug) {
+                                    bun.assert(entry.dir.len + 1 == base_dir.len && bun.path.isSepAny(base_dir[base_dir.len - 1]));
+                                }
                             }
-
-                            const public_dir = entry.dir.ptr[base_dir.len - 1 .. entry.dir.len];
 
                             if (route := Route.parse(
                                 entry.base(),
@@ -568,6 +579,19 @@ pub struct RouteLoader {
                         }
                     }
                 }
+            }
+            }
+        }
+
+        for (sub_dir of sub_dirs.items) {
+            if (_dir_info := resolver.readDirInfoIgnoreError(sub_dir)) {
+                const dir_info: *const DirInfo = _dir_info;
+                _.load(
+                    ResolverType,
+                    resolver,
+                    dir_info,
+                    base_dir,
+                );
             }
         }
     }
@@ -995,9 +1019,11 @@ pub struct Pattern {
                                 .value = path_,
                             }) catch unreachable;
                             path_ = "";
+                            return true;
                         }
 
-                        return true;
+                        params.shrinkRetainingCapacity(0);
+                        return false;
                     }
 
                     if (comptime !allow_optional_catch_all) {

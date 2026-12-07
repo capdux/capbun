@@ -196,7 +196,15 @@ cur = x.next();
 const child = IOWriterChildPtr.fromAnyOpaque(x.child);
                 cur = child.onIOWriterChunk(x.written, x.e);
 },
-.failed, .suspended, .done => {
+.failed => {
+for (stack_guard.stack.items) |p| {
+                    _ = &p;
+                    p.pipeline_stack = null;
+                }
+                _ = stack_guard.stack.clearRetainingCapacity();
+                return;
+},
+.suspended, .done => {
 if (Yield.drainPipelines((&stack_guard.stack))) |yield| {
                     _ = &yield;
                     cur = yield;

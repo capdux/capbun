@@ -330,6 +330,7 @@ raw_response: ?uws.AnyResponse,
 flags: Flags = .{},
 is_connection_close: bool = false,
 is_ancient_http: bool = false,
+is_queued: bool = false,
 poll_ref: jsc.Ref = .{},
 body_read_state: BodyReadState = .none,
 body_read_ref: jsc.Ref = .{},
@@ -358,7 +359,7 @@ pub fn getServerSocketValue(client: *NodeHTTPResponse) jsc.JSValue {
 
 pub fn pauseSocket(client: *NodeHTTPResponse) void {
         _ = log("pauseSocket", .{});
-        if ((((client.flags.socket_closed or client.flags.upgraded) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
+        if ((((client.isDone() or client.flags.upgraded) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
             return;
         }
         _ = client.raw_response.?.pause();
@@ -366,7 +367,7 @@ pub fn pauseSocket(client: *NodeHTTPResponse) void {
 
 pub fn resumeSocket(client: *NodeHTTPResponse) void {
         _ = log("resumeSocket", .{});
-        if ((((client.flags.socket_closed or client.flags.upgraded) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
+        if ((((client.isDone() or client.flags.upgraded) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
             return;
         }
         _ = client.raw_response.?.@"resume"();
@@ -379,7 +380,7 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
         if ((socketValue == .zero)) {
             return false;
         }
-        _ = resumeSocket(client);
+        _ = client.raw_response.?.@"resume"();
         var _guard_upgrade = UpgradeCleanupGuard{ .resp = client };
         _ = &_guard_upgrade;
         var ___guard_upgrade_moved = false; _ = &___guard_upgrade_moved;
@@ -453,7 +454,7 @@ pub fn maybeStopReadingBody(self: *NodeHTTPResponse, vm: *jsc.VirtualMachine, th
         const tv = thisValue;
         if (((((self.flags.upgraded or self.flags.socket_closed) or self.flags.ended) and (self.body_read_ref.has or (self.body_read_state == .pending))) and ((!self.flags.hasCustomOnData) or (js.onDataGetCached(tv) == null)))) {
             const had_ref = self.body_read_ref.has;
-            if (((!self.flags.upgraded) and (!self.flags.socket_closed))) {
+            if ((((!self.flags.upgraded) and (!self.flags.socket_closed)) and (self.raw_response != null))) {
                 _ = log("clearOnData", .{});
                 if (self.raw_response) |raw_response| {
                     _ = &raw_response;
@@ -497,6 +498,7 @@ pub fn markRequestAsDone(client: *NodeHTTPResponse) void {
         client.flags.is_request_pending = false;
         _ = client.clearOnDataCallback(client.getThisValue(), jsc.VirtualMachine.get().global);
         _ = client.upgrade_context.deinit();
+        client.raw_response = null;
         _ = client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
         const server = client.server;
         _ = client.poll_ref.unref(jsc.VirtualMachine.get());
@@ -609,7 +611,7 @@ result = (result | cp_shl(1, 2));
 }
 
 pub fn getBufferedAmount(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject) jsc.JSValue {
-        if ((client.flags.request_has_completed or client.flags.socket_closed)) {
+        if (client.isDone()) {
             return jsc.JSValue.jsNumber(0);
         }
         const pinned_len = client.pending_pinned_write.remaining.len;
@@ -645,7 +647,7 @@ pub fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, c
         if (client.isRequestedCompletedOrEnded()) {
             return globalObject.ERR(.STREAM_ALREADY_FINISHED, "Stream is already ended", .{}).throw();
         }
-        if (((client.flags.socket_closed or client.flags.upgraded) or (client.raw_response == null))) {
+        if ((((client.is_queued or client.flags.socket_closed) or client.flags.upgraded) or (client.raw_response == null))) {
             return .js_undefined;
         }
         const state = client.raw_response.?.state();
@@ -723,7 +725,7 @@ pub fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalO
 }
 
 pub fn writeContinue(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        if (client.isDone()) {
+        if ((client.is_queued or client.isDone())) {
             return .js_undefined;
         }
         const raw_response = ((client.raw_response) orelse { return .js_undefined; });
@@ -1034,7 +1036,7 @@ pub fn writeOrEnd(self: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, ar
         if (self.isRequestedCompletedOrEnded()) {
             return globalObject.ERR(.STREAM_WRITE_AFTER_END, "Stream already ended", .{}).throw();
         }
-        if ((self.flags.socket_closed or (self.raw_response == null))) {
+        if (((self.is_queued or self.flags.socket_closed) or (self.raw_response == null))) {
             return (if (is_end) .js_undefined else jsc.JSValue.jsNumber(0));
         }
         const raw_response = self.raw_response.?;
@@ -1333,7 +1335,7 @@ pub fn onAutoFlush(client: *NodeHTTPResponse) bool {
         _ = &_guard_deref;
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
-        if ((((!client.flags.socket_closed) and (!client.flags.upgraded)) and (client.raw_response != null))) {
+        if ((((!client.isDone()) and (!client.flags.upgraded)) and (client.raw_response != null))) {
             _ = client.raw_response.?.uncork();
         }
         client.auto_flusher.registered = false;
@@ -1357,7 +1359,7 @@ pub fn unregisterAutoFlush(client: *NodeHTTPResponse) void {
 }
 
 pub fn flushHeaders(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        if ((((!client.flags.socket_closed) and (!client.flags.upgraded)) and (client.raw_response != null))) {
+        if (((((!client.is_queued) and (!client.isDone())) and (!client.flags.upgraded)) and (client.raw_response != null))) {
             const raw_response = client.raw_response.?;
             _ = raw_response.flushHeaders(false);
             if (raw_response.isCorked()) {
@@ -1384,7 +1386,7 @@ pub fn handleCorked(globalObject: *jsc.JSGlobalObject, function: jsc.JSValue, re
 }
 
 pub fn setTimeout(client: *NodeHTTPResponse, seconds: u8) void {
-        if ((((client.flags.request_has_completed or client.flags.socket_closed) or client.flags.upgraded) or (client.raw_response == null))) {
+        if (((client.isDone() or client.flags.upgraded) or (client.raw_response == null))) {
             return;
         }
         _ = client.raw_response.?.timeout(seconds);
@@ -1407,30 +1409,7 @@ else => {
 }
 
 pub fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-        if (((client.flags.request_has_completed or client.flags.socket_closed) or client.flags.upgraded)) {
-            return .js_undefined;
-        }
-        if (client.raw_response) |raw_response| {
-            _ = &raw_response;
-            switch (raw_response) {
-.TCP => |r| {
-_ = NodeHTTPResponse__resetForPipeline(0, (blk: {
-            break :blk @ptrCast(r);
-
-}), client.is_connection_close, client.is_ancient_http);
-},
-.SSL => |r| {
-_ = NodeHTTPResponse__resetForPipeline(1, (blk: {
-            break :blk @ptrCast(r);
-
-}), client.is_connection_close, client.is_ancient_http);
-},
-.H3 => {
-
-},
-}
-            _ = client.setOnAbortedHandler();
-        }
+        _ = Bun__NodeHTTPResponse_activatePipeline(client, false, false);
         return .js_undefined;
 }
 
@@ -1438,6 +1417,24 @@ pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.Call
         client.flags.socket_closed = true;
         _ = client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         client.raw_response = null;
+        _ = client.markRequestAsDoneIfNecessary();
+        return .js_undefined;
+}
+
+pub fn pauseReads(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        if (((client.isDone() or client.flags.upgraded) or (client.raw_response == null))) {
+            return .js_undefined;
+        }
+        if ((!Environment.isWindows)) {
+            _ = pauseSocket(client);
+        }
+        return .js_undefined;
+}
+
+pub fn notifyWhenReadParsed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        if (((client.isDone() or client.flags.upgraded) or (client.raw_response == null))) {
+            return .js_undefined;
+        }
         return .js_undefined;
 }
 
@@ -1449,7 +1446,7 @@ pub fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callfr
         if ((!arguments[0].isCallable())) {
             return globalObject.throwInvalidArgumentTypeValue("cork", "function", arguments[0]);
         }
-        if (((client.flags.request_has_completed or client.flags.socket_closed) or client.flags.upgraded)) {
+        if ((client.isDone() or client.flags.upgraded)) {
             return globalObject.ERR(.STREAM_ALREADY_FINISHED, "Stream is already ended", .{}).throw();
         }
         var result: jsc.JSValue = .zero;
@@ -1461,7 +1458,8 @@ pub fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callfr
         _ = &_guard_deref;
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
-        if (client.raw_response) |raw_response| {
+        const raw_opt = (if (client.is_queued) null else client.raw_response);
+        if (raw_opt) |raw_response| {
             _ = &raw_response;
             _ = raw_response.corked(handleCorked, .{ globalObject, arguments[0], (&result), (&is_exception) });
         } else {
@@ -1503,6 +1501,69 @@ pub fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.
 
 pub fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) void {
         response.flags.socket_closed = true;
+        response.raw_response = null;
+}
+
+pub fn Bun__NodeHTTPResponse_markDisplaced(response: *NodeHTTPResponse) callconv(.c) void {
+        if (response.raw_response) |raw_response| {
+            _ = &raw_response;
+            _ = raw_response.clearOnWritable();
+        }
+        const globalObject = jsc.VirtualMachine.get().global;
+        const this_value = response.getThisValue();
+        if ((this_value != .zero)) {
+            _ = js.onWritableSetCached(this_value, globalObject, .zero);
+        }
+        _ = response.clearPendingPinnedWrite(globalObject, this_value);
+        response.raw_response = null;
+        response.is_queued = false;
+        response.flags.socket_closed = true;
+        response.flags.upgraded = true;
+        if (response.body_read_ref.has) {
+            _ = response.body_read_ref.unref(jsc.VirtualMachine.get());
+            response.body_read_state = .done;
+        }
+        _ = response.markRequestAsDoneIfNecessary();
+}
+
+pub fn Bun__NodeHTTPResponse_setQueued(response: *NodeHTTPResponse, queued: bool) callconv(.c) void {
+        response.is_queued = queued;
+}
+
+pub fn Bun__NodeHTTPResponse_isClosedOrCompleted(response: *NodeHTTPResponse) callconv(.c) bool {
+        return ((response.flags.request_has_completed or response.flags.socket_closed) or response.flags.upgraded);
+}
+
+pub fn Bun__NodeHTTPResponse_activatePipeline(response: *NodeHTTPResponse, is_connection_close: bool, is_ancient_http: bool) callconv(.c) bool {
+        if (((response.flags.request_has_completed or response.flags.socket_closed) or response.flags.upgraded)) {
+            return false;
+        }
+        response.is_queued = false;
+        if (response.raw_response) |raw_response| {
+            _ = &raw_response;
+            const use_close = (response.is_connection_close or is_connection_close);
+            const use_ancient = (response.is_ancient_http or is_ancient_http);
+            switch (raw_response) {
+.TCP => |r| {
+_ = NodeHTTPResponse__resetForPipeline(0, (blk: {
+            break :blk @ptrCast(r);
+
+}), use_close, use_ancient);
+},
+.SSL => |r| {
+_ = NodeHTTPResponse__resetForPipeline(1, (blk: {
+            break :blk @ptrCast(r);
+
+}), use_close, use_ancient);
+},
+.H3 => {
+
+},
+}
+            _ = response.setOnAbortedHandler();
+            return true;
+        }
+        return false;
 }
 pub const js = jsc.Codegen.JSNodeHTTPResponse;
 pub const toJS = js.toJS;
@@ -1517,6 +1578,10 @@ comptime {
     @export(&NodeHTTPResponse__setTimeout, .{ .name = "NodeHTTPResponse__setTimeout" });
     @export(&Bun__NodeHTTPResponse_onClose, .{ .name = "Bun__NodeHTTPResponse_onClose" });
     @export(&Bun__NodeHTTPResponse_setClosed, .{ .name = "Bun__NodeHTTPResponse_setClosed" });
+    @export(&Bun__NodeHTTPResponse_markDisplaced, .{ .name = "Bun__NodeHTTPResponse_markDisplaced" });
+    @export(&Bun__NodeHTTPResponse_setQueued, .{ .name = "Bun__NodeHTTPResponse_setQueued" });
+    @export(&Bun__NodeHTTPResponse_activatePipeline, .{ .name = "Bun__NodeHTTPResponse_activatePipeline" });
+    @export(&Bun__NodeHTTPResponse_isClosedOrCompleted, .{ .name = "Bun__NodeHTTPResponse_isClosedOrCompleted" });
 }
 const Environment = bun.Environment;
 const HTTP = bun.http;
@@ -1553,7 +1618,7 @@ pub export fn Bun__NodeHTTPRequest__onResolve(globalObject: *jsc.JSGlobalObject,
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
         _ = resp.maybeStopReadingBody(globalObject.bunVM(), arguments[1]);
-        if (((!resp.flags.request_has_completed) and (!resp.flags.socket_closed))) {
+        if ((((!resp.isDone()) and (!resp.flags.upgraded)) and (resp.raw_response != null))) {
             const this_value = resp.getThisValue();
             if ((this_value != .zero)) {
                 _ = js.onAbortedSetCached(this_value, globalObject, .zero);
@@ -1583,7 +1648,7 @@ pub export fn Bun__NodeHTTPRequest__onReject(globalObject: *jsc.JSGlobalObject, 
         _ = &_guard_deref;
         var ___guard_deref_moved = false; _ = &___guard_deref_moved;
         defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
-        if ((((!resp.flags.request_has_completed) and (!resp.flags.socket_closed)) and (!resp.flags.upgraded))) {
+        if ((((!resp.isDone()) and (!resp.flags.upgraded)) and (resp.raw_response != null))) {
             const this_value = resp.getThisValue();
             if ((this_value != .zero)) {
                 _ = js.onAbortedSetCached(this_value, globalObject, .zero);

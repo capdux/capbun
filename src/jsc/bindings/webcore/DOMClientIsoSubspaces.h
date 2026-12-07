@@ -83,6 +83,7 @@ public:
     std::unique_ptr<GCClient::IsoSubspace> m_clientSubspaceForJSNodePerformanceHooksHistogram;
     std::unique_ptr<GCClient::IsoSubspace> m_clientSubspaceForWasmStreamingCompiler;
     std::unique_ptr<GCClient::IsoSubspace> m_clientSubspaceForJSWebView;
+    std::unique_ptr<GCClient::IsoSubspace> m_clientSubspaceForJSEnvironmentVariableMap;
 
 #include "ZigGeneratedClasses+DOMClientIsoSubspaces.h"
     /* --- bun --- */

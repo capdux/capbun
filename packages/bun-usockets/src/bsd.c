@@ -1631,12 +1631,7 @@ static int is_loopback(struct sockaddr_storage *sockaddr) {
 }
 #endif
 
-LIBUS_SOCKET_DESCRIPTOR bsd_create_connect_socket(struct sockaddr_storage *addr, int options) {
-    LIBUS_SOCKET_DESCRIPTOR fd = bsd_create_socket(addr->ss_family, SOCK_STREAM, 0, NULL);
-    if (fd == LIBUS_SOCKET_ERROR) {
-        return LIBUS_SOCKET_ERROR;
-    }
-
+int bsd_connect_fd(LIBUS_SOCKET_DESCRIPTOR fd, struct sockaddr_storage *addr) {
 #ifdef _WIN32
     win32_set_nonblocking(fd);
 
@@ -1679,6 +1674,17 @@ LIBUS_SOCKET_DESCRIPTOR bsd_create_connect_socket(struct sockaddr_storage *addr,
          * closesocket() left behind. */
         WSASetLastError(rc);
 #endif
+        return -1;
+    }
+    return 0;
+}
+
+LIBUS_SOCKET_DESCRIPTOR bsd_create_connect_socket(struct sockaddr_storage *addr, int options) {
+    LIBUS_SOCKET_DESCRIPTOR fd = bsd_create_socket(addr->ss_family, SOCK_STREAM, 0, NULL);
+    if (fd == LIBUS_SOCKET_ERROR) {
+        return LIBUS_SOCKET_ERROR;
+    }
+    if (bsd_connect_fd(fd, addr) != 0) {
         return LIBUS_SOCKET_ERROR;
     }
     return fd;

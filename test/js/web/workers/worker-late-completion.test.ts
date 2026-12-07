@@ -1,5 +1,5 @@
 // A worker VM is destroyed only after everything it sent to another thread has
-// come back (src/jsc/VmHandle.rs): work out on the thread pool / HTTP thread /
+// come back (src/jsc/VmHandle.zig): work out on the thread pool / HTTP thread /
 // bundle thread holds a *ticket* on the VM, and the worker's teardown waits
 // for every ticket — releasing whatever arrives meanwhile on its own thread,
 // heap alive — before the JSC VM goes. Something that merely refers to the
@@ -45,49 +45,49 @@ type Weak = { weak: string; ticket?: never };
 
 const ROWS: Row[] = [
   // ── thread pool: bun_jsc::Job ────────────────────────────────────────────
-  { name: "fs.readFile", worker: `require("node:fs").readFile(process.execPath, () => {});`, ticket: "node_fs.rs" },
-  { name: "fs.promises.stat", worker: `require("node:fs").promises.stat(process.execPath);`, ticket: "node_fs.rs" },
-  { name: "fs.realpath", worker: `require("node:fs").realpath(process.execPath, () => {});`, ticket: "node_fs.rs" },
+  { name: "fs.readFile", worker: `require("node:fs").readFile(process.execPath, () => {});`, ticket: "node_fs.zig" },
+  { name: "fs.promises.stat", worker: `require("node:fs").promises.stat(process.execPath);`, ticket: "node_fs.zig" },
+  { name: "fs.realpath", worker: `require("node:fs").realpath(process.execPath, () => {});`, ticket: "node_fs.zig" },
   {
     // The pool thread reads the JS buffer's bytes in place.
     name: "fs.writeFile from a Buffer",
     worker: `require("node:fs").writeFile(require("node:path").join(workerData.dir, "out.bin"), Buffer.alloc(1 << 20, 7), () => {});`,
-    ticket: "node_fs.rs",
+    ticket: "node_fs.zig",
     files: {},
   },
   {
     // The pool thread writes into the JS buffer's bytes in place.
     name: "fs.read into a Buffer",
     worker: `const fs = require("node:fs"); fs.read(fs.openSync(process.execPath, "r"), Buffer.alloc(1 << 20), 0, 1 << 20, 0, () => {});`,
-    ticket: "node_fs.rs",
+    ticket: "node_fs.zig",
   },
-  { name: "Bun.file().text()", worker: `Bun.file(process.execPath).slice(0, 65536).text();`, ticket: "read_file.rs" },
+  { name: "Bun.file().text()", worker: `Bun.file(process.execPath).slice(0, 65536).text();`, ticket: "read_file.zig" },
   {
     // Same read job, different completion: the image's read chain is handed
     // ECANCELED at teardown and has to free itself.
     name: "Bun.Image(Bun.file()).metadata()",
     worker: `new Bun.Image(Bun.file(process.execPath).slice(0, 65536)).metadata().catch(() => {});`,
-    ticket: "read_file.rs",
+    ticket: "read_file.zig",
   },
   {
     name: "crypto.pbkdf2",
     worker: `require("node:crypto").pbkdf2("p", "s", 1000, 32, "sha256", () => {});`,
-    ticket: "PBKDF2.rs",
+    ticket: "PBKDF2.zig",
   },
   {
     name: "crypto.scrypt",
     worker: `require("node:crypto").scrypt("p", "s", 32, () => {});`,
-    ticket: "node_crypto_binding.rs",
+    ticket: "node_crypto_binding.zig",
   },
   {
     name: "crypto.randomFill",
     worker: `require("node:crypto").randomFill(Buffer.alloc(65536), () => {});`,
-    ticket: "node_crypto_binding.rs",
+    ticket: "node_crypto_binding.zig",
   },
   {
     name: "crypto.generateKeyPair",
     worker: `require("node:crypto").generateKeyPair("ec", { namedCurve: "P-256" }, () => {});`,
-    ticket: "node_crypto_binding.rs",
+    ticket: "node_crypto_binding.zig",
   },
   {
     // WebCrypto's work queue: a C++ closure on the pool, carried (with a
@@ -102,41 +102,41 @@ const ROWS: Row[] = [
   {
     name: "Bun.password.hash",
     worker: `Bun.password.hash("x", { algorithm: "bcrypt", cost: 4 });`,
-    ticket: "PasswordObject.rs",
+    ticket: "PasswordObject.zig",
   },
   {
     name: "Bun.Glob scan",
     worker: `new Bun.Glob("**/*").scan({ cwd: workerData.dir })[Symbol.asyncIterator]().next();`,
-    ticket: "glob.rs",
+    ticket: "glob.zig",
     files: { "a/b/c/d.txt": "x", "a/e.txt": "y", "f/g/h.txt": "z" },
   },
   {
     name: "dns lookup on the thread pool",
     worker: `Bun.dns.lookup("localhost", { backend: "libc" });`,
-    ticket: "dns.rs",
+    ticket: "dns.zig",
   },
   {
     name: "Bun.Transpiler.transform",
     worker: `new Bun.Transpiler().transform("export const a: number = 1");`,
-    ticket: "JSTranspiler.rs",
+    ticket: "JSTranspiler.zig",
   },
   {
     name: "CompressionStream",
     worker: `new Response(new Blob([Buffer.alloc(1 << 20, 9)]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();`,
-    ticket: "CompressionStreamCoder.rs",
+    ticket: "CompressionStreamCoder.zig",
   },
   {
     // A Job whose subtasks fan out across the pool and finish it from whichever ends last.
     name: "fs.promises.readdir recursive",
     worker: `require("node:fs").promises.readdir(workerData.dir, { recursive: true });`,
-    ticket: "node_fs.rs",
+    ticket: "node_fs.zig",
     files: { "a/b/c/d.txt": "x", "a/e.txt": "y", "f/g/h.txt": "z" },
   },
   {
     // The completion is posted by the last of the copy's pool subtasks.
     name: "fs.cp recursive",
     worker: `require("node:fs").cp(require("node:path").join(workerData.dir, "src"), require("node:path").join(workerData.dir, "dst"), { recursive: true }, () => {});`,
-    ticket: "node_fs.rs",
+    ticket: "node_fs.zig",
     files: { "src/a/b/c.txt": "x", "src/d.txt": "y", "src/e/f.txt": "z" },
   },
   // ── thread pool: Bun.$ builtins (interpreter state a JS wrapper owns) ────
@@ -144,7 +144,7 @@ const ROWS: Row[] = [
     // Subtasks created on the pool inherit the parent's ticket (new_child).
     name: "$ ls -R",
     worker: `Bun.$\`ls -R \${workerData.dir}\`.quiet().catch(() => {});`,
-    ticket: "interpreter.rs",
+    ticket: "interpreter.zig",
     files: { "a/b/c/d.txt": "x", "a/e.txt": "y", "f/g/h.txt": "z" },
   },
   {
@@ -152,7 +152,7 @@ const ROWS: Row[] = [
     // clone of its poster; that task's last subtask posts the completion.
     name: "$ cp -R",
     worker: `Bun.$\`cp -R \${workerData.dir}/src \${workerData.dir}/dst\`.quiet().catch(() => {});`,
-    ticket: "cp.rs",
+    ticket: "cp.zig",
     files: { "src/a/b/c.txt": "x", "src/d.txt": "y", "src/e/f.txt": "z" },
     // The cp builtin is Windows-only unless opted into (POSIX spawns cp(1)).
     env: { BUN_ENABLE_EXPERIMENTAL_SHELL_BUILTINS: "1" },
@@ -160,7 +160,7 @@ const ROWS: Row[] = [
   {
     name: "$ rm -rf",
     worker: `Bun.$\`rm -rfv \${workerData.dir}/gone\`.quiet().catch(() => {});`,
-    ticket: "rm.rs",
+    ticket: "rm.zig",
     files: { "gone/a/b/c.txt": "x", "gone/d.txt": "y", "gone/e/f/g.txt": "z" },
   },
   // ── thread pool: storage inside a JS-owned object ────────────────────────
@@ -168,13 +168,13 @@ const ROWS: Row[] = [
     // The zlib stream's native part is the pool task; input/output are JS buffers.
     name: "zlib.gzip",
     worker: `require("node:zlib").gzip(Buffer.alloc(1 << 20, 3), () => {});`,
-    ticket: "node_zlib_binding.rs",
+    ticket: "node_zlib_binding.zig",
   },
   {
     // The transpile job is a slot inside the VM itself.
     name: "import() of a TypeScript module",
     worker: `import(require("node:path").join(workerData.dir, "mod.ts"));`,
-    ticket: "RuntimeTranspilerStore.rs",
+    ticket: "RuntimeTranspilerStore.zig",
     files: { "mod.ts": `export const x: number = ${Date.now()};\n` },
   },
   // ── HTTP thread ──────────────────────────────────────────────────────────
@@ -185,13 +185,13 @@ const ROWS: Row[] = [
     prelude: `const server = Bun.serve({ port: 0, fetch: () => new Promise(() => {}) }); data.url = server.url.href;`,
     worker: `fetch(workerData.url).catch(() => {});`,
     onExit: `server.stop(true);`,
-    ticket: "FetchTasklet.rs",
+    ticket: "FetchTasklet.zig",
   },
   // ── bundle thread ────────────────────────────────────────────────────────
   {
     name: "Bun.build",
     worker: `Bun.build({ entrypoints: [require("node:path").join(workerData.dir, "entry.ts")] });`,
-    ticket: "js_bundle_completion_task.rs",
+    ticket: "js_bundle_completion_task.zig",
     files: { "entry.ts": `export default 1;\n` },
   },
   // ── weak posters (no ticket): delivered while draining, or refused ───────
@@ -429,7 +429,7 @@ describe.skipIf(isWindows)("terminate() waits for work that cannot be cancelled"
       await pump(
         err,
         s => (stderr += s),
-        () => /taken at .*node_fs\.rs:\d+/.test(stderr),
+        () => /taken at .*node_fs\.zig:\d+/.test(stderr),
       );
       expect(stderr).toContain("ticket(s) still held off-thread");
     } else {

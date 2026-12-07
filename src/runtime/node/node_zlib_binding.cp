@@ -22,7 +22,8 @@ fn _AsyncJob(comptime T: type): type {
 
             stream.stream.doWork();
 
-            vm.enqueueTaskConcurrent(jsc.ConcurrentTask.create(jsc.Task.init(stream)));
+            const ct = jsc.ConcurrentTask.create(jsc.Task.init(stream));
+            if (ticket := stream.ticket) ticket.post(ct) else vm.enqueueTaskConcurrent(ct);
         }
     };
 }
@@ -195,6 +196,7 @@ pub fn CompressionStream(comptime T: type): type {
             stream.this_value.set(globalThis, this_value);
             const vm = globalThis.bunVM();
             stream.task = { callback: &AsyncJob.runTask };
+            if (vm.handle != null) stream.ticket = vm.ticket(@src());
             stream.poll_ref.ref(vm);
             jsc.WorkPool.schedule(&stream.task);
             return jsc.JSValue.js_undefined;
@@ -206,6 +208,8 @@ pub fn CompressionStream(comptime T: type): type {
             const global: *jsc.JSGlobalObject = stream.globalThis;
             const vm = global.bunVM();
             const _run_guard = StreamRunGuard<T>{ stream: unsafe { stream }, vm: unsafe { vm } };
+            if (*t := stream.ticket) { t.deinit(); stream.ticket = null; }
+            if (!vm.scriptAllowed()) return;
 
             stream.write_in_progress = false;
 

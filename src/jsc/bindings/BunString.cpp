@@ -96,11 +96,32 @@ extern "C" [[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue BunString__createUT
         if (length > WTF::String::MaxLength) [[unlikely]] {
             return Bun::ERR::STRING_TOO_LONG(scope, globalObject);
         }
-        return JSValue::encode(jsString(vm, WTF::String(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(ptr), length))));
+        std::span<Latin1Character> outPtr;
+        auto impl = WTF::StringImpl::tryCreateUninitialized(static_cast<unsigned int>(length), outPtr);
+        if (!impl) [[unlikely]] {
+            throwOutOfMemoryError(globalObject, scope);
+            return {};
+        }
+        memcpy(outPtr.data(), ptr, length);
+        return JSValue::encode(jsString(vm, WTF::String(WTF::move(impl))));
+    }
+
+    if (simdutf::validate_utf8(ptr, length)) {
+        size_t u16Length = simdutf::utf16_length_from_utf8(ptr, length);
+        if (u16Length > WTF::String::MaxLength) [[unlikely]] {
+            return Bun::ERR::STRING_TOO_LONG(scope, globalObject);
+        }
+        std::span<char16_t> outPtr;
+        auto impl = WTF::StringImpl::tryCreateUninitialized(static_cast<unsigned int>(u16Length), outPtr);
+        if (!impl) [[unlikely]] {
+            throwOutOfMemoryError(globalObject, scope);
+            return {};
+        }
+        RELEASE_ASSERT(simdutf::convert_utf8_to_utf16(ptr, length, outPtr.data()) == u16Length);
+        return JSValue::encode(jsString(vm, WTF::String(WTF::move(impl))));
     }
 
     auto str = WTF::String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const Latin1Character*>(ptr), length });
-    EXCEPTION_ASSERT(str.isNull() == !!scope.exception());
     if (str.isNull()) [[unlikely]] {
         throwOutOfMemoryError(globalObject, scope);
         return {};

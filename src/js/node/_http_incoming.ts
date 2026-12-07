@@ -454,6 +454,15 @@ const IncomingMessagePrototype = {
     // noop
   },
   setTimeout(msecs, callback) {
+    const socket = this.socket;
+    if (socket && !(socket instanceof FakeSocket)) {
+      socket.setTimeout(msecs);
+      if (callback !== undefined) {
+        this.on("timeout", callback);
+      }
+      return this;
+    }
+
     void this.take;
     const req = this[kHandle] || this[webRequestOrResponse];
 

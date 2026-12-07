@@ -191,7 +191,7 @@ export struct URL {
     }
 
     static fn joinNormalize(*out: []u8, prefix: string, dirname: string, basename: string, extname: string): string {
-        let buf: [u8; 2048] = undefined;
+        let buf: bun.PathBuffer = undefined;
 
         let path_parts: [string; 10] = undefined;
         let path_end: usize = 0;
@@ -241,7 +241,7 @@ export struct URL {
         basename: string,
         extname: string,
     )! {
-        let out: [u8; 2048] = undefined;
+        let out: bun.PathBuffer = undefined;
         const normalized_path = joinNormalize(&out, prefix, dirname, basename, extname);
 
         writer.print("{s}/{s}", .{ _.origin, normalized_path })?;
@@ -253,7 +253,7 @@ export struct URL {
         if (has_uplevels) {
             return std.fmt.allocPrint(allocator, "{s}/abs:{s}", .{ _.origin, absolute_path })?;
         } else {
-            let out: [u8; 2048] = undefined;
+            let out: bun.PathBuffer = undefined;
 
             const normalized_path = joinNormalize(&out, prefix, dirname, basename, extname);
             return std.fmt.allocPrint(allocator, "{s}/{s}", .{ _.origin, normalized_path })?;
@@ -706,8 +706,10 @@ export struct QueryStringMap {
 
             const name_hash: u64 = bun.hash(name_slice);
 
-            value.length = PercentEncoding.decode(Writer, writer, result.rawValue(scanner.pathname.pathname)) catch { continue; };
+            const value_slice = result.rawValue(scanner.pathname.pathname);
+            value.length = @as(u32, @truncate(value_slice.len));
             value.offset = buf_writer_pos;
+            writer.writeAll(value_slice)?;
             buf_writer_pos += value.length;
 
             list.appendAssumeCapacity(Param{ .name = name, .value = value, .name_hash = name_hash });
@@ -717,16 +719,24 @@ export struct QueryStringMap {
 
         while (result := scanner.query.next()) {
             if (list.len >= MAX_QUERY_STRING_PARAMS) break;
+            const pair_start_pos = buf_writer_pos;
             let list_slice = list.slice();
 
             let name = result.name;
             let value = result.value;
             let name_hash: u64 = 0;
             if (result.name_needs_decoding) {
-                name.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length]) catch { continue; };
+                name.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
                 name.offset = buf_writer_pos;
                 buf_writer_pos += name.length;
                 name_hash = bun.hash(buf.items[name.offset..][0..name.length]);
+                if (index := std.mem.indexOfScalar(u64, list_slice.items(.name_hash), name_hash)) {
+                    if (index < route_parameter_begin) {
+                        buf.items.len = pair_start_pos;
+                        buf_writer_pos = pair_start_pos;
+                        continue;
+                    }
+                }
             } else {
                 name_hash = bun.hash(result.rawName(scanner.query.query_string));
                 if (index := std.mem.indexOfScalar(u64, list_slice.items(.name_hash), name_hash)) {
@@ -736,13 +746,13 @@ export struct QueryStringMap {
 
                     name = list_slice.items(.name)[index];
                 } else {
-                    name.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length]) catch { continue; };
+                    name.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[name.offset..][0..name.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
                     name.offset = buf_writer_pos;
                     buf_writer_pos += name.length;
                 }
             }
 
-            value.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[value.offset..][0..value.length]) catch { continue; };
+            value.length = PercentEncoding.decode(Writer, writer, scanner.query.query_string[value.offset..][0..value.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
             value.offset = buf_writer_pos;
             buf_writer_pos += value.length;
 
@@ -811,15 +821,16 @@ export struct QueryStringMap {
         const writer = buf.writer();
         let buf_writer_pos: u32 = 0;
 
-        let list_slice = list.slice();
         const Writer = @TypeOf(writer);
         while (result := scanner.next()) {
             if (list.len >= MAX_QUERY_STRING_PARAMS) break;
+            const pair_start_pos = buf_writer_pos;
+            let list_slice = list.slice();
             let name = result.name;
             let value = result.value;
             let name_hash: u64 = 0;
             if (result.name_needs_decoding) {
-                name.length = PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length]) catch { continue; };
+                name.length = PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
                 name.offset = buf_writer_pos;
                 buf_writer_pos += name.length;
                 name_hash = bun.hash(buf.items[name.offset..][0..name.length]);
@@ -828,13 +839,13 @@ export struct QueryStringMap {
                 if (index := std.mem.indexOfScalar(u64, list_slice.items(.name_hash), name_hash)) {
                     name = list_slice.items(.name)[index];
                 } else {
-                    name.length = PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length]) catch { continue; };
+                    name.length = PercentEncoding.decode(Writer, writer, query_string[name.offset..][0..name.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
                     name.offset = buf_writer_pos;
                     buf_writer_pos += name.length;
                 }
             }
 
-            value.length = PercentEncoding.decode(Writer, writer, query_string[value.offset..][0..value.length]) catch { continue; };
+            value.length = PercentEncoding.decode(Writer, writer, query_string[value.offset..][0..value.length]) catch { buf.items.len = pair_start_pos; buf_writer_pos = pair_start_pos; continue; };
             value.offset = buf_writer_pos;
             buf_writer_pos += value.length;
 

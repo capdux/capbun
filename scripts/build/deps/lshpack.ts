@@ -21,7 +21,9 @@ const LSHPACK_COMMIT = "cf0f70dd10b352194c97448eb5d00b4aa484f531";
  * defines, and `provides.defines` below hands it to bun's sources, which
  * static_assert it. packages/h3blast has a Makefile of its own and repeats it.
  */
-export const lsxpackDefines = { LSXPACK_MAX_STRLEN: 0xffff_ffff }; // UINT32_MAX. A string would be quoted.
+export const lsxpackDefines = {
+  LSXPACK_MAX_STRLEN: 0xffff_ffff,
+}; // UINT32_MAX. A string would be quoted.
 
 export const lshpack: Dependency = {
   name: "lshpack",
@@ -68,8 +70,6 @@ export const lshpack: Dependency = {
   provides: cfg => ({
     libs: [],
     includes: cfg.windows || cfg.abi === "musl" ? [".", "compat/queue"] : ["."],
-    defines: Object.entries(lsxpackDefines).map(
-      ([name, value]) => `${name}=${value}`,
-    ),
+    defines: Object.entries(lsxpackDefines).map(([name, value]) => `${name}=${value}`),
   }),
 };

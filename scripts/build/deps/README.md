@@ -59,7 +59,11 @@ export const mydep: Dependency = {
   // Other kinds: `prebuilt` (download pre-compiled .a, e.g. WebKit default),
   // `local` (user manages vendor/<name>/ manually — only WebKit uses this
   // because its clone is too slow to automate), `in-tree` (source in src/).
-  source: () => ({ kind: "github-archive", repo: "owner/repo", commit: "..." }),
+  source: () => ({
+    kind: "github-archive",
+    repo: "owner/repo",
+    commit: "...",
+  }),
 
   // Optional: macro name for bun_dependency_versions.h (process.versions).
   // Omit if this dep shouldn't appear there.

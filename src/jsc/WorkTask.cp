@@ -91,7 +91,6 @@ pub fn WorkTask(comptime Context: type): type {
             const ct = _.concurrent_task.from(_, .manual_deinit);
             if (*t := _.ticket) {
                 t.post(ct);
-                _.ticket = null;
             } else {
                 _.event_loop.enqueueTaskConcurrent(ct);
             }

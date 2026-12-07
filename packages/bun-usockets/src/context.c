@@ -537,14 +537,9 @@ static inline void us_internal_init_connect_socket(struct us_socket_t *s,
     s->ssl_raw_tap = 0;
 }
 
-struct us_socket_t *us_socket_group_connect_resolved_dns(struct us_socket_group_t *group,
+static struct us_socket_t *us_internal_finish_connect_fd(struct us_socket_group_t *group,
         unsigned char kind, struct ssl_ctx_st *ssl_ctx,
-        struct sockaddr_storage *addr, int options, int socket_ext_size) {
-    LIBUS_SOCKET_DESCRIPTOR connect_socket_fd = bsd_create_connect_socket(addr, options);
-    if (connect_socket_fd == LIBUS_SOCKET_ERROR) {
-        return NULL;
-    }
-
+        LIBUS_SOCKET_DESCRIPTOR connect_socket_fd, int options, int socket_ext_size) {
     bsd_socket_nodelay(connect_socket_fd, 1);
 
     struct us_poll_t *p = us_create_poll(group->loop, 0, sizeof(struct us_socket_t) + socket_ext_size);
@@ -569,6 +564,17 @@ struct us_socket_t *us_socket_group_connect_resolved_dns(struct us_socket_group_
 
     us_internal_socket_group_link_socket(group, socket);
     return socket;
+}
+
+struct us_socket_t *us_socket_group_connect_resolved_dns(struct us_socket_group_t *group,
+        unsigned char kind, struct ssl_ctx_st *ssl_ctx,
+        struct sockaddr_storage *addr, int options, int socket_ext_size) {
+    LIBUS_SOCKET_DESCRIPTOR connect_socket_fd = bsd_create_connect_socket(addr, options);
+    if (connect_socket_fd == LIBUS_SOCKET_ERROR) {
+        return NULL;
+    }
+
+    return us_internal_finish_connect_fd(group, kind, ssl_ctx, connect_socket_fd, options, socket_ext_size);
 }
 
 static void init_addr_with_port(struct addrinfo* info, int port, struct sockaddr_storage *addr) {
@@ -662,6 +668,43 @@ void *us_socket_group_connect(struct us_socket_group_t *group, unsigned char kin
     Bun__addrinfo_set(ai_req, c);
 
     return c;
+}
+
+struct us_socket_t *us_socket_group_connect_fd(struct us_socket_group_t *group, unsigned char kind,
+        struct ssl_ctx_st *ssl_ctx, LIBUS_SOCKET_DESCRIPTOR fd, const char *host, int port, int options,
+        int socket_ext_size, int *has_dns_resolved) {
+    struct us_loop_t *loop = group->loop;
+    *has_dns_resolved = 0;
+
+    struct sockaddr_storage addr;
+    if (try_parse_ip(host, port, &addr)) {
+        *has_dns_resolved = 1;
+        if (bsd_connect_fd(fd, &addr) != 0) {
+            return NULL;
+        }
+        return us_internal_finish_connect_fd(group, kind, ssl_ctx, fd, options, socket_ext_size);
+    }
+
+    struct addrinfo_request *ai_req = NULL;
+    if (Bun__addrinfo_get(loop, host, (uint16_t)port, &ai_req) == 0) {
+        struct addrinfo_result *result = Bun__addrinfo_getRequestResult(ai_req);
+        if (!result->error && result->entries) {
+            init_addr_with_port(&result->entries->info, port, &addr);
+            *has_dns_resolved = 1;
+            int rc = bsd_connect_fd(fd, &addr);
+            Bun__addrinfo_freeRequest(ai_req, rc != 0);
+            if (rc != 0) {
+                return NULL;
+            }
+            return us_internal_finish_connect_fd(group, kind, ssl_ctx, fd, options, socket_ext_size);
+        }
+        Bun__addrinfo_freeRequest(ai_req, 1);
+    } else if (ai_req != NULL) {
+        Bun__addrinfo_cancel(ai_req, NULL);
+    }
+
+    bsd_close_socket(fd);
+    return NULL;
 }
 
 struct us_socket_t *us_socket_group_connect_unix(struct us_socket_group_t *group,

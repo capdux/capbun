@@ -5,6 +5,7 @@ const {
   checkShouldUseProxy,
   kWaitForProxyTunnel,
   filterEnvForProxies,
+  kBuiltInHttpsCreateConnection,
 } = require("internal/http");
 const { getLazy, kEmptyObject, once } = require("internal/shared");
 const { validateNumber, validateOneOf, validateString } = require("internal/validators");
@@ -145,9 +146,12 @@ function maybeEnableKeylog(this: Agent, eventName) {
       agent.emit("keylog", keylog, this);
     };
     // Existing sockets will start listening on keylog now.
-    const sockets = Object.values(this.sockets);
-    for (let i = 0; i < sockets.length; i++) {
-      sockets[i]!.on("keylog", this[kOnKeylog]);
+    const socketLists = Object.values(this.sockets);
+    for (let i = 0; i < socketLists.length; i++) {
+      const list = socketLists[i];
+      for (let j = 0; j < list.length; j++) {
+        list[j]!.on("keylog", this[kOnKeylog]);
+      }
     }
   }
 }
@@ -350,14 +354,21 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
   let req;
   if (this.requests[name]?.length) {
     $debug("removeSocket, have a request, make a socket");
-    req = this.requests[name][0];
+    req = this.requests[name].shift();
+    if (this.requests[name].length === 0) {
+      delete this.requests[name];
+    }
+    options = req[kRequestOptions] || options;
   } else {
     const keys = Object.keys(this.requests);
     for (let i = 0; i < keys.length; i++) {
       const prop = keys[i];
-      if (this.sockets[prop]?.length) break;
+      if (this.sockets[prop]?.length) continue;
       $debug("removeSocket, have a request with different origin, make a socket");
-      req = this.requests[prop][0];
+      req = this.requests[prop].shift();
+      if (this.requests[prop].length === 0) {
+        delete this.requests[prop];
+      }
       options = req[kRequestOptions];
       break;
     }
@@ -365,15 +376,74 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
 
   if (req && options) {
     req[kRequestOptions] = undefined;
-    this.createSocket(req, options, (err, socket) => {
-      if (err) {
-        handleSocketAfterProxy(err, req);
-        req.onSocket(null, err);
-        return;
-      }
+    const targetName = this.getName(options);
+    options._agentKey = targetName;
+    const hasCustomCreateSocket =
+      typeof this.createSocket === "function" && this.createSocket !== Agent.prototype.createSocket;
+    const hasCustomCreateConnection =
+      typeof this.createConnection === "function" &&
+      this.createConnection !== Agent.prototype.createConnection &&
+      !this.createConnection[kBuiltInHttpsCreateConnection];
+    try {
+      if (!hasCustomCreateSocket && hasCustomCreateConnection) {
+        let settled = false;
+        let socket;
+        const onSocketError = err => {
+          cleanupSocket();
+          onCreateConnection(err);
+        };
+        const cleanupSocket = () => {
+          if (socket && typeof socket.removeListener === "function") {
+            socket.removeListener("error", onSocketError);
+          }
+        };
+        const onCreateConnection = once((err, s) => {
+          settled = true;
+          cleanupSocket();
+          if (err) {
+            if (typeof req.onSocket === "function") {
+              req.onSocket(null, err);
+            } else {
+              handleSocketAfterProxy(err, req);
+            }
+            return;
+          }
+          if (s && typeof s === "object") {
+            this.sockets[targetName] ||= [];
+            this.sockets[targetName].push(s);
+            this.totalSocketCount++;
+            installListeners(this, s, options);
+          }
+          setRequestSocket(this, req, s);
+        });
+        socket = this.createConnection(options, onCreateConnection);
+        if (socket && !socket[kWaitForProxyTunnel]) {
+          onCreateConnection(null, socket);
+        }
+        if (!settled && socket && typeof socket.on === "function") {
+          socket.on("error", onSocketError);
+        }
+      } else {
+        this.createSocket(req, options, (err, socket) => {
+          if (err) {
+            if (typeof req.onSocket === "function") {
+              req.onSocket(null, err);
+            } else {
+              handleSocketAfterProxy(err, req);
+            }
+            return;
+          }
 
-      socket.emit("free");
-    });
+          setRequestSocket(this, req, socket);
+        });
+      }
+    } catch (err) {
+      if (typeof req.onSocket === "function") {
+        req.onSocket(null, err);
+      } else {
+        handleSocketAfterProxy(err, req);
+      }
+    }
   }
 };
 
@@ -456,4 +526,6 @@ export default {
     // This normalized from both --use-env-proxy and NODE_USE_ENV_PROXY settings.
     proxyEnv: process.env.NODE_USE_ENV_PROXY === "1" ? filterEnvForProxies(process.env) : undefined,
   }),
+  kRequestOptions,
+  installListeners,
 };

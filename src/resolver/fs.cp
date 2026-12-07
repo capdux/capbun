@@ -1108,11 +1108,38 @@ pub err RealFSModKeyError {
             }
         }
 
+pub struct ReentrantEntriesMutex {
+    inner: Mutex = {},
+    owner: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
+    depth: usize = 0,
+
+    fn lock(*_) {
+        const tid = @as(usize, @intCast(std.Thread.getCurrentId()));
+        if (_.owner.load(.acquire) == tid) {
+            _.depth += 1;
+            return;
+        }
+        _.inner.lock();
+        _.owner.store(tid, .release);
+        _.depth = 1;
+    }
+
+    fn unlock(*_) {
+        if (_.depth > 1) {
+            _.depth -= 1;
+            return;
+        }
+        _.depth = 0;
+        _.owner.store(0, .release);
+        _.inner.unlock();
+    }
+}
+
 pub struct RealFS {
         pub const EntriesOption = RealFSEntriesOption;
         pub const ModKey = RealFSModKey;
         pub const ModKeyError = RealFSModKeyError;
-        entries_mutex: Mutex = {},
+        entries_mutex: ReentrantEntriesMutex = {},
         entries: *RealFSEntriesOption.Map,
         cwd: string,
         file_limit: usize = 32,
@@ -1191,37 +1218,42 @@ pub struct RealFS {
         }
 
         fn entriesAt(*_, index: allocators.IndexType, generation: bun.Generation): (*EntriesOption)? {
-            let existing = _.entries.atIndex(index) ?? return null;
-            if (existing.* == .entries) {
-                if (existing.entries.generation < generation) {
-                    let handle = bun.openDirForIteration(FD.cwd(), existing.entries.dir).unwrap() catch e => {
+            if (generation > 0) {
+                _.entries_mutex.lock();
+                defer _.entries_mutex.unlock();
+                let existing = _.entries.atIndex(index) ?? return null;
+                if (existing.* == .entries) {
+                    if (existing.entries.generation < generation) {
+                        let handle = bun.openDirForIteration(FD.cwd(), existing.entries.dir).unwrap() catch e => {
+                            existing.entries.data.clearAndFree(bun.default_allocator);
+
+                            return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
+                        };
+                        const handle_guard = CloseGuard<@TypeOf(handle)>{ .ptr = &handle };
+                        * = handle_guard;
+
+                        const new_entry = RealFS.readdir(
+                            _,
+                            false,
+                            &existing.entries.data,
+                            existing.entries.dir,
+                            generation,
+                            handle.stdDir(),
+
+                            void,
+                            undefined,
+                        ) catch e => {
+                            existing.entries.data.clearAndFree(bun.default_allocator);
+                            return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
+                        };
                         existing.entries.data.clearAndFree(bun.default_allocator);
-
-                        return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
-                    };
-                    const handle_guard = CloseGuard<@TypeOf(handle)>{ .ptr = &handle };
-                    * = handle_guard;
-
-                    const new_entry = RealFS.readdir(
-                        _,
-                        false,
-                        &existing.entries.data,
-                        existing.entries.dir,
-                        generation,
-                        handle.stdDir(),
-
-                        void,
-                        undefined,
-                    ) catch e => {
-                        existing.entries.data.clearAndFree(bun.default_allocator);
-                        return _.readDirectoryError(existing.entries.dir, e) catch unreachable;
-                    };
-                    existing.entries.data.clearAndFree(bun.default_allocator);
-                    existing.entries.* = new_entry;
+                        existing.entries.* = new_entry;
+                    }
                 }
+                return existing;
             }
 
-            return existing;
+            return _.entries.atIndex(index);
         }
 
         static fn getDefaultTempDir(): string {
@@ -1265,6 +1297,8 @@ pub struct RealFS {
 
         /// Returns `true` if an entry was removed
         static fn bustEntriesCache(rfs: *RealFS, file_path: string): bool {
+            rfs.entries_mutex.lock();
+            defer rfs.entries_mutex.unlock();
             return rfs.entries.remove(file_path);
         }
 

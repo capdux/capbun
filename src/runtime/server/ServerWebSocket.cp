@@ -202,13 +202,22 @@ fn onMessage(
     loop.enter();
     const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
 
+    let msg_js: JSValue = .zero;
+    if (opcode == .text) {
+        msg_js = bun.String.createUTF8ForJS(globalObject, message) catch {
+            globalObject.clearException();
+            ws.forceClose(1011, "Received message that does not fit in memory");
+            return;
+        };
+    } else if (opcode == .binary) {
+        msg_js = _.binaryToJS(globalObject, message) catch .zero; // TODO: properly propagate exception upwards
+    } else {
+        unreachable;
+    }
+
     const arguments: [2]JSValue = [
         _.#this_value.tryGet() ?? .js_undefined,
-        switch (opcode) {
-            .text => bun.String.createUTF8ForJS(globalObject, message) catch .zero, // TODO: properly propagate exception upwards
-            .binary => _.binaryToJS(globalObject, message) catch .zero, // TODO: properly propagate exception upwards
-            else => unreachable,
-        },
+        msg_js,
     ];
 
     let corker = Corker{
@@ -1255,6 +1264,7 @@ fn terminate(
 
     _.#paused = false;
     _.#flags.closed = true;
+    _.#handler.active_connections = _.#handler.active_connections -| 1;
     _.websocket().close();
 
     return JSValue.js_undefined;

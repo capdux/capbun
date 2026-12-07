@@ -36,11 +36,14 @@ extern "C" uWS::HttpRequest* Request__getUWSRequest(void*);
 extern "C" void Request__setInternalEventCallback(void*, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" void Request__setTimeout(void*, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" bool NodeHTTPResponse__setTimeout(void*, EncodedJSValue, JSC::JSGlobalObject*);
+extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
+extern "C" void Bun__NodeHTTPResponse_setQueued(void* zigResponse, bool queued);
 extern "C" void Server__setIdleTimeout(EncodedJSValue, EncodedJSValue, JSC::JSGlobalObject*);
 extern "C" EncodedJSValue Server__setAppFlags(JSC::JSGlobalObject*, EncodedJSValue, bool require_host_header, bool use_strict_method_validation);
 extern "C" EncodedJSValue Server__setOnClientError(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setOnConnection(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setMaxHTTPHeaderSize(JSC::JSGlobalObject*, EncodedJSValue, uint64_t);
+extern "C" EncodedJSValue Server__setMaxHeadersCount(JSC::JSGlobalObject*, EncodedJSValue, uint64_t);
 extern "C" size_t BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
 
 static EncodedJSValue assignHeadersFromFetchHeaders(FetchHeaders& impl, JSObject* prototype, JSObject* objectValue, JSC::InternalFieldTuple* tuple, JSC::JSGlobalObject* globalObject, JSC::VM& vm)
@@ -403,6 +406,10 @@ static void assignOnNodeJSCompat(uWS::TemplatedApp<isSSL>* app)
         // the socket is adopted and might not be the same as the rawSocket
         socket->socket = rawSocket;
         socket->upgraded = true;
+        if (auto* res = socket->currentResponseObject.get(); res != nullptr && res->m_ctx != nullptr) {
+            Bun__NodeHTTPResponse_markDisplaced(res->m_ctx);
+        }
+        socket->clearPipelinedResponses();
     });
 }
 
@@ -458,7 +465,27 @@ static EncodedJSValue NodeHTTPServer__onRequest(
 
     if (currentSocketDataPtr) {
         auto* thisSocket = uncheckedDowncast<JSNodeHTTPServerSocket>(currentSocketDataPtr);
-        thisSocket->currentResponseObject.set(vm, thisSocket, nodeHTTPResponseObject);
+        bool isResponseActiveOnSocket = thisSocket->hasPipelinedResponses();
+        if (!isResponseActiveOnSocket) {
+            if (JSObject* duplex = thisSocket->m_duplex.get()) {
+                JSValue httpMessage = duplex->getIfPropertyExists(globalObject, Identifier::fromString(vm, "_httpMessage"_s));
+                RETURN_IF_EXCEPTION(scope, {});
+                if (httpMessage && !httpMessage.isUndefinedOrNull()) {
+                    isResponseActiveOnSocket = true;
+                }
+            }
+        }
+        if (isResponseActiveOnSocket) {
+            if (nodeHTTPResponseObject->m_ctx != nullptr) {
+                Bun__NodeHTTPResponse_setQueued(nodeHTTPResponseObject->m_ctx, true);
+            }
+            thisSocket->enqueuePipelinedResponse(vm, nodeHTTPResponseObject);
+        } else {
+            if (auto* prev = thisSocket->currentResponseObject.get(); prev != nullptr && prev->m_ctx != nullptr) {
+                Bun__NodeHTTPResponse_markDisplaced(prev->m_ctx);
+            }
+            thisSocket->currentResponseObject.set(vm, thisSocket, nodeHTTPResponseObject);
+        }
         args.append(thisSocket);
         args.append(jsBoolean(false));
         if (thisSocket->m_duplex) {
@@ -915,6 +942,33 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPSetServerIdleTimeout, (JSGlobalObject * globalObj
     return JSValue::encode(jsUndefined());
 }
 
+JSC_DEFINE_HOST_FUNCTION(jsHTTPSetServerMaxHeadersCount, (JSGlobalObject * globalObject, CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    ASSERT(callFrame->argumentCount() >= 2);
+    JSValue serverValue = callFrame->uncheckedArgument(0);
+    JSValue maxHeadersCount = callFrame->uncheckedArgument(1);
+
+    double maxHeadersCountNumber = maxHeadersCount.toNumber(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    uint64_t maxHeadersCountInt = 0;
+    if (!std::isnan(maxHeadersCountNumber) && maxHeadersCountNumber > 0) {
+        if (std::isinf(maxHeadersCountNumber) || maxHeadersCountNumber >= static_cast<double>(UINT64_MAX)) {
+            maxHeadersCountInt = 0;
+        } else {
+            maxHeadersCountInt = static_cast<uint64_t>(maxHeadersCountNumber);
+        }
+    }
+
+    Server__setMaxHeadersCount(globalObject, JSValue::encode(serverValue), maxHeadersCountInt);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    return JSValue::encode(jsUndefined());
+}
+
 JSC_DEFINE_HOST_FUNCTION(jsHTTPSetCustomOptions, (JSGlobalObject * globalObject, CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);
@@ -1077,6 +1131,9 @@ JSValue createNodeHTTPInternalBinding(Zig::GlobalObject* globalObject)
     obj->putDirect(
         vm, JSC::PropertyName(JSC::Identifier::fromString(vm, "setServerCustomOptions"_s)),
         JSC::JSFunction::create(vm, globalObject, 2, "setServerCustomOptions"_s, jsHTTPSetCustomOptions, ImplementationVisibility::Public), 0);
+    obj->putDirect(
+        vm, JSC::PropertyName(JSC::Identifier::fromString(vm, "setServerMaxHeadersCount"_s)),
+        JSC::JSFunction::create(vm, globalObject, 2, "setServerMaxHeadersCount"_s, jsHTTPSetServerMaxHeadersCount, ImplementationVisibility::Public), 0);
     obj->putDirect(
         vm, JSC::PropertyName(JSC::Identifier::fromString(vm, "Response"_s)),
         globalObject->JSResponseConstructor(), 0);

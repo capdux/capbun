@@ -22,7 +22,9 @@ export const picohttpparser: Dependency = {
     commit: PICOHTTPPARSER_COMMIT,
   }),
 
-  build: () => ({ kind: "none" }),
+  build: () => ({
+    kind: "none",
+  }),
 
   provides: () => ({
     libs: [],

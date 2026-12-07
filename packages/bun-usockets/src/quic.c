@@ -380,7 +380,10 @@ static void us_quic_udp_on_data(struct us_udp_socket_t *u, void *recvbuf, int np
 
 static void us_quic_udp_on_drain(struct us_udp_socket_t *u) {
     us_quic_listen_socket_t *ls = (us_quic_listen_socket_t *) us_udp_socket_user(u);
-    if (ls->ctx->engine) lsquic_engine_send_unsent_packets(ls->ctx->engine);
+    if (ls->ctx->engine) {
+        if (!ls->ctx->processing) lsquic_engine_send_unsent_packets(ls->ctx->engine);
+        else ls->ctx->pending_write_bytes = 1;
+    }
 }
 
 static void us_quic_udp_on_close(struct us_udp_socket_t *u) {
@@ -899,8 +902,12 @@ void us_quic_socket_context_shutdown(us_quic_socket_context_t *ctx) {
     /* GOAWAY every conn and flush; loop_post keeps ticking so in-flight
      * streams drain. New conns are rejected in on_new_conn while closing. */
     lsquic_engine_cooldown(ctx->engine);
-    lsquic_engine_send_unsent_packets(ctx->engine);
-    us_quic_process(ctx);
+    if (!ctx->processing) {
+        lsquic_engine_send_unsent_packets(ctx->engine);
+        us_quic_process(ctx);
+    } else {
+        ctx->pending_write_bytes = 1;
+    }
     /* Nothing to drain — release the UDP fd now so the loop can exit. */
     if (ctx->conn_count == 0) {
         while (ctx->listeners) us_udp_socket_close(ctx->listeners->udp);

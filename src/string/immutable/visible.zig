@@ -131,18 +131,18 @@ pub inline fn width(self: GraphemeState) usize {
                 return 2;
             }
             if ((s.vs15 or s.vs16)) {
+                if ((s.base_width == 0)) {
+                    return 0;
+                }
                 if ((s.base_width == 2)) {
                     return 2;
                 }
                 if (s.vs16) {
                     const cp = self.first_cp;
-                    if (((((cp >= 48) and (cp <= 57)) or (cp == 35)) or (cp == 42))) {
-                        return 1;
+                    if ((s.emoji_base and (!((((cp >= 48) and (cp <= 57)) or (cp == 35)) or (cp == 42))))) {
+                        return 2;
                     }
-                    if ((cp < 128)) {
-                        return 1;
-                    }
-                    return 2;
+                    return s.base_width;
                 }
                 return 1;
             }
@@ -150,6 +150,9 @@ pub inline fn width(self: GraphemeState) usize {
     }
 
 pub fn isEmojiBase(cp: u32) bool {
+            if (((cp == 169) or (cp == 174))) {
+                return true;
+            }
             if ((cp < 8252)) {
                 return false;
             }
@@ -184,7 +187,7 @@ pub fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool) usize {
     }
 
 pub fn utf8(input: []const u8) usize {
-            return visible.visibleUTF8WidthFn(input, visible.visibleLatin1WidthExcludeANSIColors);
+            return visible.visibleUTF8WidthFn(input, true);
     }
 
 pub fn utf16(input: []const u16, ambiguousAsWide: bool) usize {
@@ -207,7 +210,7 @@ pub fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool) usize {
     }
 
 pub fn utf8(input: []const u8) usize {
-            return visible.visibleUTF8WidthFn(input, visible.visibleLatin1Width);
+            return visible.visibleUTF8WidthFn(input, false);
     }
 
 pub fn utf16(input: []const u16, ambiguousAsWide: bool) usize {
@@ -371,6 +374,38 @@ pub fn scanCsiTermU8(slice: []const u8) ?usize {
             return null;
     }
 
+pub fn scanCsiTermU16(slice: []const u16) ?usize {
+            const stride: i32 = 8;
+            const MaskInt = u8;
+            _ = &MaskInt;
+            var i: usize = 0;
+            _ = &i;
+            const lo: @Vector(stride, u16) = @splat(64);
+            const range: @Vector(stride, u16) = @splat((126 - 64));
+            const esc_v: @Vector(stride, u16) = @splat(27);
+            const can_v: @Vector(stride, u16) = @splat(24);
+            const sub_v: @Vector(stride, u16) = @splat(26);
+            while (((slice.len - i) >= stride)) : (i = (i + stride)) {
+                const chunk: @Vector(stride, u16) = (blk: {
+                break :blk (slice[i..][0..stride]).*;
+
+});
+                const shifted = (chunk -% lo);
+                const hit = ((((shifted <= range) | (chunk == esc_v)) | (chunk == can_v)) | (chunk == sub_v));
+                const mask: MaskInt = @bitCast(@as(@Vector(stride, u1), @bitCast(hit)));
+                if ((mask != 0)) {
+                    return (i + @ctz(mask));
+                }
+            }
+            while ((i < slice.len)) : (i = (i + 1)) {
+                const c = slice[@as(usize, @intCast(i))];
+                if ((((((c -% 64) <= (126 - 64)) or (c == 27)) or (c == 24)) or (c == 26))) {
+                    return i;
+                }
+            }
+            return null;
+    }
+
 pub fn visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input_: []const u8, ambiguousAsWide: bool) usize {
             return visibleLatin1WidthExcludeANSIColorsImpl(input_, ambiguousAsWide);
     }
@@ -380,27 +415,48 @@ pub fn visibleLatin1WidthExcludeANSIColors(input_: anytype) usize {
     }
 
 pub fn visibleLatin1WidthExcludeANSIColorsImpl(input_: anytype, ambiguousAsWide: bool) usize {
+            var st: AnsiSeqState = .none;
+            _ = &st;
+            return visibleLatin1WidthExcludeANSIColorsStateful(input_, (&st), ambiguousAsWide);
+    }
+
+pub fn visibleLatin1WidthExcludeANSIColorsStateful(input_: []const u8, state_ptr: *AnsiSeqState, ambiguousAsWide: bool) usize {
             var length: usize = 0;
             _ = &length;
             var input = input_;
             _ = &input;
-            while (scanLaneAnyOf(u8, (&ansi_introducers_u8), input)) |i| {
-                length = (length + visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide));
-                input = input[i..];
-                var state: AnsiSeqState = (switch (input[0]) {
+            var resumed = (state_ptr.* != .none);
+            _ = &resumed;
+            while (true) {
+                var state: AnsiSeqState = undefined;
+                _ = &state;
+                if (resumed) {
+                    state = state_ptr.*;
+                    resumed = false;
+                } else {
+                    if (scanLaneAnyOf(u8, (&ansi_introducers_u8), input)) |i| {
+                        _ = &i;
+                        length = (length + visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide));
+                        input = input[i..];
+                        state = (switch (input[0]) {
 27 => .got_esc,
 155 => .in_csi,
 157 => .in_osc,
 else => .need_st,
 });
-                _ = &state;
-                if ((state != .got_esc)) {
-                    input = input[1..];
+                        if ((state != .got_esc)) {
+                            input = input[1..];
+                        }
+                    } else {
+                        state_ptr.* = .none;
+                        break;
+                    }
                 }
                 while (true) {
                     switch (state) {
 .got_esc => {
 if ((input.len < 2)) {
+                        state_ptr.* = .got_esc;
                         return length;
                     }
                     const c = input[1];
@@ -426,15 +482,8 @@ input = input[2..];
                     state = .need_st;
 },
 32...47 => {
-if ((input.len < 3)) {
-                        return length;
-                    }
-                    if ((input[2] == 27)) {
-                        input = input[2..];
-                        continue;
-                    }
-                    input = input[3..];
-                    break;
+input = input[2..];
+                    state = .in_nf;
 },
 else => {
 if (((c >= 48) and (c <= 126))) {
@@ -445,6 +494,19 @@ if (((c >= 48) and (c <= 126))) {
                     break;
 },
 }
+},
+.in_nf => {
+if ((input.len == 0)) {
+                        state_ptr.* = .in_nf;
+                        return length;
+                    }
+                    const c = input[0];
+                    if ((c == 27)) {
+                        state = .got_esc;
+                    } else {
+                        input = input[1..];
+                        break;
+                    }
 },
 .in_csi => {
 if (scanCsiTermU8(input)) |t| {
@@ -457,6 +519,7 @@ if (scanCsiTermU8(input)) |t| {
                             break;
                         }
                     } else {
+                        state_ptr.* = .in_csi;
                         return length;
                     }
 },
@@ -476,33 +539,88 @@ const found = (if ((state == .in_osc)) scanLaneAnyOf(u8, (&osc_terms_u8), input)
                             break;
                         }
                     } else {
+                        state_ptr.* = (if ((state == .in_osc)) .in_osc else .need_st);
                         return length;
                     }
 },
+.none => {
+_ = unreachable;
+},
 }
                 }
+                state_ptr.* = .none;
             }
             length = (length + visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide));
             return length;
     }
 
-pub fn visibleUTF8WidthFn(input: []const u8, comptime asciiFn: anytype) usize {
+pub fn visibleUTF8WidthFn(input: []const u8, comptime exclude_ansi: bool) usize {
             var bytes = input;
             _ = &bytes;
             var len: usize = 0;
             _ = &len;
+            var ansi_state: AnsiSeqState = .none;
+            _ = &ansi_state;
             while (bun.strings.firstNonASCII(bytes)) |i| {
-                len = (len + asciiFn(bytes[0..i]));
+                if (comptime exclude_ansi) {
+                    len = (len + visibleLatin1WidthExcludeANSIColorsStateful(bytes[0..i], (&ansi_state), false));
+                } else {
+                    len = (len + visibleLatin1Width(bytes[0..i]));
+                }
                 const this_chunk = bytes[i..];
                 const byte = this_chunk[0];
                 const skip = bun.strings.wtf8ByteSequenceLengthWithInvalid(byte);
                 const avail = @min((if (comptime @typeInfo(@TypeOf(skip)) == .@"enum") cp_cast_int(usize, @intFromEnum(skip)) else cp_cast_int(usize, skip)), this_chunk.len);
                 const cp_bytes: [4]u8 = .{ byte, (if ((avail > 1)) this_chunk[1] else 0), (if ((avail > 2)) this_chunk[2] else 0), (if ((avail > 3)) this_chunk[3] else 0) };
                 const cp = (if ((skip > 1)) decodeWTF8RuneTMultibyte((&cp_bytes), skip, u32, unicode_replacement) else unicode_replacement);
-                len = (len + (if (comptime @typeInfo(@TypeOf(visibleCodepointWidth(cp, false))) == .@"enum") cp_cast_int(usize, @intFromEnum(visibleCodepointWidth(cp, false))) else cp_cast_int(usize, visibleCodepointWidth(cp, false))));
                 bytes = bytes[@min((i + skip), bytes.len)..];
+                if (comptime exclude_ansi) {
+                    if ((ansi_state != .none)) {
+                        switch (ansi_state) {
+.in_osc, .need_st => {
+if ((cp == 156)) {
+                            ansi_state = .none;
+                        }
+                        continue;
+},
+.in_csi, .in_nf => {
+ansi_state = .none;
+                        continue;
+},
+.got_esc => {
+ansi_state = .none;
+                        if ((cp == 156)) {
+                            continue;
+                        }
+},
+.none => {
+_ = unreachable;
+},
+}
+                    } else {
+                        if ((cp == 155)) {
+                            ansi_state = .in_csi;
+                            continue;
+                        } else {
+                            if ((cp == 157)) {
+                                ansi_state = .in_osc;
+                                continue;
+                            } else {
+                                if (((((cp == 144) or (cp == 152)) or (cp == 158)) or (cp == 159))) {
+                                    ansi_state = .need_st;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+                len = (len + (if (comptime @typeInfo(@TypeOf(visibleCodepointWidth(cp, false))) == .@"enum") cp_cast_int(usize, @intFromEnum(visibleCodepointWidth(cp, false))) else cp_cast_int(usize, visibleCodepointWidth(cp, false))));
             }
-            len = (len + asciiFn(bytes));
+            if (comptime exclude_ansi) {
+                len = (len + visibleLatin1WidthExcludeANSIColorsStateful(bytes, (&ansi_state), false));
+            } else {
+                len = (len + visibleLatin1Width(bytes));
+            }
             return len;
     }
 
@@ -563,12 +681,16 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
             _ = &saw_csi;
             var saw_osc = false;
             _ = &saw_osc;
+            var need_st = false;
+            _ = &need_st;
+            var saw_nf = false;
+            _ = &saw_nf;
             var stretch_len: usize = 0;
             _ = &stretch_len;
             while (true) {
                 {
                     const idx = ((firstNonASCII16(input)) orelse (input.len));
-                    if (((((idx > 0) and (!saw_1b)) and (!saw_csi)) and (!saw_osc))) {
+                    if (((((((idx > 0) and (!saw_1b)) and (!saw_csi)) and (!saw_osc)) and (!need_st)) and (!saw_nf))) {
                         const bulk_end = (if (exclude_ansi_colors) ((strings.indexOfChar16Usize(input[0..idx], 27)) orelse (idx)) else idx);
                         if ((bulk_end > 0)) {
                             if ((grapheme_state.s.count > 0)) {
@@ -597,9 +719,9 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                     while ((j < idx)) {
                         if (saw_csi) {
                             const sub = input[j..idx];
-                            if (scanLaneInRange(u16, 64, 126, sub)) |t| {
+                            if (scanCsiTermU16(sub)) |t| {
                                 _ = &t;
-                                saw_1b = false;
+                                saw_1b = (sub[@as(usize, @intCast(t))] == 27);
                                 saw_csi = false;
                                 stretch_len = 0;
                                 prev = sub[@as(usize, @intCast(t))];
@@ -611,27 +733,33 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                             }
                             break;
                         }
-                        if (saw_osc) {
+                        if ((saw_osc or need_st)) {
                             const sub = input[j..idx];
-                            if (scanLaneAnyOf(u16, (&osc_terms_u16), sub)) |t| {
+                            const found = (if (saw_osc) scanLaneAnyOf(u16, (&osc_terms_u16), sub) else scanLaneAnyOf(u16, (&st_terms_u16), sub));
+                            if (found) |t| {
                                 _ = &t;
                                 const term = sub[@as(usize, @intCast(t))];
-                                if ((term == 7)) {
+                                if ((((term == 7) or (term == 24)) or (term == 26))) {
                                     saw_1b = false;
                                     saw_osc = false;
+                                    need_st = false;
                                     stretch_len = 0;
-                                    prev = 7;
+                                    prev = term;
                                     j = (j + (t + 1));
                                     continue;
                                 }
                                 if (((((j + t) + 1) < idx) and (input[@as(usize, @intCast(((j + t) + 1)))] == 92))) {
                                     saw_1b = false;
                                     saw_osc = false;
+                                    need_st = false;
                                     stretch_len = 0;
                                     prev = 92;
                                     j = (j + (t + 2));
                                     continue;
                                 }
+                                saw_osc = false;
+                                need_st = false;
+                                saw_1b = true;
                                 prev = 27;
                                 j = (j + (t + 1));
                                 continue;
@@ -641,6 +769,18 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                             }
                             break;
                         }
+                        if (saw_nf) {
+                            const c: u32 = input[@as(usize, @intCast(j))];
+                            j = (j + 1);
+                            prev = c;
+                            if ((c == 27)) {
+                                saw_nf = false;
+                                saw_1b = true;
+                            } else {
+                                saw_nf = false;
+                            }
+                            continue;
+                        }
                         const cp: u32 = input[@as(usize, @intCast(j))];
                         j = (j + 1);
                         defer {
@@ -648,23 +788,47 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                         }
                         if (saw_1b) {
                             if ((cp == 91)) {
+                                saw_1b = false;
                                 saw_csi = true;
                                 stretch_len = 0;
                                 continue;
                             } else {
                                 if ((cp == 93)) {
+                                    saw_1b = false;
                                     saw_osc = true;
                                     stretch_len = 0;
                                     continue;
                                 } else {
-                                    if ((cp == 27)) {
+                                    if (((((cp == 80) or (cp == 88)) or (cp == 94)) or (cp == 95))) {
+                                        saw_1b = false;
+                                        need_st = true;
+                                        stretch_len = 0;
                                         continue;
+                                    } else {
+                                        if ((cp == 27)) {
+                                            continue;
+                                        } else {
+                                            if (((cp == 24) or (cp == 26))) {
+                                                saw_1b = false;
+                                                continue;
+                                            } else {
+                                                if (((cp >= 32) and (cp <= 47))) {
+                                                    saw_1b = false;
+                                                    saw_nf = true;
+                                                    continue;
+                                                } else {
+                                                    if (((cp >= 48) and (cp <= 126))) {
+                                                        saw_1b = false;
+                                                        continue;
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            len = (len + (if (comptime @typeInfo(@TypeOf(visibleCodepointWidth(cp, ambiguousAsWide))) == .@"enum") cp_cast_int(usize, @intFromEnum(visibleCodepointWidth(cp, ambiguousAsWide))) else cp_cast_int(usize, visibleCodepointWidth(cp, ambiguousAsWide))));
                             saw_1b = false;
-                            continue;
+                            j = (j - 1);
                         }
                         if (((!exclude_ansi_colors) or (cp != 27))) {
                             if (prev_visible) |prev_| {
@@ -685,7 +849,7 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                         saw_1b = true;
                         continue;
                     }
-                    if (((!saw_csi) and (!saw_osc))) {
+                    if (((((!saw_csi) and (!saw_osc)) and (!need_st)) and (!saw_nf))) {
                         len = (len + stretch_len);
                     }
                     stretch_len = 0;
@@ -705,27 +869,51 @@ pub fn visibleUTF16WidthFn(input_: []const u16, exclude_ansi_colors: bool, ambig
                 defer {
                 prev = cp;
                 }
-                if (saw_osc) {
-                    if (((cp == 7) or (cp == 156))) {
+                if ((saw_osc or need_st)) {
+                    if (((saw_osc and (cp == 7)) or (cp == 156))) {
                         saw_1b = false;
                         saw_osc = false;
+                        need_st = false;
                         stretch_len = 0;
                     }
                     continue;
                 }
                 if (saw_csi) {
-                    saw_1b = false;
-                    saw_csi = true;
-                    stretch_len = 0;
+                    if ((cp == 156)) {
+                        saw_1b = false;
+                        saw_csi = false;
+                        stretch_len = 0;
+                    }
+                    continue;
+                }
+                if (saw_nf) {
+                    saw_nf = false;
                     continue;
                 }
                 if (saw_1b) {
                     saw_1b = false;
+                    if ((cp == 156)) {
+                        continue;
+                    }
                 }
-                if ((exclude_ansi_colors and (cp == 155))) {
-                    saw_csi = true;
-                    stretch_len = 0;
-                    continue;
+                if (exclude_ansi_colors) {
+                    if ((cp == 155)) {
+                        saw_csi = true;
+                        stretch_len = 0;
+                        continue;
+                    } else {
+                        if ((cp == 157)) {
+                            saw_osc = true;
+                            stretch_len = 0;
+                            continue;
+                        } else {
+                            if (((((cp == 144) or (cp == 152)) or (cp == 158)) or (cp == 159))) {
+                                need_st = true;
+                                stretch_len = 0;
+                                continue;
+                            }
+                        }
+                    }
                 }
                 if (prev_visible) |prev_| {
                     _ = &prev_;
@@ -767,42 +955,68 @@ pub fn utf8IndexAtWidthExcludeANSI(input_: []const u8, max_width: usize) usize {
                 if ((input.len < 2)) {
                     return input_.len;
                 }
-                if ((input[1] == 91)) {
-                    if ((input.len < 3)) {
-                        return input_.len;
-                    }
-                    input = input[2..];
-                    if (scanLaneInRange(u8, 64, 126, input)) |t| {
-                        _ = &t;
-                        input = input[(t + 1)..];
+                const c = input[1];
+                switch (c) {
+27 => {
+input = input[1..];
+},
+24, 26, 156 => {
+input = input[2..];
+},
+'[' => {
+input = input[2..];
+                if (scanCsiTermU8(input)) |t| {
+                    _ = &t;
+                    if ((input[@as(usize, @intCast(t))] == 27)) {
+                        input = input[t..];
                     } else {
-                        return input_.len;
+                        input = input[(t + 1)..];
                     }
                 } else {
-                    if ((input[1] == 93)) {
-                        input = input[2..];
-                        while (true) {
-                            if (scanLaneAnyOf(u8, (&osc_terms_u8), input)) |t| {
-                                _ = &t;
-                                const term = input[@as(usize, @intCast(t))];
-                                if (((((term == 7) or (term == 156)) or (term == 24)) or (term == 26))) {
-                                    input = input[(t + 1)..];
-                                    break;
-                                }
-                                if ((((t + 1) < input.len) and (input[@as(usize, @intCast((t + 1)))] == 92))) {
-                                    input = input[(t + 2)..];
-                                    break;
-                                }
-                                input = input[(t + 1)..];
-                            } else {
-                                input = input[input.len..];
+                    return input_.len;
+                }
+},
+']', 'P', 'X', '^', '_' => {
+const is_osc = (c == 93);
+                input = input[2..];
+                while (true) {
+                    const found = (if (is_osc) scanLaneAnyOf(u8, (&osc_terms_u8), input) else scanLaneAnyOf(u8, (&st_terms_u8), input));
+                    if (found) |t| {
+                        _ = &t;
+                        const term = input[@as(usize, @intCast(t))];
+                        if ((term == 27)) {
+                            if ((((t + 1) < input.len) and (input[@as(usize, @intCast((t + 1)))] == 92))) {
+                                input = input[(t + 2)..];
                                 break;
                             }
+                            input = input[t..];
+                            break;
                         }
+                        input = input[(t + 1)..];
+                        break;
                     } else {
-                        input = input[1..];
+                        input = input[input.len..];
+                        break;
                     }
                 }
+},
+32...47 => {
+input = input[2..];
+                while ((((input.len > 0) and (input[0] >= 32)) and (input[0] <= 47))) {
+                    input = input[1..];
+                }
+                if (((input.len > 0) and (input[0] != 27))) {
+                    input = input[1..];
+                }
+},
+else => {
+if (((c >= 48) and (c <= 126))) {
+                    input = input[2..];
+                } else {
+                    input = input[1..];
+                }
+},
+}
             }
             const run_start = (blk: {
             break :blk (@intFromPtr(input.ptr) - @intFromPtr(input_.ptr));
@@ -861,12 +1075,15 @@ pub fn utf8WalkRun(input: []const u8, start: usize, len: usize, max_width: usize
 const osc_terms_u8: [5]u8 = .{ 7, 156, 27, 24, 26 };
 const st_terms_u8: [4]u8 = .{ 156, 27, 24, 26 };
 const ansi_introducers_u8: [7]u8 = .{ 27, 144, 152, 155, 157, 158, 159 };
-const osc_terms_u16: [2]u16 = .{ 7, 27 };
+const osc_terms_u16: [4]u16 = .{ 7, 27, 24, 26 };
+const st_terms_u16: [3]u16 = .{ 27, 24, 26 };
 const AnsiSeqState = enum {
+    none,
     got_esc,
     in_csi,
     in_osc,
     need_st,
+    in_nf,
 };
 const strings = bun.strings;
 const decodeWTF8RuneTMultibyte = strings.decodeWTF8RuneTMultibyte;
@@ -959,11 +1176,20 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
         if (((cp >= 119155) and (cp <= 119162))) {
             return true;
         }
+        if (((cp >= 113824) and (cp <= 113827))) {
+            return true;
+        }
         if (((cp >= 917504) and (cp <= 917631))) {
             return true;
         }
         if (((cp >= 917760) and (cp <= 917999))) {
             return true;
+        }
+        if ((cp >= 1155)) {
+            return (switch (cp) {
+1155...1161, 1425...1469, 1471, 1473...1474, 1476...1477, 1479, 1552...1562, 1611...1631, 1648, 1750...1756, 1759...1764, 1767...1768, 1770...1773, 1809, 1840...1866, 1958...1968, 2027...2035, 2045, 2070...2073, 2075...2083, 2085...2087, 2089...2093, 2137...2139, 2200...2207, 2250...2273, 2275...2306, 2362, 2364, 2369...2376, 2381, 2385...2391, 2402...2403, 2433, 2492, 2497...2500, 2509, 2530...2531, 2558, 2561...2562, 2620, 2625...2626, 2631...2632, 2635...2637, 2641, 2672...2673, 2677, 2689...2690, 2748, 2753...2757, 2759...2760, 2765, 2786...2787, 2810...2815, 2817, 2876, 2879, 2881...2884, 2893, 2901...2902, 2914...2915, 2946, 3008, 3021, 3072, 3076, 3132, 3134...3136, 3142...3144, 3146...3149, 3157...3158, 3170...3171, 3201, 3260, 3263, 3270, 3276...3277, 3298...3299, 3328...3329, 3387...3388, 3393...3396, 3405, 3426...3427, 3457, 3530, 3538...3540, 3542, 3864...3865, 3893, 3895, 3897, 3953...3966, 3968...3972, 3974...3975, 3981...3991, 3993...4028, 4038, 4141...4144, 4146...4151, 4153...4154, 4157...4158, 4184...4185, 4190...4192, 4209...4212, 4226, 4229...4230, 4237, 4253, 4957...4959, 5906...5908, 5938...5939, 5970...5971, 6002...6003, 6068...6069, 6071...6077, 6086, 6089...6099, 6109, 6277...6278, 6313, 6432...6434, 6439...6440, 6450, 6457...6459, 6679...6680, 6683, 6742, 6744...6750, 6752, 6754, 6757...6764, 6771...6780, 6783, 6912...6915, 6964, 6966...6970, 6972, 6978, 7019...7027, 7040...7041, 7074...7077, 7080...7081, 7083...7085, 7142, 7144...7145, 7149, 7151...7153, 7212...7219, 7222...7223, 7376...7378, 7380...7392, 7394...7400, 7405, 7412, 7416...7417, 11503...11505, 11647, 11744...11775, 12330...12333, 42607...42610, 42612...42621, 42654...42655, 42736...42737, 43010, 43014, 43019, 43045...43046, 43052, 43204...43205, 43232...43249, 43263, 43302...43309, 43335...43345, 43392...43394, 43443, 43446...43449, 43452...43453, 43493, 43561...43566, 43569...43570, 43573...43574, 43587, 43596, 43644, 43696, 43698...43700, 43703...43704, 43710...43711, 43713, 43756...43757, 43766, 44005, 44008, 44013, 64286, 66045, 66272, 66422...66426, 68097...68099, 68101...68102, 68108...68111, 68152...68154, 68159, 68325...68326, 68900...68903, 69291...69292, 69373...69375, 69446...69456, 69506...69509, 69633, 69688...69702, 69744, 69747...69748, 69759...69761, 69811...69814, 69817...69818, 69826, 69888...69890, 69927...69931, 69933...69940, 70003, 70016...70017, 70070...70078, 70089...70092, 70095, 70191...70193, 70196, 70198...70199, 70206, 70209, 70367, 70371...70378, 70400...70401, 70459...70460, 70464, 70502...70508, 70512...70516, 70712...70719, 70722...70724, 70726, 70750, 70835...70840, 70842, 70847...70848, 70850...70851, 71090...71093, 71100...71101, 71103...71104, 71132...71133, 71219...71226, 71229, 71231...71232, 71339, 71341, 71344...71349, 71351, 71453...71455, 71458...71461, 71463...71467, 71727...71735, 71737...71738, 71995...71996, 71998, 72003, 72148...72151, 72154...72155, 72160, 72193...72202, 72243...72248, 72251...72254, 72263, 72273...72278, 72281...72283, 72330...72342, 72344...72345, 72752...72758, 72760...72765, 72767, 72850...72871, 72874...72880, 72882...72883, 72885...72886, 73009...73014, 73018, 73020...73021, 73023...73029, 73031, 73104...73105, 73109, 73111, 73459...73460, 73472...73473, 73526...73530, 73536, 73538, 78912, 78919...78933, 92912...92916, 92976...92982, 94031, 94095...94098, 94180, 113821...113822, 118528...118573, 118576...118598, 119143...119145, 119163...119170, 119173...119179, 119210...119213, 119362...119364, 121344...121398, 121403...121452, 121461, 121476, 121499...121503, 121505...121519, 122880...122886, 122888...122904, 122907...122913, 122915...122916, 122918...122922, 123023, 123184...123190, 123566, 123628...123631, 124140...124143, 125136...125142, 125252...125258 => true,
+else => false,
+});
         }
         return false;
 }
@@ -973,7 +1199,7 @@ pub fn isFullWidthCodepointType(comptime T: type, cp: T) bool {
             return false;
         }
         return (switch (cp) {
-4352...4447, 8986...8987, 9001, 9002, 9193...9196, 9200, 9203, 9725...9726, 9748...9749, 9800...9811, 9855, 9875, 9889, 9898...9899, 9917...9918, 9924...9925, 9934, 9940, 9962, 9970...9971, 9973, 9978, 9981, 9989, 9994...9995, 10024, 10060, 10062, 10067...10069, 10071, 10133...10135, 10160, 10175, 11035...11036, 11088, 11093, 11904...11929, 11931...12019, 12032...12245, 12272...12287, 12288, 12289...12291, 12292, 12293, 12294, 12295, 12296, 12297, 12298, 12299, 12300, 12301, 12302, 12303, 12304, 12305, 12306...12307, 12308, 12309, 12310, 12311, 12312, 12313, 12314, 12315, 12316, 12317, 12318...12319, 12320, 12321...12329, 12330...12333, 12334...12335, 12336, 12337...12341, 12342...12343, 12344...12346, 12347, 12348, 12349, 12350, 12353...12438, 12441...12442, 12443...12444, 12445...12446, 12447, 12448, 12449...12538, 12539, 12540...12542, 12543, 12549...12591, 12593...12686, 12688...12689, 12690...12693, 12694...12703, 12704...12735, 12736...12771, 12783, 12784...12799, 12800...12830, 12832...12841, 12842...12871, 12880, 12881...12895, 12896...12927, 12928...12937, 12938...12976, 12977...12991, 12992...13055, 13056...13311, 13312...19903, 19968...40959, 40960...40980, 40981, 40982...42124, 42128...42182, 43360...43388, 44032...55203, 63744...64109, 64110...64111, 64112...64217, 64218...64255, 65040...65046, 65047, 65048, 65049, 65072, 65073...65074, 65075...65076, 65077, 65078, 65079, 65080, 65081, 65082, 65083, 65084, 65085, 65086, 65087, 65088, 65089, 65090, 65091, 65092, 65093...65094, 65095, 65096, 65097...65100, 65101...65103, 65104...65106, 65108...65111, 65112, 65113, 65114, 65115, 65116, 65117, 65118, 65119...65121, 65122, 65123, 65124...65126, 65128, 65129, 65130...65131, 65281...65283, 65284, 65285...65287, 65288, 65289, 65290, 65291, 65292, 65293, 65294...65295, 65296...65305, 65306...65307, 65308...65310, 65311...65312, 65313...65338, 65339, 65340, 65341, 65342, 65343, 65344, 65345...65370, 65371, 65372, 65373, 65374, 65375, 65376, 65504...65505, 65506, 65507, 65508, 65509...65510, 94176...94177, 94178, 94179, 94180, 94192...94193, 94208...100343, 100352...101119, 101120...101589, 101632...101640, 110576...110579, 110581...110587, 110589...110590, 110592...110847, 110848...110882, 110898, 110928...110930, 110933, 110948...110951, 110960...111355, 126980, 127183, 127374, 127377...127386, 127488...127490, 127504...127547, 127552...127560, 127568...127569, 127584...127589, 127744...127776, 127789...127797, 127799...127868, 127870...127891, 127904...127946, 127951...127955, 127968...127984, 127988, 127992...127994, 127995...127999, 128000...128062, 128064, 128066...128252, 128255...128317, 128331...128334, 128336...128359, 128378, 128405...128406, 128420, 128507...128511, 128512...128591, 128640...128709, 128716, 128720...128722, 128725...128727, 128732...128735, 128747...128748, 128756...128764, 128992...129003, 129008, 129292...129338, 129340...129349, 129351...129535, 129648...129660, 129664...129672, 129680...129725, 129727...129733, 129742...129755, 129760...129768, 129776...129784, 131072...173791, 173792...173823, 173824...177977, 177978...177983, 177984...178205, 178206...178207, 178208...183969, 183970...183983, 183984...191456, 191457...191471, 191472...192093, 192094...194559, 194560...195101, 195102...195103, 195104...196605, 196608...201546, 201547...201551, 201552...205743, 205744...262141 => true,
+4352...4447, 8986...8987, 9001, 9002, 9193...9196, 9200, 9203, 9725...9726, 9748...9749, 9776...9783, 9800...9811, 9855, 9866...9871, 9875, 9889, 9898...9899, 9917...9918, 9924...9925, 9934, 9940, 9962, 9970...9971, 9973, 9978, 9981, 9989, 9994...9995, 10024, 10060, 10062, 10067...10069, 10071, 10133...10135, 10160, 10175, 11035...11036, 11088, 11093, 11904...11929, 11931...12019, 12032...12245, 12272...12287, 12288...12329, 12330...12333, 12334...12335, 12336, 12337...12341, 12342...12343, 12344...12346, 12347, 12348, 12349, 12350, 12353...12438, 12441...12442, 12443...12444, 12445...12446, 12447, 12448, 12449...12538, 12539, 12540...12542, 12543, 12549...12591, 12593...12686, 12688...12689, 12690...12693, 12694...12703, 12704...12735, 12736...12771, 12783, 12784...12799, 12800...12830, 12832...12841, 12842...12871, 12880, 12881...12895, 12896...12927, 12928...12937, 12938...12976, 12977...12991, 12992...13055, 13056...13311, 13312...19903, 19904...19967, 19968...40959, 40960...40980, 40981, 40982...42124, 42128...42182, 43360...43388, 44032...55203, 63744...64109, 64110...64111, 64112...64217, 64218...64255, 65040...65046, 65047, 65048, 65049, 65072...65103, 65104...65106, 65108...65126, 65128...65131, 65281...65376, 65504...65505, 65506, 65507, 65508, 65509...65510, 94176...94177, 94178, 94179, 94180, 94192...94193, 94208...100351, 100352...101119, 101120...101589, 101632...101640, 101760...101874, 119552...119638, 119648...119672, 110576...110579, 110581...110587, 110589...110590, 110592...110847, 110848...110882, 110898, 110928...110930, 110933, 110948...110951, 110960...111355, 126980, 127183, 127374, 127377...127386, 127488...127490, 127504...127547, 127552...127560, 127568...127569, 127584...127589, 127744...127776, 127789...127797, 127799...127868, 127870...127891, 127904...127946, 127951...127955, 127968...127984, 127988, 127992...127994, 127995...127999, 128000...128062, 128064, 128066...128252, 128255...128317, 128331...128334, 128336...128359, 128378, 128405...128406, 128420, 128507...128511, 128512...128591, 128640...128709, 128716, 128720...128722, 128725...128728, 128732...128735, 128747...128748, 128756...128764, 128992...129003, 129008, 129292...129338, 129340...129349, 129351...129535, 129648...129660, 129664...129679, 129680...129734, 129736, 129741, 129742...129756, 129759, 129760...129770, 129775, 129776...129784, 131072...173791, 173792...173823, 173824...177977, 177978...177983, 177984...178205, 178206...178207, 178208...183969, 183970...183983, 183984...191456, 191457...191471, 191472...192093, 192094...194559, 194560...195101, 195102...195103, 195104...196605, 196608...201546, 201547...201551, 201552...205743, 205744...262141 => true,
 else => false,
 });
 }

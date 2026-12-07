@@ -55,21 +55,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -97,6 +99,14 @@ fn cp_shr(val: anytype, shift: anytype) @TypeOf(val) {
     }
     return val >> shift;
 }
+const Message = struct { __cp_no_message_sentinel: void = {} };
+fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
+pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn cp_unpack_elem(__cp_v: anytype, comptime __cp_idx: usize) CpUnpackElemType(@TypeOf(__cp_v), __cp_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_idx < __cp_m.array.len) { return cp_msg_to_val(__cp_m.array[__cp_idx]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_idx < __cp_v.array.len) { return cp_msg_to_val(__cp_v.array[__cp_idx]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_idx]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_idx]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return @field(__cp_v, if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].name else __cp_s.field_names[__cp_idx]); } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{__cp_idx})); } }
+pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_offset_from_end: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return __cp_s.fields[__cp_n - __cp_offset_from_end].type; } else { const __cp_n = __cp_s.field_names.len; return __cp_s.field_types[__cp_n - __cp_offset_from_end]; } } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{1})); }
+pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_offset_from_end: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_offset_from_end) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_m.array[__cp_m.array.len - __cp_offset_from_end]); } } return ""; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_offset_from_end) { return cp_msg_to_val(__cp_v.array[__cp_v.array.len - __cp_offset_from_end]); } return ""; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_v.*.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_v.len - __cp_offset_from_end]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_n = __cp_s.fields.len; return @field(__cp_v, __cp_s.fields[__cp_n - __cp_offset_from_end].name); } else { const __cp_n = __cp_s.field_names.len; return @field(__cp_v, __cp_s.field_names[__cp_n - __cp_offset_from_end]); } } return @field(__cp_v, std.fmt.comptimePrint("{d}", .{0})); } }
+pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const Message; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return []const @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return []const @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; if (__cp_fields.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) __cp_fields[__cp_start_idx].type else __cp_fields[0].type; return []const CpValType(__cp_Elem); } else { const __cp_types = __cp_s.field_types; if (__cp_types.len == 0) return []const i32; const __cp_Elem = if (__cp_start_idx < __cp_types.len) __cp_types[__cp_start_idx] else __cp_types[0]; return []const CpValType(__cp_Elem); } } return []const i32; }
+pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime __cp_suffix_len: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime __cp_T == ?Message) { if (__cp_v) |__cp_m| { if (__cp_m == .array and __cp_m.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_m.array[__cp_start_idx .. __cp_m.array.len - __cp_suffix_len]; } } return &[_]Message{}; } else if (comptime __cp_T == Message) { if (__cp_v == .array and __cp_v.array.len >= __cp_start_idx + __cp_suffix_len) { return __cp_v.array[__cp_start_idx .. __cp_v.array.len - __cp_suffix_len]; } return &[_]Message{}; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice)) { return __cp_v.*[__cp_start_idx .. __cp_v.*.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else if (comptime (@typeInfo(__cp_T) == .array)) { return __cp_v[__cp_start_idx .. __cp_v.len - __cp_suffix_len]; } else { const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; if (@hasField(@TypeOf(__cp_s), "fields")) { const __cp_fields = __cp_s.fields; const __cp_end = __cp_fields.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_fields.len) CpValType(__cp_fields[__cp_start_idx].type) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_fields[__cp_f_idx].name)); } return __cp_buf; } else { const __cp_names = __cp_s.field_names; const __cp_types = __cp_s.field_types; const __cp_end = __cp_names.len - __cp_suffix_len; const __cp_count = if (__cp_end > __cp_start_idx) __cp_end - __cp_start_idx else 0; const __cp_Elem = if (__cp_start_idx < __cp_types.len) CpValType(__cp_types[__cp_start_idx]) else i32; const __cp_buf = std.heap.page_allocator.alloc(__cp_Elem, __cp_count) catch unreachable; inline for (__cp_start_idx..__cp_end, 0..) |__cp_f_idx, __cp_out_idx| { __cp_buf[__cp_out_idx] = cp_val(@field(__cp_v, __cp_names[__cp_f_idx])); } return __cp_buf; } } return &[_]i32{}; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -423,7 +433,7 @@ pub const YAML = struct {
 
 pub fn parse(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator) ParseError!Expr {
             bun.analytics.Features.yaml_parse = (bun.analytics.Features.yaml_parse + 1);
-            _ = (blk_catch_0: { break :blk_catch_0 ((source.checkParseableLen(log, "YAML document")) catch |__ce_0| { _ = &__ce_0; return error.SyntaxError; }); });
+            if (source.checkParseableLen(log, "YAML document")) |_| {} else |__ce_0| { _ = &__ce_0; return error.SyntaxError; }
             var parser: Parser(.utf8) = .init(allocator, source.contents);
             _ = &parser;
             const stream = (blk_catch_1: { break :blk_catch_1 ((parser.parse()) catch |e| { _ = &e; const res: Parser(.utf8).ParseResult = .fail(e, (&parser));
@@ -526,6 +536,7 @@ else => false,
 .utf16 => (switch (c) {
 ' ', 9 => false,
 10, 13 => false,
+65279 => false,
 33...126 => true,
 133 => true,
 160...55295 => true,
@@ -899,31 +910,37 @@ pub fn fail(e: ParseError, parser: *const Parser(enc)) ParserParseResult(enc) {
 }
 
 pub const ParserMappingProps = struct {
-    #list: bun.collections.ArrayList(G.Property),
+    @"#list": bun.collections.ArrayList(G.Property),
+    @"#merged_objects": std.AutoHashMapUnmanaged(*E.Object, void),
+    @"#allocator": std.mem.Allocator,
 
 pub fn init(allocator: std.mem.Allocator) ParserMappingProps {
-            return .{ .#list = .initIn(allocator) };
+            return .{ .@"#list" = .initIn(allocator), .@"#merged_objects" = .{}, .@"#allocator" = allocator };
+    }
+
+pub fn deinit(self: *ParserMappingProps) void {
+            _ = self.@"#merged_objects".deinit(self.@"#allocator");
     }
 
 pub fn merge(self: *ParserMappingProps, merge_props: []const G.Property) OOM!void {
-            _ = try self.#list.ensureUnusedCapacity(merge_props.len);
+            _ = try self.@"#list".ensureUnusedCapacity(merge_props.len);
             var iter = std.mem.reverseIterator(merge_props);
             _ = &iter;
             next_merge_prop: while (iter.next()) |merge_prop| {
                 const merge_key = merge_prop.key.?;
-                for (cp_iter_slice(self.#list.items())) |existing_prop| {
+                for (cp_iter_slice(self.@"#list".items())) |existing_prop| {
                     _ = &existing_prop;
                     const existing_key = existing_prop.key.?;
                     if (yamlMergeKeyExprEql(existing_key, merge_key)) {
                         continue :next_merge_prop;
                     }
                 }
-                _ = self.#list.appendAssumeCapacity(merge_prop);
+                _ = self.@"#list".appendAssumeCapacity(merge_prop);
             }
     }
 
 pub fn append(self: *ParserMappingProps, prop: G.Property) OOM!void {
-            _ = try self.#list.append(prop);
+            _ = try self.@"#list".append(prop);
     }
 
 pub fn appendMaybeMerge(self: *ParserMappingProps, key: Expr, value: Expr) OOM!void {
@@ -931,10 +948,20 @@ pub fn appendMaybeMerge(self: *ParserMappingProps, key: Expr, value: Expr) OOM!v
 .e_string => |key_str| (!key_str.eqlComptime("<<")),
 else => true,
 })) {
-                return self.#list.append(.{ .key = key, .value = value });
+                return self.@"#list".append(.{ .key = key, .value = value });
             }
+            const unit_val: void = undefined;
             return (switch (value.data) {
-.e_object => |value_obj| self.merge(value_obj.properties.slice()),
+.e_object => |value_obj| {
+{
+                const entry = try self.@"#merged_objects".getOrPut(self.@"#allocator", value_obj);
+                if (entry.found_existing) {
+                    return;
+                }
+                entry.value_ptr.* = unit_val;
+                return self.merge(value_obj.properties.slice());
+            }
+},
 .e_array => |value_arr| {
 for (cp_iter_slice(value_arr.items.slice())) |item| {
                 _ = &item;
@@ -942,15 +969,20 @@ for (cp_iter_slice(value_arr.items.slice())) |item| {
 .e_object => |obj| obj,
 else => continue,
 });
+                const entry = try self.@"#merged_objects".getOrPut(self.@"#allocator", item_obj);
+                if (entry.found_existing) {
+                    continue;
+                }
+                entry.value_ptr.* = unit_val;
                 _ = try self.merge(item_obj.properties.slice());
             }
 },
-else => self.#list.append(.{ .key = key, .value = value }),
+else => self.@"#list".append(.{ .key = key, .value = value }),
 });
     }
 
 pub fn moveList(self: *ParserMappingProps) G.Property.List {
-            return bun.BabyList(G.Property).moveFromList((&self.#list));
+            return bun.BabyList(G.Property).moveFromList((&self.@"#list"));
     }
 };
 
@@ -1095,6 +1127,7 @@ pub fn ParserParseNodeOptions(comptime enc: Encoding) type {
         explicit_mapping_key: bool = false,
         scanned_tag: ?Token(enc) = null,
         scanned_anchor: ?Token(enc) = null,
+        flow_value: bool = false,
         const NodeProperties = ParserNodeProperties(enc);
     };
 }
@@ -1927,8 +1960,8 @@ _ = list.deinit();
 
 pub fn slice(self: *const @This(), input: []const enc.unit()) []const enc.unit() {
                 return (switch (self.*) {
-.range => |range| range.slice(input),
-.list => |list| list.items,
+.range => |*range| range.slice(input),
+.list => |*list| list.items,
 });
         }
 
@@ -1963,7 +1996,7 @@ pub fn ParserNodeTag(comptime enc: Encoding) type {
         bool: void,
         int: void,
         float: void,
-        null: void,
+        @"null": void,
         str: void,
         verbatim: String.Range,
         unknown: String.Range,
@@ -1980,7 +2013,7 @@ pub fn resolveNull(self: @This(), loc: logger.Loc) Expr {
 
 pub fn ParserNodeScalar(comptime enc: Encoding) type {
     return union(enum) {
-        null: void,
+        @"null": void,
         boolean: bool,
         number: f64,
         string: String,
@@ -2071,7 +2104,20 @@ pub fn Parser(comptime enc: Encoding) type {
         stack_check: bun.StackCheck,
 
 pub fn init(allocator: std.mem.Allocator, input: []const enc.unit()) @This() {
-                return .{ .input = input, .allocator = allocator, .pos = Pos.@"from"(0), .line_indent = .none, .tab_after_indent = false, .line = Line.@"from"(1), .token = Token(enc).eof(.{ .start = Pos.@"from"(0), .indent = .none, .line = Line.@"from"(1) }), .context = .init(allocator), .block_indents = .init(allocator), .explicit_document_start_line = null, .anchors = .init(allocator), .tag_handles = .init(allocator), .whitespace_buf = .init(allocator), .stack_check = .init() };
+                var actual_input = input;
+                _ = &actual_input;
+                if (comptime (enc == .utf8)) {
+                    if (((((input.len >= 3) and (input[0] == 239)) and (input[1] == 187)) and (input[2] == 191))) {
+                        actual_input = input[3..];
+                    }
+                } else {
+                    if (comptime (enc == .utf16)) {
+                        if (((input.len >= 1) and (input[0] == 65279))) {
+                            actual_input = input[1..];
+                        }
+                    }
+                }
+                return .{ .input = actual_input, .allocator = allocator, .pos = Pos.@"from"(0), .line_indent = .none, .tab_after_indent = false, .line = Line.@"from"(1), .token = Token(enc).eof(.{ .start = Pos.@"from"(0), .indent = .none, .line = Line.@"from"(1) }), .context = .init(allocator), .block_indents = .init(allocator), .explicit_document_start_line = null, .anchors = .init(allocator), .tag_handles = .init(allocator), .whitespace_buf = .init(allocator), .stack_check = .init() };
         }
 
 pub fn deinit(self: *@This()) void {
@@ -2132,7 +2178,8 @@ pub fn newline(self: *@This()) void {
         }
 
 pub fn slice(self: *const @This(), off: Pos, end: Pos) []const enc.unit() {
-                return self.input[off.cast()..end.cast()];
+                const end_idx = end.cast();
+                return self.input[off.cast()..end_idx];
         }
 
 pub fn remain(self: *const @This()) []const enc.unit() {
@@ -2274,7 +2321,7 @@ const document_end_line = self.token.line;
                 while ((self.token.data == .document_end)) {
                     _ = try self.scan(.{});
                 }
-                if ((self.token.line == document_end_line)) {
+                if (((self.token.data != .eof) and (self.token.line == document_end_line))) {
                     return error.UnexpectedToken;
                 }
 },
@@ -2285,12 +2332,17 @@ return error.UnexpectedToken;
                 return .{ .root = root, .directives = directives };
         }
 
-pub fn parseFlowSequence(self: *@This()) ParseError!Expr {
+pub fn parseFlowSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                 const sequence_start = self.token.start;
                 const sequence_indent = self.token.indent;
                 _ = &sequence_indent;
                 const sequence_line = self.line;
                 _ = &sequence_line;
+                const seq_expr = Expr.init(E.Array, E.Array{ .items = .{} }, sequence_start.loc());
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                }
                 var seq: std.array_list.Managed(Expr) = .init(self.allocator);
                 _ = &seq;
                 errdefer {
@@ -2303,8 +2355,45 @@ pub fn parseFlowSequence(self: *@This()) ParseError!Expr {
                     }
                     _ = try self.scan(.{});
                     while ((self.token.data != .sequence_end)) {
-                        const item = try self.parseNode(.{});
-                        _ = try seq.append(item);
+                        if ((self.token.data == .mapping_key)) {
+                            const key_start = self.token.start;
+                            _ = try self.scan(.{});
+                            const key: Expr = (if ((((self.token.data == .mapping_value) or (self.token.data == .collect_entry)) or (self.token.data == .sequence_end))) Expr.init(E.Null, .{}, self.token.start.loc()) else blk: {
+                            _ = try self.context.set(.flow_key);
+                            defer {
+                            _ = self.context.unset(.flow_key);
+                            }
+                            break :blk try self.parseNode(.{ .flow_value = true });
+});
+                            var value: Expr = undefined;
+                            _ = &value;
+                            switch (self.token.data) {
+.collect_entry, .sequence_end => {
+value = Expr.init(E.Null, .{}, self.token.start.loc());
+},
+.mapping_value => {
+_ = try self.scan(.{});
+                            if (((self.token.data == .collect_entry) or (self.token.data == .sequence_end))) {
+                                value = Expr.init(E.Null, .{}, self.token.start.loc());
+                            } else {
+                                value = try self.parseNode(.{ .current_mapping_indent = self.token.indent, .flow_value = true });
+                            }
+},
+else => {
+return error.UnexpectedToken;
+},
+}
+                            var pair_props: MappingProps = .init(self.allocator);
+                            _ = &pair_props;
+                            defer {
+                            _ = pair_props.deinit();
+                            }
+                            _ = try pair_props.appendMaybeMerge(key, value);
+                            _ = try seq.append(Expr.init(E.Object, .{ .properties = pair_props.moveList() }, key_start.loc()));
+                        } else {
+                            const item = try self.parseNode(.{});
+                            _ = try seq.append(item);
+                        }
                         if ((self.token.data == .sequence_end)) {
                             break;
                         }
@@ -2323,17 +2412,26 @@ pub fn parseFlowSequence(self: *@This()) ParseError!Expr {
                 } else {
                     _ = try self.scan(.{});
                 }
-                return Expr.init(E.Array, E.Array{ .items = bun.BabyList(Expr).moveFromList((&seq)) }, sequence_start.loc());
+                seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList((&seq));
+                return seq_expr;
         }
 
-pub fn parseFlowMapping(self: *@This()) ParseError!Expr {
+pub fn parseFlowMapping(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                 const mapping_start = self.token.start;
                 const mapping_indent = self.token.indent;
                 _ = &mapping_indent;
                 const mapping_line = self.token.line;
                 _ = &mapping_line;
+                const map_expr = Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc());
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), map_expr);
+                }
                 var props: MappingProps = .init(self.allocator);
                 _ = &props;
+                defer {
+                _ = props.deinit();
+                }
                 {
                     _ = try self.context.set(.flow_in);
                     defer {
@@ -2348,13 +2446,7 @@ pub fn parseFlowMapping(self: *@This()) ParseError!Expr {
                     }
                     while ((self.token.data != .mapping_end)) {
                         const key = (if ((self.token.data == .mapping_key)) blk: {
-                        {
-                            _ = try self.context.set(.flow_key);
-                            defer {
-                            _ = self.context.unset(.flow_key);
-                            }
-                            _ = try self.scan(.{});
-                        }
+                        _ = try self.scan(.{});
                         if ((((self.token.data == .mapping_value) or (self.token.data == .collect_entry)) or (self.token.data == .mapping_end))) {
                             break :blk Expr.init(E.Null, .{}, self.token.start.loc());
                         }
@@ -2362,7 +2454,7 @@ pub fn parseFlowMapping(self: *@This()) ParseError!Expr {
                         defer {
                         _ = self.context.unset(.flow_key);
                         }
-                        break :blk try self.parseNode(.{});
+                        break :blk try self.parseNode(.{ .flow_value = true });
 } else key: {
                         _ = try self.context.set(.flow_key);
                         defer {
@@ -2398,7 +2490,7 @@ return error.UnexpectedToken;
                             const value: Expr = .init(E.Null, .{}, self.token.start.loc());
                             _ = try props.append(.{ .key = key, .value = value });
                         } else {
-                            const value = try self.parseNode(.{ .current_mapping_indent = self.token.indent });
+                            const value = try self.parseNode(.{ .current_mapping_indent = self.token.indent, .flow_value = true });
                             _ = try props.appendMaybeMerge(key, value);
                         }
                         switch (self.token.data) {
@@ -2427,12 +2519,18 @@ return error.UnexpectedToken;
                 } else {
                     _ = try self.scan(.{});
                 }
-                return Expr.init(E.Object, .{ .properties = props.moveList() }, mapping_start.loc());
+                map_expr.data.e_object.properties = props.moveList();
+                return map_expr;
         }
 
-pub fn parseBlockSequence(self: *@This()) ParseError!Expr {
+pub fn parseBlockSequence(self: *@This(), anchor: ?String.Range) ParseError!Expr {
                 const sequence_start = self.token.start;
                 const sequence_indent = self.token.indent;
+                const seq_expr = Expr.init(E.Array, E.Array{ .items = .{} }, sequence_start.loc());
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), seq_expr);
+                }
                 _ = try self.block_indents.push(sequence_indent);
                 defer {
                 _ = self.block_indents.pop();
@@ -2458,15 +2556,21 @@ pub fn parseBlockSequence(self: *@This()) ParseError!Expr {
                     const item = try self.parseBlockIndented(sequence_indent, entry_line, entry_start.add(2), .seq_entry);
                     _ = try seq.append(item);
                 }
-                return Expr.init(E.Array, E.Array{ .items = bun.BabyList(Expr).moveFromList((&seq)) }, sequence_start.loc());
+                seq_expr.data.e_array.items = bun.BabyList(Expr).moveFromList((&seq));
+                return seq_expr;
         }
 
-pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, mapping_indent: Indent, mapping_line: Line) ParseError!Expr {
+pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, mapping_indent: Indent, mapping_line: Line, anchor: ?String.Range) ParseError!Expr {
                 if (self.explicit_document_start_line) |explicit_document_start_line| {
                     _ = &explicit_document_start_line;
                     if ((mapping_line == explicit_document_start_line)) {
                         return error.UnexpectedToken;
                     }
+                }
+                const map_expr = Expr.init(E.Object, E.Object{ .properties = .{} }, mapping_start.loc());
+                if (anchor) |a| {
+                    _ = &a;
+                    _ = try self.anchors.put(a.slice(self.input), map_expr);
                 }
                 const pushed_block_indent = ((self.context.get() != .flow_in) and (self.context.get() != .flow_key));
                 if (pushed_block_indent) {
@@ -2481,6 +2585,9 @@ pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, ma
                 }
                 var props: MappingProps = .init(self.allocator);
                 _ = &props;
+                defer {
+                _ = props.deinit();
+                }
                 var first_entry_end_line = mapping_line;
                 _ = &first_entry_end_line;
                 {
@@ -2506,6 +2613,12 @@ pub fn parseBlockMapping(self: *@This(), first_key: Expr, mapping_start: Pos, ma
                     }
                     const parent_indent: ?Indent = (if ((mapping_value_line != mapping_line)) mapping_indent.add(1) else null);
                     _ = try self.scan(.{ .additional_parent_indent = parent_indent });
+                    if ((self.context.get() == .flow_in)) {
+                        if (((self.token.data == .collect_entry) or (self.token.data == .sequence_end))) {
+                            break :value Expr.init(E.Null, .{}, self.token.start.loc());
+                        }
+                        break :value try self.parseNode(.{ .current_mapping_indent = self.token.indent, .flow_value = true });
+                    }
                     break :value try self.parseBlockIndented(mapping_indent, mapping_value_line, mapping_value_start, .map_value);
 },
 else => Expr.init(E.Null, .{}, mapping_value_start.loc()),
@@ -2513,7 +2626,8 @@ else => Expr.init(E.Null, .{}, mapping_value_start.loc()),
                     _ = try props.appendMaybeMerge(first_key, value);
                 }
                 if ((self.context.get() == .flow_in)) {
-                    return Expr.init(E.Object, .{ .properties = props.moveList() }, mapping_start.loc());
+                    map_expr.data.e_object.properties = props.moveList();
+                    return map_expr;
                 }
                 _ = try self.context.set(.block_in);
                 defer {
@@ -2592,7 +2706,8 @@ else => value: {
 });
                     _ = try props.appendMaybeMerge(key, value);
                 }
-                return Expr.init(E.Object, .{ .properties = props.moveList() }, mapping_start.loc());
+                map_expr.data.e_object.properties = props.moveList();
+                return map_expr;
         }
 
 pub fn propsToENode(self: *@This(), tag: ?Token(enc), anchor: ?Token(enc), loc: logger.Loc) ParseError!Expr {
@@ -2752,7 +2867,7 @@ const alias_start = self.token.start;
                             node = copy;
                             break :node_sw;
                         }
-                        if ((self.context.get() == .flow_key)) {
+                        if (((self.context.get() == .flow_key) or opts.flow_value)) {
                             return copy;
                         }
                         if (((alias_line != self.token.line) and (!opts.explicit_mapping_key))) {
@@ -2767,7 +2882,7 @@ const alias_start = self.token.start;
                                 return copy;
                             }
                         }
-                        const map = try self.parseBlockMapping(copy, alias_start, alias_indent, alias_line);
+                        const map = try self.parseBlockMapping(copy, alias_start, alias_indent, alias_line, node_props.mappingAnchor());
                         return map;
                     }
                     node = copy;
@@ -2778,13 +2893,14 @@ const sequence_start = self.token.start;
                     const sequence_indent = self.token.indent;
                     const sequence_line = self.token.line;
                     const sequence_tab_after_indent = self.tab_after_indent;
-                    const seq = try self.parseFlowSequence();
+                    const seq_anchor: ?String.Range = (if (node_props.anchorLine()) |anchor_line| (if ((anchor_line == sequence_line)) node_props.anchor() else null) else null);
+                    const seq = try self.parseFlowSequence(seq_anchor);
                     if ((self.token.data == .mapping_value)) {
                         if ((self.token.indent.isLessThan(sequence_indent) or ((opts.explicit_mapping_key and (sequence_line != self.token.line)) and self.token.indent.isLessThanOrEqual(sequence_indent)))) {
                             node = seq;
                             break :node_sw;
                         }
-                        if ((self.context.get() == .flow_key)) {
+                        if (((self.context.get() == .flow_key) or opts.flow_value)) {
                             node = seq;
                             break :node_sw;
                         }
@@ -2806,7 +2922,7 @@ const sequence_start = self.token.start;
                             _ = &key_anchor;
                             _ = try self.anchors.put(key_anchor.slice(self.input), seq);
                         }
-                        const map = try self.parseBlockMapping(seq, sequence_start, sequence_indent, sequence_line);
+                        const map = try self.parseBlockMapping(seq, sequence_start, sequence_indent, sequence_line, implicit_key_anchors.mapping_anchor);
                         if (implicit_key_anchors.mapping_anchor) |mapping_anchor| {
                             _ = &mapping_anchor;
                             _ = try self.anchors.put(mapping_anchor.slice(self.input), map);
@@ -2836,7 +2952,7 @@ if (node_props.anchorLine()) |anchor_line| {
                             return error.UnexpectedToken;
                         }
                     }
-                    node = try self.parseBlockSequence();
+                    node = try self.parseBlockSequence(node_props.anchor());
                     break :node_sw;
 },
 .mapping_start => {
@@ -2844,13 +2960,14 @@ const mapping_start = self.token.start;
                     const mapping_indent = self.token.indent;
                     const mapping_line = self.token.line;
                     const mapping_tab_after_indent = self.tab_after_indent;
-                    const map = try self.parseFlowMapping();
+                    const map_anchor: ?String.Range = (if (node_props.anchorLine()) |anchor_line| (if ((anchor_line == mapping_line)) node_props.anchor() else null) else null);
+                    const map = try self.parseFlowMapping(map_anchor);
                     if ((self.token.data == .mapping_value)) {
                         if ((self.token.indent.isLessThan(mapping_indent) or ((opts.explicit_mapping_key and (mapping_line != self.token.line)) and self.token.indent.isLessThanOrEqual(mapping_indent)))) {
                             node = map;
                             break :node_sw;
                         }
-                        if ((self.context.get() == .flow_key)) {
+                        if (((self.context.get() == .flow_key) or opts.flow_value)) {
                             node = map;
                             break :node_sw;
                         }
@@ -2872,7 +2989,7 @@ const mapping_start = self.token.start;
                             _ = &key_anchor;
                             _ = try self.anchors.put(key_anchor.slice(self.input), map);
                         }
-                        const parent_map = try self.parseBlockMapping(map, mapping_start, mapping_indent, mapping_line);
+                        const parent_map = try self.parseBlockMapping(map, mapping_start, mapping_indent, mapping_line, implicit_key_anchors.mapping_anchor);
                         if (implicit_key_anchors.mapping_anchor) |mapping_anchor| {
                             _ = &mapping_anchor;
                             _ = try self.anchors.put(mapping_anchor.slice(self.input), parent_map);
@@ -2884,7 +3001,10 @@ const mapping_start = self.token.start;
                     break :node_sw;
 },
 .mapping_key => {
-if (self.tab_after_indent) {
+if (opts.flow_value) {
+                        return error.UnexpectedToken;
+                    }
+                    if (self.tab_after_indent) {
                         return error.TabIndentation;
                     }
                     const mapping_start = self.token.start;
@@ -2902,11 +3022,11 @@ if (self.tab_after_indent) {
                             return key;
                         }
                     }
-                    node = try self.parseBlockMapping(key, mapping_start, mapping_indent, mapping_line);
+                    node = try self.parseBlockMapping(key, mapping_start, mapping_indent, mapping_line, node_props.mappingAnchor());
                     break :node_sw;
 },
 .mapping_value => {
-if ((self.context.get() == .flow_key)) {
+if (((self.context.get() == .flow_key) or opts.flow_value)) {
                         node = Expr.init(E.Null, .{}, self.token.start.loc());
                         break :node_sw;
                     }
@@ -2928,7 +3048,7 @@ if ((self.context.get() == .flow_key)) {
                         _ = &key_anchor;
                         _ = try self.anchors.put(key_anchor.slice(self.input), first_key);
                     }
-                    const mapping = try self.parseBlockMapping(first_key, self.token.start, self.token.indent, colon_line);
+                    const mapping = try self.parseBlockMapping(first_key, self.token.start, self.token.indent, colon_line, implicit_key_anchors.mapping_anchor);
                     if (implicit_key_anchors.mapping_anchor) |mapping_anchor| {
                         _ = &mapping_anchor;
                         _ = try self.anchors.put(mapping_anchor.slice(self.input), mapping);
@@ -2971,7 +3091,16 @@ const scalar_start = self.token.start;
 node = scalar.data.toExpr(scalar_start, self.input);
                         break :node_sw;
 },
-.flow_in, .block_out, .block_in => {
+.flow_in => {
+if (opts.flow_value) {
+                            node = scalar.data.toExpr(scalar_start, self.input);
+                            break :node_sw;
+                        }
+                        if (((scalar_line != self.token.line) and (!opts.explicit_mapping_key))) {
+                            return error.MultilineImplicitKey;
+                        }
+},
+.block_out, .block_in => {
 if (((scalar_line != self.token.line) and (!opts.explicit_mapping_key))) {
                             return error.MultilineImplicitKey;
                         }
@@ -2983,7 +3112,7 @@ if (((scalar_line != self.token.line) and (!opts.explicit_mapping_key))) {
                             _ = &key_anchor;
                             _ = try self.anchors.put(key_anchor.slice(self.input), implicit_key);
                         }
-                        const mapping = try self.parseBlockMapping(implicit_key, scalar_start, scalar_indent, scalar_line);
+                        const mapping = try self.parseBlockMapping(implicit_key, scalar_start, scalar_indent, scalar_line, implicit_key_anchors.mapping_anchor);
                         if (implicit_key_anchors.mapping_anchor) |mapping_anchor| {
                             _ = &mapping_anchor;
                             _ = try self.anchors.put(mapping_anchor.slice(self.input), mapping);
@@ -3236,7 +3365,7 @@ if ((ctx.resolved or (ctx.str_builder.len() != 0))) {
 const n_start = self.pos;
                     _ = self.inc(1);
                     if (self.remainStartsWith("ull")) {
-                        _ = try ctx.resolve(NodeScalar.null, n_start, "null");
+                        _ = try ctx.resolve(NodeScalar.@"null", n_start, "null");
                         _ = self.inc(3);
                         sw_v_12 = self.next();
                         continue :sw_12;
@@ -3249,13 +3378,13 @@ const n_start = self.pos;
 const n_start = self.pos;
                     _ = self.inc(1);
                     if (self.remainStartsWith("ull")) {
-                        _ = try ctx.resolve(NodeScalar.null, n_start, "Null");
+                        _ = try ctx.resolve(NodeScalar.@"null", n_start, "Null");
                         _ = self.inc(3);
                         sw_v_12 = self.next();
                         continue :sw_12;
                     }
                     if (self.remainStartsWith("ULL")) {
-                        _ = try ctx.resolve(NodeScalar.null, n_start, "NULL");
+                        _ = try ctx.resolve(NodeScalar.@"null", n_start, "NULL");
                         _ = self.inc(3);
                         sw_v_12 = self.next();
                         continue :sw_12;
@@ -3267,7 +3396,7 @@ const n_start = self.pos;
 '~' => {
 const start = self.pos;
                     _ = self.inc(1);
-                    _ = try ctx.resolve(NodeScalar.null, start, "~");
+                    _ = try ctx.resolve(NodeScalar.@"null", start, "~");
                     sw_v_12 = self.next();
                     continue :sw_12;
 },
@@ -3705,7 +3834,7 @@ pub fn scanSingleQuotedScalar(self: *@This()) ScanSingleQuotedScalarError!Token(
 return error.UnexpectedCharacter;
 },
 '.' => {
-if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhiteOrBCharAt(3))) {
+if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhiteOrBCharOrEofAt(3))) {
                         return error.UnexpectedDocumentEnd;
                     }
                     nl = false;
@@ -3715,7 +3844,7 @@ if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhi
                     continue :sw_14;
 },
 '-' => {
-if ((((nl and self.isAtCol0()) and self.remainStartsWith("---")) and self.isSWhiteOrBCharAt(3))) {
+if ((((nl and self.isAtCol0()) and self.remainStartsWith("---")) and self.isSWhiteOrBCharOrEofAt(3))) {
                         return error.UnexpectedDocumentStart;
                     }
                     nl = false;
@@ -3797,7 +3926,7 @@ pub fn scanDoubleQuotedScalar(self: *@This()) ScanDoubleQuotedScalarError!Token(
 return error.UnexpectedCharacter;
 },
 '.' => {
-if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhiteOrBCharAt(3))) {
+if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhiteOrBCharOrEofAt(3))) {
                         return error.UnexpectedDocumentEnd;
                     }
                     nl = false;
@@ -3807,7 +3936,7 @@ if ((((nl and self.isAtCol0()) and self.remainStartsWith("...")) and self.isSWhi
                     continue :sw_15;
 },
 '-' => {
-if ((((nl and self.isAtCol0()) and self.remainStartsWith("---")) and self.isSWhiteOrBCharAt(3))) {
+if ((((nl and self.isAtCol0()) and self.remainStartsWith("---")) and self.isSWhiteOrBCharOrEofAt(3))) {
                         return error.UnexpectedDocumentStart;
                     }
                     nl = false;
@@ -4148,7 +4277,7 @@ return error.UnexpectedCharacter;
                     break :tag .float;
                 }
                 if (std.mem.eql(enc.unit(), s, "null")) {
-                    break :tag NodeTag.null;
+                    break :tag NodeTag.@"null";
                 }
                 if (std.mem.eql(enc.unit(), s, "str")) {
                     break :tag .str;
@@ -4189,7 +4318,7 @@ var range = self.stringRange();
                     break :tag .float;
                 }
                 if (std.mem.eql(enc.unit(), s, "null")) {
-                    break :tag NodeTag.null;
+                    break :tag NodeTag.@"null";
                 }
                 if (std.mem.eql(enc.unit(), s, "str")) {
                     break :tag .str;
@@ -4581,6 +4710,17 @@ pub fn isNsWordChar(self: *@This()) bool {
 pub fn isNsChar(self: *@This()) bool {
                 const pos = self.pos;
                 if (pos.isLessThan(self.input.len)) {
+                    if (comptime (enc == .utf8)) {
+                        if (self.remainStartsWith(enc.literal("\xEF\xBB\xBF"))) {
+                            return false;
+                        }
+                    } else {
+                        if (comptime (enc == .utf16)) {
+                            if ((self.input[@as(usize, @intCast(pos.cast()))] == 65279)) {
+                                return false;
+                            }
+                        }
+                    }
                     return chars.isNsChar(self.input[@as(usize, @intCast(pos.cast()))]);
                 }
                 return false;

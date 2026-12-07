@@ -177,7 +177,9 @@ export const profiles = {
 export function getProfile(name: string): PartialConfig {
   if (name in profiles) {
     // The const assertion means values are readonly; spread into mutable PartialConfig.
-    return { ...profiles[name as ProfileName] };
+    return {
+      ...profiles[name as ProfileName],
+    };
   }
   throw new BuildError(`Unknown profile: "${name}"`, {
     hint: `Available profiles: ${Object.keys(profiles).join(", ")}`,

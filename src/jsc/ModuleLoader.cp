@@ -981,7 +981,12 @@ pub fn transpileSourceCode(
     let log = logger.Log.init(jsc_vm.transpiler.allocator);
     const _guard_log = DeinitGuard<logger.Log>{ ptr: &log };
 
-    const alias_opt = HardcodedModule.Alias.bun_aliases.getWithEql(specifier.*, bun.String.eqlComptime);
+    let alias_opt = HardcodedModule.Alias.bun_aliases.getWithEql(specifier.*, bun.String.eqlComptime);
+    if (alias_opt == null && specifier.hasPrefixComptime("bun:")) {
+        const spec = specifier.toUTF8(bun.default_allocator);
+        const _guard_spec = DeinitValGuard<@TypeOf(spec)>{ val: spec };
+        alias_opt = HardcodedModule.Alias.get(spec.slice(), .bun, {});
+    }
     if (alias_opt == null) return false;
     const alias = alias_opt.?;
     const hardcoded_opt = HardcodedModule.map.get(alias.path);

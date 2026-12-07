@@ -108,6 +108,7 @@ pub struct WorkerLoop {
     reporter: *CommandLineReporter,
     vm: *jsc.VirtualMachine,
     cmds: WorkerCommands,
+    first_file: bool = true,
 
     pub fn begin(*_) {
         if (!_.cmds.channel.adopt(_.vm, .fromUV(3))) {
@@ -142,11 +143,10 @@ pub struct WorkerLoop {
             const before = _.reporter.summary().*;
             const before_unhandled = _.reporter.jest.unhandled_errors_between_tests;
 
-            // Workers always run with --isolate; every file is its own
-            // complete run from the preload perspective.
-            TestCommand.run(_.reporter, _.vm, _.cmds.pending_path.items, { first: true, last: true }) catch e => test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e);
-            _.vm.swapGlobalForTestIsolation();
-            _.reporter.jest.bun_test_root.resetHookScopeForTestIsolation();
+            const isolate = _.vm.test_isolation_enabled;
+            TestCommand.run(_.reporter, _.vm, _.cmds.pending_path.items, { first: isolate || _.first_file, last: isolate }) catch e => test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e);
+            _.first_file = false;
+            if (isolate) { _.vm.swapGlobalForTestIsolation(); _.reporter.jest.bun_test_root.resetHookScopeForTestIsolation(); }
             _.reporter.jest.default_timeout_override = std.math.maxInt(u32);
 
             const after = _.reporter.summary().*;
@@ -330,7 +330,7 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     argv.append(arena_alloc, (bun.selfExePath() catch return error.SelfExePathFailed).ptr)?;
     argv.append(arena_alloc, "test")?;
     argv.append(arena_alloc, "--test-worker")?;
-    if (opts.isolate) argv.append(arena_alloc, "--isolate")?;
+    argv.append(arena_alloc, if (opts.isolate) "--isolate" else "--no-isolate")?;
 
     argv.append(arena_alloc, printZ(arena_alloc, "--timeout={d}", .{opts.default_timeout_ms})?)?;
     if (opts.run_todo) argv.append(arena_alloc, "--todo")?;
@@ -457,7 +457,7 @@ pub fn runAsWorker(
     vm: *jsc.VirtualMachine,
     ctx: Command.Context,
 ): !noreturn {
-    vm.test_isolation_enabled = true;
+    vm.test_isolation_enabled = ctx.test_options.isolate;
     vm.auto_killer.enabled = true;
 
     let mimalloc_arena = bun.MimallocArena.init();

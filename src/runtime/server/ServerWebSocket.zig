@@ -260,11 +260,20 @@ pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const 
         _ = &_loop_guard;
         var ___loop_guard_moved = false; _ = &___loop_guard_moved;
         defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
-        const arguments: [2]JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), (switch (opcode) {
-.text => (blk_catch_1: { break :blk_catch_1 ((bun.String.createUTF8ForJS(globalObject, message)) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 .zero; }); }),
-.binary => (blk_catch_2: { break :blk_catch_2 ((self.binaryToJS(globalObject, message)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 @as(jsc.JSValue, .zero); }); }),
-else => unreachable,
-}) };
+        var msg_js: JSValue = .zero;
+        _ = &msg_js;
+        if ((opcode == .text)) {
+            msg_js = (blk_catch_1: { break :blk_catch_1 ((bun.String.createUTF8ForJS(globalObject, message)) catch |__ce_1| { _ = &__ce_1; _ = globalObject.clearException();
+            _ = ws.forceClose(1011, "Received message that does not fit in memory");
+            return; }); });
+        } else {
+            if ((opcode == .binary)) {
+                msg_js = (blk_catch_2: { break :blk_catch_2 ((self.binaryToJS(globalObject, message)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 @as(jsc.JSValue, .zero); }); });
+            } else {
+                _ = unreachable;
+            }
+        }
+        const arguments: [2]JSValue = .{ ((self.@"#this_value".tryGet()) orelse (.js_undefined)), msg_js };
         var corker = Corker{ .args = (&arguments), .globalObject = globalObject, .callback = onMessageHandler };
         _ = &corker;
         _ = ws.cork((&corker), Corker.run);
@@ -1161,6 +1170,7 @@ pub fn terminate(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFra
         }
         self.@"#paused" = false;
         self.@"#flags".closed = true;
+        self.@"#handler".active_connections = (self.@"#handler".active_connections -| 1);
         _ = self.websocket().close();
         return JSValue.js_undefined;
 }
