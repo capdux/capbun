@@ -40,7 +40,8 @@ pub struct OptDeinitGuard<T> {
 
 pub struct CryptoHasherExtern {
     static fn getByName(global: *JSGlobalObject, name_bytes: [*:0]const u8, name_len: usize): (*CryptoHasher)? callconv(.c) {
-        const name = unsafe { name_bytes[0..name_len] };
+        const len = name_len;
+        const name = unsafe { name_bytes[0..len] };
 
         if (inner := CryptoHasherZig.init(name)) {
             return CryptoHasher.new(.{
@@ -99,7 +100,8 @@ pub struct CryptoHasherExtern {
     }
 
     static fn update(handle: *CryptoHasher, input_bytes: [*]const u8, input_len: usize): bool callconv(.c) {
-        const input = unsafe { input_bytes[0..input_len] };
+        const len = input_len;
+        const input = unsafe { input_bytes[0..len] };
 
         switch (handle.*) {
             .@"zig" => {
@@ -346,7 +348,11 @@ pub union(enum) CryptoHasher {
 
         return CryptoHasher.new(brk: {
             if (key := hmac_key) {
-                const chosen_algorithm = algorithm_name.toEnumFromMap(globalThis, "algorithm", EVP.Algorithm, EVP.Algorithm.map)?;
+                let name_slice = algorithm.toSlice(globalThis.allocator());
+                const _name_guard = DeinitGuard<@TypeOf(name_slice)>{ ptr: unsafe { &name_slice } };
+                const chosen_algorithm = EVP.Algorithm.map.getWithEql(name_slice.slice(), bun.strings.eqlCaseInsensitiveASCIIIgnoreLength) orelse {
+                    return globalThis.throwInvalidArguments("Unsupported algorithm {f}", .{algorithm});
+                };
 
                 const hmac_opt = HMAC.init(chosen_algorithm, key.slice());
                 if (hmac_opt == null) {
@@ -592,9 +598,13 @@ struct CryptoHasherZig {
     }
 
     static fn hashByName(globalThis: *JSGlobalObject, algorithm: ZigString, input: jsc.Node.BlobOrStringOrBuffer, output: jsc.Node.StringOrBuffer?): (jsc.JSValue?) ! bun.JSError {
-        inline for (item of CryptoHasherZig.algo_map) {
-            if (algorithm.eqlComptime(item.name)) {
-                return hashByNameInner(globalThis, item.T, input, output)?;
+        let name_slice = algorithm.toSlice(globalThis.allocator());
+        const _name_guard = DeinitGuard<@TypeOf(name_slice)>{ ptr: unsafe { &name_slice } };
+        if (alg := EVP.Algorithm.map.getWithEql(name_slice.slice(), bun.strings.eqlCaseInsensitiveASCIIIgnoreLength)) {
+            inline for (item of CryptoHasherZig.algo_map) {
+                if (alg == @field(EVP.Algorithm, item.name)) {
+                    return hashByNameInner(globalThis, item.T, input, output)?;
+                }
             }
         }
         return null;
@@ -671,27 +681,33 @@ struct CryptoHasherZig {
     }
 
     static fn constructor(algorithm: ZigString): (*CryptoHasher)? {
-        inline for (item of CryptoHasherZig.algo_map) {
-            if (algorithm.eqlComptime(item.name)) {
-                return CryptoHasher.new(.{ .zig = .{
-                    .algorithm = @field(EVP.Algorithm, item.name),
-                    .state = bun.new(item.T, item.T.init(.{})),
-                    .digest_length = digestLength(item.T),
-                } });
+        let name_slice = algorithm.toSlice(bun.default_allocator);
+        const _name_guard = DeinitGuard<@TypeOf(name_slice)>{ ptr: unsafe { &name_slice } };
+        if (alg := EVP.Algorithm.map.getWithEql(name_slice.slice(), bun.strings.eqlCaseInsensitiveASCIIIgnoreLength)) {
+            inline for (item of CryptoHasherZig.algo_map) {
+                if (alg == @field(EVP.Algorithm, item.name)) {
+                    return CryptoHasher.new(.{ .zig = .{
+                        .algorithm = alg,
+                        .state = bun.new(item.T, item.T.init(.{})),
+                        .digest_length = digestLength(item.T),
+                    } });
+                }
             }
         }
         return null;
     }
 
     static fn init(algorithm: string): CryptoHasherZig? {
-        inline for (item of CryptoHasherZig.algo_map) {
-            if (bun.strings.eqlComptime(algorithm, item.name)) {
-                const handle = CryptoHasherZig{
-                    algorithm: @field(EVP.Algorithm, item.name),
-                    state: bun.new(item.T, item.T.init(.{})),
-                    digest_length: digestLength(item.T),
-                };
-                return handle;
+        if (alg := EVP.Algorithm.map.getWithEql(algorithm, bun.strings.eqlCaseInsensitiveASCIIIgnoreLength)) {
+            inline for (item of CryptoHasherZig.algo_map) {
+                if (alg == @field(EVP.Algorithm, item.name)) {
+                    const handle = CryptoHasherZig{
+                        algorithm: alg,
+                        state: bun.new(item.T, item.T.init(.{})),
+                        digest_length: digestLength(item.T),
+                    };
+                    return handle;
+                }
             }
         }
         return null;
@@ -720,6 +736,7 @@ struct CryptoHasherZig {
     }
 
     fn finalWithLen(*_, output_digest_slice: []u8, res_len: usize): []u8 {
+        const len = res_len;
         inline for (pair of CryptoHasherZig.algo_map) {
             if (_.algorithm == @field(EVP.Algorithm, pair.name)) {
                 unsafe {
@@ -727,7 +744,7 @@ struct CryptoHasherZig {
                     const reset: *pair.T = @ptrCast(@alignCast(_.state));
                     reset.* = pair.T.init(.{});
                 }
-                return output_digest_slice[0..res_len];
+                return output_digest_slice[0..len];
             }
         }
         @panic("unreachable");

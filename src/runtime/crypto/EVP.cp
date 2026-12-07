@@ -104,6 +104,8 @@ pub enum Algorithm {
         .{ "sha3-512", .@"sha3-512" },
         .{ "shake128", .shake128 },
         .{ "shake256", .shake256 },
+        .{ "shake-128", .shake128 },
+        .{ "shake-256", .shake256 },
     });
 }
 
