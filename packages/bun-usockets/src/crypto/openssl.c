@@ -668,6 +668,14 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       }
     }
   } else if (options.cert && options.cert_count > 0 && options.key && options.key_count > 0) {
+    if (options.cert_count == 1 && options.key_count == 1) {
+      if (us_ssl_ctx_use_certificate_chain(ssl_context, options.cert[0]) != 1 ||
+          us_ssl_ctx_use_privatekey_content(ssl_context, options.key[0], SSL_FILETYPE_PEM) != 1 ||
+          SSL_CTX_check_private_key(ssl_context) != 1) {
+        ssl_ctx_build_fail(ssl_context);
+        return NULL;
+      }
+    } else {
     struct parsed_cert_chain {
       X509 *leaf;
       STACK_OF(X509) *chain;
@@ -820,6 +828,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     if (!ok) {
       ssl_ctx_build_fail(ssl_context);
       return NULL;
+    }
     }
   } else {
     if (options.cert && options.cert_count > 0) {
@@ -1525,6 +1534,17 @@ restart:
                 .code = "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED",
                 .reason = "tlsv1 alert certificate required"};
             us_dispatch_handshake(s, 0, verify_error);
+            if (ssl_gone(s)) return NULL;
+          } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+                     (ERR_GET_REASON(ssl_err) == SSL_R_HTTP_REQUEST ||
+                      ERR_GET_REASON(ssl_err) == SSL_R_WRONG_VERSION_NUMBER)) {
+            if (read) {
+              s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
+              read = 0;
+              if (!s || ssl_gone(s)) return NULL;
+            }
+            s->ssl_fatal_error = 1;
+            ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
                      (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {

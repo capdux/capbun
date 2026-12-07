@@ -2185,3 +2185,7 @@
 
 ## 2026-12-07 Batch 903R 技术要点
 - **`DevServer` `other.html` `AllocationScope` 泄漏**：当插件将 HTML 路由解析到另一份文件且 `htmlRouteBundleIndex(client_index)` 返回 `null` 时，`finalizeBundle` 直接 `continue` 跳过了 `compile_result.code` 释放，导致 `DevServer.deinit` 时 `lol_html::TagTokenOutline` 所属作用域未释放 panic。补齐释放后 `debug` 全绿。
+
+## 2026-12-07 Batch 896R & 910A 技术要点
+- **BoringSSL `SSL_RECEIVED_SHUTDOWN` 与 `EPROTO` 优先级**：BoringSSL 在明文 HTTP 响应与 `close_notify` 均可能置位 `SSL_RECEIVED_SHUTDOWN` 与 `ERR_LIB_SSL`。先判 `SSL_R_HTTP_REQUEST`/`SSL_R_WRONG_VERSION_NUMBER` 走 `ssl_dispatch_protocol_error`（`EPROTO`），再判 `SSL_RECEIVED_SHUTDOWN` 走 `ECONNRESET`，两类语义同时全绿。
+- **`EPOLLERR` 位掩码误作 `errno`**：Linux `EPOLLERR = 8` 等于 `ENOEXEC`。`loop.c` 改用 `us_socket_get_error(s)`（`SO_ERROR`）后，断开连接准确返回 `ECONNRESET`。

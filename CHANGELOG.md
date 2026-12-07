@@ -2834,3 +2834,9 @@
 ## 2026-12-07 Batch 903R
 - `src/bake/DevServer.cp` / `.zig`: `DevServer.init` 对 `options.root` 去尾斜杠（`withoutTrailingSlash`）修复 `process.chdir()` 断言；`finalizeBundle` 在 `htmlRouteBundleIndex(client_index) == null` 分支 `continue` 前释放 `compile_result.code`，修复 `other.html` 重建时的 `AllocationScope` 泄漏（`cpc_brief.py` PASS，`ratio: 1.152`）。
 - **进度**: `test/js/bun/http/bun-serve-html.test.ts` 在 `debug` 模式下验证 **38 pass, 2 skip, 0 fail**（40.30s）；`bun-connect-x509.test.ts`（3/3）与 `bun-serve-propagate-errors.test.ts`（16/16）同步全绿（累计 `2,202 / 2,339`）。
+
+## 2026-12-07 Batch 896R & 910A
+- `packages/bun-usockets/src/crypto/openssl.c`: 将单证书链快路径与 `SSL_R_HTTP_REQUEST`/`SSL_R_WRONG_VERSION_NUMBER`（`EPROTO`）优先置于 `SSL_RECEIVED_SHUTDOWN`（`close_notify` -> `ECONNRESET`）之前，兼顾明文服务器与 `close_notify` 握手断开契约。
+- `packages/bun-usockets/src/loop.c`: `EPOLLERR` 分支先通过 `us_socket_get_error(s)` 读取真实 `SO_ERROR` 再传入 `us_internal_socket_close_raw`，消除 `ENOEXEC` 误报。
+- `src/runtime/webcore/Request.cp` / `.zig`: 移除多余的 `pendingActivityRef()`/`pendingActivityUnref()`（`cpc_brief.py` PASS，`ratio: 1.189`），`abort-signal-leak.test.ts` `http/1.1` 全绿。
+- **进度**: `test/js/web/fetch/fetch.tls.test.ts` **66 pass, 1 todo, 0 fail**（`13.68s`）全绿通过（累计 `2,203 / 2,339 (94.2%)`）。

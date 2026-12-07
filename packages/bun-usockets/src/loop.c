@@ -709,7 +709,11 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 /* Peer-initiated error event — same rationale as the recv-error
                  * branch above: bypass us_internal_ssl_close so on_handshake
                  * isn't fired for a passive close. */
-                s = us_internal_socket_close_raw(s, error, NULL);
+                int sock_err = us_socket_get_error(s);
+                if (sock_err == 0) {
+                    sock_err = LIBUS_ECONNRESET;
+                }
+                s = us_internal_socket_close_raw(s, sock_err, NULL);
                 return;
             }
 

@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 896R & openssl.c 新增转绿（`debug` 实测，累计 `1,857` 绿 + `346` 冻结 = `2,203 / 2,339 (94.2%)`，剩余 `136`）**：
+  - `test/js/web/fetch/fetch.tls.test.ts` (66 pass, 1 todo, 0 fail, 194 expect() calls, `debug` `--timeout=15000` 13.68s)
 - **2026-12-07 Batch 902A–903R 新增转绿（`debug` 实测，累计 `1,856` 绿 + `346` 冻结 = `2,202 / 2,339 (94.1%)`，剩余 `137`）**：
   - `test/js/bun/http/bun-connect-x509.test.ts` (3 pass, 0 fail, `debug` 7.84s 含下项)
   - `test/js/bun/http/bun-serve-propagate-errors.test.ts` (16 pass, 0 fail, `debug` 7.84s 含上项；共 29 expect() calls)
