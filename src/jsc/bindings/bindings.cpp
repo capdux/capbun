@@ -5145,6 +5145,7 @@ void JSC__VM__notifyNeedTermination(JSC::VM* arg0)
     bool didEnter = vm.currentThreadIsHoldingAPILock();
     if (didEnter)
         vm.apiLock().unlock();
+    vm.setHasTerminationRequest();
     vm.notifyNeedTermination();
     if (didEnter)
         vm.apiLock().lock();

@@ -494,6 +494,9 @@ pub struct DeinitGuard<T> {
             }
             _.drainMicrotasksWithGlobal(global, global_vm) catch return;
             if (scope.hasException() || global_vm.hasTerminationRequest()) return;
+            if (w := ctx.worker) {
+                if (w.hasRequestedTerminate()) return;
+            }
             _.tickConcurrent();
             if (_.tasks.count > 0) continue;
             break;

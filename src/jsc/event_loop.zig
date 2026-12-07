@@ -552,6 +552,12 @@ pub fn tick(self: *EventLoop) void {
             if ((scope.hasException() or global_vm.hasTerminationRequest())) {
                 return;
             }
+            if (ctx.worker) |w| {
+                _ = &w;
+                if (w.hasRequestedTerminate()) {
+                    return;
+                }
+            }
             _ = self.tickConcurrent();
             if ((self.tasks.count > 0)) {
                 continue;

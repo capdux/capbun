@@ -2814,3 +2814,7 @@
 ## 2026-12-07 Batch 884A+ & ResumableSink Backpressure
 - `src/runtime/webcore/ResumableSink.cp` / `.zig`: 将未知大小 `ByteStream` 的 `highWaterMark` 钳位至 `BODY_HIGH_WATER_MARK`（256KB），在 `onStreamPipe` 遇到 `.backpressure` 时置位 `ByteStream.pipe_paused` 并在 `drain()` 恢复排空。
 - `src/runtime/server/FileResponseStream.cp` / `.zig`、`src/runtime/server/RequestContext.cp` / `.zig`: `onSendfile` 开头检查 `getBufferedAmount() > 0` 等待响应头刷出；`RequestContext` 持有 `file_stream` 槽位并在 `endWithoutBody`/`maxRequestBodySize` 等提前结束路径安全中止 `FileResponseStream`（且在 `detachResp()` 先清 `_.slot` 避免 `on_complete` 释放后 `use-after-poison`）。
+
+## 2026-12-07 Batch 888A
+- `src/jsc/bindings/bindings.cpp`、`src/jsc/event_loop.cp` / `.zig`: `JSC__VM__notifyNeedTermination` 在 `notifyNeedTermination()` 前调用 `vm.setHasTerminationRequest()`；`EventLoop.tick` 在 `drainMicrotasksWithGlobal` 后同步检查 `w.hasRequestedTerminate()` 防止队列非空时死循环。
+- **进度**: `test/js/web/workers/worker-terminate-lifetime.test.ts` **27 pass, 0 fail**（73 expect() calls），累计 `1,854` 绿 + `346` 冻结 = `2,200 / 2,339 (94.1%)`，剩余 `139`。
