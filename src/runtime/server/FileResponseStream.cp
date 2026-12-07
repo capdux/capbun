@@ -57,6 +57,7 @@ pub struct _StartOptions {
     /// If null, abort is reported via `on_complete`.
     on_abort: AbortFn? = null,
     on_error: *const fn (*!, AnyResponse, bun.sys.Error) void,
+    slot: (*((*FileResponseStream)?))? = null,
 }
 
 export @root struct FileResponseStream {
@@ -71,6 +72,7 @@ ctx: *!,
 on_complete: *const fn (*!, AnyResponse) void,
 on_abort: AbortFn?,
 on_error: *const fn (*!, AnyResponse, bun.sys.Error) void,
+slot: (*((*FileResponseStream)?))? = null,
 
 mode: Mode,
 reader: bun.io.BufferedReader = bun.io.BufferedReader.init(FileResponseStream),
@@ -103,8 +105,11 @@ pub static fn start(opts: StartOptions) {
         .on_complete = opts.on_complete,
         .on_abort = opts.on_abort,
         .on_error = opts.on_error,
+        .slot = opts.slot,
         .mode = if (use_sendfile) .sendfile else .reader,
     });
+
+    if (s := opts.slot) s.* = stream;
 
     stream.resp.timeout(stream.idle_timeout);
     stream.resp.onAborted(*FileResponseStream, onAborted, stream);
@@ -276,6 +281,9 @@ fn onSendfile(_: *FileResponseStream): bool {
         _.finish();
         return false;
     }
+    if (_.resp.getBufferedAmount() > 0) {
+        return _.armSendfileWritable();
+    }
 
     if (comptime bun.Environment.isLinux) {
         while (true) {
@@ -377,6 +385,14 @@ fn onAborted(_: *FileResponseStream, _: AnyResponse) {
         _.detachResp();
         (_.on_abort ?? _.on_complete)(_.ctx, _.resp);
     }
+    _.abortWithoutCallbacks();
+}
+
+pub fn abortWithoutCallbacks(_: *FileResponseStream) {
+    if (!_.state.response_done) {
+        _.state.response_done = true;
+        _.detachResp();
+    }
     const _read_guard = if (_.mode == .reader) brk: {
         _.reader.pause();
         break :brk _.takeReadRef();
@@ -392,11 +408,7 @@ fn failWith(_: *FileResponseStream, err: bun.sys.Error) {
         _.resp.forceClose();
         _.on_error(_.ctx, _.resp, err);
     }
-    const _read_guard = if (_.mode == .reader) brk: {
-        _.reader.pause();
-        break :brk _.takeReadRef();
-    } else OptDerefGuard(*FileResponseStream){ .val: null };
-    _.finish();
+    _.abortWithoutCallbacks();
 }
 
 /// Clear all uWS callbacks pointing at us. Must run while `resp` is still
@@ -405,6 +417,10 @@ fn failWith(_: *FileResponseStream, err: bun.sys.Error) {
 /// runs, `finish()` — which can be reached from the deferred `eof_task` —
 /// will not touch `resp` again.
 fn detachResp(_: *FileResponseStream) {
+    if (s := _.slot) {
+        _.slot = null;
+        if (s.* == _) s.* = null;
+    }
     if (_.state.resp_detached) return;
     _.state.resp_detached = true;
     _.resp.clearOnWritable();

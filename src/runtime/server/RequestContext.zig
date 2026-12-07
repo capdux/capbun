@@ -431,6 +431,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
     request_body_received_len: usize = 0,
     sink: ?*ResponseStream.JSSink = null,
     byte_stream: ?*jsc.WebCore.ByteStream = null,
+    file_stream: ?*FileResponseStream = null,
     response_body_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
     pathname: bun.String = bun.String.empty,
     response_buf_owned: std.ArrayListUnmanaged(u8) = .{},
@@ -899,6 +900,11 @@ pub fn drainResponseBufferAndMetadata(self: *@This()) void {
                 _ = &resp;
                 _ = self.renderMetadata();
                 if ((resp.write(self.response_buf_owned.items) != .want_more)) {
+                    if (self.file_stream) |fs| {
+                        _ = &fs;
+                        self.file_stream = null;
+                        _ = fs.abortWithoutCallbacks();
+                    }
                     if (self.byte_stream) |bs| {
                         _ = &bs;
                         bs.pipe_paused = true;
@@ -917,6 +923,11 @@ pub fn end(self: *@This(), data: []const u8, closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
@@ -939,6 +950,11 @@ pub fn endStream(self: *@This(), closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
@@ -963,6 +979,11 @@ pub fn endWithoutBody(self: *@This(), closeConnection: bool) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
@@ -984,6 +1005,11 @@ pub fn forceClose(self: *@This()) void {
                 _ = &_guard_this;
                 var ___guard_this_moved = false; _ = &___guard_this_moved;
                 defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
@@ -1124,6 +1150,11 @@ pub fn onAbort(self: *@This(), resp: *App.Response) void {
             _ = &_guard_this;
             var ___guard_this_moved = false; _ = &___guard_this_moved;
             defer if (!___guard_this_moved) { ___guard_this_moved = true; const __T = @TypeOf(_guard_this); if (@typeInfo(__T) == .optional) { if (_guard_this) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_this.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_this; _drop_val.__cp_deinit(); } };
+            if (self.file_stream) |fs| {
+                _ = &fs;
+                self.file_stream = null;
+                _ = fs.abortWithoutCallbacks();
+            }
             if (self.byte_stream) |bs| {
                 _ = &bs;
                 self.byte_stream = null;
@@ -1547,7 +1578,7 @@ if (auto_close) {
                 _ = resp.clearTimeout();
                 self.flags.has_timeout_handler = false;
             }
-            _ = FileResponseStream.start(.{ .fd = fd, .auto_close = auto_close, .resp = anyResponse(resp), .vm = self.server.?.vm, .file_type = file_type, .pollable = pollable, .offset = self.sendfile.offset, .length = (if (is_regular) (if (comptime @typeInfo(@TypeOf(self.sendfile.remain)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.sendfile.remain)) else cp_cast_int(u64, self.sendfile.remain)) else null), .idle_timeout = self.server.?.config.idleTimeout, .ctx = self, .on_complete = onFileStreamComplete, .on_abort = onFileStreamAbort, .on_error = onFileStreamError });
+            _ = FileResponseStream.start(.{ .fd = fd, .auto_close = auto_close, .resp = anyResponse(resp), .vm = self.server.?.vm, .file_type = file_type, .pollable = pollable, .offset = self.sendfile.offset, .length = (if (is_regular) (if (comptime @typeInfo(@TypeOf(self.sendfile.remain)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.sendfile.remain)) else cp_cast_int(u64, self.sendfile.remain)) else null), .idle_timeout = self.server.?.config.idleTimeout, .ctx = self, .on_complete = onFileStreamComplete, .on_abort = onFileStreamAbort, .on_error = onFileStreamError, .slot = (&self.file_stream) });
     }
 
 pub fn doRenderWithBodyLocked(req_ctx: *anyopaque, value: *jsc.WebCore.Body.Value) void {
@@ -2673,8 +2704,6 @@ if ((self.resp == null)) {
                 _ = self.blob.detach();
                 if ((self.response_buf_owned.items.len > 0)) {
                     _ = resp.runCorkedWithType((&self.*), drainResponseBufferAndMetadata);
-                } else {
-                    _ = resp.runCorkedWithType((&self.*), renderMetadata);
                 }
                 return;
 },
@@ -2735,12 +2764,36 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
             if ((stream == .err)) {
                 var err_val = stream.err;
                 _ = &err_val;
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
                     _ = bs.unpipeWithoutDeref();
                 }
                 _ = self.response_body_readable_stream_ref.deinit();
+                if ((!self.flags.has_written_status)) {
+                    if (self.server) |server| {
+                        _ = &server;
+                        const globalThis = server.globalThis;
+                        const js_res = err_val.toJSWeak(globalThis);
+                        const js_err = js_res[0];
+                        if ((!js_err.isEmptyOrUndefinedOrNull())) {
+                            _ = self.runErrorHandler(js_err);
+                        } else {
+                            _ = self.renderProductionError(500);
+                        }
+                        if ((js_res[1] == .Strong)) {
+                            _ = js_err.unprotect();
+                        }
+                    } else {
+                        _ = self.renderProductionError(500);
+                    }
+                    return;
+                }
                 if (self.server) |server| {
                     _ = &server;
                     const globalThis = server.globalThis;
@@ -2784,8 +2837,16 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                 return;
             }
             const chunk = stream.slice();
+            if (((!self.flags.has_written_status) and ((chunk.len > 0) or is_done))) {
+                _ = resp.runCorkedWithType((&self.*), renderMetadata);
+            }
             const status = resp.write(chunk);
             if (is_done) {
+                if (self.file_stream) |fs| {
+                    _ = &fs;
+                    self.file_stream = null;
+                    _ = fs.abortWithoutCallbacks();
+                }
                 if (self.byte_stream) |bs| {
                     _ = &bs;
                     self.byte_stream = null;
@@ -2800,6 +2861,11 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                 }
             } else {
                 if ((status != .want_more)) {
+                    if (self.file_stream) |fs| {
+                        _ = &fs;
+                        self.file_stream = null;
+                        _ = fs.abortWithoutCallbacks();
+                    }
                     if (self.byte_stream) |bs| {
                         _ = &bs;
                         bs.pipe_paused = true;

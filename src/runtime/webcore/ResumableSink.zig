@@ -190,35 +190,10 @@ pub fn initExactRefs(globalThis: *JSGlobalObject, stream: ReadableStream, contex
             if ((stream.ptr == .Bytes)) {
                 const byte_stream: *webcore.ByteStream = stream.ptr.Bytes;
                 if ((byte_stream.pipe.isEmpty() and stream.tryLockNative(globalThis))) {
-                    sink.highWaterMark = (if ((byte_stream.highWaterMark < math.maxInt(i64))) @intCast(byte_stream.highWaterMark) else math.maxInt(i64));
+                    sink.highWaterMark = (if (((byte_stream.highWaterMark > 0) and (byte_stream.highWaterMark < bun.http.Signals.BODY_HIGH_WATER_MARK))) @intCast(byte_stream.highWaterMark) else @intCast(bun.http.Signals.BODY_HIGH_WATER_MARK));
                     if (byte_stream.has_received_last_chunk) {
                         sink.status = .done;
-                        const err = brk_err: {
-                        if (byte_stream.pending_err) |pe| {
-                            _ = &pe;
-                            byte_stream.pending_err = null;
-                            const weak_pair = pe.toJSWeak(sink.globalThis);
-                            const js_err = weak_pair[0];
-                            const was_strong = weak_pair[1];
-                            _ = js_err.ensureStillAlive();
-                            if ((was_strong == .Strong)) {
-                                _ = js_err.unprotect();
-                            }
-                            break :brk_err js_err;
-                        }
-                        const pending = byte_stream.pending.result;
-                        if ((pending == .err)) {
-                            const weak_pair = pending.err.toJSWeak(sink.globalThis);
-                            const js_err = weak_pair[0];
-                            const was_strong = weak_pair[1];
-                            _ = js_err.ensureStillAlive();
-                            if ((was_strong == .Strong)) {
-                                _ = js_err.unprotect();
-                            }
-                            break :brk_err js_err;
-                        }
-                        break :brk_err null;
-};
+                        const err = takeByteStreamError(byte_stream, sink.globalThis);
                         var bytes_guard = DeinitWithAllocGuard(@TypeOf(byte_stream.drain())){ .val = byte_stream.drain(), .alloc = default_allocator };
                         _ = &bytes_guard;
                         var __bytes_guard_moved = false; _ = &__bytes_guard_moved;
@@ -235,7 +210,9 @@ pub fn initExactRefs(globalThis: *JSGlobalObject, stream: ReadableStream, contex
                     defer if (!__bytes_guard_moved) { __bytes_guard_moved = true; const __T = @TypeOf(bytes_guard); if (@typeInfo(__T) == .optional) { if (bytes_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { bytes_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = bytes_guard; _drop_val.__cp_deinit(); } };
                     if ((bytes_guard.val.len > 0)) {
                         _ = log("onWrite {}", .{ bytes_guard.val.len });
-                        _ = onWrite(sink.context, bytes_guard.val.slice());
+                        if ((onWrite(sink.context, bytes_guard.val.slice()) == .backpressure)) {
+                            byte_stream.pipe_paused = true;
+                        }
                     }
                     sink.status = .piped;
                     byte_stream.pipe = jsc.WebCore.Pipe.Wrap(@This(), onStreamPipe).init(sink);
@@ -331,8 +308,53 @@ pub fn jsEnd(self: *@This(), _: *JSGlobalObject, callframe: *jsc.CallFrame) JSEr
             return JSValue.js_undefined;
     }
 
+pub fn takeByteStreamError(bs: *webcore.ByteStream, globalThis: *JSGlobalObject) ?JSValue {
+            const err_val_opt: @TypeOf(bs.pending_err) = (if (bs.pending_err) |pe| blk: {
+            bs.pending_err = null;
+            break :blk pe;
+} else (if ((bs.pending.result == .err)) bs.pending.result.err else null));
+            if (err_val_opt) |err_val| {
+                _ = &err_val;
+                const weak_pair = err_val.toJSWeak(globalThis);
+                const js_err = weak_pair[0];
+                _ = js_err.ensureStillAlive();
+                if ((weak_pair[1] == .Strong)) {
+                    _ = js_err.unprotect();
+                }
+                return js_err;
+            }
+            return null;
+    }
+
 pub fn drain(self: *@This()) void {
             _ = log("drain", .{});
+            if ((self.status == .piped)) {
+                if (self.stream.get(self.globalThis)) |stream_| {
+                    _ = &stream_;
+                    if ((stream_.ptr == .Bytes)) {
+                        const bs = stream_.ptr.Bytes;
+                        if (bs.pipe_paused) {
+                            bs.pipe_paused = false;
+                            var bytes_guard = DeinitWithAllocGuard(@TypeOf(bs.drain())){ .val = bs.drain(), .alloc = default_allocator };
+                            _ = &bytes_guard;
+                            var __bytes_guard_moved = false; _ = &__bytes_guard_moved;
+                            defer if (!__bytes_guard_moved) { __bytes_guard_moved = true; const __T = @TypeOf(bytes_guard); if (@typeInfo(__T) == .optional) { if (bytes_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { bytes_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = bytes_guard; _drop_val.__cp_deinit(); } };
+                            if ((bytes_guard.val.len > 0)) {
+                                if (((onWrite(self.context, bytes_guard.val.slice()) == .backpressure) and (!bs.has_received_last_chunk))) {
+                                    bs.pipe_paused = true;
+                                    return;
+                                }
+                            }
+                            if (bs.has_received_last_chunk) {
+                                _ = self.endPipe(takeByteStreamError(bs, self.globalThis));
+                            } else {
+                                _ = bs.signalDrained();
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             if ((self.status != .paused)) {
                 return;
             }
@@ -405,8 +427,16 @@ pub fn onStreamPipe(self: *@This(), stream: webcore.streams.Result, allocator: A
             defer if (!__stream_guard_moved) { __stream_guard_moved = true; const __T = @TypeOf(stream_guard); if (@typeInfo(__T) == .optional) { if (stream_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stream_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stream_guard; _drop_val.__cp_deinit(); } };
             const chunk = stream_guard.stream.slice();
             _ = log("onWrite {}", .{ chunk.len });
-            _ = onWrite(self.context, chunk);
+            const write_status = onWrite(self.context, chunk);
             const is_done = stream_guard.stream.isDone();
+            if (((write_status == .backpressure) and (!is_done))) {
+                if (self.stream.get(self.globalThis)) |stream_| {
+                    _ = &stream_;
+                    if ((stream_.ptr == .Bytes)) {
+                        stream_.ptr.Bytes.pipe_paused = true;
+                    }
+                }
+            }
             if (is_done) {
                 const err: ?JSValue = brk_err: {
                 if ((stream_guard.stream == .err)) {

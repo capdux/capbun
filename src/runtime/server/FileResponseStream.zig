@@ -162,6 +162,7 @@ pub const _StartOptions = struct {
     on_complete: *const fn (*anyopaque, AnyResponse) void,
     on_abort: ?AbortFn = null,
     on_error: *const fn (*anyopaque, AnyResponse, bun.sys.Error) void,
+    slot: ?*?*FileResponseStream = null,
 };
 
 pub const FileResponseStream = @This();
@@ -176,6 +177,7 @@ ctx: *anyopaque,
 on_complete: *const fn (*anyopaque, AnyResponse) void,
 on_abort: ?AbortFn,
 on_error: *const fn (*anyopaque, AnyResponse, bun.sys.Error) void,
+slot: ?*?*FileResponseStream = null,
 mode: Mode,
 reader: bun.io.BufferedReader = bun.io.BufferedReader.init(FileResponseStream),
 max_size: ?usize = null,
@@ -186,8 +188,12 @@ state: State = .{},
 
 pub fn start(opts: StartOptions) void {
         const use_sendfile = canSendfile(opts.resp, opts.file_type, opts.length);
-        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .mode = (if (use_sendfile) .sendfile else .reader) });
+        var stream = bun.new(FileResponseStream, .{ .ref_count = .init(), .resp = opts.resp, .vm = opts.vm, .fd = opts.fd, .auto_close = opts.auto_close, .idle_timeout = opts.idle_timeout, .ctx = opts.ctx, .on_complete = opts.on_complete, .on_abort = opts.on_abort, .on_error = opts.on_error, .slot = opts.slot, .mode = (if (use_sendfile) .sendfile else .reader) });
         _ = &stream;
+        if (opts.slot) |s| {
+            _ = &s;
+            s.* = stream;
+        }
         _ = stream.resp.timeout(stream.idle_timeout);
         _ = stream.resp.onAborted(*FileResponseStream, onAborted, stream);
         _ = log("start mode={s} len={?d}", .{ @tagName(stream.mode), opts.length });
@@ -378,6 +384,9 @@ pub fn onSendfile(self: *FileResponseStream) bool {
             _ = self.finish();
             return false;
         }
+        if ((self.resp.getBufferedAmount() > 0)) {
+            return self.armSendfileWritable();
+        }
         if (comptime bun.Environment.isLinux) {
             while (true) {
                 const adjusted = @min(self.sendfile.remain, (if (comptime @typeInfo(@TypeOf(std.math.maxInt(i32))) == .@"enum") cp_cast_int(u64, @intFromEnum(std.math.maxInt(i32))) else cp_cast_int(u64, std.math.maxInt(i32))));
@@ -476,6 +485,14 @@ pub fn onAborted(self: *FileResponseStream, _: AnyResponse) void {
             _ = self.detachResp();
             _ = ((self.on_abort) orelse (self.on_complete))(self.ctx, self.resp);
         }
+        _ = self.abortWithoutCallbacks();
+}
+
+pub fn abortWithoutCallbacks(self: *FileResponseStream) void {
+        if ((!self.state.response_done)) {
+            self.state.response_done = true;
+            _ = self.detachResp();
+        }
         var _read_guard = (if ((self.mode == .reader)) brk: {
         _ = self.reader.pause();
         break :brk self.takeReadRef();
@@ -494,17 +511,17 @@ pub fn failWith(self: *FileResponseStream, err: bun.sys.Error) void {
             _ = self.resp.forceClose();
             _ = self.on_error(self.ctx, self.resp, err);
         }
-        var _read_guard = (if ((self.mode == .reader)) brk: {
-        _ = self.reader.pause();
-        break :brk self.takeReadRef();
-} else OptDerefGuard(*FileResponseStream){ .val = null });
-        _ = &_read_guard;
-        var ___read_guard_moved = false; _ = &___read_guard_moved;
-        defer if (!___read_guard_moved) { ___read_guard_moved = true; const __T = @TypeOf(_read_guard); if (@typeInfo(__T) == .optional) { if (_read_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _read_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _read_guard; _drop_val.__cp_deinit(); } };
-        _ = self.finish();
+        _ = self.abortWithoutCallbacks();
 }
 
 pub fn detachResp(self: *FileResponseStream) void {
+        if (self.slot) |s| {
+            _ = &s;
+            self.slot = null;
+            if ((s.* == self)) {
+                s.* = null;
+            }
+        }
         if (self.state.resp_detached) {
             return;
         }

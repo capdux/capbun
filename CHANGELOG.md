@@ -2810,3 +2810,7 @@
 - `packages/bun-uws/src/HttpResponseData.h`、`HttpContext.h`、`HttpParser.h`、`src/js/node/_http_server.ts`、`_http_incoming.ts`: 支持 `allow_half_open` 半关闭读端接收隧道数据、`upgrade` 请求体完成后切换 `onSocketData` / `kEnableStreaming(true)` 与 `IncomingMessage._read` 显式 `resume()`。
 - `src/js/node/_http_server.ts`、`src/jsc/bindings/NodeVMScript.cpp`: `NodeHTTPServerSocket` 持有 `kBunServer` 防止 `server.close()` 后提前 GC；`checkForTermination` 清理 pending `TerminationException` 与 `hasTerminationRequest()`。
 - **进度**: `test/js/node/http/node-https-checkServerIdentity.test.ts` 新增全绿，`node-http-incoming-socket.test.ts` 与 `node-http-upgrade-body.test.ts` 回归全绿，累计 `1,853` 绿（`94.0%`）。
+
+## 2026-12-07 Batch 884A+ & ResumableSink Backpressure
+- `src/runtime/webcore/ResumableSink.cp` / `.zig`: 将未知大小 `ByteStream` 的 `highWaterMark` 钳位至 `BODY_HIGH_WATER_MARK`（256KB），在 `onStreamPipe` 遇到 `.backpressure` 时置位 `ByteStream.pipe_paused` 并在 `drain()` 恢复排空。
+- `src/runtime/server/FileResponseStream.cp` / `.zig`、`src/runtime/server/RequestContext.cp` / `.zig`: `onSendfile` 开头检查 `getBufferedAmount() > 0` 等待响应头刷出；`RequestContext` 持有 `file_stream` 槽位并在 `endWithoutBody`/`maxRequestBodySize` 等提前结束路径安全中止 `FileResponseStream`（且在 `detachResp()` 先清 `_.slot` 避免 `on_complete` 释放后 `use-after-poison`）。

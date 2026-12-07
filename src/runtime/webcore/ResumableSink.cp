@@ -122,36 +122,14 @@ pub fn ResumableSink(
             if (stream.ptr == .Bytes) {
                 const byte_stream: *webcore.ByteStream = stream.ptr.Bytes;
                 if (byte_stream.pipe.isEmpty() && stream.tryLockNative(globalThis)) {
-                    sink.highWaterMark = if (byte_stream.highWaterMark < math.maxInt(i64))
+                    sink.highWaterMark = if (byte_stream.highWaterMark > 0 && byte_stream.highWaterMark < bun.http.Signals.BODY_HIGH_WATER_MARK)
                         @intCast(byte_stream.highWaterMark)
                     else
-                        math.maxInt(i64);
+                        @intCast(bun.http.Signals.BODY_HIGH_WATER_MARK);
 
                     if (byte_stream.has_received_last_chunk) {
                         sink.status = .done;
-                        const err = brk_err: {
-                            if (pe := byte_stream.pending_err) {
-                                byte_stream.pending_err = null;
-                                const weak_pair = pe.toJSWeak(sink.globalThis);
-                                const js_err = weak_pair[0];
-                                const was_strong = weak_pair[1];
-                                js_err.ensureStillAlive();
-                                if (was_strong == .Strong)
-                                    js_err.unprotect();
-                                break :brk_err js_err;
-                            }
-                            const pending = byte_stream.pending.result;
-                            if (pending == .err) {
-                                const weak_pair = pending.err.toJSWeak(sink.globalThis);
-                                const js_err = weak_pair[0];
-                                const was_strong = weak_pair[1];
-                                js_err.ensureStillAlive();
-                                if (was_strong == .Strong)
-                                    js_err.unprotect();
-                                break :brk_err js_err;
-                            }
-                            break :brk_err null;
-                        };
+                        const err = takeByteStreamError(byte_stream, sink.globalThis);
 
                         let bytes_guard = DeinitWithAllocGuard<@TypeOf(byte_stream.drain())>{
                             val: byte_stream.drain(),
@@ -170,7 +148,9 @@ pub fn ResumableSink(
                     };
                     if (bytes_guard.val.len > 0) {
                         log("onWrite {}", .{bytes_guard.val.len});
-                        * = onWrite(sink.context, bytes_guard.val.slice());
+                        if (onWrite(sink.context, bytes_guard.val.slice()) == .backpressure) {
+                            byte_stream.pipe_paused = true;
+                        }
                     }
                     sink.status = .piped;
                     byte_stream.pipe = jsc.WebCore.Pipe.Wrap(@This(), onStreamPipe).init(sink);
@@ -269,8 +249,49 @@ pub fn ResumableSink(
             return JSValue.js_undefined;
         }
 
+        static fn takeByteStreamError(bs: *webcore.ByteStream, globalThis: *JSGlobalObject): JSValue? {
+            const err_val_opt: @TypeOf(bs.pending_err) = if (pe := bs.pending_err) blk: {
+                bs.pending_err = null;
+                break :blk pe;
+            } else if (bs.pending.result == .err) bs.pending.result.err else null;
+            if (err_val := err_val_opt) {
+                const weak_pair = err_val.toJSWeak(globalThis);
+                const js_err = weak_pair[0];
+                js_err.ensureStillAlive();
+                if (weak_pair[1] == .Strong) js_err.unprotect();
+                return js_err;
+            }
+            return null;
+        }
+
         pub fn drain(*_) {
             log("drain", .{});
+            if (_.status == .piped) {
+                if (stream_ := _.stream.get(_.globalThis)) {
+                    if (stream_.ptr == .Bytes) {
+                        const bs = stream_.ptr.Bytes;
+                        if (bs.pipe_paused) {
+                            bs.pipe_paused = false;
+                            let bytes_guard = DeinitWithAllocGuard<@TypeOf(bs.drain())>{
+                                val: bs.drain(),
+                                alloc: default_allocator,
+                            };
+                            if (bytes_guard.val.len > 0) {
+                                if (onWrite(_.context, bytes_guard.val.slice()) == .backpressure && !bs.has_received_last_chunk) {
+                                    bs.pipe_paused = true;
+                                    return;
+                                }
+                            }
+                            if (bs.has_received_last_chunk) {
+                                _.endPipe(takeByteStreamError(bs, _.globalThis));
+                            } else {
+                                bs.signalDrained();
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             if (_.status != .paused) {
                 return;
             }
@@ -348,9 +369,15 @@ pub fn ResumableSink(
             const chunk = stream_guard.stream.slice();
             log("onWrite {}", .{chunk.len});
 
-            * = onWrite(_.context, chunk);
-
+            const write_status = onWrite(_.context, chunk);
             const is_done = stream_guard.stream.isDone();
+            if (write_status == .backpressure && !is_done) {
+                if (stream_ := _.stream.get(_.globalThis)) {
+                    if (stream_.ptr == .Bytes) {
+                        stream_.ptr.Bytes.pipe_paused = true;
+                    }
+                }
+            }
 
             if (is_done) {
                 const err: JSValue? = brk_err: {

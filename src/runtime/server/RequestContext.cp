@@ -205,6 +205,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         sink: (*ResponseStream.JSSink)? = null,
         byte_stream: (*jsc.WebCore.ByteStream)? = null,
+        file_stream: (*FileResponseStream)? = null,
         /// This keeps the Response body's ReadableStream alive.
         response_body_readable_stream_ref: jsc.WebCore.ReadableStream.Strong = .{},
 
@@ -690,7 +691,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 _.renderMetadata();
 
                 if (resp.write(_.response_buf_owned.items) != .want_more) {
-                    if (bs := _.byte_stream) {
+                    if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
+            if (bs := _.byte_stream) {
                         bs.pipe_paused = true;
                         resp.onWritable(_, onWritablePipe);
                     }
@@ -703,6 +708,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("end", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
@@ -721,6 +730,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("endStream", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
@@ -743,6 +756,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             ctxLog("endWithoutBody", .{});
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
@@ -760,6 +777,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         fn forceClose(*_) {
             if (resp := _.resp) {
                 const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
@@ -905,6 +926,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             let vm = _.server.?.vm;
             const globalThis = _.server.?.globalThis;
             const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
+            if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
             if (bs := _.byte_stream) {
                 _.byte_stream = null;
                 bs.unpipeWithoutDeref();
@@ -1337,6 +1362,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 .on_complete = onFileStreamComplete,
                 .on_abort = onFileStreamAbort,
                 .on_error = onFileStreamError,
+                .slot = &_.file_stream,
             });
         }
 
@@ -2524,11 +2550,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 _.blob.detach();
 
                                 // if we've received metadata and part of the body, send everything we can and drain
+                                // otherwise defer renderMetadata until onPipe receives data or finishes
                                 if (_.response_buf_owned.items.len > 0) {
                                     resp.runCorkedWithType(&_.*, drainResponseBufferAndMetadata);
-                                } else {
-                                    // if we only have metadata to send, send it now
-                                    resp.runCorkedWithType(&_.*, renderMetadata);
                                 }
                                 return;
                             },
@@ -2582,11 +2606,33 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
             if (stream == .err) {
                 let err_val = stream.err;
-                if (bs := _.byte_stream) {
+                if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
+            if (bs := _.byte_stream) {
                     _.byte_stream = null;
                     bs.unpipeWithoutDeref();
                 }
                 _.response_body_readable_stream_ref.deinit();
+                if (!_.flags.has_written_status) {
+                    if (server := _.server) {
+                        const globalThis = server.globalThis;
+                        const js_res = err_val.toJSWeak(globalThis);
+                        const js_err = js_res[0];
+                        if (!js_err.isEmptyOrUndefinedOrNull()) {
+                            _.runErrorHandler(js_err);
+                        } else {
+                            _.renderProductionError(500);
+                        }
+                        if (js_res[1] == .Strong) {
+                            js_err.unprotect();
+                        }
+                    } else {
+                        _.renderProductionError(500);
+                    }
+                    return;
+                }
                 if (server := _.server) {
                     const globalThis = server.globalThis;
                     const js_res = err_val.toJSWeak(globalThis);
@@ -2628,13 +2674,20 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
 
             const chunk = stream.slice();
+            if (!_.flags.has_written_status && (chunk.len > 0 || is_done)) {
+                resp.runCorkedWithType(&_.*, renderMetadata);
+            }
             // on failure, it will continue to allocate
             // we can't do buffering ourselves here or it won't work
             // uSockets will append and manage the buffer
             // so any write will buffer if the write fails
             const status = resp.write(chunk);
             if (is_done) {
-                if (bs := _.byte_stream) {
+                if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
+            if (bs := _.byte_stream) {
                     _.byte_stream = null;
                     bs.unpipeWithoutDeref();
                 }
@@ -2647,7 +2700,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     resp.onWritable(_, onWritableResponseBuffer);
                 }
             } else if (status != .want_more) {
-                if (bs := _.byte_stream) {
+                if (fs := _.file_stream) {
+                _.file_stream = null;
+                fs.abortWithoutCallbacks();
+            }
+            if (bs := _.byte_stream) {
                     bs.pipe_paused = true;
                     resp.onWritable(_, onWritablePipe);
                 }

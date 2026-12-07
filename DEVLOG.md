@@ -2168,3 +2168,7 @@
 ## 2026-12-07 Batch 882A & Fetch 4s Sweep Fix 技术要点
 - **`https.Agent.prototype.createConnection` 误判双连接**：`_http_client.ts` 将 `https.Agent.prototype.createConnection` 与 `http.Agent.prototype.createConnection` 比较导致所有 `https.request` 先走 `tls.connect` 再走 `nodeHttpClient`。通过 `kBuiltInHttpsCreateConnection` 排除内置实现后，TLS 校验与 `checkServerIdentity` 单路径一次触发。
 - **uSockets 4s sweep tick 提前触发**：`us_socket_timeout` 采用 `((seconds + 3) >> 2)` 粗粒度 tick，距下次 tick 不足 4s 时 `timeout_seconds = 1` 会在几百毫秒内触发。在 `http.cp` `setTimeout` 对显式 `timeout_seconds > 0` 增加 `+ 4` 秒保障至少经过完整预算时间。
+
+## 2026-12-07 Batch 884A+ & ResumableSink Backpressure 技术要点
+- **双工流 `ResumableSink` 透传背压缺失**：`ResumableSink.cp` 在 `ByteStream` 无 `Content-Length` 时把 `highWaterMark` 设为 `maxInt(i64)`，且 `onStreamPipe` 丢弃了 `onWrite` 返回的 `.backpressure`，导致 `up.body` 从不暂停接收而积压数百 MB。钳位 `highWaterMark` 并联动 `ByteStream.pipe_paused` 后，上游下载与下游上传背压闭环。
+- **`FileResponseStream` 与 `maxRequestBodySize` 413 提前终止 UAF**：当处理函数已返回 `new Response(Bun.file(FIFO))` 而请求体触发 `maxRequestBodySize` 413 时，`endWithoutBody()` 经 `uWS markDone()` 直接释放了 `HttpResponse` 却未通知 `FileResponseStream`。通过 `RequestContext.file_stream` 槽位联动 `abortWithoutCallbacks()`（并在 `detachResp()` 提前解绑 `_.slot`）根除 UAF 与 `use-after-poison`。
