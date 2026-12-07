@@ -2856,3 +2856,9 @@
 - `src/runtime/api/bun/h2_frame_parser.cp` / `.zig`: `rewriteRead` 在 `dispatch_depth > 1` 时延后关闭至 `deferred_closes` 避免重入 `read()` 提前释放 `in-use stream`；`handleReceivedStreamID` 重查 `_.streams.get(...)`；`H2FrameParser` 记录 `receivedGoawayCode` / `receivedGoawayLastStreamID`（`cpc_brief.py` PASS，`ratio: 1.195`）。
 - `src/js/node/http2.ts`、`src/js/node/_http2_upgrade.ts`: 缓存 `#lastState` 并提供 `goawayCode`/`goawayLastStreamID` getter；`upgradeRawSocketToH2` 透传服务器 TLS 配置并在 `onTlsClose` 销毁 `raw` socket。
 - **进度**: `test/js/node/http2/node-http2-streams-rehash.test.ts` **5 pass, 0 fail** 全绿通过（累计 `2,206 / 2,339 (94.3%)`）。
+
+## 2026-12-07 Batch 927A–930A
+- `src/http_jsc/websocket_client/WebSocketDeflate.cp` / `.zig`、`src/jsc/bindings/webcore/JSWebSocket.cpp`、`WebSocket.cpp`: `BFINAL` 时重置 `decompress_stream`、`options.protocols`/位置参数原始值支持及 `http:`/`https:` scheme 规范化（`websocket.test.js` 跃升至 `92/99`）。
+- `src/runtime/crypto/EVP.cp` / `.zig`、`CryptoHasher.cp` / `.zig`、`src/js/node/crypto.ts`、`JSDiffieHellmanConstructor.cpp`: 算法别名与大小写不敏感匹配、`spkac` 移除 `KeyObject` 误放行并改用 `$ERR_INVALID_ARG_TYPE`、DH 构造异常正确抛出并支持子类化（`node-crypto.test.js` 跃升至 `213/217`）。
+- `src/sys_jsc/error_jsc.cp` / `.zig`、`src/jsc/bindings/GeneratedJS2Native.cp` / `.zig`、`src/js/internal-for-testing.ts`、`src/sys/windows/windows.cp` / `.zig`、`src/runtime/node/node_fs.cp` / `.zig`: 导出 `translateNtStatusToE` 并补充 NTSTATUS 映射及 `fs.cp` 目录 `chmod`。
+- **进度**: `test/js/node/fs/rm-windows-ntstatus.test.ts` **1 pass, 2 skip, 0 fail** 全绿通过（累计 `2,207 / 2,339 (94.4%)`）。

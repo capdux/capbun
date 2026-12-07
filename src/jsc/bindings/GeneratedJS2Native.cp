@@ -405,6 +405,10 @@ import _mod_ipc from "../ipc.zig";
     const function = _mod_sys_sys;
     return @call(bun.callmod_inline, jsc.toJSHostFn(function.TestingAPIs.translateUVErrorToE), .{global, call_frame});
 }
+@callconv(jsc.conv) export fn JS2Zig___src_sys_sys_zig__TestingAPIs_translateNtStatusToE(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_sys_sys;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.TestingAPIs.translateNtStatusToE), .{global, call_frame});
+}
 @callconv(jsc.conv) export fn JS2Zig___src_sys_Error_zig__TestingAPIs_sysErrorNameFromLibuv(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
     const function = _mod_sys_Error;
     return @call(bun.callmod_inline, jsc.toJSHostFn(function.TestingAPIs.sysErrorNameFromLibuv), .{global, call_frame});

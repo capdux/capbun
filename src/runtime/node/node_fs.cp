@@ -371,7 +371,7 @@ pub struct Async {
                 });
                 task.ref.ref(vm);
                 if (vm.handle != null) {
-                    task.ticket = vm.ticket();
+                    task.ticket = vm.ticket(@src());
                 }
                 task.args.toThreadSafe();
 
@@ -598,7 +598,7 @@ pub struct Async {
                 });
                 task.ref.ref(vm);
                 if (vm.handle != null) {
-                    task.ticket = vm.ticket();
+                    task.ticket = vm.ticket(@src());
                 }
                 task.args.toThreadSafe();
                 task.tracker.didSchedule(globalObject);
@@ -1146,6 +1146,10 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
                     .result fd_ => fd_,
                 };
                 const _fd_guard = FDGuard{ fd: fd };
+                const src_mode: Mode? = if (comptime !Environment.isWindows) switch (Syscall.fstat(fd)) {
+                    .err => null,
+                    .result stat_ => stat_.mode,
+                } else null;
 
                 const normdest: bun.OSPathSliceZ = if (comptime Environment.isWindows) blk: {
                     let buf: bun.OSPathBuffer = undefined;
@@ -1229,6 +1233,11 @@ pub fn NewAsyncCpTask(comptime is_shell: bool): type {
                                 path_buf[src_dir_len + 1 + cname.len + 1 .. src_dir_len + 1 + cname.len + 1 + dest_dir_len + 1 + cname.len :0],
                             );
                         },
+                    }
+                }
+                if (comptime !Environment.isWindows) {
+                    if (mode := src_mode) {
+                        * = Syscall.chmod(normdest, @intCast(mode & 0o777));
                     }
                 }
             }
@@ -6881,6 +6890,10 @@ pub struct NodeFS {
             .result fd_ => fd_,
         };
         const _fd_guard = FDGuard{ fd: fd };
+        const src_mode: Mode? = if (comptime !Environment.isWindows) switch (Syscall.fstat(fd)) {
+            .err => null,
+            .result stat_ => stat_.mode,
+        } else null;
 
         switch (_.mkdirRecursiveOSPath(dest, Arguments.Mkdir.DefaultMode, false)) {
             .err e => return { err: e },
@@ -6952,6 +6965,11 @@ pub struct NodeFS {
                         .result => {},
                     }
                 },
+            }
+        }
+        if (comptime !Environment.isWindows) {
+            if (mode := src_mode) {
+                * = Syscall.chmod(dest, @intCast(mode & 0o777));
             }
         }
         return .success;

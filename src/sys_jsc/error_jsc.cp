@@ -48,6 +48,18 @@ pub static struct TestingAPIs {
         return bun.String.createUTF8ForJS(globalThis, @tagName(result));
     }
 
+    pub fn translateNtStatusToE(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+        const arguments = callframe.arguments();
+        if (arguments.len < 1 || !arguments[0].isNumber()) {
+            return globalThis.throw("translateNtStatusToE: expected 1 number argument", {});
+        }
+        @if (!Environment.isWindows) {
+            return jsc.JSValue.js_undefined;
+        }
+        const result = bun.windows.translateNTStatusToErrno(@enumFromInt(@as(u32, @bitCast(arguments[0].toInt32()))));
+        return bun.String.createUTF8ForJS(globalThis, @tagName(result));
+    }
+
     pub fn sigactionLayout(globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
         @if (!Environment.isPosix) return jsc.JSValue.js_undefined;
 

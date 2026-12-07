@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 929A 新增转绿（`debug` 实测，累计 `1,861` 绿 + `346` 冻结 = `2,207 / 2,339 (94.4%)`，剩余 `132`）**：
+  - `test/js/node/fs/rm-windows-ntstatus.test.ts` (1 pass, 2 skip, 0 fail, 2 expect() calls, `debug` 3.34s)
 - **2026-12-07 Batch 923A 新增转绿（`debug` 实测，累计 `1,860` 绿 + `346` 冻结 = `2,206 / 2,339 (94.3%)`，剩余 `133`）**：
   - `test/js/node/http2/node-http2-streams-rehash.test.ts` (5 pass, 0 fail, `debug` `--timeout=15000`)
 - **2026-12-07 Batch 918A 新增转绿（`debug` 实测，累计 `1,859` 绿 + `346` 冻结 = `2,205 / 2,339 (94.3%)`，剩余 `134`）**：

@@ -648,7 +648,7 @@ pub fn create(globalObject: *jsc.JSGlobalObject, binding: *jsc.Node.fs.Binding, 
             _ = &task;
             _ = task.ref.ref(vm);
             if ((vm.handle != null)) {
-                task.ticket = vm.ticket();
+                task.ticket = vm.ticket(@src());
             }
             _ = task.args.toThreadSafe();
             _ = task.tracker.didSchedule(globalObject);
@@ -886,7 +886,7 @@ pub fn create(globalObject: *jsc.JSGlobalObject, _: *bun.api.node.fs.Binding, ar
             _ = &task;
             _ = task.ref.ref(vm);
             if ((vm.handle != null)) {
-                task.ticket = vm.ticket();
+                task.ticket = vm.ticket(@src());
             }
             _ = task.args.toThreadSafe();
             _ = task.tracker.didSchedule(globalObject);
@@ -6047,6 +6047,10 @@ return .{ .err = e.withPath(self.osPathIntoSyncErrorBuf(src)) };
             _ = &_fd_guard;
             var ___fd_guard_moved = false; _ = &___fd_guard_moved;
             defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
+            const src_mode: ?Mode = (if (comptime (!Environment.isWindows)) (switch (Syscall.fstat(fd)) {
+.err => null,
+.result => |stat_| stat_.mode,
+}) else null);
             switch (self.mkdirRecursiveOSPath(dest, Arguments.Mkdir.DefaultMode, false)) {
 .err => |e| {
 return .{ .err = e };
@@ -6105,6 +6109,12 @@ if (((r.err.errno == @intFromEnum(E.EXIST)) and (!cp_flags.errorOnExist))) {
 }
 },
 }
+            }
+            if (comptime (!Environment.isWindows)) {
+                if (src_mode) |mode| {
+                    _ = &mode;
+                    _ = Syscall.chmod(dest, @intCast((mode & 511)));
+                }
             }
             return .success;
     }
@@ -7013,6 +7023,10 @@ else => {
                 _ = &_fd_guard;
                 var ___fd_guard_moved = false; _ = &___fd_guard_moved;
                 defer if (!___fd_guard_moved) { ___fd_guard_moved = true; const __T = @TypeOf(_fd_guard); if (@typeInfo(__T) == .optional) { if (_fd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fd_guard; _drop_val.__cp_deinit(); } };
+                const src_mode: ?Mode = (if (comptime (!Environment.isWindows)) (switch (Syscall.fstat(fd)) {
+.err => null,
+.result => |stat_| stat_.mode,
+}) else null);
                 const normdest: bun.OSPathSliceZ = (if (comptime Environment.isWindows) blk: {
                 var buf: bun.OSPathBuffer = undefined;
                 _ = &buf;
@@ -7084,6 +7098,12 @@ _ = this_.subtask_count.fetchAdd(1, .monotonic);
                     _ = SingleTask.create(this_, path_buf[0..((src_dir_len + 1) + cname.len) :0], path_buf[(((src_dir_len + 1) + cname.len) + 1)..((((((src_dir_len + 1) + cname.len) + 1) + dest_dir_len) + 1) + cname.len) :0]);
 },
 }
+                }
+                if (comptime (!Environment.isWindows)) {
+                    if (src_mode) |mode| {
+                        _ = &mode;
+                        _ = Syscall.chmod(normdest, @intCast((mode & 511)));
+                    }
                 }
             }
             return true;

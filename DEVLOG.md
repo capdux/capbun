@@ -2199,3 +2199,7 @@
 
 ## 2026-12-07 Batch 923A 技术要点
 - **HTTP/2 重入 `read()` `use-after-poison`**：`handleReceivedStreamID` 在 `onStreamStart` 返回前若回调触发 `rstStream` + 重入 `read()`，`rewriteRead` 未判断 `dispatch_depth > 1` 直接销毁 `stream`。推迟至最外层 `leaveDispatch()` 后 `node-http2-streams-rehash` 全绿。
+
+## 2026-12-07 Batch 927A–930A 技术要点
+- **`WebSocketDeflate` `BFINAL` 解压流卡死 `Z_STREAM_END`**：仅在 `server_no_context_takeover == 1` 重置会在 `server_no_context_takeover == 0` 遇到 `BFINAL=1` 块后使后续帧全部报错，补充 `hit_stream_end` 重置条件后两类模式均全绿。
+- **`CryptoHasher` 别名大小写与 `JSDiffieHellmanConstructor` 静默返回**：统一通过 `EVP.Algorithm.map.getWithEql(..., eqlCaseInsensitiveASCIIIgnoreLength)` 解析，并将构造器 7 处 `return JSValue::encode(createError(...))` 改为 `throwError(...)` 后一次性修复 35 项用例。

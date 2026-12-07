@@ -3028,6 +3028,7 @@ pub fn translateNTStatusToErrno(e: win32.NTSTATUS): bun.sys.E {
     return switch (e) {
         .SUCCESS => .SUCCESS,
         .ACCESS_DENIED => .PERM,
+        .CANNOT_DELETE => .PERM,
         .INVALID_HANDLE => .BADF,
         .INVALID_PARAMETER => .INVAL,
         .OBJECT_NAME_COLLISION => .EXIST,
@@ -3040,6 +3041,7 @@ pub fn translateNTStatusToErrno(e: win32.NTSTATUS): bun.sys.E {
         .FILE_TOO_LARGE => .@"2BIG",
         .NOT_SAME_DEVICE => .XDEV,
         .DELETE_PENDING => .BUSY,
+        .NOT_IMPLEMENTED, .INVALID_DEVICE_REQUEST, .ILLEGAL_FUNCTION => .NOTSUP,
         .SHARING_VIOLATION => if (comptime Environment.isDebug) brk: {
             bun.Output.debugWarn("Received SHARING_VIOLATION, indicates file handle should've been opened with FILE_SHARE_DELETE", {});
             break :brk .BUSY;
@@ -3051,6 +3053,9 @@ pub fn translateNTStatusToErrno(e: win32.NTSTATUS): bun.sys.E {
         } else .INVAL,
 
         else => {
+            if (sys_err := Win32Error.fromNTStatus(e).toSystemErrno()) {
+                return sys_err.toE();
+            }
             if (bun.Environment.isDebug) {
                 bun.Output.warn("Called translateNTStatusToErrno with {s} which does not have a mapping to errno.", .{@tagName(e)});
                 bun.crash_handler.dumpCurrentStackTrace(null, { frame_count: 10 });
