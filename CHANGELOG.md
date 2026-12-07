@@ -2826,3 +2826,7 @@
 - `src/runtime/node/node_fs.cp/.zig`: `NewAsyncFSTask` 补齐 `VmHandle.Ticket` 与 `scriptAllowed()` 守卫。
 - `src/jsc/bindings/ErrorCode.ts`、`src/js/node/worker_threads.ts`: 新增 `$ERR_WORKER_PATH` 并在 `!options?.eval` 同步校验路径合法性。
 - **进度**: `test/js/web/workers/worker.test.ts` 跃升至 `36 pass, 7 fail`（原 `29 pass, 14 fail`）。
+
+## 2026-12-07 Batch 893R
+- `src/runtime/server/RequestContext.cp` / `.zig`: 将 `doRenderHeadResponse` 中 `isNullBody`、`TransferEncoding`、`ContentLength` 与 `.Locked` 4 条分支的 `cancelUnreadBody` 前移至 `endWithoutBody` / `doRenderNullBodyStatusCorked` 之前，确保在 `finalizeWithoutDeinit` 提前解绑 `Response` 流之前正确触发 `ReadableStream.cancel()`。
+- **进度**: `test/js/bun/http/serve.test.ts` `HEAD request with a ReadableStream body`（sync & async，52 expect()）全绿通过，全套件推进至 `334/335`（仅余 UID 0 root 端口 `#7187`）。

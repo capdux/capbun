@@ -2066,11 +2066,11 @@ pub fn doRenderHeadResponse(pair: *HeaderResponsePair) void {
             const resp = req_ctx.resp.?;
             _ = req_ctx.setResponse(response);
             if (HTTPStatusText.isNullBody(response.statusCode())) {
-                _ = req_ctx.doRenderNullBodyStatusCorked();
                 if (req_ctx.server) |srv| {
                     _ = &srv;
                     _ = cancelUnreadBody(response, srv.globalThis);
                 }
+                _ = req_ctx.doRenderNullBodyStatusCorked();
                 return;
             }
             const server_opt = req_ctx.server;
@@ -2111,8 +2111,8 @@ else => true,
                             _ = req_ctx.renderMetadata();
                             _ = App.Response.writeHeader(resp, "transfer-encoding", transfer_encoding_str.slice());
                             _ = App.Response.writeMark(resp);
-                            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                             _ = cancelUnreadBody(response, globalThis);
+                            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                             return;
                         }
                     }
@@ -2124,8 +2124,8 @@ else => true,
                         _ = req_ctx.renderMetadata();
                         _ = App.Response.writeHeaderInt(resp, "content-length", len);
                         _ = App.Response.writeMark(resp);
-                        _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                         _ = cancelUnreadBody(response, globalThis);
+                        _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                         return;
                     }
                 }
@@ -2176,8 +2176,8 @@ _ = req_ctx.renderMetadata();
                 _ = App.Response.writeHeader(resp, "transfer-encoding", "chunked");
             }
             _ = App.Response.writeMark(resp);
-            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
             _ = cancelUnreadBody(response, globalThis);
+            _ = req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
 },
 .Used, .Null, .Empty, .Error => {
 _ = req_ctx.renderMetadata();

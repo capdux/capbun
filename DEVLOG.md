@@ -2179,3 +2179,6 @@
 ## 2026-12-07 Batch 890A 技术要点
 - **`reloadEntryPoint` 异步加载与 `onEntryEvaluated` 时序**：`VirtualMachine.reloadEntryPoint` 返回的是异步加载/求值内部 Promise，`onEntryEvaluated` 若在 `waitForPromiseWithTermination` 前触发会抢先在入口脚本与 preload `import()` 执行前派发 `fireEarlyMessages`；应保持 `dispatchOpen` 在入口解析前、`onEntryEvaluated` 在入口加载完成之后。
 - **Worker `node:vm` 超时与 `forbidExecutionOnTermination`**：`JSC::VM` 仅提供无参 `setExecutionForbidden()` 不可逆置位；Worker 初始化移除 `forbidExecutionOnTermination` 并移至 `WebWorker__teardownJSCVM` 后，`node:vm` 脚本超时可正常恢复 Worker 事件循环消息处理。
+
+## 2026-12-07 Batch 893R 技术要点
+- **`HEAD` 请求 `ReadableStream` `cancel()` 静默跳过根因**：`doRenderHeadResponse` 原先先调用 `endWithoutBody` 再调用 `cancelUnreadBody`，`endWithoutBody` 内的 `DerefGuard` 立即触发 `finalizeWithoutDeinit` 将流从 `Response` detach 并置为 `.Used`，致使后续 `cancelUnreadBody` 取不到流而跳过 `cancelWithReason`。前移至 `endWithoutBody` 之前后与 `GET /204` 时序一致。
