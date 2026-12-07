@@ -2873,3 +2873,7 @@
 - `src/runtime/dns_jsc/dns.cp` / `.zig`: `ResolveInfoRequest`/`GetHostByAddrInfoRequest`/`GetNameInfoRequest`/`GetAddrInfoRequest.init` 移除 `name.len <= maxInt(u9)` 门控（`cpc_brief.py` PASS，`ratio: 1.01`），消除 2000 字节域名重复查询时的 `HiveArray` 槽位泄漏与 ASan SEGV。
 - `src/js/node/dns.ts`: `translateLookupOptions` 将 `null` 字段归一化为 `undefined`；`lookup` / `promises.lookup` 对含 `\0` 域名改为 `process.nextTick` 回调报错 / 返回 `Promise.$reject`。
 - **进度**: `test/js/node/dns/node-dns.test.js` **172 pass, 0 fail**（`15.19s`）全绿通过，`node/dns` 与 `node/dgram` 全目录 6/6 收官（累计 `2,209 / 2,339 (94.4%)`，剩余 `130`）。
+
+## 2026-12-07 NativeZlib setParams 收官
+- `src/runtime/node/zlib/NativeZlib.cp` / `.zig`: `setParams` 改传 `dummy[0..0]`（`next_out != null && avail_out == 0`，`cpc_brief.py` PASS，`ratio: 1.146`），既避免 `zlib-ng` 因 `next_out == null` 报 `Z_STREAM_ERROR`，又确保 `avail_out == 0` 不消费任何输出字节。
+- **进度**: `test/js/node/zlib/zlib-handle-bounds-check.test.ts` **41 pass, 0 fail**（`14.33s`）全绿通过（累计 `2,210 / 2,339 (94.5%)`，剩余 `129`）。

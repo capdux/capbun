@@ -2209,3 +2209,6 @@
 
 ## 2026-12-07 Batch 935A 技术要点
 - **DNS PendingCache 长域名 `u9` 截断门控导致 `HiveArray` 槽位泄漏与 SEGV**：`dns.cp` 4 处 `.init` 仅在 `name.len <= 511` 时初始化 `cache.@"new".lookup` 并设 `pending_cache = true`，导致超长域名先占位后泄漏、`lookup` 保持 `0xaa` 并在下次命中时触发 ASan SEGV。移除长度限制并同步补齐 `dns.ts` `null` 选项与 `\0` 字节异步报错后，全文件 172/172 全绿。
+
+## 2026-12-07 NativeZlib `setParams` 技术要点
+- **`zlib-ng` `deflateParams` 对 `next_out == null` 报错**：传入 `(null, null)` 导致 `deflateParams` 返回 `Z_STREAM_ERROR`，而传入 `dummy[0..1]` 会吞掉 1 字节块头；改为 `dummy[0..0]`（非空指针 + 零可用长度）后返回 `Z_BUF_ERROR` 且零字节损耗，`zlib-handle-bounds-check` 41/41 全绿。

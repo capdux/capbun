@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 NativeZlib.cp 新增转绿（`debug` 实测，累计 `1,864` 绿 + `346` 冻结 = `2,210 / 2,339 (94.5%)`，剩余 `129`）**：
+  - `test/js/node/zlib/zlib-handle-bounds-check.test.ts` (41 pass, 0 fail, 45 expect() calls, `debug` `TasksMax=512` 14.33s)
 - **2026-12-07 Batch 935A & dns.ts 新增转绿（`debug` 实测，累计 `1,863` 绿 + `346` 冻结 = `2,209 / 2,339 (94.4%)`，剩余 `130`）**：
   - `test/js/node/dns/node-dns.test.js` (172 pass, 0 fail, 334 expect() calls, `debug` 15.19s — `test/js/node/dns/` 与 `test/js/node/dgram/` 全目录 6/6 全绿)
 - **2026-12-07 Batch 933A 新增转绿（`debug` 实测，累计 `1,862` 绿 + `346` 冻结 = `2,208 / 2,339 (94.4%)`，剩余 `131`）**：
