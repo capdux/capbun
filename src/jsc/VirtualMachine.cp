@@ -506,8 +506,8 @@ pub fn currentLoopKind(client: *VirtualMachine): jsc.VmLoopKind {
     return if (client.macro_mode) .macro else .regular;
 }
 
-pub fn ticket(client: *VirtualMachine): jsc.Ticket {
-    return client.handleRef().issueTicket(client.currentLoopKind());
+pub fn ticket(client: *VirtualMachine, src: std.builtin.SourceLocation): jsc.Ticket {
+    return client.handleRef().issueTicket(client.currentLoopKind(), src);
 }
 
 pub fn scriptAllowed(client: *VirtualMachine): bool {
@@ -1988,12 +1988,17 @@ fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: [
             allocator: client.allocator,
             ptr: input.ptr,
             len: input.len,
-            @"impl": bun.String.createExternal(*jsc.RefString, input, true, ref_str, &freeRefString).value.WTFStringImpl,
+            @"impl": undefined,
             hash: hash,
             ctx: client,
             onBeforeDeinit: VirtualMachine.clearRefString,
         };
         entry.value_ptr.* = ref_str;
+        const ext_str = bun.String.createExternal(*jsc.RefString, input, true, ref_str, &freeRefString);
+        if (ext_str.isEmpty()) {
+            return ref_str;
+        }
+        ref_str.@"impl" = ext_str.value.WTFStringImpl;
     }
     was_new.* = !entry.found_existing;
     return entry.value_ptr.*;

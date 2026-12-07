@@ -838,9 +838,15 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
                         if (editor_choice == null) {
                             edit.* = prev;
                             return globalThis.throw("Could not find editor \"{s}\"", .{ sliced.slice() });
-                        } else if (edit.name.ptr == edit.path.ptr) {
-                            edit.name = arguments_g.val.@"arena".allocator().dupe(u8, edit.path) catch unreachable;
-                            edit.path = edit.path;
+                        } else {
+                            const same_path = edit.name.ptr == edit.path.ptr;
+                            edit.name = bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
+                            if (same_path) {
+                                edit.path = edit.name;
+                            }
+                            if (prev.name.len > 0) {
+                                bun.default_allocator.free(prev.name);
+                            }
                         }
                     }
                 }

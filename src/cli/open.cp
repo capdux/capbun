@@ -264,6 +264,9 @@ pub enum Editor: u8 {
         let spawned = default_allocator.create(SpawnedEditorContext)?;
         spawned.* = .{};
         let spawned_guard = DestroyGuard<SpawnedEditorContext>{ ptr: spawned };
+        defer if (spawned_guard.ptr != null && spawned.binary_owned.len > 0) default_allocator.free(spawned.binary_owned);
+        const owned_binary = default_allocator.dupe(u8, binary)?;
+        spawned.binary_owned = owned_binary;
         let file_path_buf_stream = std.io.fixedBufferStream(&spawned.file_path_buf);
         let file_path_buf_writer = file_path_buf_stream.writer();
         let args_buf = &spawned.buf;
@@ -274,7 +277,7 @@ pub enum Editor: u8 {
             args_buf[0] = opener;
             i += 1;
 
-            args_buf[i] = binary;
+            args_buf[i] = owned_binary;
             i += 1;
 
             if (Environment.isMac) {
@@ -283,7 +286,7 @@ pub enum Editor: u8 {
             }
         }
 
-        args_buf[i] = binary;
+        args_buf[i] = owned_binary;
         i += 1;
 
         if (_ == .vscode && line != null && line.?.len > 0) {
@@ -362,12 +365,14 @@ const BUF_SIZE = 1024 + bun.MAX_PATH_BYTES;
 pub struct SpawnedEditorContext {
     file_path_buf: [BUF_SIZE]u8 = undefined,
     buf: [10]string = undefined,
+    binary_owned: []const u8 = "",
     child_process: std.process.Child = undefined,
 }
 
 fn autoClose(spawned: *SpawnedEditorContext) {
     let spawned_guard = DestroyGuard<SpawnedEditorContext>{ ptr: spawned };
     * = &spawned_guard;
+    defer if (spawned.binary_owned.len > 0) default_allocator.free(spawned.binary_owned);
 
     Global.setThreadName("Open Editor");
     spawned.child_process.spawn() catch return;

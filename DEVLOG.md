@@ -2212,3 +2212,7 @@
 
 ## 2026-12-07 NativeZlib `setParams` 技术要点
 - **`zlib-ng` `deflateParams` 对 `next_out == null` 报错**：传入 `(null, null)` 导致 `deflateParams` 返回 `Z_STREAM_ERROR`，而传入 `dummy[0..1]` 会吞掉 1 字节块头；改为 `dummy[0..0]`（非空指针 + 零可用长度）后返回 `Z_BUF_ERROR` 且零字节损耗，`zlib-handle-bounds-check` 41/41 全绿。
+
+## 2026-12-07 Batch 939A & `cli/open.cp` 技术要点
+- **Detached 线程生命周期隔离（`open-in-editor-gc`）**：`Editor.open` 将 `binary` 切片直接存入 `SpawnedEditorContext.buf` 后脱离线程执行 `spawnPosix`，当 JS 连续切换不同 `editor` 路径时主线程释放旧 `edit.name` 会触发后台线程 ASan `use-after-poison`。改为在 `Editor.open` 独立 `dupe` `binary_owned` 并由 `autoClose` 析构释放后，`open-in-editor-gc` 5/5 全绿。
+- **`RefString` 构造求值顺序**：`VirtualMachine.refCountedStringWithWasNew` 原先在结构体字面量内部直接调用 `String.createExternal`，当超过 `String.max_length()` 时 `createExternal` 会立即回调 `freeRefString` 访问尚未赋值的 `0xaa` 字段。改为先初始化结构体字段再调用 `createExternal`，彻底消除 SEGV。

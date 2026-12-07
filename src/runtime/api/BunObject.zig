@@ -1640,9 +1640,13 @@ pub fn openInEditor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
                                 edit.* = prev;
                                 return globalThis.throw("Could not find editor \"{s}\"", .{ sliced.slice() });
                             } else {
-                                if (((if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else edit.name).ptr == edit.path.ptr)) {
-                                    (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else edit.name) = ((arguments_g.val.@"arena".allocator().dupe(u8, edit.path)) catch unreachable);
-                                    edit.path = edit.path;
+                                const same_path = ((if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else edit.name).ptr == edit.path.ptr);
+                                (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else edit.name) = bun.handleOom(bun.default_allocator.dupe(u8, sliced.slice()));
+                                if (same_path) {
+                                    edit.path = (if (@typeInfo(@TypeOf(edit)) == .@"enum" or @typeInfo(@TypeOf(edit)) == .@"union") @tagName(edit) else edit.name);
+                                }
+                                if (((if (@typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else prev.name).len > 0)) {
+                                    _ = bun.default_allocator.free((if (@typeInfo(@TypeOf(prev)) == .@"enum" or @typeInfo(@TypeOf(prev)) == .@"union") @tagName(prev) else prev.name));
                                 }
                             }
                         }
@@ -1689,15 +1693,15 @@ pub fn getPublicPathWithAssetPrefix(to: []const u8, dir: []const u8, origin: URL
         const relative_path = (if (strings.hasPrefix(to, dir)) strings.withoutTrailingSlash(to[dir.len..]) else VirtualMachine.get().transpiler.fs.relativePlatform(dir, to, platform));
         if (origin.isAbsolute()) {
             if ((strings.hasPrefix(relative_path, "..") or strings.hasPrefix(relative_path, "./"))) {
-                if (writer.writeAll(origin.origin)) |_| {} else |__ce_29| { _ = &__ce_29; return; }
-                if (writer.writeAll("/abs:")) |_| {} else |__ce_30| { _ = &__ce_30; return; }
+                if (writer.writeAll(origin.origin)) |_| {} else |__ce_28| { _ = &__ce_28; return; }
+                if (writer.writeAll("/abs:")) |_| {} else |__ce_29| { _ = &__ce_29; return; }
                 if (std.fs.path.isAbsolute(to)) {
-                    if (writer.writeAll(to)) |_| {} else |__ce_31| { _ = &__ce_31; return; }
+                    if (writer.writeAll(to)) |_| {} else |__ce_30| { _ = &__ce_30; return; }
                 } else {
-                    if (writer.writeAll(VirtualMachine.get().transpiler.fs.abs((&.{ to })))) |_| {} else |__ce_32| { _ = &__ce_32; return; }
+                    if (writer.writeAll(VirtualMachine.get().transpiler.fs.abs((&.{ to })))) |_| {} else |__ce_31| { _ = &__ce_31; return; }
                 }
             } else {
-                if (origin.joinWrite(Writer, writer, asset_prefix, "", relative_path, "")) |_| {} else |__ce_33| { _ = &__ce_33; return; }
+                if (origin.joinWrite(Writer, writer, asset_prefix, "", relative_path, "")) |_| {} else |__ce_32| { _ = &__ce_32; return; }
             }
         } else {
             _ = (writer.writeAll(std.mem.trimLeft(u8, relative_path, "/"))) catch unreachable;
@@ -1815,29 +1819,29 @@ pub fn resolveSync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame)
 
 pub fn resolve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.arguments_old(3);
-        const value = (blk_catch_36: { break :blk_catch_36 ((doResolve(globalObject, arguments.slice())) catch |e| { _ = &e; const err_val = globalObject.takeError(e);
+        const value = (blk_catch_35: { break :blk_catch_35 ((doResolve(globalObject, arguments.slice())) catch |e| { _ = &e; const err_val = globalObject.takeError(e);
         return jsc.JSPromise.rejectedPromise(globalObject, err_val).asValue(globalObject); }); });
         return jsc.JSPromise.resolvedPromiseValue(globalObject, value);
 }
 
 pub export fn Bun__resolve(global: *JSGlobalObject, specifier: JSValue, source: JSValue, is_esm: bool) callconv(.c) jsc.JSValue {
-        const specifier_str = (blk_catch_37: { break :blk_catch_37 ((specifier.toBunString(global)) catch |__ce_37| { _ = &__ce_37; return jsc.JSValue.zero; }); });
+        const specifier_str = (blk_catch_36: { break :blk_catch_36 ((specifier.toBunString(global)) catch |__ce_36| { _ = &__ce_36; return jsc.JSValue.zero; }); });
         var _specifier_g = DerefGuard(bun.String){ .val = specifier_str };
         _ = &_specifier_g;
         var ___specifier_g_moved = false; _ = &___specifier_g_moved;
         defer if (!___specifier_g_moved) { ___specifier_g_moved = true; const __T = @TypeOf(_specifier_g); if (@typeInfo(__T) == .optional) { if (_specifier_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _specifier_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _specifier_g; _drop_val.__cp_deinit(); } };
-        const source_str = (blk_catch_38: { break :blk_catch_38 ((source.toBunString(global)) catch |__ce_38| { _ = &__ce_38; return jsc.JSValue.zero; }); });
+        const source_str = (blk_catch_37: { break :blk_catch_37 ((source.toBunString(global)) catch |__ce_37| { _ = &__ce_37; return jsc.JSValue.zero; }); });
         var _source_g = DerefGuard(bun.String){ .val = source_str };
         _ = &_source_g;
         var ___source_g_moved = false; _ = &___source_g_moved;
         defer if (!___source_g_moved) { ___source_g_moved = true; const __T = @TypeOf(_source_g); if (@typeInfo(__T) == .optional) { if (_source_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _source_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _source_g; _drop_val.__cp_deinit(); } };
-        const value = (blk_catch_39: { break :blk_catch_39 ((doResolveWithArgs(global, specifier_str, source_str, is_esm, true, false)) catch |__ce_39| { _ = &__ce_39; const e = (global.tryTakeException()).?;
+        const value = (blk_catch_38: { break :blk_catch_38 ((doResolveWithArgs(global, specifier_str, source_str, is_esm, true, false)) catch |__ce_38| { _ = &__ce_38; const e = (global.tryTakeException()).?;
         return jsc.JSPromise.rejectedPromise(global, e).asValue(global); }); });
         return jsc.JSPromise.resolvedPromiseValue(global, value);
 }
 
 pub export fn Bun__resolveSync(global: *JSGlobalObject, specifier: JSValue, source: JSValue, is_esm: bool, is_user_require_resolve: bool) callconv(.c) jsc.JSValue {
-        const specifier_str = (blk_catch_40: { break :blk_catch_40 ((specifier.toBunString(global)) catch |__ce_40| { _ = &__ce_40; return jsc.JSValue.zero; }); });
+        const specifier_str = (blk_catch_39: { break :blk_catch_39 ((specifier.toBunString(global)) catch |__ce_39| { _ = &__ce_39; return jsc.JSValue.zero; }); });
         var _specifier_g = DerefGuard(bun.String){ .val = specifier_str };
         _ = &_specifier_g;
         var ___specifier_g_moved = false; _ = &___specifier_g_moved;
@@ -1847,7 +1851,7 @@ pub export fn Bun__resolveSync(global: *JSGlobalObject, specifier: JSValue, sour
             }
             return .zero;
         }
-        const source_str = (blk_catch_41: { break :blk_catch_41 ((source.toBunString(global)) catch |__ce_41| { _ = &__ce_41; return jsc.JSValue.zero; }); });
+        const source_str = (blk_catch_40: { break :blk_catch_40 ((source.toBunString(global)) catch |__ce_40| { _ = &__ce_40; return jsc.JSValue.zero; }); });
         var _source_g = DerefGuard(bun.String){ .val = source_str };
         _ = &_source_g;
         var ___source_g_moved = false; _ = &___source_g_moved;
@@ -1860,7 +1864,7 @@ pub export fn Bun__resolveSyncWithPaths(global: *JSGlobalObject, specifier: JSVa
         break :blk paths_ptr.?[0..paths_len];
 
 }));
-        const specifier_str = (blk_catch_42: { break :blk_catch_42 ((specifier.toBunString(global)) catch |__ce_42| { _ = &__ce_42; return jsc.JSValue.zero; }); });
+        const specifier_str = (blk_catch_41: { break :blk_catch_41 ((specifier.toBunString(global)) catch |__ce_41| { _ = &__ce_41; return jsc.JSValue.zero; }); });
         var _specifier_g = DerefGuard(bun.String){ .val = specifier_str };
         _ = &_specifier_g;
         var ___specifier_g_moved = false; _ = &___specifier_g_moved;
@@ -1870,7 +1874,7 @@ pub export fn Bun__resolveSyncWithPaths(global: *JSGlobalObject, specifier: JSVa
             }
             return .zero;
         }
-        const source_str = (blk_catch_43: { break :blk_catch_43 ((source.toBunString(global)) catch |__ce_43| { _ = &__ce_43; return jsc.JSValue.zero; }); });
+        const source_str = (blk_catch_42: { break :blk_catch_42 ((source.toBunString(global)) catch |__ce_42| { _ = &__ce_42; return jsc.JSValue.zero; }); });
         var _source_g = DerefGuard(bun.String){ .val = source_str };
         _ = &_source_g;
         var ___source_g_moved = false; _ = &___source_g_moved;
@@ -1891,7 +1895,7 @@ pub export fn Bun__resolveSyncWithStrings(global: *JSGlobalObject, specifier: *b
 }
 
 pub export fn Bun__resolveSyncWithSource(global: *JSGlobalObject, specifier: JSValue, source: *bun.String, is_esm: bool, is_user_require_resolve: bool) callconv(.c) jsc.JSValue {
-        const specifier_str = (blk_catch_44: { break :blk_catch_44 ((specifier.toBunString(global)) catch |__ce_44| { _ = &__ce_44; return jsc.JSValue.zero; }); });
+        const specifier_str = (blk_catch_43: { break :blk_catch_43 ((specifier.toBunString(global)) catch |__ce_43| { _ = &__ce_43; return jsc.JSValue.zero; }); });
         var _specifier_g = DerefGuard(bun.String){ .val = specifier_str };
         _ = &_specifier_g;
         var ___specifier_g_moved = false; _ = &___specifier_g_moved;
@@ -1939,7 +1943,7 @@ pub fn indexOfLine(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
                 if (((slice.len > 0) and (slice[0] == 45))) {
                     offset = 0;
                 } else {
-                    offset = (blk_catch_45: { break :blk_catch_45 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_45| { _ = &__ce_45; return jsc.JSValue.jsNumberFromInt32(-1); }); });
+                    offset = (blk_catch_44: { break :blk_catch_44 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_44| { _ = &__ce_44; return jsc.JSValue.jsNumberFromInt32(-1); }); });
                 }
             } else {
                 const num = try offset_val.toNumber(globalThis);
@@ -2128,7 +2132,7 @@ pub export fn Bun__escapeHTML16(globalObject: *jsc.JSGlobalObject, input_value: 
         break :blk ptr[0..len];
 
 });
-        const escaped = (blk_catch_47: { break :blk_catch_47 ((strings.escapeHTMLForUTF16Input(globalObject.bunVM().allocator, input_slice)) catch |__ce_47| { _ = &__ce_47; if ((globalObject.throwValue(ZigString.init("Out of memory").toErrorInstance(globalObject)) == error.JSError)) {
+        const escaped = (blk_catch_46: { break :blk_catch_46 ((strings.escapeHTMLForUTF16Input(globalObject.bunVM().allocator, input_slice)) catch |__ce_46| { _ = &__ce_46; if ((globalObject.throwValue(ZigString.init("Out of memory").toErrorInstance(globalObject)) == error.JSError)) {
         }
         return jsc.JSValue.zero; }); });
         switch (escaped) {
@@ -2153,7 +2157,7 @@ pub export fn Bun__escapeHTML8(globalObject: *jsc.JSGlobalObject, input_value: J
         var stack_allocator = std.heap.stackFallback(256, globalObject.bunVM().allocator);
         _ = &stack_allocator;
         const allocator = (if ((input_slice.len <= 32)) stack_allocator.get() else stack_allocator.fallback_allocator);
-        const escaped = (blk_catch_48: { break :blk_catch_48 ((strings.escapeHTMLForLatin1Input(allocator, input_slice)) catch |__ce_48| { _ = &__ce_48; if ((globalObject.throwValue(ZigString.init("Out of memory").toErrorInstance(globalObject)) == error.JSError)) {
+        const escaped = (blk_catch_47: { break :blk_catch_47 ((strings.escapeHTMLForLatin1Input(allocator, input_slice)) catch |__ce_47| { _ = &__ce_47; if ((globalObject.throwValue(ZigString.init("Out of memory").toErrorInstance(globalObject)) == error.JSError)) {
         }
         return jsc.JSValue.zero; }); });
         switch (escaped) {
@@ -2221,7 +2225,7 @@ pub fn parseMmapOptionUsize(globalThis: *jsc.JSGlobalObject, raw_value: jsc.JSVa
             if (((slice.len > 0) and (slice[0] == 45))) {
                 return globalThis.throwInvalidArguments((field_name ++ " must be a non-negative integer"), .{});
             }
-            return (blk_catch_49: { break :blk_catch_49 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 std.math.maxInt(usize); }); });
+            return (blk_catch_48: { break :blk_catch_48 ((std.fmt.parseInt(usize, slice, 10)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 std.math.maxInt(usize); }); });
         }
         const num = try value.toNumber(globalThis);
         if (std.math.isNan(num)) {
@@ -2309,7 +2313,7 @@ pub fn mmapFile(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.
         const page_size = std.heap.pageSize();
         const page_offset = std.mem.alignBackwardAnyAlign(usize, offset, page_size);
         const delta = (offset - page_offset);
-        const wanted_size: ?usize = (if (map_size) |s| (if ((s == 0)) 0 else (blk_catch_50: { break :blk_catch_50 ((std.math.add(usize, delta, s)) catch |__ce_50| { _ = &__ce_50; break :blk_catch_50 std.math.maxInt(usize); }); })) else null);
+        const wanted_size: ?usize = (if (map_size) |s| (if ((s == 0)) 0 else (blk_catch_49: { break :blk_catch_49 ((std.math.add(usize, delta, s)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 std.math.maxInt(usize); }); })) else null);
         const map = (switch (bun.sys.mmapFile(buf_z, flags, wanted_size, page_offset)) {
 .result => |map| map,
 .err => |e| {
@@ -2398,7 +2402,7 @@ pub fn setTLSDefaultCiphers(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject, c
 }
 
 pub fn getValkeyDefaultClient(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSValue {
-        var valkey = (blk_catch_51: { break :blk_catch_51 ((jsc.API.Valkey.createNoJsNoPubsub(globalThis, (&.{ .js_undefined }))) catch |e| { _ = &e; if ((e != error.JSError)) {
+        var valkey = (blk_catch_50: { break :blk_catch_50 ((jsc.API.Valkey.createNoJsNoPubsub(globalThis, (&.{ .js_undefined }))) catch |e| { _ = &e; if ((e != error.JSError)) {
             if ((globalThis.throwError(e, "Failed to create Redis client") == error.JSError)) {
             }
             return JSValue.zero;
@@ -2407,7 +2411,7 @@ pub fn getValkeyDefaultClient(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject)
         _ = &valkey;
         const as_js = valkey.toJS(globalThis);
         valkey.this_value = jsc.JSRef.initWeak(as_js);
-        valkey._subscription_ctx = (blk_catch_52: { break :blk_catch_52 ((SubscriptionCtx.init(valkey)) catch |e| { _ = &e; if ((e != error.JSError)) {
+        valkey._subscription_ctx = (blk_catch_51: { break :blk_catch_51 ((SubscriptionCtx.init(valkey)) catch |e| { _ = &e; if ((e != error.JSError)) {
             if ((globalThis.throwError(e, "Failed to create Redis client") == error.JSError)) {
             }
             return JSValue.zero;

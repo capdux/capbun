@@ -978,8 +978,8 @@ pub fn currentLoopKind(client: *VirtualMachine) jsc.VmLoopKind {
         return (if (client.macro_mode) .macro else .regular);
 }
 
-pub fn ticket(client: *VirtualMachine) jsc.Ticket {
-        return client.handleRef().issueTicket(client.currentLoopKind());
+pub fn ticket(client: *VirtualMachine, src: std.builtin.SourceLocation) jsc.Ticket {
+        return client.handleRef().issueTicket(client.currentLoopKind(), src);
 }
 
 pub fn scriptAllowed(client: *VirtualMachine) bool {
@@ -2082,8 +2082,13 @@ pub fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input
         if ((!entry.found_existing)) {
             const input = (if (comptime dupe) ((client.allocator.dupe(u8, input_)) catch unreachable) else input_);
             const ref_str = ((client.allocator.create(jsc.RefString)) catch unreachable);
-            ref_str.* = jsc.RefString{ .allocator = client.allocator, .ptr = input.ptr, .len = input.len, .@"impl" = (if (@typeInfo(@TypeOf(bun.String.createExternal(*jsc.RefString, input, true, ref_str, (&freeRefString)))) == .@"enum") @intFromEnum(bun.String.createExternal(*jsc.RefString, input, true, ref_str, (&freeRefString))) else bun.String.createExternal(*jsc.RefString, input, true, ref_str, (&freeRefString)).value).WTFStringImpl, .hash = hash, .ctx = client, .onBeforeDeinit = VirtualMachine.clearRefString };
+            ref_str.* = jsc.RefString{ .allocator = client.allocator, .ptr = input.ptr, .len = input.len, .@"impl" = undefined, .hash = hash, .ctx = client, .onBeforeDeinit = VirtualMachine.clearRefString };
             entry.value_ptr.* = ref_str;
+            const ext_str = bun.String.createExternal(*jsc.RefString, input, true, ref_str, (&freeRefString));
+            if (ext_str.isEmpty()) {
+                return ref_str;
+            }
+            ref_str.@"impl" = (if (@typeInfo(@TypeOf(ext_str)) == .@"enum") @intFromEnum(ext_str) else ext_str.value).WTFStringImpl;
         }
         was_new.* = (!entry.found_existing);
         return entry.value_ptr.*;

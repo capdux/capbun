@@ -2877,3 +2877,9 @@
 ## 2026-12-07 NativeZlib setParams 收官
 - `src/runtime/node/zlib/NativeZlib.cp` / `.zig`: `setParams` 改传 `dummy[0..0]`（`next_out != null && avail_out == 0`，`cpc_brief.py` PASS，`ratio: 1.146`），既避免 `zlib-ng` 因 `next_out == null` 报 `Z_STREAM_ERROR`，又确保 `avail_out == 0` 不消费任何输出字节。
 - **进度**: `test/js/node/zlib/zlib-handle-bounds-check.test.ts` **41 pass, 0 fail**（`14.33s`）全绿通过（累计 `2,210 / 2,339 (94.5%)`，剩余 `129`）。
+
+## 2026-12-07 Batch 939A & cli/open.cp 收官
+- `src/cli/open.cp` / `.zig`: `SpawnedEditorContext` 新增 `binary_owned` 在 `Editor.open` 内独立 `dupe` 并由 `autoClose` 释放（`cpc_brief.py` PASS，`ratio: 1.089`），根除后台 detached 线程读取主线程已释放 `edit.name` 导致的 ASan `use-after-poison`。
+- `src/runtime/api/BunObject.cp` / `.zig`: `openInEditor` 对 `edit.name` 使用 `bun.default_allocator.dupe` 持久存储并安全释放旧值（`cpc_brief.py` PASS，`ratio: 1.185`）。
+- `src/jsc/VirtualMachine.cp` / `.zig`: `refCountedStringWithWasNew` 先初始化 `ref_str.*` 并注册后再调用 `String.createExternal`（`cpc_brief.py` PASS，`ratio: 1.166`），消除超长字符串触发立即回调 `freeRefString` 时的未初始化内存崩溃。
+- **进度**: `test/js/bun/util/open-in-editor-gc.test.ts` **5 pass, 0 fail**（`11.42s`）全绿通过（累计 `2,211 / 2,339 (94.5%)`，剩余 `128`）。
