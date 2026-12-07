@@ -18,7 +18,7 @@ pub fn ERR_toJS(globalThis: *jsc.JSGlobalObject, err_code: u32) jsc.JSValue {
         const message_buf = outbuf[prefix.len..];
         _ = boring.ERR_error_string_n(err_code, message_buf, message_buf.len);
         const error_message: []const u8 = bun.sliceTo(outbuf[0..], 0);
-        const is_bad_decrypt = ((boring.ERR_GET_LIB(err_code) == boring.ERR_LIB_PEM) and (boring.ERR_GET_REASON(err_code) == boring.PEM_R_BAD_PASSWORD_READ));
+        const is_bad_decrypt = (((boring.ERR_GET_LIB(err_code) == boring.ERR_LIB_PEM) and (boring.ERR_GET_REASON(err_code) == boring.PEM_R_BAD_PASSWORD_READ)) or ((boring.ERR_GET_LIB(err_code) == boring.ERR_LIB_CIPHER) and (boring.ERR_GET_REASON(err_code) == boring.CIPHER_R_BAD_DECRYPT)));
         if ((error_message.len == prefix.len)) {
             if (is_bad_decrypt) {
                 return globalThis.ERR(.OSSL_BAD_DECRYPT, "bad decrypt", .{}).toJS();

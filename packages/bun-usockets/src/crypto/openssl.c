@@ -1088,12 +1088,19 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_fatal_error = 0;
   s->ssl_raw_tap = 0;
   s->ssl_is_server = is_client ? 0 : 1;
+  s->ssl_io_depth = 0;
+  s->ssl_detach_pending = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
   if (s->ssl) {
+    if (s->ssl_io_depth > 0) {
+      s->ssl_detach_pending = 1;
+      return;
+    }
     SSL_free(s_ssl(s));
     s->ssl = NULL;
+    s->ssl_detach_pending = 0;
   }
 }
 
@@ -1194,7 +1201,25 @@ static void ssl_trigger_handshake_econnreset(struct us_socket_t *s) {
 /* True once a re-entrant us_socket_close() has run inside a dispatch. Any
  * `s->ssl` is NULL at that point. */
 static inline int ssl_gone(struct us_socket_t *s) {
-  return us_socket_is_closed(s) || s->ssl == NULL;
+  return us_socket_is_closed(s) || s->ssl == NULL || s->ssl_detach_pending;
+}
+
+static void ssl_flush_write_bio(struct us_socket_t *s) {
+  if (ssl_gone(s) || !s_ssl(s)) return;
+  BIO *wbio = SSL_get_wbio(s_ssl(s));
+  if (!wbio) return;
+  ssl_set_loop_data(s);
+  (void)BIO_flush(wbio);
+  int pending = BIO_pending(wbio);
+  while (pending > 0) {
+    char buf[1024];
+    int to_read = pending > (int)sizeof(buf) ? (int)sizeof(buf) : pending;
+    int n = BIO_read(wbio, buf, to_read);
+    if (n <= 0) break;
+    int written = us_socket_raw_write(s, buf, n);
+    if (written <= 0) break;
+    pending = BIO_pending(wbio);
+  }
 }
 
 static void ssl_dispatch_protocol_error(struct us_socket_t *s, unsigned long ssl_err) {
@@ -1327,7 +1352,7 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
 #define ssl_close us_internal_ssl_close
 
 static void ssl_update_handshake(struct us_socket_t *s) {
-    if (!s->ssl || s->ssl_handshake_state != HANDSHAKE_PENDING) return;
+    if (!s->ssl || s->ssl_detach_pending || s->ssl_fatal_error || s->ssl_handshake_state != HANDSHAKE_PENDING) return;
 
   /* SSL_read may have driven the handshake to completion before we got here
    * (TLS 1.3 server: client's Finished + close_notify in one segment lands as
@@ -1346,7 +1371,14 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     return;
   }
 
+  s->ssl_io_depth++;
   int result = SSL_do_handshake(s_ssl(s));
+  s->ssl_io_depth--;
+  if (s->ssl_detach_pending && s->ssl_io_depth == 0) {
+    us_internal_ssl_detach(s);
+    return;
+  }
+  if (ssl_gone(s)) return;
 
   if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
     ssl_close(s, 0, NULL);
@@ -1375,6 +1407,7 @@ static void ssl_update_handshake(struct us_socket_t *s) {
           us_internal_ssl_verify_error(s).error == 0) {
         ssl_dispatch_protocol_error(s, ssl_err);
         if (ssl_gone(s)) return;
+        ssl_flush_write_bio(s);
         ssl_close(s, 0, NULL);
         return;
       }
@@ -1467,7 +1500,7 @@ struct us_socket_t *us_internal_ssl_on_data(struct us_socket_t *s, char *data, i
   loop_ssl_data->ssl_read_input_length = length;
 
   if (us_socket_is_closed(s)) return NULL;
-  if (!s->ssl || !s_ssl(s) || s->ssl_fatal_error) {
+  if (!s->ssl || !s_ssl(s) || s->ssl_fatal_error || s->ssl_detach_pending) {
     ssl_close(s, 0, NULL);
     return NULL;
   }
@@ -1482,9 +1515,16 @@ struct us_socket_t *us_internal_ssl_on_data(struct us_socket_t *s, char *data, i
   int read = 0;
 restart:
   while (1) {
+    s->ssl_io_depth++;
     int just_read = SSL_read(s_ssl(s),
                              loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING + read,
                              LIBUS_RECV_BUFFER_LENGTH - read);
+    s->ssl_io_depth--;
+    if (s->ssl_detach_pending && s->ssl_io_depth == 0) {
+      us_internal_ssl_detach(s);
+      return NULL;
+    }
+    if (ssl_gone(s)) return NULL;
 
     if (just_read <= 0) {
       int err = SSL_get_error(s_ssl(s), just_read);
@@ -1569,6 +1609,7 @@ restart:
           }
           s->ssl_fatal_error = 1;
         }
+        ssl_flush_write_bio(s);
         ssl_close(s, 0, NULL);
         return NULL;
       } else {
@@ -1785,10 +1826,18 @@ static struct us_sni_tree_t *us_sni_tree_new(void) {
 
 static struct sni_node_t *resolve_listener_ctx(struct us_listen_socket_t *ls, const char *hostname) {
   if (!ls->sni) return NULL;
-  if (ls->on_server_name) {
-    ls->on_server_name(ls, hostname);
+  char host_buf[256];
+  size_t host_len = strlen(hostname);
+  const char *safe_hostname = hostname;
+  if (host_len < sizeof(host_buf)) {
+    memcpy(host_buf, hostname, host_len + 1);
+    safe_hostname = host_buf;
   }
-  return (struct sni_node_t *)sni_find(ls->sni->tree, hostname);
+  if (ls->on_server_name) {
+    ls->on_server_name(ls, safe_hostname);
+  }
+  if (!ls->sni) return NULL;
+  return (struct sni_node_t *)sni_find(ls->sni->tree, safe_hostname);
 }
 
 static int sni_cb(SSL *ssl, int *al, void *arg) {
@@ -1798,6 +1847,9 @@ static int sni_cb(SSL *ssl, int *al, void *arg) {
    * SSL_CTX is shared and may outlive any one listener. */
   struct us_listen_socket_t *ls =
       (struct us_listen_socket_t *)SSL_get_ex_data(ssl, us_ssl_listener_ex_idx);
+  BIO *rbio = ls ? SSL_get_rbio(ssl) : NULL;
+  struct loop_ssl_data *loop_ssl_data = rbio ? (struct loop_ssl_data *)BIO_get_data(rbio) : NULL;
+  struct us_socket_t *s = loop_ssl_data ? loop_ssl_data->ssl_socket : NULL;
   const char *hostname = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
   if (hostname && hostname[0]) {
     struct sni_node_t *node = NULL;
@@ -1809,6 +1861,10 @@ static int sni_cb(SSL *ssl, int *al, void *arg) {
       if (sni) {
         node = (struct sni_node_t *)sni_find(sni->tree, hostname);
       }
+    }
+    if (s && (us_socket_is_closed(s) || s->ssl_detach_pending)) {
+      *al = SSL_AD_INTERNAL_ERROR;
+      return SSL_TLSEXT_ERR_ALERT_FATAL;
     }
     if (node) {
       SSL_set_SSL_CTX(ssl, node->ctx);

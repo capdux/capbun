@@ -19,7 +19,7 @@ function runWithAsyncContext(
     const prev = $getInternalField($asyncContext, 0);
     $putInternalField($asyncContext, 0, asyncContext);
     try {
-      callback.call(thisArg, err);
+      callback.$call(thisArg, err);
     } finally {
       $putInternalField($asyncContext, 0, prev);
     }

@@ -43,7 +43,7 @@ const AsyncContextFrame = {
     const prev = $getInternalField($asyncContext, 0);
     $putInternalField($asyncContext, 0, frame);
     try {
-      return fn.apply(thisArg, args);
+      return fn.$apply(thisArg, args);
     } finally {
       $putInternalField($asyncContext, 0, prev);
     }

@@ -399,7 +399,7 @@ int us_socket_write2(struct us_socket_t *s, const char *header, int header_lengt
     int written = bsd_write2(us_poll_fd(&s->p), header, header_length, payload, payload_length);
     if (written != header_length + payload_length) {
         s->flags.last_write_failed = 1;
-        us_poll_change(&s->p, s->group->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+        us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
     }
 
     return written < 0 ? 0 : written;
@@ -478,7 +478,7 @@ int us_socket_write(struct us_socket_t *s, const char *data, int length) {
     int written = bsd_send(us_poll_fd(&s->p), data, length);
     if (written != length) {
         s->flags.last_write_failed = 1;
-        us_poll_change(&s->p, s->group->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+        us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
     }
 
     return written < 0 ? 0 : written;
@@ -497,7 +497,7 @@ int us_socket_raw_write(struct us_socket_t *s, const char *data, int length) {
     int written = bsd_send(us_poll_fd(&s->p), data, length);
     if (written != length) {
         s->flags.last_write_failed = 1;
-        us_poll_change(&s->p, s->group->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+        us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
     }
 
     return written < 0 ? 0 : written;
@@ -534,7 +534,7 @@ int us_socket_ipc_write_fd(struct us_socket_t *s, const char *data, int length, 
 
     if (sent != length) {
         s->flags.last_write_failed = 1;
-        us_poll_change(&s->p, s->group->loop, LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE);
+        us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
     }
 
     return sent < 0 ? 0 : sent;

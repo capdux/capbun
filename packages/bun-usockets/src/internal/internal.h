@@ -284,6 +284,10 @@ struct us_socket_t {
   /* Set when us_poll_stop() was called on a paused socket that saw EOF/HUP so
    * us_socket_resume() re-adds it via us_poll_start() and drains unread data. */
   unsigned char poll_stopped_on_pause : 1;
+  /* Re-entrancy depth for SSL_read / SSL_do_handshake so us_internal_ssl_detach
+   * defers SSL_free until the active BoringSSL call unwinds. */
+  unsigned char ssl_io_depth;
+  unsigned char ssl_detach_pending : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach
