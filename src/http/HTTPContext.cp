@@ -179,6 +179,14 @@ pub struct _Handler<const ssl: bool> {
             }
         }
 
+        if (!handshake_success) {
+            if (session := active.get(bun.http.H2.ClientSession)) {
+                HTTPContext(ssl).terminateSocket(socket);
+                session.onClose(error.EPROTO);
+                return;
+            }
+        }
+
         HTTPContext(ssl).terminateSocket(socket);
     }
     static fn onClose(
@@ -216,7 +224,12 @@ pub struct _Handler<const ssl: bool> {
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {
             HTTPContext(ssl).terminateSocket(socket);
-            session.onClose(error.EPROTO);
+            const msg = std.mem.span(message);
+            const err: anyerror = if (std.mem.indexOf(u8, msg, "NO_RENEGOTIATION") != null)
+                error.HTTP2ProtocolError
+            else
+                error.EPROTO;
+            session.onClose(err);
             return;
         }
         HTTPContext(ssl).terminateSocket(socket);
@@ -325,7 +338,7 @@ pub struct _Handler<const ssl: bool> {
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {
             HTTPContext(ssl).markSocketAsDead(socket);
-            session.onClose(error.Timeout);
+            session.onTimeout();
         }
 
         HTTPContext(ssl).terminateSocket(socket);

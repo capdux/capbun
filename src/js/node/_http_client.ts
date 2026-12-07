@@ -585,6 +585,34 @@ function ClientRequest(input, options, cb) {
             [reqSymbol]: this,
           }));
           setIsNextIncomingMessageHTTPS(prevIsHTTPS);
+          if (typeof this.maxHeadersCount === "number" && Number.isFinite(this.maxHeadersCount) && this.maxHeadersCount > 0) {
+            const maxPairs = this.maxHeadersCount << 1;
+            if (Array.isArray(res.rawHeaders) && res.rawHeaders.length > maxPairs) {
+              const truncated = res.rawHeaders.slice(0, maxPairs);
+              res.rawHeaders = truncated;
+              const headers = Object.create(null);
+              for (let i = 0; i + 1 < truncated.length; i += 2) {
+                const key = String(truncated[i]).toLowerCase();
+                const value = String(truncated[i + 1]);
+                if (key === "set-cookie") {
+                  const existing = headers[key];
+                  if (existing !== undefined) {
+                    existing.push(value);
+                  } else {
+                    headers[key] = [value];
+                  }
+                } else {
+                  const existing = headers[key];
+                  if (existing !== undefined) {
+                    headers[key] = existing + ", " + value;
+                  } else {
+                    headers[key] = value;
+                  }
+                }
+              }
+              res.headers = headers;
+            }
+          }
           if (isHTTPS && res.socket) {
             res.socket.authorized = this[kTls]?.rejectUnauthorized !== false;
             if (typeof agentSocket?.isSessionReused === "function") {
@@ -1248,6 +1276,7 @@ function ClientRequest(input, options, cb) {
   }
   this[kAgent] = agent;
   this.destroyed = false;
+  this.maxHeadersCount = null;
 
   const protocol = options.protocol || defaultAgent.protocol;
   let expectedProtocol = defaultAgent.protocol;

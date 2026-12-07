@@ -29,6 +29,7 @@ pub fn toJS(err_resp: *const ErrorResponse, globalObject: *jsc.JSGlobalObject): 
     b_guard.val.allocate(bun.default_allocator) catch {};
 
     let severity: String = String.dead;
+    let localized_severity: String = String.dead;
     let code: String = String.dead;
     let message: String = String.dead;
     let detail: String = String.dead;
@@ -50,6 +51,7 @@ pub fn toJS(err_resp: *const ErrorResponse, globalObject: *jsc.JSGlobalObject): 
         const msg = items[i];
         switch (msg) {
             .severity str => severity = str,
+            .localized_severity str => localized_severity = str,
             .code str => code = str,
             .message str => message = str,
             .detail str => detail = str,
@@ -95,7 +97,12 @@ pub fn toJS(err_resp: *const ErrorResponse, globalObject: *jsc.JSGlobalObject): 
 
     const detail_slice = if (detail.isEmpty()) null else detail.byteSlice();
     const hint_slice = if (hint.isEmpty()) null else hint.byteSlice();
-    const severity_slice = if (severity.isEmpty()) null else severity.byteSlice();
+    const severity_slice = if (!localized_severity.isEmpty())
+        localized_severity.byteSlice()
+    else if (!severity.isEmpty())
+        severity.byteSlice()
+    else
+        null;
     const position_slice = if (position.isEmpty()) null else position.byteSlice();
     const internalPosition_slice = if (internalPosition.isEmpty()) null else internalPosition.byteSlice();
     const internalQuery_slice = if (internal.isEmpty()) null else internal.byteSlice();

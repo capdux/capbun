@@ -787,6 +787,10 @@ function attachExternalSocketParser(server: Server, socket) {
     }
     req.headers = headers;
     req._read = function (_size) {
+      if (!req._consuming) {
+        req._readableState.readingMore = false;
+        req._consuming = true;
+      }
       if (socket.readable) socket.resume();
     };
 
@@ -823,6 +827,8 @@ function attachExternalSocketParser(server: Server, socket) {
     });
 
     if (
+      req.httpVersionMajor === 1 &&
+      req.httpVersionMinor === 1 &&
       req.headers.expect !== undefined &&
       typeof req.headers.expect === "string" &&
       /(?:^|\W)100-continue(?:$|\W)/i.test(req.headers.expect)
@@ -854,6 +860,11 @@ function attachExternalSocketParser(server: Server, socket) {
     if (stream) {
       stream.complete = true;
       if (parser._headers.length) {
+        if (typeof stream._addHeaderLines === "function") {
+          stream._addHeaderLines(parser._headers, parser._headers.length);
+        } else {
+          stream.rawTrailers = parser._headers;
+        }
         parser._headers = [];
         parser._url = "";
       }
@@ -866,16 +877,28 @@ function attachExternalSocketParser(server: Server, socket) {
     const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
     const ret = parser.execute(buf);
     if (ret instanceof Error) {
+      const failedReq = activeReq || parser.incoming;
       pendingIncoming = null;
       if (parser.incoming === activeReq || !socket._httpMessage) {
         parser.incoming = null;
       }
       activeReq = null;
+      (ret as any).rawPacket = buf;
+      if (typeof (ret as any).reason === "string") {
+        ret.message = `Parse Error: ${(ret as any).reason}`;
+      }
       if (!server.emit("clientError", ret, socket)) {
         if ((ret as any).code === "HPE_HEADER_OVERFLOW") {
           socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n");
         } else {
           socket.destroy(ret);
+        }
+      }
+      if (socket.destroyed && failedReq && !failedReq.complete && !failedReq.destroyed) {
+        if (failedReq.listenerCount("error") > 0) {
+          failedReq.destroy(new ConnResetException("aborted"));
+        } else {
+          failedReq.destroy();
         }
       }
     }
@@ -891,6 +914,14 @@ function attachExternalSocketParser(server: Server, socket) {
   function onClose() {
     if (closed) return;
     closed = true;
+    const req = activeReq || parser.incoming;
+    if (req && !req.complete && !req.destroyed) {
+      if (req.listenerCount("error") > 0) {
+        req.destroy(new ConnResetException("aborted"));
+      } else {
+        req.destroy();
+      }
+    }
     pendingIncoming = null;
     activeReq = null;
     socket.removeListener("data", onData);
@@ -1703,7 +1734,11 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     const resIncomplete = !req?.upgrade && !message?.writableFinished;
     if (req && !req.destroyed && (reqIncomplete || resIncomplete)) {
       // at this point the handle is not destroyed yet, lets destroy the request
-      req.destroy();
+      if (req.listenerCount("error") > 0) {
+        req.destroy(new ConnResetException("aborted"));
+      } else {
+        req.destroy();
+      }
     }
   }
   #onHeadersStart() {
@@ -2435,6 +2470,8 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       }
       this.finished = true;
       this._ended = true;
+      this.emit("prefinish");
+      this._callPendingCallbacks();
     }
     return this;
   }
@@ -2549,7 +2586,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
         }
 
         const req = self.req;
-        if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing !== false) {
+        if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
           req._dump();
         }
         process.nextTick(emitCloseNT, self);
@@ -2561,7 +2598,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     process.nextTick(function (self) {
       self.emit("finish");
       const req = self.req;
-      if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing !== false) {
+      if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
         req._dump();
       }
       process.nextTick(emitCloseNT, self);
@@ -2839,7 +2876,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket[kHandle]?.resume?.();
     }
     server.emit("upgrade", http_req, socket, kEmptyBuffer);
-  } else if (http_req.headers.expect !== undefined) {
+  } else if (http_req.httpVersionMajor === 1 && http_req.httpVersionMinor === 1 && http_req.headers.expect !== undefined) {
     if (http_req[noBodySymbol]) {
       emitEOFIncomingMessage(http_req);
     }
@@ -3051,7 +3088,7 @@ Object.defineProperty(ServerResponse.prototype, "writableNeedDrain", {
 
 Object.defineProperty(ServerResponse.prototype, "writableFinished", {
   get() {
-    return !!(this.finished && (!this[kHandle] || this[kHandle].finished));
+    return !!(this.finished && (!this[kHandle] || this[kHandle].finished || this.destroyed));
   },
 });
 

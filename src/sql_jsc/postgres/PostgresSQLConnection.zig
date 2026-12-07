@@ -1918,6 +1918,9 @@ const request_opt = self.current();
             _ = try reader.skip(remaining_bytes);
             return;
         }
+        if ((request.status == .pending)) {
+            return error.UnexpectedMessage;
+        }
         const statement_opt = request.statement;
         if ((statement_opt == null)) {
             return error.ExpectedStatement;
@@ -2071,6 +2074,9 @@ const request_opt = self.current();
         if ((request.status == .fail)) {
             return;
         }
+        if ((request.status == .pending)) {
+            return error.UnexpectedMessage;
+        }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
         var ___update_ref_guard_moved = false; _ = &___update_ref_guard_moved;
@@ -2198,11 +2204,11 @@ var description: protocol.RowDescription = undefined;
                 }
             }
             _ = bun.default_allocator.free(statement.fields);
-            _ = statement.cached_structure.deinit();
-            statement.cached_structure = .{};
-            statement.needs_duplicate_check = true;
-            statement.fields_flags = .{};
         }
+        _ = statement.cached_structure.deinit();
+        statement.cached_structure = .{};
+        statement.needs_duplicate_check = true;
+        statement.fields_flags = .{};
         statement.fields = description.fields;
         _row_desc_guard.active = false;
 },
@@ -2427,11 +2433,38 @@ var err_resp = protocol.ErrorResponse{  };
                 }
             }
         }
+        var severity_msg: bun.String = bun.String.dead;
+        _ = &severity_msg;
+        var localized_severity_msg: bun.String = bun.String.dead;
+        _ = &localized_severity_msg;
+        {
+            var i: i32 = 0;
+            _ = &i;
+            const __end_5 = err_resp.messages.items.len;
+            while (i < __end_5) : (i += 1) {
+                switch (err_resp.messages.items[@as(usize, @intCast(i))]) {
+.severity => |s| {
+severity_msg = s;
+},
+.localized_severity => |s| {
+localized_severity_msg = s;
+},
+else => {
+
+},
+}
+            }
+        }
+        const effective_severity = (if ((!localized_severity_msg.isEmpty())) localized_severity_msg else severity_msg);
+        const is_fatal = (effective_severity.eqlComptime("FATAL") or effective_severity.eqlComptime("PANIC"));
         request.flags.awaiting_ready_for_query = true;
         self.flags.is_ready_for_query = false;
         _ = self.finishRequest(request);
         _ = self.updateRef();
         _ = request.onError(.{ .protocol = err_resp }, self.globalObject);
+        if (is_fatal) {
+            _ = self.failWithJSValue(err_resp.toJS(self.globalObject));
+        }
 },
 .PortalSuspended => {
 _ = debug("TODO PortalSuspended", .{});
@@ -2446,6 +2479,9 @@ _ = try reader.eatMessage(protocol.CloseComplete);
         _ = &request;
         if ((request.status == .fail)) {
             return;
+        }
+        if ((request.status == .pending)) {
+            return error.UnexpectedMessage;
         }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
@@ -2473,6 +2509,9 @@ _ = try reader.eatMessage(protocol.EmptyQueryResponse);
         _ = &request;
         if ((request.status == .fail)) {
             return;
+        }
+        if ((request.status == .pending)) {
+            return error.UnexpectedMessage;
         }
         var _update_ref_guard = UpdateRefGuard{ .conn = self };
         _ = &_update_ref_guard;
@@ -2510,6 +2549,9 @@ pub fn getConnected(self: *PostgresSQLConnection, _: *jsc.JSGlobalObject) JSValu
 
 pub fn consumeOnConnectCallback(self: PostgresSQLConnection, globalObject: *jsc.JSGlobalObject) ?jsc.JSValue {
         _ = debug("consumeOnConnectCallback", .{});
+        if (self.js_value.isEmptyOrUndefinedOrNull()) {
+            return null;
+        }
         const on_connect_opt = js.onconnectGetCached(self.js_value);
         if ((on_connect_opt == null)) {
             return null;
@@ -2522,6 +2564,9 @@ pub fn consumeOnConnectCallback(self: PostgresSQLConnection, globalObject: *jsc.
 
 pub fn consumeOnCloseCallback(self: PostgresSQLConnection, globalObject: *jsc.JSGlobalObject) ?jsc.JSValue {
         _ = debug("consumeOnCloseCallback", .{});
+        if (self.js_value.isEmptyOrUndefinedOrNull()) {
+            return null;
+        }
         const on_close_opt = js.oncloseGetCached(self.js_value);
         if ((on_close_opt == null)) {
             return null;

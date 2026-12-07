@@ -244,7 +244,7 @@ pub struct ResultDescription {
             consumePendingValue(thisValue, globalObject) ?? .js_undefined,
             js_tag,
             tag.toJSNumber(),
-            if (connection == .zero) .js_undefined else (PostgresSQLConnection.js.queriesGetCached(connection) ?? .js_undefined),
+            if (connection.isEmptyOrUndefinedOrNull()) .js_undefined else (PostgresSQLConnection.js.queriesGetCached(connection) ?? .js_undefined),
             JSValue.jsBoolean(is_last),
             statement_or_index,
         ];

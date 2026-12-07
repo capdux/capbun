@@ -532,18 +532,15 @@ pub fn markRequestAsDoneIfNecessary(self: *NodeHTTPResponse) void {
 
 pub fn create(any_server_tag: u64, globalObject: *jsc.JSGlobalObject, has_body: *bool, request: *uws.Request, is_ssl: i32, response_ptr: *anyopaque, upgrade_ctx: ?*uws.WebSocketUpgradeContext, node_response_ptr: *?*NodeHTTPResponse) callconv(std.builtin.CallingConvention.c) jsc.JSValue {
         const vm = globalObject.bunVM();
-        const method = ((HTTP.Method.which(request.method())) orelse (HTTP.Method.OPTIONS));
-        if ((method.hasRequestBody() or (method == HTTP.Method.GET))) {
-            const req_len: usize = brk: {
-            if (request.header("content-length")) |content_length| {
-                _ = &content_length;
-                _ = log("content-length: {s}", .{ content_length });
-                break :brk (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
-            }
-            break :brk (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else cp_cast_int(usize, 0));
-};
-            has_body.* = ((req_len > 0) or request.isTransferEncoding());
+        const req_len: usize = brk: {
+        if (request.header("content-length")) |content_length| {
+            _ = &content_length;
+            _ = log("content-length: {s}", .{ content_length });
+            break :brk (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 0; }); });
         }
+        break :brk (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else cp_cast_int(usize, 0));
+};
+        has_body.* = ((req_len > 0) or request.isTransferEncoding());
         const is_ancient = request.isAncient();
         const is_connection_close = (is_ancient or (if (request.header("connection")) |conn| (conn.len == 5) else false));
         const response = bun.new(NodeHTTPResponse, .{ .ref_count = .initExactRefs(3), .upgrade_context = .{ .context = (blk: {

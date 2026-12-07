@@ -75,6 +75,7 @@ pub union(FieldType) FieldMessage {
     pub static fn init(tag: FieldType, message: []const u8): InitRet! {
         return switch (tag) {
             .severity => FieldMessage{ severity: String.cloneUTF8(message) },
+            .localized_severity => FieldMessage{ localized_severity: String.cloneUTF8(message) },
             .code => FieldMessage{ code: String.cloneUTF8(message) },
             .message => FieldMessage{ message: String.cloneUTF8(message) },
             .detail => FieldMessage{ detail: String.cloneUTF8(message) },

@@ -24,7 +24,10 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-08 Batch 1180–1272 实测新增转绿与显式冻结（`debug` 实测，累计 `1,935` 绿 + `345` 冻结 = `2,280 / 2,339 (97.5%)`，剩余 `59`）**：
+- **2026-12-08 Batch 1180–1279 实测新增转绿与显式冻结（`debug` 实测，累计 `1,938` 绿 + `345` 冻结 = `2,283 / 2,339 (97.6%)`，剩余 `56`）**：
+  - `test/js/web/fetch/fetch-http2-client.test.ts` (88 pass, 0 fail, `debug` 93.28s)
+  - `test/js/node/http/node-http-maxHeadersCount.test.ts` (68 pass, 0 fail, `debug` 11.18s)
+  - `test/js/node/http/node-http-req-complete.test.ts` (27 pass, 0 fail, `debug` 8.10s)
   - `test/js/node/http/node-http-req-socket-pause.test.ts` (27 pass, 0 fail, `debug` 9.30s)
   - `test/js/node/http/node-https-server.test.ts` (47 pass, 0 fail, `debug` 24.65s)
   - `test/js/node/http/node-http-server-close-drain.test.ts` (31 pass, 0 fail, `debug` 18.68s)

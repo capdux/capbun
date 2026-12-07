@@ -571,7 +571,15 @@ pub fn onIdleData(self: *ClientSession, incoming: []const u8) void {
         if (self.flush()) |_| {} else |__ce_11| { _ = &__ce_11; self.fatal_error = error.WriteFailed; }
 }
 
-pub fn onClose(self: *ClientSession, err: anyerror) void {
+pub fn timeoutErrorForClient(c: *HTTPClient, ping_timeout: u32) anyerror {
+        if ((c.flags.disable_timeout or ((c.timeout_seconds == 0) and (bun.http.idle_timeout_seconds == 0)))) {
+            return error.ConnectionClosed;
+        }
+        const eff: u32 = (if ((c.timeout_seconds > 0)) (c.timeout_seconds + 4) else bun.http.idle_timeout_seconds);
+        return (if ((eff > ping_timeout)) error.ConnectionClosed else error.Timeout);
+}
+
+pub fn closeInternal(self: *ClientSession, fixed_err: ?anyerror, ping_timeout: u32) void {
         _ = self.ref();
         var _deref_guard = DerefGuard(ClientSession){ .ptr = self };
         _ = &_deref_guard;
@@ -580,7 +588,7 @@ pub fn onClose(self: *ClientSession, err: anyerror) void {
         _ = self.ctx.unregisterH2(self);
         for (self.pending_attach.items) |client| {
             _ = &client;
-            _ = client.failFromH2(err);
+            _ = client.failFromH2(((fixed_err) orelse (ClientSession.timeoutErrorForClient(client, ping_timeout))));
         }
         _ = self.pending_attach.clearRetainingCapacity();
         var it = self.streams.iterator();
@@ -598,11 +606,24 @@ pub fn onClose(self: *ClientSession, err: anyerror) void {
             _ = stream.deinit();
             if (client) |c| {
                 _ = &c;
-                _ = c.failFromH2(err);
+                _ = c.failFromH2(((fixed_err) orelse (ClientSession.timeoutErrorForClient(c, ping_timeout))));
             }
         }
         _ = self.streams.clearRetainingCapacity();
         _ = self.deref();
+}
+
+pub fn onClose(self: *ClientSession, err: anyerror) void {
+        _ = self.closeInternal(err, 0);
+}
+
+pub fn onTimeout(self: *ClientSession) void {
+        if ((!self.awaiting_ping_ack)) {
+            _ = self.onClose(error.Timeout);
+            return;
+        }
+        const ping_timeout: u32 = (if ((bun.http.idle_timeout_seconds > 0)) @min(bun.http.idle_timeout_seconds, 16) else 16);
+        _ = self.closeInternal(null, ping_timeout);
 }
 
 pub fn failAll(self: *ClientSession, err: anyerror) void {

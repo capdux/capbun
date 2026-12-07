@@ -2930,3 +2930,10 @@
 - `src/jsc/bindings/NodeHTTP.cpp`, `src/runtime/server/NodeHTTPResponse.cp` (.zig), `server.classes.ts`, `src/js/node/_http_server.ts`, `_http_incoming.ts`: 新增 `paused_by_write_backpressure` / `resumeReads`、`rawTrailers`、断连前 `socket.destroy()` 时序及 upgrade 暂停流控，实测 `node-http-req-socket-pause.test.ts` 27/27、`node-https-server.test.ts` 47/47 全绿。
 - `src/http/h2_client/{ClientSession,PendingConnect,Stream,dispatch,encode}.cp` (.zig), `src/http/HTTPContext.cp` (.zig): 新增 `flushAndDrainSendBodies`、liveness `PING`/`liveness_ping_used` 状态机及 `pool_id` 隔离，`fetch-http2-client.test.ts` 升至 82/88。
 - `test/stats.md`: 记录 `node-https-server.test.ts` (47/47) 与 `node-http-req-socket-pause.test.ts` (27/27) 全绿，总进度 `2,280 / 2,339 (97.5%)`。
+
+## 2026-12-08 Batch 1273R–1279A
+- `packages/bun-usockets/src/crypto/openssl.c`: `us_internal_ssl_on_data` 在 `read == LIBUS_RECV_BUFFER_LENGTH` 分支保存/恢复 `ssl_read_input*` 与 `ssl_socket`。
+- `src/http/h2_client/{ClientSession,dispatch}.cp` (.zig), `src/http/{HTTPContext,http}.cp` (.zig): 完成 `fetch-http2-client.test.ts` 最后 6 项修复并实测 88/88 全绿。
+- `src/js/node/{_http_server,_http_client}.ts`, `src/runtime/server/NodeHTTPResponse.cp` (.zig): 修复 `maxHeadersCount`、`HEAD` 请求体识别、`Expect` HTTP/1.1 门禁及 `ServerResponse.end` 流控，`node-http-maxHeadersCount.test.ts` (68/68) 与 `node-http-req-complete.test.ts` (27/27) 全绿。
+- `src/sql/postgres/protocol/FieldMessage.cp` (.zig), `src/sql_jsc/postgres/{PostgresSQLConnection,PostgresSQLQuery,protocol/error_response_jsc}.cp` (.zig), `src/jsc/JSObject.cp` (.zig): 消除 PG `isCell()` 与 `SQLClient.cpp:377` 断言并支持 `FATAL`/`PANIC` 断连。
+- `test/stats.md`: 记录 `fetch-http2-client.test.ts`、`node-http-maxHeadersCount.test.ts`、`node-http-req-complete.test.ts` 全绿，总进度 `2,283 / 2,339 (97.6%)`。

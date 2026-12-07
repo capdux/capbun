@@ -696,6 +696,7 @@ pub fn firstCall(
         bun.BoringSSL.c.SSL_get0_alpn_selected(ssl_ptr, &proto, &proto_len);
         if (proto_len == 2 && proto != null && unsafe { proto[0] == 'h' && proto[1] == '2' }) {
             bun.Output.scoped(.fetch, .visible)("ALPN negotiated h2 {s}", .{client.url.href});
+            bun.BoringSSL.c.SSL_set_renegotiate_mode(ssl_ptr, @intCast(bun.BoringSSL.c.ssl_renegotiate_never));
             const ctx = client.getSslCtx(true);
             const session = H2.ClientSession.create(ctx, socket, client);
             NewHTTPContext(true).tagAsH2(socket, session);
@@ -1140,6 +1141,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (_.flags.is_preconnect_only) return false;
         if (_.unix_socket_path.length() > 0) return false;
         if (_.state.original_request_body == .sendfile) return false;
+        if (_.targetVerification() == .callback) return false;
         return _.flags.force_http2 ||
             experimental_http2_client_from_cli ||
             bun.feature_flag.BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT.get();
@@ -1648,6 +1650,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             if (comptime is_ssl) {
+                if (_.flags.force_http2 && _.targetVerification() == .callback) {
+                    _.fail(error.HTTP2Unsupported);
+                    return;
+                }
                 // Opportunistic Alt-Svc upgrade: a previous response from this origin
                 // advertised `h3`, and the experimental flag is on. Don't touch
                 // `flags.force_http3` — that's the user's explicit `protocol:"http3"`

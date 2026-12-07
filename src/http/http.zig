@@ -544,6 +544,9 @@ pub fn canOfferH2(self: HTTPClient) bool {
         if ((self.state.original_request_body == .sendfile)) {
             return false;
         }
+        if ((self.targetVerification() == .callback)) {
+            return false;
+        }
         return ((self.flags.force_http2 or experimental_http2_client_from_cli) or bun.feature_flag.BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT.get());
 }
 
@@ -1044,6 +1047,10 @@ pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
             }
         }
         if (comptime is_ssl) {
+            if ((self.flags.force_http2 and (self.targetVerification() == .callback))) {
+                _ = self.fail(error.HTTP2Unsupported);
+                return;
+            }
             if (((!self.flags.force_http3) and self.canTryH3AltSvc())) {
                 if (H3.AltSvc.lookup(self.url.hostname, self.url.getPortAuto())) |alt_port| {
                     _ = &alt_port;
@@ -3218,6 +3225,7 @@ pub fn firstCall(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
 
 }))) {
                 _ = bun.Output.scoped(.fetch, .visible)("ALPN negotiated h2 {s}", .{ client.url.href });
+                _ = bun.BoringSSL.c.SSL_set_renegotiate_mode(ssl_ptr, @intCast(bun.BoringSSL.c.ssl_renegotiate_never));
                 const ctx = client.getSslCtx(true);
                 const session = H2.ClientSession.create(ctx, socket, client);
                 _ = NewHTTPContext(true).tagAsH2(socket, session);

@@ -2242,3 +2242,7 @@
 ## [2026-12-08] Batch 1260R–1272A 关键技术攻关纪要
 1. **HTTP/1.1 Chunked Trailers 与 Upgrade 同包 Tunnel 字节转发**：uWS `ChunkedEncoding.h` 在 `0\r\n` 后原仅接受 `\r\n` 导致带 trailer 请求触发 400；改为在 `trailer=true` 时转入 `STATE_HAS_SIZE`（`chunkSize=0`），由 `HttpParser.h` `consumeTrailers` 按 RFC 9110/9112 严格校验并经 `onTrailer` 回调存入 `NodeHTTPResponse.raw_trailers` 后再触发 `last=true`。同时针对 upgrade 请求体在同包结束使 `isConnectRequest` 置 `true` 的场景，补充 `forwardConnectTrailingBytes` 将包内剩余字节直接交给 `dataHandler`，消除 `HPE_INVALID_METHOD`。
 2. **Pipelined 写背压读门禁与 `NodeHTTPResponse.Flags`**：`NodeHTTPResponse.Flags` 由 `@packed(u8)` 扩位至 `@packed(u16)`（含 `_padding: u7 = 0`）并新增 `paused_by_write_backpressure`，在 `_http_server.ts` 队列写入超过 `writableHighWaterMark` 时调用 `pauseReads()` 阻止 `doResume` 提前重开读门禁；`#onClose` 先行 `this.destroy()` 避免 `req.destroy(err)` 回流触发未捕获 socket error。
+
+## [2026-12-08] Batch 1273R–1279A 关键技术攻关纪要
+1. **uSockets TLS 512KB 满缓冲丢密文导致 `ERR_SSL_WRONG_VERSION_NUMBER`**：`us_internal_ssl_on_data` 在 `read == LIBUS_RECV_BUFFER_LENGTH` (524288B) 时直接调用 `us_dispatch_data` 并 `goto restart`，若应用回调内调用 `socket.write()` 会将 `loop_ssl_data->ssl_read_input_length` 清零，丢弃同包剩余密文并破坏 TLS 记录边界；补充 `saved_input`/`saved_length`/`saved_offset` 保存与恢复后，`fetch-http2-client.test.ts` 88/88 全绿。
+2. **`emit("connection")` 外置解析器与 `ServerResponse.end` 竞态**：`attachExternalSocketParser` 同步 `push(chunk)` 触发 `"data"` 时若监听器同步调用 `res.end()`，`req._consuming` 仍为 `false`（`nextTick` 后才由 `_read` 置位），导致 `ServerResponse.end` 误调 `req._dump()` 丢弃后续 chunk；收紧为仅在 `flowing == null` 时 `_dump()` 后 `node-http-req-complete.test.ts` 27/27 全绿。

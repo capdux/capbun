@@ -525,12 +525,20 @@ export @root struct ClientSession {
         };
     }
 
-    fn onClose(*_, err: anyerror) {
+    static fn timeoutErrorForClient(c: *HTTPClient, ping_timeout: u32): anyerror {
+        if (c.flags.disable_timeout || (c.timeout_seconds == 0 && bun.http.idle_timeout_seconds == 0)) {
+            return error.ConnectionClosed;
+        }
+        const eff: u32 = if (c.timeout_seconds > 0) c.timeout_seconds + 4 else bun.http.idle_timeout_seconds;
+        return if (eff > ping_timeout) error.ConnectionClosed else error.Timeout;
+    }
+
+    fn closeInternal(*_, fixed_err: anyerror?, ping_timeout: u32) {
         _.ref();
         let _deref_guard = DerefGuard<ClientSession>{ ptr: _ };
         _.ctx.unregisterH2(_);
         for (let client of _.pending_attach.items) {
-            client.failFromH2(err);
+            client.failFromH2(fixed_err ?? timeoutErrorForClient(client, ping_timeout));
         }
         _.pending_attach.clearRetainingCapacity();
         let it = _.streams.iterator();
@@ -543,11 +551,24 @@ export @root struct ClientSession {
             }
             stream.deinit();
             if (c := client) {
-                c.failFromH2(err);
+                c.failFromH2(fixed_err ?? timeoutErrorForClient(c, ping_timeout));
             }
         }
         _.streams.clearRetainingCapacity();
         _.deref();
+    }
+
+    fn onClose(*_, err: anyerror) {
+        _.closeInternal(err, 0);
+    }
+
+    fn onTimeout(*_) {
+        if (!_.awaiting_ping_ack) {
+            _.onClose(error.Timeout);
+            return;
+        }
+        const ping_timeout: u32 = if (bun.http.idle_timeout_seconds > 0) @min(bun.http.idle_timeout_seconds, 16) else 16;
+        _.closeInternal(null, ping_timeout);
     }
 
     fn failAll(*_, err: anyerror) {

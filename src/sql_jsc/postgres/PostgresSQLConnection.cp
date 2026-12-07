@@ -1799,6 +1799,7 @@ pub struct DataCellsGuard<P, C> {
                     reader.skip(remaining_bytes)?;
                     return;
                 }
+                if (request.status == .pending) return error.UnexpectedMessage;
 
                 const statement_opt = request.statement;
                 if (statement_opt == null) return error.ExpectedStatement;
@@ -1949,6 +1950,7 @@ pub struct DataCellsGuard<P, C> {
                 if (request.status == .fail) {
                     return;
                 }
+                if (request.status == .pending) return error.UnexpectedMessage;
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
 
                 request.onResult(cmd.command_tag.slice(), _.globalObject, _.js_value, false);
@@ -2039,11 +2041,11 @@ pub struct DataCellsGuard<P, C> {
                         statement.fields[field_idx].deinit();
                     }
                     bun.default_allocator.free(statement.fields);
-                    statement.cached_structure.deinit();
-                    statement.cached_structure = .{};
-                    statement.needs_duplicate_check = true;
-                    statement.fields_flags = .{};
                 }
+                statement.cached_structure.deinit();
+                statement.cached_structure = .{};
+                statement.needs_duplicate_check = true;
+                statement.fields_flags = .{};
                 statement.fields = description.fields;
                 _row_desc_guard.active = false;
             },
@@ -2285,11 +2287,26 @@ pub struct DataCellsGuard<P, C> {
                     }
                 }
 
+                let severity_msg: bun.String = bun.String.dead;
+                let localized_severity_msg: bun.String = bun.String.dead;
+                for (i of 0..err_resp.messages.items.len) {
+                    switch (err_resp.messages.items[i]) {
+                        .severity s => severity_msg = s,
+                        .localized_severity s => localized_severity_msg = s,
+                        else => {},
+                    }
+                }
+                const effective_severity = if (!localized_severity_msg.isEmpty()) localized_severity_msg else severity_msg;
+                const is_fatal = effective_severity.eqlComptime("FATAL") || effective_severity.eqlComptime("PANIC");
+
                 request.flags.awaiting_ready_for_query = true;
                 _.flags.is_ready_for_query = false;
                 _.finishRequest(request);
                 _.updateRef();
                 request.onError({ protocol: err_resp }, _.globalObject);
+                if (is_fatal) {
+                    _.failWithJSValue(err_resp.toJS(_.globalObject));
+                }
             },
             .PortalSuspended => {
                 debug("TODO PortalSuspended", .{});
@@ -2300,6 +2317,7 @@ pub struct DataCellsGuard<P, C> {
                 if (request_opt == null) return error.ExpectedRequest;
                 let request = request_opt.?;
                 if (request.status == .fail) return;
+                if (request.status == .pending) return error.UnexpectedMessage;
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
                 request.onResult("CLOSECOMPLETE", _.globalObject, _.js_value, false);
             },
@@ -2319,6 +2337,7 @@ pub struct DataCellsGuard<P, C> {
                 if (request_opt == null) return error.ExpectedRequest;
                 let request = request_opt.?;
                 if (request.status == .fail) return;
+                if (request.status == .pending) return error.UnexpectedMessage;
                 const _update_ref_guard = UpdateRefGuard{ conn: _ };
                 request.onResult("", _.globalObject, _.js_value, false);
             },
@@ -2350,6 +2369,7 @@ pub struct DataCellsGuard<P, C> {
 
     pub fn consumeOnConnectCallback(globalObject: *jsc.JSGlobalObject): jsc.JSValue? {
         debug("consumeOnConnectCallback", .{});
+        if (_.js_value.isEmptyOrUndefinedOrNull()) return null;
         const on_connect_opt = js.onconnectGetCached(_.js_value);
         if (on_connect_opt == null) return null;
         const on_connect = on_connect_opt.?;
@@ -2361,6 +2381,7 @@ pub struct DataCellsGuard<P, C> {
 
     pub fn consumeOnCloseCallback(globalObject: *jsc.JSGlobalObject): jsc.JSValue? {
         debug("consumeOnCloseCallback", .{});
+        if (_.js_value.isEmptyOrUndefinedOrNull()) return null;
         const on_close_opt = js.oncloseGetCached(_.js_value);
         if (on_close_opt == null) return null;
         const on_close = on_close_opt.?;

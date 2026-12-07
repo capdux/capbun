@@ -188,6 +188,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 session.writeFrame(.HTTP_FRAME_PING, @intFromEnum(wire.PingFrameFlags.ACK), 0, payload[0..8]);
             } else {
                 session.awaiting_ping_ack = false;
+                session.stream_progressed = true;
                 return;
             }
         },
@@ -364,6 +365,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                 return;
             }
             if (stream := session.streams.get(stream_id)) {
+                if (stream.state == .closed || stream.rst_done) return;
                 const had_response = stream.remoteClosed();
                 stream.rst_done = true;
                 stream.state = .closed;

@@ -44,7 +44,7 @@ type InitializeCallback = *const @TypeOf(_initCbProto);
     const JSC__JSObject__maxInlineCapacity: c_uint;
     fn JSC__JSObject__getIndex(val: JSValue, globalThis: *JSGlobalObject, i: u32): JSValue;
     fn Bun__JSObject__getCodePropertyVMInquiry(global: *JSGlobalObject, obj: *JSObject): JSValue;
-    fn JSC__createStructure(global: *jsc.JSGlobalObject, owner: *jsc.JSCell, length: u32, names: [*]_ExternColumnIdentifier): jsc.JSValue;
+    fn JSC__createStructure(global: *jsc.JSGlobalObject, owner: (*jsc.JSCell)?, length: u32, names: [*]_ExternColumnIdentifier): jsc.JSValue;
     fn JSC__JSObject__create(global_object: *JSGlobalObject, length: usize, ctx: *!, initializer: InitializeCallback): JSValue;
 }
 
@@ -141,7 +141,7 @@ type InitializeCallback = *const @TypeOf(_initCbProto);
 
     static fn createStructure(global: *JSGlobalObject, owner: jsc.JSValue, length: u32, names: [*]_ExternColumnIdentifier): JSValue {
         jsc.markBinding(@src());
-        return JSC__createStructure(global, owner.asCell(), length, names);
+        return JSC__createStructure(global, if (owner.isCell()) owner.asCell() else null, length, names);
     }
 
     static fn Initializer(comptime Ctx: type, comptime func: fn (*Ctx, obj: *JSObject, global: *JSGlobalObject) bun.JSError!void): type {

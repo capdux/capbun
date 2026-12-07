@@ -226,6 +226,14 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                         return;
                     }
                 }
+                if ((!handshake_success)) {
+                    if (active.get(bun.http.H2.ClientSession)) |session| {
+                        _ = &session;
+                        _ = HTTPContext(ssl).terminateSocket(socket);
+                        _ = session.onClose(error.EPROTO);
+                        return;
+                    }
+                }
                 _ = HTTPContext(ssl).terminateSocket(socket);
         }
 
@@ -258,7 +266,9 @@ pub fn onSSLError(ptr: AnyPtr, socket: SocketHandler(ssl), code: [*:0]const u8, 
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {
                     _ = &session;
                     _ = HTTPContext(ssl).terminateSocket(socket);
-                    _ = session.onClose(error.EPROTO);
+                    const msg = std.mem.span(message);
+                    const err: anyerror = (if ((std.mem.indexOf(u8, msg, "NO_RENEGOTIATION") != null)) error.HTTP2ProtocolError else error.EPROTO);
+                    _ = session.onClose(err);
                     return;
                 }
                 _ = HTTPContext(ssl).terminateSocket(socket);
@@ -374,7 +384,7 @@ pub fn onLongTimeout(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {
                     _ = &session;
                     _ = HTTPContext(ssl).markSocketAsDead(socket);
-                    _ = session.onClose(error.Timeout);
+                    _ = session.onTimeout();
                 }
                 _ = HTTPContext(ssl).terminateSocket(socket);
         }

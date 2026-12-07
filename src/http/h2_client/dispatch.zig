@@ -273,6 +273,7 @@ if ((header.length != 8)) {
             _ = session.writeFrame(.HTTP_FRAME_PING, @intFromEnum(wire.PingFrameFlags.ACK), 0, payload[0..8]);
         } else {
             session.awaiting_ping_ack = false;
+            session.stream_progressed = true;
             return;
         }
 },
@@ -458,6 +459,9 @@ if ((header.length != 4)) {
         }
         if (session.streams.get(stream_id)) |stream| {
             _ = &stream;
+            if (((stream.state == .closed) or stream.rst_done)) {
+                return;
+            }
             const had_response = stream.remoteClosed();
             stream.rst_done = true;
             stream.state = .closed;

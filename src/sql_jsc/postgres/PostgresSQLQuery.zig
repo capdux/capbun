@@ -383,7 +383,7 @@ pub fn onResult(self: *PostgresSQLQuery, command_tag_str: []const u8, globalObje
         const vm = jsc.VirtualMachine.get();
         const function = (vm.rareData().postgresql_context.onQueryResolveFn.get()).?;
         const event_loop = vm.eventLoop();
-        const cb_args: [7]JSValue = .{ targetValue, ((PostgresSQLQuery.consumePendingValue(thisValue, globalObject)) orelse (.js_undefined)), js_tag, tag.toJSNumber(), (if ((connection == .zero)) .js_undefined else ((PostgresSQLConnection.js.queriesGetCached(connection)) orelse (.js_undefined))), JSValue.jsBoolean(is_last), statement_or_index };
+        const cb_args: [7]JSValue = .{ targetValue, ((PostgresSQLQuery.consumePendingValue(thisValue, globalObject)) orelse (.js_undefined)), js_tag, tag.toJSNumber(), (if (connection.isEmptyOrUndefinedOrNull()) .js_undefined else ((PostgresSQLConnection.js.queriesGetCached(connection)) orelse (.js_undefined))), JSValue.jsBoolean(is_last), statement_or_index };
         _ = event_loop.runCallback(function, globalObject, thisValue, (&cb_args));
 }
 

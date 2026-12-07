@@ -352,20 +352,16 @@ static fn create(
     node_response_ptr: *(*NodeHTTPResponse)?,
 ) callconv(std.builtin.CallingConvention.c): jsc.JSValue {
     const vm = globalObject.bunVM();
-    const method = HTTP.Method.which(request.method()) ?? HTTP.Method.OPTIONS;
-    // GET in node.js can have a body
-    if (method.hasRequestBody() || method == HTTP.Method.GET) {
-        const req_len: usize = brk: {
-            if (content_length := request.header("content-length")) {
-                log("content-length: {s}", .{content_length});
-                break :brk std.fmt.parseInt(usize, content_length, 10) catch 0;
-            }
+    const req_len: usize = brk: {
+        if (content_length := request.header("content-length")) {
+            log("content-length: {s}", .{content_length});
+            break :brk std.fmt.parseInt(usize, content_length, 10) catch 0;
+        }
 
-            break :brk usize(0);
-        };
+        break :brk usize(0);
+    };
 
-        has_body.* = req_len > 0 || request.isTransferEncoding();
-    }
+    has_body.* = req_len > 0 || request.isTransferEncoding();
 
     const is_ancient = request.isAncient();
     const is_connection_close = is_ancient || (if (conn := request.header("connection")) conn.len == 5 else false);
