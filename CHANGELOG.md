@@ -2840,3 +2840,9 @@
 - `packages/bun-usockets/src/loop.c`: `EPOLLERR` 分支先通过 `us_socket_get_error(s)` 读取真实 `SO_ERROR` 再传入 `us_internal_socket_close_raw`，消除 `ENOEXEC` 误报。
 - `src/runtime/webcore/Request.cp` / `.zig`: 移除多余的 `pendingActivityRef()`/`pendingActivityUnref()`（`cpc_brief.py` PASS，`ratio: 1.189`），`abort-signal-leak.test.ts` `http/1.1` 全绿。
 - **进度**: `test/js/web/fetch/fetch.tls.test.ts` **66 pass, 1 todo, 0 fail**（`13.68s`）全绿通过（累计 `2,203 / 2,339 (94.2%)`）。
+
+## 2026-12-07 Batch 908A & 912A
+- `src/js/node/_http_agent.ts`: `Agent.prototype.destroy()` 改为遍历 `setName.slice()` 快照，避免销毁回调 `splice` 移除元素跳过后续 keep-alive socket。
+- `src/runtime/server/server.cp` / `.zig`: `stopListening(false)` 移除 `!_.config.is_node_http` 限制确保 Node HTTP server 同样执行 `app.closeIdleConnections(true)`；`server.fetch` 复制 `FetchHeaders`；`doUpgrade` 对 `AnyRequestContext` 非空跨服务器实例抛出错误（`cpc_brief.py` PASS，`ratio: 1.12`）。
+- `src/runtime/server/ServerWebSocket.cp` / `.zig`: `Flags` 新增 `closing` 位用于 `close()` 重入防抖，保留 `closed` 给 `onClose` 准确递减 `active_connections`（`cpc_brief.py` PASS，`ratio: 1.133`）。
+- **进度**: `test/js/node/http/node-http-client-request-gc.test.ts` **1 pass, 0 fail**（`17.42s`）全绿通过（累计 `2,204 / 2,339 (94.2%)`）。

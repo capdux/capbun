@@ -35,8 +35,9 @@ pub struct EnsureAliveGuard<T> {
     ssl: bool = false,
     closed: bool = false,
     opened: bool = false,
+    closing: bool = false,
     binary_type: jsc.ArrayBuffer.BinaryType = .Buffer,
-    packed_websocket_ptr: u57 = 0,
+    packed_websocket_ptr: u56 = 0,
 
     inline fn websocket(): uws.AnyWebSocket {
         const that = Flags{ packed_websocket_ptr: _.packed_websocket_ptr };
@@ -1226,12 +1227,16 @@ fn close(
 
     const _msg_guard = DeinitGuard<@TypeOf(message_value)>{ ptr: unsafe { &message_value } };
 
+    if (_.isClosed() || _.#flags.closing) {
+        return JSValue.js_undefined;
+    }
+
     if (_.#paused) {
         _.#paused = false;
         const sock_ptr: *uws.us_socket_t = unsafe { @ptrCast(_.websocket().raw()) };
         sock_ptr.resumeSocket();
     }
-    _.#flags.closed = true;
+    _.#flags.closing = true;
     _.websocket().end(code, message_value.slice());
     return JSValue.js_undefined;
 }

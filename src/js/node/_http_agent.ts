@@ -430,8 +430,9 @@ Agent.prototype.destroy = function destroy() {
     const keys = Object.keys(set);
     for (let v = 0; v < keys.length; v++) {
       const setName = set[keys[v]];
-      for (let n = 0; n < setName.length; n++) {
-        setName[n].destroy();
+      const sockets = setName.slice();
+      for (let n = 0; n < sockets.length; n++) {
+        sockets[n].destroy();
       }
     }
   }

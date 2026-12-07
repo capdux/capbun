@@ -111,8 +111,9 @@ pub const Flags = packed struct(u64) {
     ssl: bool = false,
     closed: bool = false,
     opened: bool = false,
+    closing: bool = false,
     binary_type: jsc.ArrayBuffer.BinaryType = .Buffer,
-    packed_websocket_ptr: u57 = 0,
+    packed_websocket_ptr: u56 = 0,
 
 pub inline fn websocket(self: Flags) uws.AnyWebSocket {
             const that = Flags{ .packed_websocket_ptr = self.packed_websocket_ptr };
@@ -1137,6 +1138,9 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
         _ = &_msg_guard;
         var ___msg_guard_moved = false; _ = &___msg_guard_moved;
         defer if (!___msg_guard_moved) { ___msg_guard_moved = true; const __T = @TypeOf(_msg_guard); if (@typeInfo(__T) == .optional) { if (_msg_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _msg_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _msg_guard; _drop_val.__cp_deinit(); } };
+        if ((self.isClosed() or self.@"#flags".closing)) {
+            return JSValue.js_undefined;
+        }
         if (self.@"#paused") {
             self.@"#paused" = false;
             const sock_ptr: *uws.us_socket_t = (blk: {
@@ -1145,7 +1149,7 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
 });
             _ = sock_ptr.resumeSocket();
         }
-        self.@"#flags".closed = true;
+        self.@"#flags".closing = true;
         _ = self.websocket().end(code, message_value.slice());
         return JSValue.js_undefined;
 }

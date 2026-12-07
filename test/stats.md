@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 912A 新增转绿（`debug` 实测，累计 `1,858` 绿 + `346` 冻结 = `2,204 / 2,339 (94.2%)`，剩余 `135`）**：
+  - `test/js/node/http/node-http-client-request-gc.test.ts` (1 pass, 0 fail, 1 expect() calls, `debug` `--timeout=15000` 17.42s)
 - **2026-12-07 Batch 896R & openssl.c 新增转绿（`debug` 实测，累计 `1,857` 绿 + `346` 冻结 = `2,203 / 2,339 (94.2%)`，剩余 `136`）**：
   - `test/js/web/fetch/fetch.tls.test.ts` (66 pass, 1 todo, 0 fail, 194 expect() calls, `debug` `--timeout=15000` 13.68s)
 - **2026-12-07 Batch 902A–903R 新增转绿（`debug` 实测，累计 `1,856` 绿 + `346` 冻结 = `2,202 / 2,339 (94.1%)`，剩余 `137`）**：

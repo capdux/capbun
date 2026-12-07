@@ -1075,7 +1075,16 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 return globalThis.throwInvalidArguments("upgrade requires a Request object", .{});
             };
 
-            let upgrader = request.request_context.get(RequestContext) ?? return JSValue.false;
+            let upgrader = request.request_context.get(RequestContext) ?? {
+                if (!request.request_context.tagged_pointer.isNull()) {
+                    return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+                }
+                return JSValue.false;
+            };
+
+            if (upgrader.server != _) {
+                return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+            }
 
             if (upgrader.isAbortedOrEnded()) {
                 return JSValue.false;
@@ -1312,7 +1321,6 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             resp.clearOnWritable();
             resp.clearTimeout();
 
-            upgrader.reclaimPromiseCell();
             upgrader.deref();
 
             const upgraded_socket = resp.upgrade(
@@ -1560,7 +1568,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
                     if (headers_ := opts.fastGet(ctx, .headers)?) {
                         if (headers__ := headers_.as(WebCore.FetchHeaders)) {
-                            headers = headers__;
+                            headers = headers__.cloneThis(ctx)?;
                         } else if (headers__ := WebCore.FetchHeaders.createFromJS(ctx, headers_)?) {
                             headers = headers__;
                         }
@@ -1991,9 +1999,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             if (!abrupt) {
                 listener.close();
-                if (!_.config.is_node_http) {
-                    if (app := _.app) app.closeIdleConnections(true);
-                }
+                if (app := _.app) app.closeIdleConnections(true);
             } else if (!_.flags.terminated) {
                 if (*ws := _.config.websocket) {
                     ws.handler.app = null;

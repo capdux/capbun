@@ -2189,3 +2189,7 @@
 ## 2026-12-07 Batch 896R & 910A 技术要点
 - **BoringSSL `SSL_RECEIVED_SHUTDOWN` 与 `EPROTO` 优先级**：BoringSSL 在明文 HTTP 响应与 `close_notify` 均可能置位 `SSL_RECEIVED_SHUTDOWN` 与 `ERR_LIB_SSL`。先判 `SSL_R_HTTP_REQUEST`/`SSL_R_WRONG_VERSION_NUMBER` 走 `ssl_dispatch_protocol_error`（`EPROTO`），再判 `SSL_RECEIVED_SHUTDOWN` 走 `ECONNRESET`，两类语义同时全绿。
 - **`EPOLLERR` 位掩码误作 `errno`**：Linux `EPOLLERR = 8` 等于 `ENOEXEC`。`loop.c` 改用 `us_socket_get_error(s)`（`SO_ERROR`）后，断开连接准确返回 `ECONNRESET`。
+
+## 2026-12-07 Batch 908A & 912A 技术要点
+- **`NodeHTTP` `Server.prototype.close()` 永久挂起根因**：`Server.prototype.close()` 先调用 `closeIdleConnections()` 再调用 `stop()`，但 `server.cp` 原因 `if (!_.config.is_node_http)` 跳过了 `app.closeIdleConnections(true)`，导致请求期间尚未空闲的连接结束后永不标记 `HTTP_CLOSE_WHEN_IDLE`；配合 `Agent.prototype.destroy()` 遍历快照修复后，`node-http-client-request-gc` 干净退出。
+- **`ServerWebSocket` `closing` 与 `closed` 职责分离**：在 `ws.close()` 中使用独立 `closing` 位防重入，留待 `onClose()` 置位 `closed` 并递减 `active_connections`，彻底消除 `pendingWebSockets` 计数失步。

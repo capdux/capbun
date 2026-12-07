@@ -1846,8 +1846,16 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             return globalThis.throwInvalidArguments("upgrade requires a Request object", .{});
 });
             _ = &request;
-            var upgrader = ((request.request_context.get(RequestContext)) orelse { return JSValue.@"false"; });
+            var upgrader = ((request.request_context.get(RequestContext)) orelse {
+            if ((!request.request_context.tagged_pointer.isNull())) {
+                return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+            }
+            return JSValue.@"false";
+});
             _ = &upgrader;
+            if ((upgrader.server != self)) {
+                return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+            }
             if (upgrader.isAbortedOrEnded()) {
                 return JSValue.@"false";
             }
@@ -2096,7 +2104,6 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = resp.clearOnData();
             _ = resp.clearOnWritable();
             _ = resp.clearTimeout();
-            _ = upgrader.reclaimPromiseCell();
             _ = upgrader.deref();
             const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, sec_websocket_key_str.slice(), sec_websocket_protocol_str.slice(), sec_websocket_extensions_str.slice(), ctx);
             if ((upgraded_socket == null)) {
@@ -2366,7 +2373,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                         _ = &headers_;
                         if (headers_.as(WebCore.FetchHeaders)) |headers__| {
                             _ = &headers__;
-                            headers = headers__;
+                            headers = try headers__.cloneThis(ctx);
                         } else {
                             if (try WebCore.FetchHeaders.createFromJS(ctx, headers_)) |headers__| {
                                 _ = &headers__;
@@ -2794,11 +2801,9 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             }
             if ((!abrupt)) {
                 _ = listener.close();
-                if ((!self.config.is_node_http)) {
-                    if (self.app) |app| {
-                        _ = &app;
-                        _ = app.closeIdleConnections(true);
-                    }
+                if (self.app) |app| {
+                    _ = &app;
+                    _ = app.closeIdleConnections(true);
                 }
             } else {
                 if ((!self.flags.terminated)) {
