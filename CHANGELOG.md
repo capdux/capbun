@@ -2896,3 +2896,10 @@
 ## 2026-12-07 Batch 946R 8 文件全绿归档 & Socket TLS 校验
 - `src/runtime/socket/Handlers.cp` / `.zig`: `SocketConfig.fromJS` 新增 `SSLConfig.isJSArray` 检查，使 `Bun.listen`/`Bun.connect` 对数组及 `Proxy` 包裹数组正确抛出 `TLSOptions must be an object`（`socket.test.ts` `tls option is an array` 12/12 全绿）。
 - **进度**: `node/http2/` 4 文件（11/11）与 `node/net/` 4 文件（6/6+1s）实测全绿（累计 `2,224 / 2,339 (95.1%)`，剩余 `115`）。
+
+## 2026-12-07 Batch 947A–949R 28 文件全绿归档
+- `src/resolver/resolver.cp` / `.zig`、`src/resolver/package_json.cp` / `.zig`: 修复 256 层深工作目录 `dir_entry_paths_to_resolve` 越界及 `exports` 百分号分隔符先解码后校验的问题（`resolve.test.ts` `256|percent-encoding` 3/3+1s）。
+- `src/jsc/bun_string_jsc.cp` / `.zig`、`src/string/immutable/visible.cp` / `.zig`: 修复 `{ ambiguousIsNarrow: false }` 选项解析与 Latin-1 路径透传，补全 `0x061C`/`0x180B..0x180F`/`0x202A..0x202E`/`0x2060..0x206F`/`0x3099..0x309A`/`0x1D173..0x1D17A` 零宽范围。
+- `src/jsc/bindings/ZigGlobalObject.h` / `.cpp`: `m_utilInspectFunction` 改为 `WriteBarrier<JSFunction>` 并增加 `inherits<JSC::JSFunction>()` 检查。
+- `src/js/node/http2.ts`、`src/runtime/socket/socket.cp` / `.zig`、`src/uws_sys/us_socket_t.cp` / `.zig`、`src/runtime/node/net/BlockList.cp` / `.zig`、`src/js/node/net.ts`: `ClientHttp2Stream` 连接前排队与 `close(code)` 生命周期、ALPN 升级初始化、IPv6 zone id 剥离与 `connectError` 防御。
+- **进度**: `node/crypto` 13 文件（586/586）与 `node/fs` 15 文件（121/121+13s）共 28 文件实测全绿（累计 `2,252 / 2,339 (96.3%)`，剩余 `87`）。

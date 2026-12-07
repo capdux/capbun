@@ -1433,7 +1433,7 @@ pub struct ESModule_Package {
             };
         }
 
-        return _;
+        return _.*;
     }
 
     static fn parseName(specifier: string): string? {
@@ -1595,6 +1595,21 @@ pub struct ESModule {
 
         // If resolved contains any percent encodings of "/" or "\" ("%2f" and "%5C"
         // respectively), then throw an Invalid Module Specifier error.
+        let found: string = "";
+        if (strings.contains(result.path, invalid_percent_chars[0])) {
+            found = invalid_percent_chars[0];
+        } else if (strings.contains(result.path, invalid_percent_chars[1])) {
+            found = invalid_percent_chars[1];
+        } else if (strings.contains(result.path, invalid_percent_chars[2])) {
+            found = invalid_percent_chars[2];
+        } else if (strings.contains(result.path, invalid_percent_chars[3])) {
+            found = invalid_percent_chars[3];
+        }
+
+        if (found.len != 0) {
+            return Resolution{ status: .InvalidModuleSpecifier, path: result.path, debug: result.debug };
+        }
+
         const bufs_ptr = module_bufs.get();
         const resolved_path_buf_percent = &bufs_ptr.resolved_path_buf_percent;
         let fbs = std.io.fixedBufferStream(resolved_path_buf_percent);
@@ -1606,21 +1621,6 @@ pub struct ESModule {
         };
 
         const resolved_path = resolved_path_buf_percent[0..len];
-
-        let found: string = "";
-        if (strings.contains(resolved_path, invalid_percent_chars[0])) {
-            found = invalid_percent_chars[0];
-        } else if (strings.contains(resolved_path, invalid_percent_chars[1])) {
-            found = invalid_percent_chars[1];
-        } else if (strings.contains(resolved_path, invalid_percent_chars[2])) {
-            found = invalid_percent_chars[2];
-        } else if (strings.contains(resolved_path, invalid_percent_chars[3])) {
-            found = invalid_percent_chars[3];
-        }
-
-        if (found.len != 0) {
-            return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug };
-        }
 
         // If resolved is a directory, throw an Unsupported Directory Import error.
         if (strings.endsWithAnyComptime(resolved_path, "/\\")) {

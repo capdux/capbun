@@ -2363,7 +2363,7 @@ class Http2Stream extends Duplex {
         validateFunction(callback, "callback");
         this.once("close", callback);
       }
-      if (code === NGHTTP2_NO_ERROR || code === NGHTTP2_CANCEL) {
+      if (code === NGHTTP2_NO_ERROR || code === NGHTTP2_CANCEL || this.pending || this._readableState?.ended) {
         this.push(null);
       }
       const { ending } = this._writableState;
@@ -2378,18 +2378,21 @@ class Http2Stream extends Duplex {
       }
       this.rstCode = code;
       markStreamClosed(this);
-      if (this.writableFinished || code) {
-        this[bunHTTP2StreamStatus] |= StreamState.ResetScheduled;
-        setImmediate(rstNextTick.bind(session, this.#id, code));
-      } else {
-        this.once("finish", rstNextTick.bind(session, this.#id, code));
+      if (!this.pending) {
+        if (this.writableFinished || code) {
+          this[bunHTTP2StreamStatus] |= StreamState.ResetScheduled;
+          setImmediate(rstNextTick.bind(session, this.#id, code));
+        } else {
+          this.once("finish", rstNextTick.bind(session, this.#id, code));
+        }
       }
       // node destroys the stream once both halves have finished; without this a stream closed
       // while idle never emits 'close'.
+      const closeErr = code !== NGHTTP2_NO_ERROR && code !== NGHTTP2_CANCEL ? streamErrorFromCode(code) : undefined;
       if (this.writableFinished) {
-        scheduleDestroyIfNotDestroyed(this);
+        scheduleDestroyIfNotDestroyed(this, closeErr);
       } else {
-        this.once("finish", scheduleDestroyIfNotDestroyed.bind(null, this));
+        this.once("finish", scheduleDestroyIfNotDestroyed.bind(null, this, closeErr));
       }
     }
   }
@@ -3241,24 +3244,29 @@ function emitConnectNT(self, socket) {
 function destroyWithInvalidSessionNT(stream) {
   if (!stream.destroyed) stream.destroy($ERR_HTTP2_INVALID_SESSION());
 }
-function destroyIfNotDestroyedNT(target) {
-  if (!target.destroyed) target.destroy();
+function destroyIfNotDestroyedNT(target, err) {
+  if (!target.destroyed) target.destroy(err);
 }
-function scheduleDestroyIfNotDestroyed(target) {
+function scheduleDestroyIfNotDestroyed(target, err?) {
   if (!target.destroyed) {
-    setImmediate(destroyIfNotDestroyedNT, target);
+    setImmediate(destroyIfNotDestroyedNT, target, err);
   }
 }
 function settingsCallbackNT(self, callback, start) {
   callback(null, self.localSettings, Date.now() - start);
 }
 function rejectNoPayloadContentLengthNT(req) {
+  if (req.destroyed || (req[bunHTTP2StreamStatus] & StreamState.Closed) !== 0) return;
   req.rstCode = constants.NGHTTP2_PROTOCOL_ERROR;
   req.destroy(streamErrorFromCode(constants.NGHTTP2_PROTOCOL_ERROR));
 }
 
 function emitStreamErrorNT(self, stream, error, destroy, destroy_self) {
   if (stream) {
+    if (stream.destroyed || (stream[bunHTTP2StreamStatus] & StreamState.Closed) !== 0) {
+      if (destroy_self) self.destroy();
+      return;
+    }
     if (typeof error === "number" && self != null && self[kSessionDestroyError] != null) {
       // The stream is being torn down because its session was destroyed with an error: surface
       // that session error on the stream (node semantics) instead of a generic stream error. The
@@ -4641,7 +4649,16 @@ class ClientHttp2Session extends Http2Session {
       // never reached the peer, so node rejects them with ERR_HTTP2_GOAWAY_SESSION once the
       // connect completes and then lets the session finish closing.
       this.#parser?.forEachStream(streamRejectedByGoawaySession);
+      const pendingRequests = this.#pendingRequests;
+      this.#pendingRequests = null;
+      if (pendingRequests !== null) {
+        for (let i = 0; i < pendingRequests.length; i++) {
+          streamRejectedByGoawaySession(pendingRequests[i].req);
+        }
+      }
       this.destroy();
+    } else {
+      this.#flushPendingRequests();
     }
   }
 
@@ -5327,6 +5344,7 @@ class ClientHttp2Session extends Http2Session {
       // slot frees, keeping stream id allocation in submission order.
       const maxConcurrentStreams = this.#remoteSettings?.maxConcurrentStreams;
       if (
+        !this.#connected ||
         (this.#pendingRequests !== null && this.#pendingRequests.length > 0) ||
         (typeof maxConcurrentStreams === "number" && this.#activeRequestCount >= maxConcurrentStreams)
       ) {
@@ -5419,6 +5437,9 @@ class ClientHttp2Session extends Http2Session {
           req.destroy();
         }
         continue;
+      }
+      if (!this.#connected) {
+        break;
       }
       const maxConcurrentStreams = this.#remoteSettings?.maxConcurrentStreams;
       if (typeof maxConcurrentStreams === "number" && this.#activeRequestCount >= maxConcurrentStreams) {

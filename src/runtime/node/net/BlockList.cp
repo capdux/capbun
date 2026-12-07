@@ -6,12 +6,7 @@ const js = jsc.Codegen.JSBlockList;
 const SocketAddress = bun.jsc.GeneratedClassesList.SocketAddress;
 const sockaddr = SocketAddress.sockaddr;
 
-struct MutexGuard {
-    m: *bun.Mutex!,
-    ~init() {
-        _.m.unlock();
-    }
-}
+struct MutexGuard { m: *bun.Mutex!, ~init() { _.m.unlock(); } }
 
 pub struct RuleRange { start: sockaddr, end: sockaddr }
 pub struct RuleSubnet { network: sockaddr, prefix: u8 }
@@ -111,26 +106,39 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
         return jsc.JSValue.jsBoolean(value.as(BlockList) != null);
     }
 
+    static fn parseAddr(globalThis: *jsc.JSGlobalObject, addr_js: jsc.JSValue, family_js: jsc.JSValue): bun.JSError!sockaddr {
+        let eff_addr_js = addr_js;
+        const addr_str = bun.String.fromJS(addr_js, globalThis)?;
+        defer addr_str.deref();
+        if (addr_str.indexOfAsciiChar(':') != null) {
+            if (pct_idx := addr_str.indexOfAsciiChar('%')) {
+                eff_addr_js = addr_str.substringWithLen(0, pct_idx).toJS(globalThis)?;
+            }
+        }
+        const sa = SocketAddress.initFromAddrFamily(globalThis, eff_addr_js, family_js)?;
+        return sa._addr;
+    }
+
+    fn pushRule(*_, rule: Rule): bun.JSError!jsc.JSValue {
+        _.mutex.lock();
+        const _guard = MutexGuard{ m: unsafe { &_.mutex } };
+        _.da_rules.insert(0, rule)?;
+        * = _.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
+        return jsc.JSValue.js_undefined;
+    }
+
     pub fn addAddress(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const arguments = callframe.argumentsAsArray(2);
         const address_js = arguments[0];
         let family_js = arguments[1];
         if (family_js.isUndefined()) family_js = bun.String.static("ipv4").toJS(globalThis)?;
         let address: sockaddr = undefined;
-        if (sa := address_js.as(SocketAddress)) {
-            address = sa._addr;
-        } else {
+        if (sa := address_js.as(SocketAddress)) { address = sa._addr; } else {
             validators.validateString(globalThis, address_js, "address", {})?;
             validators.validateString(globalThis, family_js, "family", {})?;
-            const sa = SocketAddress.initFromAddrFamily(globalThis, address_js, family_js)?;
-            address = sa._addr;
+            address = BlockList.parseAddr(globalThis, address_js, family_js)?;
         }
-
-        _.mutex.lock();
-        const _guard = MutexGuard{ m: unsafe { &_.mutex } };
-        _.da_rules.insert(0, Rule{ addr: address })?;
-        * = _.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return _.pushRule(Rule{ addr: address });
     }
     pub fn addRange(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const arguments = callframe.argumentsAsArray(3);
@@ -142,24 +150,18 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
         if (sa := start_js.as(SocketAddress)) { start = sa._addr; } else {
             validators.validateString(globalThis, start_js, "start", {})?;
             validators.validateString(globalThis, family_js, "family", {})?;
-            const start_sa = SocketAddress.initFromAddrFamily(globalThis, start_js, family_js)?;
-            start = start_sa._addr;
+            start = BlockList.parseAddr(globalThis, start_js, family_js)?;
         }
         let end: sockaddr = undefined;
         if (sa := end_js.as(SocketAddress)) { end = sa._addr; } else {
             validators.validateString(globalThis, end_js, "end", {})?;
             validators.validateString(globalThis, family_js, "family", {})?;
-            const end_sa = SocketAddress.initFromAddrFamily(globalThis, end_js, family_js)?;
-            end = end_sa._addr;
+            end = BlockList.parseAddr(globalThis, end_js, family_js)?;
         }
         if (ord := _compare(&start, &end)) {
             if (ord.compare(.gt)) return globalThis.throwInvalidArgumentValueCustom("start", start_js, "must come before end");
         }
-        _.mutex.lock();
-        const _guard = MutexGuard{ m: unsafe { &_.mutex } };
-        _.da_rules.insert(0, Rule{ range: { start: start, end: end } })?;
-        * = _.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return _.pushRule(Rule{ range: { start: start, end: end } });
     }
     pub fn addSubnet(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
         const arguments = callframe.argumentsAsArray(3);
@@ -171,8 +173,7 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
         if (sa := network_js.as(SocketAddress)) { network = sa._addr; } else {
             validators.validateString(globalThis, network_js, "network", {})?;
             validators.validateString(globalThis, family_js, "family", {})?;
-            const net_sa = SocketAddress.initFromAddrFamily(globalThis, network_js, family_js)?;
-            network = net_sa._addr;
+            network = BlockList.parseAddr(globalThis, network_js, family_js)?;
         }
         let prefix: u8 = 0;
         if (network.sin.family == std.posix.AF.INET) {
@@ -180,11 +181,7 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
         } else if (network.sin.family == std.posix.AF.INET6) {
             prefix = @intCast(validators.validateInt32(globalThis, prefix_js, "prefix", {}, 0, 128)?);
         }
-        _.mutex.lock();
-        const _guard = MutexGuard{ m: unsafe { &_.mutex } };
-        _.da_rules.insert(0, Rule{ subnet: { network: network, prefix: prefix } })?;
-        * = _.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return _.pushRule(Rule{ subnet: { network: network, prefix: prefix } });
     }
 
     pub fn check(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -196,12 +193,11 @@ fn serializedRefOp(op: enum { add, remove, contains }, addr: usize): bool {
         if (sa := address_js.as(SocketAddress)) { addr_val = sa._addr; } else {
             validators.validateString(globalThis, address_js, "address", {})?;
             validators.validateString(globalThis, family_js, "family", {})?;
-            const sa = SocketAddress.initFromAddrFamily(globalThis, address_js, family_js) catch e => {
+            addr_val = BlockList.parseAddr(globalThis, address_js, family_js) catch e => {
                 bun.debugAssert(e == error.JSError);
                 globalThis.clearException();
                 return jsc.JSValue.false;
             };
-            addr_val = sa._addr;
         }
         return jsc.JSValue.jsBoolean(_.checkSockaddr(&addr_val));
     }

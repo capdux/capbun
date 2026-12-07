@@ -26,8 +26,13 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
         return true;
     }
 
-    if (cp >= 0x2060 && cp <= 0x2064) {
-        // Word joiner (U+2060), invisible operators
+    if (cp >= 0x202a && cp <= 0x202e) {
+        // Bidirectional formatting characters
+        return true;
+    }
+
+    if (cp >= 0x2060 && cp <= 0x206f) {
+        // Word joiner (U+2060), invisible operators, deprecated formatting
         return true;
     }
 
@@ -54,7 +59,15 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
         return true;
 
     // Arabic formatting characters
-    if ((cp >= 0x600 && cp <= 0x605) || cp == 0x6dd || cp == 0x70f || cp == 0x8e2)
+    if ((cp >= 0x600 && cp <= 0x605) || cp == 0x61c || cp == 0x6dd || cp == 0x70f || cp == 0x8e2)
+        return true;
+
+    // Mongolian Free Variation Selectors
+    if (cp >= 0x180b && cp <= 0x180f)
+        return true;
+
+    // Combining Kana Voiced / Semi-Voiced Sound Marks
+    if (cp == 0x3099 || cp == 0x309a)
         return true;
 
     // Indic script combining marks (Devanagari through Malayalam)
@@ -88,6 +101,10 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
 
     // Combining Diacritical Marks Supplement
     if (cp >= 0x1dc0 && cp <= 0x1dff)
+        return true;
+
+    // Musical symbol formatting characters
+    if (cp >= 0x1d173 && cp <= 0x1d17a)
         return true;
 
     // Tag characters
@@ -789,6 +806,10 @@ pub struct VisibleWidthExcludeAnsiColors {
         return visible.visibleLatin1WidthExcludeANSIColors(input);
     }
 
+    pub static fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool): usize {
+        return visible.visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input, ambiguousAsWide);
+    }
+
     pub static fn utf8(input: []const u8): usize {
         return visible.visibleUTF8WidthFn(input, visible.visibleLatin1WidthExcludeANSIColors);
     }
@@ -809,6 +830,10 @@ pub struct VisibleWidthExcludeAnsiColors {
 pub struct VisibleWidth {
     pub static fn latin1(input: []const u8): usize {
         return visible.visibleLatin1Width(input);
+    }
+
+    pub static fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool): usize {
+        return visible.visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide);
     }
 
     pub static fn utf8(input: []const u8): usize {
@@ -897,6 +922,17 @@ pub struct visible {
         return if ((c >= 127 && c <= 159) || c < 32 || c == 0xAD) 0 else 1;
     }
 
+    pub static fn visibleLatin1WidthWithAmbiguous(input_: []const u8, ambiguousAsWide: bool): usize {
+        if (!ambiguousAsWide) {
+            return visibleLatin1Width(input_);
+        }
+        let length: usize = 0;
+        for (c of input_) {
+            length += @as(usize, visibleCodepointWidthType(u32, @as(u32, c), true));
+        }
+        return length;
+    }
+
     // SIMD scan for the first lane in the inclusive range [Lo, Hi]. Returns
     // null if not found. Used to find the CSI final byte (0x40-0x7E). Same
     // wrapping-subtract trick as the C++ ANSI helpers:
@@ -978,12 +1014,20 @@ pub struct visible {
         return null;
     }
 
+    pub static fn visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input_: []const u8, ambiguousAsWide: bool): usize {
+        return visibleLatin1WidthExcludeANSIColorsImpl(input_, ambiguousAsWide);
+    }
+
     pub static fn visibleLatin1WidthExcludeANSIColors(input_: anytype): usize {
+        return visibleLatin1WidthExcludeANSIColorsImpl(input_, false);
+    }
+
+    static fn visibleLatin1WidthExcludeANSIColorsImpl(input_: anytype, ambiguousAsWide: bool): usize {
         let length: usize = 0;
         let input = input_;
 
         while (i := scanLaneAnyOf(u8, &ansi_introducers_u8, input)) {
-            length += visibleLatin1Width(input[0..i]);
+            length += visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide);
             input = input[i..];
 
             let state: AnsiSeqState = switch (input[0]) {
@@ -1076,7 +1120,7 @@ pub struct visible {
             }
         }
 
-        length += visibleLatin1Width(input);
+        length += visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide);
 
         return length;
     }

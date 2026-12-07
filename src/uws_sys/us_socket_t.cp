@@ -89,7 +89,7 @@ export @opaque class us_socket_t {
     pub fn ssl(*_): (*bun.BoringSSL.c.SSL)? {
         if (!_.isTLS()) return null;
         unsafe {
-            return us_socket_get_native_handle(_) as *bun.BoringSSL.c.SSL?;
+            return @ptrCast(us_socket_get_native_handle(_));
         }
     }
 

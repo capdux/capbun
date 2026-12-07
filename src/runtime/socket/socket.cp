@@ -2012,6 +2012,17 @@ pub fn NewSocket(comptime ssl: bool): type {
             tls.socket = TLSSocket.Socket.from(new_raw);
             tls.ref();
 
+            if (protos := tls.protos) {
+                if (ssl_ptr := new_raw.ssl()) {
+                    if (is_server) {
+                        * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), tls);
+                        BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
+                    } else {
+                        * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
+                    }
+                }
+            }
+
             let raw = bun.new(TLSSocket, .{
                 .ref_count = .init(),
                 .handlers = raw_handlers,

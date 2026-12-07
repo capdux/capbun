@@ -2667,6 +2667,9 @@ _ = debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.orig
                 if ((result.status != .unknown)) {
                     top_parent = result;
                 } else {
+                    if ((@as(usize, @intCast(i)) >= bufs(.dir_entry_paths_to_resolve).len)) {
+                        return null;
+                    }
                     bufs(.dir_entry_paths_to_resolve)[cp_cast_int(usize, @as(usize, @intCast(i)))] = DirEntryResolveQueueItem{ .unsafe_path = root_path, .result = result, .fd = .invalid };
                     if (rfs.entries.get(top)) |top_entry| {
                         _ = &top_entry;

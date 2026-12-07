@@ -553,7 +553,16 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
         const auto initializeWorker = [&](WebCore::Worker& worker) -> void {
             auto& options = worker.options();
 
-            if (options.env.has_value()) {
+            if (options.sharedEnv) {
+                RefPtr<Bun::SharedEnvStore> sharedEnv = std::exchange(options.sharedEnv, nullptr);
+                globalObject->setSharedEnvStore(sharedEnv.copyRef());
+                auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+                if (JSValue envVal = Bun::createEnvironmentVariablesMap(globalObject, sharedEnv.releaseNonNull())) {
+                    globalObject->m_processEnvObject.set(vm, globalObject, envVal.getObject());
+                }
+                if (catchScope.exception())
+                    catchScope.clearException();
+            } else if (options.env.has_value()) {
                 HashMap<String, String> map = *std::exchange(options.env, std::nullopt);
                 auto catchScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
                 if (JSValue envVal = Bun::createEnvironmentVariablesMap(globalObject, WTF::move(map))) {
@@ -579,6 +588,11 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
     }
 
     return globalObject;
+}
+
+void GlobalObject::setSharedEnvStore(RefPtr<Bun::SharedEnvStore>&& store)
+{
+    m_sharedEnvStore = WTF::move(store);
 }
 
 extern "C" void Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(Zig::GlobalObject* globalObject)
@@ -2242,18 +2256,6 @@ void GlobalObject::finishCreation(VM& vm)
             init.set(JSFunction::create(init.vm, init.owner, 4, "performMicrotaskVariadic"_s, jsFunctionPerformMicrotaskVariadic, ImplementationVisibility::Public));
         });
 
-    m_utilInspectFunction.initLater(
-        [](const Initializer<JSFunction>& init) {
-            auto scope = DECLARE_THROW_SCOPE(init.vm);
-            JSValue nodeUtilValue = uncheckedDowncast<Zig::GlobalObject>(init.owner)->internalModuleRegistry()->requireId(init.owner, init.vm, Bun::InternalModuleRegistry::Field::NodeUtil);
-            RETURN_IF_EXCEPTION(scope, );
-            RELEASE_ASSERT(nodeUtilValue.isObject());
-            auto prop = nodeUtilValue.getObject()->getIfPropertyExists(init.owner, Identifier::fromString(init.vm, "inspect"_s));
-            RETURN_IF_EXCEPTION(scope, );
-            ASSERT(prop);
-            init.set(uncheckedDowncast<JSFunction>(prop));
-        });
-
     m_utilInspectOptionsStructure.initLater(
         [](const Initializer<Structure>& init) {
             init.set(Bun::createUtilInspectOptionsStructure(init.vm, init.owner));
@@ -2272,8 +2274,11 @@ void GlobalObject::finishCreation(VM& vm)
         [](const Initializer<JSFunction>& init) {
             auto scope = DECLARE_THROW_SCOPE(init.vm);
             JSC::MarkedArgumentBuffer args;
-            args.append(uncheckedDowncast<Zig::GlobalObject>(init.owner)->utilInspectFunction());
+            auto* inspectFn = uncheckedDowncast<Zig::GlobalObject>(init.owner)->utilInspectFunction();
             RETURN_IF_EXCEPTION(scope, );
+            if (!inspectFn)
+                return;
+            args.append(inspectFn);
 
             JSC::JSFunction* getStylize = JSC::JSFunction::create(init.vm, init.owner, utilInspectGetStylizeWithColorCodeGenerator(init.vm), init.owner);
             RETURN_IF_EXCEPTION(scope, );
@@ -2486,7 +2491,12 @@ void GlobalObject::finishCreation(VM& vm)
 
     m_processEnvObject.initLater(
         [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSObject>::Initializer& init) {
-            init.set(Bun::createEnvironmentVariablesMap(static_cast<Zig::GlobalObject*>(init.owner)).getObject());
+            auto* globalObject = static_cast<Zig::GlobalObject*>(init.owner);
+            if (auto* sharedStore = globalObject->sharedEnvStore()) {
+                init.set(Bun::createEnvironmentVariablesMap(globalObject, Ref { *sharedStore }).getObject());
+            } else {
+                init.set(Bun::createEnvironmentVariablesMap(globalObject).getObject());
+            }
         });
 
     m_processObject.initLater(
@@ -4128,6 +4138,30 @@ void GlobalObject::adoptNapiEnvsForTestIsolation(GlobalObject* oldGlobal)
 }
 
 void GlobalObject::setNodeWorkerEnvironmentData(JSMap* data) { m_nodeWorkerEnvironmentData.set(vm(), this, data); }
+
+JSC::JSFunction* GlobalObject::utilInspectFunction()
+{
+    if (auto* fn = m_utilInspectFunction.get())
+        return fn;
+
+    auto& vm = this->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue nodeUtilValue = internalModuleRegistry()->requireId(this, vm, Bun::InternalModuleRegistry::Field::NodeUtil);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    if (!nodeUtilValue.isObject()) {
+        throwTypeError(this, scope, "node:util did not return an object"_s);
+        return nullptr;
+    }
+    auto prop = nodeUtilValue.getObject()->getIfPropertyExists(this, Identifier::fromString(vm, "inspect"_s));
+    RETURN_IF_EXCEPTION(scope, nullptr);
+    auto* inspectFn = (prop.isCell() && prop.asCell()->inherits<JSC::JSFunction>()) ? static_cast<JSC::JSFunction*>(prop.asCell()) : nullptr;
+    if (!inspectFn) {
+        throwTypeError(this, scope, "util.inspect is not a function"_s);
+        return nullptr;
+    }
+    m_utilInspectFunction.set(vm, this, inspectFn);
+    return inspectFn;
+}
 
 extern "C" void Zig__GlobalObject__destructOnExit(Zig::GlobalObject* globalObject)
 {

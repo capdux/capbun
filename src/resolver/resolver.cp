@@ -3120,6 +3120,7 @@ pub struct Resolver {
             if (result.status != .unknown) {
                 top_parent = result;
             } else {
+                if (@as(usize, @intCast(i)) >= bufs(.dir_entry_paths_to_resolve).len) return null;
                 bufs(.dir_entry_paths_to_resolve)[@as(usize, @intCast(i))] = DirEntryResolveQueueItem{
                     unsafe_path: root_path,
                     result: result,

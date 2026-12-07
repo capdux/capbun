@@ -177,6 +177,37 @@ pub fn isBlockList(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         return jsc.JSValue.jsBoolean((value.as(BlockList) != null));
 }
 
+pub fn parseAddr(globalThis: *jsc.JSGlobalObject, addr_js: jsc.JSValue, family_js: jsc.JSValue) bun.JSError!sockaddr {
+        var eff_addr_js = addr_js;
+        _ = &eff_addr_js;
+        const addr_str = try bun.String.fromJS(addr_js, globalThis);
+        defer {
+        _ = addr_str.deref();
+        }
+        if ((addr_str.indexOfAsciiChar(58) != null)) {
+            if (addr_str.indexOfAsciiChar(37)) |pct_idx| {
+                _ = &pct_idx;
+                eff_addr_js = try addr_str.substringWithLen(0, pct_idx).toJS(globalThis);
+            }
+        }
+        const sa = try SocketAddress.initFromAddrFamily(globalThis, eff_addr_js, family_js);
+        return sa._addr;
+}
+
+pub fn pushRule(self: *BlockList, rule: Rule) bun.JSError!jsc.JSValue {
+        _ = self.mutex.lock();
+        var _guard = MutexGuard{ .m = (blk: {
+        break :blk (&self.mutex);
+
+}) };
+        _ = &_guard;
+        var ___guard_moved = false; _ = &___guard_moved;
+        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+        _ = try self.da_rules.insert(0, rule);
+        _ = self.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
+        return jsc.JSValue.js_undefined;
+}
+
 pub fn addAddress(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         const arguments = callframe.argumentsAsArray(2);
         const address_js = arguments[0];
@@ -193,20 +224,9 @@ pub fn addAddress(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: 
         } else {
             _ = try validators.validateString(globalThis, address_js, "address", .{});
             _ = try validators.validateString(globalThis, family_js, "family", .{});
-            const sa = try SocketAddress.initFromAddrFamily(globalThis, address_js, family_js);
-            address = sa._addr;
+            address = try BlockList.parseAddr(globalThis, address_js, family_js);
         }
-        _ = self.mutex.lock();
-        var _guard = MutexGuard{ .m = (blk: {
-        break :blk (&self.mutex);
-
-}) };
-        _ = &_guard;
-        var ___guard_moved = false; _ = &___guard_moved;
-        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
-        _ = try self.da_rules.insert(0, Rule{ .addr = address });
-        _ = self.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return self.pushRule(Rule{ .addr = address });
 }
 
 pub fn addRange(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -226,8 +246,7 @@ pub fn addRange(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *j
         } else {
             _ = try validators.validateString(globalThis, start_js, "start", .{});
             _ = try validators.validateString(globalThis, family_js, "family", .{});
-            const start_sa = try SocketAddress.initFromAddrFamily(globalThis, start_js, family_js);
-            start = start_sa._addr;
+            start = try BlockList.parseAddr(globalThis, start_js, family_js);
         }
         var end: sockaddr = undefined;
         _ = &end;
@@ -237,8 +256,7 @@ pub fn addRange(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *j
         } else {
             _ = try validators.validateString(globalThis, end_js, "end", .{});
             _ = try validators.validateString(globalThis, family_js, "family", .{});
-            const end_sa = try SocketAddress.initFromAddrFamily(globalThis, end_js, family_js);
-            end = end_sa._addr;
+            end = try BlockList.parseAddr(globalThis, end_js, family_js);
         }
         if (_compare((&start), (&end))) |ord| {
             _ = &ord;
@@ -246,17 +264,7 @@ pub fn addRange(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *j
                 return globalThis.throwInvalidArgumentValueCustom("start", start_js, "must come before end");
             }
         }
-        _ = self.mutex.lock();
-        var _guard = MutexGuard{ .m = (blk: {
-        break :blk (&self.mutex);
-
-}) };
-        _ = &_guard;
-        var ___guard_moved = false; _ = &___guard_moved;
-        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
-        _ = try self.da_rules.insert(0, Rule{ .range = .{ .start = start, .end = end } });
-        _ = self.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return self.pushRule(Rule{ .range = .{ .start = start, .end = end } });
 }
 
 pub fn addSubnet(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -276,8 +284,7 @@ pub fn addSubnet(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *
         } else {
             _ = try validators.validateString(globalThis, network_js, "network", .{});
             _ = try validators.validateString(globalThis, family_js, "family", .{});
-            const net_sa = try SocketAddress.initFromAddrFamily(globalThis, network_js, family_js);
-            network = net_sa._addr;
+            network = try BlockList.parseAddr(globalThis, network_js, family_js);
         }
         var prefix: u8 = 0;
         _ = &prefix;
@@ -288,17 +295,7 @@ pub fn addSubnet(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *
                 prefix = @intCast(try validators.validateInt32(globalThis, prefix_js, "prefix", .{}, 0, 128));
             }
         }
-        _ = self.mutex.lock();
-        var _guard = MutexGuard{ .m = (blk: {
-        break :blk (&self.mutex);
-
-}) };
-        _ = &_guard;
-        var ___guard_moved = false; _ = &___guard_moved;
-        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
-        _ = try self.da_rules.insert(0, Rule{ .subnet = .{ .network = network, .prefix = prefix } });
-        _ = self.estimated_size.fetchAdd(@sizeOf(Rule), .monotonic);
-        return jsc.JSValue.js_undefined;
+        return self.pushRule(Rule{ .subnet = .{ .network = network, .prefix = prefix } });
 }
 
 pub fn check(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -317,10 +314,9 @@ pub fn check(self: *BlockList, globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         } else {
             _ = try validators.validateString(globalThis, address_js, "address", .{});
             _ = try validators.validateString(globalThis, family_js, "family", .{});
-            const sa = (blk_catch_0: { break :blk_catch_0 ((SocketAddress.initFromAddrFamily(globalThis, address_js, family_js)) catch |e| { _ = &e; _ = bun.debugAssert((e == error.JSError));
+            addr_val = (blk_catch_0: { break :blk_catch_0 ((BlockList.parseAddr(globalThis, address_js, family_js)) catch |e| { _ = &e; _ = bun.debugAssert((e == error.JSError));
             _ = globalThis.clearException();
             return jsc.JSValue.@"false"; }); });
-            addr_val = sa._addr;
         }
         return jsc.JSValue.jsBoolean(self.checkSockaddr((&addr_val)));
 }

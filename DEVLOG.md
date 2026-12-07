@@ -2223,3 +2223,7 @@
 
 ## 2026-12-07 Batch 946R 技术要点
 - **`SocketConfig.fromJS` 绕过 `SSLConfig.fromJS` 问题**：`GeneratedSocketConfig.cpp` 直接调用 `GeneratedSSLConfig.fromJS` 跳过了手写 `SSLConfig.fromJS` 的数组拦截；在 `Handlers.cp` `SocketConfig.fromJS` 入口同步调用 `SSLConfig.isJSArray` 后，`Bun.listen` 与 `Bun.connect` 的 12 项数组拒绝测试一次全绿。
+
+## 2026-12-07 Batch 947A–948A 技术要点
+- **`resolver.cp` 256 层越界与 `package_json.cp` 百分号顺序**：`dir_entry_paths_to_resolve` 为定长 `[256]`，循环后命中 `strings.eql(top, root_path)` 时 `i` 已达 256 需边界检查；`exports` 校验必须在 `PercentEncoding.decode` 前对原始 `result.path` 检查 `%2f`/`%5c`。
+- **`visible.cp` Latin-1 扩位**：`visibleLatin1WidthWithAmbiguous` 调用 `visibleCodepointWidthType(u32, @as(u32, c), true)` 时需先将 `u8` 扩位为 `u32`，否则 Zig 推导 switch 分支字面量 `257` 无法由 `u8` 表示。

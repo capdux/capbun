@@ -179,6 +179,10 @@ pub fn latin1(input: []const u8) usize {
             return visible.visibleLatin1WidthExcludeANSIColors(input);
     }
 
+pub fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool) usize {
+            return visible.visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input, ambiguousAsWide);
+    }
+
 pub fn utf8(input: []const u8) usize {
             return visible.visibleUTF8WidthFn(input, visible.visibleLatin1WidthExcludeANSIColors);
     }
@@ -196,6 +200,10 @@ pub const VisibleWidth = struct {
 
 pub fn latin1(input: []const u8) usize {
             return visible.visibleLatin1Width(input);
+    }
+
+pub fn latin1WithAmbiguous(input: []const u8, ambiguousAsWide: bool) usize {
+            return visible.visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide);
     }
 
 pub fn utf8(input: []const u8) usize {
@@ -250,6 +258,19 @@ pub fn visibleLatin1Width(input_: []const u8) usize {
 
 pub fn visibleLatin1WidthScalar(c: u8) u1 {
             return (if (((((c >= 127) and (c <= 159)) or (c < 32)) or (c == 173))) 0 else 1);
+    }
+
+pub fn visibleLatin1WidthWithAmbiguous(input_: []const u8, ambiguousAsWide: bool) usize {
+            if ((!ambiguousAsWide)) {
+                return visibleLatin1Width(input_);
+            }
+            var length: usize = 0;
+            _ = &length;
+            for (cp_iter_slice(input_)) |c| {
+                _ = &c;
+                length = (length + (if (comptime @typeInfo(@TypeOf(visibleCodepointWidthType(u32, (if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u32, @intFromEnum(c)) else cp_cast_int(u32, c)), true))) == .@"enum") cp_cast_int(usize, @intFromEnum(visibleCodepointWidthType(u32, (if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u32, @intFromEnum(c)) else cp_cast_int(u32, c)), true))) else cp_cast_int(usize, visibleCodepointWidthType(u32, (if (comptime @typeInfo(@TypeOf(c)) == .@"enum") cp_cast_int(u32, @intFromEnum(c)) else cp_cast_int(u32, c)), true))));
+            }
+            return length;
     }
 
 pub fn scanLaneInRange(comptime T: type, comptime Lo: T, comptime Hi: T, slice: []const T) ?usize {
@@ -350,13 +371,21 @@ pub fn scanCsiTermU8(slice: []const u8) ?usize {
             return null;
     }
 
+pub fn visibleLatin1WidthExcludeANSIColorsWithAmbiguous(input_: []const u8, ambiguousAsWide: bool) usize {
+            return visibleLatin1WidthExcludeANSIColorsImpl(input_, ambiguousAsWide);
+    }
+
 pub fn visibleLatin1WidthExcludeANSIColors(input_: anytype) usize {
+            return visibleLatin1WidthExcludeANSIColorsImpl(input_, false);
+    }
+
+pub fn visibleLatin1WidthExcludeANSIColorsImpl(input_: anytype, ambiguousAsWide: bool) usize {
             var length: usize = 0;
             _ = &length;
             var input = input_;
             _ = &input;
             while (scanLaneAnyOf(u8, (&ansi_introducers_u8), input)) |i| {
-                length = (length + visibleLatin1Width(input[0..i]));
+                length = (length + visibleLatin1WidthWithAmbiguous(input[0..i], ambiguousAsWide));
                 input = input[i..];
                 var state: AnsiSeqState = (switch (input[0]) {
 27 => .got_esc,
@@ -453,7 +482,7 @@ const found = (if ((state == .in_osc)) scanLaneAnyOf(u8, (&osc_terms_u8), input)
 }
                 }
             }
-            length = (length + visibleLatin1Width(input));
+            length = (length + visibleLatin1WidthWithAmbiguous(input, ambiguousAsWide));
             return length;
     }
 
@@ -867,7 +896,10 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
         if (((cp >= 8203) and (cp <= 8207))) {
             return true;
         }
-        if (((cp >= 8288) and (cp <= 8292))) {
+        if (((cp >= 8234) and (cp <= 8238))) {
+            return true;
+        }
+        if (((cp >= 8288) and (cp <= 8303))) {
             return true;
         }
         if (((cp >= 8400) and (cp <= 8447))) {
@@ -888,7 +920,13 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
         if ((((cp >= 4448) and (cp <= 4607)) or ((cp >= 55216) and (cp <= 55295)))) {
             return true;
         }
-        if ((((((cp >= 1536) and (cp <= 1541)) or (cp == 1757)) or (cp == 1807)) or (cp == 2274))) {
+        if (((((((cp >= 1536) and (cp <= 1541)) or (cp == 1564)) or (cp == 1757)) or (cp == 1807)) or (cp == 2274))) {
+            return true;
+        }
+        if (((cp >= 6155) and (cp <= 6159))) {
+            return true;
+        }
+        if (((cp == 12441) or (cp == 12442))) {
             return true;
         }
         if (((cp >= 2304) and (cp <= 3407))) {
@@ -916,6 +954,9 @@ pub fn isZeroWidthCodepointType(comptime T: type, cp: T) bool {
             return true;
         }
         if (((cp >= 7616) and (cp <= 7679))) {
+            return true;
+        }
+        if (((cp >= 119155) and (cp <= 119162))) {
             return true;
         }
         if (((cp >= 917504) and (cp <= 917631))) {

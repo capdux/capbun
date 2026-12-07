@@ -145,15 +145,24 @@ pub fn jsGetStringWidth(globalObject: *jsc.JSGlobalObject, callFrame: *jsc.CallF
     let ambiguous_is_narrow: bool = true;
 
     if (opts_val.isObject()) {
-        if (v := opts_val.getTruthyComptime(globalObject, "countAnsiEscapeCodes")?) {
-            count_ansi = v.toBoolean();
+        if (v := opts_val.get(globalObject, "countAnsiEscapeCodes")?) {
+            if (!v.isUndefined()) {
+                count_ansi = v.toBoolean();
+            }
         }
-        if (v := opts_val.getTruthyComptime(globalObject, "ambiguousIsNarrow")?) {
-            ambiguous_is_narrow = v.toBoolean();
+        if (v := opts_val.get(globalObject, "ambiguousIsNarrow")?) {
+            if (!v.isUndefined()) {
+                ambiguous_is_narrow = v.toBoolean();
+            }
         }
     }
 
-    const width = if (count_ansi)
+    const width = if (!str.isUTF8() && !str.isUTF16() && !ambiguous_is_narrow)
+        if (count_ansi)
+            bun.strings.visible.width.latin1WithAmbiguous(str.latin1(), true)
+        else
+            bun.strings.visible.width.exclude_ansi_colors.latin1WithAmbiguous(str.latin1(), true)
+    else if (count_ansi)
         str.visibleWidth(!ambiguous_is_narrow)
     else
         str.visibleWidthExcludeANSIColors(!ambiguous_is_narrow);

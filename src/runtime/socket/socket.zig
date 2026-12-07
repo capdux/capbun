@@ -2642,6 +2642,18 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
             (new_raw.ext(TLSSocketPtr)).* = tls;
             tls.socket = TLSSocket.Socket.from(new_raw);
             _ = tls.ref();
+            if (tls.protos) |protos| {
+                _ = &protos;
+                if (new_raw.ssl()) |ssl_ptr| {
+                    _ = &ssl_ptr;
+                    if (is_server) {
+                        _ = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), tls);
+                        _ = BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
+                    } else {
+                        _ = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
+                    }
+                }
+            }
             var raw = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = raw_handlers, .socket = TLSSocket.Socket.from(new_raw), .connection = null, .protos = null, .flags = .{ .bypass_tls = true, .is_active = true } });
             _ = &raw;
             _ = raw.ref();

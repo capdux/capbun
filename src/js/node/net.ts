@@ -750,10 +750,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   },
   connectError(socket, error) {
     $debug("Bun.Socket connectError");
-    let { self, req } = socket.data;
+    const data = socket?.data;
+    if (!data) return;
+    const { self, req } = data;
     if (!req) return;
     socket[owner_symbol] = self;
-    socket.data.req = undefined;
+    data.req = undefined;
     self[kConnectReq] = undefined;
     // doConnect dispatches this synchronously when connect()/bind() fails at
     // the syscall; surface it as kConnectTcp/Pipe's return value (callers'
@@ -799,9 +801,13 @@ function kConnectDispatch(self, req, opts) {
   self[kConnectReq] = req;
   const promise = doConnect(self._handle, opts);
   req.dispatching = false;
-  promise.catch(_reason => {
+  promise.catch(reason => {
     // eat this so there's no unhandledRejection
     // we already catch this in connectError and error
+    if (self[kConnectReq] === req) {
+      self[kConnectReq] = undefined;
+      req.oncomplete(reason?.errno || UV_ECANCELED, self._handle, req, true, true);
+    }
   });
   const errno = req.errno;
   if (errno !== undefined) {

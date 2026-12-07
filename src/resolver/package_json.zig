@@ -46,21 +46,23 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
-fn cp_eq(a: anytype, b: anytype) bool {
-    const Ta = @TypeOf(a); const Tb = @TypeOf(b);
-    if (comptime @typeInfo(Ta) == .null and @typeInfo(Tb) == .null) return true;
-    if (comptime @typeInfo(Ta) == .null) { if (comptime @typeInfo(Tb) == .optional) return b == null; return false; }
-    if (comptime @typeInfo(Tb) == .null) { if (comptime @typeInfo(Ta) == .optional) return a == null; return false; }
-    if (comptime is_string_like(Ta) and is_string_like(Tb)) { return std.mem.eql(u8, to_string_slice(a), to_string_slice(b)); }
-    if (comptime (@typeInfo(Ta) == .int or Ta == comptime_int) and (@typeInfo(Tb) == .int or Tb == comptime_int)) { return a == b; }
-    if (comptime (@typeInfo(Ta) == .float or Ta == comptime_float) and (@typeInfo(Tb) == .float or Tb == comptime_float)) { return a == b; }
-    if (comptime @typeInfo(Ta) == .optional and @typeInfo(Tb) == .optional) { if (a) |va| { if (b) |vb| return cp_eq(va, vb); return false; } else { return b == null; } }
-    if (comptime @typeInfo(Ta) == .optional) { if (a) |va| return cp_eq(va, b); return false; }
-    if (comptime @typeInfo(Tb) == .optional) { if (b) |vb| return cp_eq(a, vb); return false; }
-    if (comptime Ta != Tb) return false;
-    return a == b;
+fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq(__cp_a, __cp_vb); return false; }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
 }
-fn cp_neq(a: anytype, b: anytype) bool { return !cp_eq(a, b); }
+fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 fn cp_shl(val: anytype, shift: anytype) @TypeOf(val) {
@@ -293,7 +295,7 @@ pub fn loadDefineDefaults(env: *options.Env, json: *const js_ast.E.Object, alloc
                 valid_count = (valid_count + 1);
             }
             _ = env.defaults.shrinkRetainingCapacity(0);
-            _ = (blk_catch_0: { break :blk_catch_0 ((env.defaults.ensureTotalCapacity(allocator, valid_count)) catch |__ce_0| { _ = &__ce_0;  }); });
+            if (env.defaults.ensureTotalCapacity(allocator, valid_count)) |_| {} else |__ce_0| { _ = &__ce_0;  }
             for (cp_iter_slice(json.properties.slice())) |prop| {
                 _ = &prop;
                 if (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.data != .e_string)) {
@@ -417,7 +419,7 @@ pub fn loadFrameworkExpression(framework: *options.Framework, json: js_ast.Expr,
                         if ((client.expr.data == .e_object)) {
                             const object = client.expr.data.e_object;
                             framework.client.env = options.Env.init(allocator);
-                            _ = (blk_catch_8: { break :blk_catch_8 ((loadDefineExpression((&framework.client.env), object, allocator)) catch |__ce_8| { _ = &__ce_8;  }); });
+                            if (loadDefineExpression((&framework.client.env), object, allocator)) |_| {} else |__ce_8| { _ = &__ce_8;  }
                             framework.fallback.env = framework.client.env;
                             skip_fallback = true;
                         }
@@ -428,7 +430,7 @@ pub fn loadFrameworkExpression(framework: *options.Framework, json: js_ast.Expr,
                             if ((client.expr.data == .e_object)) {
                                 const object = client.expr.data.e_object;
                                 framework.fallback.env = options.Env.init(allocator);
-                                _ = (blk_catch_9: { break :blk_catch_9 ((loadDefineExpression((&framework.fallback.env), object, allocator)) catch |__ce_9| { _ = &__ce_9;  }); });
+                                if (loadDefineExpression((&framework.fallback.env), object, allocator)) |_| {} else |__ce_9| { _ = &__ce_9;  }
                             }
                         }
                     }
@@ -437,7 +439,7 @@ pub fn loadFrameworkExpression(framework: *options.Framework, json: js_ast.Expr,
                         if ((server.expr.data == .e_object)) {
                             const object = server.expr.data.e_object;
                             framework.server.env = options.Env.init(allocator);
-                            _ = (blk_catch_10: { break :blk_catch_10 ((loadDefineExpression((&framework.server.env), object, allocator)) catch |__ce_10| { _ = &__ce_10;  }); });
+                            if (loadDefineExpression((&framework.server.env), object, allocator)) |_| {} else |__ce_10| { _ = &__ce_10;  }
                         }
                     }
                 }
@@ -654,12 +656,12 @@ pub fn parseMacrosJSON(allocator: std.mem.Allocator, macros: js_ast.Expr, log: *
                 _ = &property;
                 const key = ((property.key.?.asString(allocator)) orelse continue);
                 if ((!resolver.isPackagePath(key))) {
-                    _ = ((log.addRangeWarningFmt(json_source, json_source.rangeOfString(property.key.?.loc), allocator, "\"{s}\" is not a package path. \"macros\" remaps package paths to macros. Skipping.", .{ key })) catch unreachable);
+                    _ = (log.addRangeWarningFmt(json_source, json_source.rangeOfString(property.key.?.loc), allocator, "\"{s}\" is not a package path. \"macros\" remaps package paths to macros. Skipping.", .{ key })) catch unreachable;
                     continue;
                 }
                 const value = (if (@typeInfo(@TypeOf(property)) == .@"enum") @intFromEnum(property) else property.value).?;
                 if ((value.data != .e_object)) {
-                    _ = ((log.addWarningFmt(json_source, value.loc, allocator, "Invalid macro remapping in \"{s}\": expected object where the keys are import names and the value is a string path to replace", .{ key })) catch unreachable);
+                    _ = (log.addWarningFmt(json_source, value.loc, allocator, "Invalid macro remapping in \"{s}\": expected object where the keys are import names and the value is a string path to replace", .{ key })) catch unreachable;
                     continue;
                 }
                 const remap_properties = value.data.e_object.properties.slice();
@@ -668,20 +670,20 @@ pub fn parseMacrosJSON(allocator: std.mem.Allocator, macros: js_ast.Expr, log: *
                 }
                 var map = MacroImportReplacementMap.init(allocator);
                 _ = &map;
-                _ = ((map.ensureUnusedCapacity(remap_properties.len)) catch unreachable);
+                _ = (map.ensureUnusedCapacity(remap_properties.len)) catch unreachable;
                 for (cp_iter_slice(remap_properties)) |remap| {
                     _ = &remap;
                     const import_name = ((remap.key.?.asString(allocator)) orelse continue);
                     const remap_value = (if (@typeInfo(@TypeOf(remap)) == .@"enum") @intFromEnum(remap) else remap.value).?;
                     if (((remap_value.data != .e_string) or (remap_value.data.e_string.data.len == 0))) {
-                        _ = ((log.addWarningFmt(json_source, remap_value.loc, allocator, "Invalid macro remapping for import \"{s}\": expected string to remap to. e.g. \"graphql\": \"bun-macro-relay\" ", .{ import_name })) catch unreachable);
+                        _ = (log.addWarningFmt(json_source, remap_value.loc, allocator, "Invalid macro remapping for import \"{s}\": expected string to remap to. e.g. \"graphql\": \"bun-macro-relay\" ", .{ import_name })) catch unreachable;
                         continue;
                     }
                     const remap_value_str = remap_value.data.e_string.data;
                     _ = map.putAssumeCapacityNoClobber(import_name, remap_value_str);
                 }
                 if ((map.count() > 0)) {
-                    _ = ((macro_map.put(allocator, key, map)) catch unreachable);
+                    _ = (macro_map.put(allocator, key, map)) catch unreachable;
                 }
             }
             return macro_map;
@@ -696,7 +698,7 @@ pub fn parse(r: *resolver.Resolver, input_path: []const u8, dirname_fd: FD, pack
             const package_json_path = ((r.fs.dirname_store.append(@TypeOf(package_json_path_), package_json_path_)) catch unreachable);
             const allocator = bun.default_allocator;
             var entry_raw = (blk_catch_25: { break :blk_catch_25 ((r.caches.fs.readFileWithAllocator(allocator, r.fs, package_json_path, dirname_fd, false, null)) catch |e| { _ = &e; if ((e != error.IsDir)) {
-                _ = ((r.log.addErrorFmt(null, logger.Loc.Empty, allocator, "Cannot read file \"{s}\": {s}", .{ input_path, @errorName(e) })) catch unreachable);
+                _ = (r.log.addErrorFmt(null, logger.Loc.Empty, allocator, "Cannot read file \"{s}\": {s}", .{ input_path, @errorName(e) })) catch unreachable;
             }
             return null; }); });
             _ = &entry_raw;
@@ -753,11 +755,11 @@ package_json.module_type = .cjs;
 package_json.module_type = .esm;
 },
 .unknown => {
-_ = ((r.log.addRangeWarningFmt((&json_source), json_source.rangeOfString(type_json.loc), allocator, "\"{s}\" is not a valid value for \"type\" field (must be either \"commonjs\" or \"module\")", .{ type_str })) catch unreachable);
+_ = (r.log.addRangeWarningFmt((&json_source), json_source.rangeOfString(type_json.loc), allocator, "\"{s}\" is not a valid value for \"type\" field (must be either \"commonjs\" or \"module\")", .{ type_str })) catch unreachable;
 },
 }
                 } else {
-                    _ = ((r.log.addWarning((&json_source), type_json.loc, "The value for \"type\" must be a string")) catch unreachable);
+                    _ = (r.log.addWarning((&json_source), type_json.loc, "The value for \"type\" must be a string")) catch unreachable;
                 }
             }
             for (cp_iter_slice(r.opts.main_fields)) |main| {
@@ -768,7 +770,7 @@ _ = ((r.log.addRangeWarningFmt((&json_source), json_source.rangeOfString(type_js
                     if (expr.asString(allocator)) |str| {
                         _ = &str;
                         if ((str.len > 0)) {
-                            _ = ((package_json.main_fields.put(main, str)) catch unreachable);
+                            _ = (package_json.main_fields.put(main, str)) catch unreachable;
                         }
                     }
                 }
@@ -791,16 +793,16 @@ var key_spill: std.ArrayListUnmanaged(u8) = .{};
                         const key = ((allocator.dupe(u8, normalized_key)) catch unreachable);
                         switch (value.data) {
 .e_string => |str| {
-_ = ((package_json.browser_map.put(key, ((str.string(allocator)) catch unreachable))) catch unreachable);
+_ = (package_json.browser_map.put(key, ((str.string(allocator)) catch unreachable))) catch unreachable;
 },
 .e_boolean => |boolean| {
 if ((!(if (@typeInfo(@TypeOf(boolean)) == .@"enum") @intFromEnum(boolean) else boolean.value))) {
-                            _ = ((package_json.browser_map.put(key, "")) catch unreachable);
+                            _ = (package_json.browser_map.put(key, "")) catch unreachable;
                         }
 },
 else => {
 if ((!json_source.path.isNodeModule())) {
-                            _ = ((r.log.addWarning((&json_source), value.loc, "Each \"browser\" mapping must be a string or boolean")) catch unreachable);
+                            _ = (r.log.addWarning((&json_source), value.loc, "Each \"browser\" mapping must be a string or boolean")) catch unreachable;
                         }
 },
 }
@@ -862,8 +864,8 @@ else => {
                                 package_json.side_effects = .false;
                             } else {
                                 if ((has_globs and has_exact)) {
-                                    _ = ((map.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable);
-                                    _ = ((glob_list.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable);
+                                    _ = (map.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable;
+                                    _ = (glob_list.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable;
                                     while (array.next()) |item| {
                                         if (item.asString(allocator)) |name| {
                                             _ = &name;
@@ -887,7 +889,7 @@ else => {
                                     package_json.side_effects = .{ .mixed = .{ .exact = map, .globs = glob_list } };
                                 } else {
                                     if (has_globs) {
-                                        _ = ((glob_list.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable);
+                                        _ = (glob_list.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable;
                                         while (array.next()) |item| {
                                             if (item.asString(allocator)) |name| {
                                                 _ = &name;
@@ -906,7 +908,7 @@ else => {
                                         }
                                         package_json.side_effects = .{ .glob = glob_list };
                                     } else {
-                                        _ = ((map.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable);
+                                        _ = (map.ensureTotalCapacity(allocator, array.array.items.len)) catch unreachable;
                                         while (array.next()) |item| {
                                             if (item.asString(allocator)) |name| {
                                                 _ = &name;
@@ -1003,7 +1005,7 @@ else => {
                     package_json.dependencies.map = .{};
                     package_json.dependencies.source_buf = json_source.contents;
                     const ctx = String.ArrayHashContext{ .arg_buf = json_source.contents, .existing_buf = json_source.contents };
-                    _ = ((package_json.dependencies.map.ensureTotalCapacityContext(allocator, total_dependency_count, ctx)) catch unreachable);
+                    _ = (package_json.dependencies.map.ensureTotalCapacityContext(allocator, total_dependency_count, ctx)) catch unreachable;
                     inline for (dependency_groups) |group| {
                         if (json.get(group.field)) |group_json| {
                             _ = &group_json;
@@ -1149,7 +1151,7 @@ const e_array = expr.data.e_array;
 const e_obj = expr.data.e_object;
             var map_data: ExportsMap_EntryDataMap.List = .{};
             _ = &map_data;
-            _ = ((map_data.ensureTotalCapacity(self.allocator, e_obj.properties.len)) catch unreachable);
+            _ = (map_data.ensureTotalCapacity(self.allocator, e_obj.properties.len)) catch unreachable;
             map_data.len = e_obj.properties.len;
             var expansion_keys = ((self.allocator.alloc(ExportsMap_EntryDataMapEntry, e_obj.properties.len)) catch unreachable);
             _ = &expansion_keys;
@@ -1181,7 +1183,7 @@ const e_obj = expr.data.e_object;
                     if ((is_conditional_sugar != cur_is_conditional_sugar)) {
                         const prev_key_range = map_data_ranges[@as(usize, @intCast((i - 1)))];
                         const prev_key = map_data_keys[@as(usize, @intCast((i - 1)))];
-                        _ = ((self.log.addRangeWarningFmtWithNote(self.source, key_range, self.allocator, "This object cannot contain keys that both start with \".\" and don't start with \".\"", .{}, "The previous key \"{s}\" is incompatible with the current key \"{s}\"", .{ prev_key, key }, prev_key_range)) catch unreachable);
+                        _ = (self.log.addRangeWarningFmtWithNote(self.source, key_range, self.allocator, "This object cannot contain keys that both start with \".\" and don't start with \".\"", .{}, "The previous key \"{s}\" is incompatible with the current key \"{s}\"", .{ prev_key, key }, prev_key_range)) catch unreachable;
                         _ = map_data.deinit(self.allocator);
                         _ = self.allocator.free(expansion_keys);
                         return ExportsMap_Entry{ .data = ExportsMap_EntryData{ .invalid = undefined }, .first_token = first_token };
@@ -1213,7 +1215,7 @@ else => {
 first_token.loc = expr.loc;
 },
 }
-            _ = ((self.log.addRangeWarning(self.source, first_token, "This value must be a string, an object, an array, or null")) catch unreachable);
+            _ = (self.log.addRangeWarning(self.source, first_token, "This value must be a string, an object, an array, or null")) catch unreachable;
             return ExportsMap_Entry{ .data = ExportsMap_EntryData{ .invalid = undefined }, .first_token = first_token };
     }
 };
@@ -1273,11 +1275,11 @@ pub fn toExternal(self: ESModule_Package, buffer: []const u8) ESModule_PackageEx
             return ESModule_PackageExternal{ .name = Semver.String.init(buffer, self.name), .version = Semver.String.init(buffer, self.version), .subpath = Semver.String.init(buffer, self.subpath) };
     }
 
-pub fn withAutoVersion(self: ESModule_Package) ESModule_Package {
+pub fn withAutoVersion(self: *const ESModule_Package) ESModule_Package {
             if ((self.version.len == 0)) {
                 return ESModule_Package{ .name = self.name, .subpath = self.subpath, .version = "latest" };
             }
-            return self;
+            return self.*;
     }
 
 pub fn parseName(specifier: []const u8) ?[]const u8 {
@@ -1389,26 +1391,18 @@ pub fn finalize(result_: Resolution) Resolution {
             if ((((result.status != .Exact) and (result.status != .ExactEndsWithStar)) and (result.status != .Inexact))) {
                 return result;
             }
-            const bufs_ptr = module_bufs.get();
-            const resolved_path_buf_percent = (&bufs_ptr.resolved_path_buf_percent);
-            var fbs = std.io.fixedBufferStream(resolved_path_buf_percent);
-            _ = &fbs;
-            var writer = fbs.writer();
-            _ = &writer;
-            const len = (blk_catch_50: { break :blk_catch_50 ((url_mod.PercentEncoding.decode(@TypeOf((&writer)), (&writer), result.path)) catch |__ce_50| { _ = &__ce_50; return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug }; }); });
-            const resolved_path = resolved_path_buf_percent[0..len];
             var found: []const u8 = "";
             _ = &found;
-            if (strings.contains(resolved_path, invalid_percent_chars[0])) {
+            if (strings.contains(result.path, invalid_percent_chars[0])) {
                 found = invalid_percent_chars[0];
             } else {
-                if (strings.contains(resolved_path, invalid_percent_chars[1])) {
+                if (strings.contains(result.path, invalid_percent_chars[1])) {
                     found = invalid_percent_chars[1];
                 } else {
-                    if (strings.contains(resolved_path, invalid_percent_chars[2])) {
+                    if (strings.contains(result.path, invalid_percent_chars[2])) {
                         found = invalid_percent_chars[2];
                     } else {
-                        if (strings.contains(resolved_path, invalid_percent_chars[3])) {
+                        if (strings.contains(result.path, invalid_percent_chars[3])) {
                             found = invalid_percent_chars[3];
                         }
                     }
@@ -1417,6 +1411,14 @@ pub fn finalize(result_: Resolution) Resolution {
             if ((found.len != 0)) {
                 return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug };
             }
+            const bufs_ptr = module_bufs.get();
+            const resolved_path_buf_percent = (&bufs_ptr.resolved_path_buf_percent);
+            var fbs = std.io.fixedBufferStream(resolved_path_buf_percent);
+            _ = &fbs;
+            var writer = fbs.writer();
+            _ = &writer;
+            const len = (blk_catch_50: { break :blk_catch_50 ((url_mod.PercentEncoding.decode(@TypeOf((&writer)), (&writer), result.path)) catch |__ce_50| { _ = &__ce_50; return Resolution{ .status = .InvalidModuleSpecifier, .path = result.path, .debug = result.debug }; }); });
+            const resolved_path = resolved_path_buf_percent[0..len];
             if (strings.endsWithAnyComptime(resolved_path, "/\\")) {
                 return Resolution{ .status = .UnsupportedDirectoryImport, .path = result.path, .debug = result.debug };
             }
