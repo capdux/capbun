@@ -1164,6 +1164,9 @@ Socket.prototype.connect = function connect(...args) {
     if (host !== undefined) {
       this._host = host;
     }
+    if (this._readableState) {
+      this._readableState.reading = false;
+    }
     if (socket) {
       connection = socket;
     }

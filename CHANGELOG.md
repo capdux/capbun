@@ -2846,3 +2846,8 @@
 - `src/runtime/server/server.cp` / `.zig`: `stopListening(false)` 移除 `!_.config.is_node_http` 限制确保 Node HTTP server 同样执行 `app.closeIdleConnections(true)`；`server.fetch` 复制 `FetchHeaders`；`doUpgrade` 对 `AnyRequestContext` 非空跨服务器实例抛出错误（`cpc_brief.py` PASS，`ratio: 1.12`）。
 - `src/runtime/server/ServerWebSocket.cp` / `.zig`: `Flags` 新增 `closing` 位用于 `close()` 重入防抖，保留 `closed` 给 `onClose` 准确递减 `active_connections`（`cpc_brief.py` PASS，`ratio: 1.133`）。
 - **进度**: `test/js/node/http/node-http-client-request-gc.test.ts` **1 pass, 0 fail**（`17.42s`）全绿通过（累计 `2,204 / 2,339 (94.2%)`）。
+
+## 2026-12-07 Batch 918A
+- `src/js/node/net.ts`: `Socket.prototype.connect` 重连前重置 `this._readableState.reading = false`，避免旧连接残留标志跳过 `afterConnect` 中的 `self._handle?.pause()`。
+- `src/jsc/bindings/BunIDLConvert.h`、`src/codegen/bindgenv2/internal/dictionary.ts`: 为 `IDLArrayBufferRef` 补充 `isShared()` 拦截与 `ArrayBufferView` 偏移切片；为 `bindgenv2` 字典生成接入 `getIfPropertyExistsPrototypePollutionMitigation` 防止原型链污染。
+- **进度**: `test/js/node/net/socket-reconnect-live.test.ts` **3 pass, 0 fail** 全绿通过（累计 `2,205 / 2,339 (94.3%)`）。

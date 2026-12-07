@@ -24,6 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-07 Batch 918A 新增转绿（`debug` 实测，累计 `1,859` 绿 + `346` 冻结 = `2,205 / 2,339 (94.3%)`，剩余 `134`）**：
+  - `test/js/node/net/socket-reconnect-live.test.ts` (3 pass, 0 fail, `debug` `--timeout=15000` < 8s)
 - **2026-12-07 Batch 912A 新增转绿（`debug` 实测，累计 `1,858` 绿 + `346` 冻结 = `2,204 / 2,339 (94.2%)`，剩余 `135`）**：
   - `test/js/node/http/node-http-client-request-gc.test.ts` (1 pass, 0 fail, 1 expect() calls, `debug` `--timeout=15000` 17.42s)
 - **2026-12-07 Batch 896R & openssl.c 新增转绿（`debug` 实测，累计 `1,857` 绿 + `346` 冻结 = `2,203 / 2,339 (94.2%)`，剩余 `136`）**：

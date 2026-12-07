@@ -189,10 +189,18 @@ template<> struct WebCore::Converter<Bun::IDLArrayBufferRef>
             return jsBuffer;
         }
         if (auto* jsView = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
-            return jsView->unsharedBuffer();
-        }
-        if (auto* jsDataView = dynamicDowncast<JSC::JSDataView>(value)) {
-            return jsDataView->unsharedBuffer();
+            if (jsView->isShared()) {
+                return std::nullopt;
+            }
+            if (auto* buffer = jsView->unsharedBuffer()) {
+                size_t byteOffset = jsView->byteOffset();
+                size_t byteLength = jsView->byteLength();
+                if (byteOffset == 0 && byteLength == buffer->byteLength()) {
+                    return buffer;
+                }
+                return buffer->slice(byteOffset, byteOffset + byteLength);
+            }
+            return std::nullopt;
         }
         return std::nullopt;
     }

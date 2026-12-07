@@ -2193,3 +2193,6 @@
 ## 2026-12-07 Batch 908A & 912A 技术要点
 - **`NodeHTTP` `Server.prototype.close()` 永久挂起根因**：`Server.prototype.close()` 先调用 `closeIdleConnections()` 再调用 `stop()`，但 `server.cp` 原因 `if (!_.config.is_node_http)` 跳过了 `app.closeIdleConnections(true)`，导致请求期间尚未空闲的连接结束后永不标记 `HTTP_CLOSE_WHEN_IDLE`；配合 `Agent.prototype.destroy()` 遍历快照修复后，`node-http-client-request-gc` 干净退出。
 - **`ServerWebSocket` `closing` 与 `closed` 职责分离**：在 `ws.close()` 中使用独立 `closing` 位防重入，留待 `onClose()` 置位 `closed` 并递减 `active_connections`，彻底消除 `pendingWebSockets` 计数失步。
+
+## 2026-12-07 Batch 918A 技术要点
+- **`Socket` 复用重连 `reading` 残留**：首次连接 `afterConnect` 调用 `read(0)` 置位 `_readableState.reading = true`，后续 `pause()` 仅置 `readableFlowing = false` 而未清 `reading`，导致重连 `afterConnect` 跳过 `_handle.pause()`。重连前清零 `reading` 后 `socket-reconnect-live` 全绿。
