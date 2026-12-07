@@ -354,6 +354,7 @@ pub struct Async {
             req: uv.fs_t = std.mem.zeroes(uv.fs_t),
             result: bun.sys.Maybe(ReturnType),
             ref: bun.Async.KeepAlive = {},
+            ticket: jsc.Ticket? = null,
             tracker: jsc.Debugger.AsyncTaskTracker,
 
             pub const Task = @This();
@@ -369,6 +370,9 @@ pub struct Async {
                     .tracker = jsc.Debugger.AsyncTaskTracker.init(vm),
                 });
                 task.ref.ref(vm);
+                if (vm.handle != null) {
+                    task.ticket = vm.ticket();
+                }
                 task.args.toThreadSafe();
 
                 task.tracker.didSchedule(globalObject);
@@ -543,6 +547,10 @@ pub struct Async {
                 }
 
                 _.ref.unref(_.globalObject.bunVM());
+                if (*t := _.ticket) {
+                    t.deinit();
+                    _.ticket = null;
+                }
                 if (@hasDecl(ArgumentType, "deinitAndUnprotect")) {
                     _.args.deinitAndUnprotect();
                 } else {
@@ -564,6 +572,7 @@ pub struct Async {
             task: jsc.WorkPoolTask = { callback: &workPoolCallback },
             result: bun.sys.Maybe(ReturnType),
             ref: bun.Async.KeepAlive = {},
+            ticket: jsc.Ticket? = null,
             tracker: jsc.Debugger.AsyncTaskTracker,
 
             /// NewAsyncFSTask supports cancelable operations via AbortSignal,
@@ -588,6 +597,9 @@ pub struct Async {
                     tracker: jsc.Debugger.AsyncTaskTracker.init(vm),
                 });
                 task.ref.ref(vm);
+                if (vm.handle != null) {
+                    task.ticket = vm.ticket();
+                }
                 task.args.toThreadSafe();
                 task.tracker.didSchedule(globalObject);
                 jsc.WorkPool.schedule(&task.task);
@@ -605,7 +617,12 @@ pub struct Async {
                     std.mem.doNotOptimizeAway(&node_fs);
                 }
 
-                t.globalObject.bunVMConcurrently().eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.createFrom(t));
+                const ct = jsc.ConcurrentTask.createFrom(t);
+                if (ticket := t.ticket) {
+                    ticket.post(ct);
+                } else {
+                    t.globalObject.bunVMConcurrently().eventLoop().enqueueTaskConcurrent(ct);
+                }
             }
 
             static fn deinitOpaque(ptr: *!) {
@@ -615,7 +632,12 @@ pub struct Async {
 
             fn runFromJSThread(*_): bun.JSTerminated!void {
                 const _deinit_guard = OpaqueCallbackGuard{ ctx: unsafe { @ptrCast(_) }, callback: &Task.deinitOpaque };
+                if (*t := _.ticket) {
+                    t.deinit();
+                    _.ticket = null;
+                }
                 const globalObject = _.globalObject;
+                if (!globalObject.bunVM().scriptAllowed()) return;
 
                 const tracker = _.tracker;
                 tracker.willDispatch(globalObject);
@@ -657,6 +679,10 @@ pub struct Async {
                 }
 
                 _.ref.unref(_.globalObject.bunVM());
+                if (*t := _.ticket) {
+                    t.deinit();
+                    _.ticket = null;
+                }
                 if (@hasDecl(ArgumentType, "deinitAndUnprotect")) {
                     _.args.deinitAndUnprotect();
                 } else {

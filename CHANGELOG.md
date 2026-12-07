@@ -2818,3 +2818,11 @@
 ## 2026-12-07 Batch 888A
 - `src/jsc/bindings/bindings.cpp`、`src/jsc/event_loop.cp` / `.zig`: `JSC__VM__notifyNeedTermination` 在 `notifyNeedTermination()` 前调用 `vm.setHasTerminationRequest()`；`EventLoop.tick` 在 `drainMicrotasksWithGlobal` 后同步检查 `w.hasRequestedTerminate()` 防止队列非空时死循环。
 - **进度**: `test/js/web/workers/worker-terminate-lifetime.test.ts` **27 pass, 0 fail**（73 expect() calls），累计 `1,854` 绿 + `346` 冻结 = `2,200 / 2,339 (94.1%)`，剩余 `139`。
+
+## 2026-12-07 Batch 890A
+- `src/jsc/bindings/webcore/Worker.cpp/.h`、`src/jsc/virtual_machine_exports.cp/.zig`: 新增 `Bun__VirtualMachine__syntheticAllocationLimit` 校验 preload 容量上限报 `RangeError`；终止态 `Worker::postMessage` 改为 no-op。
+- `src/jsc/web_worker.cp/.zig`: 拆分 `WebWorker__dispatchOpen` 前置至入口解析前派发，`onEntryEvaluated` 在入口加载后派发 `dispatchOnline` 与 `fireEarlyMessages`。
+- `src/jsc/bindings/ZigGlobalObject.cpp`、`Worker.cpp`: 移除 Worker 初始化 `forbidExecutionOnTermination` 改在 `WebWorker__teardownJSCVM` 置位，解决 `node:vm` 超时后静默丢弃父线程消息问题。
+- `src/runtime/node/node_fs.cp/.zig`: `NewAsyncFSTask` 补齐 `VmHandle.Ticket` 与 `scriptAllowed()` 守卫。
+- `src/jsc/bindings/ErrorCode.ts`、`src/js/node/worker_threads.ts`: 新增 `$ERR_WORKER_PATH` 并在 `!options?.eval` 同步校验路径合法性。
+- **进度**: `test/js/web/workers/worker.test.ts` 跃升至 `36 pass, 7 fail`（原 `29 pass, 14 fail`）。

@@ -237,13 +237,30 @@ class Worker extends EventEmitter {
     super();
 
     const builtinsGeneratorHatesEval = "ev" + "a" + "l"[0];
-    if (options && builtinsGeneratorHatesEval in options) {
-      if (options[builtinsGeneratorHatesEval]) {
-        // TODO: consider doing this step in native code and letting the Blob be cleaned up by the
-        // C++ Worker object's destructor
-        const blob = new Blob([filename], { type: "" });
-        this.#urlToRevoke = filename = URL.createObjectURL(blob);
-      } else {
+    if (options && options[builtinsGeneratorHatesEval]) {
+      // TODO: consider doing this step in native code and letting the Blob be cleaned up by the
+      // C++ Worker object's destructor
+      const blob = new Blob([filename], { type: "" });
+      this.#urlToRevoke = filename = URL.createObjectURL(blob);
+    } else {
+      if (!(filename instanceof URL) && typeof filename === "string") {
+        const isValid =
+          filename.startsWith("file:") ||
+          filename.startsWith("/") ||
+          filename.startsWith("./") ||
+          filename.startsWith("../") ||
+          (process.platform === "win32" &&
+            (/^[a-zA-Z]:[\\/]/.test(filename) ||
+              filename.startsWith("\\\\") ||
+              filename.startsWith(".\\") ||
+              filename.startsWith("..\\")));
+        if (!isValid) {
+          throw $ERR_WORKER_PATH(
+            `The worker script or module filename must be an absolute path or a relative path starting with './' or '../'. Received ${JSON.stringify(filename)}`,
+          );
+        }
+      }
+      if (options && builtinsGeneratorHatesEval in options) {
         // if options.eval = false, allow the constructor below to fail, if
         // we convert the code to a blob, it will succeed.
         this.#urlToRevoke = filename;

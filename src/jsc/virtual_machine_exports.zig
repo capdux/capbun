@@ -342,3 +342,7 @@ pub fn Bun__setSyntheticAllocationLimitForTesting(globalObject: *JSGlobalObject,
         VirtualMachine.string_allocation_limit = limit;
         return JSValue.jsNumber(prev);
 }
+
+pub export fn Bun__VirtualMachine__syntheticAllocationLimit() usize {
+        return VirtualMachine.synthetic_allocation_limit;
+}

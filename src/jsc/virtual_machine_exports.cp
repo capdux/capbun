@@ -246,6 +246,10 @@ pub fn Bun__setSyntheticAllocationLimitForTesting(globalObject: *JSGlobalObject,
     return JSValue.jsNumber(prev);
 }
 
+@export pub fn Bun__VirtualMachine__syntheticAllocationLimit(): usize {
+    return VirtualMachine.synthetic_allocation_limit;
+}
+
 import IPC from "./ipc.zig";
 
 import bun from "bun";

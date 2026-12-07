@@ -97,6 +97,8 @@ void WebWorker__releaseParentPollRef(void* worker);
 // Free the Zig WebWorker struct. Called from ~Worker.
 void WebWorker__destroy(void* worker);
 
+size_t Bun__VirtualMachine__syntheticAllocationLimit();
+
 } // extern "C"
 // -------------------------------------------------------------------------------------------------
 
@@ -127,8 +129,13 @@ ExceptionOr<Ref<Worker>> Worker::create(ScriptExecutionContext& context, const S
     BunString nameStr = Bun::toString(worker->m_options.name);
 
     auto& preloadModuleStrings = worker->m_options.preloadModules;
+    if (preloadModuleStrings.size() > Bun__VirtualMachine__syntheticAllocationLimit() / sizeof(BunString)) {
+        return Exception { RangeError, "Out of memory"_s };
+    }
     Vector<BunString> preloadModules;
-    preloadModules.reserveInitialCapacity(preloadModuleStrings.size());
+    if (!preloadModules.tryReserveInitialCapacity(preloadModuleStrings.size())) {
+        return Exception { RangeError, "Out of memory"_s };
+    }
     for (auto& str : preloadModuleStrings) {
         if (str.startsWith("file://"_s)) {
             WTF::URL urlObject = WTF::URL(str);
@@ -206,8 +213,8 @@ bool Worker::postTaskToParent(Function<void(ScriptExecutionContext&)>&& task)
 
 ExceptionOr<void> Worker::postMessage(JSC::JSGlobalObject& state, JSC::JSValue messageValue, StructuredSerializeOptions&& options)
 {
-    if (m_state.load() == State::Closed)
-        return Exception { InvalidStateError, "Worker has been terminated"_s };
+    if (m_state.load() == State::Closed || m_terminateRequested.load())
+        return {};
 
     Vector<RefPtr<MessagePort>> ports;
     auto serialized = SerializedScriptValue::create(state, messageValue, WTF::move(options.transfer), ports, SerializationForStorage::No, SerializationContext::WorkerPostMessage);
@@ -419,7 +426,7 @@ bool Worker::postTaskToWorkerGlobalScope(Function<void(ScriptExecutionContext&)>
 
 // ---- Worker-thread entry points ---------------------------------------------
 
-void Worker::dispatchOnline(Zig::GlobalObject* workerGlobalObject)
+void Worker::dispatchOpen()
 {
     postTaskToParent([protectedThis = Ref { *this }](ScriptExecutionContext&) {
         if (protectedThis->hasEventListeners(eventNames().openEvent)) {
@@ -427,7 +434,10 @@ void Worker::dispatchOnline(Zig::GlobalObject* workerGlobalObject)
             protectedThis->dispatchEvent(event);
         }
     });
+}
 
+void Worker::dispatchOnline(Zig::GlobalObject* workerGlobalObject)
+{
     auto* thisContext = workerGlobalObject->scriptExecutionContext();
     if (!thisContext) {
         return;
@@ -571,6 +581,7 @@ extern "C" void WebWorker__teardownJSCVM(Zig::GlobalObject* globalObject)
 {
     auto& vm = JSC::getVM(globalObject);
     vm.setHasTerminationRequest();
+    vm.setExecutionForbidden();
 
     {
         auto scope = DECLARE_THROW_SCOPE(vm);
@@ -591,6 +602,11 @@ extern "C" void WebWorker__teardownJSCVM(Zig::GlobalObject* globalObject)
 extern "C" void WebWorker__dispatchExit(Worker* worker, int32_t exitCode)
 {
     worker->dispatchExit(exitCode);
+}
+
+extern "C" void WebWorker__dispatchOpen(Worker* worker)
+{
+    worker->dispatchOpen();
 }
 
 extern "C" void WebWorker__dispatchOnline(Worker* worker, Zig::GlobalObject* globalObject)

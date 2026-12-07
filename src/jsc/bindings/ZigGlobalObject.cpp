@@ -568,8 +568,9 @@ extern "C" JSC::JSGlobalObject* Zig__GlobalObject__create(void* console_client, 
             // can delay this until we are actually requesting termination (until and unless we ever
             // do need to request termination from another thread).
             vm.ensureTerminationException();
-            // Make the VM stop sooner once terminated (e.g. microtasks won't run)
-            vm.forbidExecutionOnTermination();
+            // Do not call vm.forbidExecutionOnTermination() here: node:vm timeouts
+            // inside workers use TerminationException and clear it; worker teardown
+            // calls vm.setExecutionForbidden() explicitly in WebWorker__teardownJSCVM.
         };
 
         if (auto* worker = static_cast<WebCore::Worker*>(worker_ptr)) {

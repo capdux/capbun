@@ -70,6 +70,7 @@ pub enum WebWorkerStatus: u8 {
     fn WebWorker__teardownJSCVM(global: *jsc.JSGlobalObject);
     fn ScriptExecutionContext__markTerminating(global: *jsc.JSGlobalObject);
     fn WebWorker__dispatchExit(worker: *!, exit_code: i32);
+    fn WebWorker__dispatchOpen(cpp_worker: *!);
     fn WebWorker__dispatchOnline(cpp_worker: *!, global: *jsc.JSGlobalObject);
     fn WebWorker__fireEarlyMessages(cpp_worker: *!, global: *jsc.JSGlobalObject);
     fn WebWorker__dispatchError(global: *jsc.JSGlobalObject, worker: *!, msg: bun.String, val: JSValue);
@@ -454,6 +455,15 @@ pub struct LiveWorkers {
     /// the worker loop so it observes the flag. `parent_poll_ref` stays held until
     /// the close task runs so that `await worker.terminate()` keeps the parent
     /// alive until 'close' fires.
+    pub fn onEntryEvaluated(*_, vm: *jsc.VirtualMachine) {
+        if (_.hasRequestedTerminate()) return;
+        _.flushLogs(vm);
+        log("[{d}] event loop start", .{ _.execution_context_id });
+        WebWorker__dispatchOnline(_.cpp_worker, vm.global);
+        WebWorker__fireEarlyMessages(_.cpp_worker, vm.global);
+        _.setStatus(.running);
+    }
+
     @callconv("c")
     pub fn notifyNeedTermination(*_) {
         if (_.setRequestedTerminate()) return;
@@ -669,6 +679,10 @@ pub struct LiveWorkers {
 
         vm.preload = _.preloads;
 
+        // Dispatch 'open' before entry point resolution so it fires even if
+        // entry resolution or evaluation fails (unless already terminated).
+        WebWorker__dispatchOpen(_.cpp_worker);
+
         // Resolve the entry point on the worker thread (the parent only stored the
         // raw specifier). The returned slice is BORROWED — every exit from spin()
         // goes through shutdown() which is noreturn, so a `defer free` here would
@@ -718,10 +732,7 @@ pub struct LiveWorkers {
         }
 
         _.flushLogs(vm);
-        log("[{d}] event loop start", .{ _.execution_context_id });
-        WebWorker__dispatchOnline(_.cpp_worker, vm.global);
-        WebWorker__fireEarlyMessages(_.cpp_worker, vm.global);
-        _.setStatus(.running);
+        _.onEntryEvaluated(vm);
 
         // don't run the GC if we don't actually need to
         if (vm.isEventLoopAlive() ||

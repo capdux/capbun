@@ -2175,3 +2175,7 @@
 
 ## 2026-12-07 Batch 888A 技术要点
 - **`Atomics.wait()` 与 `PerformanceObserver` 终止超时统一根因**：`JSC__VM__notifyNeedTermination` 仅调用 `vm.notifyNeedTermination()` 而未设 `vm.setHasTerminationRequest()`，导致 `WaiterListManager::waitSyncImpl` 被唤醒后因 `hasTerminationRequest() == false` 重新睡眠，且 `EventLoop.tick` 在 `tasks.count > 0` 时因 `drainMicrotasksWithGlobal` 未见 `hasTerminationRequest()` 而持续空转。补设 `vm.setHasTerminationRequest()` 并加 `w.hasRequestedTerminate()` 退出守卫后一次全绿。
+
+## 2026-12-07 Batch 890A 技术要点
+- **`reloadEntryPoint` 异步加载与 `onEntryEvaluated` 时序**：`VirtualMachine.reloadEntryPoint` 返回的是异步加载/求值内部 Promise，`onEntryEvaluated` 若在 `waitForPromiseWithTermination` 前触发会抢先在入口脚本与 preload `import()` 执行前派发 `fireEarlyMessages`；应保持 `dispatchOpen` 在入口解析前、`onEntryEvaluated` 在入口加载完成之后。
+- **Worker `node:vm` 超时与 `forbidExecutionOnTermination`**：`JSC::VM` 仅提供无参 `setExecutionForbidden()` 不可逆置位；Worker 初始化移除 `forbidExecutionOnTermination` 并移至 `WebWorker__teardownJSCVM` 后，`node:vm` 脚本超时可正常恢复 Worker 事件循环消息处理。

@@ -435,6 +435,17 @@ pub fn setRef(self: *WebWorker, value: bool) callconv(.c) void {
         }
 }
 
+pub fn onEntryEvaluated(self: *WebWorker, vm: *jsc.VirtualMachine) void {
+        if (self.hasRequestedTerminate()) {
+            return;
+        }
+        _ = self.flushLogs(vm);
+        _ = log("[{d}] event loop start", .{ self.execution_context_id });
+        _ = WebWorker__dispatchOnline(self.cpp_worker, vm.global);
+        _ = WebWorker__fireEarlyMessages(self.cpp_worker, vm.global);
+        _ = self.setStatus(.running);
+}
+
 pub fn notifyNeedTermination(self: *WebWorker) callconv(.c) void {
         if (self.setRequestedTerminate()) {
             return;
@@ -594,6 +605,7 @@ pub fn spin(self: *WebWorker) void {
             _ = self.shutdown();
         }
         vm.preload = self.preloads;
+        _ = WebWorker__dispatchOpen(self.cpp_worker);
         var resolve_error = bun.String.empty;
         _ = &resolve_error;
         var maybe_path = WebWorker.resolveEntryPointSpecifier(vm, self.unresolved_specifier, (&resolve_error), vm.log);
@@ -641,10 +653,7 @@ pub fn spin(self: *WebWorker) void {
             }
         }
         _ = self.flushLogs(vm);
-        _ = log("[{d}] event loop start", .{ self.execution_context_id });
-        _ = WebWorker__dispatchOnline(self.cpp_worker, vm.global);
-        _ = WebWorker__fireEarlyMessages(self.cpp_worker, vm.global);
-        _ = self.setStatus(.running);
+        _ = self.onEntryEvaluated(vm);
         if ((vm.isEventLoopAlive() or (vm.eventLoop().tickConcurrentWithCount() > 0))) {
             _ = vm.global.vm().releaseWeakRefs();
             _ = vm.@"arena".gc();
@@ -921,6 +930,8 @@ extern "c" fn WebWorker__teardownJSCVM(global: *jsc.JSGlobalObject) callconv(.c)
 extern "c" fn ScriptExecutionContext__markTerminating(global: *jsc.JSGlobalObject) callconv(.c) void;
 
 extern "c" fn WebWorker__dispatchExit(worker: *anyopaque, exit_code: i32) callconv(.c) void;
+
+extern "c" fn WebWorker__dispatchOpen(cpp_worker: *anyopaque) callconv(.c) void;
 
 extern "c" fn WebWorker__dispatchOnline(cpp_worker: *anyopaque, global: *jsc.JSGlobalObject) callconv(.c) void;
 
