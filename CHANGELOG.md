@@ -2942,3 +2942,7 @@
 - `src/js/node/net.ts`, `src/runtime/socket/socket.cp` (.zig): `resetAndClosing` 调用 `terminate()` 发送 TCP RST 并 `unref` `poll_ref`，`error-event.test.ts` 16/16 全绿。
 - `src/http_jsc/websocket_client.cp` (.zig), `src/http_jsc/websocket_client/WebSocketProxyTunnel.cp` (.zig): 新增 `handleTunnelClose()`、收窄 `handleClose` 暂停延迟条件并在 `InitialDataHandler` 计入 `pending_close || pending_end`，`websocket-pause.test.ts` 39/39 全绿。
 - `test/stats.md`: 记录 `error-event.test.ts` (16/16) 与 `websocket-pause.test.ts` (39/39) 全绿，总进度 `2,285 / 2,339 (97.7%)`。
+
+## 2026-12-08 Batch 1290R–1294
+- `src/interchange/json.cp` (.zig): 恢复 `validateJSONCTrailing` `break;` 并拦截 `.e_number` 根紧邻非分隔符尾随字符（如 `2@`），`jsonc.test.ts` (50/50) 与 `json-test-suite.test.ts` (319/319) 全绿。
+- `test/stats.md`: 记录 `jsonc.test.ts` (50/50) 与 `json-test-suite.test.ts` (319/319) 全绿，总进度 `2,287 / 2,339 (97.8%)`。

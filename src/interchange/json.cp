@@ -1090,14 +1090,20 @@ fn validateJSONCTrailing(source: *const logger.Source, log: *logger.Log, start_p
             log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected null byte") catch {};
             return error.SyntaxError;
         }
-        log.addError(source, logger.Loc{ .start = @as(i32, @intCast(i)) }, "Unexpected trailing token") catch {};
-        return error.SyntaxError;
+        break;
     }
 }
 
 pub fn parseJSONC(source: *const logger.Source, log: *logger.Log, allocator: std.mem.Allocator): !Expr {
     let parser = TSConfigParser.init(allocator, source, log)?;
     const expr = parser.parseExprJSONC()?;
+    if (expr.data == .e_number && parser.lexer.end < source.contents.len) {
+        const next_ch = source.contents[parser.lexer.end];
+        if (next_ch != ' ' && next_ch != '\t' && next_ch != '\n' && next_ch != '\r' && next_ch != '/' && next_ch != ']' && next_ch != '}' && next_ch != ',') {
+            log.addError(source, logger.Loc{ .start = @as(i32, @intCast(parser.lexer.end)) }, "Unexpected trailing token") catch {};
+            return error.SyntaxError;
+        }
+    }
     validateJSONCTrailing(source, log, parser.lexer.end)?;
     return expr;
 }

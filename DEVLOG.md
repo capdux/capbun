@@ -2249,3 +2249,6 @@
 
 ## [2026-12-08] Batch 1275R–1283 关键技术攻关纪要
 1. **WebSocket `pause()` 期间首包帧与代理隧道关闭竞态**：`WebSocketProxyTunnel.onClose` 直接调用 `ws.fail(ErrorCode.ended)` 会绕过 `is_paused` 与 `initial_data_handler`；直连 `ws`/`wss` 在 `handleClose` 延后时调用 `_.tcp.detach()` 导致 `InitialDataHandler.handleWithoutDeinit` 判断 `!tcp.isClosed()` 为 `false` 丢弃已缓冲首包帧。引入 `handleTunnelClose`（不重复 `deref`）并将 `pending_close || pending_end` 纳入 `is_connected` 后，直连与代理全部路径 39/39 全绿。
+
+## [2026-12-08] Batch 1290R–1294 关键技术攻关纪要
+1. **JSONC `parseJSONC` 尾随字符与 `"2@"` vs `"1]"` 语义边界**：`validateJSONCTrailing` 对 `{"k":1}@@@@` 需在根表达式结束后 `break;` 放行，但对数字根紧邻非空白/非注释/非结构分隔符（`]`/`}`/`,`）的 `"2@"` 需报 `SyntaxError`；在 `parseJSONC` 针对 `expr.data == .e_number` 增加下一字节校验后，同时通过 `jsonc.test.ts` (50/50) 与 `JSONTestSuite` (319/319)。

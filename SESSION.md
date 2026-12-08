@@ -1598,3 +1598,6 @@
 - **[2026-12-08 10:50] Batch 1275R–1283 里程碑（WebSocket 双套件全绿：`error-event` 16/16 + `websocket-pause` 39/39，累计 `1,940` 绿 + `345` 冻结 = `2,285 / 2,339 (97.7%)`，剩余 `54`）**：
   - `test/js/web/websocket/error-event.test.ts`：**16 pass, 0 fail**（`<5s`）：`src/js/node/net.ts` `resetAndClosing` 改调 `this._handle.terminate()` 发送 TCP RST，`src/runtime/socket/socket.cp` `terminate()` 补齐 `poll_ref.unref`。
   - `test/js/web/websocket/websocket-pause.test.ts`：**39 pass, 0 fail**（14.41s）：`src/http_jsc/websocket_client/WebSocketProxyTunnel.cp` `onClose` 改调 `ws.handleTunnelClose()`（避免跳过 `initial_data_handler`），`src/http_jsc/websocket_client.cp` `handleClose` 仅在 `!_.close_received && _.initial_data_handler != null` 时延后，且 `InitialDataHandler` `is_connected` 计入 `pending_close || pending_end`。
+
+- **[2026-12-08 11:28] Batch 1290R–1294 里程碑（`jsonc` + `json-test-suite` 369/369 全绿，累计 `1,942` 绿 + `345` 冻结 = `2,287 / 2,339 (97.8%)`，剩余 `52`）**：
+  - `test/js/bun/jsonc/jsonc.test.ts`（**50 pass, 0 fail**）与 `test/js/bun/jsonc/json-test-suite.test.ts`（**319 pass, 0 fail**）：`src/interchange/json.cp` `validateJSONCTrailing` 恢复非空白/非注释尾随字符 `break;`，同时在 `parseJSONC` 对 `expr.data == .e_number` 紧邻非空白/非分隔符字符（如 `"2@"`）拦截报 `SyntaxError`（保留 `"1]"` 合法），369/369 全绿并入库 `test/stats.md`。
