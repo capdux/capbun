@@ -172,7 +172,7 @@ public:
 
     /* Returns true on success, indicating that it might be feasible to write more data.
      * Will start timeout if stream reaches totalSize or write failure. */
-    bool internalEnd(std::string_view data, uint64_t totalSize, bool optional, bool allowContentLength = true, bool closeConnection = false) {
+    bool internalEnd(std::string_view data, uint64_t totalSize, bool optional, bool allowContentLength = true, bool closeConnection = false, std::string_view trailers = {}) {
         /* Write status if not already done */
         writeStatus(HTTP_200_OK);
 
@@ -193,25 +193,14 @@ public:
         }
 
         /* In some cases, such as when refusing huge data we want to close the connection when drained */
-        if (closeConnection) {
-            /* We can only write the header once */
+        if (closeConnection || httpResponseData->closeDelimited) {
             if (!(httpResponseData->state & (HttpResponseData<SSL>::HTTP_END_CALLED))) {
-
-                /* HTTP 1.1 must send this back unless the client already sent it to us.
-                * It is a connection close when either of the two parties say so but the
-                * one party must tell the other one so.
-                *
-                * This check also serves to limit writing the header only once. */
-                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE) == 0 && !(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED))) {
-                    writeHeader("Connection", "close");
-                }
-
                 httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
             }
         }
 
         /* if write was called and there was previously no Content-Length header set */
-        if (httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest) {
+        if (httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
 
             /* We do not have tryWrite-like functionalities, so ignore optional in this path */
 
@@ -221,7 +210,13 @@ public:
 
 
             /* Terminating 0 chunk */
-            Super::write("0\r\n\r\n", 5);
+            if (!trailers.empty()) {
+                Super::write("0\r\n", 3);
+                Super::write(trailers.data(), (int) trailers.length());
+                Super::write("\r\n", 2);
+            } else {
+                Super::write("0\r\n\r\n", 5);
+            }
             httpResponseData->markDone(this);
 
             /* We need to check if we should close this socket here now */
@@ -240,8 +235,14 @@ public:
                 /* Write mark, this propagates to WebSockets too */
                 writeMark();
 
+                if ((closeConnection || httpResponseData->closeDelimited || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)) &&
+                    !(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED)) &&
+                    !httpResponseData->wroteConnectionHeader) {
+                    writeHeader("Connection", "close");
+                }
+
                 /* WebSocket upgrades does not allow content-length */
-                if (allowContentLength) {
+                if (allowContentLength && !httpResponseData->closeDelimited && !(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED))) {
                     /* Even zero is a valid content-length */
                     Super::write("Content-Length: ", 16);
                     writeUnsigned64(totalSize);
@@ -554,8 +555,8 @@ public:
     }
 
     /* End the response with an optional data chunk. Always starts a timeout. */
-    void end(std::string_view data = {}, bool closeConnection = false) {
-        internalEnd(data, data.length(), false, !(this->getHttpResponseData()->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER), closeConnection);
+    void end(std::string_view data = {}, bool closeConnection = false, std::string_view trailers = {}) {
+        internalEnd(data, data.length(), false, !(this->getHttpResponseData()->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER), closeConnection, trailers);
     }
 
     /* Try and end the response. Returns [true, true] on success.
@@ -566,7 +567,7 @@ public:
     }
 
     /* Write the end of chunked encoded stream */
-    bool sendTerminatingChunk(bool closeConnection = false) {
+    bool sendTerminatingChunk(bool closeConnection = false, std::string_view trailers = {}) {
         writeStatus(HTTP_200_OK);
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
         if (!(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED | HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER))) {
@@ -583,7 +584,7 @@ public:
         /* This will be sent always when state is HTTP_WRITE_CALLED inside internalEnd, so no need to write the terminating 0 chunk here */
         /* Super::write("\r\n0\r\n\r\n", 7); */
 
-        return internalEnd({nullptr, 0}, 0, false, false, closeConnection);
+        return internalEnd({nullptr, 0}, 0, false, false, closeConnection, trailers);
     }
 
     void flushHeaders(bool flushImmediately = false) {
@@ -592,13 +593,16 @@ public:
 
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest) {
+        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
             if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
                 /* Write mark on first call to write */
                 writeMark();
 
                 if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER)) {
                     writeHeader("Transfer-Encoding", "chunked");
+                }
+                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE) && !httpResponseData->wroteConnectionHeader) {
+                    writeHeader("Connection", "close");
                 }
                 Super::write("\r\n", 2);
                 httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
@@ -666,13 +670,16 @@ public:
 
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest) {
+        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
             if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
                 /* Write mark on first call to write */
                 writeMark();
 
                 if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER)) {
                     writeHeader("Transfer-Encoding", "chunked");
+                }
+                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE) && !httpResponseData->wroteConnectionHeader) {
+                    writeHeader("Connection", "close");
                 }
                 Super::write("\r\n", 2);
                 httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
@@ -709,7 +716,7 @@ public:
             total_written += written;
         }
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest) {
+        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
             // Write End of Chunked Encoding after data has been written
             Super::write("\r\n", 2);
         }
@@ -732,7 +739,7 @@ public:
      * Returns the number of body bytes accepted. */
     size_t tryWriteBody(std::string_view data, bool isFirst) {
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
-        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest;
+        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited;
 
         if (isFirst) {
             writeStatus(HTTP_200_OK);
@@ -778,7 +785,7 @@ public:
      * tryWriteBody() tail is still held externally. */
     void spillBodyTail(std::string_view data) {
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
-        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest;
+        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited;
 
         if (!data.empty()) {
             size_t offset = 0;

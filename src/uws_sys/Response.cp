@@ -64,6 +64,7 @@ export @opaque struct uws_res {}
 
 @c {
     fn uws_res_mark_wrote_content_length_header(ssl: i32, res: *uws_res);
+    fn uws_res_set_close_delimited(ssl: i32, res: *uws_res, close_delimited: bool, close_connection: bool, suppress_connection_header: bool);
     fn uws_res_write_mark(ssl: i32, res: *uws_res);
     fn us_socket_mark_needs_more_not_ssl(socket: *uws_res);
     fn uws_res_state(ssl: i32, res: *const uws_res): State;
@@ -73,6 +74,7 @@ export @opaque struct uws_res {}
     fn uws_res_send_corked(ssl: i32, res: *uws_res);
     fn uws_res_send_when_complete(ssl: i32, res: *uws_res);
     fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8!, length: usize, close_conn: bool);
+    fn uws_res_end_with_trailers(ssl: i32, res: *uws_res, data: [*]const u8!, length: usize, trailers: [*]const u8!, trailers_len: usize, close_conn: bool);
     fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool);
     fn uws_res_is_corked(ssl: i32, res: *uws_res): bool;
     fn uws_res_is_parsing_this(ssl: i32, res: *uws_res): bool;
@@ -101,6 +103,7 @@ export @opaque struct uws_res {}
     fn uws_res_on_timeout(ssl: i32, res: *uws_res, handler: ResVoidHandler, optional_data: *!?);
     fn uws_res_try_end(ssl: i32, res: *uws_res, data: [*]const u8?!, length: usize, total: usize, close: bool): bool;
     fn uws_res_end_stream(ssl: i32, res: *uws_res, close_connection: bool);
+    fn uws_res_end_stream_with_trailers(ssl: i32, res: *uws_res, trailers: [*]const u8!, trailers_len: usize, close_connection: bool);
     fn uws_res_prepare_for_sendfile(ssl: i32, res: *uws_res);
     fn uws_res_get_native_handle(ssl: i32, res: *uws_res): *bun.uws.Socket;
     fn uws_res_get_remote_address_as_text(ssl: i32, res: *uws_res, dest: *[*]const u8!): usize;
@@ -371,12 +374,24 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
             uws_res_end_stream(ssl_flag, _.downcast(), close_connection);
         }
 
+        fn endWithTrailers(*_, data: string, trailers: string, close_connection: bool) {
+            uws_res_end_with_trailers(ssl_flag, _.downcast(), data.ptr, data.len, trailers.ptr, trailers.len, close_connection);
+        }
+
+        fn endStreamWithTrailers(*_, trailers: string, close_connection: bool) {
+            uws_res_end_stream_with_trailers(ssl_flag, _.downcast(), trailers.ptr, trailers.len, close_connection);
+        }
+
         fn writeMark(*_) {
             uws_res_write_mark(ssl_flag, _.downcast());
         }
 
         fn markWroteContentLengthHeader(*_) {
             uws_res_mark_wrote_content_length_header(ssl_flag, _.downcast());
+        }
+
+        fn setCloseDelimited(*_, close_delimited: bool, close_connection: bool, suppress_connection_header: bool) {
+            uws_res_set_close_delimited(ssl_flag, _.downcast(), close_delimited, close_connection, suppress_connection_header);
         }
 
         fn markNeedsMore(*_) {
@@ -437,6 +452,14 @@ export enum AnyResponse {
             .TCP(r) => r.markWroteContentLengthHeader(),
             .SSL(r) => r.markWroteContentLengthHeader(),
             .H3(r) => r.markWroteContentLengthHeader(),
+        }
+    }
+
+    fn setCloseDelimited(close_delimited: bool, close_connection: bool, suppress_connection_header: bool) {
+        switch (_) {
+            .TCP(r) => r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header),
+            .SSL(r) => r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header),
+            .H3 => {},
         }
     }
 

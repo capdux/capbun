@@ -328,7 +328,7 @@ private:
         const bool hadIncompleteHeaders = httpResponseData->hasIncompleteHeaders();
         bool dispatchedRequest = false;
 
-        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, data, (unsigned int) length, s, proxyParser, [httpContextData, &dispatchedRequest](void *s, HttpRequest *httpRequest) -> void * {
+        auto result = httpResponseData->consumePostPadded(httpContextData->maxHeaderSize, httpContextData->maxHeadersCount, httpResponseData->isConnectRequest, httpContextData->flags.requireHostHeader,httpContextData->flags.useStrictMethodValidation, httpContextData->flags.lenientHeaders, httpContextData->flags.lenientTransferEncoding, data, (unsigned int) length, s, proxyParser, [httpContextData, &dispatchedRequest](void *s, HttpRequest *httpRequest) -> void * {
 
             HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext((us_socket_t *) s);
 
@@ -378,6 +378,7 @@ private:
                 }
 
                 httpResponseData->fromAncientRequest = httpRequest->isAncient();
+                httpResponseData->closeDelimited = false;
                 httpResponseData->isUpgradeRequest = httpRequest->isUpgradeRequest();
             }
 
@@ -483,7 +484,7 @@ private:
                     return nullptr;
                 }
             }
-            if (fin && httpResponseData->isUpgradeRequest && httpResponseData->socketData && httpContextData->onSocketData) {
+            if (fin && httpResponseData->isUpgradeRequest && httpResponseData->hasSocketDataCallback && httpResponseData->socketData && httpContextData->onSocketData) {
                 httpResponseData->isConnectRequest = true;
             }
             return user;
@@ -514,15 +515,23 @@ private:
                 httpContextData->onClientError(SSL, s, result.parserError, data, length);
             }
             if (!us_socket_is_closed((us_socket_t *) s) && !us_socket_is_shut_down((us_socket_t *) s)) {
-                /* The error response below bypasses the cork buffer. Responses to
-                 * valid requests earlier in this read can still sit there, so send
-                 * them first. */
-                ((AsyncSocket<SSL> *) s)->uncork();
-                /* For errors, we only deliver them "at most once". We don't care if they get halfways delivered or not. */
-                us_socket_write(s, httpErrorResponses[httpErrorStatusCode].data(), (int) httpErrorResponses[httpErrorStatusCode].length());
-                us_socket_shutdown(s);
-                /* Close any socket on HTTP errors */
-                us_socket_close(s, 0, nullptr);
+                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+                    || httpResponseData->isDrainingBeforeClose()
+                    || ((AsyncSocket<SSL> *) s)->getBufferedAmount() > 0) {
+                    if (!httpContextData->onClientError) {
+                        httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
+                    }
+                } else {
+                    /* The error response below bypasses the cork buffer. Responses to
+                     * valid requests earlier in this read can still sit there, so send
+                     * them first. */
+                    ((AsyncSocket<SSL> *) s)->uncork();
+                    /* For errors, we only deliver them "at most once". We don't care if they get halfways delivered or not. */
+                    us_socket_write(s, httpErrorResponses[httpErrorStatusCode].data(), (int) httpErrorResponses[httpErrorStatusCode].length());
+                    us_socket_shutdown(s);
+                    /* Close any socket on HTTP errors */
+                    us_socket_close(s, 0, nullptr);
+                }
             }
         }
 
@@ -698,6 +707,22 @@ private:
                 return s;
             }
         }
+        if (httpResponseData->isUntilEof()) {
+            httpResponseData->clearUntilEof();
+            if (httpResponseData->inStream) {
+                us_socket_timeout(s, 0);
+                auto inStream = std::move(httpResponseData->inStream);
+                httpResponseData->inStream = nullptr;
+                inStream(reinterpret_cast<HttpResponse<SSL>*>(s), "", 0, true, httpResponseData->userData);
+                if (us_socket_is_closed(s)) {
+                    return nullptr;
+                }
+            }
+            if (s->flags.allow_half_open && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)) {
+                httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
+                return s;
+            }
+        }
         httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_RECEIVED_FIN;
         if (httpResponseData->hasIncompleteMessage() && !httpResponseData->isDrainingBeforeClose() && !httpResponseData->isUpgradeRequest) {
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_NODE_EOF_PARSE_ERROR;
@@ -707,7 +732,9 @@ private:
             && (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING);
         bool doneButBuffered = !(state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
             && asyncSocket->getBufferedAmount() > 0;
-        if (tryEndTail || doneButBuffered) {
+        bool pendingFlushing = (state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+            && (httpResponseData->onWritable != nullptr || asyncSocket->getBufferedAmount() > 0);
+        if (tryEndTail || doneButBuffered || pendingFlushing) {
             return s;
         }
         asyncSocket->uncorkWithoutSending();

@@ -87,10 +87,10 @@ const ObjectAssign = Object.assign;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const StringPrototypeToUpperCase = String.prototype.toUpperCase;
 
-function emitClientCloseNTAndComplete(self) {
+function emitClientCloseNTAndComplete(self, deferFakeSocketClose = false) {
   const wasClosed = self._closed;
   emitCloseNTAndComplete(self);
-  if (!wasClosed) {
+  if (!wasClosed && !deferFakeSocketClose) {
     const socket = self[fakeSocketSymbol];
     if (socket instanceof FakeSocket) {
       socket.emit("close");
@@ -363,6 +363,8 @@ function ClientRequest(input, options, cb) {
   let deferredFinishEmit = false;
   let pendingProxyTunnel = false;
   let agentSocket: any = undefined;
+  let agentSocketSawSession = false;
+  let agentSocketSessionReused = false;
 
   const flushDeferredSocketEvents = () => {
     if (this[kDeferredSocketEmit]) {
@@ -375,22 +377,61 @@ function ClientRequest(input, options, cb) {
     }
   };
 
-  const cleanupAgentSocket = () => {
+  const cleanupAgentSocket = (emitFakeSocketClose = false) => {
     if (!agentSocket) return;
     const s = agentSocket;
     agentSocket = undefined;
-    if (s.destroyed) return;
+    const fakeSocket = this[fakeSocketSymbol];
+    const emitFakeClose = () => {
+      if (emitFakeSocketClose && fakeSocket instanceof FakeSocket) {
+        fakeSocket.emit("close");
+      }
+    };
+    if (s.destroyed) {
+      emitFakeClose();
+      return;
+    }
     const connectionHeader = this.res?.headers?.connection;
     const serverClose =
       typeof connectionHeader === "string" && connectionHeader.toLowerCase() === "close";
     if (this[kAgent]?.keepAlive && this.shouldKeepAlive && !serverClose && !this.destroyed) {
       s.emit("free");
-      const fakeSocket = this[fakeSocketSymbol];
-      if (fakeSocket instanceof FakeSocket) {
-        fakeSocket.emit("free");
+      if (s.destroyed) {
+        s.once("close", emitFakeClose);
+      } else {
+        if (fakeSocket instanceof FakeSocket) {
+          fakeSocket.emit("free");
+        }
+        emitFakeClose();
       }
     } else if (typeof s.destroy === "function") {
-      s.destroy();
+      if (emitFakeSocketClose && fakeSocket instanceof FakeSocket) {
+        s.once("close", emitFakeClose);
+      }
+      if (
+        !agentSocketSawSession &&
+        !this.destroyed &&
+        s.encrypted &&
+        !s.isSessionReused?.() &&
+        typeof s.listenerCount === "function" &&
+        s.listenerCount("session") > 0
+      ) {
+        let settled = false;
+        const finishDestroy = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          s.removeListener("session", finishDestroy);
+          if (!s.destroyed) s.destroy();
+        };
+        const timer = setTimeout(finishDestroy, 10);
+        timer.unref?.();
+        s.once("session", finishDestroy);
+      } else {
+        s.destroy();
+      }
+    } else {
+      emitFakeClose();
     }
   };
 
@@ -471,6 +512,10 @@ function ClientRequest(input, options, cb) {
             }
           : undefined;
 
+      const hasOwnCheckServerIdentity =
+        typeof this[kAgent]?.options?.checkServerIdentity !== "function" &&
+        typeof this[kTls]?.checkServerIdentity === "function";
+
       const fetchOptions: any = {
         method,
         headers: this.getHeaders(),
@@ -480,7 +525,7 @@ function ClientRequest(input, options, cb) {
         timeout: false,
         // Disable auto gzip/deflate
         decompress: false,
-        keepalive: disableKeepalive ? false : keepalive,
+        keepalive: disableKeepalive || hasOwnCheckServerIdentity ? false : keepalive,
       };
       let keepOpen = false;
       // no body and not finished
@@ -553,6 +598,7 @@ function ClientRequest(input, options, cb) {
 
       const agent = this[kAgent];
       if (
+        !hasOwnCheckServerIdentity &&
         agent &&
         agent !== globalAgent &&
         !(agent.createConnection?.[kBuiltInHttpsCreateConnection] && agent === httpsModule().globalAgent)
@@ -617,7 +663,7 @@ function ClientRequest(input, options, cb) {
             res.socket.authorized = this[kTls]?.rejectUnauthorized !== false;
             if (typeof agentSocket?.isSessionReused === "function") {
               const sock = agentSocket;
-              res.socket.isSessionReused = () => sock.isSessionReused();
+              res.socket.isSessionReused = () => agentSocketSessionReused || sock.isSessionReused();
             } else if (typeof res.socket.isSessionReused !== "function") {
               res.socket.isSessionReused = () => false;
             }
@@ -720,7 +766,9 @@ function ClientRequest(input, options, cb) {
     };
 
     const reqOptions = {
+      ...this[kAgent]?.connectOpts,
       ...options,
+      ...this[kAgent]?.options,
       protocol: this[kProtocol],
       host,
       port: this[kPort],
@@ -787,7 +835,7 @@ function ClientRequest(input, options, cb) {
           return;
         }
         agentSocket = socket;
-        go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false, false, true);
+        go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false, false, !!agentSocket?.encrypted);
         flushDeferredSocketEvents();
       });
       this[kAgent].requests[name] ||= [];
@@ -911,11 +959,12 @@ function ClientRequest(input, options, cb) {
     }
 
     const isBuiltInHttps = !!this[kAgent]?.createConnection?.[kBuiltInHttpsCreateConnection];
+    const isGlobalHttpsAgent = isBuiltInHttps && this[kAgent] === httpsModule().globalAgent;
     const hasCustomCheckServerIdentity = typeof this[kTls]?.checkServerIdentity === "function";
     const customCreateConnection =
       typeof this[kAgent]?.createConnection === "function" &&
       this[kAgent].createConnection !== Agent.prototype.createConnection &&
-      (!isBuiltInHttps || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity);
+      (!isGlobalHttpsAgent || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity);
 
     if (customCreateConnection) {
       const agent = this[kAgent];
@@ -960,6 +1009,10 @@ function ClientRequest(input, options, cb) {
               if (s && typeof s.destroy === "function") {
                 s.destroy();
               }
+              if (agent[kFetchSession]) {
+                agent[kFetchSession].close();
+                agent[kFetchSession] = undefined;
+              }
               break;
             }
           }
@@ -976,6 +1029,7 @@ function ClientRequest(input, options, cb) {
       }
       pendingSocket = true;
       this[kPendingSocket] = true;
+      let reservedTotalSocketCount = false;
       try {
         let socket;
         let settled = false;
@@ -983,9 +1037,14 @@ function ClientRequest(input, options, cb) {
           cleanupSocket();
           onCreateConnection(err);
         };
+        const onSecureConnect = () => {
+          cleanupSocket();
+          onCreateConnection(null, socket);
+        };
         const cleanupSocket = () => {
           if (socket && typeof socket.removeListener === "function") {
             socket.removeListener("error", onSocketError);
+            socket.removeListener("secureConnect", onSecureConnect);
           }
         };
         const onCreateConnection = once((err, _socket) => {
@@ -993,7 +1052,12 @@ function ClientRequest(input, options, cb) {
           this[kPendingSocket] = false;
           settled = true;
           cleanupSocket();
+          const resolvedSocket = _socket || socket;
           if (err) {
+            if (reservedTotalSocketCount && typeof agent.totalSocketCount === "number") {
+              agent.totalSocketCount--;
+              reservedTotalSocketCount = false;
+            }
             if (name !== undefined && agent.sockets?.[name]?.length === 0) {
               delete agent.sockets[name];
             }
@@ -1001,43 +1065,71 @@ function ClientRequest(input, options, cb) {
             return;
           }
           if (this.destroyed || this.aborted) {
+            if (reservedTotalSocketCount && typeof agent.totalSocketCount === "number") {
+              agent.totalSocketCount--;
+              reservedTotalSocketCount = false;
+            }
             if (name !== undefined && agent.sockets?.[name]?.length === 0) {
               delete agent.sockets[name];
             }
-            if (_socket && typeof _socket.destroy === "function") {
-              _socket.destroy();
+            if (resolvedSocket && typeof resolvedSocket.destroy === "function") {
+              resolvedSocket.destroy();
             }
             maybeEmitClose();
             return;
           }
-          if (_socket && typeof _socket === "object") {
-            _socket._httpMessage = this;
+          if (resolvedSocket && typeof resolvedSocket === "object") {
+            resolvedSocket._httpMessage = this;
             if (name !== undefined && agent.sockets) {
               agent.sockets[name] ||= [];
-              agent.sockets[name].push(_socket);
-              if (typeof agent.totalSocketCount === "number") {
+              agent.sockets[name].push(resolvedSocket);
+              if (!reservedTotalSocketCount && typeof agent.totalSocketCount === "number") {
                 agent.totalSocketCount++;
               }
+              reservedTotalSocketCount = false;
               if (typeof agent.removeSocket === "function") {
-                installListeners(agent, _socket, reqOptions);
+                installListeners(agent, resolvedSocket, reqOptions);
               }
             }
           }
-          agentSocket = _socket;
-          go(url, undefined, false, false, true);
+          if (reservedTotalSocketCount && typeof agent.totalSocketCount === "number") {
+            agent.totalSocketCount--;
+            reservedTotalSocketCount = false;
+          }
+          agentSocket = resolvedSocket;
+          agentSocketSawSession = false;
+          agentSocketSessionReused = !!resolvedSocket?.isSessionReused?.();
+          if (resolvedSocket && typeof resolvedSocket.once === "function") {
+            resolvedSocket.once("session", () => {
+              agentSocketSawSession = true;
+            });
+          }
+          go(url, undefined, false, false, !!agentSocket?.encrypted);
           flushDeferredSocketEvents();
         });
         if (name !== undefined && agent.sockets) {
           agent.sockets[name] ||= [];
         }
+        if (typeof agent.totalSocketCount === "number") {
+          agent.totalSocketCount++;
+          reservedTotalSocketCount = true;
+        }
         socket = agent.createConnection(reqOptions, onCreateConnection);
-        if (socket && !socket[kWaitForProxyTunnel]) {
+        const isConnectingTls = !!(socket && socket.encrypted && socket.secureConnecting);
+        if (socket && !socket[kWaitForProxyTunnel] && !isConnectingTls) {
           onCreateConnection(null, socket);
         }
         if (!settled && socket && typeof socket.on === "function") {
           socket.on("error", onSocketError);
+          if (isConnectingTls && !socket[kWaitForProxyTunnel]) {
+            socket.once("secureConnect", onSecureConnect);
+          }
         }
       } catch (err) {
+        if (reservedTotalSocketCount && typeof agent.totalSocketCount === "number") {
+          agent.totalSocketCount--;
+          reservedTotalSocketCount = false;
+        }
         if (name !== undefined && agent.sockets?.[name]?.length === 0) {
           delete agent.sockets[name];
         }
@@ -1220,9 +1312,10 @@ function ClientRequest(input, options, cb) {
     maybeEmitPrefinish();
 
     if (!this._closed) {
-      process.nextTick(emitClientCloseNTAndComplete, this);
-      if (agentSocket) {
-        process.nextTick(cleanupAgentSocket);
+      const hasAgentSocket = !!agentSocket;
+      process.nextTick(emitClientCloseNTAndComplete, this, hasAgentSocket);
+      if (hasAgentSocket) {
+        process.nextTick(cleanupAgentSocket, true);
       }
     }
   };

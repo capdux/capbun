@@ -375,7 +375,7 @@ const IncomingMessagePrototype = {
       if (!isUpgraded && !isPipelined && socket && !nodeHTTPResponse.finished && shouldEmitAborted) {
         nodeHTTPResponse.abort();
       }
-      if (!isUpgraded && !isPipelined && socket && !socket.destroyed && shouldEmitAborted) {
+      if (socket && !socket.destroyed && shouldEmitAborted) {
         socket.destroy(err);
       }
     } else {

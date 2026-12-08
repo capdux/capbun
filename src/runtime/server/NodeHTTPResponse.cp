@@ -183,7 +183,7 @@ static fn getServerSocketValue(client: *NodeHTTPResponse): jsc.JSValue {
 
 static fn pauseSocket(client: *NodeHTTPResponse) {
     log("pauseSocket", {});
-    if (client.is_queued || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
+    if ((client.is_queued && client.body_read_state != .pending) || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
         return;
     }
 
@@ -192,7 +192,7 @@ static fn pauseSocket(client: *NodeHTTPResponse) {
 
 static fn resumeSocket(client: *NodeHTTPResponse) {
     log("resumeSocket", {});
-    if (client.is_queued || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.flags.paused_by_write_backpressure || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
+    if ((client.is_queued && client.body_read_state != .pending) || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.flags.paused_by_write_backpressure || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
         return;
     }
 
@@ -374,7 +374,7 @@ static fn create(
     has_body.* = req_len > 0 || request.isTransferEncoding();
 
     const is_ancient = request.isAncient();
-    const is_connection_close = is_ancient || (if (conn := request.header("connection")) conn.len == 5 else false);
+    const is_connection_close = is_ancient || request.hasConnectionClose();
 
     const response = bun.new(NodeHTTPResponse, .{
         // 1 - the HTTP response
@@ -431,6 +431,10 @@ static fn getEnded(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject): jsc
 
 static fn getFinished(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject): jsc.JSValue {
     return jsc.JSValue.jsBoolean(client.flags.request_has_completed);
+}
+
+static fn getShouldKeepAlive(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject): jsc.JSValue {
+    return jsc.JSValue.jsBoolean(!client.is_connection_close);
 }
 
 static fn getFlags(client: *const NodeHTTPResponse, _: *jsc.JSGlobalObject): jsc.JSValue {
@@ -591,6 +595,20 @@ static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlob
         .SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.SSL) }),
         .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", {}),
     };
+}
+
+static fn setCloseDelimited(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    if (client.is_queued || client.flags.upgraded || client.flags.socket_closed || client.isDone()) {
+        return .js_undefined;
+    }
+    const raw_response = client.raw_response ?? return .js_undefined;
+    const args = callframe.arguments();
+    const close_delimited = if (args.len > 0) args[0].toBoolean() else false;
+    const close_connection = if (args.len > 1) args[1].toBoolean() else false;
+    const suppress_connection_header = if (args.len > 2) args[2].toBoolean() else false;
+    * = globalObject;
+    raw_response.setCloseDelimited(close_delimited, close_connection, suppress_connection_header);
+    return .js_undefined;
 }
 
 static fn writeContinue(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -757,7 +775,9 @@ static fn onRequestComplete(client: *NodeHTTPResponse) {
     if (client.flags.request_has_completed) return;
     log("onRequestComplete", {});
     client.flags.request_has_completed = true;
-    client.poll_ref.unref(jsc.VirtualMachine.get());
+    if (!client.shouldRequestBePending()) {
+        client.poll_ref.unref(jsc.VirtualMachine.get());
+    }
 
     client.markRequestAsDoneIfNecessary();
 }
@@ -1080,10 +1100,44 @@ fn writeOrEnd(
         raw_response.clearOnWritable();
         raw_response.clearTimeout();
         _.flags.ended = true;
-        if (!state.isHttpWriteCalled() || bytes.len > 0) {
-            raw_response.end(bytes, state.isHttpConnectionClose());
+        let trailers_sob = jsc.Node.StringOrBuffer.empty;
+        if (arguments.len > 4 && !arguments[4].isUndefinedOrNull()) {
+            if (res := jsc.Node.StringOrBuffer.fromJSWithEncoding(globalObject, bun.default_allocator, arguments[4], .latin1)?) {
+                trailers_sob = res;
+            }
+        }
+        defer trailers_sob.deinit();
+        const trailers_bytes = trailers_sob.slice();
+        if (trailers_bytes.len > 0) {
+            switch (raw_response) {
+                .TCP => |r| {
+                    if (!state.isHttpWriteCalled() || bytes.len > 0) {
+                        r.endWithTrailers(bytes, trailers_bytes, state.isHttpConnectionClose());
+                    } else {
+                        r.endStreamWithTrailers(trailers_bytes, state.isHttpConnectionClose());
+                    }
+                },
+                .SSL => |r| {
+                    if (!state.isHttpWriteCalled() || bytes.len > 0) {
+                        r.endWithTrailers(bytes, trailers_bytes, state.isHttpConnectionClose());
+                    } else {
+                        r.endStreamWithTrailers(trailers_bytes, state.isHttpConnectionClose());
+                    }
+                },
+                .H3 => {
+                    if (!state.isHttpWriteCalled() || bytes.len > 0) {
+                        raw_response.end(bytes, state.isHttpConnectionClose());
+                    } else {
+                        raw_response.endStream(state.isHttpConnectionClose());
+                    }
+                },
+            }
         } else {
-            raw_response.endStream(state.isHttpConnectionClose());
+            if (!state.isHttpWriteCalled() || bytes.len > 0) {
+                raw_response.end(bytes, state.isHttpConnectionClose());
+            } else {
+                raw_response.endStream(state.isHttpConnectionClose());
+            }
         }
         _.onRequestComplete();
 
@@ -1303,7 +1357,7 @@ static fn flushHeaders(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *js
 
 static fn end(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments();
-    if (!client.flags.is_data_buffered_during_pause) { resumeSocket(client); }
+    if (client.body_read_state == .pending && !client.flags.is_data_buffered_during_pause) { resumeSocket(client); }
     return client.writeOrEnd(globalObject, arguments, callframe.this(), true);
 }
 
@@ -1569,10 +1623,22 @@ pub export fn Bun__NodeHTTPRequest__onReject(globalObject: *jsc.JSGlobalObject, 
             if (resp.body_read_ref.has) { resp.body_read_ref.unref(globalObject.bunVM()); resp.body_read_state = .done; }
             raw_response.clearOnWritable();
             raw_response.clearTimeout();
-            if (!raw_response.state().isHttpStatusCalled()) {
-                raw_response.writeStatus("500 Internal Server Error");
+            if (raw_response.state().isHttpWriteCalled()) {
+                resp.clearPendingPinnedWrite(globalObject, .zero);
+                raw_response.clearAborted();
+                if (raw_response.isParsingThis()) {
+                    resp.flags.pending_abort = true;
+                    raw_response.deferForceClose();
+                } else {
+                    resp.flags.socket_closed = true;
+                    raw_response.forceClose();
+                }
+            } else {
+                if (!raw_response.state().isHttpStatusCalled()) {
+                    raw_response.writeStatus("500 Internal Server Error");
+                }
+                raw_response.endStream(raw_response.state().isHttpConnectionClose());
             }
-            raw_response.endStream(raw_response.state().isHttpConnectionClose());
         }
 
         resp.onRequestComplete();

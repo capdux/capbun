@@ -1282,8 +1282,7 @@ fn terminate(
     }
 
     _.#paused = false;
-    _.#flags.closed = true;
-    _.#handler.decrementActiveConnections();
+    _.#flags.closing = true;
     _.websocket().close();
 
     return JSValue.js_undefined;

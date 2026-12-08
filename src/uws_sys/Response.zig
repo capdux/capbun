@@ -208,6 +208,20 @@ _ = r.markWroteContentLengthHeader();
 }
     }
 
+pub fn setCloseDelimited(self: AnyResponse, close_delimited: bool, close_connection: bool, suppress_connection_header: bool) void {
+            switch (self) {
+.TCP => |r| {
+_ = r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header);
+},
+.SSL => |r| {
+_ = r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header);
+},
+.H3 => {
+
+},
+}
+    }
+
 pub fn flushHeaders(self: AnyResponse, immediate: bool) void {
             switch (self) {
 .TCP => |r| {
@@ -766,6 +780,8 @@ pub const H3ResponsePtr = (&H3Response);
 
 extern "c" fn uws_res_mark_wrote_content_length_header(ssl: i32, res: *uws_res) callconv(.c) void;
 
+extern "c" fn uws_res_set_close_delimited(ssl: i32, res: *uws_res, close_delimited: bool, close_connection: bool, suppress_connection_header: bool) callconv(.c) void;
+
 extern "c" fn uws_res_write_mark(ssl: i32, res: *uws_res) callconv(.c) void;
 
 extern "c" fn us_socket_mark_needs_more_not_ssl(socket: *uws_res) callconv(.c) void;
@@ -783,6 +799,8 @@ extern "c" fn uws_res_send_corked(ssl: i32, res: *uws_res) callconv(.c) void;
 extern "c" fn uws_res_send_when_complete(ssl: i32, res: *uws_res) callconv(.c) void;
 
 extern "c" fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8, length: usize, close_conn: bool) callconv(.c) void;
+
+extern "c" fn uws_res_end_with_trailers(ssl: i32, res: *uws_res, data: [*]const u8, length: usize, trailers: [*]const u8, trailers_len: usize, close_conn: bool) callconv(.c) void;
 
 extern "c" fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool) callconv(.c) void;
 
@@ -839,6 +857,8 @@ extern "c" fn uws_res_on_timeout(ssl: i32, res: *uws_res, handler: ResVoidHandle
 extern "c" fn uws_res_try_end(ssl: i32, res: *uws_res, data: ?[*]const u8, length: usize, total: usize, close: bool) callconv(.c) bool;
 
 extern "c" fn uws_res_end_stream(ssl: i32, res: *uws_res, close_connection: bool) callconv(.c) void;
+
+extern "c" fn uws_res_end_stream_with_trailers(ssl: i32, res: *uws_res, trailers: [*]const u8, trailers_len: usize, close_connection: bool) callconv(.c) void;
 
 extern "c" fn uws_res_prepare_for_sendfile(ssl: i32, res: *uws_res) callconv(.c) void;
 
@@ -1129,12 +1149,24 @@ pub fn endStream(self: *@This(), close_connection: bool) void {
             _ = uws_res_end_stream(ssl_flag, self.downcast(), close_connection);
     }
 
+pub fn endWithTrailers(self: *@This(), data: []const u8, trailers: []const u8, close_connection: bool) void {
+            _ = uws_res_end_with_trailers(ssl_flag, self.downcast(), data.ptr, data.len, trailers.ptr, trailers.len, close_connection);
+    }
+
+pub fn endStreamWithTrailers(self: *@This(), trailers: []const u8, close_connection: bool) void {
+            _ = uws_res_end_stream_with_trailers(ssl_flag, self.downcast(), trailers.ptr, trailers.len, close_connection);
+    }
+
 pub fn writeMark(self: *@This()) void {
             _ = uws_res_write_mark(ssl_flag, self.downcast());
     }
 
 pub fn markWroteContentLengthHeader(self: *@This()) void {
             _ = uws_res_mark_wrote_content_length_header(ssl_flag, self.downcast());
+    }
+
+pub fn setCloseDelimited(self: *@This(), close_delimited: bool, close_connection: bool, suppress_connection_header: bool) void {
+            _ = uws_res_set_close_delimited(ssl_flag, self.downcast(), close_delimited, close_connection, suppress_connection_header);
     }
 
 pub fn markNeedsMore(self: *@This()) void {

@@ -172,9 +172,12 @@ pub fn initWithCTX(ctx: *BoringSSL.SSL_CTX, is_client: bool, handlers: Handlers)
                 _ = BoringSSL.SSL_set_connect_state(ssl);
                 if ((BoringSSL.SSL_CTX_get_verify_mode(ctx) == BoringSSL.SSL_VERIFY_NONE)) {
                     _ = BoringSSL.SSL_set_verify(ssl, BoringSSL.SSL_VERIFY_PEER, alwaysContinueVerify);
-                    if (us_get_shared_default_ca_store()) |roots| {
-                        _ = &roots;
-                        _ = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
+                    const ctx_store = BoringSSL.SSL_CTX_get_cert_store(ctx);
+                    if (((ctx_store == null) or (BoringSSL.sk_X509_OBJECT_num(BoringSSL.X509_STORE_get0_objects(ctx_store)) == 0))) {
+                        if (us_get_shared_default_ca_store()) |roots| {
+                            _ = &roots;
+                            _ = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
+                        }
                     }
                 }
             } else {

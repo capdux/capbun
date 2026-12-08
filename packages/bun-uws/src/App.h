@@ -820,9 +820,11 @@ public:
         return std::move(*this);
     }
 
-    TemplatedApp &&setFlags(bool requireHostHeader, bool useStrictMethodValidation) {
+    TemplatedApp &&setFlags(bool requireHostHeader, bool useStrictMethodValidation, bool lenientHeaders = false, bool lenientTransferEncoding = false) {
         httpContext->getSocketContextData()->flags.requireHostHeader = requireHostHeader;
         httpContext->getSocketContextData()->flags.useStrictMethodValidation = useStrictMethodValidation;
+        httpContext->getSocketContextData()->flags.lenientHeaders = lenientHeaders;
+        httpContext->getSocketContextData()->flags.lenientTransferEncoding = lenientTransferEncoding;
         return std::move(*this);
     }
 

@@ -243,24 +243,52 @@ Agent.prototype.createSocket = function createSocket(req, options, cb) {
   $debug("createConnection", name);
   options.encoding = null;
 
+  let settled = false;
+  let newSocket;
+  const onSocketError = err => {
+    cleanupSocket();
+    oncreate(err);
+  };
+  const onSecureConnect = () => {
+    cleanupSocket();
+    oncreate(null, newSocket);
+  };
+  const cleanupSocket = () => {
+    if (newSocket && typeof newSocket.removeListener === "function") {
+      newSocket.removeListener("error", onSocketError);
+      newSocket.removeListener("secureConnect", onSecureConnect);
+    }
+  };
   const oncreate = once((err, s) => {
+    settled = true;
+    cleanupSocket();
+    const resolvedSocket = s || newSocket;
     const done = cb;
     cb = undefined;
     if (err) return done(err);
     this.sockets[name] ||= [];
-    this.sockets[name].push(s);
+    this.sockets[name].push(resolvedSocket);
     this.totalSocketCount++;
     $debug("sockets", name, this.sockets[name].length, this.totalSocketCount);
-    installListeners(this, s, options);
-    done(null, s);
+    installListeners(this, resolvedSocket, options);
+    done(null, resolvedSocket);
   });
   if (this.keepAlive) {
     options.keepAlive = this.keepAlive;
     options.keepAliveInitialDelay = this.keepAliveMsecs;
   }
 
-  const newSocket = this.createConnection(options, oncreate);
-  if (newSocket && !newSocket[kWaitForProxyTunnel]) oncreate(null, newSocket);
+  newSocket = this.createConnection(options, oncreate);
+  const isConnectingTls = !!(newSocket && newSocket.encrypted && newSocket.secureConnecting);
+  if (newSocket && !newSocket[kWaitForProxyTunnel] && !isConnectingTls) {
+    oncreate(null, newSocket);
+  }
+  if (!settled && newSocket && typeof newSocket.on === "function") {
+    newSocket.on("error", onSocketError);
+    if (isConnectingTls && !newSocket[kWaitForProxyTunnel]) {
+      newSocket.once("secureConnect", onSecureConnect);
+    }
+  }
 };
 
 function normalizeServerName(options, req) {
@@ -370,7 +398,7 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
     const keys = Object.keys(this.requests);
     for (let i = 0; i < keys.length; i++) {
       const prop = keys[i];
-      if (this.sockets[prop]?.length) continue;
+      if ((this.sockets[prop]?.length || 0) >= this.maxSockets) continue;
       $debug("removeSocket, have a request with different origin, make a socket");
       req = this.requests[prop].shift();
       if (this.requests[prop].length === 0) {
@@ -399,36 +427,49 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
           cleanupSocket();
           onCreateConnection(err);
         };
+        const onSecureConnect = () => {
+          cleanupSocket();
+          onCreateConnection(null, socket);
+        };
         const cleanupSocket = () => {
           if (socket && typeof socket.removeListener === "function") {
             socket.removeListener("error", onSocketError);
+            socket.removeListener("secureConnect", onSecureConnect);
           }
         };
         const onCreateConnection = once((err, s) => {
           settled = true;
           cleanupSocket();
+          const resolvedSocket = s || socket;
           if (err) {
             if (typeof req.onSocket === "function") {
               req.onSocket(null, err);
             } else {
               handleSocketAfterProxy(err, req);
             }
+            if (this.totalSocketCount < this.maxTotalSockets) {
+              this.removeSocket(s, options);
+            }
             return;
           }
-          if (s && typeof s === "object") {
+          if (resolvedSocket && typeof resolvedSocket === "object") {
             this.sockets[targetName] ||= [];
-            this.sockets[targetName].push(s);
+            this.sockets[targetName].push(resolvedSocket);
             this.totalSocketCount++;
-            installListeners(this, s, options);
+            installListeners(this, resolvedSocket, options);
           }
-          setRequestSocket(this, req, s);
+          setRequestSocket(this, req, resolvedSocket);
         });
         socket = this.createConnection(options, onCreateConnection);
-        if (socket && !socket[kWaitForProxyTunnel]) {
+        const isConnectingTls = !!(socket && socket.encrypted && socket.secureConnecting);
+        if (socket && !socket[kWaitForProxyTunnel] && !isConnectingTls) {
           onCreateConnection(null, socket);
         }
         if (!settled && socket && typeof socket.on === "function") {
           socket.on("error", onSocketError);
+          if (isConnectingTls && !socket[kWaitForProxyTunnel]) {
+            socket.once("secureConnect", onSecureConnect);
+          }
         }
       } else {
         this.createSocket(req, options, (err, socket) => {
@@ -437,6 +478,9 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
               req.onSocket(null, err);
             } else {
               handleSocketAfterProxy(err, req);
+            }
+            if (this.totalSocketCount < this.maxTotalSockets) {
+              this.removeSocket(s, options);
             }
             return;
           }
@@ -449,6 +493,9 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
         req.onSocket(null, err);
       } else {
         handleSocketAfterProxy(err, req);
+      }
+      if (this.totalSocketCount < this.maxTotalSockets) {
+        this.removeSocket(s, options);
       }
     }
   }

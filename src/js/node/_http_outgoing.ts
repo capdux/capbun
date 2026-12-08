@@ -9,6 +9,7 @@ const {
   kAbortController,
   fakeSocketSymbol,
   headersSymbol,
+  rawHeaderNamesSymbol,
   kBodyChunks,
   kEmitState,
   ClientRequestEmitState,
@@ -214,6 +215,7 @@ const OutgoingMessagePrototype = {
     validateString(name, "name");
     var headers = (this[headersSymbol] ??= new Headers());
     headers.append(name, value);
+    (this[rawHeaderNamesSymbol] ??= Object.create(null))[name.toLowerCase()] = name;
     return this;
   },
 
@@ -262,6 +264,17 @@ const OutgoingMessagePrototype = {
   removeHeader(name) {
     validateString(name, "name");
     throwHeadersSentIfNecessary(this, "remove");
+    const lower = name.toLowerCase();
+    if (lower === "connection") {
+      this._removedConnection = true;
+    } else if (lower === "content-length") {
+      this._removedContLen = true;
+    } else if (lower === "transfer-encoding") {
+      this._removedTE = true;
+    }
+    if (this[rawHeaderNamesSymbol]) {
+      delete this[rawHeaderNamesSymbol][lower];
+    }
     const headers = this[headersSymbol];
     if (!headers) return;
     headers.delete(name);
@@ -273,6 +286,7 @@ const OutgoingMessagePrototype = {
     validateHeaderValue(name, value);
     const headers = (this[headersSymbol] ??= new Headers());
     setHeader(headers, name, value);
+    (this[rawHeaderNamesSymbol] ??= Object.create(null))[name.toLowerCase()] = name;
     return this;
   },
   setHeaders(headers) {

@@ -37,6 +37,7 @@ namespace uWS {
      * been consumed for the current chunk-size line, across packet boundaries.
      * Without this a bare "\r\n" or ";ext\r\n" would parse as size 0. */
     constexpr uint64_t STATE_HAS_HEXDIG = 1ull << (sizeof(uint64_t) * 8 - 5);//0x0800000000000000;
+    constexpr uint64_t STATE_UNTIL_EOF = 1ull << (sizeof(uint64_t) * 8 - 6);//0x0400000000000000;
     constexpr uint64_t STATE_SIZE_MASK = ~(STATE_HAS_SIZE | STATE_IS_CHUNKED | STATE_IS_CHUNKED_EXTENSION | STATE_WAITING_FOR_LF | STATE_HAS_HEXDIG);//0x07FFFFFFFFFFFFFF;
     constexpr uint64_t STATE_IS_ERROR = ~0ull;//0xFFFFFFFFFFFFFFFF;
     constexpr uint64_t STATE_IS_EXTENSION_TOO_LARGE = ~0ull - 1;

@@ -574,13 +574,13 @@ extern "C"
       uwsApp->setMaxHeadersCount(max_headers_count);
     }
   }
-  void uws_app_set_flags(int ssl, uws_app_t *app, bool require_host_header, bool use_strict_method_validation) {
+  void uws_app_set_flags(int ssl, uws_app_t *app, bool require_host_header, bool use_strict_method_validation, bool lenient_headers, bool lenient_transfer_encoding) {
     if (ssl) {
       uWS::SSLApp *uwsApp = (uWS::SSLApp *)app;
-      uwsApp->setFlags(require_host_header, use_strict_method_validation);
+      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     } else {
       uWS::App *uwsApp = (uWS::App *)app;
-      uwsApp->setFlags(require_host_header, use_strict_method_validation);
+      uwsApp->setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     }
   }
 
@@ -1215,6 +1215,24 @@ extern "C"
     }
   }
 
+  void uws_res_end_with_trailers(int ssl, uws_res_r res, const char *data, size_t length,
+                                 const char *trailers, size_t trailers_length,
+                                 bool close_connection)
+  {
+    if (ssl)
+    {
+      uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      uwsRes->clearOnWritableAndAborted();
+      uwsRes->end(stringViewFromC(data, length), close_connection, stringViewFromC(trailers, trailers_length));
+    }
+    else
+    {
+      uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      uwsRes->clearOnWritableAndAborted();
+      uwsRes->end(stringViewFromC(data, length), close_connection, stringViewFromC(trailers, trailers_length));
+    }
+  }
+
   void uws_res_end_stream(int ssl, uws_res_r res, bool close_connection)
   {
     if (ssl)
@@ -1228,6 +1246,23 @@ extern "C"
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       uwsRes->clearOnWritableAndAborted();
       uwsRes->sendTerminatingChunk(close_connection);
+    }
+  }
+
+  void uws_res_end_stream_with_trailers(int ssl, uws_res_r res, const char *trailers,
+                                        size_t trailers_length, bool close_connection)
+  {
+    if (ssl)
+    {
+      uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      uwsRes->clearOnWritableAndAborted();
+      uwsRes->sendTerminatingChunk(close_connection, stringViewFromC(trailers, trailers_length));
+    }
+    else
+    {
+      uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      uwsRes->clearOnWritableAndAborted();
+      uwsRes->sendTerminatingChunk(close_connection, stringViewFromC(trailers, trailers_length));
     }
   }
 
@@ -1295,6 +1330,28 @@ extern "C"
     } else {
       uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
       uwsRes->getHttpResponseData()->state |= uWS::HttpResponseData<false>::HTTP_WROTE_CONTENT_LENGTH_HEADER;
+    }
+  }
+
+  void uws_res_set_close_delimited(int ssl, uws_res_r res, bool close_delimited, bool close_connection, bool suppress_connection_header) {
+    if (ssl) {
+      auto *data = ((uWS::HttpResponse<true> *)res)->getHttpResponseData();
+      data->closeDelimited = close_delimited;
+      if (close_connection) {
+        data->state |= uWS::HttpResponseData<true>::HTTP_CONNECTION_CLOSE;
+      }
+      if (suppress_connection_header) {
+        data->wroteConnectionHeader = true;
+      }
+    } else {
+      auto *data = ((uWS::HttpResponse<false> *)res)->getHttpResponseData();
+      data->closeDelimited = close_delimited;
+      if (close_connection) {
+        data->state |= uWS::HttpResponseData<false>::HTTP_CONNECTION_CLOSE;
+      }
+      if (suppress_connection_header) {
+        data->wroteConnectionHeader = true;
+      }
     }
   }
 
@@ -1644,6 +1701,12 @@ extern "C"
   {
     uWS::HttpRequest *uwsReq = (uWS::HttpRequest *)res;
     return uwsReq->isAncient();
+  }
+
+  bool uws_req_has_connection_close(uws_req_t *res)
+  {
+    uWS::HttpRequest *uwsReq = (uWS::HttpRequest *)res;
+    return uwsReq->hasConnectionClose();
   }
 
   bool uws_req_has_transfer_encoding(uws_req_t *res)

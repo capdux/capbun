@@ -71,7 +71,7 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_app_any(ssl: i32, app: *uws_app_t, pattern: [*]const u8!, pattern_length: usize, handler: RouteHandler, user_data: *!?);
     fn uws_app_run(ssl: i32, app: *uws_app_t);
     fn uws_app_domain(ssl: i32, app: *uws_app_t, domain_str: [*:0]const u8);
-    fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool);
+    fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool, lenient_headers: bool, lenient_te: bool);
     fn uws_app_set_max_http_header_size(ssl: i32, app: *uws_app_t, max_sz: u64);
     fn uws_app_set_max_headers_count(ssl: i32, app: *uws_app_t, max_count: u64);
     fn uws_app_listen(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: i32, options: i32, handler: ListenHandler, user_data: *!?);
@@ -194,8 +194,8 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_destroy(ssl_flag, bun.cast(*uws_app_s, _));
         }
 
-        fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool) {
-            uws_app_set_flags(ssl_flag, bun.cast(*uws_app_t, _), require_host_header, use_strict_method_validation);
+        fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool) {
+            uws_app_set_flags(ssl_flag, bun.cast(*uws_app_t, _), require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
         }
 
         fn setMaxHTTPHeaderSize(*_, max_header_size: u64) {

@@ -41,7 +41,7 @@ extern "C" void Bun__NodeHTTPResponse_markUpgradedDisplaced(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_setQueued(void* zigResponse, bool queued);
 extern "C" void Bun__NodeHTTPResponse_onTrailer(void* response, const char* name, size_t nameLen, const char* value, size_t valueLen);
 extern "C" void Server__setIdleTimeout(EncodedJSValue, EncodedJSValue, JSC::JSGlobalObject*);
-extern "C" EncodedJSValue Server__setAppFlags(JSC::JSGlobalObject*, EncodedJSValue, bool require_host_header, bool use_strict_method_validation);
+extern "C" EncodedJSValue Server__setAppFlags(JSC::JSGlobalObject*, EncodedJSValue, bool require_host_header, bool use_strict_method_validation, uint32_t extra_flags);
 extern "C" EncodedJSValue Server__setOnClientError(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setOnTlsClientError(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
 extern "C" EncodedJSValue Server__setOnConnection(JSC::JSGlobalObject*, EncodedJSValue, EncodedJSValue);
@@ -592,7 +592,7 @@ static void writeResponseHeader(uWS::HttpResponse<isSSL>* res, const WTF::String
 }
 
 template<bool isSSL>
-static void writeFetchHeadersToUWSResponse(WebCore::FetchHeaders& headers, uWS::HttpResponse<isSSL>* res)
+static void writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, WebCore::FetchHeaders& headers, JSC::JSObject* rawNamesObj, uWS::HttpResponse<isSSL>* res)
 {
     auto& internalHeaders = headers.internalHeaders();
 
@@ -605,31 +605,25 @@ static void writeFetchHeadersToUWSResponse(WebCore::FetchHeaders& headers, uWS::
 
     for (const auto& header : internalHeaders.commonHeaders()) {
 
-        const auto& name = WebCore::httpHeaderNameString(header.key);
+        StringView name = WebCore::httpHeaderNameString(header.key);
+        String rawNameStr;
+        if (rawNamesObj && globalObject) {
+            auto& vm = globalObject->vm();
+            auto scope = DECLARE_THROW_SCOPE(vm);
+            JSValue rawNameVal = rawNamesObj->getIfPropertyExists(globalObject, JSC::Identifier::fromString(vm, name.toStringWithoutCopying().convertToASCIILowercase()));
+            RETURN_IF_EXCEPTION(scope, );
+            if (rawNameVal && rawNameVal.isString()) {
+                rawNameStr = rawNameVal.toWTFString(globalObject);
+                RETURN_IF_EXCEPTION(scope, );
+            }
+        }
         const auto& value = header.value;
 
-        // We have to tell uWS not to automatically insert a TransferEncoding or Date header.
-        // Otherwise, you get this when using Fastify;
-        //
-        // ❯ curl http://localhost:3000 --verbose
-        // *   Trying [::1]:3000...
-        // * Connected to localhost (::1) port 3000
-        // > GET / HTTP/1.1
-        // > Host: localhost:3000
-        // > User-Agent: curl/8.4.0
-        // > Accept: */*
-        // >
-        // < HTTP/1.1 200 OK
-        // < Content-Type: application/json; charset=utf-8
-        // < Content-Length: 17
-        // < Date: Sun, 06 Oct 2024 13:37:01 GMT
-        // < Transfer-Encoding: chunked
-        // <
-        //
+        bool shouldWriteMarkAfter = false;
         if (header.key == WebCore::HTTPHeaderName::ContentLength) {
             if (!(data->state & uWS::HttpResponseData<isSSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)) {
                 data->state |= uWS::HttpResponseData<isSSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER;
-                res->writeMark();
+                shouldWriteMarkAfter = true;
             }
         }
 
@@ -645,7 +639,10 @@ static void writeFetchHeadersToUWSResponse(WebCore::FetchHeaders& headers, uWS::
         if (header.key == WebCore::HTTPHeaderName::Connection && hasConnectionCloseToken(value)) {
             data->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
         }
-        writeResponseHeader<isSSL>(res, name, value);
+        writeResponseHeader<isSSL>(res, rawNameStr.isNull() ? name : StringView(rawNameStr), value);
+        if (shouldWriteMarkAfter) {
+            res->writeMark();
+        }
     }
 
     for (auto& header : internalHeaders.uncommonHeaders()) {
@@ -675,8 +672,19 @@ static bool NodeHTTPServer__writeHead(
 
     if (headersObject) {
         if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(headersObject)) {
-            writeFetchHeadersToUWSResponse<isSSL>(fetchHeaders->wrapped(), response);
+            writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), nullptr, response);
             RELEASE_AND_RETURN(scope, false);
+        }
+
+        if (auto* arr = dynamicDowncast<JSC::JSArray>(headersObject); arr && arr->length() == 2) {
+            JSValue first = arr->getIndex(globalObject, 0);
+            RETURN_IF_EXCEPTION(scope, true);
+            JSValue second = arr->getIndex(globalObject, 1);
+            RETURN_IF_EXCEPTION(scope, true);
+            if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(first)) {
+                writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), second.isObject() ? second.getObject() : nullptr, response);
+                RELEASE_AND_RETURN(scope, false);
+            }
         }
 
         if (headersObject->hasNonReifiedStaticProperties()) [[unlikely]] {
@@ -776,6 +784,7 @@ static void NodeHTTPResponse__resetForPipelineImpl(
         httpResponseData->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
     }
     httpResponseData->fromAncientRequest = fromAncientRequest;
+    httpResponseData->closeDelimited = false;
     httpResponseData->noBodyStatus = false;
     httpResponseData->wroteConnectionHeader = false;
 }
@@ -1007,6 +1016,9 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPSetCustomOptions, (JSGlobalObject * globalObject,
     JSValue callback = callFrame->uncheckedArgument(4);
     JSValue onConnectionCallback = callFrame->argumentCount() >= 6 ? callFrame->argument(5) : JSValue{};
     JSValue onTlsClientErrorCallback = callFrame->argumentCount() >= 7 ? callFrame->argument(6) : JSValue{};
+    JSValue extraFlagsValue = callFrame->argumentCount() >= 8 ? callFrame->argument(7) : JSValue{};
+    uint32_t extraFlags = extraFlagsValue ? extraFlagsValue.toUInt32(globalObject) : 0;
+    RETURN_IF_EXCEPTION(scope, {});
 
     double maxHeaderSizeNumber = maxHeaderSize.toNumber(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
@@ -1020,7 +1032,7 @@ JSC_DEFINE_HOST_FUNCTION(jsHTTPSetCustomOptions, (JSGlobalObject * globalObject,
         maxHeaderSizeInt = static_cast<uint64_t>(maxHeaderSizeNumber);
     }
 
-    Server__setAppFlags(globalObject, JSValue::encode(serverValue), requireHostHeader.toBoolean(globalObject), useStrictMethodValidation.toBoolean(globalObject));
+    Server__setAppFlags(globalObject, JSValue::encode(serverValue), requireHostHeader.toBoolean(globalObject), useStrictMethodValidation.toBoolean(globalObject), extraFlags);
     RETURN_IF_EXCEPTION(scope, {});
 
     Server__setMaxHTTPHeaderSize(globalObject, JSValue::encode(serverValue), maxHeaderSizeInt);
@@ -1242,10 +1254,10 @@ extern "C" void WebCore__FetchHeaders__toUWSResponse(WebCore::FetchHeaders* arg0
 {
     switch (kind) {
     case UWSResponseKind::TCP:
-        writeFetchHeadersToUWSResponse<false>(*arg0, reinterpret_cast<uWS::HttpResponse<false>*>(arg2));
+        writeFetchHeadersToUWSResponse<false>(nullptr, *arg0, nullptr, reinterpret_cast<uWS::HttpResponse<false>*>(arg2));
         break;
     case UWSResponseKind::SSL:
-        writeFetchHeadersToUWSResponse<true>(*arg0, reinterpret_cast<uWS::HttpResponse<true>*>(arg2));
+        writeFetchHeadersToUWSResponse<true>(nullptr, *arg0, nullptr, reinterpret_cast<uWS::HttpResponse<true>*>(arg2));
         break;
     case UWSResponseKind::H3:
         writeFetchHeadersToH3Response(*arg0, reinterpret_cast<uWS::Http3Response*>(arg2));

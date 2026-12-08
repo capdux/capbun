@@ -5763,9 +5763,54 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
   let head = null;
   let headWritten = false;
   let chunked = false;
+  let drainCallback = null;
+  let endWritePending = false;
+  let endCompleted = false;
+  let handleRef = null;
+
+  const completeEnd = h => {
+    if (endCompleted) return;
+    endCompleted = true;
+    h.finished = true;
+    socket.removeListener("drain", onSocketDrain);
+    socket.removeListener("close", onSocketClose);
+    const onwritable = h.onwritable;
+    if (onwritable) {
+      h.onwritable = null;
+      onwritable();
+    }
+    const onfinished = h.onfinished;
+    if (onfinished) {
+      h.onfinished = null;
+      onfinished();
+    }
+  };
+
+  const onSocketDrain = () => {
+    const cb = drainCallback;
+    drainCallback = null;
+    if (cb) cb();
+    if (handleRef && endWritePending && (socket.writableLength ?? 0) === 0 && !socket.writableNeedDrain) {
+      endWritePending = false;
+      completeEnd(handleRef);
+    }
+  };
+
+  const onSocketClose = () => {
+    const cb = drainCallback;
+    drainCallback = null;
+    if (cb) cb();
+    if (handleRef && endWritePending) {
+      endWritePending = false;
+      completeEnd(handleRef);
+    }
+  };
+
+  socket.on("drain", onSocketDrain);
+  socket.once("close", onSocketClose);
 
   function writeHeadToSocket(contentLength) {
-    if (headWritten) return;
+    if (headWritten) return true;
     headWritten = true;
     const statusCode = head?.statusCode ?? 200;
     let statusMessage = head?.statusMessage;
@@ -5777,10 +5822,13 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
     let hasTransferEncoding = false;
     let hasDate = false;
     let hasConnection = false;
-    const headers = head?.headers;
+    const headersArg = head?.headers;
+    const headers = Array.isArray(headersArg) ? headersArg[0] : headersArg;
+    const rawNames = Array.isArray(headersArg) ? headersArg[1] : undefined;
     if (headers) {
       for (const { 0: name, 1: value } of headers) {
-        switch (name) {
+        const lower = name.toLowerCase();
+        switch (lower) {
           case "content-length":
             hasContentLength = true;
             break;
@@ -5795,7 +5843,8 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
             hasConnection = true;
             break;
         }
-        out += `${name}: ${value}\r\n`;
+        const outName = (rawNames instanceof Map ? rawNames.get(lower) : rawNames?.[lower]) ?? name;
+        out += `${outName}: ${value}\r\n`;
       }
     }
     if (!hasContentLength && !hasTransferEncoding) {
@@ -5817,7 +5866,7 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
       }
     }
     out += "\r\n";
-    socket.write(out);
+    return socket.write(out);
   }
 
   function toBuffer(chunk, encoding) {
@@ -5828,26 +5877,30 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
 
   function writeBody(buf) {
     const length = buf ? (buf.byteLength ?? buf.length) : 0;
+    let ok = !socket.writableNeedDrain;
     if (length) {
       if (chunked) {
-        socket.write(length.toString(16) + "\r\n");
-        socket.write(buf);
-        socket.write("\r\n");
+        if (!socket.write(length.toString(16) + "\r\n")) ok = false;
+        if (!socket.write(buf)) ok = false;
+        if (!socket.write("\r\n")) ok = false;
       } else {
-        socket.write(buf);
+        if (!socket.write(buf)) ok = false;
       }
     }
-    return length;
+    return { length, ok };
   }
 
-  const handle = {
+  handleRef = {
     flags: 0,
     ended: false,
     finished: false,
     aborted: false,
-    bufferedAmount: 0,
+    get bufferedAmount() {
+      return this.finished || socket.destroyed ? 0 : (socket.writableLength ?? 0);
+    },
     shouldKeepAlive,
     onfinished: null,
+    onwritable: null,
     cork(callback) {
       return callback();
     },
@@ -5857,154 +5910,76 @@ function createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTim
     flushHeaders() {
       writeHeadToSocket(null);
     },
-    write(chunk, encoding, _callback, _strictContentLength) {
+    write(chunk, encoding, callback, _strictContentLength) {
       const buf = toBuffer(chunk, encoding);
-      writeHeadToSocket(null);
-      return writeBody(buf);
+      const headOk = writeHeadToSocket(null);
+      const { length, ok } = writeBody(buf);
+      if (!headOk || !ok || socket.writableNeedDrain || (socket.writableLength ?? 0) > 0) {
+        if (callback) drainCallback = callback;
+        return -1;
+      }
+      return length;
     },
     end(chunk, encoding, _callback, _strictContentLength) {
       if (this.ended) return 0;
       const buf = toBuffer(chunk, encoding);
       const length = buf ? (buf.byteLength ?? buf.length) : 0;
-      writeHeadToSocket(length);
-      writeBody(buf);
-      if (chunked) socket.write("0\r\n\r\n");
+      const headOk = writeHeadToSocket(length);
+      const { ok } = writeBody(buf);
+      const termOk = chunked ? socket.write("0\r\n\r\n") : true;
       this.ended = true;
-      this.finished = true;
-      const onfinished = this.onfinished;
-      if (onfinished) {
-        this.onfinished = null;
-        onfinished();
+      if (
+        !headOk ||
+        !ok ||
+        !termOk ||
+        socket.writableNeedDrain ||
+        ((socket.writableLength ?? 0) > 0 && socket.writableNeedDrain !== false)
+      ) {
+        endWritePending = true;
+      } else {
+        completeEnd(this);
       }
       return length;
     },
     abort() {
       this.aborted = true;
+      socket.removeListener("drain", onSocketDrain);
+      socket.removeListener("close", onSocketClose);
       if (!socket.destroyed) socket.destroy();
     },
   };
-  return handle;
+  return handleRef;
 }
 
-// HTTP/1.1 fallback for Http2SecureServer with `allowHTTP1: true`: parses the
-// request from the (already decrypted) TLS socket and emits 'request' with
-// http.IncomingMessage / http.ServerResponse objects, like node does by routing
-// the socket to the HTTP/1 connection listener.
+// HTTP/1.1 fallback for Http2SecureServer with `allowHTTP1: true`: delegates to
+// attachExternalSocketParser so http2 fallback shares the exact HTTP/1.1 parser,
+// backpressure, pipelining, and half-open semantics with http.Server.
 function connectionListenerHTTP1(server, socket, options) {
   const http = require("node:http");
-  const { HTTPParser } = require("node:_http_common");
-  const { kHandle: kHttp1ResponseHandle } = require("internal/http");
-  const { allMethods } = process.binding("http_parser");
+  const { attachExternalSocketParser } = require("node:_http_server");
 
   const http1Options = options.http1Options || {};
   const IncomingMessageClass = http1Options.IncomingMessage || http.IncomingMessage;
   const ServerResponseClass = http1Options.ServerResponse || http.ServerResponse;
-  const keepAliveTimeout = typeof server.keepAliveTimeout === "number" ? server.keepAliveTimeout : 5000;
 
   const connections = (server[kHttp1Connections] ??= new SafeSet());
   connections.add(socket);
   socket[kHttp1ActiveRequests] = 0;
 
-  const kOnHeadersComplete = HTTPParser.kOnHeadersComplete | 0;
-  const kOnBody = HTTPParser.kOnBody | 0;
-  const kOnMessageComplete = HTTPParser.kOnMessageComplete | 0;
-
-  const parser = new HTTPParser();
-  parser.initialize(HTTPParser.REQUEST, {});
-  if (typeof server.maxHeadersCount === "number") {
-    parser.maxHeaderPairs =
-      Number.isFinite(server.maxHeadersCount) && server.maxHeadersCount > 0 ? server.maxHeadersCount << 1 : 0;
-  }
-
-  let req = null;
-
-  parser[kOnHeadersComplete] = function onHttp1HeadersComplete(
-    versionMajor,
-    versionMinor,
-    rawHeaders,
-    methodNum,
-    url,
-    _statusCode,
-    _statusMessage,
-    upgrade,
-    shouldKeepAlive,
-  ) {
-    socket[kHttp1ActiveRequests]++;
-
-    req = new IncomingMessageClass(socket);
-    req.socket = socket;
-    req.httpVersionMajor = versionMajor;
-    req.httpVersionMinor = versionMinor;
-    req.httpVersion = `${versionMajor}.${versionMinor}`;
-    req.url = url;
-    req.method = typeof methodNum === "number" ? allMethods[methodNum] : methodNum;
-    req.upgrade = upgrade;
-    req.rawHeaders = rawHeaders;
-    const headers = {};
-    for (let i = 0; i < rawHeaders.length; i += 2) {
-      const name = rawHeaders[i].toLowerCase();
-      const value = rawHeaders[i + 1];
-      const existing = headers[name];
-      if (existing === undefined) {
-        headers[name] = name === "set-cookie" ? [value] : value;
-      } else if (name === "set-cookie") {
-        existing.push(value);
-      } else if (name !== "content-length" && name !== "host") {
-        headers[name] = `${existing}, ${value}`;
-      }
-    }
-    req.headers = headers;
-    // The body is fed by the parser callbacks below; reading just resumes the socket.
-    req._read = function (_size) {
-      if (socket.readable) socket.resume();
-    };
-
-    const res = new ServerResponseClass(req);
-    const handle = createHttp1FallbackResponseHandle(socket, shouldKeepAlive, keepAliveTimeout);
-    handle.onfinished = function () {
-      socket[kHttp1ActiveRequests] = Math.max(0, (socket[kHttp1ActiveRequests] || 1) - 1);
-      if (!shouldKeepAlive && !socket.destroyed) {
-        socket.end();
-      }
-    };
-    res[kHttp1ResponseHandle] = handle;
-    res.assignSocket(socket);
-
-    server.emit("request", req, res);
-    return 0;
-  };
-  parser[kOnBody] = function onHttp1Body(chunk) {
-    if (req && !req._dumped) req.push(chunk);
-  };
-  parser[kOnMessageComplete] = function onHttp1MessageComplete() {
-    if (req) {
-      req.complete = true;
-      req.push(null);
-    }
-  };
-
-  socket.on("data", data => {
-    const ret = parser.execute(data);
-    if (ret instanceof Error) {
-      if (!server.emit("clientError", ret, socket)) {
-        if ((ret as any).code === "HPE_HEADER_OVERFLOW") {
-          socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n");
-        } else {
-          socket.destroy(ret);
-        }
-      }
-    }
+  attachExternalSocketParser(server, socket, {
+    IncomingMessage: IncomingMessageClass,
+    ServerResponse: ServerResponseClass,
+    onRequestStart: s => {
+      s[kHttp1ActiveRequests] = (s[kHttp1ActiveRequests] || 0) + 1;
+    },
+    onRequestEnd: s => {
+      s[kHttp1ActiveRequests] = Math.max(0, (s[kHttp1ActiveRequests] || 1) - 1);
+    },
   });
-  socket.on("error", function onHttp1SocketError(error) {
-    if (!server.emit("clientError", error, socket)) {
-      this.destroy(error);
-    }
-  });
+
   socket.once("close", () => {
+    socket[kHttp1ActiveRequests] = 0;
     connections.delete(socket);
-    try {
-      parser.close();
-    } catch {}
   });
 }
 

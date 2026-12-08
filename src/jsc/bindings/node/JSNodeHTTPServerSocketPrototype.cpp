@@ -7,6 +7,7 @@
 #include <JavaScriptCore/JSCJSValueInlines.h>
 #include <openssl/ssl.h>
 #include <wtf/text/WTFString.h>
+#include <bun-uws/src/App.h>
 
 extern "C" EncodedJSValue us_socket_buffered_js_write(void* socket, bool is_ssl, bool ended, us_socket_stream_buffer_t* streamBuffer, JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue data, JSC::EncodedJSValue encoding);
 extern "C" uint64_t uws_res_get_remote_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
@@ -318,8 +319,19 @@ JSC_DEFINE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnData, (JSC::JSGlobalObjec
     auto* thisObject = uncheckedDowncast<JSNodeHTTPServerSocket>(JSC::JSValue::decode(thisValue));
     JSValue value = JSC::JSValue::decode(encodedValue);
 
+    auto setHasSocketDataCallback = [&](bool hasCallback) {
+        if (thisObject->socket && !thisObject->upgraded && !us_socket_is_closed(thisObject->socket)) {
+            if (thisObject->is_ssl) {
+                reinterpret_cast<uWS::HttpResponseData<true>*>(us_socket_ext(thisObject->socket))->hasSocketDataCallback = hasCallback;
+            } else {
+                reinterpret_cast<uWS::HttpResponseData<false>*>(us_socket_ext(thisObject->socket))->hasSocketDataCallback = hasCallback;
+            }
+        }
+    };
+
     if (value.isUndefined() || value.isNull()) {
         thisObject->functionToCallOnData.clear();
+        setHasSocketDataCallback(false);
         return true;
     }
 
@@ -328,6 +340,7 @@ JSC_DEFINE_CUSTOM_SETTER(jsNodeHttpServerSocketSetterOnData, (JSC::JSGlobalObjec
     }
 
     thisObject->functionToCallOnData.set(vm, thisObject, value.getObject());
+    setHasSocketDataCallback(true);
     return true;
 }
 

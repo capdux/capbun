@@ -1188,8 +1188,7 @@ pub fn terminate(self: *ServerWebSocket, _: *jsc.JSGlobalObject, _: *jsc.CallFra
             return JSValue.js_undefined;
         }
         self.@"#paused" = false;
-        self.@"#flags".closed = true;
-        _ = self.@"#handler".decrementActiveConnections();
+        self.@"#flags".closing = true;
         _ = self.websocket().close();
         return JSValue.js_undefined;
 }

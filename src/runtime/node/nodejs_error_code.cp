@@ -975,6 +975,7 @@ pub enum Code {
     /// Transfer-Encoding: chunked allows the server to maintain an HTTP persistent connection for dynamically generated content. In this case, the Content-Length HTTP header cannot be used.
     /// Use Content-Length or Transfer-Encoding: chunked.
     HPE_UNEXPECTED_CONTENT_LENGTH,
+    HPE_INVALID_CONTENT_LENGTH,
 
     /// History
     /// A module file could not be resolved while attempting a require() or import operation.

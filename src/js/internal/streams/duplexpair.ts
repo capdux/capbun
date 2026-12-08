@@ -37,8 +37,8 @@ class DuplexSide extends Duplex {
     if (chunk.length === 0) {
       process.nextTick(callback);
     } else {
-      this.#otherSide.push(chunk);
       this.#otherSide[kCallback] = callback;
+      this.#otherSide.push(chunk);
     }
   }
 

@@ -246,7 +246,7 @@ Agent.prototype.getName = function getName(options = {}) {
     name += `:secureContext=${getObjectId(options.secureContext)}`;
   }
   if (hasCustomCheckServerIdentity(this, options)) {
-    name += `:checkServerIdentity=${nextCheckServerIdentityId++}`;
+    name += `:checkServerIdentity=${typeof options === "object" && options !== null ? getObjectId(options) : nextCheckServerIdentityId++}`;
   }
 
   return name;
@@ -489,7 +489,7 @@ function createConnection(...args) {
   const tunnelConfig = getTunnelConfigForProxiedHttps(this, options);
 
   if (tunnelConfig === null) {
-    socket = cb ? require("node:tls").connect(options, cb) : require("node:tls").connect(options);
+    socket = cb ? require("node:tls").connect(options, () => cb(null, socket)) : require("node:tls").connect(options);
     if (customCheckServerIdentity) {
       socket[kHasCustomCheckServerIdentity] = true;
     } else if (options._agentKey && typeof this?._cacheSession === "function") {
@@ -534,7 +534,11 @@ function createConnection(...args) {
     if (this[kProxyConfig].protocol === "http:") {
       socket = require("node:net").connect(connectOptions, onProxyConnection);
     } else {
-      socket = require("node:tls").connect(connectOptions, onProxyConnection);
+      const tls = require("node:tls");
+      if (connectOptions.ca === undefined) {
+        connectOptions.ca = tls.getCACertificates("default");
+      }
+      socket = tls.connect(connectOptions, onProxyConnection);
     }
 
     socket.on("error", onError);

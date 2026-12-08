@@ -164,7 +164,7 @@ extern "c" fn uws_app_run(ssl: i32, app: *uws_app_t) callconv(.c) void;
 
 extern "c" fn uws_app_domain(ssl: i32, app: *uws_app_t, domain_str: [*:0]const u8) callconv(.c) void;
 
-extern "c" fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool) callconv(.c) void;
+extern "c" fn uws_app_set_flags(ssl: i32, app: *uws_app_t, require_host: bool, strict_method: bool, lenient_headers: bool, lenient_te: bool) callconv(.c) void;
 
 extern "c" fn uws_app_set_max_http_header_size(ssl: i32, app: *uws_app_t, max_sz: u64) callconv(.c) void;
 
@@ -313,8 +313,8 @@ pub fn destroy(self: *@This()) void {
             _ = uws_app_destroy(ssl_flag, bun.cast(*uws_app_s, self));
     }
 
-pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_validation: bool) void {
-            _ = uws_app_set_flags(ssl_flag, bun.cast(*uws_app_t, self), require_host_header, use_strict_method_validation);
+pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool) void {
+            _ = uws_app_set_flags(ssl_flag, bun.cast(*uws_app_t, self), require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     }
 
 pub fn setMaxHTTPHeaderSize(self: *@This(), max_header_size: u64) void {

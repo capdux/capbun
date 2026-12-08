@@ -1200,6 +1200,12 @@ static void ssl_trigger_handshake(struct us_socket_t *s, int success) {
   s->ssl_handshake_state = HANDSHAKE_COMPLETED;
   struct us_bun_verify_error_t verify_error = us_internal_ssl_verify_error(s);
   us_dispatch_handshake(s, success, verify_error);
+  if (success && !us_socket_is_closed(s) && s_ssl(s) != NULL &&
+      !us_internal_ssl_is_shut_down(s) && SSL_is_server(s_ssl(s)) &&
+      SSL_version(s_ssl(s)) >= TLS1_3_VERSION) {
+    ssl_set_loop_data(s);
+    SSL_write(s_ssl(s), "", 0);
+  }
 }
 
 static void ssl_trigger_handshake_econnreset(struct us_socket_t *s) {

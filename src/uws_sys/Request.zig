@@ -145,6 +145,10 @@ pub fn isAncient(self: *Request) bool {
             return uws_req_is_ancient(self);
     }
 
+pub fn hasConnectionClose(self: *Request) bool {
+            return uws_req_has_connection_close(self);
+    }
+
 pub fn isTransferEncoding(self: *Request) bool {
             return uws_req_has_transfer_encoding(self);
     }
@@ -237,6 +241,8 @@ pub fn parameter(self: *Request, index: u16) []const u8 {
 
 
 extern "c" fn uws_req_is_ancient(res: *Request) callconv(.c) bool;
+
+extern "c" fn uws_req_has_connection_close(res: *Request) callconv(.c) bool;
 
 extern "c" fn uws_req_has_transfer_encoding(res: *Request) callconv(.c) bool;
 

@@ -139,6 +139,10 @@ export default [
         fn: "activatePipeline",
         length: 0,
       },
+      setCloseDelimited: {
+        fn: "setCloseDelimited",
+        length: 3,
+      },
       setClosed: {
         fn: "setClosed",
         length: 0,
@@ -197,6 +201,9 @@ export default [
       },
       finished: {
         getter: "getFinished",
+      },
+      shouldKeepAlive: {
+        getter: "getShouldKeepAlive",
       },
       hasBody: {
         getter: "getHasBody",

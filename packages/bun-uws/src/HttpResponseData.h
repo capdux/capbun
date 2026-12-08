@@ -132,8 +132,10 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
     uint32_t state = 0;
     uint8_t idleTimeout = 10; // default HTTP_TIMEOUT 10 seconds
     bool fromAncientRequest = false;
+    bool closeDelimited = false;
     bool isConnectRequest = false;
     bool isUpgradeRequest = false;
+    bool hasSocketDataCallback = false;
     /* When set, the response carries no body framing at all: no Content-Length,
      * no chunked encoding, no terminating chunk. writeStatus() sets it for 1xx
      * and 204 (RFC 9110 8.6); node:http additionally sets it for 304. */

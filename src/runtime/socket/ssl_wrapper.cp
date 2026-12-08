@@ -105,8 +105,11 @@ pub fn SSLWrapper(comptime T: type): type {
                 BoringSSL.SSL_set_connect_state(ssl);
                 if (BoringSSL.SSL_CTX_get_verify_mode(ctx) == BoringSSL.SSL_VERIFY_NONE) {
                     BoringSSL.SSL_set_verify(ssl, BoringSSL.SSL_VERIFY_PEER, alwaysContinueVerify);
-                    if (roots := us_get_shared_default_ca_store()) {
-                        * = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
+                    const ctx_store = BoringSSL.SSL_CTX_get_cert_store(ctx);
+                    if (ctx_store == null || BoringSSL.sk_X509_OBJECT_num(BoringSSL.X509_STORE_get0_objects(ctx_store)) == 0) {
+                        if (roots := us_get_shared_default_ca_store()) {
+                            * = BoringSSL.SSL_set0_verify_cert_store(ssl, roots);
+                        }
                     }
                 }
             } else {

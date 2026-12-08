@@ -73,6 +73,7 @@ const eofInProgress = Symbol("eofInProgress");
 const fakeSocketSymbol = Symbol("fakeSocket");
 const firstWriteSymbol = Symbol("firstWrite");
 const headersSymbol = Symbol("headers");
+const rawHeaderNamesSymbol = Symbol("rawHeaderNames");
 const isTlsSymbol = Symbol("is_tls");
 const kHandle = Symbol("handle");
 const kRealListen = Symbol("kRealListen");
@@ -527,6 +528,7 @@ export {
   hasServerResponseFinished,
   headerStateSymbol,
   headersSymbol,
+  rawHeaderNamesSymbol,
   headersTuple,
   isAbortError,
   isTlsSymbol,

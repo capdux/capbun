@@ -411,7 +411,7 @@ const SocketHandlers: SocketHandler = {
     } else {
       self.authorized = true;
     }
-    self.emit("secureConnect", verifyError);
+    self.emit("secureConnect");
     self.removeListener("end", onConnectEnd);
   },
   timeout(socket) {
@@ -631,7 +631,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     server.emit("secureConnection", self);
     // after secureConnection event we emmit secure and secureConnect
     self.emit("secure", self);
-    self.emit("secureConnect", verifyError);
+    self.emit("secureConnect");
     if (server.pauseOnConnect) {
       self.pause();
     } else {
@@ -698,15 +698,15 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (self.pauseOnConnect) {
       self.pause();
     }
+    const options = self[bunTLSConnectOptions];
+    if (options) {
+      const { session } = options;
+      if (session) {
+        self.setSession(session);
+      }
+    }
     if (self[kupgraded]) {
       self.connecting = false;
-      const options = self[bunTLSConnectOptions];
-      if (options) {
-        const { session } = options;
-        if (session) {
-          self.setSession(session);
-        }
-      }
       SocketHandlers2.drain!(socket);
     }
   },
@@ -834,7 +834,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     } else {
       self.authorized = true;
     }
-    self.emit("secureConnect", verifyError);
+    self.emit("secureConnect");
     self.removeListener("end", onConnectEnd);
   },
   session(socket, session) {
@@ -1297,8 +1297,8 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
     }
     return;
   }
-  if (!upgradeDuplex && handle) {
-    upgradeDuplex = isNamedPipeSocket(handle);
+  if (!upgradeDuplex && (connection.encrypted || (handle && isNamedPipeSocket(handle)))) {
+    upgradeDuplex = true;
   }
   const options = { data: { self, req: { oncomplete: afterConnect } }, tls, socket: self[khandlers], isServer: false };
   try {

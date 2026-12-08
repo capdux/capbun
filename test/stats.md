@@ -24,7 +24,11 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-08 Batch 1180–1318 实测新增转绿与显式冻结（`debug` 实测，累计 `1,944` 绿 + `345` 冻结 = `2,289 / 2,339 (97.9%)`，剩余 `50`）**：
+- **2026-12-08 Batch 1180–1384 实测新增转绿与显式冻结（`debug` 实测，累计 `1,948` 绿 + `345` 冻结 = `2,293 / 2,339 (98.0%)`，剩余 `46`）**：
+  - `test/js/node/http/node-http-backpressure.test.ts` (83 pass, 0 fail, `debug` 62.89s)
+  - `test/js/node/http/node-https-agent-checkserveridentity-reuse.test.ts` (30 pass, 0 fail, `debug` 17.95s)
+  - `test/js/node/http/node-http-transfer-encoding.test.ts` (118 pass, 0 fail, `debug` 15.67s)
+  - `test/js/node/http/node-http-displaced-response.test.ts` (20 pass, 0 fail, `debug` 10.56s)
   - `test/js/node/http/node-http-server-socket-end-drain.test.ts` (45 pass, 0 fail, `debug` 12.52s)
   - `test/js/node/http/node-http-server-abort-events.test.ts` (106 pass, 0 fail, `debug` 15.27s)
   - `test/js/bun/jsonc/json-test-suite.test.ts` (319 pass, 0 fail, `debug` 13s)

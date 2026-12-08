@@ -4,6 +4,7 @@ struct DerefGuard { s: *bun.String!, ~init() { unsafe { _.s.deref(); } } }
 
 @c {
     fn uws_req_is_ancient(res: *Request): bool;
+    fn uws_req_has_connection_close(res: *Request): bool;
     fn uws_req_has_transfer_encoding(res: *Request): bool;
     fn uws_req_get_yield(res: *Request): bool;
     fn uws_req_set_yield(res: *Request, yield: bool);
@@ -58,6 +59,7 @@ export enum AnyRequest {
 
 export @opaque class Request {
     pub fn isAncient(*_): bool { return uws_req_is_ancient(_); }
+    pub fn hasConnectionClose(*_): bool { return uws_req_has_connection_close(_); }
     pub fn isTransferEncoding(*_): bool { return uws_req_has_transfer_encoding(_); }
     pub fn getYield(*_): bool { return uws_req_get_yield(_); }
     pub fn setYield(*_, yield: bool) { uws_req_set_yield(_, yield); }

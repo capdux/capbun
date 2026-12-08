@@ -37,7 +37,7 @@ fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val
 comptime {
     _ = &Server__setIdleTimeout;
     _ = NodeHTTPResponse.create;
-    _ = @export((&jsc.host_fn.wrap4(Server__setAppFlags_)), .{ .name = "Server__setAppFlags" });
+    _ = @export((&jsc.host_fn.wrap5(Server__setAppFlags_)), .{ .name = "Server__setAppFlags" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnClientError_)), .{ .name = "Server__setOnClientError" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnTlsClientError_)), .{ .name = "Server__setOnTlsClientError" });
     _ = @export((&jsc.host_fn.wrap3(Server__setOnConnection_)), .{ .name = "Server__setOnConnection" });
@@ -1728,10 +1728,10 @@ pub fn setIdleTimeout(self: *@This(), seconds: c_uint) void {
             self.config.idleTimeout = @truncate(@min(seconds, 255));
     }
 
-pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_validation: bool) void {
+pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool) void {
             if (self.app) |app| {
                 _ = &app;
-                _ = app.setFlags(require_host_header, use_strict_method_validation);
+                _ = app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
             }
     }
 
@@ -3502,11 +3502,24 @@ _ = vm.uncaughtException(globalThis, err, (http_result == .rejection));
                 if ((((((!node_response.flags.upgraded) and (!node_response.flags.socket_destroyed)) and (!node_response.flags.pending_abort)) and (!node_response.flags.socket_closed)) and (node_response.raw_response != null))) {
                     const raw_response = node_response.raw_response.?;
                     if (((!node_response.flags.request_has_completed) and raw_response.state().isResponsePending())) {
-                        if (raw_response.state().isHttpStatusCalled()) {
-                            _ = raw_response.writeStatus("500 Internal Server Error");
-                            _ = raw_response.endWithoutBody(true);
+                        if (raw_response.state().isHttpWriteCalled()) {
+                            _ = node_response.clearPendingPinnedWrite(globalThis, .zero);
+                            _ = raw_response.clearOnData();
+                            _ = raw_response.clearOnWritable();
+                            _ = raw_response.clearTimeout();
+                            _ = raw_response.clearAborted();
+                            if (raw_response.isParsingThis()) {
+                                node_response.flags.pending_abort = true;
+                                _ = raw_response.deferForceClose();
+                            } else {
+                                node_response.flags.socket_closed = true;
+                                _ = raw_response.forceClose();
+                            }
                         } else {
-                            _ = raw_response.endStream(true);
+                            if ((!raw_response.state().isHttpStatusCalled())) {
+                                _ = raw_response.writeStatus("500 Internal Server Error");
+                            }
+                            _ = raw_response.endWithoutBody(true);
                         }
                     }
                 }
@@ -4903,37 +4916,39 @@ pub fn Server__setOnConnection_(globalThis: *jsc.JSGlobalObject, server: jsc.JSV
         return JSValue.js_undefined;
 }
 
-pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, require_host_header: bool, use_strict_method_validation: bool) bun.JSError!jsc.JSValue {
+pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, require_host_header: bool, use_strict_method_validation: bool, extra_flags: u32) bun.JSError!jsc.JSValue {
         if ((!server.isObject())) {
             return globalThis.throw("Failed to set requireHostHeader: The 'this' value is not a Server.", .{});
         }
+        const lenient_headers = ((extra_flags & 1) != 0);
+        const lenient_transfer_encoding = ((extra_flags & 2) != 0);
         if (server.as(HTTPServer)) |srv| {
             _ = &srv;
             if ((!srv.config.is_node_http)) {
                 return JSValue.js_undefined;
             }
-            _ = srv.setFlags(require_host_header, use_strict_method_validation);
+            _ = srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
         } else {
             if (server.as(HTTPSServer)) |srv| {
                 _ = &srv;
                 if ((!srv.config.is_node_http)) {
                     return JSValue.js_undefined;
                 }
-                _ = srv.setFlags(require_host_header, use_strict_method_validation);
+                _ = srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
             } else {
                 if (server.as(DebugHTTPServer)) |srv| {
                     _ = &srv;
                     if ((!srv.config.is_node_http)) {
                         return JSValue.js_undefined;
                     }
-                    _ = srv.setFlags(require_host_header, use_strict_method_validation);
+                    _ = srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
                 } else {
                     if (server.as(DebugHTTPSServer)) |srv| {
                         _ = &srv;
                         if ((!srv.config.is_node_http)) {
                             return JSValue.js_undefined;
                         }
-                        _ = srv.setFlags(require_host_header, use_strict_method_validation);
+                        _ = srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
                     } else {
                         return globalThis.throw("Failed to set timeout: The 'this' value is not a Server.", .{});
                     }

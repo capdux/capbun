@@ -955,9 +955,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config.idleTimeout = @truncate(@min(seconds, 255));
         }
 
-        pub fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool) {
+        pub fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool) {
             if (app := _.app) {
-                app.setFlags(require_host_header, use_strict_method_validation);
+                app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
             }
         }
 
@@ -2672,11 +2672,24 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         if (!node_response.flags.upgraded && !node_response.flags.socket_destroyed && !node_response.flags.pending_abort && !node_response.flags.socket_closed && node_response.raw_response != null) {
                             const raw_response = node_response.raw_response.?;
                             if (!node_response.flags.request_has_completed && raw_response.state().isResponsePending()) {
-                                if (raw_response.state().isHttpStatusCalled()) {
-                                    raw_response.writeStatus("500 Internal Server Error");
-                                    raw_response.endWithoutBody(true);
+                                if (raw_response.state().isHttpWriteCalled()) {
+                                    node_response.clearPendingPinnedWrite(globalThis, .zero);
+                                    raw_response.clearOnData();
+                                    raw_response.clearOnWritable();
+                                    raw_response.clearTimeout();
+                                    raw_response.clearAborted();
+                                    if (raw_response.isParsingThis()) {
+                                        node_response.flags.pending_abort = true;
+                                        raw_response.deferForceClose();
+                                    } else {
+                                        node_response.flags.socket_closed = true;
+                                        raw_response.forceClose();
+                                    }
                                 } else {
-                                    raw_response.endStream(true);
+                                    if (!raw_response.state().isHttpStatusCalled()) {
+                                        raw_response.writeStatus("500 Internal Server Error");
+                                    }
+                                    raw_response.endWithoutBody(true);
                                 }
                             }
                         }
@@ -4312,23 +4325,26 @@ pub fn Server__setOnConnection_(globalThis: *jsc.JSGlobalObject, server: jsc.JSV
     return JSValue.js_undefined;
 }
 
-pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, require_host_header: bool, use_strict_method_validation: bool) : bun.JSError!jsc.JSValue {
+pub fn Server__setAppFlags_(globalThis: *jsc.JSGlobalObject, server: jsc.JSValue, require_host_header: bool, use_strict_method_validation: bool, extra_flags: u32) : bun.JSError!jsc.JSValue {
     if (!server.isObject()) {
         return globalThis.throw("Failed to set requireHostHeader: The 'this' value is not a Server.", .{});
     }
 
+    const lenient_headers = (extra_flags & 1) != 0;
+    const lenient_transfer_encoding = (extra_flags & 2) != 0;
+
     if (srv := server.as(HTTPServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     } else if (srv := server.as(HTTPSServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     } else if (srv := server.as(DebugHTTPServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     } else if (srv := server.as(DebugHTTPSServer)) {
         if (!srv.config.is_node_http) return JSValue.js_undefined;
-        srv.setFlags(require_host_header, use_strict_method_validation);
+        srv.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding);
     } else {
         return globalThis.throw("Failed to set timeout: The 'this' value is not a Server.", .{});
     }
@@ -4383,7 +4399,7 @@ pub fn Server__setMaxHeadersCount_(globalThis: *jsc.JSGlobalObject, server: jsc.
 comptime {
     * = Server__setIdleTimeout;
     * = NodeHTTPResponse.create;
-    @export(&jsc.host_fn.wrap4(Server__setAppFlags_), .{ .name = "Server__setAppFlags" });
+    @export(&jsc.host_fn.wrap5(Server__setAppFlags_), .{ .name = "Server__setAppFlags" });
     @export(&jsc.host_fn.wrap3(Server__setOnClientError_), .{ .name = "Server__setOnClientError" });
     @export(&jsc.host_fn.wrap3(Server__setOnTlsClientError_), .{ .name = "Server__setOnTlsClientError" });
     @export(&jsc.host_fn.wrap3(Server__setOnConnection_), .{ .name = "Server__setOnConnection" });
