@@ -498,6 +498,16 @@ private:
         /* Mark that we are no longer parsing Http */
         httpContextData->flags.isParsingHttp = false;
         httpContextData->parsingSocket = nullptr;
+        if (httpResponseData->pendingForceClose && !us_socket_is_closed((us_socket_t *) s)) {
+            httpResponseData->inStream = nullptr;
+            httpResponseData->onWritable = nullptr;
+            httpResponseData->onAborted = nullptr;
+            us_socket_timeout((us_socket_t *) s, 0);
+            us_socket_unref((us_socket_t *) s);
+            ((AsyncSocket<SSL> *) s)->uncork();
+            us_socket_close((us_socket_t *) s, 0, nullptr);
+            return (us_socket_t *) s;
+        }
         /* If we got fullptr that means the parser wants us to close the socket from error (same as calling the errorHandler) */
         if (httpErrorStatusCode) {
             if(httpContextData->onClientError) {
@@ -544,7 +554,8 @@ private:
 
             /* We need to check if we should close this socket here now */
             if (httpResponseData->shouldCloseConnection()) {
-                if (!(s->flags.allow_half_open && (httpResponseData->inStream != nullptr || httpResponseData->hasIncompleteMessage()))) {
+                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE)
+                    || !(s->flags.allow_half_open && (httpResponseData->inStream != nullptr || httpResponseData->hasIncompleteMessage()))) {
                     if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
                         if (((AsyncSocket<SSL> *) s)->getBufferedAmount() == 0) {
                             ((AsyncSocket<SSL> *) s)->shutdown();

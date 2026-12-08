@@ -1601,3 +1601,8 @@
 
 - **[2026-12-08 11:28] Batch 1290R–1294 里程碑（`jsonc` + `json-test-suite` 369/369 全绿，累计 `1,942` 绿 + `345` 冻结 = `2,287 / 2,339 (97.8%)`，剩余 `52`）**：
   - `test/js/bun/jsonc/jsonc.test.ts`（**50 pass, 0 fail**）与 `test/js/bun/jsonc/json-test-suite.test.ts`（**319 pass, 0 fail**）：`src/interchange/json.cp` `validateJSONCTrailing` 恢复非空白/非注释尾随字符 `break;`，同时在 `parseJSONC` 对 `expr.data == .e_number` 紧邻非空白/非分隔符字符（如 `"2@"`）拦截报 `SyntaxError`（保留 `"1]"` 合法），369/369 全绿并入库 `test/stats.md`。
+
+- **[2026-12-08 12:08] Batch 1282R–1304 里程碑（`node-http-server-abort-events` 106/106 全绿，累计 `1,943` 绿 + `345` 冻结 = `2,288 / 2,339 (97.8%)`，剩余 `51`）**：
+  - `test/js/node/http/node-http-server-abort-events.test.ts`：**106 pass, 0 fail**（15.27s，已入库 `test/stats.md`）：
+    - `Batch 1284A` + `Batch 1297A` + `Batch 1301A` + 主智能体联合修复：`uWS::HttpResponse` `isParsingThis()` / `deferForceClose()`（解析同 tick 内延迟强关以保同包请求体分片交付，解析完成后再关闭）、`NodeHTTPResponse.cp` `pending_abort` / `socket_destroyed` / `forceClose()`（消除 `endWithoutBody(true)` 38B 响应与 `server.cp` / `onReject` 异常写 500）、`HttpContext.h:557` `HTTP_CONNECTION_CLOSE` 绕过 `allow_half_open` 半关闭阻断，及 `_http_server.ts` `#onClose` / `#onCloseForDestroy` / `ServerResponse.end` / `destroy()` 时序。
+  - **进程测试核查（`Batch 1296R`）**：确认 `test/js/node/process/process.test.js` `signal`（5/5）与 `seteuid`（33s）全部通过，仅余 4 项 `v1.4.4` 版本/ICU/宿主 Node/JSC 启动 Eden 阈值环境差异。

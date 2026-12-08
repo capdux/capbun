@@ -14,6 +14,7 @@
 #include <bun-uws/src/App.h>
 
 extern "C" void Bun__NodeHTTPResponse_setClosed(void* zigResponse);
+extern "C" void Bun__NodeHTTPResponse_setSocketDestroyed(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_onClose(void* zigResponse, JSC::EncodedJSValue jsValue);
 extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_markUpgradedDisplaced(void* zigResponse);
@@ -88,8 +89,24 @@ void JSNodeHTTPServerSocket::close()
     if (socket) {
         if (!upgraded && !us_socket_is_closed(socket) && !us_socket_is_shut_down(socket)) {
             if (is_ssl) {
+                auto* res = reinterpret_cast<uWS::HttpResponse<true>*>(socket);
+                if (res->isParsingThis()) {
+                    if (auto* resp = this->currentResponseObject.get(); resp != nullptr && resp->m_ctx != nullptr) {
+                        Bun__NodeHTTPResponse_setSocketDestroyed(resp->m_ctx);
+                    }
+                    res->deferForceClose();
+                    return;
+                }
                 flushPartialResponseBeforeClose<true>(socket);
             } else {
+                auto* res = reinterpret_cast<uWS::HttpResponse<false>*>(socket);
+                if (res->isParsingThis()) {
+                    if (auto* resp = this->currentResponseObject.get(); resp != nullptr && resp->m_ctx != nullptr) {
+                        Bun__NodeHTTPResponse_setSocketDestroyed(resp->m_ctx);
+                    }
+                    res->deferForceClose();
+                    return;
+                }
                 flushPartialResponseBeforeClose<false>(socket);
             }
         }

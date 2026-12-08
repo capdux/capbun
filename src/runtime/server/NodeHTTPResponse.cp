@@ -54,7 +54,9 @@ pub @packed(u16) struct Flags {
     /// Did we receive the last chunk of data during pause?
     is_data_buffered_during_pause_last: bool = false,
     paused_by_write_backpressure: bool = false,
-    _padding: u7 = 0,
+    pending_abort: bool = false,
+    socket_destroyed: bool = false,
+    _padding: u5 = 0,
 
     /// Did the user end the request?
     fn isRequestedCompletedOrEnded(): bool {
@@ -302,16 +304,24 @@ static fn dumpRequestBody(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobal
         client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
     }
     const had_pending_body = client.body_read_ref.has || client.body_read_state == .pending;
-    if (!client.flags.request_has_completed) {
-        client.clearOnDataCallback(thisValue, globalObject);
-    }
     if (had_pending_body) {
-        const had_ref = client.body_read_ref.has;
-        resumeSocket(client);
-        client.body_read_ref.unref(globalObject.bunVM());
-        client.body_read_state = .done;
-        if (had_ref) {
-            client.markRequestAsDoneIfNecessary();
+        if (client.flags.is_data_buffered_during_pause_last) {
+            const had_ref = client.body_read_ref.has;
+            client.finishPausedRequestBody();
+            client.body_read_ref.unref(globalObject.bunVM());
+            if (had_ref) {
+                client.markRequestAsDoneIfNecessary();
+            }
+        } else {
+            if (client.flags.is_data_buffered_during_pause) {
+                client.flags.is_data_buffered_during_pause = false;
+                if (!client.flags.socket_closed && !client.flags.upgraded) {
+                    if (raw_response := client.raw_response) {
+                        raw_response.onData(*NodeHTTPResponse, onData, client);
+                    }
+                }
+            }
+            resumeSocket(client);
         }
     }
 
@@ -655,7 +665,12 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
     }
 
     if (event == .abort) {
-        _.onDataOrAborted("", true, .abort, js_this);
+        if (_.flags.pending_abort) {
+            _.flags.socket_closed = true;
+            _.onRequestComplete();
+        } else {
+            _.onDataOrAborted("", true, .abort, js_this);
+        }
     }
 }
 
@@ -748,19 +763,28 @@ static fn abort(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallF
         return .js_undefined;
     }
 
-    client.flags.socket_closed = true;
-    client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     if (raw_response := client.raw_response) {
         const state = raw_response.state();
         if (state.isHttpEndCalled()) {
             return .js_undefined;
         }
+        if (raw_response.isParsingThis()) {
+            client.flags.pending_abort = true;
+            raw_response.deferForceClose();
+            return .js_undefined;
+        }
+        client.flags.socket_closed = true;
+        client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         resumeSocket(client);
         log("clearOnData", {});
         raw_response.clearOnData();
         raw_response.clearOnWritable();
         raw_response.clearTimeout();
-        raw_response.endWithoutBody(true);
+        raw_response.clearAborted();
+        raw_response.forceClose();
+    } else {
+        client.flags.socket_closed = true;
+        client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     }
     client.onRequestComplete();
     return .js_undefined;
@@ -939,7 +963,7 @@ fn writeOrEnd(
     //          // then we haven't gotten the 'close' event yet.
     //          return false;
     //        }
-    if (_.is_queued || _.flags.socket_closed || _.raw_response == null) {
+    if (_.is_queued || _.flags.socket_closed || _.flags.socket_destroyed || _.raw_response == null) {
         return if (is_end) .js_undefined else jsc.JSValue.jsNumber(0);
     }
 
@@ -1037,14 +1061,6 @@ fn writeOrEnd(
     }
     if (is_end) {
         _.spillPendingPinnedWrite(globalObject);
-
-        // Discard the body read ref if it's pending and no onData callback is set at this point.
-        // This is the equivalent of req._dump().
-        if (_.body_read_ref.has && _.body_read_state == .pending && js.onDataGetCached(this_value) == null) {
-            raw_response.clearOnData();
-            _.body_read_ref.unref(jsc.VirtualMachine.get());
-            _.body_read_state = .none;
-        }
 
         if (this_value != .zero) {
             js.onAbortedSetCached(this_value, globalObject, .zero);
@@ -1411,6 +1427,7 @@ comptime {
     @export(&NodeHTTPResponse__setTimeout, .{ .name = "NodeHTTPResponse__setTimeout" });
     @export(&Bun__NodeHTTPResponse_onClose, .{ .name = "Bun__NodeHTTPResponse_onClose" });
     @export(&Bun__NodeHTTPResponse_setClosed, .{ .name = "Bun__NodeHTTPResponse_setClosed" });
+    @export(&Bun__NodeHTTPResponse_setSocketDestroyed, .{ .name = "Bun__NodeHTTPResponse_setSocketDestroyed" });
     @export(&Bun__NodeHTTPResponse_markDisplaced, .{ .name = "Bun__NodeHTTPResponse_markDisplaced" });
     @export(&Bun__NodeHTTPResponse_markUpgradedDisplaced, .{ .name = "Bun__NodeHTTPResponse_markUpgradedDisplaced" });
     @export(&Bun__NodeHTTPResponse_setQueued, .{ .name = "Bun__NodeHTTPResponse_setQueued" });
@@ -1434,6 +1451,9 @@ static fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(
     response.flags.socket_closed = true; response.raw_response = null;
     if (response.body_read_ref.has) { response.body_read_ref.unref(jsc.VirtualMachine.get()); response.body_read_state = .done; }
     response.markRequestAsDoneIfNecessary();
+}
+static fn Bun__NodeHTTPResponse_setSocketDestroyed(response: *NodeHTTPResponse) callconv(.c) {
+    response.flags.socket_destroyed = true;
 }
 static fn markDisplacedCommon(response: *NodeHTTPResponse) {
     response.raw_response = null;
@@ -1485,7 +1505,7 @@ pub export fn Bun__NodeHTTPRequest__onResolve(globalObject: *jsc.JSGlobalObject,
     const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: resp };
     resp.maybeStopReadingBody(globalObject.bunVM(), arguments[1]);
 
-    if (!resp.isDone() && !resp.flags.upgraded && resp.raw_response != null) {
+    if (!resp.isDone() && !resp.flags.socket_destroyed && !resp.flags.pending_abort && !resp.flags.upgraded && resp.raw_response != null) {
         const this_value = resp.getThisValue();
         if (this_value != .zero) {
             js.onAbortedSetCached(this_value, globalObject, .zero);
@@ -1515,7 +1535,7 @@ pub export fn Bun__NodeHTTPRequest__onReject(globalObject: *jsc.JSGlobalObject, 
 
     const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: resp };
 
-    if (!resp.isDone() && !resp.flags.upgraded && resp.raw_response != null) {
+    if (!resp.isDone() && !resp.flags.socket_destroyed && !resp.flags.pending_abort && !resp.flags.upgraded && resp.raw_response != null) {
         const this_value = resp.getThisValue();
         if (this_value != .zero) {
             js.onAbortedSetCached(this_value, globalObject, .zero);

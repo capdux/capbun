@@ -75,6 +75,8 @@ export @opaque struct uws_res {}
     fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8!, length: usize, close_conn: bool);
     fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool);
     fn uws_res_is_corked(ssl: i32, res: *uws_res): bool;
+    fn uws_res_is_parsing_this(ssl: i32, res: *uws_res): bool;
+    fn uws_res_defer_force_close(ssl: i32, res: *uws_res);
     fn uws_res_get_socket_data(ssl: i32, res: *uws_res): *!?;
     fn uws_res_pause(ssl: i32, res: *uws_res);
     fn uws_res_resume(ssl: i32, res: *uws_res);
@@ -207,6 +209,14 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
 
         fn forceClose(*_) {
             _.downcastSocket().close(.failure);
+        }
+
+        fn isParsingThis(*_): bool {
+            return uws_res_is_parsing_this(ssl_flag, _.downcast());
+        }
+
+        fn deferForceClose(*_) {
+            uws_res_defer_force_close(ssl_flag, _.downcast());
         }
 
         fn endSendFile(*_, write_offset: u64, close_connection: bool) {
@@ -698,6 +708,22 @@ export enum AnyResponse {
         switch (_) {
             .TCP(r) => r.downcastSocket().close(.failure),
             .SSL(r) => r.downcastSocket().close(.failure),
+            .H3(r) => r.forceClose(),
+        }
+    }
+
+    fn isParsingThis(): bool {
+        return switch (_) {
+            .TCP(r) => r.isParsingThis(),
+            .SSL(r) => r.isParsingThis(),
+            .H3 => false,
+        };
+    }
+
+    fn deferForceClose() {
+        switch (_) {
+            .TCP(r) => r.deferForceClose(),
+            .SSL(r) => r.deferForceClose(),
             .H3(r) => r.forceClose(),
         }
     }

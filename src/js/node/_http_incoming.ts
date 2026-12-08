@@ -279,19 +279,20 @@ const IncomingMessagePrototype = {
       emitEOFIncomingMessage(this);
       return;
     } else if ((internalRequest = this[kHandle])) {
-      const bodyReadState = internalRequest.hasBody;
+      let bodyReadState = internalRequest.hasBody;
 
       if ((bodyReadState & NodeHTTPBodyReadState.hasBufferedDataDuringPause) !== 0) {
         const drained = internalRequest.drainRequestBody();
         if (drained && !this._dumped) {
           this.push(drained);
         }
+        bodyReadState = internalRequest.hasBody;
       }
 
       if (
         (bodyReadState & NodeHTTPBodyReadState.done) !== 0 ||
         bodyReadState === NodeHTTPBodyReadState.none ||
-        this._dumped
+        (this._dumped && (bodyReadState & NodeHTTPBodyReadState.pending) === 0)
       ) {
         emitEOFIncomingMessage(this);
         return;
@@ -305,7 +306,7 @@ const IncomingMessagePrototype = {
       const resumed = internalRequest.resume();
       if (resumed && resumed !== true) {
         const afterState = internalRequest.hasBody;
-        const pushed = this.push(resumed);
+        const pushed = this._dumped ? true : this.push(resumed);
         if ((afterState & NodeHTTPBodyReadState.done) !== 0) {
           emitEOFIncomingMessage(this);
         } else if (!pushed && !this.destroyed) {

@@ -2252,3 +2252,7 @@
 
 ## [2026-12-08] Batch 1290R–1294 关键技术攻关纪要
 1. **JSONC `parseJSONC` 尾随字符与 `"2@"` vs `"1]"` 语义边界**：`validateJSONCTrailing` 对 `{"k":1}@@@@` 需在根表达式结束后 `break;` 放行，但对数字根紧邻非空白/非注释/非结构分隔符（`]`/`}`/`,`）的 `"2@"` 需报 `SyntaxError`；在 `parseJSONC` 针对 `expr.data == .e_number` 增加下一字节校验后，同时通过 `jsonc.test.ts` (50/50) 与 `JSONTestSuite` (319/319)。
+
+## [2026-12-08] Batch 1282R–1304 关键技术攻关纪要
+1. **uWS 同包解析期 `res.destroy()` / `req.socket.destroy()` 延迟强关机制**：`HttpContext::onData` 在单次同步遍历内先回调 `'request'` 再推送同包体分片；若回调内同步调用 `clearOnData()` 与 `us_socket_close()` 会截断同包剩余请求体。引入以 `httpContextData->flags.isParsingHttp && parsingSocket == s` 严格门控的 `pendingForceClose`（`isParsingThis`/`deferForceClose`），在 `consumePostPadded` 结束后于 `onData` 统一清理回调与 `us_socket_close`，同时配合 `socket_destroyed`/`pending_abort` 阻断 `writeOrEnd`、`onReject` 与 `server.cp` 异常兜底输出，`node-http-server-abort-events.test.ts` 106/106 全绿且 `close-drain` / `req-socket-pause` 零回归。
+2. **`HTTP_CONNECTION_CLOSE` 与未完请求体并存时的 `HttpContext::onData` 关连门禁**：`HttpContext.h:557` 对 `allow_half_open && (inStream != nullptr || hasIncompleteMessage())` 一刀切跳过 `shutdown()`/`close()`，导致 `Connection: close` 响应提前 `res.end()` 后因未收到剩余请求体而永不关连；放行 `HTTP_CONNECTION_CLOSE` 后与 `HttpResponse.h:116` 及 `onWritable` 语义保持一致。

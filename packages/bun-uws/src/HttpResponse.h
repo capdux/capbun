@@ -128,6 +128,15 @@ public:
         return false;
     }
 
+    bool isParsingThis() {
+        HttpContextData<SSL> *httpContextData = HttpContext<SSL>::getSocketContextDataS((us_socket_t *) this);
+        return httpContextData->flags.isParsingHttp && httpContextData->parsingSocket == (us_socket_t *) this;
+    }
+
+    void deferForceClose() {
+        getHttpResponseData()->pendingForceClose = true;
+    }
+
     /* Called when a response completes. Returns true when the
      * caller has to run the close gate now, false when onData runs it. */
     bool uncorkCompletedResponse() {

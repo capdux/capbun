@@ -140,6 +140,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
     bool noBodyStatus = false;
     bool wroteConnectionHeader = false;
     bool sawConnectionClose = false;
+    bool pendingForceClose = false;
 
 #ifdef UWS_WITH_PROXY
     ProxyParser proxyParser;

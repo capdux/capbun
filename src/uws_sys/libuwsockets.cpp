@@ -1961,6 +1961,30 @@ __attribute__((callback (corker, ctx)))
     }
   }
 
+  bool uws_res_is_parsing_this(int ssl, uws_res_r res) nonnull_fn_decl;
+  bool uws_res_is_parsing_this(int ssl, uws_res_r res)
+  {
+    if (ssl) {
+      uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      return uwsRes->isParsingThis();
+    } else {
+      uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      return uwsRes->isParsingThis();
+    }
+  }
+
+  void uws_res_defer_force_close(int ssl, uws_res_r res) nonnull_fn_decl;
+  void uws_res_defer_force_close(int ssl, uws_res_r res)
+  {
+    if (ssl) {
+      uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;
+      uwsRes->deferForceClose();
+    } else {
+      uWS::HttpResponse<false> *uwsRes = (uWS::HttpResponse<false> *)res;
+      uwsRes->deferForceClose();
+    }
+  }
+
   void *uws_res_get_socket_data(int ssl, uws_res_r res) {
     if (ssl) {
       uWS::HttpResponse<true> *uwsRes = (uWS::HttpResponse<true> *)res;

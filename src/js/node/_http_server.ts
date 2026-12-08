@@ -1727,19 +1727,6 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.#closingHandle = handle;
     handle.onclose = this.#onCloseForDestroy.bind(this, callback, err, handle);
     handle.close();
-    // lets sync check and destroy the request if it's not complete
-    const message = this._httpMessage;
-    const req = message?.req;
-    const reqIncomplete = req && !req.complete && !req[eofInProgress];
-    const resIncomplete = !req?.upgrade && !message?.writableFinished;
-    if (req && !req.destroyed && (reqIncomplete || resIncomplete)) {
-      // at this point the handle is not destroyed yet, lets destroy the request
-      if (req.listenerCount("error") > 0) {
-        req.destroy(new ConnResetException("aborted"));
-      } else {
-        req.destroy();
-      }
-    }
   }
   #onHeadersStart() {
     this[kHeadersStartTime] ||= Date.now();
@@ -1791,7 +1778,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
     const reqIncomplete = req && !req.complete && !req[eofInProgress];
     const resIncomplete = !req?.upgrade && !message?.writableFinished;
-    if (req && !req.destroyed && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
+    if (req && !req.destroyed && !(req[eofInProgress] && !req[noBodySymbol]) && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
       // At this point the socket is already destroyed; let's avoid UAF
       req[kHandle] = undefined;
       if (req.listenerCount("error") > 0) {
@@ -1837,7 +1824,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this.#closingHandle = undefined;
     this[kBunServer] = undefined;
     this.#onClose(0);
-    if ($isCallable(closeCallback)) closeCallback(err);
+    if ($isCallable(closeCallback)) {
+      if (err && this.listenerCount("error") === 0) {
+        if (this.server?.listenerCount("clientError") > 0) {
+          this.server.emit("clientError", err, this);
+        }
+        closeCallback();
+      } else {
+        closeCallback(err);
+      }
+    }
   }
 
   _onTimeout() {
@@ -2480,7 +2476,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     return this;
   }
 
-  if (handle?.aborted) {
+  if (handle?.aborted || this.socket?.destroyed) {
     if (chunk === undefined && !this.headersSent) {
       this._implicitHeader();
     }
@@ -2563,8 +2559,6 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     handle.onwritable = () => {
       this.detachSocket(socket);
     };
-  } else {
-    this.detachSocket(socket);
   }
   this.finished = true;
   process.nextTick(self => {
@@ -2578,6 +2572,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       function (callback, self) {
         // In Node.js, the "finish" event triggers the "close" event.
         // So it shouldn't become closed === true until after "finish" is emitted and the callback is called.
+        process.nextTick(emitCloseNT, self);
         self.emit("finish");
         try {
           callback();
@@ -2589,19 +2584,18 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
         if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
           req._dump();
         }
-        process.nextTick(emitCloseNT, self);
       },
       callback,
       this,
     );
   } else {
     process.nextTick(function (self) {
+      process.nextTick(emitCloseNT, self);
       self.emit("finish");
       const req = self.req;
       if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
         req._dump();
       }
-      process.nextTick(emitCloseNT, self);
     }, this);
   }
 
@@ -2635,6 +2629,9 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
   }
 
   if (hasServerResponseFinished(this, chunk, callback)) {
+    return false;
+  }
+  if (this.socket?.destroyed) {
     return false;
   }
   const headerState = this[headerStateSymbol];
@@ -2904,9 +2901,12 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     socket.cork();
     try {
       if ((handle.finished || didFinish) && handle.bufferedAmount === 0) {
+        const shouldDetach = !http_res.destroyed && !handle.aborted;
         handle = undefined;
         http_res[kCloseCallback] = undefined;
-        http_res.detachSocket(socket);
+        if (shouldDetach) {
+          http_res.detachSocket(socket);
+        }
         return;
       }
     } finally {
@@ -3163,17 +3163,20 @@ ServerResponse.prototype.destroy = function (err?: Error) {
   const handle = this[kHandle];
   this.destroyed = true;
   this.errored = err ?? null;
-  if (handle) {
-    handle.abort();
-  }
   const socket = this.socket;
   if (socket && !socket.destroyed) {
     socket.destroy(err);
-    if (socket._httpMessage !== this && !this._closed) {
+    const hasAssignedCloseHandler =
+      socket._httpMessage === this &&
+      (socket[kCloseCallback] === onServerResponseClose || Boolean(socket[kHandle]));
+    if (!hasAssignedCloseHandler && !this._closed) {
       process.nextTick(emitCloseNT, this);
     }
   } else if (!this._closed) {
     process.nextTick(emitCloseNT, this);
+  }
+  if (handle) {
+    handle.abort();
   }
   return this;
 };

@@ -3499,7 +3499,7 @@ _ = globalThis.handleRejectedPromises();
 _ = vm.uncaughtException(globalThis, err, (http_result == .rejection));
             if (node_http_response) |node_response| {
                 _ = &node_response;
-                if (((!node_response.flags.upgraded) and (node_response.raw_response != null))) {
+                if ((((((!node_response.flags.upgraded) and (!node_response.flags.socket_destroyed)) and (!node_response.flags.pending_abort)) and (!node_response.flags.socket_closed)) and (node_response.raw_response != null))) {
                     const raw_response = node_response.raw_response.?;
                     if (((!node_response.flags.request_has_completed) and raw_response.state().isResponsePending())) {
                         if (raw_response.state().isHttpStatusCalled()) {

@@ -604,6 +604,28 @@ _ = r.forceClose();
 }
     }
 
+pub fn isParsingThis(self: AnyResponse) bool {
+            return (switch (self) {
+.TCP => |r| r.isParsingThis(),
+.SSL => |r| r.isParsingThis(),
+.H3 => false,
+});
+    }
+
+pub fn deferForceClose(self: AnyResponse) void {
+            switch (self) {
+.TCP => |r| {
+_ = r.deferForceClose();
+},
+.SSL => |r| {
+_ = r.deferForceClose();
+},
+.H3 => |r| {
+_ = r.forceClose();
+},
+}
+    }
+
 pub fn getNativeHandle(self: AnyResponse) bun.FD {
             return (switch (self) {
 .H3 => bun.invalid_fd,
@@ -765,6 +787,10 @@ extern "c" fn uws_res_end(ssl: i32, res: *uws_res, data: [*]const u8, length: us
 extern "c" fn uws_res_flush_headers(ssl: i32, res: *uws_res, flushImmediately: bool) callconv(.c) void;
 
 extern "c" fn uws_res_is_corked(ssl: i32, res: *uws_res) callconv(.c) bool;
+
+extern "c" fn uws_res_is_parsing_this(ssl: i32, res: *uws_res) callconv(.c) bool;
+
+extern "c" fn uws_res_defer_force_close(ssl: i32, res: *uws_res) callconv(.c) void;
 
 extern "c" fn uws_res_get_socket_data(ssl: i32, res: *uws_res) callconv(.c) ?*anyopaque;
 
@@ -930,6 +956,14 @@ pub fn endWithoutBody(self: *@This(), close_connection: bool) void {
 
 pub fn forceClose(self: *@This()) void {
             _ = self.downcastSocket().close(.failure);
+    }
+
+pub fn isParsingThis(self: *@This()) bool {
+            return uws_res_is_parsing_this(ssl_flag, self.downcast());
+    }
+
+pub fn deferForceClose(self: *@This()) void {
+            _ = uws_res_defer_force_close(ssl_flag, self.downcast());
     }
 
 pub fn endSendFile(self: *@This(), write_offset: u64, close_connection: bool) void {

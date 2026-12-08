@@ -2946,3 +2946,8 @@
 ## 2026-12-08 Batch 1290R–1294
 - `src/interchange/json.cp` (.zig): 恢复 `validateJSONCTrailing` `break;` 并拦截 `.e_number` 根紧邻非分隔符尾随字符（如 `2@`），`jsonc.test.ts` (50/50) 与 `json-test-suite.test.ts` (319/319) 全绿。
 - `test/stats.md`: 记录 `jsonc.test.ts` (50/50) 与 `json-test-suite.test.ts` (319/319) 全绿，总进度 `2,287 / 2,339 (97.8%)`。
+
+## 2026-12-08 Batch 1282R–1304
+- `packages/bun-uws/src/{HttpResponseData.h,HttpResponse.h,HttpContext.h}`, `src/uws_sys/{libuwsockets.cpp,Response.cp}` (.zig): 新增 `pendingForceClose` / `isParsingThis` / `deferForceClose`，并在 `HttpContext::onData` 对 `HTTP_CONNECTION_CLOSE` 绕过 `allow_half_open` 阻断。
+- `src/runtime/server/{NodeHTTPResponse,server}.cp` (.zig), `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/js/node/{_http_server,_http_incoming}.ts`: 新增 `pending_abort`/`socket_destroyed` 与 `forceClose()`、完善 `#onClose`/`#onCloseForDestroy`/`ServerResponse.end`/`destroy()` 时序与 `dumpRequestBody` 流控，`node-http-server-abort-events.test.ts` 106/106 全绿。
+- `test/stats.md`: 记录 `node-http-server-abort-events.test.ts` (106/106) 全绿，总进度 `2,288 / 2,339 (97.8%)`。

@@ -2669,7 +2669,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     * = vm.uncaughtException(globalThis, err, http_result == .rejection);
 
                     if (node_response := node_http_response) {
-                        if (!node_response.flags.upgraded && node_response.raw_response != null) {
+                        if (!node_response.flags.upgraded && !node_response.flags.socket_destroyed && !node_response.flags.pending_abort && !node_response.flags.socket_closed && node_response.raw_response != null) {
                             const raw_response = node_response.raw_response.?;
                             if (!node_response.flags.request_has_completed && raw_response.state().isResponsePending()) {
                                 if (raw_response.state().isHttpStatusCalled()) {
