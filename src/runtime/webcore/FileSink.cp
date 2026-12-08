@@ -811,6 +811,8 @@ pub struct TestingAPIs {
         const promise_result = JSSink.assignToStream(globalThis, stream.value, _, sig_ptr);
 
         if (e := promise_result.toError()) {
+            let js_sink: *FileSink.JSSink = unsafe { @ptrCast(_) };
+            js_sink.detach(globalThis);
             _.readable_stream.deinit();
             _.readable_stream = .{};
             return e;

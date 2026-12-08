@@ -610,8 +610,10 @@ extern "C" void bun_initialize_process()
         int result = isatty(fd);
         if (result == 0) {
             if (errno == EBADF) [[unlikely]] {
-                // the fd is invalid, let's make sure it's always valid
-                setDevNullFd(fd);
+                // On Linux, isatty() on an O_PATH fd fails with EBADF too; verify with F_GETFD.
+                if (fcntl(fd, F_GETFD) == -1 && errno == EBADF) {
+                    setDevNullFd(fd);
+                }
             }
         } else {
             bun_stdio_tty[fd] = 1;

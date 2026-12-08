@@ -1158,7 +1158,7 @@ _ = subprocess.process.wait(true);
             while (subprocess.computeHasPendingActivity()) {
                 var bun_test_timeout: bun.timespec = bun.timespec.epoch;
                 _ = &bun_test_timeout;
-                if ((!bun_test_fired)) {
+                if (((!bun_test_fired) and jsc_vm.isMainThread())) {
                     if (bun.jsc.Jest.Jest.runner) |runner| {
                         _ = &runner;
                         bun_test_timeout = runner.getActiveTimeout();
@@ -1244,13 +1244,21 @@ now = bun.timespec.now(.allow_mocked_time);
         const signalCode = subprocess.getSignalCode(globalThis);
         const exitCode = subprocess.getExitCode(globalThis);
         const stdout = try subprocess.stdout.toBufferedValue(globalThis);
+        if (globalThis.hasException()) {
+            _ = subprocess.finalize();
+            return error.JSError;
+        }
         const stderr = try subprocess.stderr.toBufferedValue(globalThis);
+        if (globalThis.hasException()) {
+            _ = subprocess.finalize();
+            return error.JSError;
+        }
         const resource_usage: JSValue = (if ((!globalThis.hasException())) try subprocess.createResourceUsageObject(globalThis) else .zero);
         const exitedDueToTimeout = did_timeout;
         const exitedDueToMaxBuffer = subprocess.exited_due_to_maxbuf;
         const resultPid = jsc.JSValue.jsNumberFromInt32(subprocess.pid());
         _ = subprocess.finalize();
-        const sync_value = jsc.JSValue.createEmptyObject(globalThis, 0);
+        const sync_value = jsc.JSValue.createEmptyObject(globalThis, 9);
         _ = sync_value.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
         if ((!signalCode.isEmptyOrUndefinedOrNull())) {
             _ = sync_value.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);

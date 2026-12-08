@@ -103,28 +103,32 @@ void collectUint8ArrayBufferFlags(
         unsigned len = arr->length();
         for (unsigned i = 0; i < len; ++i) {
             JSValue elem = arr->getIndex(globalObject, i);
-            if (scope.exception()) {
-                (void)scope.tryClearException();
+            if (scope.exception())
                 return;
-            }
             collectUint8ArrayBufferFlags(globalObject, elem, visited, flags, hasBuffer);
+            if (scope.exception())
+                return;
         }
         return;
     }
 
     PropertyNameArrayBuilder names(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
     JSObject::getOwnPropertyNames(obj, globalObject, names, DontEnumPropertiesMode::Exclude);
-    if (scope.exception()) {
-        (void)scope.tryClearException();
+    if (scope.exception())
         return;
-    }
     for (const auto& name : names) {
-        JSValue prop = obj->get(globalObject, name);
-        if (scope.exception()) {
-            (void)scope.tryClearException();
+        PropertySlot slot(obj, PropertySlot::InternalMethodType::GetOwnProperty);
+        bool found = JSObject::getOwnPropertySlot(obj, globalObject, name, slot);
+        if (scope.exception())
             return;
-        }
+        if (!found || slot.isAccessor())
+            continue;
+        JSValue prop = slot.getValue(globalObject, name);
+        if (scope.exception())
+            return;
         collectUint8ArrayBufferFlags(globalObject, prop, visited, flags, hasBuffer);
+        if (scope.exception())
+            return;
     }
 }
 
@@ -209,26 +213,26 @@ extern "C" EncodedJSValue Bun__wrapIPCBufferEnvelope(JSGlobalObject* globalObjec
 
 extern "C" EncodedJSValue Bun__unwrapIPCBufferEnvelope(JSGlobalObject* globalObject, EncodedJSValue encodedEnvelope)
 {
-    JSValue envVal = JSValue::decode(encodedEnvelope);
-    auto* arr = dynamicDowncast<JSArray>(envVal);
-    if (!arr || arr->length() < 2)
-        return encodedEnvelope;
-
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue envVal = JSValue::decode(encodedEnvelope);
+    auto* arr = dynamicDowncast<JSArray>(envVal);
+    if (!arr || arr->length() != 2) {
+        JSC::throwException(globalObject, scope, JSC::createError(globalObject, "failed to parse serialized buffer envelope"_s));
+        return JSValue::encode(jsUndefined());
+    }
+
     JSValue msg = arr->getIndex(globalObject, 0);
-    if (scope.exception()) {
-        (void)scope.tryClearException();
-        return encodedEnvelope;
-    }
+    if (scope.exception())
+        return JSValue::encode(jsUndefined());
     JSValue flagsVal = arr->getIndex(globalObject, 1);
-    if (scope.exception()) {
-        (void)scope.tryClearException();
-        return JSValue::encode(msg);
-    }
+    if (scope.exception())
+        return JSValue::encode(jsUndefined());
     auto* flagsArr = dynamicDowncast<JSUint8Array>(flagsVal);
-    if (!flagsArr)
-        return JSValue::encode(msg);
+    if (!flagsArr) {
+        JSC::throwException(globalObject, scope, JSC::createError(globalObject, "failed to parse serialized buffer envelope"_s));
+        return JSValue::encode(jsUndefined());
+    }
 
     auto* zigGlobal = uncheckedDowncast<Zig::GlobalObject>(globalObject);
     JSValue bufferProto = zigGlobal->JSBufferPrototype();

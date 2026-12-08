@@ -915,6 +915,12 @@ pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalTh
         const promise_result = JSSink.assignToStream(globalThis, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value), self, sig_ptr);
         if (promise_result.toError()) |e| {
             _ = &e;
+            var js_sink: *FileSink.JSSink = (blk: {
+            break :blk @ptrCast(self);
+
+});
+            _ = &js_sink;
+            _ = js_sink.detach(globalThis);
             _ = self.readable_stream.deinit();
             self.readable_stream = .{};
             return e;

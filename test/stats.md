@@ -24,7 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-08 Batch 1552–1564 实测解冻转绿与回归修复（`debug` 实测，累计 `1,972` 绿 + `343` 冻结 = `2,315 / 2,339 (99.0%)`，剩余 `24`）**：
+- **2026-12-08 Batch 1552–1566 实测解冻转绿与回归修复（`debug` 实测，累计 `1,973` 绿 + `343` 冻结 = `2,316 / 2,339 (99.0%)`，剩余 `23`）**：
+  - `test/js/bun/spawn/spawn.ipc.test.ts` (**20 pass, 0 fail**, 39 expect() calls, `debug` 32.54s，补齐 `version = 2`、跳过 getter `tryClearException`/`PropertySlot` 与 `InvalidBufferEnvelope` 抛错后全绿)
   - `test/js/bun/websocket/websocket-server.test.ts` (**218 pass, 0 fail**, 658 expect() calls, `debug` 37.51s，从 67 fail 全量收敛转绿)
   - `test/js/bun/websocket/websocket-server-forced-close.test.ts` (**16 pass, 0 fail**, 20 expect() calls, `debug` 6.83s)
   - `test/js/bun/util/filesink.test.ts` (**83 pass, 1 skip, 0 fail**, 1387 expect() calls, `debug` 34.79s，补齐 `TestingAPIs.closeStdinWriter` 并修复 `FileSink`/`PipeWriter`/`Blob` 9 处问题后正式解冻转绿)

@@ -114,6 +114,7 @@ pub err IPCDecodeError {
     NotEnoughBytes,
     /// Format could not be recognized. Report an error and close the socket.
     InvalidFormat,
+    InvalidBufferEnvelope,
     JSError,
     JSTerminated,
     OutOfMemory,
@@ -216,6 +217,7 @@ pub struct advanced {
                 const message = data[header_length..][0..message_len];
                 const deserialized = (JSValue.deserialize(message, global))?;
                 const unwrapped = Bun__unwrapIPCBufferEnvelope(global, deserialized);
+                if (global.hasException()) return IPCDecodeError.InvalidBufferEnvelope;
                 return DecodeIPCMessageResult{
                     bytes_consumed: header_length + message_len,
                     message: DecodedIPCMessage{ data: unwrapped },
@@ -232,6 +234,7 @@ pub struct advanced {
                 const message = data[header_length..][0..message_len];
                 const deserialized = (JSValue.deserialize(message, global))?;
                 const unwrapped = Bun__unwrapIPCBufferEnvelope(global, deserialized);
+                if (global.hasException()) return IPCDecodeError.InvalidBufferEnvelope;
                 return DecodeIPCMessageResult{
                     bytes_consumed: header_length + message_len,
                     message: DecodedIPCMessage{ internal: unwrapped },
@@ -255,6 +258,7 @@ pub struct advanced {
 
     pub static fn serialize(writer: *bun.io.StreamBuffer, global: *jsc.JSGlobalObject, value: JSValue, is_internal: IsInternal): !usize {
         const envelope = Bun__wrapIPCBufferEnvelope(global, value);
+        if (global.hasException()) return error.JSError;
         const has_buffers = !envelope.isNull();
         const target_value = if (has_buffers) envelope else value;
         let serialized = (target_value.serialize(global, .{
@@ -1472,6 +1476,10 @@ fn onData2(send_queue: *SendQueue, all_data: []const u8) {
                             Output.printErrorln("IPC message is too long.", .{});
                             send_queue.closeSocket(.failure, .user);
                             return;
+                        } else if (e == IPCDecodeError.InvalidBufferEnvelope) {
+                            globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                            send_queue.closeSocket(.failure, .user);
+                            return;
                         } else {
                             globalThis.clearException();
                             send_queue.closeSocket(.failure, .user);
@@ -1504,6 +1512,10 @@ fn onData2(send_queue: *SendQueue, all_data: []const u8) {
                         return;
                     } else if (e == error.OutOfMemory) {
                         Output.printErrorln("IPC message is too long.", .{});
+                        send_queue.closeSocket(.failure, .user);
+                        return;
+                    } else if (e == IPCDecodeError.InvalidBufferEnvelope) {
+                        globalThis.reportActiveExceptionAsUnhandled(error.JSError);
                         send_queue.closeSocket(.failure, .user);
                         return;
                     } else {
@@ -1687,6 +1699,10 @@ pub struct IPCWindowsNamedPipeHandler {
                             Output.printErrorln("IPC message is too long.", .{});
                             send_queue.closeSocket(.failure, .user);
                             return;
+                        } else if (e == IPCDecodeError.InvalidBufferEnvelope) {
+                            globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                            send_queue.closeSocket(.failure, .user);
+                            return;
                         } else {
                             globalThis.clearException();
                             send_queue.closeSocket(.failure, .user);
@@ -1731,6 +1747,10 @@ pub struct IPCWindowsNamedPipeHandler {
                             return;
                         } else if (e == error.OutOfMemory) {
                             Output.printErrorln("IPC message is too long.", .{});
+                            send_queue.closeSocket(.failure, .user);
+                            return;
+                        } else if (e == IPCDecodeError.InvalidBufferEnvelope) {
+                            globalThis.reportActiveExceptionAsUnhandled(error.JSError);
                             send_queue.closeSocket(.failure, .user);
                             return;
                         } else {

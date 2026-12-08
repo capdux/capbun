@@ -142,6 +142,7 @@ pub const Mode = enum {
 pub const IPCDecodeError = error{
     NotEnoughBytes,
     InvalidFormat,
+    InvalidBufferEnvelope,
     JSError,
     JSTerminated,
     OutOfMemory,
@@ -438,6 +439,9 @@ if ((message_len > (std.math.maxInt(u32) - header_length))) {
             const message = data[header_length..][0..message_len];
             const deserialized = try JSValue.deserialize(message, global);
             const unwrapped = Bun__unwrapIPCBufferEnvelope(global, deserialized);
+            if (global.hasException()) {
+                return error.InvalidBufferEnvelope;
+            }
             return DecodeIPCMessageResult{ .bytes_consumed = (header_length + message_len), .message = DecodedIPCMessage{ .data = unwrapped } };
 },
 .SerializedInternalMessageWithBuffers => {
@@ -451,6 +455,9 @@ if ((message_len > (std.math.maxInt(u32) - header_length))) {
             const message = data[header_length..][0..message_len];
             const deserialized = try JSValue.deserialize(message, global);
             const unwrapped = Bun__unwrapIPCBufferEnvelope(global, deserialized);
+            if (global.hasException()) {
+                return error.InvalidBufferEnvelope;
+            }
             return DecodeIPCMessageResult{ .bytes_consumed = (header_length + message_len), .message = DecodedIPCMessage{ .internal = unwrapped } };
 },
 else => {
@@ -473,6 +480,9 @@ pub fn getNackPacket() []const u8 {
 
 pub fn serialize(writer: *bun.io.StreamBuffer, global: *jsc.JSGlobalObject, value: JSValue, is_internal: IsInternal) !usize {
             const envelope = Bun__wrapIPCBufferEnvelope(global, value);
+            if (global.hasException()) {
+                return error.JSError;
+            }
             const has_buffers = (!envelope.isNull());
             const target_value = (if (has_buffers) envelope else value);
             var serialized = try target_value.serialize(global, .{ .forCrossProcessTransfer = true, .forStorage = false });
@@ -1375,9 +1385,15 @@ const json_buf = (&send_queue.incoming.json);
                         _ = send_queue.closeSocket(.failure, .user);
                         return;
                     } else {
-                        _ = globalThis.clearException();
-                        _ = send_queue.closeSocket(.failure, .user);
-                        return;
+                        if ((e == IPCDecodeError.InvalidBufferEnvelope)) {
+                            _ = globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        } else {
+                            _ = globalThis.clearException();
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        }
                     }
                 } }); });
                 _ = handleIPCMessage(send_queue, result.message, globalThis);
@@ -1413,9 +1429,15 @@ const adv_buf = (&send_queue.incoming.advanced);
                         _ = send_queue.closeSocket(.failure, .user);
                         return;
                     } else {
-                        _ = globalThis.clearException();
-                        _ = send_queue.closeSocket(.failure, .user);
-                        return;
+                        if ((e == IPCDecodeError.InvalidBufferEnvelope)) {
+                            _ = globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        } else {
+                            _ = globalThis.clearException();
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        }
                     }
                 } }); });
                 _ = handleIPCMessage(send_queue, result.message, globalThis);
@@ -1805,9 +1827,15 @@ const adv_buf = (&send_queue.incoming.advanced);
                         _ = send_queue.closeSocket(.failure, .user);
                         return;
                     } else {
-                        _ = globalThis.clearException();
-                        _ = send_queue.closeSocket(.failure, .user);
-                        return;
+                        if ((e == IPCDecodeError.InvalidBufferEnvelope)) {
+                            _ = globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        } else {
+                            _ = globalThis.clearException();
+                            _ = send_queue.closeSocket(.failure, .user);
+                            return;
+                        }
                     }
                 } }); });
                 _ = handleIPCMessage(send_queue, result.message, globalThis);
@@ -1835,9 +1863,15 @@ const adv_buf = (&send_queue.incoming.advanced);
                     _ = send_queue.closeSocket(.failure, .user);
                     return;
                 } else {
-                    _ = globalThis.clearException();
-                    _ = send_queue.closeSocket(.failure, .user);
-                    return;
+                    if ((e == IPCDecodeError.InvalidBufferEnvelope)) {
+                        _ = globalThis.reportActiveExceptionAsUnhandled(error.JSError);
+                        _ = send_queue.closeSocket(.failure, .user);
+                        return;
+                    } else {
+                        _ = globalThis.clearException();
+                        _ = send_queue.closeSocket(.failure, .user);
+                        return;
+                    }
                 }
             } }); });
             _ = handleIPCMessage(send_queue, result.message, globalThis);

@@ -846,6 +846,9 @@ export function readDirectStream(stream, sink, underlyingSource) {
 
 $linkTimeConstant;
 export function assignToStream(stream, sink) {
+  if ($isReadableStreamLocked(stream)) {
+    throw $ERR_INVALID_STATE_TypeError("ReadableStream is locked");
+  }
   // The stream is either a direct stream or a "default" JS stream
   var underlyingSource = $getByIdDirectPrivate(stream, "underlyingSource");
 
@@ -1217,43 +1220,40 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
 
     throw e;
   } finally {
-    if (reader && !isNative && releaseLock !== false) {
-      try {
-        reader.releaseLock();
-      } catch {}
-      reader = undefined;
-    }
-    if (!gotReader) {
-      sink = undefined;
-      stream = undefined;
-      return;
-    }
-    if (isNative && stream) {
-      stream.$bunNativePtr = -1;
-      stream.$disturbed = true;
+    if (gotReader) {
+      if (reader && !isNative && releaseLock !== false) {
+        try {
+          reader.releaseLock();
+        } catch {}
+        reader = undefined;
+      }
+      if (isNative && stream) {
+        stream.$bunNativePtr = -1;
+        stream.$disturbed = true;
+      }
+      if (stream) {
+        var streamState = $getByIdDirectPrivate(stream, "state");
+        // make it easy for this to be GC'd
+        // but don't do property transitions
+        var readableStreamController = $getByIdDirectPrivate(stream, "readableStreamController");
+        if (readableStreamController) {
+          if ($getByIdDirectPrivate(readableStreamController, "underlyingSource"))
+            $putByIdDirectPrivate(readableStreamController, "underlyingSource", null);
+          if ($getByIdDirectPrivate(readableStreamController, "controlledReadableStream"))
+            $putByIdDirectPrivate(readableStreamController, "controlledReadableStream", null);
+
+          $putByIdDirectPrivate(stream, "readableStreamController", null);
+          if ($getByIdDirectPrivate(stream, "underlyingSource")) $putByIdDirectPrivate(stream, "underlyingSource", null);
+          readableStreamController = undefined;
+        }
+
+        if (stream && !didThrow && streamState !== $streamClosed && streamState !== $streamErrored) {
+          $readableStreamCloseIfPossible(stream);
+        }
+      }
     }
     sink = undefined;
-    if (stream) {
-      var streamState = $getByIdDirectPrivate(stream, "state");
-      // make it easy for this to be GC'd
-      // but don't do property transitions
-      var readableStreamController = $getByIdDirectPrivate(stream, "readableStreamController");
-      if (readableStreamController) {
-        if ($getByIdDirectPrivate(readableStreamController, "underlyingSource"))
-          $putByIdDirectPrivate(readableStreamController, "underlyingSource", null);
-        if ($getByIdDirectPrivate(readableStreamController, "controlledReadableStream"))
-          $putByIdDirectPrivate(readableStreamController, "controlledReadableStream", null);
-
-        $putByIdDirectPrivate(stream, "readableStreamController", null);
-        if ($getByIdDirectPrivate(stream, "underlyingSource")) $putByIdDirectPrivate(stream, "underlyingSource", null);
-        readableStreamController = undefined;
-      }
-
-      if (stream && !didThrow && streamState !== $streamClosed && streamState !== $streamErrored) {
-        $readableStreamCloseIfPossible(stream);
-      }
-      stream = undefined;
-    }
+    stream = undefined;
   }
 }
 
