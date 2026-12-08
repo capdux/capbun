@@ -26,6 +26,7 @@ import { SocketKind } from "./SocketKind.zig";
     fn us_socket_open(s: *us_socket_t, is_client: i32, ip: [*]const u8?, ip_length: i32): (*us_socket_t)?;
     fn us_socket_pause(s: *us_socket_t);
     fn us_socket_resume(s: *us_socket_t);
+    fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32);
     fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: *!?): (*us_socket_t)?;
     fn us_socket_shutdown(s: *us_socket_t);
     fn us_socket_is_closed(s: *us_socket_t): i32;
@@ -184,6 +185,11 @@ export @opaque class us_socket_t {
 
     pub fn resumeSocket(*_) {
         us_socket_resume(_);
+    }
+
+    pub fn setNoDeferEofOnPause(*_, no_defer: bool) {
+        let val: i32 = if (no_defer) 1 else 0;
+        us_socket_set_no_defer_eof_on_pause(_, val);
     }
 
     pub fn shutdown(*_) {

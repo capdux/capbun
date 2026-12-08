@@ -24,7 +24,8 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-08 Batch 1180–1304 实测新增转绿与显式冻结（`debug` 实测，累计 `1,943` 绿 + `345` 冻结 = `2,288 / 2,339 (97.8%)`，剩余 `51`）**：
+- **2026-12-08 Batch 1180–1318 实测新增转绿与显式冻结（`debug` 实测，累计 `1,944` 绿 + `345` 冻结 = `2,289 / 2,339 (97.9%)`，剩余 `50`）**：
+  - `test/js/node/http/node-http-server-socket-end-drain.test.ts` (45 pass, 0 fail, `debug` 12.52s)
   - `test/js/node/http/node-http-server-abort-events.test.ts` (106 pass, 0 fail, `debug` 15.27s)
   - `test/js/bun/jsonc/json-test-suite.test.ts` (319 pass, 0 fail, `debug` 13s)
   - `test/js/bun/jsonc/jsonc.test.ts` (50 pass, 0 fail, `debug` <10s)

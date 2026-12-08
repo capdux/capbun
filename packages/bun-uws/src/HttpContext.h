@@ -338,7 +338,7 @@ private:
              * that has not drained stays open, and the parser holds this request's
              * framing, so later bytes must not reach it. Before the timeout reset,
              * so that socket still times out. */
-            if (httpResponseData->isDrainingBeforeClose()) [[unlikely]] {
+            if (httpResponseData->isDrainingBeforeClose() || us_socket_is_shut_down((us_socket_t *) s)) [[unlikely]] {
                 if (!httpResponseData->socketData) {
                     httpResponseData->sawConnectionClose = true;
                 }

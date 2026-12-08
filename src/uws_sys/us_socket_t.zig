@@ -146,6 +146,12 @@ pub fn resumeSocket(self: *us_socket_t) void {
             _ = us_socket_resume(self);
     }
 
+pub fn setNoDeferEofOnPause(self: *us_socket_t, no_defer: bool) void {
+            var val: i32 = (if (no_defer) 1 else 0);
+            _ = &val;
+            _ = us_socket_set_no_defer_eof_on_pause(self, val);
+    }
+
 pub fn shutdown(self: *us_socket_t) void {
             _ = us_socket_shutdown(self);
     }
@@ -309,6 +315,8 @@ extern "c" fn us_socket_open(s: *us_socket_t, is_client: i32, ip: ?[*]const u8, 
 extern "c" fn us_socket_pause(s: *us_socket_t) callconv(.c) void;
 
 extern "c" fn us_socket_resume(s: *us_socket_t) callconv(.c) void;
+
+extern "c" fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32) callconv(.c) void;
 
 extern "c" fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: ?*anyopaque) callconv(.c) ?*us_socket_t;
 

@@ -1418,9 +1418,26 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
     const closeGeneration = (this[kCloseGeneration] = (this[kCloseGeneration] || 0) + 1);
     getBunServerAllClosedPromise(bunServer).$then(() => {
       this[kClosingServers]?.delete(bunServer);
-      if (!this.listening && !this[serverSymbol] && this[kCloseGeneration] === closeGeneration) {
-        emitCloseNTServer.$call(this, closeGeneration);
+      if (this.listening || this[serverSymbol] || this[kCloseGeneration] !== closeGeneration) {
+        return;
       }
+      const connections = this[kConnections];
+      if (connections && connections.size > 0) {
+        let pending = 0;
+        const onSocketClose = () => {
+          if (--pending === 0) {
+            emitCloseNTServer.$call(this, closeGeneration);
+          }
+        };
+        for (const socket of connections) {
+          if (socket instanceof NodeHTTPServerSocket && socket[kBunServer] === bunServer && !socket.destroyed) {
+            pending++;
+            socket.once("close", onSocketClose);
+          }
+        }
+        if (pending > 0) return;
+      }
+      emitCloseNTServer.$call(this, closeGeneration);
     });
     isHTTPS = this[serverSymbol].protocol === "https";
     // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set
@@ -1894,10 +1911,15 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     if (this.writable) {
       this.end();
     }
+    const destroyAfterRead = () => {
+      if (!this.destroyed) {
+        this.destroy();
+      }
+    };
     if (this.writableFinished) {
-      this.destroy();
+      setImmediate(destroyAfterRead);
     } else {
-      this.once("finish", this.destroy);
+      this.once("finish", () => setImmediate(destroyAfterRead));
     }
   }
 
@@ -1939,6 +1961,20 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
       currentHandle.end();
       callback();
+      const req = this._httpMessage?.req ?? this[kRequest];
+      if (
+        req &&
+        !req.complete &&
+        !req._consuming &&
+        req._readableState?.flowing === null &&
+        (req.readableLength >= req.readableHighWaterMark || req.upgrade)
+      ) {
+        const reqHandle = req[kHandle];
+        if (reqHandle) {
+          reqHandle.ondata = undefined;
+          reqHandle.dumpRequestBody?.();
+        }
+      }
       if (this.readableEnded && !this.destroyed) {
         process.nextTick(() => {
           if (this.readableEnded && !this.destroyed && this[kHandle] && !this[kHandle].closed) {
@@ -1956,6 +1992,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         setImmediate(() => this.#waitForResponseDrain(resHandle, finishEnd));
         return;
       }
+      resHandle.uncork?.();
       if (resHandle.bufferedAmount > 0) {
         this.#waitForResponseDrain(resHandle, finishEnd);
         return;
@@ -2873,6 +2910,19 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       socket[kHandle]?.resume?.();
     }
     server.emit("upgrade", http_req, socket, kEmptyBuffer);
+    if (
+      socket.writableFinished &&
+      !http_req.complete &&
+      !http_req._consuming &&
+      http_req._readableState?.flowing === null &&
+      http_req[kHandle]
+    ) {
+      http_req[kHandle].ondata = undefined;
+      http_req[kHandle].dumpRequestBody?.();
+      http_req.push(null);
+      http_req.complete = true;
+      socket[kHandle]?.resume?.();
+    }
   } else if (http_req.httpVersionMajor === 1 && http_req.httpVersionMinor === 1 && http_req.headers.expect !== undefined) {
     if (http_req[noBodySymbol]) {
       emitEOFIncomingMessage(http_req);

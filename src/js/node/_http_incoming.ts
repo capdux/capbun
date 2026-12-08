@@ -207,17 +207,23 @@ function onDataIncomingMessage(
 
   if (chunk && !this._dumped) {
     if (!this.push(chunk) && !this.destroyed) {
-      const wasFlowing = this.socket?._readableState?.flowing;
-      const isUpgrade = Boolean(this.upgrade || this.socket?.[kHandle]?.upgraded);
-      if (!(wasFlowing === true && isUpgrade)) {
-        readStop(this.socket);
-        if (this.socket) {
-          this.socket[kPausedByReadStop] = true;
+      if (this.socket?.writableFinished && !this._consuming && this._readableState?.flowing === null) {
+        if (this[kHandle]) {
+          this[kHandle].ondata = undefined;
         }
-        if (!isLast) {
-          this[kHandle]?.pause();
-        } else if (wasFlowing === true && !isUpgrade) {
-          readStart(this.socket);
+      } else {
+        const wasFlowing = this.socket?._readableState?.flowing;
+        const isUpgrade = Boolean(this.upgrade || this.socket?.[kHandle]?.upgraded);
+        if (!(wasFlowing === true && isUpgrade)) {
+          readStop(this.socket);
+          if (this.socket) {
+            this.socket[kPausedByReadStop] = true;
+          }
+          if (!isLast) {
+            this[kHandle]?.pause();
+          } else if (wasFlowing === true && !isUpgrade) {
+            readStart(this.socket);
+          }
         }
       }
     }

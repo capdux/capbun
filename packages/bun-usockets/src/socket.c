@@ -701,3 +701,7 @@ void us_socket_resume(struct us_socket_t *s) {
         us_poll_change(&s->p, s->group->loop, events);
     }
 }
+
+void us_socket_set_no_defer_eof_on_pause(struct us_socket_t *s, int no_defer) {
+    s->no_defer_eof_on_pause = no_defer ? 1 : 0;
+}

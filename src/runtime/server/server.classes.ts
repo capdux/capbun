@@ -131,6 +131,10 @@ export default [
         fn: "cork",
         length: 1,
       },
+      uncork: {
+        fn: "uncork",
+        length: 0,
+      },
       activatePipeline: {
         fn: "activatePipeline",
         length: 0,

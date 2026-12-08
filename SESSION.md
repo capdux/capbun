@@ -1606,3 +1606,8 @@
   - `test/js/node/http/node-http-server-abort-events.test.ts`：**106 pass, 0 fail**（15.27s，已入库 `test/stats.md`）：
     - `Batch 1284A` + `Batch 1297A` + `Batch 1301A` + 主智能体联合修复：`uWS::HttpResponse` `isParsingThis()` / `deferForceClose()`（解析同 tick 内延迟强关以保同包请求体分片交付，解析完成后再关闭）、`NodeHTTPResponse.cp` `pending_abort` / `socket_destroyed` / `forceClose()`（消除 `endWithoutBody(true)` 38B 响应与 `server.cp` / `onReject` 异常写 500）、`HttpContext.h:557` `HTTP_CONNECTION_CLOSE` 绕过 `allow_half_open` 半关闭阻断，及 `_http_server.ts` `#onClose` / `#onCloseForDestroy` / `ServerResponse.end` / `destroy()` 时序。
   - **进程测试核查（`Batch 1296R`）**：确认 `test/js/node/process/process.test.js` `signal`（5/5）与 `seteuid`（33s）全部通过，仅余 4 项 `v1.4.4` 版本/ICU/宿主 Node/JSC 启动 Eden 阈值环境差异。
+
+- **[2026-12-08 12:50] Batch 1303R–1318 里程碑（`node-http-server-socket-end-drain` 45/45 全绿，剩余待收官降至 50，累计 `1,944` 绿 + `345` 冻结 = `2,289 / 2,339 (97.9%)`，剩余 `50`）**：
+  - `test/js/node/http/node-http-server-socket-end-drain.test.ts`：**45 pass, 0 fail**（12.52s，已入库 `test/stats.md`）：
+    - `Batch 1303R` + `Batch 1311A` + `Batch 1314R` + 主智能体联合修复：`NodeHTTPResponse.cp` 新增 `uncork` 并在 `_final` 调用以刷新 cork 缓冲（P1 6/6）、`destroySoon()` `setImmediate` 延后销毁（P2 4/4）、`HttpContext.h:341` `us_socket_is_shut_down` 阻止 FIN 后误派发 `/second`（P3 2/2）、`loop.c` 先于 `is_shut_down` 检查 `is_paused && !no_defer_eof_on_pause` + `doResume` 期间临时清零 `no_defer_eof_on_pause`（P4 2/2）、`_http_incoming.ts`/`_http_server.ts` 半关闭无消费者自动排空与 Upgrade 清理（P5 3/3），及 `getBunServerAllClosedPromise` 等待未销毁连接 `close`（P6 1/1）。
+  - **Agent 复用大幅收敛**：`Batch 1316A` 修复 `https.ts` `getName()` `WeakMap` 幂等与 HTTPS 代理默认 CA、`_http_client.ts` 与 `_http_agent.ts` `secureConnect` 等待及 `maxTotalSockets` 预占，`node-https-agent-checkserveridentity-reuse.test.ts` 从 7/30 跃升至 **22 pass, 8 fail**。

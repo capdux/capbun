@@ -908,6 +908,11 @@ pub fn finishPausedRequestBody(self: *NodeHTTPResponse) void {
         if (((!self.flags.socket_closed) and (!self.flags.upgraded))) {
             if (self.raw_response) |raw_response| {
                 _ = &raw_response;
+                const sock: *uws.us_socket_t = (blk: {
+                break :blk @ptrCast(raw_response.socket());
+
+});
+                _ = sock.setNoDeferEofOnPause(true);
                 _ = raw_response.clearOnData();
                 _ = NodeHTTPResponse.resumeSocket(self);
             }
@@ -948,6 +953,11 @@ pub fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _:
             _ = resumeSocket(client);
             return .true;
         }
+        const sock: *uws.us_socket_t = (blk: {
+        break :blk @ptrCast(client.raw_response.?.socket());
+
+});
+        _ = sock.setNoDeferEofOnPause(false);
         _ = client.setOnAbortedHandler();
         _ = client.raw_response.?.onData(*NodeHTTPResponse, onData, client);
         client.flags.is_data_buffered_during_pause = false;
@@ -1058,6 +1068,16 @@ pub fn onDataOrAborted(self: *NodeHTTPResponse, chunk: []const u8, last: bool, e
         if (last) {
             _ = self.ref();
             self.body_read_state = .done;
+            if ((!self.flags.socket_closed)) {
+                if (self.raw_response) |raw_response| {
+                    _ = &raw_response;
+                    const sock: *uws.us_socket_t = (blk: {
+                    break :blk @ptrCast(raw_response.socket());
+
+});
+                    _ = sock.setNoDeferEofOnPause(true);
+                }
+            }
         }
         var _guard_on_data = OnDataLastGuard{ .resp = self, .last = last };
         _ = &_guard_on_data;
@@ -1631,6 +1651,19 @@ pub fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callfr
             return .js_undefined;
         }
         return result;
+}
+
+pub fn uncork(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        if ((((!client.is_queued) and (!client.isDone())) and (!client.flags.upgraded))) {
+            if (client.raw_response) |raw_response| {
+                _ = &raw_response;
+                if (raw_response.isCorked()) {
+                    _ = raw_response.uncork();
+                }
+            }
+            _ = client.unregisterAutoFlush();
+        }
+        return .js_undefined;
 }
 
 pub fn finalize(client: *NodeHTTPResponse) void {

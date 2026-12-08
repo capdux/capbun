@@ -705,6 +705,8 @@ fn finishPausedRequestBody(*_) {
     if (_.body_read_state == .pending) _.body_read_state = .done;
     if (!_.flags.socket_closed && !_.flags.upgraded) {
         if (raw_response := _.raw_response) {
+            const sock: *uws.us_socket_t = unsafe { @ptrCast(raw_response.socket()) };
+            sock.setNoDeferEofOnPause(true);
             raw_response.clearOnData();
             resumeSocket(_);
         }
@@ -736,6 +738,8 @@ static fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject,
     }
     if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) return .false;
     if (client.body_read_state != .pending) { resumeSocket(client); return .true; }
+    const sock: *uws.us_socket_t = unsafe { @ptrCast(client.raw_response.?.socket()) };
+    sock.setNoDeferEofOnPause(false);
     client.setOnAbortedHandler();
     client.raw_response.?.onData(*NodeHTTPResponse, onData, client);
     client.flags.is_data_buffered_during_pause = false;
@@ -846,6 +850,12 @@ fn onDataOrAborted(*_, chunk: []const u8, last: bool, event: AbortEvent, thisVal
     if (last) {
         _.ref();
         _.body_read_state = .done;
+        if (!_.flags.socket_closed) {
+            if (raw_response := _.raw_response) {
+                const sock: *uws.us_socket_t = unsafe { @ptrCast(raw_response.socket()) };
+                sock.setNoDeferEofOnPause(true);
+            }
+        }
     }
 
     const _guard_on_data = OnDataLastGuard{ resp: _, last: last };
@@ -1399,6 +1409,19 @@ static fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, cal
 
     return result;
 }
+
+static fn uncork(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    if (!client.is_queued && !client.isDone() && !client.flags.upgraded) {
+        if (raw_response := client.raw_response) {
+            if (raw_response.isCorked()) {
+                raw_response.uncork();
+            }
+        }
+        client.unregisterAutoFlush();
+    }
+    return .js_undefined;
+}
+
 static fn finalize(client: *NodeHTTPResponse) {
     client.deref();
 }

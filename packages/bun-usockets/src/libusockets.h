@@ -603,6 +603,7 @@ void us_socket_nodelay(us_socket_r s, int enabled);
 int us_socket_keepalive(us_socket_r s, int enabled, unsigned int delay);
 void us_socket_resume(us_socket_r s);
 void us_socket_pause(us_socket_r s);
+void us_socket_set_no_defer_eof_on_pause(us_socket_r s, int no_defer);
 
 #ifdef __cplusplus
 }

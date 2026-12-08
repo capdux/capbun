@@ -726,11 +726,6 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     // Do not call on_end after the socket has been closed
                     return;
                 }
-                if (us_socket_is_shut_down(s)) {
-                    /* We got FIN back after sending it */
-                    s = us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
-                    return;
-                }
                 if (s->flags.is_paused && !s->no_defer_eof_on_pause) {
                     /* Socket is paused (e.g. pauseOnConnect): defer on_end until
                      * resume() drains any unread kernel data, and stop polling so
@@ -738,6 +733,11 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     s->poll_stopped_on_pause = 1;
                     us_poll_stop(&s->p, loop);
                     s->p.state.poll_type = us_internal_poll_type(&s->p);
+                    return;
+                }
+                if (us_socket_is_shut_down(s)) {
+                    /* We got FIN back after sending it */
+                    s = us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
                     return;
                 }
                 if(s->flags.allow_half_open) {

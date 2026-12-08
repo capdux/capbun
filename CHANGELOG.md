@@ -2951,3 +2951,8 @@
 - `packages/bun-uws/src/{HttpResponseData.h,HttpResponse.h,HttpContext.h}`, `src/uws_sys/{libuwsockets.cpp,Response.cp}` (.zig): 新增 `pendingForceClose` / `isParsingThis` / `deferForceClose`，并在 `HttpContext::onData` 对 `HTTP_CONNECTION_CLOSE` 绕过 `allow_half_open` 阻断。
 - `src/runtime/server/{NodeHTTPResponse,server}.cp` (.zig), `src/jsc/bindings/node/JSNodeHTTPServerSocket.cpp`, `src/js/node/{_http_server,_http_incoming}.ts`: 新增 `pending_abort`/`socket_destroyed` 与 `forceClose()`、完善 `#onClose`/`#onCloseForDestroy`/`ServerResponse.end`/`destroy()` 时序与 `dumpRequestBody` 流控，`node-http-server-abort-events.test.ts` 106/106 全绿。
 - `test/stats.md`: 记录 `node-http-server-abort-events.test.ts` (106/106) 全绿，总进度 `2,288 / 2,339 (97.8%)`。
+
+## 2026-12-08 Batch 1303R–1318
+- `packages/bun-uws/src/HttpContext.h`, `packages/bun-usockets/src/{loop.c,libusockets.h,socket.c}`, `src/uws_sys/us_socket_t.cp` (.zig), `src/runtime/server/{NodeHTTPResponse.cp,NodeHTTPResponse.zig,server.classes.ts}`, `src/js/node/{_http_server,_http_incoming}.ts`: 新增 `NodeHTTPResponse.uncork`、`us_socket_set_no_defer_eof_on_pause`、`HttpContext::onData` `is_shut_down` 门禁、`destroySoon` 延后及 `getBunServerAllClosedPromise` 等待连接关闭，`node-http-server-socket-end-drain.test.ts` 45/45 全绿。
+- `src/js/node/{https,_http_client,_http_agent}.ts`: `Agent#getName` 幂等、HTTPS 代理默认 CA 与 `secureConnect` 握手等待，`node-https-agent-checkserveridentity-reuse.test.ts` 升至 22/30。
+- `test/stats.md`: 记录 `node-http-server-socket-end-drain.test.ts` (45/45) 全绿，总进度 `2,289 / 2,339 (97.9%)`，剩余 `50`。
