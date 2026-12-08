@@ -634,6 +634,14 @@ const is_tls = false;
                     }
 },
 }
+                } else {
+                    for (self.in_flight.items) |tl| {
+                        _ = &tl;
+                        if ((tl.async_http.async_http_id == drain.async_http_id)) {
+                            _ = tl.async_http.client.drainResponseBody(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                            break;
+                        }
+                    }
                 }
             }
             if ((queued_response_body_drains.items.len == 0)) {
@@ -675,6 +683,14 @@ const is_tls = false;
                     }
 },
 }
+                } else {
+                    for (self.in_flight.items) |tl| {
+                        _ = &tl;
+                        if ((tl.async_http.async_http_id == resume_msg.async_http_id)) {
+                            _ = tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                            break;
+                        }
+                    }
                 }
             }
             if ((queued_receive_resumes.items.len == 0)) {

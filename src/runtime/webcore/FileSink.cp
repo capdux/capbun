@@ -614,6 +614,7 @@ pub struct TestingAPIs {
         const flush_res = _.writer.flush();
         const has_pending = _.pending.state == .pending;
         if (flush_res == .done) {
+            _.done = true;
             _.written += @as(Blob.SizeType, @truncate(flush_res.done));
             _.updateRef(false);
             _.writer.end();
@@ -646,6 +647,7 @@ pub struct TestingAPIs {
             }
             return .success;
         } else {
+            _.done = true;
             _.written += @as(Blob.SizeType, @truncate(flush_res.wrote));
             _.writer.end();
             if (has_pending) {
@@ -795,7 +797,7 @@ pub struct TestingAPIs {
             _.readable_stream.deinit();
         }
         if (!_.done) {
-            _.writer.close();
+            * = _.end(null);
         }
     }
 

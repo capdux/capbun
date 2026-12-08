@@ -575,6 +575,17 @@ function spawnSync(file, args, options) {
       err.syscall = "spawnSync " + options.file;
       err.spawnargs = ArrayPrototypeSlice.$call(options.args, 1);
     }
+    if (typeof err?.pid === "number") {
+      return {
+        status: err.exitCode ?? null,
+        signal: err.signalCode ?? null,
+        output: [null, null, null],
+        pid: err.pid,
+        stdout: null,
+        stderr: null,
+        error: err,
+      };
+    }
     return {
       status: null,
       signal: null,

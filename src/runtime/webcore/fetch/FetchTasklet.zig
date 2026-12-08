@@ -910,42 +910,44 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                 }
                 return;
             }
-            if (self.getReadableStream(globalThis)) |readable| {
-                _ = &readable;
-                _ = log("onBodyReceived readable_stream_ref", .{});
-                if ((readable.ptr == .Bytes)) {
-                    const sizeHint = self.getSizeHint();
-                    readable.ptr.Bytes.size_hint = sizeHint;
-                    if (self.getCurrentResponse()) |response| {
-                        _ = &response;
-                        _ = response.setSizeHint(sizeHint);
-                    }
-                    const chunk = self.scheduled_response_buffer.list.items;
-                    if (self.result.has_more) {
-                        _ = try readable.ptr.Bytes.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
-                        if ((readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK)) {
-                            _ = self.signal_store.pauseReceive();
-                        } else {
-                            if (self.signal_store.unpauseReceive()) {
-                                if (self.http) |http_| {
-                                    _ = &http_;
-                                    _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
-                                }
+            const bs_opt: ?*jsc.WebCore.ByteStream = (if (self.getReadableStream(globalThis)) |readable| (if ((readable.ptr == .Bytes)) readable.ptr.Bytes else null) else self.byte_stream_ptr);
+            if (bs_opt) |bs| {
+                _ = &bs;
+                _ = log("onBodyReceived byte_stream", .{});
+                const sizeHint = self.getSizeHint();
+                bs.size_hint = sizeHint;
+                if (self.getCurrentResponse()) |response| {
+                    _ = &response;
+                    _ = response.setSizeHint(sizeHint);
+                }
+                const chunk = self.scheduled_response_buffer.list.items;
+                if (self.result.has_more) {
+                    _ = try bs.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                    if ((bs.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                        _ = self.signal_store.pauseReceive();
+                    } else {
+                        if (self.signal_store.unpauseReceive()) {
+                            if (self.http) |http_| {
+                                _ = &http_;
+                                _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
                             }
                         }
-                    } else {
-                        _ = self.clearStreamCancelHandler();
-                        var prev = self.readable_stream_ref;
-                        _ = &prev;
-                        self.readable_stream_ref = .{};
-                        var _guard_prev = DeinitGuard(@TypeOf(prev)){ .ptr = (&prev) };
-                        _ = &_guard_prev;
-                        var ___guard_prev_moved = false; _ = &___guard_prev_moved;
-                        defer if (!___guard_prev_moved) { ___guard_prev_moved = true; const __T = @TypeOf(_guard_prev); if (@typeInfo(__T) == .optional) { if (_guard_prev) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_prev.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_prev; _drop_val.__cp_deinit(); } };
-                        _guard_buf.active = false;
-                        _ = try readable.ptr.Bytes.onData(.{ .temporary_and_done = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
                     }
-                    return;
+                } else {
+                    _ = self.clearStreamCancelHandler();
+                    var prev = self.readable_stream_ref;
+                    _ = &prev;
+                    self.readable_stream_ref = .{};
+                    var _guard_prev = DeinitGuard(@TypeOf(prev)){ .ptr = (&prev) };
+                    _ = &_guard_prev;
+                    var ___guard_prev_moved = false; _ = &___guard_prev_moved;
+                    defer if (!___guard_prev_moved) { ___guard_prev_moved = true; const __T = @TypeOf(_guard_prev); if (@typeInfo(__T) == .optional) { if (_guard_prev) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_prev.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_prev; _drop_val.__cp_deinit(); } };
+                    _guard_buf.active = false;
+                    _ = try bs.onData(.{ .temporary_and_done = ByteList.fromBorrowedSliceDangerous(chunk) }, default_allocator);
+                }
+                return;
+            } else {
+                if ((self.getReadableStream(globalThis) != null)) {
                 }
             }
             if (self.getCurrentResponse()) |response| {
@@ -1371,6 +1373,14 @@ pub fn onReadableStreamAvailable(ctx: *anyopaque, globalThis: *jsc.JSGlobalObjec
                 tasklet.byte_stream_ptr = readable.ptr.Bytes;
                 readable.ptr.Bytes.on_drained = (&FetchTasklet.onStreamDrainedCallback);
                 readable.ptr.Bytes.on_drained_ctx = ctx;
+                if ((readable.ptr.Bytes.buffer_action != null)) {
+                    if (tasklet.signal_store.receiveAll()) {
+                        if (tasklet.http) |http_| {
+                            _ = &http_;
+                            _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                        }
+                    }
+                }
             }
     }
 
@@ -1383,15 +1393,13 @@ pub fn onStreamDrainedCallback(ctx: *anyopaque) void {
             const http_ = ((tasklet.http) orelse { return; });
             var resume_needed = false;
             _ = &resume_needed;
-            if (tasklet.getReadableStream(tasklet.global_this)) |readable| {
-                _ = &readable;
-                if ((readable.ptr == .Bytes)) {
-                    if ((readable.ptr.Bytes.buffer_action != null)) {
-                        resume_needed = tasklet.signal_store.receiveAll();
-                    } else {
-                        if ((readable.ptr.Bytes.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK)) {
-                            resume_needed = tasklet.signal_store.unpauseReceive();
-                        }
+            if (tasklet.byte_stream_ptr) |bs| {
+                _ = &bs;
+                if ((bs.buffer_action != null)) {
+                    resume_needed = tasklet.signal_store.receiveAll();
+                } else {
+                    if ((bs.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                        resume_needed = tasklet.signal_store.unpauseReceive();
                     }
                 }
             }
@@ -1408,6 +1416,7 @@ pub fn onStartStreamingHTTPResponseBodyCallback(ctx: *anyopaque) jsc.WebCore.Dra
             }
             if (tasklet.http) |http_| {
                 _ = &http_;
+                _ = tasklet.signal_store.claimStreaming();
                 _ = http_.enableResponseBodyStreaming();
                 _ = bun.http.http_thread.scheduleResponseBodyDrain(http_.async_http_id);
             }
@@ -1467,7 +1476,7 @@ pub fn toBodyValue(self: *FetchTasklet) Body.Value {
                 return .{ .Error = self.onReject() };
             }
             if (self.is_waiting_body) {
-                const response = Body.Value{ .Locked = .{ .size_hint = self.getSizeHint(), .task = self, .global = self.global_this, .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback, .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable, .onStreamCancelled = FetchTasklet.onStreamCancelledCallback } };
+                const response = Body.Value{ .Locked = .{ .size_hint = self.getSizeHint(), .task = self, .global = self.global_this, .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback, .onStartBuffering = FetchTasklet.onStartBufferingCallback, .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable, .onStreamCancelled = FetchTasklet.onStreamCancelledCallback } };
                 return response;
             }
             const managed_bytes = self.scheduled_response_buffer.list.toManaged(default_allocator);
@@ -1509,12 +1518,29 @@ pub fn toResponse(self: *FetchTasklet) Response {
             return Response.init(.{ .headers = FetchHeaders.createFromPicoHeaders(http_response.headers), .status_code = status_code, .status_text = BunString.createAtomIfPossible(http_response.status) }, Body{ .value = body_value }, BunString.createAtomIfPossible(metadata.url), self.result.redirected);
     }
 
+pub fn onStartBufferingCallback(ctx: *anyopaque) void {
+            var tasklet = cast(*FetchTasklet, ctx);
+            _ = &tasklet;
+            if (tasklet.signal_store.aborted.load(.monotonic)) {
+                return;
+            }
+            const resume_needed = tasklet.signal_store.receiveAll();
+            if (tasklet.http) |http_| {
+                _ = &http_;
+                if (resume_needed) {
+                    _ = bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                }
+                _ = bun.http.http_thread.scheduleResponseBodyDrain(http_.async_http_id);
+            }
+    }
+
 pub fn ignoreRemainingResponseBody(self: *FetchTasklet, from_finalizer: bool) void {
             _ = log("ignoreRemainingResponseBody", .{});
             if (self.http) |http_| {
                 _ = &http_;
                 _ = http_.enableResponseBodyStreaming();
                 _ = self.signal_store.aborted.store(true, .monotonic);
+                _ = self.signal_store.abandon();
                 _ = bun.http.http_thread.scheduleShutdown(http_);
             }
             const vm = self.javascript_vm;
@@ -1537,7 +1563,7 @@ pub fn bunFetchResponseFinalize(tasklet: *FetchTasklet) void {
             if (tasklet.native_response) |response| {
                 _ = &response;
                 const body = response.getBodyValue();
-                if (((body.* != .Locked) or tasklet.readable_stream_ref.has())) {
+                if (((((body.* != .Locked) or tasklet.readable_stream_ref.has()) or (tasklet.byte_stream_ptr != null)) or (body.Locked.onReceiveValue != null))) {
                     return;
                 }
                 if (body.Locked.promise) |promise| {
@@ -1589,6 +1615,7 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             }
             }
             fetch_tasklet.signals = fetch_tasklet.signal_store.to();
+            _ = fetch_tasklet.signal_store.body_receive_mode.store(@intFromEnum(bun.http.Signals.BodyReceiveMode.Unclaimed), .monotonic);
             _ = fetch_tasklet.tracker.didSchedule(globalThis);
             if (fetch_tasklet.request_body.store()) |store| {
                 _ = &store;
@@ -1948,14 +1975,14 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                         task.scheduled_response_buffer = task.response_buffer;
                         task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
                     } else {
-                        if (((((task.response_buffer.list.items.len > 0) and (task.scheduled_response_buffer.list.capacity == 0)) and (task.body_size == .content_length)) and (!task.signal_store.response_body_streaming.load(.monotonic)))) {
+                        if (((((task.response_buffer.list.items.len > 0) and (task.scheduled_response_buffer.list.capacity == 0)) and (task.body_size == .content_length)) and (task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)))) {
                             const cl = task.body_size.content_length;
                             if (((cl > 0) and (cl <= ((512 * 1024) * 1024)))) {
                                 _ = handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
                             }
                         }
                         _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                        if (((result.has_more and task.signal_store.response_body_streaming.load(.monotonic)) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
+                        if (((result.has_more and (task.signal_store.body_receive_mode.load(.acquire) != @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll))) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
                             _ = task.signal_store.pauseReceive();
                         }
                         _ = task.response_buffer.reset();

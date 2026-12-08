@@ -757,11 +757,21 @@ pub fn onClose(
         } else if (client.state.content_length == null && client.state.response_stage == .body) {
             client.state.flags.received_last_chunk = true;
             if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
-                * = client.state.processBodyBuffer(client.state.compressed_body, true) catch (e) {
+                const max_out = if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
                     client.closeAndFail(e, is_ssl, socket);
                     return;
                 };
             }
+            client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
+            return;
+        } else if (client.state.isDone() && (client.state.decompressor.hasPendingOutput() || client.state.compressed_body.list.items.len > 0)) {
+            client.state.flags.received_last_chunk = true;
+            const max_out = if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+            * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
+                client.closeAndFail(e, is_ssl, socket);
+                return;
+            };
             client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
             return;
         }
@@ -1419,7 +1429,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     .fail = _.state.fail,
                     .dns_error = _.state.dns_error,
                     .dns_hostname = dns_hostname,
-                    .has_more = certificate_info != null || (_.state.fail == null && !_.state.isDone()),
+                    .has_more = certificate_info != null || (_.state.fail == null && !(_.state.isDone() && !_.state.decompressor.hasPendingOutput() && _.state.compressed_body.list.items.len == 0)),
                     .body_size = body_size,
                     .certificate_info = null,
                     .can_stream = (_.state.request_stage == .body || _.state.request_stage == .proxy_body) && _.flags.is_streaming_request_body,
@@ -1434,7 +1444,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             .fail = _.state.fail,
             .dns_error = _.state.dns_error,
             .dns_hostname = dns_hostname,
-            .has_more = certificate_info != null || (_.state.fail == null && !_.state.isDone()),
+            .has_more = certificate_info != null || (_.state.fail == null && !(_.state.isDone() && !_.state.decompressor.hasPendingOutput() && _.state.compressed_body.list.items.len == 0)),
             .body_size = body_size,
             .certificate_info = certificate_info,
             .can_stream = (_.state.request_stage == .body || _.state.request_stage == .proxy_body) && _.flags.is_streaming_request_body,
@@ -2588,7 +2598,18 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
 
         pub fn resumeReceive(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) {
-            if (!_.receive_paused || _.signals.isReceivePaused()) {
+            if (_.signals.isReceivePaused()) {
+                return;
+            }
+            if (_.state.decompressor.hasPendingOutput() || (_.state.compressed_body.list.items.len > 0 && _.state.isDone())) {
+                if (!_.drainResponseBodyImpl(is_ssl, socket)) {
+                    return;
+                }
+                if (_.signals.isReceivePaused() || _.state.decompressor.hasPendingOutput()) {
+                    return;
+                }
+            }
+            if (!_.receive_paused) {
                 return;
             }
             _.receive_paused = false;
@@ -2604,37 +2625,47 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
 
         pub fn drainResponseBody(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket)  {
+            * = _.drainResponseBodyImpl(is_ssl, socket);
+        }
+
+        fn drainResponseBodyImpl(*_, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket): bool {
             switch (_.state.stage) {
-                .done, .fail => return;
+                .done, .fail => return false;
                 else => {},
             }
 
             if (_.state.fail != null) {
-                return;
+                return false;
             }
 
             if (_.state.flags.is_redirect_pending) {
-                return;
+                return true;
             }
 
-            if (_.state.body_out_str == null) return;
-            if (_.state.compressed_body.list.items.len > 0) {
-                _.state.flags.is_libdeflate_fast_path_disabled = true;
-                * = _.state.processBodyBuffer(_.state.compressed_body, false) catch e => {
+            if (_.state.body_out_str == null) return true;
+            if (_.state.compressed_body.list.items.len > 0 || _.state.decompressor.hasPendingOutput()) {
+                const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                if (max_out != std.math.maxInt(usize) || !_.state.isDone()) {
+                    _.state.flags.is_libdeflate_fast_path_disabled = true;
+                }
+                * = _.state.processBodyBuffer(_.state.compressed_body, _.state.isDone(), max_out, _.signals.isUnclaimed()) catch e => {
                     _.closeAndFail(e, is_ssl, socket);
-                    return;
+                    return false;
                 };
             }
             const body_out_str = _.state.body_out_str.?;
-            if (body_out_str.list.items.len == 0) {
-                return;
+            if (body_out_str.list.items.len == 0 && !(_.state.isDone() && !_.state.decompressor.hasPendingOutput() && _.state.compressed_body.list.items.len == 0)) {
+                return true;
             }
 
-            _.sendProgressUpdateWithoutStageCheck(is_ssl, _.getSslCtx(is_ssl), socket);
+            return _.sendProgressUpdateWithoutStageCheck(is_ssl, _.getSslCtx(is_ssl), socket);
         }
 
-        fn sendProgressUpdateWithoutStageCheck(*_, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket)  {
-            if (_.flags.protocol != .http1_1) return _.sendProgressUpdateMultiplexed();
+        fn sendProgressUpdateWithoutStageCheck(*_, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket): bool {
+            if (_.flags.protocol != .http1_1) {
+                _.sendProgressUpdateMultiplexed();
+                return false;
+            }
             const out_str = _.state.body_out_str.?;
             const body = out_str.*;
             const result = _.toResult();
@@ -2710,6 +2741,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     print_every_i = 0;
                 }
             }
+            return !is_done;
         }
 
         pub fn progressUpdate(*_, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket)  {
@@ -2838,7 +2870,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             if (_.state.flags.is_redirect_pending) return;
 
             if (_.state.encoding.isCompressed()) {
-                _.state.decompressBytes(incoming_data, _.state.body_out_str.?, true)?;
+                const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                _.state.decompressBytes(incoming_data, _.state.body_out_str.?, true, max_out, _.signals.isUnclaimed())?;
             } else {
                 _.state.getBodyBuffer().appendSliceExact(incoming_data)?;
             }
@@ -2872,7 +2905,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             // we can ignore the body data in redirects
             if (!_.state.flags.is_redirect_pending) {
                 if (buffer.list.items.len == 0) {
-                    if (content_length != null && !_.signals.get(.response_body_streaming) && _.state.encoding == .identity && content_length.? > 0 && content_length.? < preallocate_max) {
+                    if (content_length != null && !_.signals.get(.response_body_streaming) && !_.signals.isUnclaimed() && _.state.encoding == .identity && content_length.? > 0 && content_length.? < preallocate_max) {
                         buffer.list.ensureTotalCapacityPrecise(buffer.allocator, content_length.?) catch {};
                     } else if (incoming_data.len < preallocate_max) {
                         buffer.list.ensureTotalCapacityPrecise(buffer.allocator, incoming_data.len) catch {};
@@ -2892,9 +2925,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             // done or streaming
             const is_done = content_length != null && _.state.total_body_received >= content_length.?;
-            if (is_done || _.signals.get(.response_body_streaming) || content_length == null) {
+            if (is_done || _.signals.get(.response_body_streaming) || _.signals.isBoundedDecode() || content_length == null) {
                 const is_final_chunk = is_done;
-                const processed = _.state.processBodyBuffer(buffer.*, is_final_chunk)?;
+                const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                const processed = _.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, _.signals.isUnclaimed())?;
 
                 // We can only use the libdeflate fast path when we are not streaming
                 // If we ever call processBodyBuffer again, it cannot go through the fast path.
@@ -2958,10 +2992,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                         progress.context.maybeRefresh();
                     }
                     // streaming chunks
-                    if (_.signals.get(.response_body_streaming)) {
+                    if (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
                         // If we're streaming, we cannot use the libdeflate fast path
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
-                        return _.state.processBodyBuffer(buffer, false)?;
+                        const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        return _.state.processBodyBuffer(buffer, false, max_out, _.signals.isUnclaimed())?;
                     }
 
                     return false;
@@ -2969,9 +3004,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 // Done
                 else => {
                     _.state.flags.received_last_chunk = true;
+                    const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                     * = _.state.processBodyBuffer(
                         buffer,
                         true,
+                        max_out,
+                        _.signals.isUnclaimed(),
                     )?;
 
                     if (progress := _.progress_node) {
@@ -3036,11 +3074,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     body_buffer.appendSliceExact(buffer)?;
 
                     // streaming chunks
-                    if (_.signals.get(.response_body_streaming)) {
+                    if (_.signals.get(.response_body_streaming) || _.signals.isBoundedDecode()) {
                         // If we're streaming, we cannot use the libdeflate fast path
                         _.state.flags.is_libdeflate_fast_path_disabled = true;
 
-                        return _.state.processBodyBuffer(body_buffer.*, false)?;
+                        const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        return _.state.processBodyBuffer(body_buffer.*, false, max_out, _.signals.isUnclaimed())?;
                     }
 
                     return false;
@@ -3049,6 +3088,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 else => {
                     _.state.flags.received_last_chunk = true;
                     _.handleResponseBodyFromSinglePacket(buffer)?;
+                    if (_.state.decompressor.hasPendingOutput() || _.state.compressed_body.list.items.len > 0) {
+                        return true;
+                    }
                     assert(_.state.body_out_str.?.list.items.ptr != buffer.ptr);
                     if (progress := _.progress_node) {
                         progress.activate();

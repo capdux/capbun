@@ -195,6 +195,7 @@ export class MultiPartUpload {
     currentPartNumber: u16 = 1;
     ref_count: RefCount;
     ended: bool = false;
+    total_written: u64 = 0;
     abort_on_create: bool = false;
     dropped_flush_promise: bun.jsc.JSPromise.Strong = .{};
     dropped_end_promise: bun.jsc.JSPromise.Strong = .{};
@@ -793,20 +794,24 @@ export class MultiPartUpload {
         if (is_last) {
             _.ended = true;
             if (chunk.len > 0) {
+                const before = _.buffered.size();
                 switch (encoding) {
                     .bytes => _.buffered.write(chunk)?,
                     .latin1 => _.buffered.writeLatin1(chunk, true)?,
                     .utf16 => _.buffered.writeUTF16(unsafe { @alignCast(std.mem.bytesAsSlice(u16, chunk)) })?,
                 }
+                _.total_written += _.buffered.size() - before;
             }
             _.processBuffered(_.partSizeInBytes());
         } else {
             if (chunk.len == 0) return if (_.hasBackpressure()) .backpressure else .want_more;
+            const before = _.buffered.size();
             switch (encoding) {
                 .bytes => _.buffered.write(chunk)?,
                 .latin1 => _.buffered.writeLatin1(chunk, true)?,
                 .utf16 => _.buffered.writeUTF16(unsafe { @alignCast(std.mem.bytesAsSlice(u16, chunk)) })?,
             }
+            _.total_written += _.buffered.size() - before;
             let partSize = _.partSizeInBytes();
             if (_.buffered.size() >= partSize) {
                 _.processBuffered(partSize);

@@ -696,6 +696,7 @@ export class NetworkSink {
     ended: bool = false;
     done: bool = false;
     cancel: bool = false;
+    total_written: u64 = 0;
 
     pub const name = "NetworkSink";
     pub const JSSink = Sink.JSSink(NetworkSink, name);
@@ -831,6 +832,7 @@ export class NetworkSink {
         _.ended = true;
         if (task := _.task) {
             * = bun.handleOom(task.writeBytes("", true));
+            _.total_written = task.total_written;
         }
         _.signal.close(e);
         return .success;
@@ -846,7 +848,7 @@ export class NetworkSink {
             _.endPromise = JSPromise.Strong.init(_.globalThis);
             return .{ .result = _.endPromise.value() };
         }
-        return .{ .result = JSValue.jsNumber(0) };
+        return .{ .result = JSValue.jsNumber(_.total_written) };
     }
 
     pub fn toJS(*_, globalThis: *JSGlobalObject): JSValue {

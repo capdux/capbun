@@ -117,6 +117,14 @@ pub fn unpauseReceive(self: *Store) bool {
 pub fn receiveAll(self: *Store) bool {
             return (self.body_receive_mode.swap(@intFromEnum(BodyReceiveMode.BufferAll), .acq_rel) == @intFromEnum(BodyReceiveMode.Paused));
     }
+
+pub fn claimStreaming(self: *Store) bool {
+            return (self.body_receive_mode.cmpxchgStrong(@intFromEnum(BodyReceiveMode.Unclaimed), @intFromEnum(BodyReceiveMode.Flowing), .acq_rel, .acquire) == null);
+    }
+
+pub fn abandon(self: *Store) bool {
+            return (self.body_receive_mode.swap(@intFromEnum(BodyReceiveMode.Abandoned), .acq_rel) == @intFromEnum(BodyReceiveMode.Paused));
+    }
 };
 
 pub const Signals = @This();
@@ -138,8 +146,25 @@ pub fn get(self: Signals, comptime field: std.meta.FieldEnum(Signals)) bool {
         return ptr.load(.monotonic);
 }
 
+pub fn bodyReceiveMode(self: Signals) BodyReceiveMode {
+        const ptr: *std.atomic.Value(u8) = ((self.body_receive_mode) orelse { return .Flowing; });
+        return BodyReceiveMode.fromU8(ptr.load(.acquire));
+}
+
 pub fn isReceivePaused(self: Signals) bool {
-        const ptr: *std.atomic.Value(u8) = ((self.body_receive_mode) orelse { return false; });
-        return (ptr.load(.acquire) == @intFromEnum(BodyReceiveMode.Paused));
+        return (self.bodyReceiveMode() == .Paused);
+}
+
+pub fn isAbandoned(self: Signals) bool {
+        return (self.bodyReceiveMode() == .Abandoned);
+}
+
+pub fn isUnclaimed(self: Signals) bool {
+        return (self.bodyReceiveMode() == .Unclaimed);
+}
+
+pub fn isBoundedDecode(self: Signals) bool {
+        const m = self.bodyReceiveMode();
+        return (((m == .Flowing) or (m == .Paused)) or (m == .Unclaimed));
 }
 pub const BODY_HIGH_WATER_MARK: usize = (256 * 1024);

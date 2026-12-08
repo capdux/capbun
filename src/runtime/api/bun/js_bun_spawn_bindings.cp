@@ -1350,13 +1350,67 @@ pub fn spawnMaybeSync(
 
     const signalCode = subprocess.getSignalCode(globalThis);
     const exitCode = subprocess.getExitCode(globalThis);
-    const stdout = subprocess.stdout.toBufferedValue(globalThis)?;
+    const stdout = subprocess.stdout.toBufferedValue(globalThis) catch e => {
+        if (exc := globalThis.tryTakeException()) {
+            const err_val = exc.toError() ?? exc;
+            if (err_val.isObject()) {
+                err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if (!signalCode.isEmptyOrUndefinedOrNull()) {
+                    err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
+        subprocess.finalize();
+        return e;
+    };
     if (globalThis.hasException()) {
+        if (exc := globalThis.tryTakeException()) {
+            const err_val = exc.toError() ?? exc;
+            if (err_val.isObject()) {
+                err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if (!signalCode.isEmptyOrUndefinedOrNull()) {
+                    err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
         subprocess.finalize();
         return error.JSError;
     }
-    const stderr = subprocess.stderr.toBufferedValue(globalThis)?;
+    const stderr = subprocess.stderr.toBufferedValue(globalThis) catch e => {
+        if (exc := globalThis.tryTakeException()) {
+            const err_val = exc.toError() ?? exc;
+            if (err_val.isObject()) {
+                err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if (!signalCode.isEmptyOrUndefinedOrNull()) {
+                    err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
+        subprocess.finalize();
+        return e;
+    };
     if (globalThis.hasException()) {
+        if (exc := globalThis.tryTakeException()) {
+            const err_val = exc.toError() ?? exc;
+            if (err_val.isObject()) {
+                err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if (!signalCode.isEmptyOrUndefinedOrNull()) {
+                    err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
         subprocess.finalize();
         return error.JSError;
     }

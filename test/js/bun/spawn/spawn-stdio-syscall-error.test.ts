@@ -77,13 +77,21 @@ static void init_modes(void) {
   }
 }
 
+static ino_t sock_ino[MAX_FD];
+static void reset_fd(int fd);
+
 static int is_unix_sock(int fd) {
   struct stat st;
   if (fd < 0 || fd >= MAX_FD) return 0;
   if (fstat(fd, &st) != 0 || !S_ISSOCK(st.st_mode)) return 0;
   int domain = 0;
   socklen_t len = sizeof(domain);
-  return getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &domain, &len) == 0 && domain == AF_UNIX;
+  if (getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &domain, &len) != 0 || domain != AF_UNIX) return 0;
+  if (sock_ino[fd] != st.st_ino) {
+    reset_fd(fd);
+    sock_ino[fd] = st.st_ino;
+  }
+  return 1;
 }
 
 static void write_number(const char *env, unsigned long value) {
@@ -139,6 +147,7 @@ ssize_t send(int fd, const void *buf, size_t len, int flags) {
 // both entry points are interposed.
 static void reset_fd(int fd) {
   if (fd >= 0 && fd < MAX_FD) {
+    sock_ino[fd] = 0;
     recv_count[fd] = 0;
     send_count[fd] = 0;
     recv_bytes[fd] = 0;

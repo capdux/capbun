@@ -535,6 +535,13 @@ export @root @value struct HTTPThread {
                             }
                         },
                     }
+                } else {
+                    for (tl of _.in_flight.items) {
+                        if (tl.async_http.async_http_id == drain.async_http_id) {
+                            tl.async_http.client.drainResponseBody(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                            break;
+                        }
+                    }
                 }
             }
             if (queued_response_body_drains.items.len == 0) {
@@ -568,6 +575,13 @@ export @root @value struct HTTPThread {
                                 client.resumeReceive(is_tls, socket);
                             }
                         },
+                    }
+                } else {
+                    for (tl of _.in_flight.items) {
+                        if (tl.async_http.async_http_id == resume_msg.async_http_id) {
+                            tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                            break;
+                        }
                     }
                 }
             }

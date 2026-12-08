@@ -366,6 +366,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         this_value: jsc.JSRef = .empty(),
         poll_ref: Async.KeepAlive = Async.KeepAlive.init(),
         ref_pollref_on_connect: bool = true,
+        user_reffed: bool = true,
         connection: Listener.UnixOrHost? = null,
         protos: ([]const u8)?,
         alpn_callback: jsc.Strong.Optional = .empty,
@@ -476,7 +477,15 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (_.socket.isDetached()) return JSValue.js_undefined;
             log("resume", .{});
             if (_.flags.bypass_tls) return JSValue.js_undefined;
-            if (_.flags.is_paused) _.flags.is_paused = !_.socket.resumeStream();
+            if (_.flags.is_paused) {
+                _.flags.is_paused = !_.socket.resumeStream();
+                if (!_.flags.is_paused) {
+                    const target = _.poll_ref_owner ?? _;
+                    if (target.user_reffed) {
+                        target.poll_ref.ref(jsc.VirtualMachine.get());
+                    }
+                }
+            }
             return JSValue.js_undefined;
         }
         pub fn pauseFromJS(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
@@ -484,7 +493,15 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (_.socket.isDetached()) return JSValue.js_undefined;
             log("pause", .{});
             if (_.flags.bypass_tls) return JSValue.js_undefined;
-            if (!_.flags.is_paused) _.flags.is_paused = _.socket.pauseStream();
+            if (!_.flags.is_paused) {
+                _.flags.is_paused = _.socket.pauseStream();
+                if (_.flags.is_paused) {
+                    const target = _.poll_ref_owner ?? _;
+                    if (target.buffered_data_for_node_net.len == 0) {
+                        target.poll_ref.unref(jsc.VirtualMachine.get());
+                    }
+                }
+            }
             return JSValue.js_undefined;
         }
         pub fn setKeepAlive(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
@@ -560,6 +577,10 @@ pub fn NewSocket(comptime ssl: bool): type {
             _.internalFlush();
             log("onWritable buffered_data_for_node_net {d}", .{_.buffered_data_for_node_net.len});
             if (_.buffered_data_for_node_net.len > 0 || _.socket.isDetached()) return;
+            const target = _.poll_ref_owner ?? _;
+            if (_.flags.is_paused || !target.user_reffed) {
+                target.poll_ref.unref(vm);
+            }
             const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
@@ -699,8 +720,8 @@ pub fn NewSocket(comptime ssl: bool): type {
             socket.close(code);
         }
         pub fn teardownForReconnect(*_, vm: *jsc.VirtualMachine) {
-            _.closeBoundFd();
             if (!_.socket.isDetached()) {
+                _.closeBoundFd();
                 const OptThisPtr = @FieldType(struct { p: (*This)? }, "p");
                 switch (_.socket.socket) {
                     .connected(s) => s.ext(OptThisPtr).* = null,
@@ -802,11 +823,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             const _deref_guard = DerefGuard<This>{ ptr: _ };
             _.socket = socket;
             _.flags.is_paused = false;
-            if (!_.ref_pollref_on_connect) {
-                _.ref_pollref_on_connect = true;
+            if (!_.user_reffed) {
                 _.poll_ref.unref(jsc.VirtualMachine.get());
-            }
-            if (_.isServer()) {
+            } else if (_.isServer()) {
                 if (h := _.handlers) {
                     _.poll_ref.ref(h.vm);
                 }
@@ -1402,17 +1421,27 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
 
         pub fn writeBuffered(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
-            if (_.socket.isDetached()) {
+            if (_.socket.isDetached() || _.socket.isClosed()) {
                 _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
-                return JSValue.false;
+                return bun.sys.Error.fromCode(if (comptime Environment.isWindows) .PIPE else .BADF, .write).toJS(globalObject);
             }
 
             const args = callframe.argumentsUndef(2);
 
-            return switch (_.writeOrEndBuffered(globalObject, args.ptr[0], args.ptr[1], false)) {
-                .fail => .zero,
-                .success result => if (@max(result.wrote, 0) == result.total) .true else .false,
+            const res = switch (_.writeOrEndBuffered(globalObject, args.ptr[0], args.ptr[1], false)) {
+                .fail => return .zero,
+                .success result => result,
             };
+            if (res.write_errno != 0) {
+                return bun.sys.Error.fromCode(@enumFromInt(res.write_errno), .write).toJS(globalObject);
+            }
+            if (_.buffered_data_for_node_net.len > 0) {
+                const target = _.poll_ref_owner ?? _;
+                if (target.user_reffed) {
+                    target.poll_ref.ref(globalObject.bunVM());
+                }
+            }
+            return if (@max(res.wrote, 0) == res.total) .true else .false;
         }
 
         pub fn endBuffered(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
@@ -1495,20 +1524,24 @@ pub fn NewSocket(comptime ssl: bool): type {
                 if (_.socket.socket == .connected && buffer.slice().len > 0) {
                     const rc = _.socket.socket.connected.write2(_.buffered_data_for_node_net.slice(), buffer.slice());
                     const written: usize = @intCast(@max(rc, 0));
+                    _.bytes_written += written;
                     const leftover = total_to_write -| written;
                     if (leftover == 0) {
                         _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
                         wrote = rc;
                         wrote_already = true;
                     } else {
-                        const remaining_in_buffered_data = _.buffered_data_for_node_net.slice()[@min(written, _.buffered_data_for_node_net.len)..];
-                        const remaining_in_input_data = buffer.slice()[@min(_.buffered_data_for_node_net.len -| written, buffer.slice().len)..];
+                        const buffered_len: usize = _.buffered_data_for_node_net.len;
+                        const remaining_in_buffered_data = _.buffered_data_for_node_net.slice()[@min(written, buffered_len)..];
+                        const remaining_in_input_data = buffer.slice()[@min(written -| buffered_len, buffer.slice().len)..];
 
                         if (written > 0) {
                             if (remaining_in_buffered_data.len > 0) {
                                 let input_buffer = _.buffered_data_for_node_net.slice();
                                 * = bun.c.memmove(input_buffer.ptr, input_buffer.ptr[written..], remaining_in_buffered_data.len);
                                 _.buffered_data_for_node_net.len = @truncate(remaining_in_buffered_data.len);
+                            } else {
+                                _.buffered_data_for_node_net.clearRetainingCapacity();
                             }
                         }
 
@@ -1690,7 +1723,38 @@ pub fn NewSocket(comptime ssl: bool): type {
                 return .{ .success = .{} };
             }
             log("writeOrEnd {d}", .{bytes.len});
+            if (buffer_unwritten_data && (comptime Environment.isPosix)) {
+                std.c._errno().* = 0;
+            }
             const wrote = _.writeMaybeCorked(bytes);
+            if (buffer_unwritten_data) {
+                if (wrote < 0) {
+                    const err_code: i32 = if (_.socket.isShutdown())
+                        @intFromEnum(bun.sys.SystemErrno.EPIPE)
+                    else
+                        @intFromEnum(bun.sys.SystemErrno.EBADF);
+                    return .{
+                        .success = .{
+                            .wrote = 0,
+                            .total = bytes.len,
+                            .write_errno = err_code,
+                        },
+                    };
+                }
+                if (wrote == 0 && bytes.len > 0 && (comptime Environment.isPosix)) {
+                    const err_no = std.c._errno().*;
+                    const wouldblock = if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN);
+                    if (err_no != 0 && err_no != @intFromEnum(std.posix.E.AGAIN) && err_no != wouldblock) {
+                        return .{
+                            .success = .{
+                                .wrote = 0,
+                                .total = bytes.len,
+                                .write_errno = err_no,
+                            },
+                        };
+                    }
+                }
+            }
             const uwrote: usize = @intCast(@max(wrote, 0));
             if (buffer_unwritten_data) {
                 const remaining = bytes[uwrote..];
@@ -1821,8 +1885,11 @@ pub fn NewSocket(comptime ssl: bool): type {
         pub fn jsRef(*_, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             const target = _.poll_ref_owner ?? _;
+            target.user_reffed = true;
             if (target.socket.isEstablished()) {
-                target.poll_ref.ref(globalObject.bunVM());
+                if (!target.flags.is_paused || target.buffered_data_for_node_net.len > 0) {
+                    target.poll_ref.ref(globalObject.bunVM());
+                }
             } else {
                 // `connect` holds the loop until then; `onOpen` applies this.
                 target.ref_pollref_on_connect = true;
@@ -1833,6 +1900,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         pub fn jsUnref(*_, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             const target = _.poll_ref_owner ?? _;
+            target.user_reffed = false;
             if (target.socket.isEstablished()) {
                 target.poll_ref.unref(globalObject.bunVM());
             } else {
@@ -2138,6 +2206,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             });
             raw.ref();
             raw.poll_ref_owner = tls;
+            tls.user_reffed = _.user_reffed;
             tls.twin = raw;
 
             const tls_js_value = tls.getThisValue(globalObject);
@@ -2238,6 +2307,7 @@ const log = Output.scoped(.Socket, .visible);
 struct WriteResultSuccess {
     wrote: i32 = 0,
     total: usize = 0,
+    write_errno: i32 = 0,
 }
 
 union(enum) WriteResult {

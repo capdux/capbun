@@ -632,46 +632,51 @@ export class FetchTasklet {
             return;
         }
 
-        if (readable := _.getReadableStream(globalThis)) {
-            log("onBodyReceived readable_stream_ref", .{});
-            if (readable.ptr == .Bytes) {
-                const sizeHint = _.getSizeHint();
-                readable.ptr.Bytes.size_hint = sizeHint;
-                if (response := _.getCurrentResponse()) {
-                    response.setSizeHint(sizeHint);
-                }
-                const chunk = _.scheduled_response_buffer.list.items;
+        const bs_opt: (*jsc.WebCore.ByteStream)? = if (readable := _.getReadableStream(globalThis))
+            (if (readable.ptr == .Bytes) readable.ptr.Bytes else null)
+        else
+            _.byte_stream_ptr;
 
-                if (_.result.has_more) {
-                    readable.ptr.Bytes.onData(
-                        .{
-                            .temporary = ByteList.fromBorrowedSliceDangerous(chunk),
-                        },
-                        default_allocator,
-                    )?;
-                    if (readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
-                        _.signal_store.pauseReceive();
-                    } else if (_.signal_store.unpauseReceive()) {
-                        if (http_ := _.http) {
-                            bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
-                        }
-                    }
-                } else {
-                    _.clearStreamCancelHandler();
-                    let prev = _.readable_stream_ref;
-                    _.readable_stream_ref = .{};
-                    const _guard_prev = DeinitGuard<@TypeOf(prev)>{ ptr: &prev };
-                    _guard_buf.active = false;
-
-                    readable.ptr.Bytes.onData(
-                        .{
-                            .temporary_and_done = ByteList.fromBorrowedSliceDangerous(chunk),
-                        },
-                        default_allocator,
-                    )?;
-                }
-                return;
+        if (bs := bs_opt) {
+            log("onBodyReceived byte_stream", .{});
+            const sizeHint = _.getSizeHint();
+            bs.size_hint = sizeHint;
+            if (response := _.getCurrentResponse()) {
+                response.setSizeHint(sizeHint);
             }
+            const chunk = _.scheduled_response_buffer.list.items;
+
+            if (_.result.has_more) {
+                bs.onData(
+                    .{
+                        .temporary = ByteList.fromBorrowedSliceDangerous(chunk),
+                    },
+                    default_allocator,
+                )?;
+                if (bs.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                    _.signal_store.pauseReceive();
+                } else if (_.signal_store.unpauseReceive()) {
+                    if (http_ := _.http) {
+                        bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                    }
+                }
+            } else {
+                _.clearStreamCancelHandler();
+                let prev = _.readable_stream_ref;
+                _.readable_stream_ref = .{};
+                const _guard_prev = DeinitGuard<@TypeOf(prev)>{ ptr: &prev };
+                _guard_buf.active = false;
+
+                bs.onData(
+                    .{
+                        .temporary_and_done = ByteList.fromBorrowedSliceDangerous(chunk),
+                    },
+                    default_allocator,
+                )?;
+            }
+            return;
+        } else if (_.getReadableStream(globalThis) != null) {
+            // Non-Bytes readable stream handled below or ignored
         }
 
         if (response := _.getCurrentResponse()) {
@@ -1177,6 +1182,13 @@ export class FetchTasklet {
             tasklet.byte_stream_ptr = readable.ptr.Bytes;
             readable.ptr.Bytes.on_drained = &FetchTasklet.onStreamDrainedCallback;
             readable.ptr.Bytes.on_drained_ctx = ctx;
+            if (readable.ptr.Bytes.buffer_action != null) {
+                if (tasklet.signal_store.receiveAll()) {
+                    if (http_ := tasklet.http) {
+                        bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+                    }
+                }
+            }
         }
     }
 
@@ -1187,13 +1199,11 @@ export class FetchTasklet {
         }
         const http_ = tasklet.http ?? return;
         let resume_needed = false;
-        if (readable := tasklet.getReadableStream(tasklet.global_this)) {
-            if (readable.ptr == .Bytes) {
-                if (readable.ptr.Bytes.buffer_action != null) {
-                    resume_needed = tasklet.signal_store.receiveAll();
-                } else if (readable.ptr.Bytes.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK) {
-                    resume_needed = tasklet.signal_store.unpauseReceive();
-                }
+        if (bs := tasklet.byte_stream_ptr) {
+            if (bs.buffer_action != null) {
+                resume_needed = tasklet.signal_store.receiveAll();
+            } else if (bs.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                resume_needed = tasklet.signal_store.unpauseReceive();
             }
         }
         if (resume_needed) {
@@ -1210,6 +1220,7 @@ export class FetchTasklet {
         }
 
         if (http_ := tasklet.http) {
+            * = tasklet.signal_store.claimStreaming();
             http_.enableResponseBodyStreaming();
             bun.http.http_thread.scheduleResponseBodyDrain(http_.async_http_id);
         }
@@ -1282,6 +1293,7 @@ export class FetchTasklet {
                     .task = _,
                     .global = _.global_this,
                     .onStartStreaming = FetchTasklet.onStartStreamingHTTPResponseBodyCallback,
+                    .onStartBuffering = FetchTasklet.onStartBufferingCallback,
                     .onReadableStreamAvailable = FetchTasklet.onReadableStreamAvailable,
                     .onStreamCancelled = FetchTasklet.onStreamCancelledCallback,
                 },
@@ -1353,11 +1365,26 @@ export class FetchTasklet {
         );
     }
 
+    pub static fn onStartBufferingCallback(ctx: *!) {
+        let tasklet = cast(*FetchTasklet, ctx);
+        if (tasklet.signal_store.aborted.load(.monotonic)) {
+            return;
+        }
+        const resume_needed = tasklet.signal_store.receiveAll();
+        if (http_ := tasklet.http) {
+            if (resume_needed) {
+                bun.http.http_thread.scheduleReceiveResume(http_.async_http_id);
+            }
+            bun.http.http_thread.scheduleResponseBodyDrain(http_.async_http_id);
+        }
+    }
+
     fn ignoreRemainingResponseBody(*_, from_finalizer: bool) {
         log("ignoreRemainingResponseBody", .{});
         if (http_ := _.http) {
             http_.enableResponseBodyStreaming();
             _.signal_store.aborted.store(true, .monotonic);
+            * = _.signal_store.abandon();
             bun.http.http_thread.scheduleShutdown(http_);
         }
         const vm = _.javascript_vm;
@@ -1383,7 +1410,7 @@ export class FetchTasklet {
         log("onResponseFinalize", .{});
         if (response := tasklet.native_response) {
             const body = response.getBodyValue();
-            if (body.* != .Locked || tasklet.readable_stream_ref.has()) {
+            if (body.* != .Locked || tasklet.readable_stream_ref.has() || tasklet.byte_stream_ptr != null || body.Locked.onReceiveValue != null) {
                 return;
             }
 
@@ -1460,6 +1487,7 @@ export class FetchTasklet {
         errdefer if (h := fetch_tasklet.http) allocator.destroy(h);
 
         fetch_tasklet.signals = fetch_tasklet.signal_store.to();
+        fetch_tasklet.signal_store.body_receive_mode.store(@intFromEnum(bun.http.Signals.BodyReceiveMode.Unclaimed), .monotonic);
         fetch_tasklet.tracker.didSchedule(globalThis);
 
         if (store := fetch_tasklet.request_body.store()) {
@@ -1824,12 +1852,12 @@ export class FetchTasklet {
                         },
                     };
                 } else {
-                    if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && !task.signal_store.response_body_streaming.load(.monotonic)) {
+                    if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && task.signal_store.body_receive_mode.load(.acquire) == @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll)) {
                         const cl = task.body_size.content_length;
                         if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
                     }
                     * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                    if (result.has_more && task.signal_store.response_body_streaming.load(.monotonic) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                    if (result.has_more && task.signal_store.body_receive_mode.load(.acquire) != @intFromEnum(bun.http.Signals.BodyReceiveMode.BufferAll) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
                         task.signal_store.pauseReceive();
                     }
                     task.response_buffer.reset();

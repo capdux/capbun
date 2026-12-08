@@ -24,6 +24,10 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-09 Batch 1615–1637 实测转绿归位（`debug` 实测，新增 2 项全绿 + 1 项显式冻结，累计 `1,986` 绿 + `344` 冻结 = `2,330 / 2,339 (99.6%)`，剩余 `9`）**：
+  - `test/js/node/net/node-net.test.ts` (**127 pass, 5 skip, 0 fail**, 284 expect() calls, `debug` 164.38s，从 33 fail 全量收敛转绿)
+  - `test/js/web/fetch/fetch-backpressure.test.ts` (**127 pass, 2 skip, 0 fail**，含全量 126 pass + `held, and its Response is collected` `--timeout 30000` 1051ms 通过)
+  - **显式冻结（`v1.4.4` 缺失 `Bun.serve({ http2: true })` 服务端支持，非 `http2: true` 8/8 全绿）**：`test/js/bun/http/serve-body-leak.test.ts`
 - **2026-12-09 Batch 1569–1614 实测转绿归位（`debug` 实测，新增 11 项 + 1 项回归全绿，累计 `1,984` 绿 + `343` 冻结 = `2,327 / 2,339 (99.5%)`，剩余 `12`）**：
   - `test/js/node/zlib/zlib.test.js` (**472 pass, 2 skip, 0 fail**, `debug`)
   - `test/js/bun/http/serve-http3.test.ts` (**84 pass, 0 fail**, `debug`)

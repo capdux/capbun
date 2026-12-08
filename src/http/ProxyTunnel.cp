@@ -321,7 +321,8 @@ export @root @value struct ProxyTunnel {
                 } else if (client.state.content_length == null && client.state.response_stage == .body) {
                     client.state.flags.received_last_chunk = true;
                     if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
-                        * = client.state.processBodyBuffer(client.state.compressed_body, true) catch (e) {
+                        const max_out = if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
                             switch (proxy.socket) {
                                 .ssl => |socket| {
                                     client.closeAndFail(e, true, socket);
@@ -336,6 +337,26 @@ export @root @value struct ProxyTunnel {
                             return;
                         };
                     }
+                    ProxyTunnel.progressUpdateForProxySocket(client, proxy);
+                    bun.http.http_thread.scheduleProxyDeref(proxy);
+                    return;
+                } else if (client.state.isDone() && (client.state.decompressor.hasPendingOutput() || client.state.compressed_body.list.items.len > 0)) {
+                    client.state.flags.received_last_chunk = true;
+                    const max_out = if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                    * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
+                        switch (proxy.socket) {
+                            .ssl => |socket| {
+                                client.closeAndFail(e, true, socket);
+                            },
+                            .tcp => |socket| {
+                                client.closeAndFail(e, false, socket);
+                            },
+                            .none => {},
+                        }
+                        proxy.detachSocket();
+                        bun.http.http_thread.scheduleProxyDeref(proxy);
+                        return;
+                    };
                     ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                     bun.http.http_thread.scheduleProxyDeref(proxy);
                     return;

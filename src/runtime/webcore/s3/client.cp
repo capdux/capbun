@@ -340,7 +340,7 @@ export class NetworkSinkCallbackWrapper {
                         sink.flushPromise.resolve(sink.globalThis, .jsNumber(0))?;
                     }
                     if (sink.endPromise.hasValue()) {
-                        sink.endPromise.resolve(sink.globalThis, .jsNumber(0))?;
+                        sink.endPromise.resolve(sink.globalThis, .jsNumber(sink.total_written))?;
                     }
                 },
                 .failure(s3_err) => {
@@ -728,15 +728,37 @@ pub fn downloadStream(
 export class S3DownloadStreamWrapper {
     pub const new = bun.TrivialNew(@This());
 
-    readable_stream_ref: WebCore.ReadableStream.Strong;
-    path: string;
-    global: *JSGlobalObject;
-    task: (*S3HttpDownloadStreamingTask)? = null;
+    readable_stream_ref: jsc.Weak(S3DownloadStreamWrapper) = .{},
+    path: string,
+    global: *JSGlobalObject,
+    task: (*S3HttpDownloadStreamingTask)? = null,
+
+    fn getReadableStream(*_): WebCore.ReadableStream? {
+        const val = _.readable_stream_ref.get() ?? return null;
+        return WebCore.ReadableStream.fromJS(val, _.global) catch null;
+    }
+
+    static fn onStreamDrained(ctx: *!) {
+        let wrapper: *S3DownloadStreamWrapper = unsafe { @ptrCast(@alignCast(ctx)) };
+        const task = wrapper.task ?? return;
+        if (task.signal_store.aborted.load(.monotonic)) {
+            return;
+        }
+        if (readable := wrapper.getReadableStream()) {
+            if (readable.ptr == .Bytes) {
+                if (readable.ptr.Bytes.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                    if (task.signal_store.unpauseReceive()) {
+                        bun.http.http_thread.scheduleReceiveResume(task.http.async_http_id);
+                    }
+                }
+            }
+        }
+    }
 
     static fn callback(chunk: MutableString, has_more: bool, request_err: S3Error?, wrapper: *S3DownloadStreamWrapper): JSTerminatedError!void {
         const _self_guard = DeinitPtrGuard<S3DownloadStreamWrapper>{ ptr: if (!has_more) wrapper else null };
 
-        if (readable := wrapper.readable_stream_ref.get(wrapper.global)) {
+        if (readable := wrapper.getReadableStream()) {
             if (readable.ptr == .Bytes) {
                 if (s3_err := request_err) {
                     const js_err = s3_err.toJS(wrapper.global, wrapper.path);
@@ -748,10 +770,19 @@ export class S3DownloadStreamWrapper {
                     return;
                 }
                 if (has_more) {
+                    readable.ptr.Bytes.on_drained = &S3DownloadStreamWrapper.onStreamDrained;
+                    readable.ptr.Bytes.on_drained_ctx = unsafe { @ptrCast(wrapper) };
                     readable.ptr.Bytes.onData(
                         .{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk.list.items) },
                         default_allocator,
                     )?;
+                    if (task := wrapper.task) {
+                        if (readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                            task.signal_store.pauseReceive();
+                        } else if (task.signal_store.unpauseReceive()) {
+                            bun.http.http_thread.scheduleReceiveResume(task.http.async_http_id);
+                        }
+                    }
                     return;
                 }
 
@@ -765,9 +796,12 @@ export class S3DownloadStreamWrapper {
     }
 
     fn clearStreamCancelHandler(*_) {
-        if (readable := _.readable_stream_ref.get(_.global)) {
+        if (readable := _.getReadableStream()) {
             if (readable.ptr == .Bytes) {
-                let source = readable.ptr.Bytes.parent();
+                let bs = readable.ptr.Bytes;
+                bs.on_drained = null;
+                bs.on_drained_ctx = null;
+                let source = bs.parent();
                 source.cancel_handler = null;
                 source.cancel_ctx = null;
             }
@@ -787,7 +821,13 @@ export class S3DownloadStreamWrapper {
             wrapper.readable_stream_ref.deinit();
             if (task := wrapper.task) {
                 wrapper.task = null;
+                task.http.enableResponseBodyStreaming();
                 task.signal_store.aborted.store(true, .monotonic);
+                * = task.signal_store.abandon();
+                bun.http.http_thread.scheduleShutdown(&task.http);
+                let poll_ref = task.poll_ref;
+                task.poll_ref = .{};
+                poll_ref.unref(task.vm);
             }
         }
     }
@@ -816,14 +856,13 @@ pub fn readableStream(
     let readable_value = reader.toReadableStream(globalThis)?;
 
     let wrapper = S3DownloadStreamWrapper.new(.{
-        .readable_stream_ref = WebCore.ReadableStream.Strong.init(.{
-            .ptr = .{ .Bytes = &reader.context },
-            .value = readable_value,
-        }, globalThis),
+        .readable_stream_ref = jsc.Weak(S3DownloadStreamWrapper).createPassive(readable_value, globalThis),
         .path = handleOom(default_allocator.dupe(u8, path)),
         .global = globalThis,
     });
 
+    reader.context.on_drained = &S3DownloadStreamWrapper.onStreamDrained;
+    reader.context.on_drained_ctx = unsafe { @ptrCast(wrapper) };
     reader.cancel_handler = S3DownloadStreamWrapper.onStreamCancelled;
     reader.cancel_ctx = unsafe { @ptrCast(wrapper) };
 

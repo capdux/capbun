@@ -834,10 +834,10 @@ pub fn toResult(self: *HTTPClient) HTTPClientResult {
             if (self.state.cloned_metadata) |metadata| {
                 _ = &metadata;
                 self.state.cloned_metadata = null;
-                return HTTPClientResult{ .metadata = metadata, .body = self.state.body_out_str, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = null, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
+                return HTTPClientResult{ .metadata = metadata, .body = self.state.body_out_str, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!((self.state.isDone() and (!self.state.decompressor.hasPendingOutput())) and (self.state.compressed_body.list.items.len == 0))))), .body_size = body_size, .certificate_info = null, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
             }
         }
-        return HTTPClientResult{ .body = self.state.body_out_str, .metadata = null, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!self.state.isDone()))), .body_size = body_size, .certificate_info = certificate_info, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
+        return HTTPClientResult{ .body = self.state.body_out_str, .metadata = null, .redirected = self.flags.redirected, .fail = self.state.fail, .dns_error = self.state.dns_error, .dns_hostname = dns_hostname, .has_more = ((certificate_info != null) or ((self.state.fail == null) and (!((self.state.isDone() and (!self.state.decompressor.hasPendingOutput())) and (self.state.compressed_body.list.items.len == 0))))), .body_size = body_size, .certificate_info = certificate_info, .can_stream = (((self.state.request_stage == .body) or (self.state.request_stage == .proxy_body)) and self.flags.is_streaming_request_body), .is_http2 = (self.flags.protocol != .http1_1) };
 }
 
 pub fn getSslCtx(self: *const HTTPClient, comptime is_ssl: bool) *NewHTTPContext(is_ssl) {
@@ -1862,7 +1862,18 @@ pub fn maybePauseReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHT
 }
 
 pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
-        if (((!self.receive_paused) or self.signals.isReceivePaused())) {
+        if (self.signals.isReceivePaused()) {
+            return;
+        }
+        if ((self.state.decompressor.hasPendingOutput() or ((self.state.compressed_body.list.items.len > 0) and self.state.isDone()))) {
+            if ((!self.drainResponseBodyImpl(is_ssl, socket))) {
+                return;
+            }
+            if ((self.signals.isReceivePaused() or self.state.decompressor.hasPendingOutput())) {
+                return;
+            }
+        }
+        if ((!self.receive_paused)) {
             return;
         }
         self.receive_paused = false;
@@ -1879,38 +1890,46 @@ pub fn resumeReceive(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
 }
 
 pub fn drainResponseBody(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+        _ = self.drainResponseBodyImpl(is_ssl, socket);
+}
+
+pub fn drainResponseBodyImpl(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) bool {
         switch (self.state.stage) {
 .done, .fail => {
-return;
+return false;
 },
 else => {
 
 },
 }
         if ((self.state.fail != null)) {
-            return;
+            return false;
         }
         if (self.state.flags.is_redirect_pending) {
-            return;
+            return true;
         }
         if ((self.state.body_out_str == null)) {
-            return;
+            return true;
         }
-        if ((self.state.compressed_body.list.items.len > 0)) {
-            self.state.flags.is_libdeflate_fast_path_disabled = true;
-            if (self.state.processBodyBuffer(self.state.compressed_body, false)) |_| {} else |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
-            return; }
+        if (((self.state.compressed_body.list.items.len > 0) or self.state.decompressor.hasPendingOutput())) {
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            if (((max_out != std.math.maxInt(usize)) or (!self.state.isDone()))) {
+                self.state.flags.is_libdeflate_fast_path_disabled = true;
+            }
+            if (self.state.processBodyBuffer(self.state.compressed_body, self.state.isDone(), max_out, self.signals.isUnclaimed())) |_| {} else |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
+            return false; }
         }
         const body_out_str = self.state.body_out_str.?;
-        if ((body_out_str.list.items.len == 0)) {
-            return;
+        if (((body_out_str.list.items.len == 0) and (!((self.state.isDone() and (!self.state.decompressor.hasPendingOutput())) and (self.state.compressed_body.list.items.len == 0))))) {
+            return true;
         }
-        _ = self.sendProgressUpdateWithoutStageCheck(is_ssl, self.getSslCtx(is_ssl), socket);
+        return self.sendProgressUpdateWithoutStageCheck(is_ssl, self.getSslCtx(is_ssl), socket);
 }
 
-pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket) bool {
         if ((self.flags.protocol != .http1_1)) {
-            return self.sendProgressUpdateMultiplexed();
+            _ = self.sendProgressUpdateMultiplexed();
+            return false;
         }
         const out_str = self.state.body_out_str.?;
         const body = out_str.*;
@@ -1974,6 +1993,7 @@ pub fn sendProgressUpdateWithoutStageCheck(self: *HTTPClient, comptime is_ssl: b
                 print_every_i = 0;
             }
         }
+        return (!is_done);
 }
 
 pub fn progressUpdate(self: *HTTPClient, comptime is_ssl: bool, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket) void {
@@ -2081,7 +2101,8 @@ pub fn handleResponseBodyFromSinglePacket(self: *HTTPClient, incoming_data: []co
             return;
         }
         if (self.state.encoding.isCompressed()) {
-            _ = try self.state.decompressBytes(incoming_data, self.state.body_out_str.?, true);
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            _ = try self.state.decompressBytes(incoming_data, self.state.body_out_str.?, true, max_out, self.signals.isUnclaimed());
         } else {
             _ = try self.state.getBodyBuffer().appendSliceExact(incoming_data);
         }
@@ -2110,7 +2131,7 @@ pub fn handleResponseBodyFromMultiplePackets(self: *HTTPClient, incoming_data: [
         }
         if ((!self.state.flags.is_redirect_pending)) {
             if ((buffer.list.items.len == 0)) {
-                if ((((((content_length != null) and (!self.signals.get(.response_body_streaming))) and (self.state.encoding == .identity)) and (content_length.? > 0)) and (content_length.? < preallocate_max))) {
+                if (((((((content_length != null) and (!self.signals.get(.response_body_streaming))) and (!self.signals.isUnclaimed())) and (self.state.encoding == .identity)) and (content_length.? > 0)) and (content_length.? < preallocate_max))) {
                     if (buffer.list.ensureTotalCapacityPrecise(buffer.allocator, content_length.?)) |_| {} else |__ce_22| { _ = &__ce_22;  }
                 } else {
                     if ((incoming_data.len < preallocate_max)) {
@@ -2129,9 +2150,10 @@ pub fn handleResponseBodyFromMultiplePackets(self: *HTTPClient, incoming_data: [
             _ = progress.context.maybeRefresh();
         }
         const is_done = ((content_length != null) and (self.state.total_body_received >= content_length.?));
-        if (((is_done or self.signals.get(.response_body_streaming)) or (content_length == null))) {
+        if ((((is_done or self.signals.get(.response_body_streaming)) or self.signals.isBoundedDecode()) or (content_length == null))) {
             const is_final_chunk = is_done;
-            const processed = try self.state.processBodyBuffer(buffer.*, is_final_chunk);
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            const processed = try self.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, self.signals.isUnclaimed());
             self.state.flags.is_libdeflate_fast_path_disabled = true;
             if (self.progress_node) |progress| {
                 _ = &progress;
@@ -2179,15 +2201,17 @@ if (self.progress_node) |progress| {
             _ = progress.setCompletedItems(buffer.list.items.len);
             _ = progress.context.maybeRefresh();
         }
-        if (self.signals.get(.response_body_streaming)) {
+        if ((self.signals.get(.response_body_streaming) or self.signals.isBoundedDecode())) {
             self.state.flags.is_libdeflate_fast_path_disabled = true;
-            return try self.state.processBodyBuffer(buffer, false);
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            return try self.state.processBodyBuffer(buffer, false, max_out, self.signals.isUnclaimed());
         }
         return false;
 },
 else => {
 self.state.flags.received_last_chunk = true;
-        _ = try self.state.processBodyBuffer(buffer, true);
+        const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+        _ = try self.state.processBodyBuffer(buffer, true, max_out, self.signals.isUnclaimed());
         if (self.progress_node) |progress| {
             _ = &progress;
             _ = progress.activate();
@@ -2235,15 +2259,19 @@ if (self.progress_node) |progress| {
         }
         const body_buffer = self.state.getBodyBuffer();
         _ = try body_buffer.appendSliceExact(buffer);
-        if (self.signals.get(.response_body_streaming)) {
+        if ((self.signals.get(.response_body_streaming) or self.signals.isBoundedDecode())) {
             self.state.flags.is_libdeflate_fast_path_disabled = true;
-            return try self.state.processBodyBuffer(body_buffer.*, false);
+            const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+            return try self.state.processBodyBuffer(body_buffer.*, false, max_out, self.signals.isUnclaimed());
         }
         return false;
 },
 else => {
 self.state.flags.received_last_chunk = true;
         _ = try self.handleResponseBodyFromSinglePacket(buffer);
+        if ((self.state.decompressor.hasPendingOutput() or (self.state.compressed_body.list.items.len > 0))) {
+            return true;
+        }
         _ = assert((self.state.body_out_str.?.list.items.ptr != buffer.ptr));
         if (self.progress_node) |progress| {
             _ = &progress;
@@ -3293,11 +3321,21 @@ else => {
                 if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
                     client.state.flags.received_last_chunk = true;
                     if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
-                        if (client.state.processBodyBuffer(client.state.compressed_body, true)) |_| {} else |e| { _ = &e; _ = client.closeAndFail(e, is_ssl, socket);
+                        const max_out = (if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+                        if (client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed())) |_| {} else |e| { _ = &e; _ = client.closeAndFail(e, is_ssl, socket);
                         return; }
                     }
                     _ = client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
                     return;
+                } else {
+                    if ((client.state.isDone() and (client.state.decompressor.hasPendingOutput() or (client.state.compressed_body.list.items.len > 0)))) {
+                        client.state.flags.received_last_chunk = true;
+                        const max_out = (if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+                        if (client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed())) |_| {} else |e| { _ = &e; _ = client.closeAndFail(e, is_ssl, socket);
+                        return; }
+                        _ = client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
+                        return;
+                    }
                 }
             }
         }

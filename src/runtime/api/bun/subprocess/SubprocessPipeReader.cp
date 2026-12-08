@@ -86,7 +86,9 @@ pub union(enum) State {
         _.ref();
         const deref_guard = DerefGuard<PipeReader>{ ptr: _ };
 
-        switch (_.reader.start(_.stdio_result.?, true)) {
+        const stdio_res = _.stdio_result.?;
+        _.stdio_result = null;
+        switch (_.reader.start(stdio_res, true)) {
             .err e => {
                 return .{ @"err": e };
             },

@@ -176,6 +176,9 @@ export class S3HttpDownloadStreamingTask {
         const state = _.getState();
         const has_more = state.has_more;
         const _guard = ResponseGuard{ task: unsafe { _ as *S3HttpDownloadStreamingTask! }, has_more: has_more };
+        let poll_ref = _.poll_ref;
+        _.poll_ref = .{};
+        poll_ref.unref(_.vm);
 
         if (has_more) _.has_schedule_callback.store(false, .monotonic);
         _.reportProgress(state);
@@ -226,17 +229,21 @@ export class S3HttpDownloadStreamingTask {
         const wait_until_done = _.updateState(async_http, result, *state);
         const should_enqueue = !wait_until_done || is_done;
 
+        if (body := result.body) {
+            _.response_buffer = body.*;
+            if (body.list.items.len > 0) {
+                * = bun.handleOom(_.reported_response_buffer.write(body.list.items));
+            }
+            _.response_buffer.reset();
+        }
+        if (wait_until_done) {
+            * = _.signal_store.receiveAll();
+        } else if (!is_done && _.reported_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+            _.signal_store.pauseReceive();
+        }
+
         if (should_enqueue) {
-            if (body := result.body) {
-                _.response_buffer = body.*;
-                if (body.list.items.len > 0) {
-                    * = bun.handleOom(_.reported_response_buffer.write(body.list.items));
-                }
-                _.response_buffer.reset();
-                if (_.reported_response_buffer.list.items.len == 0 && !is_done) {
-                    return false;
-                }
-            } else if (!is_done) {
+            if (_.reported_response_buffer.list.items.len == 0 && !is_done) {
                 return false;
             }
             if (has_cb := _.has_schedule_callback.cmpxchgStrong(false, true, .acquire, .monotonic)) {

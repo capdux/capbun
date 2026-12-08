@@ -77,6 +77,9 @@ const owner_symbol = Symbol("owner_symbol");
 
 const kServerSocket = Symbol("kServerSocket");
 const kBytesWritten = Symbol("kBytesWritten");
+const kAdoptedFd = Symbol("kAdoptedFd");
+const kUnref = Symbol("kUnref");
+const globalReportError = globalThis.reportError;
 const bunTLSConnectOptions = Symbol.for("::buntlsconnectoptions::");
 const kReinitializeHandle = Symbol("kReinitializeHandle");
 
@@ -174,6 +177,8 @@ function deliverOnread(self: any) {
     try {
       ret = state.callback(nread, userBuf);
       threw = false;
+    } catch (e) {
+      globalReportError(e);
     } finally {
       if (threw && state.tail.length > 0 && !state.paused && !self.destroyed) {
         scheduleOnreadDrain(self, state);
@@ -286,10 +291,20 @@ const SocketHandlers: SocketHandler = {
     self.bytesRead += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
-      tlsSink(buffer);
+      try {
+        tlsSink(buffer);
+      } catch (e) {
+        globalReportError(e);
+      }
       return;
     }
-    if (!self.push(buffer)) {
+    let pushed = true;
+    try {
+      pushed = self.push(buffer);
+    } catch (e) {
+      globalReportError(e);
+    }
+    if (!pushed) {
       socket.pause();
     }
   },
@@ -312,6 +327,9 @@ const SocketHandlers: SocketHandler = {
       }
 
       self[kBytesWritten] = socket.bytesWritten;
+    }
+    if (self[kended] && !self[kwriteCallback] && self._pendingData == null) {
+      socket.unref();
     }
   },
   end(socket) {
@@ -429,8 +447,12 @@ const SocketHandlers: SocketHandler = {
     } else {
       self.authorized = true;
     }
-    self.emit("secureConnect");
-    self.emit("secure", self);
+    try {
+      self.emit("secureConnect");
+      self.emit("secure", self);
+    } catch (e) {
+      globalReportError(e);
+    }
     self.removeListener("end", onConnectEnd);
   },
   timeout(socket) {
@@ -455,6 +477,9 @@ function SocketEmitEndNT(self, _err?) {
     self[kended] = true;
     if (!self._parentWrap) {
       self.push(null);
+      if (self.readableLength === 0) {
+        self.read(0);
+      }
     } else {
       const parentWrap = self._parentWrap;
       if (!_err && parentWrap.writableEnded && !parentWrap._readableState?.ended && !parentWrap.destroyed) {
@@ -475,7 +500,19 @@ function SocketEmitEndNT(self, _err?) {
           self[kwriteCallback] ||
           (!self.allowHalfOpen && !self.writableFinished))))
   ) {
-    self.destroy(self._hadError ? undefined : _err);
+    if (!_err && !self._hadError && !self.secureConnecting && !self[kwriteCallback] && self.readableLength > 0) {
+      self.once("end", () => {
+        if (!self.destroyed && !self.allowHalfOpen && !self.writableFinished) {
+          setImmediate(() => {
+            if (!self.destroyed) self.destroy();
+          });
+        }
+      });
+    } else {
+      self.destroy(self._hadError ? undefined : _err);
+    }
+  } else if (!self.destroyed && !self[kwriteCallback] && self._pendingData == null && !self.writableLength) {
+    self._handle?.unref?.();
   }
 }
 
@@ -510,16 +547,26 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     self.bytesRead += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
-      tlsSink(buffer);
+      try {
+        tlsSink(buffer);
+      } catch (e) {
+        globalReportError(e);
+      }
       return;
     }
-    if (!self.push(buffer)) {
+    let pushed = true;
+    try {
+      pushed = self.push(buffer);
+    } catch (e) {
+      globalReportError(e);
+    }
+    if (!pushed) {
       socket.pause();
     }
   },
   close(socket, err) {
     $debug("Bun.Server close");
-    const data = this.data;
+    const data = socket.data;
     if (!data) return;
 
     {
@@ -528,7 +575,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
         //socket cannot be used after close
         detachSocket(data);
         SocketEmitEndNT(data, err);
-        data.data = null;
+        socket.data = null;
         socket[owner_symbol] = null;
       }
     }
@@ -541,7 +588,8 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     const self = socket.data as any as NetServer;
     socket[kServerSocket] = self._handle;
     const options = self[bunSocketServerOptions];
-    const { pauseOnConnect, connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
+    const pauseOnConnect = Boolean(self.pauseOnConnect);
+    const { connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
     const _socket = new SClass({ allowHalfOpen: self.allowHalfOpen }) as NetSocket | TLSSocket;
     _socket.isServer = true;
     _socket._requestCert = requestCert;
@@ -588,18 +636,26 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 
     if (pauseOnConnect) {
       _socket.pause();
+      socket.pause();
     }
 
     if (typeof connectionListener === "function") {
-      this.pauseOnConnect = pauseOnConnect;
       if (!isTLS) {
         self.prependOnceListener("connection", connectionListener);
       }
     }
-    self.emit("connection", _socket);
+    try {
+      self.emit("connection", _socket);
+    } catch (e) {
+      globalReportError(e);
+    }
     // the duplex implementation start paused, so we resume when pauseOnConnect is falsy
-    if (!pauseOnConnect && !isTLS) {
-      _socket.resume();
+    if (!pauseOnConnect && !isTLS && !_socket.isPaused()) {
+      if (_socket.listenerCount("data") > 0) {
+        _socket.resume();
+      } else {
+        socket.resume();
+      }
     }
   },
   handshake(socket, success, verifyError) {
@@ -655,10 +711,14 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     if (typeof connectionListener === "function") {
       server.prependOnceListener("secureConnection", connectionListener);
     }
-    server.emit("secureConnection", self);
-    // after secureConnection event we emmit secure and secureConnect
-    self.emit("secure", self);
-    self.emit("secureConnect");
+    try {
+      server.emit("secureConnection", self);
+      // after secureConnection event we emmit secure and secureConnect
+      self.emit("secure", self);
+      self.emit("secureConnect");
+    } catch (e) {
+      globalReportError(e);
+    }
     if (server.pauseOnConnect) {
       self.pause();
     } else {
@@ -666,7 +726,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     }
   },
   error(socket, error) {
-    const data = this.data;
+    const data = socket.data;
     if (!data) return;
 
     if (data._hadError) return;
@@ -692,14 +752,14 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       } else {
         // Emit error
         data._emitTLSError(error);
-        this.emit("_tlsError", error);
-        this.server.emit("tlsClientError", error, data);
+        data.emit("_tlsError", error);
+        data.server?.emit("tlsClientError", error, data);
         SocketHandlers.error(socket, error, true);
         return;
       }
     }
     SocketHandlers.error(socket, error, true);
-    this.server?.emit("clientError", error, data);
+    data.server?.emit("clientError", error, data);
   },
   timeout(socket) {
     SocketHandlers.timeout(socket);
@@ -724,6 +784,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self[kupgraded] && req) req.oncomplete(0, self._handle, req, true, true);
     if (self.pauseOnConnect) {
       self.pause();
+      socket.pause();
     }
     const options = self[bunTLSConnectOptions];
     if (options) {
@@ -746,14 +807,24 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self.bytesRead += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
-      tlsSink(buffer);
+      try {
+        tlsSink(buffer);
+      } catch (e) {
+        globalReportError(e);
+      }
       return;
     }
     if (!self.readable || self._readableState?.ended) {
       socket.pause();
       return;
     }
-    if (!self.push(buffer)) socket.pause();
+    let pushed = true;
+    try {
+      pushed = self.push(buffer);
+    } catch (e) {
+      globalReportError(e);
+    }
+    if (!pushed) socket.pause();
   },
   drain(socket) {
     $debug("Bun.Socket drain");
@@ -768,14 +839,22 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         self[kBytesWritten] = socket.bytesWritten;
         self[kwriteCallback] = null;
         callback(null);
-      } else if (socket.$write(writeChunk, self._pendingEncoding || "utf8")) {
-        self[kBytesWritten] = socket.bytesWritten;
-        self._pendingData = self[kwriteCallback] = null;
-        callback(null);
       } else {
+        const writeRes = socket.$write(writeChunk, self._pendingEncoding || "utf8");
         self[kBytesWritten] = socket.bytesWritten;
-        self._pendingData = null;
+        if (writeRes === true) {
+          self._pendingData = self[kwriteCallback] = null;
+          callback(null);
+        } else if (writeRes !== false) {
+          self._pendingData = self[kwriteCallback] = null;
+          callback(writeRes);
+        } else {
+          self._pendingData = null;
+        }
       }
+    }
+    if (self[kended] && !self[kwriteCallback] && self._pendingData == null) {
+      socket.unref();
     }
   },
   end(socket) {
@@ -792,6 +871,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     self.push(null);
     self.read(0);
+    if (!self.destroyed && !self[kwriteCallback] && self._pendingData == null && !self.writableLength) {
+      socket.unref();
+    }
   },
   close(socket, err) {
     $debug("Bun.Socket close");
@@ -865,8 +947,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     } else {
       self.authorized = true;
     }
-    self.emit("secureConnect");
-    self.emit("secure", self);
+    try {
+      self.emit("secureConnect");
+      self.emit("secure", self);
+    } catch (e) {
+      globalReportError(e);
+    }
     self.removeListener("end", onConnectEnd);
   },
   session(socket, session) {
@@ -1001,12 +1087,13 @@ function Socket(options?) {
     if (keepAliveInitialDelay < 0) keepAliveInitialDelay = 0;
   }
 
-  if (options?.fd !== undefined) {
-    validateInt32(options.fd, "options.fd", 0);
-    if (options.writable || options.readable) {
-      const fdType = guessHandleType(options.fd);
-      if (fdType !== "TCP" && fdType !== "PIPE") {
-        throw $ERR_INVALID_FD_TYPE(fdType);
+  let adoptedFdType: string | undefined;
+  if (opts?.fd !== undefined) {
+    validateInt32(opts.fd, "options.fd", 0);
+    if (opts.writable || opts.readable) {
+      adoptedFdType = guessHandleType(opts.fd);
+      if (adoptedFdType !== "TCP" && adoptedFdType !== "PIPE") {
+        throw $ERR_INVALID_FD_TYPE(adoptedFdType);
       }
     }
   }
@@ -1066,22 +1153,28 @@ function Socket(options?) {
   // Shut down the socket when we're finished with it.
   this.on("end", onSocketEnd);
 
-  if (options?.fd !== undefined) {
-    const { fd } = options;
+  this[kAdoptedFd] = undefined;
+  if (opts?.fd !== undefined && (opts.writable || opts.readable)) {
+    const { fd } = opts;
     validateInt32(fd, "fd", 0);
-    this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function");
-    initSocketHandle(this);
-    doConnect(this._handle, {
-      data: { self: this, req: undefined },
-      fd,
-      socket: SocketHandlers2,
-      allowHalfOpen: true,
-    }).catch(error => {
-      if (!this.destroyed) {
-        this.emit("error", error);
-        this.emit("close", true);
-      }
-    });
+    if (adoptedFdType === "PIPE" || (!readable && writable)) {
+      this[kAdoptedFd] = fd;
+      this[kBytesWritten] = 0;
+    } else {
+      this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function");
+      initSocketHandle(this);
+      doConnect(this._handle, {
+        data: { self: this, req: undefined },
+        fd,
+        socket: SocketHandlers2,
+        allowHalfOpen: true,
+      }).catch(error => {
+        if (!this.destroyed) {
+          this.emit("error", error);
+          this.emit("close", true);
+        }
+      });
+    }
   }
 
   if (socket instanceof Socket) {
@@ -1633,6 +1726,15 @@ Socket.prototype._destroy = function _destroy(err, callback) {
       upgraded.destroy();
     }
   } else {
+    const adoptedFd = this[kAdoptedFd];
+    if (adoptedFd !== undefined) {
+      this[kAdoptedFd] = undefined;
+      if (adoptedFd > 2) {
+        try {
+          require("node:fs").closeSync(adoptedFd);
+        } catch {}
+      }
+    }
     callback(err);
     if (upgraded && !upgraded.destroyed) {
       upgraded.destroy();
@@ -1724,9 +1826,9 @@ Socket.prototype.pause = function pause() {
   const onreadState: OnreadState | undefined = this[kOnreadState];
   if (onreadState) {
     onreadState.paused = true;
-  }
-  if (!this.connecting && !this.secureConnecting && !this.destroyed) {
-    this._handle?.pause();
+    if (!this.connecting && !this.secureConnecting && !this.destroyed) {
+      this._handle?.pause();
+    }
   }
   return Duplex.prototype.pause.$call(this);
 };
@@ -1831,6 +1933,7 @@ Object.defineProperty(Socket.prototype, "readyState", {
 });
 
 Socket.prototype.ref = function ref() {
+  this[kUnref] = false;
   const socket = this._handle;
   if (!socket) {
     this.once("connect", this.ref);
@@ -1943,6 +2046,7 @@ Socket.prototype._unrefTimer = function _unrefTimer() {
 };
 
 Socket.prototype.unref = function unref() {
+  this[kUnref] = true;
   const socket = this._handle;
   if (!socket) {
     this.once("connect", this.unref);
@@ -2012,14 +2116,29 @@ Socket.prototype._write = function _write(chunk, encoding, callback) {
   this[kwriteCallback] = null;
   const socket = this._handle;
   if (!socket) {
+    const adoptedFd = this[kAdoptedFd];
+    if (adoptedFd !== undefined) {
+      this._unrefTimer();
+      try {
+        const buf = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+        const written = require("node:fs").writeSync(adoptedFd, buf);
+        this[kBytesWritten] = (this[kBytesWritten] || 0) + written;
+        callback();
+      } catch (e) {
+        callback(e);
+      }
+      return;
+    }
     callback($ERR_SOCKET_CLOSED());
     return false;
   }
   this._unrefTimer();
   const success = socket.$write(chunk, encoding);
   this[kBytesWritten] = socket.bytesWritten;
-  if (success) {
+  if (success === true) {
     callback();
+  } else if (success !== false) {
+    callback(success);
   } else if (this[kwriteCallback]) {
     callback(new Error("overlapping _write()"));
   } else {
@@ -3131,7 +3250,8 @@ function listenInCluster(
             return;
           }
           const options = server[bunSocketServerOptions];
-          const { pauseOnConnect, connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
+          const pauseOnConnect = Boolean(server.pauseOnConnect);
+          const { connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
           const socket = new SClass({ allowHalfOpen: server.allowHalfOpen }) as NetSocket | TLSSocket;
           socket.isServer = true;
           socket._requestCert = requestCert;
@@ -3146,8 +3266,12 @@ function listenInCluster(
             server.prependOnceListener("connection", connectionListener);
           }
           server.emit("connection", socket);
-          if (!pauseOnConnect && typeof socket[bunTlsSymbol] !== "function") {
-            socket.resume();
+          if (!pauseOnConnect && typeof socket[bunTlsSymbol] !== "function" && !socket.isPaused()) {
+            if (socket.listenerCount("data") > 0) {
+              socket.resume();
+            } else {
+              clientHandle.resume();
+            }
           }
         };
         server._handle = handle;
@@ -3232,6 +3356,9 @@ function initSocketHandle(self) {
   // Handle creation may be deferred to bind() or connect() time.
   if (self._handle) {
     self._handle[owner_symbol] = self;
+    if (self[kUnref]) {
+      self._handle.unref();
+    }
   }
 }
 
@@ -3239,15 +3366,22 @@ function closeSocketHandle(self, isException, isCleanupPending = false) {
   $debug("closeSocketHandle", isException, isCleanupPending, !!self._handle);
   if (self._handle) {
     self._handle.close();
-    setImmediate(() => {
-      $debug("emit close", isCleanupPending);
-      self.emit("close", isException);
-      if (isCleanupPending) {
+    const cleanup = () => {
+      if (isCleanupPending && self._handle) {
         self._handle.onread = () => {};
         self._handle = null;
         self._sockname = null;
       }
-    });
+    };
+    if (isException || self.listenerCount("close") > 0) {
+      setImmediate(() => {
+        $debug("emit close", isCleanupPending);
+        self.emit("close", isException);
+        cleanup();
+      });
+    } else {
+      cleanup();
+    }
   }
 }
 

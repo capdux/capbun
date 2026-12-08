@@ -166,7 +166,9 @@ pub fn start(self: *PipeReader, process: *Subprocess, event_loop: *jsc.EventLoop
         _ = &deref_guard;
         var __deref_guard_moved = false; _ = &__deref_guard_moved;
         defer if (!__deref_guard_moved) { __deref_guard_moved = true; const __T = @TypeOf(deref_guard); if (@typeInfo(__T) == .optional) { if (deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = deref_guard; _drop_val.__cp_deinit(); } };
-        switch (self.reader.start(self.stdio_result.?, true)) {
+        const stdio_res = self.stdio_result.?;
+        self.stdio_result = null;
+        switch (self.reader.start(stdio_res, true)) {
 .err => |e| {
 return .{ .@"err" = e };
 },

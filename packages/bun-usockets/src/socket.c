@@ -479,8 +479,14 @@ int us_socket_write(struct us_socket_t *s, const char *data, int length) {
 
     int written = bsd_send(us_poll_fd(&s->p), data, length);
     if (written != length) {
+#if !defined(_WIN32)
+        int saved_errno = errno;
+#endif
         s->flags.last_write_failed = 1;
         us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
+#if !defined(_WIN32)
+        errno = saved_errno;
+#endif
     }
 
     return written < 0 ? 0 : written;
@@ -575,7 +581,7 @@ void us_internal_socket_raw_shutdown(struct us_socket_t *s) {
     /* Todo: should we emit on_close if calling shutdown on an already half-closed socket?
      * We need more states in that case, we need to track RECEIVED_FIN
      * so far, the app has to track this and call close as needed */
-    if (!us_socket_is_closed(s) && us_internal_poll_type(&s->p) != POLL_TYPE_SOCKET_SHUT_DOWN) {
+    if (!us_socket_is_closed(s) && us_internal_poll_type(&s->p) != POLL_TYPE_SOCKET_SHUT_DOWN && us_internal_poll_type(&s->p) != POLL_TYPE_SEMI_SOCKET) {
         us_internal_poll_set_type(&s->p, POLL_TYPE_SOCKET_SHUT_DOWN);
         us_poll_change(&s->p, s->group->loop, us_poll_events(&s->p) & LIBUS_SOCKET_READABLE);
         bsd_shutdown_socket(us_poll_fd((struct us_poll_t *) s));
@@ -583,6 +589,9 @@ void us_internal_socket_raw_shutdown(struct us_socket_t *s) {
 }
 
 void us_socket_shutdown(struct us_socket_t *s) {
+    if (us_internal_poll_type(&s->p) == POLL_TYPE_SEMI_SOCKET) {
+        return;
+    }
     if (s->ssl) {
         us_internal_ssl_shutdown(s);
         return;

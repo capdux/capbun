@@ -431,7 +431,8 @@ else => {
                     if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
                         client.state.flags.received_last_chunk = true;
                         if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
-                            if (client.state.processBodyBuffer(client.state.compressed_body, true)) |_| {} else |e| { _ = &e; switch (proxy.socket) {
+                            const max_out = (if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+                            if (client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed())) |_| {} else |e| { _ = &e; switch (proxy.socket) {
 .ssl => |socket| {
 _ = client.closeAndFail(e, true, socket);
 },
@@ -449,6 +450,28 @@ _ = client.closeAndFail(e, false, socket);
                         _ = ProxyTunnel.progressUpdateForProxySocket(client, proxy);
                         _ = bun.http.http_thread.scheduleProxyDeref(proxy);
                         return;
+                    } else {
+                        if ((client.state.isDone() and (client.state.decompressor.hasPendingOutput() or (client.state.compressed_body.list.items.len > 0)))) {
+                            client.state.flags.received_last_chunk = true;
+                            const max_out = (if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
+                            if (client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed())) |_| {} else |e| { _ = &e; switch (proxy.socket) {
+.ssl => |socket| {
+_ = client.closeAndFail(e, true, socket);
+},
+.tcp => |socket| {
+_ = client.closeAndFail(e, false, socket);
+},
+.none => {
+
+},
+}
+                            _ = proxy.detachSocket();
+                            _ = bun.http.http_thread.scheduleProxyDeref(proxy);
+                            return; }
+                            _ = ProxyTunnel.progressUpdateForProxySocket(client, proxy);
+                            _ = bun.http.http_thread.scheduleProxyDeref(proxy);
+                            return;
+                        }
                     }
                 }
             }
@@ -494,7 +517,7 @@ pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_op
         var proxy_tunnel = bun.new(ProxyTunnel, .{ .ref_count = RefCount.init() });
         _ = &proxy_tunnel;
         const custom_options = ssl_options.forClientVerification();
-        proxy_tunnel.wrapper = (blk_catch_4: { break :blk_catch_4 ((ProxyTunnelWrapper.init(custom_options, true, .{ .onOpen = ProxyTunnel.onOpen, .onData = ProxyTunnel.onData, .onHandshake = ProxyTunnel.onHandshake, .onClose = ProxyTunnel.onClose, .onSSLError = ProxyTunnel.onSSLError, .write = ProxyTunnel.writeEncrypted, .ctx = client })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        proxy_tunnel.wrapper = (blk_catch_5: { break :blk_catch_5 ((ProxyTunnelWrapper.init(custom_options, true, .{ .onOpen = ProxyTunnel.onOpen, .onData = ProxyTunnel.onData, .onHandshake = ProxyTunnel.onHandshake, .onClose = ProxyTunnel.onClose, .onSSLError = ProxyTunnel.onSSLError, .write = ProxyTunnel.writeEncrypted, .ctx = client })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         _ = proxy_tunnel.detachAndDeref();

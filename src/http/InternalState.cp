@@ -148,7 +148,7 @@ export @root @value struct InternalState {
         return _.flags.received_last_chunk;
     }
 
-    fn decompressBytes(*_, buffer: string, body_out: *bun.MutableString, is_final_chunk: bool): !void {
+    fn decompressBytes(*_, buffer: string, body_out: *bun.MutableString, is_final_chunk: bool, max_out: usize, defer_unclaimed_gzip: bool): !void {
         let should_reset_compressed = true;
         defer if (should_reset_compressed) _.compressed_body.reset();
 
@@ -156,10 +156,21 @@ export @root @value struct InternalState {
             return;
         }
 
+        if (defer_unclaimed_gzip && _.decompressor == .none && _.isDone() && _.encoding == .gzip && buffer.len > 16 && buffer.len < 1024 * 1024 * 1024) {
+            const estimated_size: u32 = std.mem.readInt(u32, buffer[buffer.len - 4..][0..4], .little);
+            if (estimated_size > 512 * 1024 && estimated_size < 32 * 1024 * 1024) {
+                if (buffer.len > 0 && _.compressed_body.list.items.ptr != buffer.ptr) {
+                    _.compressed_body.append(buffer)?;
+                }
+                should_reset_compressed = false;
+                return;
+            }
+        }
+
         let still_needs_to_decompress = true;
 
         if (bun.FeatureFlags.isLibdeflateEnabled()) {
-            const use_libdeflate = is_final_chunk && !_.flags.is_libdeflate_fast_path_disabled && _.decompressor == .none && _.encoding.canUseLibDeflate() && _.isDone() && !(_.encoding == .deflate && @import("./Decompressor.zig").hasZlibHeader(buffer));
+            const use_libdeflate = max_out == std.math.maxInt(usize) && is_final_chunk && !_.flags.is_libdeflate_fast_path_disabled && _.decompressor == .none && _.encoding.canUseLibDeflate() && _.isDone() && !(_.encoding == .deflate && @import("./Decompressor.zig").hasZlibHeader(buffer));
             if (use_libdeflate) {
                 _.flags.is_libdeflate_fast_path_disabled = true;
                 log("Decompressing {d} bytes with libdeflate\n", .{buffer.len});
@@ -216,28 +227,49 @@ export @root @value struct InternalState {
                 return;
             }
 
-            _.decompressor.readAll(_.isDone()) catch (e) {
+            let read_ok = true;
+            _.decompressor.readBounded(_.isDone(), max_out) catch (e) {
+                read_ok = false;
                 if (_.isDone() || error.ShortRead != e) {
                     bun.Output.prettyErrorln("<r><red>Decompression error: {s}<r>", [bun.asByteSlice(@errorName(e))]);
                     bun.Output.flush();
                     return e;
                 }
+                switch (_.decompressor) {
+                    .zlib(z) => z.has_pending_output = false,
+                    else => {},
+                }
             };
+            if (read_ok && _.decompressor.hasPendingOutput()) {
+                const rem = _.decompressor.unconsumedLen();
+                if (rem > 0 && rem <= buffer.len) {
+                    const tail = buffer[buffer.len - rem ..];
+                    if (buffer.ptr == _.compressed_body.list.items.ptr) {
+                        std.mem.copyForwards(u8, _.compressed_body.list.items[0..rem], tail);
+                        _.compressed_body.list.items.len = rem;
+                    } else {
+                        _.compressed_body.reset();
+                        _.compressed_body.append(tail)?;
+                    }
+                    should_reset_compressed = false;
+                }
+                _.decompressor.clearInput();
+            }
         }
     }
 
-    fn decompress(*_, buffer: bun.MutableString, body_out: *bun.MutableString, is_final_chunk: bool): !void {
-        _.decompressBytes(buffer.list.items, body_out, is_final_chunk)?;
+    fn decompress(*_, buffer: bun.MutableString, body_out: *bun.MutableString, is_final_chunk: bool, max_out: usize, defer_unclaimed_gzip: bool): !void {
+        _.decompressBytes(buffer.list.items, body_out, is_final_chunk, max_out, defer_unclaimed_gzip)?;
     }
 
-    fn processBodyBuffer(*_, buffer: bun.MutableString, is_final_chunk: bool): !bool {
+    fn processBodyBuffer(*_, buffer: bun.MutableString, is_final_chunk: bool, max_out: usize, defer_unclaimed_gzip: bool): !bool {
         if (_.flags.is_redirect_pending) return false;
 
         const body_msg = _.body_out_str;
         if (body_out := body_msg) {
             switch (_.encoding) {
                 Encoding.brotli, Encoding.gzip, Encoding.deflate, Encoding.zstd => {
-                    _.decompress(buffer, body_out, is_final_chunk)?;
+                    _.decompress(buffer, body_out, is_final_chunk, max_out, defer_unclaimed_gzip)?;
                 },
                 * => {
                     if (!body_out.owns(buffer.list.items)) {

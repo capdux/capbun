@@ -1354,13 +1354,67 @@ now = bun.timespec.now(.allow_mocked_time);
         _ = subprocess.updateHasPendingActivity();
         const signalCode = subprocess.getSignalCode(globalThis);
         const exitCode = subprocess.getExitCode(globalThis);
-        const stdout = try subprocess.stdout.toBufferedValue(globalThis);
+        const stdout = (blk_catch_12: { break :blk_catch_12 ((subprocess.stdout.toBufferedValue(globalThis)) catch |e| { _ = &e; if (globalThis.tryTakeException()) |exc| {
+            _ = &exc;
+            const err_val = ((exc.toError()) orelse (exc));
+            if (err_val.isObject()) {
+                _ = err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                _ = err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if ((!signalCode.isEmptyOrUndefinedOrNull())) {
+                    _ = err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            _ = subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
+        _ = subprocess.finalize();
+        return e; }); });
         if (globalThis.hasException()) {
+            if (globalThis.tryTakeException()) |exc| {
+                _ = &exc;
+                const err_val = ((exc.toError()) orelse (exc));
+                if (err_val.isObject()) {
+                    _ = err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                    _ = err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                    if ((!signalCode.isEmptyOrUndefinedOrNull())) {
+                        _ = err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                    }
+                }
+                _ = subprocess.finalize();
+                return globalThis.throwValue(err_val);
+            }
             _ = subprocess.finalize();
             return error.JSError;
         }
-        const stderr = try subprocess.stderr.toBufferedValue(globalThis);
+        const stderr = (blk_catch_13: { break :blk_catch_13 ((subprocess.stderr.toBufferedValue(globalThis)) catch |e| { _ = &e; if (globalThis.tryTakeException()) |exc| {
+            _ = &exc;
+            const err_val = ((exc.toError()) orelse (exc));
+            if (err_val.isObject()) {
+                _ = err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                _ = err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                if ((!signalCode.isEmptyOrUndefinedOrNull())) {
+                    _ = err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                }
+            }
+            _ = subprocess.finalize();
+            return globalThis.throwValue(err_val);
+        }
+        _ = subprocess.finalize();
+        return e; }); });
         if (globalThis.hasException()) {
+            if (globalThis.tryTakeException()) |exc| {
+                _ = &exc;
+                const err_val = ((exc.toError()) orelse (exc));
+                if (err_val.isObject()) {
+                    _ = err_val.put(globalThis, jsc.ZigString.static("pid"), jsc.JSValue.jsNumberFromInt32(subprocess.pid()));
+                    _ = err_val.put(globalThis, jsc.ZigString.static("exitCode"), exitCode);
+                    if ((!signalCode.isEmptyOrUndefinedOrNull())) {
+                        _ = err_val.put(globalThis, jsc.ZigString.static("signalCode"), signalCode);
+                    }
+                }
+                _ = subprocess.finalize();
+                return globalThis.throwValue(err_val);
+            }
             _ = subprocess.finalize();
             return error.JSError;
         }

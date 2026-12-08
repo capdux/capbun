@@ -153,7 +153,7 @@ if (sink.flushPromise.hasValue()) {
                     _ = try sink.flushPromise.resolve(sink.globalThis, .jsNumber(0));
                 }
                 if (sink.endPromise.hasValue()) {
-                    _ = try sink.endPromise.resolve(sink.globalThis, .jsNumber(0));
+                    _ = try sink.endPromise.resolve(sink.globalThis, .jsNumber(sink.total_written));
                 }
 },
 .failure => |s3_err| {
@@ -309,14 +309,14 @@ pub fn deinit(self: *S3UploadStreamWrapper) void {
 };
 
 pub const S3DownloadStreamWrapper = struct {
-    readable_stream_ref: WebCore.ReadableStream.Strong,
+    readable_stream_ref: jsc.Weak(S3DownloadStreamWrapper) = .{},
     path: []const u8,
     global: *JSGlobalObject,
     task: ?*S3HttpDownloadStreamingTask = null,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.readable_stream_ref = .{}; self_ptr.task = null; return self_ptr; }
 
-pub fn init(self: *S3DownloadStreamWrapper, readable_stream_ref: WebCore.ReadableStream.Strong, path: []const u8, global: *JSGlobalObject, task: ?*S3HttpDownloadStreamingTask) void {
+pub fn init(self: *S3DownloadStreamWrapper, readable_stream_ref: jsc.Weak(S3DownloadStreamWrapper), path: []const u8, global: *JSGlobalObject, task: ?*S3HttpDownloadStreamingTask) void {
         var __readable_stream_ref_moved = false; _ = &__readable_stream_ref_moved;
         defer if (!__readable_stream_ref_moved) { __readable_stream_ref_moved = true; const __T = @TypeOf(readable_stream_ref); if (@typeInfo(__T) == .optional) { if (readable_stream_ref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { readable_stream_ref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = readable_stream_ref; _drop_val.__cp_deinit(); } };
             self.readable_stream_ref = readable_stream_ref;
@@ -325,12 +325,39 @@ pub fn init(self: *S3DownloadStreamWrapper, readable_stream_ref: WebCore.Readabl
             self.task = task;
     }
 
+pub fn getReadableStream(self: *S3DownloadStreamWrapper) ?WebCore.ReadableStream {
+            const val = ((self.readable_stream_ref.get()) orelse { return null; });
+            return ((WebCore.ReadableStream.fromJS(val, self.global)) catch null);
+    }
+
+pub fn onStreamDrained(ctx: *anyopaque) void {
+            var wrapper: *S3DownloadStreamWrapper = (blk: {
+            break :blk @ptrCast(@alignCast(ctx));
+
+});
+            _ = &wrapper;
+            const task = ((wrapper.task) orelse { return; });
+            if (task.signal_store.aborted.load(.monotonic)) {
+                return;
+            }
+            if (wrapper.getReadableStream()) |readable| {
+                _ = &readable;
+                if ((readable.ptr == .Bytes)) {
+                    if ((readable.ptr.Bytes.bufferedLen() < bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                        if (task.signal_store.unpauseReceive()) {
+                            _ = bun.http.http_thread.scheduleReceiveResume(task.http.async_http_id);
+                        }
+                    }
+                }
+            }
+    }
+
 pub fn callback(chunk: MutableString, has_more: bool, request_err: ?S3Error, wrapper: *S3DownloadStreamWrapper) JSTerminatedError!void {
             var _self_guard = DeinitPtrGuard(S3DownloadStreamWrapper){ .ptr = (if ((!has_more)) wrapper else null) };
             _ = &_self_guard;
             var ___self_guard_moved = false; _ = &___self_guard_moved;
             defer if (!___self_guard_moved) { ___self_guard_moved = true; const __T = @TypeOf(_self_guard); if (@typeInfo(__T) == .optional) { if (_self_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _self_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _self_guard; _drop_val.__cp_deinit(); } };
-            if (wrapper.readable_stream_ref.get(wrapper.global)) |readable| {
+            if (wrapper.getReadableStream()) |readable| {
                 _ = &readable;
                 if ((readable.ptr == .Bytes)) {
                     if (request_err) |s3_err| {
@@ -341,7 +368,22 @@ pub fn callback(chunk: MutableString, has_more: bool, request_err: ?S3Error, wra
                         return;
                     }
                     if (has_more) {
+                        readable.ptr.Bytes.on_drained = (&S3DownloadStreamWrapper.onStreamDrained);
+                        readable.ptr.Bytes.on_drained_ctx = (blk: {
+                        break :blk @ptrCast(wrapper);
+
+});
                         _ = try readable.ptr.Bytes.onData(.{ .temporary = ByteList.fromBorrowedSliceDangerous(chunk.list.items) }, default_allocator);
+                        if (wrapper.task) |task| {
+                            _ = &task;
+                            if ((readable.ptr.Bytes.bufferedLen() >= bun.http.Signals.BODY_HIGH_WATER_MARK)) {
+                                _ = task.signal_store.pauseReceive();
+                            } else {
+                                if (task.signal_store.unpauseReceive()) {
+                                    _ = bun.http.http_thread.scheduleReceiveResume(task.http.async_http_id);
+                                }
+                            }
+                        }
                         return;
                     }
                     _ = try readable.ptr.Bytes.onData(.{ .temporary_and_done = ByteList.fromBorrowedSliceDangerous(chunk.list.items) }, default_allocator);
@@ -351,10 +393,14 @@ pub fn callback(chunk: MutableString, has_more: bool, request_err: ?S3Error, wra
     }
 
 pub fn clearStreamCancelHandler(self: *S3DownloadStreamWrapper) void {
-            if (self.readable_stream_ref.get(self.global)) |readable| {
+            if (self.getReadableStream()) |readable| {
                 _ = &readable;
                 if ((readable.ptr == .Bytes)) {
-                    var source = readable.ptr.Bytes.parent();
+                    var bs = readable.ptr.Bytes;
+                    _ = &bs;
+                    bs.on_drained = null;
+                    bs.on_drained_ctx = null;
+                    var source = bs.parent();
                     _ = &source;
                     source.cancel_handler = null;
                     source.cancel_ctx = null;
@@ -381,7 +427,14 @@ pub fn onStreamCancelled(ctx: ?*anyopaque) void {
                 if (wrapper.task) |task| {
                     _ = &task;
                     wrapper.task = null;
+                    _ = task.http.enableResponseBodyStreaming();
                     _ = task.signal_store.aborted.store(true, .monotonic);
+                    _ = task.signal_store.abandon();
+                    _ = bun.http.http_thread.scheduleShutdown((&task.http));
+                    var poll_ref = task.poll_ref;
+                    _ = &poll_ref;
+                    task.poll_ref = .{};
+                    _ = poll_ref.unref(task.vm);
                 }
             }
     }
@@ -392,7 +445,7 @@ pub fn opaqueCallback(chunk: MutableString, has_more: bool, s3_err: ?S3Error, op
 
 });
             _ = &wrapper;
-            if (S3DownloadStreamWrapper.callback(chunk, has_more, s3_err, wrapper)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+            if (S3DownloadStreamWrapper.callback(chunk, has_more, s3_err, wrapper)) |_| {} else |__ce_3| { _ = &__ce_3;  }
     }
     pub const new = bun.TrivialNew(@This());
 };
@@ -555,7 +608,7 @@ pub fn listObjects(self: *S3Credentials, listOptions: S3ListObjectsOptions, call
             _ = &encoded;
             _ = handleOom(search_params.appendFmt(default_allocator, "&start-after={s}", .{ encoded }));
         }
-        var result = (blk_catch_7: { break :blk_catch_7 ((self.signRequest(.{ .path = "", .method = bun.http.Method.GET, .search_params = search_params.slice() }, true, null)) catch |sign_err| { _ = &sign_err; _ = search_params.deinit(default_allocator);
+        var result = (blk_catch_8: { break :blk_catch_8 ((self.signRequest(.{ .path = "", .method = bun.http.Method.GET, .search_params = search_params.slice() }, true, null)) catch |sign_err| { _ = &sign_err; _ = search_params.deinit(default_allocator);
         var error_code_and_message = Error.getSignErrorCodeAndMessage(sign_err);
         _ = &error_code_and_message;
         _ = try callback(.{ .failure = .{ .code = error_code_and_message.code, .message = error_code_and_message.message } }, callback_context);
@@ -735,7 +788,7 @@ pub fn downloadStream(self: *S3Credentials, path: []const u8, offset: usize, siz
         break :brk handleOom(allocPrint(default_allocator, "bytes={}-", .{ offset }));
 };
         _ = &range;
-        var result = (blk_catch_8: { break :blk_catch_8 ((self.signRequest(.{ .path = path, .method = .GET, .request_payer = request_payer }, false, null)) catch |sign_err| { _ = &sign_err; if (range) |range_| {
+        var result = (blk_catch_9: { break :blk_catch_9 ((self.signRequest(.{ .path = path, .method = .GET, .request_payer = request_payer }, false, null)) catch |sign_err| { _ = &sign_err; if (range) |range_| {
             _ = &range_;
             _ = default_allocator.free(range_);
         }
@@ -792,8 +845,13 @@ pub fn readableStream(self: *S3Credentials, path: []const u8, offset: usize, siz
         _ = reader.context.setup();
         var readable_value = try reader.toReadableStream(globalThis);
         _ = &readable_value;
-        var wrapper = S3DownloadStreamWrapper.new(.{ .readable_stream_ref = WebCore.ReadableStream.Strong.init(.{ .ptr = .{ .Bytes = (&reader.context) }, .value = readable_value }, globalThis), .path = handleOom(default_allocator.dupe(u8, path)), .global = globalThis });
+        var wrapper = S3DownloadStreamWrapper.new(.{ .readable_stream_ref = jsc.Weak(S3DownloadStreamWrapper).createPassive(readable_value, globalThis), .path = handleOom(default_allocator.dupe(u8, path)), .global = globalThis });
         _ = &wrapper;
+        reader.context.on_drained = (&S3DownloadStreamWrapper.onStreamDrained);
+        reader.context.on_drained_ctx = (blk: {
+        break :blk @ptrCast(wrapper);
+
+});
         reader.cancel_handler = S3DownloadStreamWrapper.onStreamCancelled;
         reader.cancel_ctx = (blk: {
         break :blk @ptrCast(wrapper);

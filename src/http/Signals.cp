@@ -63,6 +63,19 @@ export @value struct Store {
     pub fn receiveAll(*_): bool {
         return _.body_receive_mode.swap(@intFromEnum(BodyReceiveMode.BufferAll), .acq_rel) == @intFromEnum(BodyReceiveMode.Paused);
     }
+
+    pub fn claimStreaming(*_): bool {
+        return _.body_receive_mode.cmpxchgStrong(
+            @intFromEnum(BodyReceiveMode.Unclaimed),
+            @intFromEnum(BodyReceiveMode.Flowing),
+            .acq_rel,
+            .acquire,
+        ) == null;
+    }
+
+    pub fn abandon(*_): bool {
+        return _.body_receive_mode.swap(@intFromEnum(BodyReceiveMode.Abandoned), .acq_rel) == @intFromEnum(BodyReceiveMode.Paused);
+    }
 }
 
 export @root struct Signals {
@@ -82,8 +95,25 @@ export @root struct Signals {
         return ptr.load(.monotonic);
     }
 
+    pub fn bodyReceiveMode(): BodyReceiveMode {
+        const ptr: *std.atomic.Value(u8) = _.body_receive_mode ?? return .Flowing;
+        return BodyReceiveMode.fromU8(ptr.load(.acquire));
+    }
+
     pub fn isReceivePaused(): bool {
-        const ptr: *std.atomic.Value(u8) = _.body_receive_mode ?? return false;
-        return ptr.load(.acquire) == @intFromEnum(BodyReceiveMode.Paused);
+        return _.bodyReceiveMode() == .Paused;
+    }
+
+    pub fn isAbandoned(): bool {
+        return _.bodyReceiveMode() == .Abandoned;
+    }
+
+    pub fn isUnclaimed(): bool {
+        return _.bodyReceiveMode() == .Unclaimed;
+    }
+
+    pub fn isBoundedDecode(): bool {
+        const m = _.bodyReceiveMode();
+        return m == .Flowing || m == .Paused || m == .Unclaimed;
     }
 }

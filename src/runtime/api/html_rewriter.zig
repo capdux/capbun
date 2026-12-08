@@ -715,11 +715,20 @@ if ((!stream.tryLockNative(self.global))) {
                         self.input_stream_active = true;
                         self.input_byte_stream = bs;
                         bs.pipe = jsc.WebCore.Pipe.Wrap(BufferOutputSinkImpl, onInputByteStreamPipe).init(self);
-                        if ((bs.buffer.items.len > 0)) {
-                            const ok = self.writeInputChunk(bs.buffer.items, false);
+                        if ((bs.buffer.items.len > bs.offset)) {
+                            const ok = self.writeInputChunk(bs.buffer.items[bs.offset..], false);
+                            bs.offset = 0;
                             _ = bs.buffer.clearAndFree();
                             if ((!ok)) {
                                 _ = self.detachInputStream(true);
+                            } else {
+                                _ = bs.signalDrained();
+                            }
+                        } else {
+                            if ((bs.buffer.items.len > 0)) {
+                                bs.offset = 0;
+                                _ = bs.buffer.clearAndFree();
+                                _ = bs.signalDrained();
                             }
                         }
                         return;

@@ -2294,3 +2294,9 @@
 2. **Seccomp `getrlimit(RLIMIT_NOFILE)` 直调回退（18/18）**：`std.posix.getrlimit` 在 Debug 构建遭遇 `EPERM`/`ENOSYS` 时会触发 `unexpectedErrno` 进而解压 963 MB `bun-debug` DWARF 导致 5s 超时。在 `src/resolver/fs.cp` 中改为直调 `std.posix.system.getrlimit`/`getrlimit64` 与 `setrlimit`/`setrlimit64` 并用 `std.posix.errno` 判断，零开销返回默认限制 `32`。
 3. **`$ERR_INVALID_URL` 原型属性对齐（218/218）与流错误队列清理**：移除 `src/js/internal/sql/options.ts` 中多余的 `$putByValDirect(error, "code", ...)` 使 `Object.keys(error)` 仅含 `["input"]` 并同步修正 `sql-options.test.ts` L471；在 `ReadableStreamInternals.ts` 的 `readableStreamError` 中清空 `controller.queue` 与 `pendingPullIntos` 消除 abort 场景 512 KB/iter 缓冲滞留。
 
+## [2026-12-09] Batch 1615–1637 关键技术攻关纪要
+1. **`node:net` 全绿收官（127/127）**：在 `us_socket_write` 保留 `errno`、`loop.c` `EPOLLERR`+`is_paused` 排空内核残留、`socket.cp` 独立 `user_reffed` 与 `write2` 偏移/清零/字节计数、`net.ts` `kAdoptedFd`（pipe/只写 `socketpair`）、`kUnref` 重试保留、`ServerHandlers.{close,error}` 修复 `this.data` 错写与 `open` 仅对有 `data` 监听器调用 `Duplex.resume()`、`SocketEmitEndNT` 空缓冲 `read(0)` 及 `closeSocketHandle` `isException || listenerCount("close") > 0` 守卫，33 项失败清零。
+2. **`fetch-backpressure` 全绿收官（127/127）**：构建 `BodyReceiveMode` (`Unclaimed`/`Flowing`/`Paused`/`BufferAll`/`Abandoned`) 与 `Decompressor.readBounded` 有界解压；`drainResponseBodyImpl` 以 `bool` 返回存活态消除 `resumeReceive` 的 `use-after-poison`；`FetchTasklet` 补 `byte_stream_ptr` 兜底与 `onReceiveValue` GC 守卫；`HTMLRewriter` 补 `signalDrained()`；S3 补 `Weak` 引用、`on_drained` 背压、`onStreamCancelled` 中止、`wait_until_done` 全量收集与 `MultiPartUpload.total_written` 字节计数。
+3. **`spawnSync` 错误元数据与 `SHIM_C` `st_ino`**：`tryTakeException()` 返回 `JSC::Exception*` wrapper 需经 `exc.toError() ?? exc` 解包后再写入 `pid`/`exitCode`/`signalCode`；`SHIM_C` 改为按 `(fd, st_ino)` 重置计数以应对 Zig 内联 `syscall(close)`。
+
+

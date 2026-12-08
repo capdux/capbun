@@ -2050,10 +2050,6 @@ export function readableStreamError(stream, error) {
     }
     if ($getByIdDirectPrivate(controller, "queue") !== undefined) {
       $putByIdDirectPrivate(controller, "queue", $newQueue());
-      $putByIdDirectPrivate(controller, "queueTotalSize", 0);
-    }
-    if ($getByIdDirectPrivate(controller, "pendingPullIntos") !== undefined) {
-      $putByIdDirectPrivate(controller, "pendingPullIntos", $createFIFO());
     }
   }
   const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];

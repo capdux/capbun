@@ -823,10 +823,11 @@ pub const NetworkSink = struct {
     ended: bool = false,
     done: bool = false,
     cancel: bool = false,
+    total_written: u64 = 0,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; self_ptr.signal = .{}; self_ptr.globalThis = undefined; self_ptr.highWaterMark = 2048; self_ptr.flushPromise = .{}; self_ptr.endPromise = .{}; self_ptr.ended = false; self_ptr.done = false; self_ptr.cancel = false; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; self_ptr.signal = .{}; self_ptr.globalThis = undefined; self_ptr.highWaterMark = 2048; self_ptr.flushPromise = .{}; self_ptr.endPromise = .{}; self_ptr.ended = false; self_ptr.done = false; self_ptr.cancel = false; self_ptr.total_written = 0; return self_ptr; }
 
-pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, globalThis: *JSGlobalObject, highWaterMark: Blob.SizeType, flushPromise: JSPromise.Strong, endPromise: JSPromise.Strong, ended: bool, done: bool, cancel: bool) void {
+pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, globalThis: *JSGlobalObject, highWaterMark: Blob.SizeType, flushPromise: JSPromise.Strong, endPromise: JSPromise.Strong, ended: bool, done: bool, cancel: bool, total_written: u64) void {
         var __signal_moved = false; _ = &__signal_moved;
         defer if (!__signal_moved) { __signal_moved = true; const __T = @TypeOf(signal); if (@typeInfo(__T) == .optional) { if (signal) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { signal.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = signal; _drop_val.__cp_deinit(); } };
         var __highWaterMark_moved = false; _ = &__highWaterMark_moved;
@@ -844,6 +845,7 @@ pub fn init(self: *NetworkSink, task: ?*bun.S3.MultiPartUpload, signal: Signal, 
             self.ended = ended;
             self.done = done;
             self.cancel = cancel;
+            self.total_written = total_written;
     }
 
 pub fn path(self: *NetworkSink) ?[]const u8 {
@@ -999,6 +1001,7 @@ pub fn end(self: *NetworkSink, e: ?sys.Error) sys.Maybe(void) {
             if (self.task) |task| {
                 _ = &task;
                 _ = bun.handleOom(task.writeBytes("", true));
+                self.total_written = task.total_written;
             }
             _ = self.signal.close(e);
             return .success;
@@ -1015,7 +1018,7 @@ pub fn endFromJS(self: *NetworkSink, _: *JSGlobalObject) sys.Maybe(JSValue) {
                 self.endPromise = JSPromise.Strong.init(self.globalThis);
                 return .{ .result = self.endPromise.value() };
             }
-            return .{ .result = JSValue.jsNumber(0) };
+            return .{ .result = JSValue.jsNumber(self.total_written) };
     }
 
 pub fn toJS(self: *NetworkSink, globalThis: *JSGlobalObject) JSValue {

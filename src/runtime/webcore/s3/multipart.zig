@@ -265,6 +265,7 @@ pub const MultiPartUpload = struct {
     currentPartNumber: u16 = 1,
     ref_count: RefCount,
     ended: bool = false,
+    total_written: u64 = 0,
     abort_on_create: bool = false,
     dropped_flush_promise: bun.jsc.JSPromise.Strong = .{},
     dropped_end_promise: bun.jsc.JSPromise.Strong = .{},
@@ -291,9 +292,9 @@ pub const MultiPartUpload = struct {
     onWritable: ?OnWritableFn = null,
     callback_context: *anyopaque,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.queue = null; self_ptr.available = IntegerBitSet(MAX_QUEUE_SIZE).initFull(); self_ptr.currentPartNumber = 1; self_ptr.ended = false; self_ptr.abort_on_create = false; self_ptr.dropped_flush_promise = .{}; self_ptr.dropped_end_promise = .{}; self_ptr.options = .{}; self_ptr.acl = null; self_ptr.storage_class = null; self_ptr.request_payer = false; self_ptr.poll_ref = KeepAlive.init(); self_ptr.buffered = .{}; self_ptr.content_type = null; self_ptr.content_disposition = null; self_ptr.content_encoding = null; self_ptr.upload_id = ""; self_ptr.uploadid_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }; self_ptr.multipart_etags = .{}; self_ptr.multipart_upload_list = .{}; self_ptr.state = .not_started; self_ptr.onWritable = null; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.queue = null; self_ptr.available = IntegerBitSet(MAX_QUEUE_SIZE).initFull(); self_ptr.currentPartNumber = 1; self_ptr.ended = false; self_ptr.total_written = 0; self_ptr.abort_on_create = false; self_ptr.dropped_flush_promise = .{}; self_ptr.dropped_end_promise = .{}; self_ptr.options = .{}; self_ptr.acl = null; self_ptr.storage_class = null; self_ptr.request_payer = false; self_ptr.poll_ref = KeepAlive.init(); self_ptr.buffered = .{}; self_ptr.content_type = null; self_ptr.content_disposition = null; self_ptr.content_encoding = null; self_ptr.upload_id = ""; self_ptr.uploadid_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } }; self_ptr.multipart_etags = .{}; self_ptr.multipart_upload_list = .{}; self_ptr.state = .not_started; self_ptr.onWritable = null; return self_ptr; }
 
-pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitSet(MAX_QUEUE_SIZE), currentPartNumber: u16, ref_count: RefCount, ended: bool, abort_on_create: bool, dropped_flush_promise: bun.jsc.JSPromise.Strong, dropped_end_promise: bun.jsc.JSPromise.Strong, options: MultiPartUploadOptions, acl: ?ACL, storage_class: ?StorageClass, request_payer: bool, credentials: *S3Credentials, poll_ref: KeepAlive, vm: *VirtualMachine, globalThis: *JSGlobalObject, buffered: StreamBuffer, path: []const u8, proxy: []const u8, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, upload_id: []const u8, uploadid_buffer: MutableString, multipart_etags: std.ArrayListUnmanaged(UploadPartResult), multipart_upload_list: ByteList, state: MultiPartUploadState, callback: *const fn (S3SimpleRequest.S3UploadResult, *anyopaque) JSTerminatedError!void, onWritable: ?OnWritableFn, callback_context: *anyopaque) void {
+pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitSet(MAX_QUEUE_SIZE), currentPartNumber: u16, ref_count: RefCount, ended: bool, total_written: u64, abort_on_create: bool, dropped_flush_promise: bun.jsc.JSPromise.Strong, dropped_end_promise: bun.jsc.JSPromise.Strong, options: MultiPartUploadOptions, acl: ?ACL, storage_class: ?StorageClass, request_payer: bool, credentials: *S3Credentials, poll_ref: KeepAlive, vm: *VirtualMachine, globalThis: *JSGlobalObject, buffered: StreamBuffer, path: []const u8, proxy: []const u8, content_type: ?[]const u8, content_disposition: ?[]const u8, content_encoding: ?[]const u8, upload_id: []const u8, uploadid_buffer: MutableString, multipart_etags: std.ArrayListUnmanaged(UploadPartResult), multipart_upload_list: ByteList, state: MultiPartUploadState, callback: *const fn (S3SimpleRequest.S3UploadResult, *anyopaque) JSTerminatedError!void, onWritable: ?OnWritableFn, callback_context: *anyopaque) void {
         var __available_moved = false; _ = &__available_moved;
         defer if (!__available_moved) { __available_moved = true; const __T = @TypeOf(available); if (@typeInfo(__T) == .optional) { if (available) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { available.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = available; _drop_val.__cp_deinit(); } };
         var __ref_count_moved = false; _ = &__ref_count_moved;
@@ -321,6 +322,7 @@ pub fn init(self: *MultiPartUpload, queue: ?[]UploadPart, available: IntegerBitS
             self.currentPartNumber = currentPartNumber;
             self.ref_count = ref_count;
             self.ended = ended;
+            self.total_written = total_written;
             self.abort_on_create = abort_on_create;
             self.dropped_flush_promise = dropped_flush_promise;
             self.dropped_end_promise = dropped_end_promise;
@@ -921,6 +923,7 @@ pub fn write(self: *MultiPartUpload, chunk: []const u8, is_last: bool, comptime 
             if (is_last) {
                 self.ended = true;
                 if ((chunk.len > 0)) {
+                    const before = self.buffered.size();
                     switch (encoding) {
 .bytes => {
 _ = try self.buffered.write(chunk);
@@ -935,12 +938,14 @@ _ = try self.buffered.writeUTF16((blk: {
 }));
 },
 }
+                    self.total_written = (self.total_written + (self.buffered.size() - before));
                 }
                 _ = self.processBuffered(self.partSizeInBytes());
             } else {
                 if ((chunk.len == 0)) {
                     return (if (self.hasBackpressure()) .backpressure else .want_more);
                 }
+                const before = self.buffered.size();
                 switch (encoding) {
 .bytes => {
 _ = try self.buffered.write(chunk);
@@ -955,6 +960,7 @@ _ = try self.buffered.writeUTF16((blk: {
 }));
 },
 }
+                self.total_written = (self.total_written + (self.buffered.size() - before));
                 var partSize = self.partSizeInBytes();
                 _ = &partSize;
                 if ((self.buffered.size() >= partSize)) {

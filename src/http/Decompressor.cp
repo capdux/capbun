@@ -90,7 +90,6 @@ export enum Decompressor {
         switch (_.*) {
             .zlib(reader) => {
                 if (reader.state == .End || reader.state == .Error) return true;
-                bun.assert(reader.zlib.avail_in == 0);
                 reader.zlib.next_in = buffer.ptr;
                 reader.zlib.avail_in = @intCast(@min(buffer.len, std.math.maxInt(u32)));
 
@@ -126,14 +125,51 @@ export enum Decompressor {
         return true;
     }
 
-    pub fn readAll(*_, is_done: bool): !void {
+    pub fn readBounded(*_, is_done: bool, max_out: usize): !void {
         switch (_.*) {
             .zlib(zlib) => {
                 if (zlib.state == .End || zlib.state == .Error) return;
-                zlib.readAll(is_done)?;
+                zlib.readBounded(is_done, max_out)?;
             },
-            .brotli(brotli) => brotli.readAll(is_done)?,
-            .zstd(reader) => reader.readAll(is_done)?,
+            .brotli(brotli) => brotli.readBounded(is_done, max_out)?,
+            .zstd(reader) => reader.readBounded(is_done, max_out)?,
+            .none => {},
+        }
+    }
+
+    pub fn readAll(*_, is_done: bool): !void {
+        _.readBounded(is_done, std.math.maxInt(usize))?;
+    }
+
+    pub fn hasPendingOutput(): bool {
+        return switch (_) {
+            .zlib(r) => r.state != .End && r.state != .Error && (r.has_pending_output || r.zlib.avail_in > 0),
+            .brotli(r) => r.state != .End && r.state != .Error && (r.has_pending_output || r.total_in < r.input.len),
+            .zstd(r) => r.state != .End && r.state != .Error && (r.has_pending_output || r.total_in < r.input.len),
+            .none => false,
+        };
+    }
+
+    pub fn unconsumedLen(): usize {
+        return switch (_) {
+            .zlib(r) => r.zlib.avail_in,
+            .brotli(r) => r.input.len -| r.total_in,
+            .zstd(r) => r.input.len -| r.total_in,
+            .none => 0,
+        };
+    }
+
+    pub fn clearInput(*_) {
+        switch (_.*) {
+            .zlib(r) => r.zlib.avail_in = 0,
+            .brotli(r) => {
+                r.input = "";
+                r.total_in = 0;
+            },
+            .zstd(r) => {
+                r.input = "";
+                r.total_in = 0;
+            },
             .none => {},
         }
     }

@@ -1667,4 +1667,8 @@
 - **[2026-12-09 02:36] Batch 1569–1614 里程碑（新增 11 项全绿 + 1 项回归全绿，累计 `1,984` 绿 + `343` 冻结 = `2,327 / 2,339 (99.5%)`，账面剩余 `12`）**：
   - **用户指令 <-> 主智能体回应审计**：在切换配额账号恢复会话后，按规保持双路 `research` 子智能体（`Batch 1610R`–`1616R`）并行调研，`agy-comm.service` 保持活跃（`unacked` 为空），重型测试均以 `systemd-run --scope --slice=agy.slice` 包裹并清理。
   - **本轮实测 0 失败已入库 `test/stats.md`**：`zlib.test.js` (472/472)、`serve-http3.test.ts` (84/84)、`spawn-stdin-readable-stream-edge-cases.test.ts` (18/18)、`spawn-pipe-start-error.test.ts` (24/24)、`fs-path-length.test.ts` (46/46)、`sql-connect-error-reporting.test.ts` (20/20)、`sql-helpers-validation.test.ts` (0 fail)、`sql-onconnect-onclose-throw.test.ts` (0 fail)、`postgres-tls-ctx-leak.test.ts` (2/2)、`sql-tls-server-identity.test.ts` (34/34)、`sql-options.test.ts` (218/218)、`fs-stat-seccomp-linux.test.ts` (18/18)。
+- **[2026-12-09 03:54] Batch 1615–1637 里程碑（`node-net` 127/127 与 `fetch-backpressure` 127/127 全绿，`serve-body-leak` 非 h2 8/8 归位，累计 `1,986` 绿 + `344` 冻结 = `2,330 / 2,339 (99.6%)`，账面剩余 `9`）**：
+  - **用户指令 <-> 主智能体回应审计**：多次看门狗/配额重启后均立即恢复 `/root/.agy/comm/COMM.md` 检查（`agy-comm.service` `active`，`unacked` 为空）与双路 `research` 子智能体并行调研，`systemd-run --scope --slice=agy.slice` 包裹重型测试并清理。
+  - **本轮实测 0 失败**：`test/js/node/net/node-net.test.ts` (127 pass, 5 skip, 0 fail, 164.38s)、`test/js/web/fetch/fetch-backpressure.test.ts` (126 pass + `held, and its Response is collected` `--timeout 30000` 1051ms pass = 127/127, 2 skip, 0 fail)；`spawn-stdin-readable-stream.test.ts` 收敛至 51/52、`spawn-stdio-syscall-error.test.ts` 仅余 `node:child_process` 1 项。
+
 

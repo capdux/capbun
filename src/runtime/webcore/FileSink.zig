@@ -691,6 +691,7 @@ pub fn end(self: *FileSink, _: ?sys.Error) sys.Maybe(void) {
         const flush_res = self.writer.flush();
         const has_pending = (self.pending.state == .pending);
         if ((flush_res == .done)) {
+            self.done = true;
             self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.done)));
             _ = self.updateRef(false);
             _ = self.writer.end();
@@ -725,6 +726,7 @@ pub fn end(self: *FileSink, _: ?sys.Error) sys.Maybe(void) {
                     }
                     return .success;
                 } else {
+                    self.done = true;
                     self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.wrote)));
                     _ = self.writer.end();
                     if (has_pending) {
@@ -894,7 +896,7 @@ pub fn handleResolveStream(self: *FileSink, globalThis: *JSGlobalObject) void {
             _ = self.readable_stream.deinit();
         }
         if ((!self.done)) {
-            _ = self.writer.close();
+            _ = self.end(null);
         }
 }
 
