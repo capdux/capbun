@@ -2229,12 +2229,12 @@ pub struct JSZlib {
                 const encoding: bun.libdeflate.Encoding = if (is_gzip) .gzip else .deflate;
                 const _comp_g = DeinitGuard<*bun.libdeflate.Compressor>{ val: compressor };
 
-                const is_shared = switch (buffer) {
-                    .buffer b => b.buffer.shared,
+                const is_buffer = switch (buffer) {
+                    .buffer => true,
                     else => false,
                 };
                 let shared_snapshot: ([]u8)? = null;
-                if (is_shared && compressed.len > 0) {
+                if (is_buffer && compressed.len > 0) {
                     shared_snapshot = allocator.dupe(u8, compressed)?;
                 }
                 defer if (snap := shared_snapshot) allocator.free(snap);

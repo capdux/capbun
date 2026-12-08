@@ -436,6 +436,11 @@ pub fn empty(globalThis: *JSGlobalObject) bun.JSError!jsc.JSValue {
         return bun.cpp.ReadableStream__empty(globalThis);
 }
 
+pub fn errored(globalThis: *JSGlobalObject, reason: JSValue) bun.JSError!jsc.JSValue {
+        _ = jsc.markBinding(@src());
+        return bun.cpp.ReadableStream__errored(globalThis, reason);
+}
+
 pub fn textStream(globalThis: *JSGlobalObject, stream: jsc.JSValue) bun.JSError!jsc.JSValue {
         _ = jsc.markBinding(@src());
         return bun.cpp.ReadableStream__textStream(globalThis, stream);
@@ -695,6 +700,8 @@ extern "c" fn ReadableStream__isLocked(possibleReadableStream: JSValue, globalOb
 extern "c" fn ReadableStream__isClosedAndEmpty(possibleReadableStream: JSValue, globalObject: *JSGlobalObject) callconv(.c) bool;
 
 extern "c" fn ReadableStream__empty(globalObject: *JSGlobalObject) callconv(.c) jsc.JSValue;
+
+extern "c" fn ReadableStream__errored(globalObject: *JSGlobalObject, reason: JSValue) callconv(.c) jsc.JSValue;
 
 extern "c" fn ReadableStream__used(globalObject: *JSGlobalObject) callconv(.c) jsc.JSValue;
 

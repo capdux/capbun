@@ -57,6 +57,7 @@ export struct BrotliReaderArrayList {
     state: State = State.Uninitialized,
     total_out: usize = 0,
     total_in: usize = 0,
+    has_pending_output: bool = false,
     flushOp: BrotliEncoder.Operation,
     finishFlushOp: BrotliEncoder.Operation,
     fullFlushOp: BrotliEncoder.Operation,
@@ -105,6 +106,11 @@ export struct BrotliReaderArrayList {
     }
 
     pub fn readAll(*_, is_done: bool): ! {
+        return _.readBounded(is_done, std.math.maxInt(usize));
+    }
+
+    pub fn readBounded(*_, is_done: bool, max_out: usize): ! {
+        let written: usize = 0;
         defer _.list_ptr.* = _.list;
 
         if (_.state == .End || _.state == .Error) {
@@ -123,10 +129,16 @@ export struct BrotliReaderArrayList {
 
             bun.assert(unused_capacity.len > 0);
 
+            if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                _.has_pending_output = true;
+                return;
+            }
+
             const next_in = _.input[_.total_in..];
 
             let in_remaining = next_in.len;
-            let out_remaining = unused_capacity.len;
+            const out_cap = if (max_out < std.math.maxInt(usize)) @min(unused_capacity.len, max_out -| written) else unused_capacity.len;
+            let out_remaining = out_cap;
             let next_in_ptr: c.OptConstBytesPtr = next_in.ptr;
             let next_out_ptr: c.OptBytesPtr = unused_capacity.ptr;
 
@@ -142,21 +154,24 @@ export struct BrotliReaderArrayList {
                 );
             }
 
-            const bytes_written = unused_capacity.len -| out_remaining;
+            const bytes_written = out_cap -| out_remaining;
             const bytes_read = next_in.len -| in_remaining;
 
             _.list.items.len += bytes_written;
             _.total_in += bytes_read;
+            written += bytes_written;
 
             switch (result) {
                 .success => {
                     if (comptime bun.Environment.allow_assert) {
                         bun.assert(_.brotli.isFinished());
                     }
+                    _.has_pending_output = false;
                     _.end();
                     return;
                 },
                 .err => {
+                    _.has_pending_output = false;
                     _.state = .Error;
                     if (comptime bun.Environment.allow_assert) {
                         const code = _.brotli.getErrorCode();
@@ -170,10 +185,15 @@ export struct BrotliReaderArrayList {
                         @panic("Brotli wants more data");
                     }
                     if (_.brotli.hasMoreOutput()) {
+                        if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                            _.has_pending_output = true;
+                            return;
+                        }
                         _.list.ensureTotalCapacity(_.list_allocator, _.list.capacity + 4096)?;
                         _.state = .Inflating;
                         continue;
                     }
+                    _.has_pending_output = false;
                     _.state = .Inflating;
                     if (is_done) {
                         // Stream is truncated - we're at EOF but decoder needs more data
@@ -184,6 +204,10 @@ export struct BrotliReaderArrayList {
                     return err.ShortRead;
                 },
                 .needs_more_output => {
+                    if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                        _.has_pending_output = true;
+                        return;
+                    }
                     _.list.ensureTotalCapacity(_.list_allocator, _.list.capacity + 4096)?;
                     _.state = .Inflating;
                 },
@@ -210,6 +234,7 @@ export struct BrotliCompressionStream {
     state: State = State.Inflating,
     total_out: usize = 0,
     total_in: usize = 0,
+    has_pending_output: bool = false,
     flushOp: BrotliEncoder.Operation,
     finishFlushOp: BrotliEncoder.Operation,
     fullFlushOp: BrotliEncoder.Operation,

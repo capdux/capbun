@@ -57,6 +57,9 @@ class PostgresError extends SQLError implements Bun.SQL.PostgresError {
     // JSC's own source position, not PostgreSQL's fields of the same name
     delete this.line;
     delete this.column;
+    delete (this as any).sourceURL;
+    delete (this as any).originalLine;
+    delete (this as any).originalColumn;
 
     this.name = "PostgresError";
     this.code = options.code;

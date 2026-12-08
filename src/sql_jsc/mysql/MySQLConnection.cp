@@ -18,6 +18,7 @@ import MySQLRequestQueue from "./MySQLRequestQueue.zig";
 import MySQLStatement from "./MySQLStatement.zig";
 import OKPacket from "../../sql/mysql/protocol/OKPacket.zig";
 import PacketHeader from "../../sql/mysql/protocol/PacketHeader.zig";
+import Query from "../../sql/mysql/protocol/Query.zig";
 import ResultSetHeader from "../../sql/mysql/protocol/ResultSetHeader.zig";
 import SSLRequest from "../../sql/mysql/protocol/SSLRequest.zig";
 import SocketMonitor from "../../sql/postgres/SocketMonitor.zig";
@@ -417,7 +418,7 @@ export struct Reader {
                     BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
                 );
             }
-            if (_.@"#ssl_mode" == .verify_full && _.@"#tls_config".reject_unauthorized != 0) {
+            if (_.@"#ssl_mode" == .verify_full && _.@"#tls_config".reject_unauthorized != 0 && !_.getJSConnection().hasCheckServerIdentity()) {
                 if (host_cstr := (sni ?? _.@"#tls_config".server_name)) {
                     const host = std.mem.span(host_cstr);
                     if (host.len > 0) {
@@ -452,6 +453,10 @@ export struct Reader {
         return _.status == .connected;
     }
 
+    pub fn isSocketClosed(*_): bool {
+        return _.@"#socket".isClosed();
+    }
+
     pub fn doHandshake(*_, success: i32, ssl_error: uws.us_bun_verify_error_t): anyerror!bool {
         debug("onHandshake: {d} {d} {s}", .{ success, ssl_error.error_no, @tagName(_.@"#ssl_mode") });
         const handshake_success = if (success == 1) true else false;
@@ -460,13 +465,7 @@ export struct Reader {
             _.@"#tls_status" = .ssl_ok;
             if (_.@"#tls_config".reject_unauthorized != 0) {
                 switch (_.@"#ssl_mode") {
-                    .verify_ca => {
-                        if (ssl_error.error_no != 0) {
-                            _.@"#tls_status" = .ssl_failed;
-                            return false;
-                        }
-                    },
-                    .verify_full => {
+                    .verify_ca, .verify_full => {
                         if (ssl_error.error_no != 0) {
                             _.@"#tls_status" = .ssl_failed;
                             return false;
@@ -479,15 +478,26 @@ export struct Reader {
                         } else if (cfg_name := _.@"#tls_config".server_name) {
                             verify_host = std.mem.span(cfg_name);
                         }
-                        if (hostname := verify_host) {
-                            if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                        if (_.getJSConnection().hasCheckServerIdentity()) {
+                            const hostname = verify_host ?? "";
+                            if (!_.getJSConnection().verifyCheckServerIdentity(ssl_ptr, hostname)) {
                                 _.@"#tls_status" = .ssl_failed;
                                 return false;
+                            }
+                        } else if (_.@"#ssl_mode" == .verify_full) {
+                            if (hostname := verify_host) {
+                                if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                                    _.@"#tls_status" = .ssl_failed;
+                                    return false;
+                                }
                             }
                         }
                     },
                     .require, .prefer, .disable => {},
                 }
+            }
+            if (_.status == .disconnected || _.status == .failed || _.@"#socket".isClosed()) {
+                return false;
             }
             _.sendHandshakeResponse()?;
             return true;
@@ -593,6 +603,7 @@ export struct Reader {
                     }
                 },
                 .authenticating, .authentication_awaiting_pk => _.handleAuth(Context, reader, header_length)?,
+                .session_setup => _.handleSessionSetup(Context, reader, header_length)?,
                 .connected => _.handleCommand(Context, reader, header_length)?,
                 else => {
                     debug("Unexpected packet in state {s}", .{@tagName(_.status)});
@@ -719,12 +730,10 @@ export struct Reader {
                 ok.decode(reader)?;
                 const _guard_ok = DeinitGuard<OKPacket>{ ptr: &ok };
 
-                _.setStatus(.connected);
-
                 _.@"#status_flags" = ok.status_flags;
-                _.@"#flags".is_ready_for_query = true;
-                _.queue.markAsReadyForQuery();
-                _.queue.advance(_.getJSConnection());
+                _.setStatus(.session_setup);
+                Query.execute("SET time_zone = '+00:00'", _.writer())?;
+                _.flushData();
             },
             0xff => {
                 let err_pkt = ErrorPacket{};
@@ -826,6 +835,38 @@ export struct Reader {
             },
             else => {
                 debug("Unexpected auth packet: 0x{x:0>2}", .{first_byte});
+                return error.UnexpectedPacket;
+            },
+        }
+    }
+
+    pub fn handleSessionSetup(*_, comptime Context: type, reader: NewReader(Context), header_length: u24): anyerror!void {
+        const first_byte = reader.int(u8)?;
+        reader.skip(-1);
+
+        switch (first_byte) {
+            0x00 => {
+                let ok = OKPacket{
+                    packet_size: header_length,
+                };
+                ok.decode(reader)?;
+                const _guard_ok = DeinitGuard<OKPacket>{ ptr: &ok };
+
+                _.@"#status_flags" = ok.status_flags;
+                _.setStatus(.connected);
+                _.@"#flags".is_ready_for_query = true;
+                _.queue.markAsReadyForQuery();
+                _.queue.advance(_.getJSConnection());
+            },
+            0xff => {
+                let err_pkt = ErrorPacket{};
+                err_pkt.decode(reader)?;
+                const _guard_err_pkt = DeinitGuard<ErrorPacket>{ ptr: &err_pkt };
+
+                _.getJSConnection().onErrorPacket(null, err_pkt);
+                return;
+            },
+            else => {
                 return error.UnexpectedPacket;
             },
         }

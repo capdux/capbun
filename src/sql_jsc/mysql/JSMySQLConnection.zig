@@ -76,6 +76,7 @@ pub const ResultSet = @import("./protocol/ResultSet.zig");
 const NewReader = @import("../../sql/mysql/protocol/NewReader.zig").NewReader;
 const NewWriter = @import("../../sql/mysql/protocol/NewWriter.zig").NewWriter;
 const SSLMode = @import("../../sql/mysql/SSLMode.zig").SSLMode;
+pub const X509 = @import("../../runtime/api/bun/x509.zig");
 pub const bun = @import("bun");
 pub const RowError = error{
     ShortRead,
@@ -226,6 +227,8 @@ __ref_count: RefCount = RefCount.init(),
 @"#poll_ref": bun.Async.KeepAlive = .{},
 @"#connection": MySQLConnection,
 auto_flusher: AutoFlusher = .{},
+check_server_identity: jsc.Strong.Optional = .empty,
+pending_raw_error: jsc.Strong.Optional = .empty,
 idle_timeout_interval_ms: u32 = 0,
 connection_timeout_ms: u32 = 0,
 timer: bun.api.Timer.EventLoopTimer = .{ .tag = .MySQLConnectionTimeout, .next = .epoch },
@@ -318,6 +321,9 @@ _ = self.failFmt(error.ConnectionTimedOut, "Connection timeout after {f}", .{ bu
 .handshaking, .authenticating, .authentication_awaiting_pk => {
 _ = self.failFmt(error.ConnectionTimedOut, "Connection timeout after {f} (during authentication)", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
 },
+.session_setup => {
+_ = self.failFmt(error.ConnectionTimedOut, "Connection timeout after {f} (during session setup)", .{ bun.fmt.fmtDurationOneDecimal(((if (comptime @typeInfo(@TypeOf(self.connection_timeout_ms)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.connection_timeout_ms)) else cp_cast_int(u64, self.connection_timeout_ms)) * std.time.ns_per_ms)) });
+},
 .disconnected, .failed => {
 
 },
@@ -367,6 +373,7 @@ pub fn close(self: *JSMySQLConnection) void {
         if (self.@"#vm".isShuttingDown()) {
             _ = self.@"#connection".close();
         } else {
+            self.@"#connection".status = .disconnected;
             _ = self.@"#connection".cleanQueueAndClose(null, self.getQueriesArray());
         }
 }
@@ -400,7 +407,97 @@ pub fn deinit(self: *JSMySQLConnection) void {
         _ = self.@"#poll_ref".unref(self.@"#vm");
         _ = self.unregisterAutoFlusher();
         _ = self.@"#connection".cleanup();
+        _ = self.check_server_identity.deinit();
+        _ = self.pending_raw_error.deinit();
         _ = bun.destroy(self);
+}
+
+pub fn hasCheckServerIdentity(self: *JSMySQLConnection) bool {
+        return self.check_server_identity.has();
+}
+
+pub fn verifyCheckServerIdentity(self: *JSMySQLConnection, ssl_ptr: *bun.BoringSSL.c.SSL, hostname: []const u8) bool {
+        const check_fn = ((self.check_server_identity.get()) orelse { return true; });
+        _ = check_fn.ensureStillAlive();
+        const chain = ((bun.BoringSSL.c.SSL_get_peer_cert_chain(ssl_ptr)) orelse { return true; });
+        if ((bun.BoringSSL.c.sk_X509_num(chain) == 0)) {
+            return true;
+        }
+        const x509 = ((bun.BoringSSL.c.sk_X509_value(chain, 0)) orelse { return true; });
+        const globalObject = self.@"#globalObject";
+        const js_cert = (blk_catch_1: { break :blk_catch_1 ((X509.toJS(x509, globalObject)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if ((globalObject.throwOutOfMemory() == error.JSError)) {
+            }
+        }
+        const exc = ((globalObject.tryTakeException()) orelse (JSValue.js_undefined));
+        self.pending_raw_error = jsc.Strong.Optional.create(exc, globalObject);
+        return false; }); });
+        var host_str = bun.String.cloneUTF8(hostname);
+        _ = &host_str;
+        defer {
+        _ = host_str.deref();
+        }
+        const js_hostname = (blk_catch_2: { break :blk_catch_2 ((host_str.toJS(globalObject)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            if ((globalObject.throwOutOfMemory() == error.JSError)) {
+            }
+        }
+        const exc = ((globalObject.tryTakeException()) orelse (JSValue.js_undefined));
+        self.pending_raw_error = jsc.Strong.Optional.create(exc, globalObject);
+        return false; }); });
+        _ = js_hostname.ensureStillAlive();
+        _ = js_cert.ensureStillAlive();
+        var threw = false;
+        _ = &threw;
+        const check_result = (blk_catch_3: { break :blk_catch_3 ((check_fn.call(globalObject, .js_undefined, (&.{ js_hostname, js_cert }))) catch |e| { _ = &e; break :blk_catch_3 blk: {
+        if (((e == error.JSTerminated) or self.@"#vm".isShuttingDown())) {
+            self.@"#connection".status = .failed;
+            _ = self.@"#connection".close();
+            return false;
+        }
+        const exc = globalObject.takeException(e);
+        if ((exc.isTerminationException() or self.@"#vm".isShuttingDown())) {
+            self.@"#connection".status = .failed;
+            _ = self.@"#connection".close();
+            return false;
+        }
+        threw = true;
+        break :blk exc;
+}; }); });
+        if (self.@"#vm".isShuttingDown()) {
+            _ = self.@"#connection".close();
+            return false;
+        }
+        if ((((self.@"#connection".status == .failed) or (self.@"#connection".status == .disconnected)) or self.@"#connection".isSocketClosed())) {
+            return false;
+        }
+        var reject_reason: JSValue = JSValue.zero;
+        _ = &reject_reason;
+        if (threw) {
+            reject_reason = check_result;
+        } else {
+            if ((!check_result.toBoolean())) {
+                return true;
+            } else {
+                if ((check_result.isObject() and (check_result.asAnyPromise() == null))) {
+                    reject_reason = check_result;
+                } else {
+                    var ty_ok = true;
+                    _ = &ty_ok;
+                    var ty_str = (blk_catch_4: { break :blk_catch_4 ((globalObject.determineSpecificType(check_result)) catch |e| { _ = &e; ty_ok = false;
+                    reject_reason = globalObject.takeException(e);
+                    break :blk_catch_4 bun.String.empty; }); });
+                    _ = &ty_str;
+                    if (ty_ok) {
+                        defer {
+                        _ = ty_str.deref();
+                        }
+                        reject_reason = globalObject.ERR(.INVALID_RETURN_VALUE, "Expected undefined or an Error to be returned from the \"tls.checkServerIdentity\" function but got {f}.", .{ ty_str }).toJS();
+                    }
+                }
+            }
+        }
+        self.pending_raw_error = jsc.Strong.Optional.create(reject_reason, globalObject);
+        return false;
 }
 
 pub fn ensureJSValueIsAlive(self: *JSMySQLConnection) void {
@@ -441,7 +538,20 @@ pub fn onOpen(conn: *JSMySQLConnection, s: SocketType) void {
 pub fn onHandshake_(conn: *JSMySQLConnection, s: anytype, success: i32, ssl_error: uws.us_bun_verify_error_t) void {
             _ = &s;
             const handshakeWasSuccessful = (blk_catch_0: { break :blk_catch_0 ((conn.@"#connection".doHandshake(success, ssl_error)) catch |e| { _ = &e; return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{}); }); });
+            if ((((conn.@"#vm".isShuttingDown() or (conn.@"#connection".status == .failed)) or (conn.@"#connection".status == .disconnected)) or conn.@"#connection".isSocketClosed())) {
+                _ = conn.pending_raw_error.deinit();
+                conn.pending_raw_error = .empty;
+                return;
+            }
             if ((!handshakeWasSuccessful)) {
+                if (conn.pending_raw_error.get()) |raw_err| {
+                    _ = &raw_err;
+                    _ = raw_err.ensureStillAlive();
+                    _ = conn.pending_raw_error.deinit();
+                    conn.pending_raw_error = .empty;
+                    _ = conn.failWithJSValueRaw(raw_err, true);
+                    return;
+                }
                 if ((((ssl_error.error_no != 0) and (ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH)) and (ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH))) {
                     _ = conn.failWithJSValue((blk_catch_1: { break :blk_catch_1 ((ssl_error.toJS(conn.@"#globalObject")) catch |__ce_1| { _ = &__ce_1; return; }); }));
                 } else {
@@ -460,7 +570,11 @@ pub fn onClose(conn: *JSMySQLConnection, s: SocketType, code: i32, data: ?*anyop
             defer if (!___guard_deref_moved) { ___guard_deref_moved = true; const __T = @TypeOf(_guard_deref); if (@typeInfo(__T) == .optional) { if (_guard_deref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_deref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_deref; _drop_val.__cp_deinit(); } };
             _ = (&_guard_deref);
             _ = conn.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = .{ .socket = .detached } });
-            _ = conn.fail("Connection closed", error.ConnectionClosed);
+            if ((conn.@"#connection".status == .connected)) {
+                _ = conn.fail("Connection closed", error.ConnectionClosed);
+            } else {
+                _ = conn.fail("Connection closed before the connection was established", error.ConnectionFailed);
+            }
     }
 
 pub fn onEnd(conn: *JSMySQLConnection, socket: SocketType) void {
@@ -587,10 +701,23 @@ else => .disable,
         _ = &tls_config;
         var secure: ?*uws.SslCtx = null;
         _ = &secure;
+        var check_server_identity: jsc.Strong.Optional = .empty;
+        _ = &check_server_identity;
+        defer {
+        _ = check_server_identity.deinit();
+        }
         if ((ssl_mode != .disable)) {
-            tls_config = (if ((tls_object.isBoolean() and tls_object.toBoolean())) .{} else (if (tls_object.isObject()) (((blk_catch_1: { break :blk_catch_1 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_1| { _ = &__ce_1; return JSValue.zero; }); })) orelse (.{})) else ({
+            tls_config = (if ((tls_object.isBoolean() and tls_object.toBoolean())) .{} else (if (tls_object.isObject()) (((blk_catch_5: { break :blk_catch_5 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_5| { _ = &__ce_5; return JSValue.zero; }); })) orelse (.{})) else ({
             return globalObject.throwInvalidArguments("tls must be a boolean or an object", .{});
 })));
+            if (tls_object.isObject()) {
+                if (((tls_object.get(globalObject, "checkServerIdentity")) catch null)) |csi| {
+                    _ = &csi;
+                    if (csi.isCallable()) {
+                        check_server_identity = jsc.Strong.Optional.create(csi, globalObject);
+                    }
+                }
+            }
             if (globalObject.hasException()) {
                 _ = tls_config.deinit();
                 return JSValue.zero;
@@ -641,7 +768,7 @@ else => .disable,
         var b = bun.StringBuilder{  };
         _ = &b;
         b.cap = (b.cap + (((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1));
-        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+        if (b.allocate(bun.default_allocator)) |_| {} else |__ce_7| { _ = &__ce_7;  }
         var u = username_str.toUTF8WithoutRef(bun.default_allocator);
         _ = &u;
         var _guard_u = DeinitGuard(@TypeOf(u)){ .ptr = (blk: {
@@ -721,8 +848,9 @@ else => .disable,
         const connection_timeout = arguments[12].toInt32();
         const max_lifetime = arguments[13].toInt32();
         _ = arguments[14].asBoolean();
-        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode) });
+        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = @intCast(idle_timeout), .connection_timeout_ms = @intCast(connection_timeout), .max_lifetime_interval_ms = @intCast(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode) });
         _ = &ptr;
+        check_server_identity = .empty;
         _guard_tls.committed = true;
         secure = null;
         tls_config = .{};
@@ -739,7 +867,7 @@ else => .disable,
             _ = (&_guard_hostname);
             const group = vm.rareData().mysqlGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .mysql, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .mysql, null, hostname.slice(), port, ptr, false));
-            const tcp_sock = (blk_catch_3: { break :blk_catch_3 ((result) catch |e| { _ = &e; _ = ptr.deref();
+            const tcp_sock = (blk_catch_8: { break :blk_catch_8 ((result) catch |e| { _ = &e; _ = ptr.deref();
             return globalObject.throwError(e, "failed to connect to mysql"); }); });
             _ = ptr.@"#connection".setSocket(uws.AnySocket{ .SocketTCP = tcp_sock });
         }
@@ -927,6 +1055,10 @@ pub fn finishFailClose(self: *JSMySQLConnection, value: JSValue) void {
 }
 
 pub fn failWithJSValue(self: *JSMySQLConnection, value: JSValue) void {
+        _ = self.failWithJSValueRaw(value, false);
+}
+
+pub fn failWithJSValueRaw(self: *JSMySQLConnection, value: JSValue, is_raw_error: bool) void {
         _ = self.ref();
         var _guard_fail = FailCloseGuard{ .conn = self, .value = value };
         _ = &_guard_fail;
@@ -951,17 +1083,21 @@ pub fn failWithJSValue(self: *JSMySQLConnection, value: JSValue) void {
         _ = self.ensureJSValueIsAlive();
         var js_error = ((value.toError()) orelse (value));
         _ = &js_error;
-        if ((js_error == .zero)) {
+        if (((!is_raw_error) and (js_error == .zero))) {
             js_error = AnyMySQLError.mysqlErrorToJS(self.@"#globalObject", "Connection closed", error.ConnectionClosed);
         }
         _ = js_error.ensureStillAlive();
         const queries_array = self.getQueriesArray();
         _ = queries_array.ensureStillAlive();
-        const cb_args: [2]JSValue = .{ js_error, queries_array };
+        const cb_args: [3]JSValue = .{ js_error, queries_array, JSValue.jsBoolean(is_raw_error) };
         _ = loop.runCallback(on_close, self.@"#globalObject", .js_undefined, (&cb_args));
 }
 
 pub fn fail(self: *JSMySQLConnection, message: []const u8, mysql_err: AnyMySQLError.Error) void {
+        if ((self.@"#vm".isShuttingDown() or (self.@"#connection".status == .failed))) {
+            _ = self.failWithJSValueRaw(.zero, false);
+            return;
+        }
         const instance = AnyMySQLError.mysqlErrorToJS(self.@"#globalObject", message, mysql_err);
         _ = self.failWithJSValue(instance);
 }
@@ -1033,7 +1169,7 @@ const owner = ((self.@"#js_value".tryGet()) orelse (JSValue.zero));
         _ = request.reject(self.getQueriesArray(), @errorCast(e));
         return; }
         const pending_value = ((request.getPendingValue()) orelse (.js_undefined));
-        const row_value = (blk_catch_5: { break :blk_catch_5 ((row.toJS(self.@"#globalObject", pending_value, structure, statement.fields_flags, result_mode, cached_structure)) catch |e| { _ = &e; return @errorCast(e); }); });
+        const row_value = (blk_catch_10: { break :blk_catch_10 ((row.toJS(self.@"#globalObject", pending_value, structure, statement.fields_flags, result_mode, cached_structure)) catch |e| { _ = &e; return @errorCast(e); }); });
         if (self.@"#globalObject".tryTakeException()) |e| {
             _ = &e;
             _ = self.@"#connection".queue.markCurrentRequestAsFinished(request);

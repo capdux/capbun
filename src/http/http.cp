@@ -2871,8 +2871,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             // we can ignore the body data in redirects
             if (!_.state.flags.is_redirect_pending) {
-                if (buffer.list.items.len == 0 && incoming_data.len < preallocate_max) {
-                    buffer.list.ensureTotalCapacityPrecise(buffer.allocator, incoming_data.len) catch {};
+                if (buffer.list.items.len == 0) {
+                    if (content_length != null && !_.signals.get(.response_body_streaming) && _.state.encoding == .identity && content_length.? > 0 && content_length.? < preallocate_max) {
+                        buffer.list.ensureTotalCapacityPrecise(buffer.allocator, content_length.?) catch {};
+                    } else if (incoming_data.len < preallocate_max) {
+                        buffer.list.ensureTotalCapacityPrecise(buffer.allocator, incoming_data.len) catch {};
+                    }
                 }
 
                 * = buffer.write(remainder)?;

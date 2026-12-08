@@ -1201,8 +1201,8 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
 
     if (gotReader) {
       try {
+        const prom = reader.cancel(e);
         reader = undefined;
-        const prom = stream.cancel(e);
         if ($isPromise(prom)) {
           $markPromiseAsHandled(prom);
         }
@@ -2047,6 +2047,13 @@ export function readableStreamError(stream, error) {
     }
     if ($getByIdDirectPrivate(controller, "underlyingByteSource") !== undefined) {
       $putByIdDirectPrivate(controller, "underlyingByteSource", null);
+    }
+    if ($getByIdDirectPrivate(controller, "queue") !== undefined) {
+      $putByIdDirectPrivate(controller, "queue", $newQueue());
+      $putByIdDirectPrivate(controller, "queueTotalSize", 0);
+    }
+    if ($getByIdDirectPrivate(controller, "pendingPullIntos") !== undefined) {
+      $putByIdDirectPrivate(controller, "pendingPullIntos", $createFIFO());
     }
   }
   const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];

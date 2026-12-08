@@ -1625,6 +1625,7 @@ __attribute__((noinline)) static void forwardSignal(int signalNumber)
 
 extern "C" void Bun__MemoryPressure__install(JSC::JSGlobalObject* global);
 extern "C" void Bun__MemoryPressure__uninstall(JSC::JSGlobalObject* global);
+extern "C" void Bun__setSigsysJSListener(bool enabled);
 
 static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& eventName, bool isAdded)
 {
@@ -1697,18 +1698,25 @@ static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& e
                         };
 #if !OS(WINDOWS)
                         Bun__ensureSignalHandler();
-                        struct sigaction action;
-                        memset(&action, 0, sizeof(struct sigaction));
+#if OS(LINUX)
+                        if (signalNumber == SIGSYS) {
+                            Bun__setSigsysJSListener(true);
+                        } else
+#endif
+                        {
+                            struct sigaction action;
+                            memset(&action, 0, sizeof(struct sigaction));
 
-                        // Set the handler in the action struct
-                        action.sa_handler = forwardSignal;
+                            // Set the handler in the action struct
+                            action.sa_handler = forwardSignal;
 
-                        // Clear the sa_mask
-                        sigemptyset(&action.sa_mask);
-                        sigaddset(&action.sa_mask, signalNumber);
-                        action.sa_flags = SA_RESTART;
+                            // Clear the sa_mask
+                            sigemptyset(&action.sa_mask);
+                            sigaddset(&action.sa_mask, signalNumber);
+                            action.sa_flags = SA_RESTART;
 
-                        sigaction(signalNumber, &action, nullptr);
+                            sigaction(signalNumber, &action, nullptr);
+                        }
 #else
                         signal_handle.handle = Bun__UVSignalHandle__init(
                             eventEmitter.scriptExecutionContext()->jsGlobalObject(),
@@ -1734,6 +1742,11 @@ static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& e
                     if (signalToContextIdsMap->find(signalNumber) != signalToContextIdsMap->end() && noListeners) {
 
 #if !OS(WINDOWS)
+#if OS(LINUX)
+                        if (signalNumber == SIGSYS) {
+                            Bun__setSigsysJSListener(false);
+                        } else
+#endif
                         if (void (*oldHandler)(int) = signal(signalNumber, SIG_DFL); oldHandler != forwardSignal) {
                             // Don't uninstall the old handler if it's not the one we installed.
                             signal(signalNumber, oldHandler);
@@ -2394,10 +2407,11 @@ static JSValue constructReportObjectComplete(VM& vm, Zig::GlobalObject* globalOb
         };
 
         for (size_t i = 0; i < std::size(resourceLimits); i++) {
+            struct rlimit limit;
+            if (getrlimit(resourceLimits[i], &limit) != 0)
+                continue;
             JSC::JSObject* limitObject = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype(), 2);
             RETURN_IF_EXCEPTION(scope, {});
-            struct rlimit limit;
-            getrlimit(resourceLimits[i], &limit);
 
             JSValue soft = limit.rlim_cur == RLIM_INFINITY ? JSC::jsString(vm, String("unlimited"_s)) : JSC::jsNumber(limit.rlim_cur);
 

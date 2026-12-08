@@ -356,6 +356,8 @@ pub struct TestingAPIs {
                         if (pipe.state == .done) {
                             out.* = { buffer: CowString.initOwned(pipe.state.done, bun.default_allocator) };
                             pipe.state = { done: [] };
+                        } else if (pipe.state == .@"err") {
+                            out.* = { @"err": pipe.state.@"err" };
                         } else {
                             out.* = .ignore;
                         }

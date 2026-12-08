@@ -306,8 +306,10 @@ pub struct LifecycleScriptSubprocess {
 
         switch (p.watchOrReap()) {
             .err => |e| {
-                if (!p.hasExited())
+                if (!p.hasExited()) {
+                    p.killAndReap();
                     p.onExit({ err: e }, &std.mem.zeroes(bun.spawn.Rusage));
+                }
             },
             .result => {},
         }

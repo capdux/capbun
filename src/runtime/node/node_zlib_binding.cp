@@ -301,6 +301,15 @@ pub fn CompressionStream(comptime T: type): type {
             }
             out = out_buf.byteSlice()[out_off..][0..out_len];
 
+            if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[4]) } == 0) return globalThis.throwOutOfMemory();
+            defer unsafe { JSC__JSValue__unpinArrayBuffer(arguments[4]); }
+            if (!arguments[1].isNull()) {
+                if (unsafe { JSC__JSValue__pinArrayBuffer(arguments[1]) } == 0) return globalThis.throwOutOfMemory();
+                in_slice = arguments[1].asArrayBuffer(globalThis).?.byteSlice()[in_off..][0..in_len];
+            }
+            defer if (!arguments[1].isNull()) unsafe { JSC__JSValue__unpinArrayBuffer(arguments[1]); }
+            out = arguments[4].asArrayBuffer(globalThis).?.byteSlice()[out_off..][0..out_len];
+
             throwUnlessIdle(stream, globalThis)?;
             stream.write_in_progress = true;
             stream.ref();

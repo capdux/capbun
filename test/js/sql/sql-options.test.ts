@@ -468,7 +468,7 @@ describe("the error for a connection URL that cannot be parsed", () => {
       for (const make of waysIn(adapter, variable, rest)) {
         const error = errorOf(make);
         expect(error).toBeInstanceOf(TypeError);
-        expect({ ...error, name: error.name, message: error.message, cause: error.cause }).toEqual({
+        expect({ ...error, name: error.name, message: error.message, code: error.code, cause: error.cause }).toEqual({
           name: "TypeError",
           message: "Invalid URL",
           code: "ERR_INVALID_URL",

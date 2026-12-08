@@ -1115,7 +1115,9 @@ pub struct ShellSubprocess {
 
         switch (subprocess.process.watch()) {
             .result => {},
-            .err => {
+            .err e => {
+                subprocess.process.killAndReap();
+                subprocess.process.status = .{ err: e };
                 notify_caller_process_already_exited.* = true;
                 spawn_args.lazy = false;
             },
@@ -1124,7 +1126,7 @@ pub struct ShellSubprocess {
         if (subprocess.stdin == .buffer) {
             if (e := subprocess.stdin.buffer.start().asErr()) {
                 const sys_err = e.toShellSystemError();
-                * = subprocess.tryKill(@intFromEnum(bun.SignalCode.SIGTERM));
+                subprocess.process.killAndReap();
                 subprocess.abortAfterFailedStart();
                 return { err: { sys: sys_err } };
             }
@@ -1136,7 +1138,7 @@ pub struct ShellSubprocess {
             const _pipe_guard = DerefGuard<PipeReader>{ ptr: pipe };
             if (e := pipe.start(subprocess, event_loop).asErr()) {
                 const sys_err = e.toShellSystemError();
-                * = subprocess.tryKill(@intFromEnum(bun.SignalCode.SIGTERM));
+                subprocess.process.killAndReap();
                 subprocess.abortAfterFailedStart();
                 return { err: { sys: sys_err } };
             }
@@ -1188,7 +1190,7 @@ pub struct ShellSubprocess {
             }
 
             if (status == .err) {
-                // TODO: handle error
+                break :brk 1;
             }
 
             if (status == .signaled) {

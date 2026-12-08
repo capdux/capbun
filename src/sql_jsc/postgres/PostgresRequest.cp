@@ -472,7 +472,9 @@ pub fn onData(
                             connection.fail("Server does not support SSL", err.TLSNotAvailable);
                             return;
                         },
-                        else => {},
+                        else => {
+                            connection.start();
+                        },
                     }
                     continue;
                 }

@@ -10,6 +10,7 @@ import bun from "bun";
 import http_mod from "./http.zig";
 const MutableString = bun.MutableString;
 pub const HTTPResponseMetadata = http_mod.HTTPResponseMetadata;
+const log = bun.Output.scoped(.HTTPInternalState, .hidden);
 
 export @packed(u8) struct InternalStateFlags {
     allow_keepalive: bool = true,
@@ -161,6 +162,7 @@ export @root @value struct InternalState {
             const use_libdeflate = is_final_chunk && !_.flags.is_libdeflate_fast_path_disabled && _.decompressor == .none && _.encoding.canUseLibDeflate() && _.isDone() && !(_.encoding == .deflate && @import("./Decompressor.zig").hasZlibHeader(buffer));
             if (use_libdeflate) {
                 _.flags.is_libdeflate_fast_path_disabled = true;
+                log("Decompressing {d} bytes with libdeflate\n", .{buffer.len});
 
                 let deflater = bun.http.http_thread.deflater();
 
@@ -198,6 +200,7 @@ export @root @value struct InternalState {
         }
 
         if (still_needs_to_decompress) {
+            log("Decompressing {d} bytes\n", .{buffer.len});
             if (body_out.list.capacity == 0) {
                 let min_f: f64 = @min(@ceil((buffer.len as f64) * 1.5), 1024.0 * 1024.0 * 2.0);
                 let grow_len: usize = @max(min_f as usize, 32);

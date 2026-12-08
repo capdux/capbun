@@ -338,6 +338,7 @@ export struct ZlibReaderArrayList {
     state: State = State.Uninitialized,
     is_gzip: bool = false,
     needs_reset: bool = false,
+    has_pending_output: bool = false,
 
     pub fn deinit(*_) {
         let allocator = _.allocator;
@@ -435,6 +436,11 @@ export struct ZlibReaderArrayList {
     }
 
     pub fn readAll(*_, is_done: bool): void ! ZlibError {
+        return _.readBounded(is_done, std.math.maxInt(usize));
+    }
+
+    pub fn readBounded(*_, is_done: bool, max_out: usize): void ! ZlibError {
+        let written: usize = 0;
         defer {
             if (_.list.items.len > _.zlib.total_out) {
                 _.list.shrinkRetainingCapacity(_.zlib.total_out);
@@ -490,11 +496,22 @@ export struct ZlibReaderArrayList {
                 _.zlib.avail_out = (_.list.items.len -| initial) as u32;
             }
 
+            if (max_out < std.math.maxInt(usize)) {
+                if (written >= max_out) {
+                    _.has_pending_output = true;
+                    return;
+                }
+                const rem_cap = @as(u32, @intCast(@min(max_out -| written, std.math.maxInt(u32))));
+                _.zlib.avail_out = @min(_.zlib.avail_out, rem_cap);
+            }
+
             // Try to inflate even if avail_in is 0, as this could be a valid empty gzip stream
+            const out_before = _.zlib.total_out;
             let rc: ReturnCode = undefined;
             unsafe {
                 rc = inflate(*_.zlib!, FlushValue.NoFlush);
             }
+            written += _.zlib.total_out -| out_before;
             _.state = State.Inflating;
 
             switch (rc) {
@@ -510,6 +527,7 @@ export struct ZlibReaderArrayList {
                                 }
                             }
                             if (!has_magic) {
+                                _.has_pending_output = false;
                                 _.end();
                                 return;
                             }

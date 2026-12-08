@@ -11,6 +11,7 @@ pub fn mysqlErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?,
     const msg = message ?? @errorName(e);
     let code: []const u8 = "";
     if (e == error.ConnectionClosed) { code = "ERR_MYSQL_CONNECTION_CLOSED";
+    } else if (e == error.ConnectionFailed) { code = "ERR_MYSQL_CONNECTION_FAILED";
     } else if (e == error.ConnectionRefused) { code = "ERR_MYSQL_CONNECTION_REFUSED";
     } else if (e == error.Overflow) { code = "ERR_MYSQL_OVERFLOW";
     } else if (e == error.AuthenticationFailed) { code = "ERR_MYSQL_AUTHENTICATION_FAILED";

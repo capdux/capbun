@@ -129,6 +129,7 @@ struct us_quic_stream_s {
     struct us_quic_hset *hset;
     int headers_delivered;
     int fin_delivered;
+    int flush_on_write;
     /* ext follows */
 };
 
@@ -182,7 +183,7 @@ static void us_quic_flush_pending_closes(us_quic_socket_context_t *ctx) {
         next = ls->next;
         if (ls->close_pending && ls->udp) {
             ls->close_pending = 0;
-            us_udp_socket_close(ls->udp);
+            if (ls->udp) us_udp_socket_close(ls->udp);
         }
     }
 }
@@ -729,6 +730,11 @@ static void us_quic_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
 static void us_quic_on_write(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
     us_quic_stream_t *s = (us_quic_stream_t *) h;
     lsquic_stream_wantwrite(stream, 0);
+    if (s->flush_on_write) {
+        s->flush_on_write = 0;
+        lsquic_stream_flush(stream);
+        s->ctx->pending_write_bytes++;
+    }
     if (s->ctx->on_stream_writable) s->ctx->on_stream_writable(s);
 }
 
@@ -798,11 +804,17 @@ void us_quic_global_init(void) {
 #endif
 }
 
+extern size_t BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
+
 static void us_quic_prepare_ssl_ctx(SSL_CTX *ssl) {
     SSL_CTX_set_min_proto_version(ssl, TLS1_3_VERSION);
     SSL_CTX_set_max_proto_version(ssl, TLS1_3_VERSION);
     SSL_CTX_set_alpn_select_cb(ssl, us_quic_alpn_select, NULL);
     SSL_CTX_set_early_data_enabled(ssl, 0);
+    int verify_mode = SSL_CTX_get_verify_mode(ssl);
+    if (verify_mode & SSL_VERIFY_FAIL_IF_NO_PEER_CERT) {
+        SSL_CTX_set_verify(ssl, verify_mode, NULL);
+    }
 }
 
 us_quic_socket_context_t *us_create_quic_socket_context(
@@ -826,7 +838,9 @@ us_quic_socket_context_t *us_create_quic_socket_context(
     /* QPACK can expand small dynamic-table refs into large header lists; cap
      * the post-decode size at the same order as uWS H1's MAX_FALLBACK_SIZE so
      * a single request can't run hsi_prepare to OOM. */
-    ctx->max_header_set_size = 16 * 1024;
+    size_t cfg_max_hdr = BUN_DEFAULT_MAX_HTTP_HEADER_SIZE ? BUN_DEFAULT_MAX_HTTP_HEADER_SIZE : (16 * 1024);
+    if (cfg_max_hdr > 0xffffffffu / 2) cfg_max_hdr = 0xffffffffu / 2;
+    ctx->max_header_set_size = (unsigned int) cfg_max_hdr;
     ctx->settings.es_max_header_list_size = ctx->max_header_set_size;
     ctx->settings.es_init_max_streams_bidi = 100;
     /* Static-table-only response encoding: skips the per-header dynamic
@@ -1035,7 +1049,7 @@ void us_quic_listen_socket_close(us_quic_listen_socket_t *ls) {
         us_quic_process(ls->ctx);
         lsquic_engine_send_unsent_packets(ls->ctx->engine);
     }
-    us_udp_socket_close(ls->udp);
+    if (ls->udp) us_udp_socket_close(ls->udp);
 }
 
 int us_quic_listen_socket_port(us_quic_listen_socket_t *ls) {
@@ -1104,10 +1118,15 @@ int us_quic_stream_send_informational(us_quic_stream_t *s, const char *status3) 
     struct lsxpack_header xh;
     lsxpack_header_set_offset2(&xh, buf, 0, 7, 7, 3);
     lsquic_http_headers_t lh = { .count = 1, .headers = &xh };
+    s->flush_on_write = 1;
+    lsquic_stream_wantwrite(s->stream, 1);
     int r = lsquic_stream_send_headers(s->stream, &lh, 0);
     if (r == 0) {
         lsquic_stream_flush(s->stream);
         s->ctx->pending_write_bytes++;
+    } else {
+        s->flush_on_write = 0;
+        lsquic_stream_wantwrite(s->stream, 0);
     }
     return r;
 }
@@ -1337,7 +1356,9 @@ us_quic_socket_context_t *us_create_quic_client_context(
     ctx->settings.es_versions = (1u << LSQVER_I001);
     ctx->settings.es_ecn = 0;
     /* Same as the HTTP/2 client's LOCAL_MAX_HEADER_LIST_SIZE. */
-    ctx->max_header_set_size = 256 * 1024;
+    size_t client_max_hdr = BUN_DEFAULT_MAX_HTTP_HEADER_SIZE > (256 * 1024) ? BUN_DEFAULT_MAX_HTTP_HEADER_SIZE : (256 * 1024);
+    if (client_max_hdr > 0xffffffffu / 2) client_max_hdr = 0xffffffffu / 2;
+    ctx->max_header_set_size = (unsigned int) client_max_hdr;
     ctx->settings.es_max_header_list_size = ctx->max_header_set_size;
     ctx->settings.es_ext_http_prio = 0;
 

@@ -356,7 +356,11 @@ if ((pipe.state == .done)) {
             out.* = .{ .buffer = CowString.initOwned(pipe.state.done, bun.default_allocator) };
             pipe.state = .{ .done = &.{} };
         } else {
-            out.* = .ignore;
+            if ((pipe.state == .@"err")) {
+                out.* = .{ .@"err" = pipe.state.@"err" };
+            } else {
+                out.* = .ignore;
+            }
         }
         _ = pipe.deref();
 },

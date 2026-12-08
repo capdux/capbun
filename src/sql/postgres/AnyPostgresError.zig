@@ -7,6 +7,7 @@ const string = []const u8;
 pub const error_jsc = @import("../../sql_jsc/postgres/error_jsc.zig");
 pub const AnyPostgresError = error{
     ConnectionClosed,
+    ConnectionFailed,
     ConnectionRefused,
     ExpectedRequest,
     ExpectedStatement,

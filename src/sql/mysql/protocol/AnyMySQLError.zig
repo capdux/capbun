@@ -7,6 +7,7 @@ const string = []const u8;
 pub const AnyMysqlErrJsc = @import("../../../sql_jsc/mysql/protocol/any_mysql_error_jsc.zig");
 pub const Error = error{
     ConnectionClosed,
+    ConnectionFailed,
     ConnectionRefused,
     ConnectionTimedOut,
     LifetimeTimeout,

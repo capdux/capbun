@@ -83,6 +83,7 @@ pub const MySQLRequestQueue = @import("./MySQLRequestQueue.zig");
 pub const MySQLStatement = @import("./MySQLStatement.zig");
 pub const OKPacket = @import("../../sql/mysql/protocol/OKPacket.zig");
 pub const PacketHeader = @import("../../sql/mysql/protocol/PacketHeader.zig");
+pub const Query = @import("../../sql/mysql/protocol/Query.zig");
 pub const ResultSetHeader = @import("../../sql/mysql/protocol/ResultSetHeader.zig");
 pub const SSLRequest = @import("../../sql/mysql/protocol/SSLRequest.zig");
 pub const SocketMonitor = @import("../../sql/postgres/SocketMonitor.zig");
@@ -442,7 +443,7 @@ pub fn upgradeToTLS(self: *MySQLConnection) FlushQueueError!void {
 });
                 _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
             }
-            if (((self.@"#ssl_mode" == .verify_full) and (self.@"#tls_config".reject_unauthorized != 0))) {
+            if ((((self.@"#ssl_mode" == .verify_full) and (self.@"#tls_config".reject_unauthorized != 0)) and (!self.getJSConnection().hasCheckServerIdentity()))) {
                 if (((sni) orelse (self.@"#tls_config".server_name))) |host_cstr| {
                     _ = &host_cstr;
                     const host = std.mem.span(host_cstr);
@@ -482,6 +483,10 @@ pub inline fn isConnected(self: *MySQLConnection) bool {
         return (self.status == .connected);
 }
 
+pub fn isSocketClosed(self: *MySQLConnection) bool {
+        return self.@"#socket".isClosed();
+}
+
 pub fn doHandshake(self: *MySQLConnection, success: i32, ssl_error: uws.us_bun_verify_error_t) anyerror!bool {
         _ = debug("onHandshake: {d} {d} {s}", .{ success, ssl_error.error_no, @tagName(self.@"#ssl_mode") });
         const handshake_success = (if ((success == 1)) true else false);
@@ -490,13 +495,7 @@ pub fn doHandshake(self: *MySQLConnection, success: i32, ssl_error: uws.us_bun_v
             self.@"#tls_status" = .ssl_ok;
             if ((self.@"#tls_config".reject_unauthorized != 0)) {
                 switch (self.@"#ssl_mode") {
-.verify_ca => {
-if ((ssl_error.error_no != 0)) {
-                    self.@"#tls_status" = .ssl_failed;
-                    return false;
-                }
-},
-.verify_full => {
+.verify_ca, .verify_full => {
 if ((ssl_error.error_no != 0)) {
                     self.@"#tls_status" = .ssl_failed;
                     return false;
@@ -519,11 +518,21 @@ if ((ssl_error.error_no != 0)) {
                         verify_host = std.mem.span(cfg_name);
                     }
                 }
-                if (verify_host) |hostname| {
-                    _ = &hostname;
-                    if (((hostname.len > 0) and (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)))) {
+                if (self.getJSConnection().hasCheckServerIdentity()) {
+                    const hostname = ((verify_host) orelse (""));
+                    if ((!self.getJSConnection().verifyCheckServerIdentity(ssl_ptr, hostname))) {
                         self.@"#tls_status" = .ssl_failed;
                         return false;
+                    }
+                } else {
+                    if ((self.@"#ssl_mode" == .verify_full)) {
+                        if (verify_host) |hostname| {
+                            _ = &hostname;
+                            if (((hostname.len > 0) and (!BoringSSL.checkServerIdentity(ssl_ptr, hostname)))) {
+                                self.@"#tls_status" = .ssl_failed;
+                                return false;
+                            }
+                        }
                     }
                 }
 },
@@ -531,6 +540,9 @@ if ((ssl_error.error_no != 0)) {
 
 },
 }
+            }
+            if ((((self.status == .disconnected) or (self.status == .failed)) or self.@"#socket".isClosed())) {
+                return false;
             }
             _ = try self.sendHandshakeResponse();
             return true;
@@ -619,6 +631,9 @@ _ = try self.handleHandshake(Context, reader);
 },
 .authenticating, .authentication_awaiting_pk => {
 _ = try self.handleAuth(Context, reader, header_length);
+},
+.session_setup => {
+_ = try self.handleSessionSetup(Context, reader, header_length);
 },
 .connected => {
 _ = try self.handleCommand(Context, reader, header_length);
@@ -735,11 +750,10 @@ var ok = OKPacket{ .packet_size = header_length };
         _ = &_guard_ok;
         var ___guard_ok_moved = false; _ = &___guard_ok_moved;
         defer if (!___guard_ok_moved) { ___guard_ok_moved = true; const __T = @TypeOf(_guard_ok); if (@typeInfo(__T) == .optional) { if (_guard_ok) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ok.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ok; _drop_val.__cp_deinit(); } };
-        _ = self.setStatus(.connected);
         self.@"#status_flags" = ok.status_flags;
-        self.@"#flags".is_ready_for_query = true;
-        _ = self.queue.markAsReadyForQuery();
-        _ = self.queue.advance(self.getJSConnection());
+        _ = self.setStatus(.session_setup);
+        _ = try Query.execute("SET time_zone = '+00:00'", self.writer());
+        _ = self.flushData();
 },
 255 => {
 var err_pkt = ErrorPacket{  };
@@ -852,6 +866,41 @@ var auth_switch = AuthSwitchRequest{ .packet_size = header_length };
 else => {
 _ = debug("Unexpected auth packet: 0x{x:0>2}", .{ first_byte });
         return error.UnexpectedPacket;
+},
+}
+}
+
+pub fn handleSessionSetup(self: *MySQLConnection, comptime Context: type, reader: NewReader(Context), header_length: u24) anyerror!void {
+        const first_byte = try reader.int(u8);
+        _ = reader.skip(-1);
+        switch (first_byte) {
+0 => {
+var ok = OKPacket{ .packet_size = header_length };
+        _ = &ok;
+        _ = try ok.decode(reader);
+        var _guard_ok = DeinitGuard(OKPacket){ .ptr = (&ok) };
+        _ = &_guard_ok;
+        var ___guard_ok_moved = false; _ = &___guard_ok_moved;
+        defer if (!___guard_ok_moved) { ___guard_ok_moved = true; const __T = @TypeOf(_guard_ok); if (@typeInfo(__T) == .optional) { if (_guard_ok) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ok.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ok; _drop_val.__cp_deinit(); } };
+        self.@"#status_flags" = ok.status_flags;
+        _ = self.setStatus(.connected);
+        self.@"#flags".is_ready_for_query = true;
+        _ = self.queue.markAsReadyForQuery();
+        _ = self.queue.advance(self.getJSConnection());
+},
+255 => {
+var err_pkt = ErrorPacket{  };
+        _ = &err_pkt;
+        _ = try err_pkt.decode(reader);
+        var _guard_err_pkt = DeinitGuard(ErrorPacket){ .ptr = (&err_pkt) };
+        _ = &_guard_err_pkt;
+        var ___guard_err_pkt_moved = false; _ = &___guard_err_pkt_moved;
+        defer if (!___guard_err_pkt_moved) { ___guard_err_pkt_moved = true; const __T = @TypeOf(_guard_err_pkt); if (@typeInfo(__T) == .optional) { if (_guard_err_pkt) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_err_pkt.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_err_pkt; _drop_val.__cp_deinit(); } };
+        _ = self.getJSConnection().onErrorPacket(null, err_pkt);
+        return;
+},
+else => {
+return error.UnexpectedPacket;
 },
 }
 }

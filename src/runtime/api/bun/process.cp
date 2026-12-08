@@ -849,6 +849,25 @@ pub struct Process {
 
         return .success;
     }
+
+    pub fn killAndReap(*_) {
+        if (comptime Environment.isPosix) {
+            if (_.pid > 0) {
+                const rc = std.c.kill(_.pid, @intFromEnum(bun.SignalCode.SIGKILL));
+                if (rc == 0) {
+                    let status: c_int = 0;
+                    while (true) {
+                        const wait_rc = std.c.waitpid(_.pid, &status, 0);
+                        if (wait_rc == -1) {
+                            const errno_ = bun.sys.getErrno(wait_rc);
+                            if (errno_ == .INTR) continue;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub struct StatusExited {

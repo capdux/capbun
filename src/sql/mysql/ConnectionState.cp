@@ -4,6 +4,7 @@ pub enum ConnectionState {
     handshaking,
     authenticating,
     authentication_awaiting_pk,
+    session_setup,
     connected,
     failed,
 }

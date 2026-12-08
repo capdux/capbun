@@ -225,6 +225,15 @@ pub struct TestingAPIs {
                 }
             }
             _.runPending();
+        } else if (vm := _.eventLoop().bunVM()) {
+            const globalThis = vm.global;
+            if (*stream := _.readable_stream.get(globalThis)) {
+                stream.cancelWithReason(globalThis, e.toJS(globalThis) catch .js_undefined);
+                _.readable_stream.deinit();
+            }
+            if (!_.done) {
+                * = _.end(null);
+            }
         }
     }
 
@@ -783,9 +792,10 @@ pub struct TestingAPIs {
     fn handleResolveStream(*_, globalThis: *JSGlobalObject) {
         if (*stream := _.readable_stream.get(globalThis)) {
             stream.done(globalThis);
+            _.readable_stream.deinit();
         }
         if (!_.done) {
-            * = _.end(null);
+            _.writer.close();
         }
     }
 
@@ -795,11 +805,11 @@ pub struct TestingAPIs {
             _.readable_stream.deinit();
         }
         if (!_.done) {
-            * = _.end(null);
+            _.writer.close();
         }
     }
 
-    fn assignToStream(*_, stream: *WebCore.ReadableStream, globalThis: *JSGlobalObject): JSValue {
+    fn assignToStream(*_, stream: *WebCore.ReadableStream, globalThis: *JSGlobalObject): bun.JSError!JSValue {
         _.signal = JSSink.SinkSignal.init(JSValue.zero);
         _.ref();
         const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { _ } };
@@ -815,7 +825,7 @@ pub struct TestingAPIs {
             js_sink.detach(globalThis);
             _.readable_stream.deinit();
             _.readable_stream = .{};
-            return e;
+            return globalThis.throwValue(e);
         }
 
         if (!promise_result.isEmptyOrUndefinedOrNull()) {
@@ -831,7 +841,11 @@ pub struct TestingAPIs {
                         _.handleResolveStream(globalThis);
                     },
                     .rejected => {
-                        _.handleRejectStream(globalThis, promise.result(globalThis.vm()));
+                        const reason = promise.result(globalThis.vm());
+                        _.handleRejectStream(globalThis, reason);
+                        let js_sink: *FileSink.JSSink = unsafe { @ptrCast(_) };
+                        js_sink.detach(globalThis);
+                        return globalThis.throwValue(reason);
                     },
                 }
             }

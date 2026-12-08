@@ -938,8 +938,8 @@ pub fn end(self: *@This(), data: []const u8, closeConnection: bool) void {
                     _ = self.deref();
                 }
                 _ = self.detachResponse();
-                _ = self.endRequestStreamingAndDrain();
                 _ = resp.end(data, closeConnection);
+                _ = self.endRequestStreamingAndDrain();
                 _ = self.reclaimPromiseCell();
             }
     }
@@ -965,10 +965,10 @@ pub fn endStream(self: *@This(), closeConnection: bool) void {
                     _ = self.deref();
                 }
                 _ = self.detachResponse();
-                _ = self.endRequestStreamingAndDrain();
                 if (resp.state().isResponsePending()) {
                     _ = resp.endStream(closeConnection);
                 }
+                _ = self.endRequestStreamingAndDrain();
                 _ = self.reclaimPromiseCell();
             }
     }
@@ -994,8 +994,8 @@ pub fn endWithoutBody(self: *@This(), closeConnection: bool) void {
                     _ = self.deref();
                 }
                 _ = self.detachResponse();
-                _ = self.endRequestStreamingAndDrain();
                 _ = resp.endWithoutBody(closeConnection);
+                _ = self.endRequestStreamingAndDrain();
                 _ = self.reclaimPromiseCell();
             }
     }
@@ -1020,12 +1020,12 @@ pub fn forceClose(self: *@This()) void {
                     _ = self.deref();
                 }
                 _ = self.detachResponse();
-                _ = self.endRequestStreamingAndDrain();
                 if (comptime @hasDecl(App.Response, "forceClose")) {
                     _ = resp.forceClose();
                 } else {
                     _ = resp.endWithoutBody(true);
                 }
+                _ = self.endRequestStreamingAndDrain();
                 _ = self.reclaimPromiseCell();
             }
     }

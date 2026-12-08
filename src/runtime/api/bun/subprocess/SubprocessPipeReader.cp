@@ -43,6 +43,13 @@ pub union(enum) State {
 
     fn detach(*_) {
         _.process = null;
+        if (_.state == .pending && _.stdio_result != null) {
+            if (comptime Environment.isPosix) {
+                _.stdio_result.?.close();
+            }
+            _.stdio_result = null;
+            _.state = State{ @"err": bun.sys.Error.fromCode(.CANCELED, .close) };
+        }
         _.deref();
     }
 
@@ -164,10 +171,7 @@ pub union(enum) State {
                 return jsc.WebCore.ReadableStream.fromOwnedSlice(globalObject, bytes, 0);
             },
             .@"err" e => {
-                const empty = (jsc.WebCore.ReadableStream.empty(globalObject))?;
-                let stream = (jsc.WebCore.ReadableStream.fromJS(empty, globalObject)?).?;
-                stream.@"error"(globalObject, e.toJS(globalObject)?);
-                return empty;
+                return jsc.WebCore.ReadableStream.errored(globalObject, e.toJS(globalObject)?);
             },
         }
     }
@@ -202,6 +206,14 @@ pub union(enum) State {
     fn close(*_) {
         switch (_.state) {
             .pending => {
+                if (_.process == null && _.stdio_result != null) {
+                    if (comptime Environment.isPosix) {
+                        _.stdio_result.?.close();
+                    }
+                    _.stdio_result = null;
+                    _.state = State{ @"err": bun.sys.Error.fromCode(.CANCELED, .close) };
+                    return;
+                }
                 _.reader.close();
             },
             .done => {},
@@ -215,9 +227,9 @@ pub union(enum) State {
 
     fn loop(): *bun.Async.Loop {
         if (comptime bun.Environment.isWindows) {
-            return _.event_loop.virtual_machine.uwsLoop().uv_loop;
+            return jsc.EventLoopHandle.init(_.event_loop).loop().uv_loop;
         } else {
-            return _.event_loop.virtual_machine.uwsLoop();
+            return jsc.EventLoopHandle.init(_.event_loop).loop();
         }
     }
 

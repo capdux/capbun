@@ -2,6 +2,7 @@ import error_jsc from "../../sql_jsc/postgres/error_jsc.zig";
 
 pub err AnyPostgresError {
     ConnectionClosed,
+    ConnectionFailed,
     ConnectionRefused,
     ExpectedRequest,
     ExpectedStatement,

@@ -261,6 +261,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const StatHash = @import("./fs/stat_hash.zig");
 pub const path_handler = @import("../paths/resolve_path.zig");
 pub const bun = @import("bun");
+pub const builtin = @import("builtin");
 pub const _EntryKind = enum {
     dir,
     file,
@@ -1358,8 +1359,13 @@ pub fn adjustUlimit() !usize {
                 return std.math.maxInt(usize);
             }
             const resource = std.posix.rlimit_resource.NOFILE;
-            var lim = try std.posix.getrlimit(resource);
+            const lfs64_abi = (((comptime Environment.isLinux) and builtin.link_libc) and (builtin.abi.isGnu() or builtin.abi.isAndroid()));
+            const getrlimit_sym = (if (comptime lfs64_abi) std.posix.system.getrlimit64 else std.posix.system.getrlimit);
+            var lim: std.posix.rlimit = undefined;
             _ = &lim;
+            if ((std.posix.errno(getrlimit_sym(resource, (&lim))) != .SUCCESS)) {
+                return 32;
+            }
             Limit.handles_before = lim;
             const target: @TypeOf(lim.max) = @min((if (Environment.isMusl) @max(lim.max, 163840) else lim.max), cp_shl(1, 20));
             if ((lim.cur < target)) {
@@ -1367,7 +1373,8 @@ pub fn adjustUlimit() !usize {
                 _ = &raised;
                 raised.cur = target;
                 raised.max = @max(lim.max, target);
-                if ((((std.posix.setrlimit(resource, raised)) catch null) != null)) {
+                const setrlimit_sym = (if (comptime lfs64_abi) std.posix.system.setrlimit64 else std.posix.system.setrlimit);
+                if ((std.posix.errno(setrlimit_sym(resource, (&raised))) == .SUCCESS)) {
                     lim.cur = raised.cur;
                 }
             }
@@ -1489,7 +1496,7 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                     }
                 }
             }
-            var handle = ((maybe_handle) orelse ((blk_catch_12: { break :blk_catch_12 ((RealFS.openDir(fs, dir)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); })));
+            var handle = ((maybe_handle) orelse ((blk_catch_11: { break :blk_catch_11 ((RealFS.openDir(fs, dir)) catch |e| { _ = &e; return try RealFS.readDirectoryError(fs, dir, e); }); })));
             _ = &handle;
             var handle_guard = CloseGuard(@TypeOf(handle)){ .ptr = null };
             _ = &handle_guard;
@@ -1507,7 +1514,7 @@ pub fn readDirectoryWithIterator(fs: *RealFS, dir_maybe_trail_slash: []const u8,
                 }
             }
             const existing_data = (if ((in_place != null)) (&in_place.?.data) else null);
-            var entries = (blk_catch_13: { break :blk_catch_13 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; if (in_place) |existing| {
+            var entries = (blk_catch_12: { break :blk_catch_12 ((RealFS.readdir(fs, store_fd, existing_data, dir, generation, handle, Iterator, iterator)) catch |e| { _ = &e; if (in_place) |existing| {
                 _ = &existing;
                 _ = existing.data.clearAndFree(bun.default_allocator);
             }
@@ -1546,7 +1553,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
             _ = &file_contents;
             if (use_shared_buffer) {
                 _ = shared_buffer.reset();
-                var size = ((size_hint) orelse ((blk_catch_14: { break :blk_catch_14 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                var size = ((size_hint) orelse ((blk_catch_13: { break :blk_catch_13 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); })));
                 _ = &size;
                 _ = debug("stat({d}) = {d}", .{ file.handle, size });
@@ -1563,13 +1570,13 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 _ = try shared_buffer.growBy((size + 1));
                 _ = shared_buffer.list.expandToCapacity();
                 while (true) {
-                    const read_count = (blk_catch_15: { break :blk_catch_15 ((file.readAll(shared_buffer.list.items[bytes_read..])) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                    const read_count = (blk_catch_14: { break :blk_catch_14 ((file.readAll(shared_buffer.list.items[bytes_read..])) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                     return e; }); });
                     shared_buffer.list.items = shared_buffer.list.items[0..(read_count + bytes_read)];
                     file_contents = shared_buffer.list.items;
                     _ = debug("read({d}, {d}) = {d}", .{ file.handle, size, read_count });
                     if (comptime stream) {
-                        const new_size = (blk_catch_16: { break :blk_catch_16 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                        const new_size = (blk_catch_15: { break :blk_catch_15 ((file.getEndPos()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                         return e; }); });
                         bytes_read = (bytes_read + read_count);
                         if ((read_count == 0)) {
@@ -1597,7 +1604,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 _ = &initial_buf;
                 const initial_read = (if ((size_hint == null)) brk: {
                 const buf: []u8 = (&initial_buf);
-                const read_count = (blk_catch_17: { break :blk_catch_17 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const read_count = (blk_catch_16: { break :blk_catch_16 ((file.readAll(buf).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 if (((read_count + 1) < buf.len)) {
                     const allocation = try allocator.dupeZ(u8, buf[0..read_count]);
@@ -1611,7 +1618,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 }
                 break :brk buf[0..read_count];
 } else initial_buf[0..0]);
-                const size = ((size_hint) orelse ((blk_catch_18: { break :blk_catch_18 ((file.getEndPos().unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const size = ((size_hint) orelse ((blk_catch_17: { break :blk_catch_17 ((file.getEndPos().unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); })));
                 _ = debug("stat({f}) = {d}", .{ file.handle, size });
                 if ((size == 0)) {
@@ -1624,7 +1631,7 @@ pub fn readFileWithHandleAndAllocator(fs: *RealFS, allocator: std.mem.Allocator,
                 }
                 _ = @memcpy(buf[0..initial_read.len], initial_read);
                 buf[cp_cast_int(usize, size)] = 0;
-                const read_count = (blk_catch_19: { break :blk_catch_19 ((file.readAll(buf[initial_read.len..]).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
+                const read_count = (blk_catch_18: { break :blk_catch_18 ((file.readAll(buf[initial_read.len..]).unwrap()) catch |e| { _ = &e; _ = RealFS.readFileError(fs, path, e);
                 return e; }); });
                 file_contents = buf[0..(read_count + initial_read.len)];
                 _ = debug("read({f}, {d}) = {d}", .{ file.handle, size, read_count });
@@ -1940,7 +1947,7 @@ pub fn printLimits() void {
             _ = &i;
             for (cp_iter_slice(LIMITS)) |limit_type| {
                 _ = &limit_type;
-                const limit = (blk_catch_20: { break :blk_catch_20 ((std.posix.getrlimit(limit_type)) catch |__ce_20| { _ = &__ce_20; return; }); });
+                const limit = (blk_catch_19: { break :blk_catch_19 ((std.posix.getrlimit(limit_type)) catch |__ce_19| { _ = &__ce_19; return; }); });
                 if ((i == 0)) {
                     _ = Output.print("  \"stack\": [{d}, {d}],\n", .{ limit.cur, limit.max });
                 } else {

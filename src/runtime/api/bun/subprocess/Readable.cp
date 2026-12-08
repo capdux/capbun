@@ -12,6 +12,7 @@ pub union(enum) Readable {
     inherit: void,
     ignore: void,
     closed: void,
+    @"err": bun.sys.Error,
     /// Eventually we will implement Readables created from blobs && array buffers.
     /// When we do that, `buffer` will be borrowed from those objects.
     ///
@@ -152,6 +153,9 @@ pub union(enum) Readable {
                 const owned_slice = (buffer.takeSlice(bun.default_allocator))?;
                 return jsc.WebCore.ReadableStream.fromOwnedSlice(globalThis, owned_slice, 0);
             },
+            .@"err" e => {
+                return jsc.WebCore.ReadableStream.errored(globalThis, e.toJS(globalThis)?);
+            },
             else => {
                 return JSValue.js_undefined;
             },
@@ -182,6 +186,9 @@ pub union(enum) Readable {
                 };
 
                 return jsc.MarkedArrayBuffer.fromBytes(owned_slice, bun.default_allocator, .Uint8Array).toNodeBuffer(globalThis);
+            },
+            .@"err" e => {
+                return globalThis.throwValue(e.toJS(globalThis)?);
             },
             else => {
                 return JSValue.js_undefined;

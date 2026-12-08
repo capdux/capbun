@@ -491,6 +491,34 @@ pub fn writeSync(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.Ca
                 return globalThis.ERR(.OUT_OF_RANGE, "out_off + out_len ({d}) exceeds output buffer length ({d})", .{ ((if (comptime @typeInfo(@TypeOf(out_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_off)) else cp_cast_int(usize, out_off)) + (if (comptime @typeInfo(@TypeOf(out_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(out_len)) else cp_cast_int(usize, out_len))), out_buf.byte_len }).throw();
             }
             out = out_buf.byteSlice()[out_off..][0..out_len];
+            if (((blk: {
+            break :blk JSC__JSValue__pinArrayBuffer(arguments[4]);
+
+}) == 0)) {
+                return globalThis.throwOutOfMemory();
+            }
+            defer {
+            {
+                _ = JSC__JSValue__unpinArrayBuffer(arguments[4]);
+            }
+            }
+            if ((!arguments[1].isNull())) {
+                if (((blk: {
+                break :blk JSC__JSValue__pinArrayBuffer(arguments[1]);
+
+}) == 0)) {
+                    return globalThis.throwOutOfMemory();
+                }
+                in_slice = (arguments[1].asArrayBuffer(globalThis)).?.byteSlice()[in_off..][0..in_len];
+            }
+            defer {
+            if ((!arguments[1].isNull())) {
+                {
+                    _ = JSC__JSValue__unpinArrayBuffer(arguments[1]);
+                }
+            }
+            }
+            out = (arguments[4].asArrayBuffer(globalThis)).?.byteSlice()[out_off..][0..out_len];
             _ = try throwUnlessIdle(stream, globalThis);
             stream.write_in_progress = true;
             _ = stream.ref();

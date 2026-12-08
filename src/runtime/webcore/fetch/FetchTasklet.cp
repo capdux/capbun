@@ -576,6 +576,27 @@ export class FetchTasklet {
         log("onBodyReceived success={} has_more={}", .{ success, _.result.has_more });
 
         if (!success) {
+            _guard_buf.active = false;
+            if (_.scheduled_response_buffer.list.capacity > 0) {
+                _.scheduled_response_buffer.deinit();
+                _.scheduled_response_buffer = .{
+                    .allocator = default_allocator,
+                    .list = .{
+                        .items = &.{},
+                        .capacity = 0,
+                    },
+                };
+            }
+            if (_.response_buffer.list.capacity > 0) {
+                _.response_buffer.deinit();
+                _.response_buffer = .{
+                    .allocator = default_allocator,
+                    .list = .{
+                        .items = &.{},
+                        .capacity = 0,
+                    },
+                };
+            }
             let err = _.onReject();
             let _guard_err = CondDeinitGuard<Body.Value.ValueError>{ ptr: &err };
             let js_err = JSValue.zero;
@@ -746,7 +767,11 @@ export class FetchTasklet {
         const globalThis = _.global_this;
         const _guard_progress = ProgressUpdateGuard{ task: _, vm: vm, is_done: is_done };
         if (_.is_waiting_request_stream_start && _.result.can_stream) {
-            _.startRequestStream();
+            if (is_done) {
+                _.is_waiting_request_stream_start = false;
+            } else {
+                _.startRequestStream();
+            }
         }
         if (_.is_waiting_body) {
             if (_.scheduled_response_buffer.list.items.len == 0 &&
@@ -756,6 +781,11 @@ export class FetchTasklet {
                 return;
             }
             _.onBodyReceived()?;
+            if (is_done && _.result.isSuccess()) {
+                if (sink := _.sink) {
+                    sink.cancel(.js_undefined);
+                }
+            }
             return;
         }
         if (_.metadata == null && _.result.certificate_info == null && _.result.isSuccess()) return;
@@ -811,6 +841,11 @@ export class FetchTasklet {
                         const _guard_value = DeinitGuard<Body.Value.ValueError>{ ptr: &value };
                         const err = value.toJS(globalThis);
                         sink.cancel(err);
+                    }
+                }
+                if (is_done) {
+                    if (sink := _.sink) {
+                        sink.cancel(.js_undefined);
                     }
                 }
                 break :brk jsc.Strong.Optional.create(_.onResolve(), globalThis);
@@ -1779,16 +1814,48 @@ export class FetchTasklet {
             }
         } else {
             if (success) {
-                if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && !task.signal_store.response_body_streaming.load(.monotonic)) {
-                    const cl = task.body_size.content_length;
-                    if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                if (!result.has_more && task.scheduled_response_buffer.list.items.len == 0 && task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0) {
+                    task.scheduled_response_buffer = task.response_buffer;
+                    task.response_buffer = .{
+                        .allocator = default_allocator,
+                        .list = .{
+                            .items = &.{},
+                            .capacity = 0,
+                        },
+                    };
+                } else {
+                    if (task.response_buffer.list.items.len > 0 && task.scheduled_response_buffer.list.capacity == 0 && task.body_size == .content_length && !task.signal_store.response_body_streaming.load(.monotonic)) {
+                        const cl = task.body_size.content_length;
+                        if (cl > 0 && cl <= 512 * 1024 * 1024) handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                    }
+                    * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
+                    if (result.has_more && task.signal_store.response_body_streaming.load(.monotonic) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
+                        task.signal_store.pauseReceive();
+                    }
+                    task.response_buffer.reset();
                 }
-                * = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                if (result.has_more && task.signal_store.response_body_streaming.load(.monotonic) && task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK) {
-                    task.signal_store.pauseReceive();
+            } else {
+                if (task.response_buffer.list.capacity > 0) {
+                    task.response_buffer.deinit();
+                    task.response_buffer = .{
+                        .allocator = default_allocator,
+                        .list = .{
+                            .items = &.{},
+                            .capacity = 0,
+                        },
+                    };
+                }
+                if (task.scheduled_response_buffer.list.capacity > 0) {
+                    task.scheduled_response_buffer.deinit();
+                    task.scheduled_response_buffer = .{
+                        .allocator = default_allocator,
+                        .list = .{
+                            .items = &.{},
+                            .capacity = 0,
+                        },
+                    };
                 }
             }
-            task.response_buffer.reset();
         }
 
         if (has_schedule_callback := task.has_schedule_callback.cmpxchgStrong(false, true, .acquire, .monotonic)) {

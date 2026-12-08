@@ -185,7 +185,11 @@ _ = pipe.deref();
                     subprocess.flags.deref_on_stdin_destroyed = true;
                     subprocess.flags.has_stdin_destructor_called = false;
                     if ((stdio.* == .readable_stream)) {
-                        const assign_result = pipe.assignToStream((&stdio.readable_stream), event_loop.global);
+                        const assign_result = (blk_catch_0: { break :blk_catch_0 ((pipe.assignToStream((&stdio.readable_stream), event_loop.global)) catch |e| { _ = &e; subprocess.weak_file_sink_stdin_ptr = null;
+                        subprocess.flags.deref_on_stdin_destroyed = false;
+                        _ = pipe.deref();
+                        _ = subprocess.deref();
+                        return e; }); });
                         if (assign_result.toError()) |e| {
                             _ = &e;
                             subprocess.weak_file_sink_stdin_ptr = null;
@@ -253,7 +257,11 @@ _ = pipe.fd.close();
             subprocess.flags.has_stdin_destructor_called = false;
             subprocess.flags.deref_on_stdin_destroyed = true;
             if ((stdio.* == .readable_stream)) {
-                const assign_result = pipe.assignToStream((&stdio.readable_stream), event_loop.global);
+                const assign_result = (blk_catch_1: { break :blk_catch_1 ((pipe.assignToStream((&stdio.readable_stream), event_loop.global)) catch |e| { _ = &e; subprocess.weak_file_sink_stdin_ptr = null;
+                subprocess.flags.deref_on_stdin_destroyed = false;
+                _ = pipe.deref();
+                _ = subprocess.deref();
+                return e; }); });
                 if (assign_result.toError()) |e| {
                     _ = &e;
                     subprocess.weak_file_sink_stdin_ptr = null;

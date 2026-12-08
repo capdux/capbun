@@ -560,6 +560,64 @@ extern "C" void Bun__setCTRLHandler(BOOL add)
 
 extern "C" int32_t bun_is_stdio_null[3] = { 0, 0, 0 };
 
+#if OS(LINUX)
+#include <ucontext.h>
+#ifndef SYS_SECCOMP
+#define SYS_SECCOMP 1
+#endif
+static std::atomic<bool> bun_sigsys_js_listener { false };
+static std::atomic<bool> bun_sigsys_forward_to_child { false };
+
+extern "C" int64_t Bun__currentSyncPID;
+static int Bun__pendingSignalToSend = 0;
+extern "C" void Bun__onPosixSignal(int signalNumber);
+static void Bun__forwardSignalFromParentToChildAndRestorePreviousAction(pid_t pid, int sig);
+
+static void bun_sigsys_handler(int sig, siginfo_t* info, void* ucontext)
+{
+    if (info && info->si_code == SYS_SECCOMP) {
+        ucontext_t* uc = static_cast<ucontext_t*>(ucontext);
+#if CPU(X86_64)
+        uc->uc_mcontext.gregs[REG_RAX] = -ENOSYS;
+#elif CPU(ARM64)
+        uc->uc_mcontext.regs[0] = -ENOSYS;
+#endif
+        return;
+    }
+    if (bun_sigsys_forward_to_child.load(std::memory_order_relaxed)) {
+        if (Bun__currentSyncPID == 0) {
+            Bun__pendingSignalToSend = sig;
+        } else {
+            Bun__forwardSignalFromParentToChildAndRestorePreviousAction(Bun__currentSyncPID, sig);
+        }
+        return;
+    }
+    if (bun_sigsys_js_listener.load(std::memory_order_relaxed)) {
+        Bun__onPosixSignal(sig);
+        return;
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+extern "C" void Bun__installSeccompSigsysHandler()
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sa.sa_sigaction = bun_sigsys_handler;
+    sigaction(SIGSYS, &sa, nullptr);
+}
+
+extern "C" void Bun__setSigsysJSListener(bool enabled)
+{
+    if (enabled)
+        Bun__installSeccompSigsysHandler();
+    bun_sigsys_js_listener.store(enabled, std::memory_order_relaxed);
+}
+#endif
+
 extern "C" void bun_initialize_process()
 {
     // Disable printf() buffering. We buffer it ourselves.
@@ -571,6 +629,7 @@ extern "C" void bun_initialize_process()
     // This is less of an issue for macOS due to posix_spawn
     // This is best effort, not all linux kernels support close_range or CLOSE_RANGE_CLOEXEC
     // To avoid breaking --watch, we skip stdin, stdout, stderr and IPC.
+    Bun__installSeccompSigsysHandler();
     bun_close_range(4, ~0U, CLOSE_RANGE_CLOEXEC);
 #if OS(LINUX)
     execve_counting_pid = getpid();
@@ -893,7 +952,9 @@ extern "C" int ffi_fileno(FILE* file)
 
 // Note: We only ever use bun.spawnSync on the main thread.
 extern "C" int64_t Bun__currentSyncPID = 0;
+#if !OS(LINUX)
 static int Bun__pendingSignalToSend = 0;
+#endif
 static struct sigaction previous_actions[NSIG];
 
 // npm's signal list minus SIGIOT/SIGPOLL (aliases of SIGABRT/SIGIO; listing both would overwrite previous_actions[N]).
@@ -909,7 +970,6 @@ static struct sigaction previous_actions[NSIG];
     M(SIGXFSZ);                  \
     M(SIGUSR2);                  \
     M(SIGTRAP);                  \
-    M(SIGSYS);                   \
     M(SIGQUIT);                  \
     M(SIGIO);
 
@@ -958,6 +1018,10 @@ extern "C" void Bun__sendPendingSignalIfNecessary()
 extern "C" void Bun__registerSignalsForForwarding()
 {
     Bun__pendingSignalToSend = 0;
+#if OS(LINUX)
+    Bun__installSeccompSigsysHandler();
+    bun_sigsys_forward_to_child.store(true, std::memory_order_relaxed);
+#endif
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sigemptyset(&sa.sa_mask);
@@ -984,6 +1048,9 @@ extern "C" void Bun__registerSignalsForForwarding()
 extern "C" void Bun__unregisterSignalsForForwarding()
 {
     Bun__currentSyncPID = 0;
+#if OS(LINUX)
+    bun_sigsys_forward_to_child.store(false, std::memory_order_relaxed);
+#endif
 
 #define UNREGISTER_SIGNAL(SIG)                                \
     if (sigaction(SIG, &previous_actions[SIG], NULL) == -1) { \

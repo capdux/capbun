@@ -157,6 +157,10 @@ extern "C" ssize_t posix_spawn_bun(
     // While POSIX restricts vfork children to only calling _exit() or exec*(),
     // Linux's vfork() is more permissive and allows the setup we need
     // (setsid, ioctl, dup2, etc.) before exec.
+    int saved_dumpable = -1;
+    if (request->set_uid || request->set_gid) {
+        saved_dumpable = prctl(PR_GET_DUMPABLE, 0, 0, 0, 0);
+    }
     volatile int child_errno = 0;
     pid_t child = vfork();
 #else
@@ -197,6 +201,9 @@ extern "C" ssize_t posix_spawn_bun(
         struct sigaction sa = { 0 };
         sa.sa_handler = SIG_DFL;
         for (int i = 0; i < NSIG; i++) {
+#if OS(LINUX)
+            if (i == SIGSYS) continue;
+#endif
             sigaction(i, &sa, 0);
         }
 
@@ -398,6 +405,9 @@ extern "C" ssize_t posix_spawn_bun(
     }
 #else
     // Linux vfork() path: parent resumes after child calls exec or _exit
+    if (saved_dumpable >= 0) {
+        prctl(PR_SET_DUMPABLE, saved_dumpable, 0, 0, 0);
+    }
     // We can detect exec failure via the volatile child_errno variable
     if (child != -1) {
         if (child_errno != 0) {

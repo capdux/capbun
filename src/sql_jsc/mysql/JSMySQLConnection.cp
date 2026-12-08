@@ -10,6 +10,7 @@ import std from "std";
 import { NewReader } from "../../sql/mysql/protocol/NewReader.zig";
 import { NewWriter } from "../../sql/mysql/protocol/NewWriter.zig";
 import { SSLMode } from "../../sql/mysql/SSLMode.zig";
+import X509 from "../../runtime/api/bun/x509.zig";
 import bun from "bun";
 
 const uws = bun.uws;
@@ -116,6 +117,8 @@ struct TlsSetupGuard {
     #connection: MySQLConnection,
 
     auto_flusher: AutoFlusher = .{},
+    check_server_identity: jsc.Strong.Optional = .empty,
+    pending_raw_error: jsc.Strong.Optional = .empty,
 
     idle_timeout_interval_ms: u32 = 0,
     connection_timeout_ms: u32 = 0,
@@ -221,6 +224,9 @@ struct TlsSetupGuard {
             .handshaking, .authenticating, .authentication_awaiting_pk => {
                 _.failFmt(err.ConnectionTimedOut, "Connection timeout after {f} (during authentication)", .{bun.fmt.fmtDurationOneDecimal(@as(u64, _.connection_timeout_ms) * std.time.ns_per_ms)});
             },
+            .session_setup => {
+                _.failFmt(err.ConnectionTimedOut, "Connection timeout after {f} (during session setup)", .{bun.fmt.fmtDurationOneDecimal(@as(u64, _.connection_timeout_ms) * std.time.ns_per_ms)});
+            },
             .disconnected, .failed => {},
         }
     }
@@ -260,6 +266,7 @@ struct TlsSetupGuard {
         if (_.#vm.isShuttingDown()) {
             _.#connection.close();
         } else {
+            _.#connection.status = .disconnected;
             _.#connection.cleanQueueAndClose(null, _.getQueriesArray());
         }
     }
@@ -287,7 +294,86 @@ struct TlsSetupGuard {
         _.#poll_ref.unref(_.#vm);
         _.unregisterAutoFlusher();
         _.#connection.cleanup();
+        _.check_server_identity.deinit();
+        _.pending_raw_error.deinit();
         bun.destroy(_);
+    }
+
+    pub fn hasCheckServerIdentity(*_): bool {
+        return _.check_server_identity.has();
+    }
+
+    pub fn verifyCheckServerIdentity(*_, ssl_ptr: *bun.BoringSSL.c.SSL, hostname: []const u8): bool {
+        const check_fn = _.check_server_identity.get() ?? return true;
+        check_fn.ensureStillAlive();
+        const chain = bun.BoringSSL.c.SSL_get_peer_cert_chain(ssl_ptr) orelse return true;
+        if (bun.BoringSSL.c.sk_X509_num(chain) == 0) return true;
+        const x509 = bun.BoringSSL.c.sk_X509_value(chain, 0) orelse return true;
+        const globalObject = _.#globalObject;
+        const js_cert = X509.toJS(x509, globalObject) catch e => {
+            if (e == error.OutOfMemory) {
+                if (globalObject.throwOutOfMemory() == error.JSError) {}
+            }
+            const exc = globalObject.tryTakeException() ?? JSValue.js_undefined;
+            _.pending_raw_error = jsc.Strong.Optional.create(exc, globalObject);
+            return false;
+        };
+        let host_str = bun.String.cloneUTF8(hostname);
+        defer host_str.deref();
+        const js_hostname = host_str.toJS(globalObject) catch e => {
+            if (e == error.OutOfMemory) {
+                if (globalObject.throwOutOfMemory() == error.JSError) {}
+            }
+            const exc = globalObject.tryTakeException() ?? JSValue.js_undefined;
+            _.pending_raw_error = jsc.Strong.Optional.create(exc, globalObject);
+            return false;
+        };
+        js_hostname.ensureStillAlive();
+        js_cert.ensureStillAlive();
+        let threw = false;
+        const check_result = check_fn.call(globalObject, .js_undefined, &[ js_hostname, js_cert ]) catch e => blk: {
+            if (e == error.JSTerminated || _.#vm.isShuttingDown()) {
+                _.#connection.status = .failed;
+                _.#connection.close();
+                return false;
+            }
+            const exc = globalObject.takeException(e);
+            if (exc.isTerminationException() || _.#vm.isShuttingDown()) {
+                _.#connection.status = .failed;
+                _.#connection.close();
+                return false;
+            }
+            threw = true;
+            break :blk exc;
+        };
+        if (_.#vm.isShuttingDown()) {
+            _.#connection.close();
+            return false;
+        }
+        if (_.#connection.status == .failed || _.#connection.status == .disconnected || _.#connection.isSocketClosed()) {
+            return false;
+        }
+        let reject_reason: JSValue = JSValue.zero;
+        if (threw) {
+            reject_reason = check_result;
+        } else if (!check_result.toBoolean()) {
+            return true;
+        } else if (check_result.isObject() && check_result.asAnyPromise() == null) {
+            reject_reason = check_result;
+        } else {
+            let ty_ok = true;
+            let ty_str = globalObject.determineSpecificType(check_result) catch e => {
+                ty_ok = false;
+                reject_reason = globalObject.takeException(e);
+                bun.String.empty
+            };
+            if (ty_ok) {
+                defer ty_str.deref();
+                reject_reason = globalObject.ERR(.INVALID_RETURN_VALUE, "Expected undefined or an Error to be returned from the \"tls.checkServerIdentity\" function but got {f}.", .{ty_str}).toJS();
+            }
+        }
+        _.pending_raw_error = jsc.Strong.Optional.create(reject_reason, globalObject);
+        return false;
     }
 
     pub fn ensureJSValueIsAlive(*_) {
@@ -334,7 +420,19 @@ struct TlsSetupGuard {
             ) {
                 * = s;
                 const handshakeWasSuccessful = conn.#connection.doHandshake(success, ssl_error) catch e => return conn.failFmt(@errorCast(e), "Failed to send handshake response", .{});
+                if (conn.#vm.isShuttingDown() || conn.#connection.status == .failed || conn.#connection.status == .disconnected || conn.#connection.isSocketClosed()) {
+                    conn.pending_raw_error.deinit();
+                    conn.pending_raw_error = .empty;
+                    return;
+                }
                 if (!handshakeWasSuccessful) {
+                    if (raw_err := conn.pending_raw_error.get()) {
+                        raw_err.ensureStillAlive();
+                        conn.pending_raw_error.deinit();
+                        conn.pending_raw_error = .empty;
+                        conn.failWithJSValueRaw(raw_err, true);
+                        return;
+                    }
                     if (ssl_error.error_no != 0 && ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_HOSTNAME_MISMATCH && ssl_error.error_no != bun.BoringSSL.c.X509_V_ERR_IP_ADDRESS_MISMATCH) {
                         conn.failWithJSValue(ssl_error.toJS(conn.#globalObject) catch return);
                     } else {
@@ -355,7 +453,11 @@ struct TlsSetupGuard {
                 // now so nothing (timer callbacks, doClose) dereferences it after
                 // the free.
                 conn.#connection.setSocket(uws.AnySocket{ SocketTCP: { socket: .detached } });
-                conn.fail("Connection closed", err.ConnectionClosed);
+                if (conn.#connection.status == .connected) {
+                    conn.fail("Connection closed", err.ConnectionClosed);
+                } else {
+                    conn.fail("Connection closed before the connection was established", err.ConnectionFailed);
+                }
             }
 
             pub static fn onEnd(conn: *JSMySQLConnection, socket: SocketType) {
@@ -468,6 +570,8 @@ struct TlsSetupGuard {
 
         let tls_config: jsc.API.ServerConfig.SSLConfig = .{};
         let secure: (*uws.SslCtx)? = null;
+        let check_server_identity: jsc.Strong.Optional = .empty;
+        defer check_server_identity.deinit();
         if (ssl_mode != .disable) {
             tls_config = if (tls_object.isBoolean() && tls_object.toBoolean())
                 .{}
@@ -476,6 +580,13 @@ struct TlsSetupGuard {
             else {
                 return globalObject.throwInvalidArguments("tls must be a boolean or an object", .{});
             };
+            if (tls_object.isObject()) {
+                if (csi := tls_object.get(globalObject, "checkServerIdentity") catch null) {
+                    if (csi.isCallable()) {
+                        check_server_identity = jsc.Strong.Optional.create(csi, globalObject);
+                    }
+                }
+            }
 
             if (globalObject.hasException()) {
                 tls_config.deinit();
@@ -566,6 +677,7 @@ struct TlsSetupGuard {
         let ptr = bun.new(JSMySQLConnection, {
             #globalObject: globalObject,
             #vm: vm,
+            check_server_identity: check_server_identity,
             idle_timeout_interval_ms: @intCast(idle_timeout),
             connection_timeout_ms: @intCast(connection_timeout),
             max_lifetime_interval_ms: @intCast(max_lifetime),
@@ -580,6 +692,7 @@ struct TlsSetupGuard {
                 ssl_mode,
             ),
         });
+        check_server_identity = .empty;
         _guard_tls.committed = true;
         secure = null;
         tls_config = .{};
@@ -763,6 +876,10 @@ struct TlsSetupGuard {
     }
 
     pub fn failWithJSValue(*_, value: JSValue) {
+        _.failWithJSValueRaw(value, false);
+    }
+
+    pub fn failWithJSValueRaw(*_, value: JSValue, is_raw_error: bool) {
         _.ref();
 
         const _guard_fail = FailCloseGuard{ conn: _, value: value };
@@ -781,18 +898,22 @@ struct TlsSetupGuard {
         const loop = _.#vm.eventLoop();
         _.ensureJSValueIsAlive();
         let js_error = value.toError() ?? value;
-        if (js_error == .zero) {
+        if (!is_raw_error && js_error == .zero) {
             js_error = AnyMySQLError.mysqlErrorToJS(_.#globalObject, "Connection closed", err.ConnectionClosed);
         }
         js_error.ensureStillAlive();
 
         const queries_array = _.getQueriesArray();
         queries_array.ensureStillAlive();
-        const cb_args: [2]JSValue = [js_error, queries_array];
+        const cb_args: [3]JSValue = [js_error, queries_array, JSValue.jsBoolean(is_raw_error)];
         loop.runCallback(on_close, _.#globalObject, .js_undefined, &cb_args);
     }
 
     pub fn fail(*_, message: []const u8, mysql_err: AnyMySQLError.Error) {
+        if (_.#vm.isShuttingDown() || _.#connection.status == .failed) {
+            _.failWithJSValueRaw(.zero, false);
+            return;
+        }
         const instance = AnyMySQLError.mysqlErrorToJS(_.#globalObject, message, mysql_err);
         _.failWithJSValue(instance);
     }

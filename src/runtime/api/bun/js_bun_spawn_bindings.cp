@@ -871,6 +871,7 @@ pub fn spawnMaybeSync(
                 .unavailable => {},
             };
         }
+        subprocess.process.killAndReap();
         subprocess.finalizeStreams();
         subprocess.process.detach();
         subprocess.process.deref();
@@ -925,7 +926,7 @@ pub fn spawnMaybeSync(
     if (globalThis.hasException()) {
         const e = globalThis.takeException(error.JSError);
         // Ensure we kill the process so we don't leave things in an unexpected state.
-        * = subprocess.tryKill(subprocess.killSignal);
+        subprocess.process.killAndReap();
         subprocess.closeReadablePipes();
 
         if (globalThis.hasException()) {
@@ -1021,12 +1022,8 @@ pub fn spawnMaybeSync(
         switch (subprocess.process.watch()) {
             .result => {},
             .err e => {
-                if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
-                    * = subprocess.tryKill(subprocess.killSignal);
-                    watch_err = e;
-                } else {
-                    lazy = false;
-                }
+                subprocess.process.killAndReap();
+                watch_err = e;
                 send_exit_notification = true;
             },
         }
@@ -1049,8 +1046,38 @@ pub fn spawnMaybeSync(
 
     if (subprocess.stdin == .buffer) {
         if (e := subprocess.stdin.buffer.start().asErr()) {
-            * = subprocess.tryKill(subprocess.killSignal);
+            subprocess.process.killAndReap();
             subprocess.closeReadablePipes();
+            let did_exit_notify = false;
+            if (send_exit_notification) {
+                did_exit_notify = true;
+                send_exit_notification = false;
+                if (ew := watch_err) {
+                    subprocess.process.onExit(.{ @"err": ew }, &std.mem.zeroes(Rusage));
+                } else if (subprocess.process.hasExited()) {
+                    subprocess.process.onExit(subprocess.process.status, &std.mem.zeroes(Rusage));
+                } else {
+                    subprocess.process.wait(is_sync);
+                }
+            }
+            if (subprocess.stdin == .buffer) {
+                subprocess.stdin.close();
+            }
+            subprocess.finalizeStreams();
+            if (comptime !is_sync) {
+                subprocess.this_value.downgrade();
+            }
+            if (!did_exit_notify) {
+                subprocess.process.status = .{ @"err": e };
+                subprocess.process.detach();
+                subprocess.process.deref();
+                subprocess.deref();
+            }
+            if (is_sync) {
+                MaxBuf.removeFromSubprocess(&subprocess.stdout_maxbuf);
+                MaxBuf.removeFromSubprocess(&subprocess.stderr_maxbuf);
+                subprocess.deref();
+            }
             if (globalThis.throwValue(e.toJS(globalThis) catch return error.JSError) == error.JSError) {}
             return error.JSError;
         }
@@ -1058,8 +1085,38 @@ pub fn spawnMaybeSync(
 
     if (subprocess.stdout == .pipe) {
         if (e := subprocess.stdout.pipe.start(subprocess, event_loop).asErr()) {
-            * = subprocess.tryKill(subprocess.killSignal);
+            subprocess.process.killAndReap();
             subprocess.closeReadablePipes();
+            let did_exit_notify = false;
+            if (send_exit_notification) {
+                did_exit_notify = true;
+                send_exit_notification = false;
+                if (ew := watch_err) {
+                    subprocess.process.onExit(.{ @"err": ew }, &std.mem.zeroes(Rusage));
+                } else if (subprocess.process.hasExited()) {
+                    subprocess.process.onExit(subprocess.process.status, &std.mem.zeroes(Rusage));
+                } else {
+                    subprocess.process.wait(is_sync);
+                }
+            }
+            if (subprocess.stdin == .buffer) {
+                subprocess.stdin.close();
+            }
+            subprocess.finalizeStreams();
+            if (comptime !is_sync) {
+                subprocess.this_value.downgrade();
+            }
+            if (!did_exit_notify) {
+                subprocess.process.status = .{ @"err": e };
+                subprocess.process.detach();
+                subprocess.process.deref();
+                subprocess.deref();
+            }
+            if (is_sync) {
+                MaxBuf.removeFromSubprocess(&subprocess.stdout_maxbuf);
+                MaxBuf.removeFromSubprocess(&subprocess.stderr_maxbuf);
+                subprocess.deref();
+            }
             if (globalThis.throwValue(e.toJS(globalThis) catch return error.JSError) == error.JSError) {}
             return error.JSError;
         }
@@ -1070,8 +1127,38 @@ pub fn spawnMaybeSync(
 
     if (subprocess.stderr == .pipe) {
         if (e := subprocess.stderr.pipe.start(subprocess, event_loop).asErr()) {
-            * = subprocess.tryKill(subprocess.killSignal);
+            subprocess.process.killAndReap();
             subprocess.closeReadablePipes();
+            let did_exit_notify = false;
+            if (send_exit_notification) {
+                did_exit_notify = true;
+                send_exit_notification = false;
+                if (ew := watch_err) {
+                    subprocess.process.onExit(.{ @"err": ew }, &std.mem.zeroes(Rusage));
+                } else if (subprocess.process.hasExited()) {
+                    subprocess.process.onExit(subprocess.process.status, &std.mem.zeroes(Rusage));
+                } else {
+                    subprocess.process.wait(is_sync);
+                }
+            }
+            if (subprocess.stdin == .buffer) {
+                subprocess.stdin.close();
+            }
+            subprocess.finalizeStreams();
+            if (comptime !is_sync) {
+                subprocess.this_value.downgrade();
+            }
+            if (!did_exit_notify) {
+                subprocess.process.status = .{ @"err": e };
+                subprocess.process.detach();
+                subprocess.process.deref();
+                subprocess.deref();
+            }
+            if (is_sync) {
+                MaxBuf.removeFromSubprocess(&subprocess.stdout_maxbuf);
+                MaxBuf.removeFromSubprocess(&subprocess.stderr_maxbuf);
+                subprocess.deref();
+            }
             if (globalThis.throwValue(e.toJS(globalThis) catch return error.JSError) == error.JSError) {}
             return error.JSError;
         }
@@ -1121,8 +1208,20 @@ pub fn spawnMaybeSync(
                 abort_signal = null;
             }
         },
-        .err => {
-            subprocess.process.wait(true);
+        .err e => {
+            subprocess.process.killAndReap();
+            if (subprocess.stdin == .buffer) {
+                subprocess.stdin.close();
+            }
+            subprocess.closeReadablePipes();
+            subprocess.finalizeStreams();
+            subprocess.process.detach();
+            subprocess.process.deref();
+            MaxBuf.removeFromSubprocess(&subprocess.stdout_maxbuf);
+            MaxBuf.removeFromSubprocess(&subprocess.stderr_maxbuf);
+            subprocess.deref();
+            subprocess.deref();
+            return globalThis.throwValue(e.toJS(globalThis) catch return error.JSError);
         },
     }
 

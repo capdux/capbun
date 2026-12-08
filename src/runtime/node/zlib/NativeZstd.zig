@@ -206,16 +206,41 @@ pub fn setFlush(self: *Context, flush: c_int) void {
             self.flush = flush;
     }
 
+pub fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize) bool {
+            if (((pos + 4) > size)) {
+                return false;
+            }
+            {
+                const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
+                return ((magic == 4247762216) or ((magic >= 407710288) and (magic <= 407710303)));
+            }
+    }
+
 pub fn doWork(self: *Context) void {
             if ((self.state == null)) {
                 return;
             }
             {
-                self.remaining = (switch (self.mode) {
-.ZSTD_COMPRESS => c.ZSTD_compressStream2(@ptrCast(self.state), (&self.output), (&self.input), @intCast(self.flush)),
-.ZSTD_DECOMPRESS => c.ZSTD_decompressStream(@ptrCast(self.state), (&self.output), (&self.input)),
-else => @panic("unreachable"),
-});
+                switch (self.mode) {
+.ZSTD_COMPRESS => {
+self.remaining = c.ZSTD_compressStream2(@ptrCast(self.state), (&self.output), (&self.input), @intCast(self.flush));
+},
+.ZSTD_DECOMPRESS => {
+while (true) {
+                    self.remaining = c.ZSTD_decompressStream(@ptrCast(self.state), (&self.output), (&self.input));
+                    if ((((self.remaining != 0) or (self.input.pos >= self.input.size)) or (self.output.pos >= self.output.size))) {
+                        break;
+                    }
+                    const src: [*]const u8 = @ptrCast(self.input.src.?);
+                    if ((!Context.hasZstdFrameMagic(src, self.input.pos, self.input.size))) {
+                        break;
+                    }
+                }
+},
+else => {
+_ = @panic("unreachable");
+},
+}
             }
     }
 

@@ -89,7 +89,10 @@ pub fn setDefaultAutoSelectFamily(global: *jsc.JSGlobalObject) jsc.JSValue {
 
 pub fn setter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             const arg = callframe.argumentsAsArray(1)[0];
-            const value = try validators.validateBoolean(globalThis, arg, "value", .{});
+            if ((!arg.isBoolean())) {
+                return globalThis.throwInvalidArgumentTypeValue("value", "boolean", arg);
+            }
+            const value = arg.asBoolean();
             autoSelectFamilyDefault = value;
             return jsc.JSValue.jsBoolean(value);
     }
@@ -112,6 +115,9 @@ pub fn setDefaultAutoSelectFamilyAttemptTimeout(global: *jsc.JSGlobalObject) jsc
 
 pub fn setter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
             const arg = callframe.argumentsAsArray(1)[0];
+            if ((!arg.isNumber())) {
+                return globalThis.throwInvalidArgumentTypeValue("value", "number", arg);
+            }
             var value = try validators.validateInt32(globalThis, arg, "value", .{}, 1, null);
             _ = &value;
             if ((value < 10)) {

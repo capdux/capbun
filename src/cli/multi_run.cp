@@ -139,6 +139,7 @@ pub struct ProcessHandle {
             .result => {},
             .err e => {
                 if (!proc_ptr.hasExited()) {
+                    proc_ptr.killAndReap();
                     proc_ptr.onExit(.{ err: e }, &std.mem.zeroes(bun.spawn.Rusage));
                 }
             },

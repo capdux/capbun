@@ -869,13 +869,13 @@ const lvl = ((level) orelse (6));
             _ = &_comp_g;
             var ___comp_g_moved = false; _ = &___comp_g_moved;
             defer if (!___comp_g_moved) { ___comp_g_moved = true; const __T = @TypeOf(_comp_g); if (@typeInfo(__T) == .optional) { if (_comp_g) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _comp_g.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _comp_g; _drop_val.__cp_deinit(); } };
-            const is_shared = (switch (buffer) {
-.buffer => |b| b.buffer.shared,
+            const is_buffer = (switch (buffer) {
+.buffer => true,
 else => false,
 });
             var shared_snapshot: ?[]u8 = null;
             _ = &shared_snapshot;
-            if ((is_shared and (compressed.len > 0))) {
+            if ((is_buffer and (compressed.len > 0))) {
                 shared_snapshot = try allocator.dupe(u8, compressed);
             }
             defer {

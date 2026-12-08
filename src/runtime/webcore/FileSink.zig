@@ -289,6 +289,19 @@ pub fn onError(self: *FileSink, e: sys.Error) void {
                 }
             }
             _ = self.runPending();
+        } else {
+            if (self.eventLoop().bunVM()) |vm| {
+                _ = &vm;
+                const globalThis = vm.global;
+                if (self.readable_stream.get(globalThis)) |*stream| {
+                    _ = &stream;
+                    _ = (stream.*).cancelWithReason(globalThis, (blk_catch_0: { break :blk_catch_0 ((e.toJS(globalThis)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 .js_undefined; }); }));
+                    _ = self.readable_stream.deinit();
+                }
+                if ((!self.done)) {
+                    _ = self.end(null);
+                }
+            }
         }
 }
 
@@ -878,9 +891,10 @@ pub fn handleResolveStream(self: *FileSink, globalThis: *JSGlobalObject) void {
         if (self.readable_stream.get(globalThis)) |*stream| {
             _ = &stream;
             _ = (stream.*).done(globalThis);
+            _ = self.readable_stream.deinit();
         }
         if ((!self.done)) {
-            _ = self.end(null);
+            _ = self.writer.close();
         }
 }
 
@@ -891,11 +905,11 @@ pub fn handleRejectStream(self: *FileSink, globalThis: *JSGlobalObject, _: JSVal
             _ = self.readable_stream.deinit();
         }
         if ((!self.done)) {
-            _ = self.end(null);
+            _ = self.writer.close();
         }
 }
 
-pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalThis: *JSGlobalObject) JSValue {
+pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalThis: *JSGlobalObject) bun.JSError!JSValue {
         self.signal = JSSink.SinkSignal.init(JSValue.zero);
         _ = self.ref();
         var _deref_guard = DerefGuard(FileSink){ .ptr = (blk: {
@@ -923,7 +937,7 @@ pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalTh
             _ = js_sink.detach(globalThis);
             _ = self.readable_stream.deinit();
             self.readable_stream = .{};
-            return e;
+            return globalThis.throwValue(e);
         }
         if ((!promise_result.isEmptyOrUndefinedOrNull())) {
             if (promise_result.asAnyPromise()) |promise| {
@@ -933,13 +947,21 @@ pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalTh
 _ = self.writer.enableKeepingProcessAlive(self.event_loop_handle);
                 self.has_stream_promise_ref = true;
                 _ = self.ref();
-                if (promise_result.then(globalThis, self, onResolveStream, onRejectStream)) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                if (promise_result.then(globalThis, self, onResolveStream, onRejectStream)) |_| {} else |__ce_1| { _ = &__ce_1;  }
 },
 .fulfilled => {
 _ = self.handleResolveStream(globalThis);
 },
 .rejected => {
-_ = self.handleRejectStream(globalThis, promise.result(globalThis.vm()));
+const reason = promise.result(globalThis.vm());
+                _ = self.handleRejectStream(globalThis, reason);
+                var js_sink: *FileSink.JSSink = (blk: {
+                break :blk @ptrCast(self);
+
+});
+                _ = &js_sink;
+                _ = js_sink.detach(globalThis);
+                return globalThis.throwValue(reason);
 },
 }
             }

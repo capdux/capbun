@@ -1142,6 +1142,14 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             };
 
             let upgrader = request.request_context.get(RequestContext) ?? {
+                if (comptime has_h3) {
+                    if (h3_upgrader := request.request_context.get(H3RequestContext)) {
+                        if (h3_upgrader.server != _) {
+                            return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+                        }
+                        return JSValue.false;
+                    }
+                }
                 if (!request.request_context.tagged_pointer.isNull()) {
                     return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
                 }

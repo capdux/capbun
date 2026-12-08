@@ -919,6 +919,7 @@ _ = fd.close();
 }
             }
         }
+        _ = subprocess.process.killAndReap();
         _ = subprocess.finalizeStreams();
         _ = subprocess.process.detach();
         _ = subprocess.process.deref();
@@ -951,7 +952,7 @@ _ = fd.close();
         }
         if (globalThis.hasException()) {
             const e = globalThis.takeException(error.JSError);
-            _ = subprocess.tryKill(subprocess.killSignal);
+            _ = subprocess.process.killAndReap();
             _ = subprocess.closeReadablePipes();
             if (globalThis.hasException()) {
                 return error.JSError;
@@ -1029,12 +1030,8 @@ _ = fd.close();
 
 },
 .err => |e| {
-if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
-                _ = subprocess.tryKill(subprocess.killSignal);
-                watch_err = e;
-            } else {
-                lazy = false;
-            }
+_ = subprocess.process.killAndReap();
+            watch_err = e;
             send_exit_notification = true;
 },
 }
@@ -1058,8 +1055,42 @@ if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
         if ((subprocess.stdin == .buffer)) {
             if (subprocess.stdin.buffer.start().asErr()) |e| {
                 _ = &e;
-                _ = subprocess.tryKill(subprocess.killSignal);
+                _ = subprocess.process.killAndReap();
                 _ = subprocess.closeReadablePipes();
+                var did_exit_notify = false;
+                _ = &did_exit_notify;
+                if (send_exit_notification) {
+                    did_exit_notify = true;
+                    send_exit_notification = false;
+                    if (watch_err) |ew| {
+                        _ = &ew;
+                        _ = subprocess.process.onExit(.{ .@"err" = ew }, (&std.mem.zeroes(Rusage)));
+                    } else {
+                        if (subprocess.process.hasExited()) {
+                            _ = subprocess.process.onExit(subprocess.process.status, (&std.mem.zeroes(Rusage)));
+                        } else {
+                            _ = subprocess.process.wait(is_sync);
+                        }
+                    }
+                }
+                if ((subprocess.stdin == .buffer)) {
+                    _ = subprocess.stdin.close();
+                }
+                _ = subprocess.finalizeStreams();
+                if (comptime (!is_sync)) {
+                    _ = subprocess.this_value.downgrade();
+                }
+                if ((!did_exit_notify)) {
+                    subprocess.process.status = .{ .@"err" = e };
+                    _ = subprocess.process.detach();
+                    _ = subprocess.process.deref();
+                    _ = subprocess.deref();
+                }
+                if (is_sync) {
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stdout_maxbuf));
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stderr_maxbuf));
+                    _ = subprocess.deref();
+                }
                 if ((globalThis.throwValue((blk_catch_7: { break :blk_catch_7 ((e.toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
@@ -1068,8 +1099,42 @@ if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
         if ((subprocess.stdout == .pipe)) {
             if (subprocess.stdout.pipe.start(subprocess, event_loop).asErr()) |e| {
                 _ = &e;
-                _ = subprocess.tryKill(subprocess.killSignal);
+                _ = subprocess.process.killAndReap();
                 _ = subprocess.closeReadablePipes();
+                var did_exit_notify = false;
+                _ = &did_exit_notify;
+                if (send_exit_notification) {
+                    did_exit_notify = true;
+                    send_exit_notification = false;
+                    if (watch_err) |ew| {
+                        _ = &ew;
+                        _ = subprocess.process.onExit(.{ .@"err" = ew }, (&std.mem.zeroes(Rusage)));
+                    } else {
+                        if (subprocess.process.hasExited()) {
+                            _ = subprocess.process.onExit(subprocess.process.status, (&std.mem.zeroes(Rusage)));
+                        } else {
+                            _ = subprocess.process.wait(is_sync);
+                        }
+                    }
+                }
+                if ((subprocess.stdin == .buffer)) {
+                    _ = subprocess.stdin.close();
+                }
+                _ = subprocess.finalizeStreams();
+                if (comptime (!is_sync)) {
+                    _ = subprocess.this_value.downgrade();
+                }
+                if ((!did_exit_notify)) {
+                    subprocess.process.status = .{ .@"err" = e };
+                    _ = subprocess.process.detach();
+                    _ = subprocess.process.deref();
+                    _ = subprocess.deref();
+                }
+                if (is_sync) {
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stdout_maxbuf));
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stderr_maxbuf));
+                    _ = subprocess.deref();
+                }
                 if ((globalThis.throwValue((blk_catch_8: { break :blk_catch_8 ((e.toJS(globalThis)) catch |__ce_8| { _ = &__ce_8; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
@@ -1081,8 +1146,42 @@ if (bun.spawn.process.WaiterThread.shouldUseWaiterThread()) {
         if ((subprocess.stderr == .pipe)) {
             if (subprocess.stderr.pipe.start(subprocess, event_loop).asErr()) |e| {
                 _ = &e;
-                _ = subprocess.tryKill(subprocess.killSignal);
+                _ = subprocess.process.killAndReap();
                 _ = subprocess.closeReadablePipes();
+                var did_exit_notify = false;
+                _ = &did_exit_notify;
+                if (send_exit_notification) {
+                    did_exit_notify = true;
+                    send_exit_notification = false;
+                    if (watch_err) |ew| {
+                        _ = &ew;
+                        _ = subprocess.process.onExit(.{ .@"err" = ew }, (&std.mem.zeroes(Rusage)));
+                    } else {
+                        if (subprocess.process.hasExited()) {
+                            _ = subprocess.process.onExit(subprocess.process.status, (&std.mem.zeroes(Rusage)));
+                        } else {
+                            _ = subprocess.process.wait(is_sync);
+                        }
+                    }
+                }
+                if ((subprocess.stdin == .buffer)) {
+                    _ = subprocess.stdin.close();
+                }
+                _ = subprocess.finalizeStreams();
+                if (comptime (!is_sync)) {
+                    _ = subprocess.this_value.downgrade();
+                }
+                if ((!did_exit_notify)) {
+                    subprocess.process.status = .{ .@"err" = e };
+                    _ = subprocess.process.detach();
+                    _ = subprocess.process.deref();
+                    _ = subprocess.deref();
+                }
+                if (is_sync) {
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stdout_maxbuf));
+                    _ = MaxBuf.removeFromSubprocess((&subprocess.stderr_maxbuf));
+                    _ = subprocess.deref();
+                }
                 if ((globalThis.throwValue((blk_catch_9: { break :blk_catch_9 ((e.toJS(globalThis)) catch |__ce_9| { _ = &__ce_9; return error.JSError; }); })) == error.JSError)) {
                 }
                 return error.JSError;
@@ -1120,8 +1219,20 @@ if (abort_signal) |signal| {
             abort_signal = null;
         }
 },
-.err => {
-_ = subprocess.process.wait(true);
+.err => |e| {
+_ = subprocess.process.killAndReap();
+        if ((subprocess.stdin == .buffer)) {
+            _ = subprocess.stdin.close();
+        }
+        _ = subprocess.closeReadablePipes();
+        _ = subprocess.finalizeStreams();
+        _ = subprocess.process.detach();
+        _ = subprocess.process.deref();
+        _ = MaxBuf.removeFromSubprocess((&subprocess.stdout_maxbuf));
+        _ = MaxBuf.removeFromSubprocess((&subprocess.stderr_maxbuf));
+        _ = subprocess.deref();
+        _ = subprocess.deref();
+        return globalThis.throwValue((blk_catch_10: { break :blk_catch_10 ((e.toJS(globalThis)) catch |__ce_10| { _ = &__ce_10; return error.JSError; }); }));
 },
 }
         if ((!subprocess.process.hasExited())) {

@@ -118,7 +118,13 @@ pub union(enum) Writable {
                         subprocess.flags.has_stdin_destructor_called = false;
 
                         if (stdio.* == .readable_stream) {
-                            const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global);
+                            const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global) catch e => {
+                                subprocess.weak_file_sink_stdin_ptr = null;
+                                subprocess.flags.deref_on_stdin_destroyed = false;
+                                pipe.deref();
+                                subprocess.deref();
+                                return e;
+                            };
                             if (e := assign_result.toError()) {
                                 subprocess.weak_file_sink_stdin_ptr = null;
                                 subprocess.flags.deref_on_stdin_destroyed = false;
@@ -196,7 +202,13 @@ pub union(enum) Writable {
                 subprocess.flags.deref_on_stdin_destroyed = true;
 
                 if (stdio.* == .readable_stream) {
-                    const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global);
+                    const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global) catch e => {
+                        subprocess.weak_file_sink_stdin_ptr = null;
+                        subprocess.flags.deref_on_stdin_destroyed = false;
+                        pipe.deref();
+                        subprocess.deref();
+                        return e;
+                    };
                     if (e := assign_result.toError()) {
                         subprocess.weak_file_sink_stdin_ptr = null;
                         subprocess.flags.deref_on_stdin_destroyed = false;

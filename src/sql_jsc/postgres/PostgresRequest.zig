@@ -550,7 +550,7 @@ _ = connection.fail("Server does not support SSL", error.TLSNotAvailable);
                 return;
 },
 else => {
-
+_ = connection.start();
 },
 }
                 continue;

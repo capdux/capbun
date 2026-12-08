@@ -127,6 +127,13 @@ pub fn hasPendingActivity(self: PipeReader) bool {
 
 pub fn detach(self: *PipeReader) void {
         self.process = null;
+        if (((self.state == .pending) and (self.stdio_result != null))) {
+            if (comptime Environment.isPosix) {
+                _ = self.stdio_result.?.close();
+            }
+            self.stdio_result = null;
+            self.state = State{ .@"err" = bun.sys.Error.fromCode(.CANCELED, .close) };
+        }
         _ = self.deref();
 }
 
@@ -241,11 +248,7 @@ self.state = State{ .done = empty_u8[0..0] };
         return jsc.WebCore.ReadableStream.fromOwnedSlice(globalObject, bytes, 0);
 },
 .@"err" => |e| {
-const empty = try jsc.WebCore.ReadableStream.empty(globalObject);
-        var stream = (try jsc.WebCore.ReadableStream.fromJS(empty, globalObject)).?;
-        _ = &stream;
-        _ = stream.@"error"(globalObject, try e.toJS(globalObject));
-        return empty;
+return jsc.WebCore.ReadableStream.errored(globalObject, try e.toJS(globalObject));
 },
 }
 }
@@ -283,7 +286,15 @@ pub fn onReaderError(self: *PipeReader, e: bun.sys.Error) void {
 pub fn close(self: *PipeReader) void {
         switch (self.state) {
 .pending => {
-_ = self.reader.close();
+if (((self.process == null) and (self.stdio_result != null))) {
+            if (comptime Environment.isPosix) {
+                _ = self.stdio_result.?.close();
+            }
+            self.stdio_result = null;
+            self.state = State{ .@"err" = bun.sys.Error.fromCode(.CANCELED, .close) };
+            return;
+        }
+        _ = self.reader.close();
 },
 .done => {
 
@@ -300,9 +311,9 @@ pub fn eventLoop(self: *const PipeReader) *jsc.EventLoop {
 
 pub fn loop(self: *const PipeReader) *bun.Async.Loop {
         if (comptime bun.Environment.isWindows) {
-            return self.event_loop.virtual_machine.uwsLoop().uv_loop;
+            return jsc.EventLoopHandle.init(self.event_loop).loop().uv_loop;
         } else {
-            return self.event_loop.virtual_machine.uwsLoop();
+            return jsc.EventLoopHandle.init(self.event_loop).loop();
         }
 }
 

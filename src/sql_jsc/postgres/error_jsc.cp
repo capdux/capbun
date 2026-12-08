@@ -33,6 +33,7 @@ pub fn postgresErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8
 pub fn postgresErrorToJSWithHint(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?, hint: ([]const u8)?, pg_err: AnyPostgresError): JSValue {
     let code: []const u8 = "ERR_POSTGRES_UNEXPECTED_MESSAGE";
     if (pg_err == error.ConnectionClosed) code = "ERR_POSTGRES_CONNECTION_CLOSED"
+    else if (pg_err == error.ConnectionFailed) code = "ERR_POSTGRES_CONNECTION_FAILED"
     else if (pg_err == error.ConnectionRefused) code = "ERR_POSTGRES_CONNECTION_REFUSED"
     else if (pg_err == error.ExpectedRequest) code = "ERR_POSTGRES_EXPECTED_REQUEST"
     else if (pg_err == error.ExpectedStatement) code = "ERR_POSTGRES_EXPECTED_STATEMENT"

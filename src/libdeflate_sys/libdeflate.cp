@@ -52,7 +52,7 @@ export @opaque struct Compressor {
     pub fn inflate(*_, input: []const u8, output: []u8): Result {
         unsafe {
             const written = libdeflate_deflate_compress(_, input.ptr, input.len, output.ptr, output.len);
-            return Result{ read: input.len, written: written, status: Status.success };
+            return Result{ read: input.len, written: written, status: if (written == 0) Status.insufficient_space else Status.success };
         }
     }
 
@@ -77,14 +77,14 @@ export @opaque struct Compressor {
     pub fn zlib(*_, input: []const u8, output: []u8): Result {
         unsafe {
             const result = libdeflate_zlib_compress(_, input.ptr, input.len, output.ptr, output.len);
-            return Result{ read: input.len, written: result, status: Status.success };
+            return Result{ read: input.len, written: result, status: if (result == 0) Status.insufficient_space else Status.success };
         }
     }
 
     pub fn gzip(*_, input: []const u8, output: []u8): Result {
         unsafe {
             const result = libdeflate_gzip_compress(_, input.ptr, input.len, output.ptr, output.len);
-            return Result{ read: input.len, written: result, status: Status.success };
+            return Result{ read: input.len, written: result, status: if (result == 0) Status.insufficient_space else Status.success };
         }
     }
 }

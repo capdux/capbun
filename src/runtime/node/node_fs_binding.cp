@@ -70,16 +70,17 @@ fn Bindings(comptime function_name: NodeFSFunctionEnum): type {
         }
 
         static fn handleFromJSError(globalObject: *jsc.JSGlobalObject, exc: jsc.JSValue): bun.JSError!jsc.JSValue {
-            if (exc.isObject()) {
-                if (code_val := exc.get(globalObject, "code") catch null) {
+            const err_val = exc.toError() ?? exc;
+            if (err_val.isObject()) {
+                if (code_val := err_val.get(globalObject, "code") catch null) {
                     if (code_val.isString()) {
-                        let code_str = code_val.toBunString(globalObject) catch return globalObject.throwValue(exc);
+                        let code_str = code_val.toBunString(globalObject) catch return globalObject.throwValue(err_val);
                         defer code_str.deref();
-                        if (code_str.eqlComptime("ENAMETOOLONG")) return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, exc);
+                        if (code_str.eqlComptime("ENAMETOOLONG")) return jsc.JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalObject, err_val);
                     }
                 }
             }
-            return globalObject.throwValue(exc);
+            return globalObject.throwValue(err_val);
         }
 
         static fn runAsync(binding: *Binding, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {

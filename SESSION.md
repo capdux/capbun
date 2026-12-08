@@ -1664,3 +1664,7 @@
   - `test/js/bun/spawn/spawn.ipc.test.ts` (**20 pass, 0 fail**, 32.54s)：`Serialization.cpp` 改用 `PropertySlot` 跳过 accessor 避免 getter 重复求值，并抛出 `failed to parse serialized buffer envelope`；`ipc.cp` 新增 `IPCDecodeError.InvalidBufferEnvelope` 仅对非法 buffer envelope 上报未捕获异常。
   - `ReadableStreamInternals.ts` + `FileSink.cp`：在 `assignToStream` 入口校验 `$isReadableStreamLocked`、移除 `finally` 吞异常 `return;`、并在 `FileSink.assignToStream` 错误路径补充 `js_sink.detach` 消除 `JSReadableFileSinkController` `use-after-poison`（`locked` 4 项全绿）。
   - `c-bindings.cpp` + `js_bun_spawn_bindings.cp`：`isatty == EBADF` 后以 `fcntl(F_GETFD)` 放行 `O_PATH` fd；`Jest.runner` 补充 `isMainThread()` 守卫、`createEmptyObject(globalThis, 9)` 修复展开断言、并在 `toBufferedValue` 后检查异常。
+- **[2026-12-09 02:36] Batch 1569–1614 里程碑（新增 11 项全绿 + 1 项回归全绿，累计 `1,984` 绿 + `343` 冻结 = `2,327 / 2,339 (99.5%)`，账面剩余 `12`）**：
+  - **用户指令 <-> 主智能体回应审计**：在切换配额账号恢复会话后，按规保持双路 `research` 子智能体（`Batch 1610R`–`1616R`）并行调研，`agy-comm.service` 保持活跃（`unacked` 为空），重型测试均以 `systemd-run --scope --slice=agy.slice` 包裹并清理。
+  - **本轮实测 0 失败已入库 `test/stats.md`**：`zlib.test.js` (472/472)、`serve-http3.test.ts` (84/84)、`spawn-stdin-readable-stream-edge-cases.test.ts` (18/18)、`spawn-pipe-start-error.test.ts` (24/24)、`fs-path-length.test.ts` (46/46)、`sql-connect-error-reporting.test.ts` (20/20)、`sql-helpers-validation.test.ts` (0 fail)、`sql-onconnect-onclose-throw.test.ts` (0 fail)、`postgres-tls-ctx-leak.test.ts` (2/2)、`sql-tls-server-identity.test.ts` (34/34)、`sql-options.test.ts` (218/218)、`fs-stat-seccomp-linux.test.ts` (18/18)。
+

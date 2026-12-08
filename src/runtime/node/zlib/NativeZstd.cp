@@ -112,16 +112,33 @@ pub struct Context {
         _.flush = flush;
     }
 
+    static fn hasZstdFrameMagic(src: [*]const u8, pos: usize, size: usize): bool {
+        if (pos + 4 > size) return false;
+        unsafe {
+            const magic = std.mem.readInt(u32, src[pos..][0..4], .little);
+            return magic == 0xFD2FB528 or (magic >= 0x184D2A50 and magic <= 0x184D2A5F);
+        }
+    }
+
     pub fn doWork(*_) {
         if (_.state == null) {
             return;
         }
         unsafe {
-            _.remaining = switch (_.mode) {
-                .ZSTD_COMPRESS => c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush)),
-                .ZSTD_DECOMPRESS => c.ZSTD_decompressStream(@ptrCast(_.state), &_.output, &_.input),
+            switch (_.mode) {
+                .ZSTD_COMPRESS => {
+                    _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush));
+                },
+                .ZSTD_DECOMPRESS => {
+                    while (true) {
+                        _.remaining = c.ZSTD_decompressStream(@ptrCast(_.state), &_.output, &_.input);
+                        if (_.remaining != 0 || _.input.pos >= _.input.size || _.output.pos >= _.output.size) break;
+                        const src: [*]const u8 = @ptrCast(_.input.src.?);
+                        if (!hasZstdFrameMagic(src, _.input.pos, _.input.size)) break;
+                    }
+                },
                 else => @panic("unreachable"),
-            };
+            }
         }
     }
 

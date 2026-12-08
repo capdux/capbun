@@ -1129,8 +1129,10 @@ return .{ .err = .{ .custom = bun.handleOom(bun.default_allocator.dupe(u8, e.toS
 .result => {
 
 },
-.err => {
-notify_caller_process_already_exited.* = true;
+.err => |e| {
+_ = subprocess.process.killAndReap();
+            subprocess.process.status = .{ .err = e };
+            notify_caller_process_already_exited.* = true;
             spawn_args.lazy = false;
 },
 }
@@ -1138,7 +1140,7 @@ notify_caller_process_already_exited.* = true;
                 if (subprocess.stdin.buffer.start().asErr()) |e| {
                     _ = &e;
                     const sys_err = e.toShellSystemError();
-                    _ = subprocess.tryKill(@intFromEnum(bun.SignalCode.SIGTERM));
+                    _ = subprocess.process.killAndReap();
                     _ = subprocess.abortAfterFailedStart();
                     return .{ .err = .{ .sys = sys_err } };
                 }
@@ -1153,7 +1155,7 @@ notify_caller_process_already_exited.* = true;
                 if (pipe.start(subprocess, event_loop).asErr()) |e| {
                     _ = &e;
                     const sys_err = e.toShellSystemError();
-                    _ = subprocess.tryKill(@intFromEnum(bun.SignalCode.SIGTERM));
+                    _ = subprocess.process.killAndReap();
                     _ = subprocess.abortAfterFailedStart();
                     return .{ .err = .{ .sys = sys_err } };
                 }
@@ -1209,6 +1211,7 @@ pub fn onProcessExit(self: *ShellSubprocess, _proc: *Process, status: bun.spawn.
                 break :brk status.exited.code;
             }
             if ((status == .err)) {
+                break :brk 1;
             }
             if ((status == .signaled)) {
                 if (status.signalCode()) |code| {

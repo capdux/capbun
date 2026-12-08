@@ -50,6 +50,8 @@ const MathMax = Math.max;
 
 const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS } = process.binding("uv");
 const isWindows = process.platform === "win32";
+const DEFAULT_IPV4_ADDR = "0.0.0.0";
+const DEFAULT_IPV6_ADDR = "::";
 
 const getDefaultAutoSelectFamily = $zig("node_net_binding.zig", "getDefaultAutoSelectFamily");
 const setDefaultAutoSelectFamily = $zig("node_net_binding.zig", "setDefaultAutoSelectFamily");
@@ -208,7 +210,7 @@ function destroyNT(self, err) {
 }
 function destroyWhenAborted(err) {
   if (!this.destroyed) {
-    this.destroy(err.target.reason);
+    this.destroy($makeAbortError(undefined, { cause: err.target.reason }));
   }
 }
 // in node's code this callback is called 'onReadableStreamEnd' but that seemed confusing when `ReadableStream`s now exist
@@ -1124,7 +1126,7 @@ function Socket(options?) {
   }
   if (signal) {
     if (signal.aborted) {
-      process.nextTick(destroyNT, this, signal.reason);
+      process.nextTick(destroyNT, this, $makeAbortError(undefined, { cause: signal.reason }));
     } else {
       signal.addEventListener("abort", destroyWhenAborted.bind(this));
     }

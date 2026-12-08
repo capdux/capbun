@@ -215,6 +215,7 @@ pub fn start(self: *ProcessHandle) !void {
 },
 .err => |e| {
 if ((!proc_ptr.hasExited())) {
+                _ = proc_ptr.killAndReap();
                 _ = proc_ptr.onExit(.{ .err = e }, (&std.mem.zeroes(bun.spawn.Rusage)));
             }
 },

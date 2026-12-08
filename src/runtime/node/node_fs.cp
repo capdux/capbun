@@ -2592,18 +2592,12 @@ pub struct _ArgumentsReaddir {
     }
 
     static fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice): bun.JSError!_ArgumentsReaddir {
-        const path = PathLike.fromJS(ctx, arguments)? ?? {
-            return ctx.throwInvalidArguments("path must be a string or TypedArray", {});
-        };
-        let _path_guard = PathLikeGuard{ path: path };
-
         let encoding: Encoding = .utf8;
         let with_file_types = false;
         let recursive = false;
 
-        if (val := arguments.next()) {
-            arguments.eat();
-
+        if (arguments.remaining.len > 1) {
+            const val = arguments.remaining[1];
             switch (val.jsType()) {
                 .String,
                 .StringObject,
@@ -2625,6 +2619,15 @@ pub struct _ArgumentsReaddir {
                     }
                 },
             }
+        }
+
+        const path = PathLike.fromJS(ctx, arguments)? ?? {
+            return ctx.throwInvalidArguments("path must be a string or TypedArray", {});
+        };
+        let _path_guard = PathLikeGuard{ path: path };
+
+        if (arguments.remaining.len > 0) {
+            arguments.eat();
         }
 
         _path_guard.armed = false;
@@ -3107,18 +3110,13 @@ pub struct _ArgumentsReadFile {
     }
 
     static fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice): bun.JSError!_ArgumentsReadFile {
-        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
-        };
-        let _path_guard = PathOrFDGuard{ path: path };
-
         let encoding = Encoding.buffer;
         let flag = FileSystemFlags.r;
 
         let _signal_guard = AbortSignalGuard{};
 
-        if (arg := arguments.next()) {
-            arguments.eat();
+        if (arguments.remaining.len > 1) {
+            const arg = arguments.remaining[1];
             if (arg.isString()) {
                 encoding = Encoding.assert(arg, ctx, encoding)?;
             } else if (arg.isObject()) {
@@ -3141,6 +3139,15 @@ pub struct _ArgumentsReadFile {
                     }
                 }
             }
+        }
+
+        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
+        };
+        let _path_guard = PathOrFDGuard{ path: path };
+
+        if (arguments.remaining.len > 0) {
+            arguments.eat();
         }
 
         _path_guard.armed = false;

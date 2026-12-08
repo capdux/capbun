@@ -10,6 +10,7 @@ pub const ConnectionState = enum {
     handshaking,
     authenticating,
     authentication_awaiting_pk,
+    session_setup,
     connected,
     failed,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }

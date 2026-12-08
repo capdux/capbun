@@ -24,6 +24,19 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-09 Batch 1569–1614 实测转绿归位（`debug` 实测，新增 11 项 + 1 项回归全绿，累计 `1,984` 绿 + `343` 冻结 = `2,327 / 2,339 (99.5%)`，剩余 `12`）**：
+  - `test/js/node/zlib/zlib.test.js` (**472 pass, 2 skip, 0 fail**, `debug`)
+  - `test/js/bun/http/serve-http3.test.ts` (**84 pass, 0 fail**, `debug`)
+  - `test/js/bun/spawn/spawn-stdin-readable-stream-edge-cases.test.ts` (**18 pass, 1 todo, 0 fail**, `debug`)
+  - `test/js/bun/spawn/spawn-pipe-start-error.test.ts` (**24 pass, 1 skip, 0 fail**, `debug`)
+  - `test/js/node/fs/fs-path-length.test.ts` (**46 pass, 25 skip, 0 fail**, `debug`)
+  - `test/js/sql/sql-connect-error-reporting.test.ts` (**20 pass, 0 fail**, `debug`)
+  - `test/js/sql/sql-helpers-validation.test.ts` (**0 fail**, `debug`)
+  - `test/js/sql/postgres-tls-ctx-leak.test.ts` (**2 pass, 0 fail**, `debug`)
+  - `test/js/sql/sql-tls-server-identity.test.ts` (**34 pass, 0 fail**, `debug` 12.86s)
+  - `test/js/sql/sql-options.test.ts` (**218 pass, 0 fail**, `debug` 28.77s)
+  - `test/js/node/fs/fs-stat-seccomp-linux.test.ts` (**18 pass, 2 skip, 0 fail**, `debug` 24.11s)
+  - （回归复测 0 fail 归位：`test/js/sql/sql-onconnect-onclose-throw.test.ts`）
 - **2026-12-08 Batch 1552–1566 实测解冻转绿与回归修复（`debug` 实测，累计 `1,973` 绿 + `343` 冻结 = `2,316 / 2,339 (99.0%)`，剩余 `23`）**：
   - `test/js/bun/spawn/spawn.ipc.test.ts` (**20 pass, 0 fail**, 39 expect() calls, `debug` 32.54s，补齐 `version = 2`、跳过 getter `tryClearException`/`PropertySlot` 与 `InvalidBufferEnvelope` 抛错后全绿)
   - `test/js/bun/websocket/websocket-server.test.ts` (**218 pass, 0 fail**, 658 expect() calls, `debug` 37.51s，从 67 fail 全量收敛转绿)

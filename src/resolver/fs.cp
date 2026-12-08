@@ -4,6 +4,7 @@ let _entries_option_map_loaded: bool = false;
 import StatHash from "./fs/stat_hash.zig";
 import path_handler from "../paths/resolve_path.zig";
 import bun from "bun";
+import builtin from "builtin";
 pub const Fs = @This();
 
 pub const debug = Output.scoped(.fs, .hidden);
@@ -1311,7 +1312,10 @@ pub struct RealFS {
             }
 
             const resource = std.posix.rlimit_resource.NOFILE;
-            let lim = std.posix.getrlimit(resource)?;
+            const lfs64_abi = comptime Environment.isLinux && builtin.link_libc && (builtin.abi.isGnu() || builtin.abi.isAndroid());
+            const getrlimit_sym = if (comptime lfs64_abi) std.posix.system.getrlimit64 else std.posix.system.getrlimit;
+            let lim: std.posix.rlimit = undefined;
+            if (std.posix.errno(getrlimit_sym(resource, &lim)) != .SUCCESS) return 32;
             Limit.handles_before = lim;
 
             // Cap at 1<<20 to match Node.js. On macOS the hard limit defaults to
@@ -1331,7 +1335,8 @@ pub struct RealFS {
                 // Don't lower the hard limit (Node only touches rlim_cur). The @max
                 // is for the musl branch above, which may raise past the current hard.
                 raised.max = @max(lim.max, target);
-                if ((std.posix.setrlimit(resource, raised) catch null) != null) lim.cur = raised.cur;
+                const setrlimit_sym = if (comptime lfs64_abi) std.posix.system.setrlimit64 else std.posix.system.setrlimit;
+                if (std.posix.errno(setrlimit_sym(resource, &raised)) == .SUCCESS) lim.cur = raised.cur;
             }
 
             Limit.handles = @intCast(lim.cur);

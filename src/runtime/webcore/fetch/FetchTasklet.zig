@@ -853,6 +853,15 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
             defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
             _ = log("onBodyReceived success={} has_more={}", .{ success, self.result.has_more });
             if ((!success)) {
+                _guard_buf.active = false;
+                if ((self.scheduled_response_buffer.list.capacity > 0)) {
+                    _ = self.scheduled_response_buffer.deinit();
+                    self.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
+                }
+                if ((self.response_buffer.list.capacity > 0)) {
+                    _ = self.response_buffer.deinit();
+                    self.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
+                }
                 var err = self.onReject();
                 _ = &err;
                 var _guard_err = CondDeinitGuard(Body.Value.ValueError){ .ptr = (&err) };
@@ -1015,13 +1024,23 @@ pub fn onProgressUpdate(self: *FetchTasklet) !void {
             var ___guard_progress_moved = false; _ = &___guard_progress_moved;
             defer if (!___guard_progress_moved) { ___guard_progress_moved = true; const __T = @TypeOf(_guard_progress); if (@typeInfo(__T) == .optional) { if (_guard_progress) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_progress.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_progress; _drop_val.__cp_deinit(); } };
             if ((self.is_waiting_request_stream_start and self.result.can_stream)) {
-                _ = self.startRequestStream();
+                if (is_done) {
+                    self.is_waiting_request_stream_start = false;
+                } else {
+                    _ = self.startRequestStream();
+                }
             }
             if (self.is_waiting_body) {
                 if ((((self.scheduled_response_buffer.list.items.len == 0) and self.result.has_more) and self.result.isSuccess())) {
                     return;
                 }
                 _ = try self.onBodyReceived();
+                if ((is_done and self.result.isSuccess())) {
+                    if (self.sink) |sink| {
+                        _ = &sink;
+                        _ = sink.cancel(.js_undefined);
+                    }
+                }
                 return;
             }
             if ((((self.metadata == null) and (self.result.certificate_info == null)) and self.result.isSuccess())) {
@@ -1089,6 +1108,12 @@ pub fn onProgressUpdate(self: *FetchTasklet) !void {
                     defer if (!___guard_value_moved) { ___guard_value_moved = true; const __T = @TypeOf(_guard_value); if (@typeInfo(__T) == .optional) { if (_guard_value) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_value.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_value; _drop_val.__cp_deinit(); } };
                     const err = value.toJS(globalThis);
                     _ = sink.cancel(err);
+                }
+            }
+            if (is_done) {
+                if (self.sink) |sink| {
+                    _ = &sink;
+                    _ = sink.cancel(.js_undefined);
                 }
             }
             break :brk jsc.Strong.Optional.create(self.onResolve(), globalThis);
@@ -1919,18 +1944,32 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                 }
             } else {
                 if (success) {
-                    if (((((task.response_buffer.list.items.len > 0) and (task.scheduled_response_buffer.list.capacity == 0)) and (task.body_size == .content_length)) and (!task.signal_store.response_body_streaming.load(.monotonic)))) {
-                        const cl = task.body_size.content_length;
-                        if (((cl > 0) and (cl <= ((512 * 1024) * 1024)))) {
-                            _ = handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                    if (((((!result.has_more) and (task.scheduled_response_buffer.list.items.len == 0)) and (task.response_buffer.list.items.len > 0)) and (task.scheduled_response_buffer.list.capacity == 0))) {
+                        task.scheduled_response_buffer = task.response_buffer;
+                        task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
+                    } else {
+                        if (((((task.response_buffer.list.items.len > 0) and (task.scheduled_response_buffer.list.capacity == 0)) and (task.body_size == .content_length)) and (!task.signal_store.response_body_streaming.load(.monotonic)))) {
+                            const cl = task.body_size.content_length;
+                            if (((cl > 0) and (cl <= ((512 * 1024) * 1024)))) {
+                                _ = handleOom(task.scheduled_response_buffer.list.ensureTotalCapacityPrecise(default_allocator, cl));
+                            }
                         }
+                        _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
+                        if (((result.has_more and task.signal_store.response_body_streaming.load(.monotonic)) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
+                            _ = task.signal_store.pauseReceive();
+                        }
+                        _ = task.response_buffer.reset();
                     }
-                    _ = handleOom(task.scheduled_response_buffer.write(task.response_buffer.list.items));
-                    if (((result.has_more and task.signal_store.response_body_streaming.load(.monotonic)) and (task.scheduled_response_buffer.list.items.len >= bun.http.Signals.BODY_HIGH_WATER_MARK))) {
-                        _ = task.signal_store.pauseReceive();
+                } else {
+                    if ((task.response_buffer.list.capacity > 0)) {
+                        _ = task.response_buffer.deinit();
+                        task.response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
+                    }
+                    if ((task.scheduled_response_buffer.list.capacity > 0)) {
+                        _ = task.scheduled_response_buffer.deinit();
+                        task.scheduled_response_buffer = .{ .allocator = default_allocator, .list = .{ .items = (&.{}), .capacity = 0 } };
                     }
                 }
-                _ = task.response_buffer.reset();
             }
             if (task.has_schedule_callback.cmpxchgStrong(false, true, .acquire, .monotonic)) |has_schedule_callback| {
                 _ = &has_schedule_callback;

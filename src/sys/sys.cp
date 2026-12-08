@@ -830,8 +830,8 @@ fn statxImpl(fd: bun.FD, path: CStr?, flags: u32, mask: u32): Maybe(PosixStat) {
             mtim: { sec: buf.mtime.sec, nsec: buf.mtime.nsec },
             ctim: { sec: buf.ctime.sec, nsec: buf.ctime.nsec },
             birthtim: {
-                sec: if ((buf.mask & linux.STATX_BTIME) != 0) buf.btime.sec else 0,
-                nsec: if ((buf.mask & linux.STATX_BTIME) != 0) buf.btime.nsec else 0,
+                sec: if ((buf.mask & linux.STATX_BTIME) != 0) buf.btime.sec else buf.ctime.sec,
+                nsec: if ((buf.mask & linux.STATX_BTIME) != 0) buf.btime.nsec else buf.ctime.nsec,
             },
         };
 
@@ -4469,7 +4469,8 @@ pub fn selfProcessMemoryUsage(): usize? {
 
 /// Small "fire and forget" wrapper around unlink for c usage that handles EINTR, windows path conversion, etc.
 @export @c fn Bun__unlink(ptr: [*:0]const u8, len: usize) {
-    * = unlink(unsafe { ptr[0..len :0] });
+    const path_len = len;
+    * = unlink(unsafe { ptr[0..path_len :0] });
 }
 
 // TODO: this is wrong on Windows

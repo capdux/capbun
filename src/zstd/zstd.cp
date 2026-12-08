@@ -152,6 +152,7 @@ export struct ZstdReaderArrayList {
     state: State = State.Uninitialized,
     total_out: usize = 0,
     total_in: usize = 0,
+    has_pending_output: bool = false,
 
     pub const new = bun.TrivialNew(ZstdReaderArrayList);
 
@@ -205,6 +206,11 @@ export struct ZstdReaderArrayList {
     }
 
     pub fn readAll(*_, is_done: bool): ! {
+        return _.readBounded(is_done, std.math.maxInt(usize));
+    }
+
+    pub fn readBounded(*_, is_done: bool, max_out: usize): ! {
+        let written: usize = 0;
         defer _.list_ptr.* = _.list;
 
         if (_.state == .End || _.state == .Error) return;
@@ -226,14 +232,19 @@ export struct ZstdReaderArrayList {
                 _.list.ensureUnusedCapacity(_.list_allocator, 4096)?;
                 unused = _.list.unusedCapacitySlice();
             }
+            if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                _.has_pending_output = true;
+                return;
+            }
+            const out_cap = if (max_out < std.math.maxInt(usize)) @min(unused.len, max_out -| written) else unused.len;
             let in_buf = c.ZSTD_inBuffer{
                 src: if (next_in.len > 0) next_in.ptr else null,
                 size: next_in.len,
                 pos: 0,
             };
             let out_buf = c.ZSTD_outBuffer{
-                dst: if (unused.len > 0) unused.ptr else null,
-                size: unused.len,
+                dst: if (out_cap > 0) unused.ptr else null,
+                size: out_cap,
                 pos: 0,
             };
 
@@ -251,6 +262,7 @@ export struct ZstdReaderArrayList {
             _.list.items.len += bytes_written;
             _.total_in += bytes_read;
             _.total_out += bytes_written;
+            written += bytes_written;
 
             if (rc == 0) {
                 // Frame is complete
@@ -258,6 +270,7 @@ export struct ZstdReaderArrayList {
 
                 // Check if there's more input (multiple frames)
                 if (_.total_in >= _.input.len) {
+                    _.has_pending_output = false;
                     // We've consumed all available input
                     if (is_done) {
                         // No more data coming, we can end the stream
@@ -266,6 +279,10 @@ export struct ZstdReaderArrayList {
                     }
                     // Frame is complete and no more input available right now.
                     // Just return normally - the caller can provide more data later if they have it.
+                    return;
+                }
+                if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                    _.has_pending_output = true;
                     return;
                 }
                 // More input available, reset for the next frame
@@ -283,10 +300,15 @@ export struct ZstdReaderArrayList {
             if (bytes_read == next_in.len) {
                 // We've consumed all available input
                 if (bytes_written > 0) {
+                    if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                        _.has_pending_output = true;
+                        return;
+                    }
                     // We wrote some output, continue to see if we need more output space
                     continue;
                 }
 
+                _.has_pending_output = false;
                 if (is_done) {
                     // Stream is truncated - we're at EOF but need more data
                     _.state = .Error;
@@ -294,6 +316,11 @@ export struct ZstdReaderArrayList {
                 }
                 // Not at EOF - we can retry with more data
                 return err.ShortRead;
+            }
+
+            if (max_out < std.math.maxInt(usize) && written >= max_out) {
+                _.has_pending_output = true;
+                return;
             }
         }
     }

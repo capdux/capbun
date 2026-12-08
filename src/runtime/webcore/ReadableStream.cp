@@ -73,6 +73,7 @@ type OpaqueOpt = *!?;
     fn ReadableStream__isLocked(possibleReadableStream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__isClosedAndEmpty(possibleReadableStream: JSValue, globalObject: *JSGlobalObject): bool;
     fn ReadableStream__empty(globalObject: *JSGlobalObject): jsc.JSValue;
+    fn ReadableStream__errored(globalObject: *JSGlobalObject, reason: JSValue): jsc.JSValue;
     fn ReadableStream__used(globalObject: *JSGlobalObject): jsc.JSValue;
     fn ReadableStream__locked(globalObject: *JSGlobalObject): jsc.JSValue;
     fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject);
@@ -460,6 +461,11 @@ static fn fromPipe(
 static fn empty(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
     jsc.markBinding(@src());
     return bun.cpp.ReadableStream__empty(globalThis);
+}
+
+static fn errored(globalThis: *JSGlobalObject, reason: JSValue): bun.JSError!jsc.JSValue {
+    jsc.markBinding(@src());
+    return bun.cpp.ReadableStream__errored(globalThis, reason);
 }
 
 static fn textStream(globalThis: *JSGlobalObject, stream: jsc.JSValue): bun.JSError!jsc.JSValue {

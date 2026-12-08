@@ -220,10 +220,22 @@ pub struct SocketAddressOptions {
                     .scope_id = 0,
                 };
                 if (address_str := options.address) {
-                    presentation = address_str;
-                    const slice = bun.handleOom(address_str.toOwnedSliceZ(alloc));
+                    let slice = bun.handleOom(address_str.toOwnedSliceZ(alloc));
                     const _slice_guard = FreeGuard<@TypeOf(slice)>{ alloc: alloc, slice: slice };
-                    pton(global, inet.AF_INET6, slice, &sin6.addr)?;
+                    if (pct := std.mem.indexOfScalar(u8, slice, '%')) {
+                        if (pct + 1 < slice.len) {
+                            slice[pct] = 0;
+                            pton(global, inet.AF_INET6, slice[0..pct :0], &sin6.addr)?;
+                            presentation = bun.String.cloneUTF8(slice[0..pct]);
+                            address_str.deref();
+                        } else {
+                            presentation = address_str;
+                            pton(global, inet.AF_INET6, slice, &sin6.addr)?;
+                        }
+                    } else {
+                        presentation = address_str;
+                        pton(global, inet.AF_INET6, slice, &sin6.addr)?;
+                    }
                 } else {
                     sin6.addr = inet.IN6ADDR_ANY_INIT;
                 }

@@ -1932,6 +1932,15 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
 });
             _ = &request;
             var upgrader = ((request.request_context.get(RequestContext)) orelse {
+            if (comptime has_h3) {
+                if (request.request_context.get(H3RequestContext)) |h3_upgrader| {
+                    _ = &h3_upgrader;
+                    if ((h3_upgrader.server != self)) {
+                        return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+                    }
+                    return JSValue.@"false";
+                }
+            }
             if ((!request.request_context.tagged_pointer.isNull())) {
                 return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
             }

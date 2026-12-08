@@ -649,22 +649,23 @@ struct PosixIoctl {
                 terminal.flags.writer_done = true;
                 terminal.read_fd.close();
                 terminal.read_fd = bun.invalid_fd;
-                if (comptime Environment.isWindows) {
-                    terminal.write_fd.close();
-                    terminal.write_fd = bun.invalid_fd;
-                }
+                terminal.write_fd.close();
+                terminal.write_fd = bun.invalid_fd;
                 terminal.closeInternal();
                 terminal.deref();
                 return error.WriterStartFailed;
             },
         }
 
-        // Start reader with the read fd - adds a ref
+        // Start reader with the read fd - pre-add ref so synchronous onReaderError inside start() cannot UAF
+        terminal.ref();
+        terminal.flags.reader_started = true;
         switch (terminal.reader.start(pty_result.read_fd, true)) {
             .err => {
-                // Reader never started: closeInternal skips reader.close() but
-                // runs writer.close() -> onWriterClose -> deref (2->1). Then drop
-                // the initial ref (1->0).
+                if (!terminal.flags.reader_done) {
+                    terminal.flags.reader_started = false;
+                    terminal.deref();
+                }
                 terminal.read_fd.close();
                 terminal.read_fd = bun.invalid_fd;
                 terminal.closeInternal();
@@ -672,7 +673,6 @@ struct PosixIoctl {
                 return error.ReaderStartFailed;
             },
             .result => {
-                terminal.ref();
                 if (comptime Environment.isPosix) {
                     if (terminal.reader.handle == .poll) {
                         const poll = terminal.reader.handle.poll;
@@ -682,12 +682,22 @@ struct PosixIoctl {
                         poll.flags.insert(.nonblocking);
                     }
                 }
-                terminal.flags.reader_started = true;
             },
+        }
+
+        if (terminal.flags.reader_done) {
+            terminal.closeInternal();
+            terminal.deref();
+            return error.ReaderStartFailed;
         }
 
         // Start reading data
         terminal.reader.read();
+        if (terminal.flags.reader_done) {
+            terminal.closeInternal();
+            terminal.deref();
+            return error.ReaderStartFailed;
+        }
 
         // Get or create the JS wrapper
         const this_value = existing_js_value ?? terminal.toJS(globalObject);

@@ -407,7 +407,7 @@ function processChunkSync(self, chunk, flushFlag) {
       buffer = Buffer.allocUnsafe(chunkSize);
     }
 
-    if (availOutAfter === 0 || (self._mode === ZSTD_DECOMPRESS && availInAfter > 0 && inDelta > 0)) {
+    if (availOutAfter === 0) {
       // Not actually done. Need to reprocess.
       // Also, update the availInBefore to the availInAfter value,
       // so that if we have to hit it a third (fourth, etc.) time,
@@ -457,13 +457,6 @@ function processCallback() {
   const self = this[owner_symbol];
   const state = self._writeState;
   self[kWriteInProgress] = false;
-  if (self[kPendingParams]) {
-    const pending = self[kPendingParams];
-    self[kPendingParams] = null;
-    for (let i = 0; i < pending.length; i++) {
-      pending[i]();
-    }
-  }
 
   if (self._webStreamCallback) {
     self._webStreamCallback(null, state[0], state[1]);
@@ -504,7 +497,7 @@ function processCallback() {
     self._outBuffer = Buffer.allocUnsafe(self._chunkSize);
   }
 
-  if (availOutAfter === 0 || (self._mode === ZSTD_DECOMPRESS && availInAfter > 0 && inDelta > 0)) {
+  if (availOutAfter === 0) {
     // Not actually done. Need to reprocess.
     // Also, update the availInBefore to the availInAfter value,
     // so that if we have to hit it a third (fourth, etc.) time,
@@ -555,7 +548,15 @@ function processCallback() {
   }
 
   // Finished with the chunk.
+  const finishedChunk = this.buffer;
   this.buffer = null;
+  if (finishedChunk?.[kFlushFlag] === Z_SYNC_FLUSH && self[kPendingParams]) {
+    const pending = self[kPendingParams];
+    self[kPendingParams] = null;
+    for (let i = 0; i < pending.length; i++) {
+      pending[i]();
+    }
+  }
   if (typeof this.cb === "function") this.cb();
 }
 
@@ -652,9 +653,44 @@ Zlib.prototype.params = function params(level, strategy, callback) {
   checkRangesOrGetDefault(strategy, "strategy", Z_DEFAULT_STRATEGY, Z_FIXED);
 
   if (this._level !== level || this._strategy !== strategy) {
-    this.flush(Z_SYNC_FLUSH, paramsAfterFlushCallback.bind(this, level, strategy, callback));
+    if (this.writableFinished) {
+      if (!this.destroyed) {
+        this._level = level;
+        this._strategy = strategy;
+      }
+      if (callback) process.nextTick(callback);
+      return;
+    }
+    if (this.writableEnded) {
+      if (callback) {
+        this.once("end", () => {
+          if (!this.destroyed) {
+            this._level = level;
+            this._strategy = strategy;
+            callback();
+          }
+        });
+      }
+      return;
+    }
+    if (!this[kPendingParams]) this[kPendingParams] = [];
+    ArrayPrototypePush.$call(this[kPendingParams], () => {
+      if (this.destroyed || !this._handle) {
+        if (callback) callback();
+        return;
+      }
+      if (!this.writableFinished) {
+        this._handle.params(level, strategy);
+      }
+      if (!this.destroyed) {
+        this._level = level;
+        this._strategy = strategy;
+        if (callback) callback();
+      }
+    });
+    this.flush(Z_SYNC_FLUSH, () => {});
   } else {
-    process.nextTick(callback);
+    if (callback) process.nextTick(callback);
   }
 };
 

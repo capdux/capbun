@@ -413,11 +413,15 @@ export function readableStreamToBlobWithType(stream: ReadableStream, contentType
 }
 
 $linkTimeConstant;
-export function createEmptyReadableStream() {
+export function createEmptyReadableStream(shouldError?: boolean, reason?: any) {
   var stream = new ReadableStream({
     pull() {},
   } as any);
-  $readableStreamClose(stream);
+  if (shouldError) {
+    $readableStreamError(stream, reason);
+  } else {
+    $readableStreamClose(stream);
+  }
   return stream;
 }
 

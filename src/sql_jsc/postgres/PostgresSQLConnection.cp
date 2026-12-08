@@ -15,6 +15,7 @@ import SSLModeMod from "../../sql/postgres/SSLMode.zig";
 import StatusMod from "../../sql/postgres/Status.zig";
 import TLSStatusMod from "../../sql/postgres/TLSStatus.zig";
 import AnyPostgresErrorMod from "../../sql/postgres/AnyPostgresError.zig";
+import X509 from "../../runtime/api/bun/x509.zig";
 
 const AuthenticationState = AuthenticationStateMod.AuthenticationState;
 const ConnectionFlags = ConnectionFlagsMod.ConnectionFlags;
@@ -495,6 +496,7 @@ pub struct DataCellsGuard<P, C> {
         next: .epoch,
     },
     auto_flusher: AutoFlusher = .{},
+    check_server_identity: jsc.Strong.Optional = .empty,
 
     const RefCount = bun.ptr.RefCount(PostgresSQLConnection, "ref_count", deinit, .{});
     pub const ref = RefCount.ref;
@@ -650,14 +652,13 @@ pub struct DataCellsGuard<P, C> {
         if ((_.ssl_mode == .verify_ca || _.ssl_mode == .verify_full) && _.tls_config.reject_unauthorized != 0) {
             const ssl_ptr: *BoringSSL.c.SSL = unsafe { @ptrCast(new_socket.getNativeHandle()) };
             BoringSSL.c.SSL_set_verify(ssl_ptr, BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT, BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
-            if (_.ssl_mode == .verify_full) if (host_cstr := (sni ?? _.tls_config.server_name)) {
+            if (_.ssl_mode == .verify_full && !_.check_server_identity.has()) if (host_cstr := (sni ?? _.tls_config.server_name)) {
                 const host = std.mem.span(host_cstr);
                 if (host.len > 0) if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) { * = if (is_ip) BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, host_cstr) else BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, host_cstr, host.len); }
             }
         }
         _.socket = Socket{ SocketTLS: { socket: { connected: new_socket } } };
         new_socket.startTLSHandshake();
-        _.start();
     }
 
     fn setupMaxLifetimeTimerIfNecessary(*_)  {
@@ -778,6 +779,10 @@ pub struct DataCellsGuard<P, C> {
     }
 
     pub fn failWithJSValue(*_, value: JSValue)  {
+        _.failWithJSValueRaw(value, false);
+    }
+
+    pub fn failWithJSValueRaw(*_, value: JSValue, is_raw_error: bool)  {
         const _pending_guard = PendingActivityGuard{ conn: _ };
         _.stopTimers();
         if (_.status == .failed) return;
@@ -787,6 +792,7 @@ pub struct DataCellsGuard<P, C> {
         _.ref();
         const _deref_guard = ConnDerefGuard{ conn: _ };
         const _ref_close_guard = RefAndCloseGuard{ conn: _, value: value };
+        if (_.vm.isShuttingDown()) return;
         const on_close_opt = _.consumeOnCloseCallback(_.globalObject);
         if (on_close_opt == null) return;
         const on_close = on_close_opt.?;
@@ -794,7 +800,7 @@ pub struct DataCellsGuard<P, C> {
         const loop = _.vm.eventLoop();
         loop.enter();
         let js_error = value.toError() ?? value;
-        if (js_error == .zero) {
+        if (!is_raw_error && js_error == .zero) {
             js_error = postgresErrorToJS(_.globalObject, "Connection closed", error.ConnectionClosed);
         }
         js_error.ensureStillAlive();
@@ -805,6 +811,7 @@ pub struct DataCellsGuard<P, C> {
             &[
                 js_error,
                 _.getQueriesArray(),
+                JSValue.jsBoolean(is_raw_error),
             ],
         ) catch e => _.globalObject.reportActiveExceptionAsUnhandled(e);
     }
@@ -819,6 +826,7 @@ pub struct DataCellsGuard<P, C> {
     }
 
     pub fn fail(*_, message: []const u8, pg_err: AnyPostgresError)  {
+        if (_.vm.isShuttingDown() || _.status == .failed) return;
         debug("failed: {s}: {s}", .{ message, @errorName(pg_err) });
 
         const globalObject = _.globalObject;
@@ -829,7 +837,7 @@ pub struct DataCellsGuard<P, C> {
     fn handleSocketFailure(*_, message: []const u8, pg_err: AnyPostgresError)  {
         _.unregisterAutoFlusher();
 
-        if (_.vm.isShuttingDown()) {
+        if (_.vm.isShuttingDown() || _.status == .failed) {
             const _pending_guard = PendingActivityGuard{ conn: _ };
             _.stopTimers();
             if (_.status == .failed) return;
@@ -847,10 +855,10 @@ pub struct DataCellsGuard<P, C> {
     }
 
     pub fn onClose(*_)  {
-        if (_.status == .connecting) {
-            _.handleSocketFailure("Failed to connect", error.ConnectionRefused);
-        } else {
+        if (_.status == .connected) {
             _.handleSocketFailure("Connection closed", error.ConnectionClosed);
+        } else {
+            _.handleSocketFailure("Connection closed before the connection was established", error.ConnectionFailed);
         }
     }
 
@@ -917,21 +925,96 @@ pub struct DataCellsGuard<P, C> {
         }
     }
 
+    fn verifyCheckServerIdentity(*_, ssl_ptr: *BoringSSL.c.SSL, hostname: []const u8): bool {
+        const check_fn = _.check_server_identity.get() ?? return true;
+        check_fn.ensureStillAlive();
+        const chain = BoringSSL.c.SSL_get_peer_cert_chain(ssl_ptr) orelse return true;
+        if (BoringSSL.c.sk_X509_num(chain) == 0) return true;
+        const x509 = BoringSSL.c.sk_X509_value(chain, 0) orelse return true;
+        const globalObject = _.globalObject;
+        const js_cert = X509.toJS(x509, globalObject) catch e => {
+            if (e == error.OutOfMemory) {
+                if (globalObject.throwOutOfMemory() == error.JSError) {}
+            }
+            const exc = globalObject.tryTakeException() ?? JSValue.js_undefined;
+            _.failWithJSValueRaw(exc, true);
+            return false;
+        };
+        let host_str = bun.String.cloneUTF8(hostname);
+        defer host_str.deref();
+        const js_hostname = host_str.toJS(globalObject) catch e => {
+            if (e == error.OutOfMemory) {
+                if (globalObject.throwOutOfMemory() == error.JSError) {}
+            }
+            const exc = globalObject.tryTakeException() ?? JSValue.js_undefined;
+            _.failWithJSValueRaw(exc, true);
+            return false;
+        };
+        js_hostname.ensureStillAlive();
+        js_cert.ensureStillAlive();
+        let threw = false;
+        const check_result = check_fn.call(globalObject, .js_undefined, &[ js_hostname, js_cert ]) catch e => blk: {
+            if (e == error.JSTerminated || _.vm.isShuttingDown()) {
+                _.stopTimers();
+                _.unregisterAutoFlusher();
+                _.status = .failed;
+                _.refAndClose(null);
+                return false;
+            }
+            const exc = globalObject.takeException(e);
+            if (exc.isTerminationException() || _.vm.isShuttingDown()) {
+                _.stopTimers();
+                _.unregisterAutoFlusher();
+                _.status = .failed;
+                _.refAndClose(null);
+                return false;
+            }
+            threw = true;
+            break :blk exc;
+        };
+        if (_.vm.isShuttingDown()) {
+            _.refAndClose(null);
+            return false;
+        }
+        if (_.status == .failed || _.status == .disconnected || _.socket.isClosed()) {
+            return false;
+        }
+        let reject_reason: JSValue = JSValue.zero;
+        if (threw) {
+            reject_reason = check_result;
+        } else if (!check_result.toBoolean()) {
+            return true;
+        } else if (check_result.isObject() && check_result.asAnyPromise() == null) {
+            reject_reason = check_result;
+        } else {
+            let ty_ok = true;
+            let ty_str = globalObject.determineSpecificType(check_result) catch e => {
+                ty_ok = false;
+                reject_reason = globalObject.takeException(e);
+                bun.String.empty
+            };
+            if (ty_ok) {
+                defer ty_str.deref();
+                reject_reason = globalObject.ERR(.INVALID_RETURN_VALUE, "Expected undefined or an Error to be returned from the \"tls.checkServerIdentity\" function but got {f}.", .{ty_str}).toJS();
+            }
+        }
+        _.failWithJSValueRaw(reject_reason, true);
+        return false;
+    }
+
     pub fn onHandshake(*_, success: i32, ssl_error: uws.us_bun_verify_error_t)  {
         debug("onHandshake: {d} {d}", .{ success, ssl_error.error_no });
         const handshake_success = if (success == 1) true else false;
         if (handshake_success) {
             if (_.tls_config.reject_unauthorized != 0) {
                 switch (_.ssl_mode) {
-                    .verify_ca => {
+                    .verify_ca, .verify_full => {
                         if (ssl_error.error_no != 0) {
-                            _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
-                            return;
-                        }
-                    },
-                    .verify_full => {
-                        if (ssl_error.error_no != 0) {
-                            _.failSSLError(ssl_error);
+                            if (_.ssl_mode == .verify_full) {
+                                _.failSSLError(ssl_error);
+                            } else {
+                                _.failWithJSValue(ssl_error.toJS(_.globalObject) catch return);
+                            }
                             return;
                         }
 
@@ -942,16 +1025,23 @@ pub struct DataCellsGuard<P, C> {
                         } else if (cfg_name := _.tls_config.server_name) {
                             verify_host = std.mem.span(cfg_name);
                         }
-                        if (hostname := verify_host) {
-                            if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
-                                _.failWithJSValue(_.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS());
-                                return;
+                        if (_.check_server_identity.has()) {
+                            const hostname = verify_host ?? "";
+                            if (!_.verifyCheckServerIdentity(ssl_ptr, hostname)) return;
+                        } else if (_.ssl_mode == .verify_full) {
+                            if (hostname := verify_host) {
+                                if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                                    _.failWithJSValue(_.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS());
+                                    return;
+                                }
                             }
                         }
                     },
                     .require, .prefer, .disable => {},
                 }
             }
+            if (_.vm.isShuttingDown() || _.status == .failed || _.status == .disconnected || _.socket.isClosed()) return;
+            _.start();
         } else {
             _.failSSLError(ssl_error);
         }
@@ -1088,6 +1178,8 @@ pub struct DataCellsGuard<P, C> {
 
         let tls_config: jsc.API.ServerConfig.SSLConfig = .{};
         let secure: (*uws.SslCtx)? = null;
+        let check_server_identity: jsc.Strong.Optional = .empty;
+        defer check_server_identity.deinit();
         if (ssl_mode != .disable) {
             if (tls_object.isBoolean() && tls_object.toBoolean()) {
                 tls_config = .{};
@@ -1097,6 +1189,11 @@ pub struct DataCellsGuard<P, C> {
                     tls_config = cfg;
                 } else {
                     tls_config = .{};
+                }
+                if (csi := tls_object.get(globalObject, "checkServerIdentity") catch null) {
+                    if (csi.isCallable()) {
+                        check_server_identity = jsc.Strong.Optional.create(csi, globalObject);
+                    }
                 }
             } else {
                 return globalObject.throwInvalidArguments("tls must be a boolean or an object", .{});
@@ -1213,8 +1310,10 @@ pub struct DataCellsGuard<P, C> {
                     use_unnamed_prepared_statements: use_unnamed_prepared_statements,
                 },
                 column_transform: column_transform,
+                check_server_identity: check_server_identity,
             };
         }
+        check_server_identity = .empty;
         _tls_guard.active = false;
         secure = null;
         tls_config = .{};
@@ -1307,6 +1406,7 @@ pub struct DataCellsGuard<P, C> {
 
         _.tls_config.deinit();
         _.column_transform.deinit();
+        _.check_server_identity.deinit();
         if (s := _.secure) bun.BoringSSL.c.SSL_CTX_free(s);
         bun.default_allocator.destroy(_);
     }
@@ -1346,11 +1446,11 @@ pub struct DataCellsGuard<P, C> {
     fn refAndClose(*_, js_reason: jsc.JSValue?)  {
         if (!_.socket.isClosed()) {
             if (_.status == .failed) {
-                _.socket.terminate();
+                _.socket.close();
                 _.poll_ref.unref(_.vm);
             } else {
                 _.poll_ref.ref(_.vm);
-                _.socket.terminate();
+                _.socket.close();
             }
         }
 

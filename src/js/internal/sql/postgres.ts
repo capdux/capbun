@@ -6,6 +6,7 @@ const {
   SQLDialect,
   SQLResultArray,
   SQLArrayParameter,
+  isUnsafeTransactionStart,
 } = require("internal/sql/shared") as typeof import("./shared").default;
 const {
   SQLQueryFlags,
@@ -487,6 +488,7 @@ class PooledPostgresConnection {
     onConnected: (err: Error | null, connection: $ZigGeneratedClasses.PostgresSQLConnection) => void,
     onClose: (err: Error | null) => void,
   ): Promise<$ZigGeneratedClasses.PostgresSQLConnection | null> {
+    const ownOptions = { __proto__: null, ...options } as unknown as typeof options;
     const {
       hostname,
       port,
@@ -500,11 +502,31 @@ class PooledPostgresConnection {
       maxLifetime = 0,
       prepare = true,
       path,
-    } = options;
+      transform,
+    } = ownOptions;
 
-    let password: Bun.MaybePromise<string> | string | undefined | (() => Bun.MaybePromise<string>) = options.password;
+    let password: Bun.MaybePromise<string> | string | undefined | (() => Bun.MaybePromise<string>) = ownOptions.password;
 
     try {
+      const normalizedSslMode = sslMode === undefined ? 0 : sslMode;
+      if (
+        typeof normalizedSslMode !== "number" ||
+        !Number.isInteger(normalizedSslMode) ||
+        normalizedSslMode < 0 ||
+        normalizedSslMode > 4
+      ) {
+        throw $ERR_INVALID_ARG_TYPE("sslMode", "0 | 1 | 2 | 3 | 4", sslMode);
+      }
+
+      const toTimeoutMs = (value: unknown, fallback: number): number => {
+        if (value === undefined) return fallback;
+        const n = Number(value);
+        return n > 0 && n <= 0x7fffffff ? n | 0 : 0;
+      };
+      const normalizedIdleTimeout = toTimeoutMs(idleTimeout, 0);
+      const normalizedConnectionTimeout = toTimeoutMs(connectionTimeout, 30 * 1000);
+      const normalizedMaxLifetime = toTimeoutMs(maxLifetime, 0);
+
       if (typeof password === "function") {
         password = password();
       }
@@ -523,17 +545,17 @@ class PooledPostgresConnection {
         // makes no sense from a security point of view, and it only promises
         // performance overhead if possible. It is only provided as the default for
         // backward compatibility, and is not recommended in secure deployments.
-        sslMode || (0 as SSLMode),
+        normalizedSslMode as SSLMode,
         tls || null,
         query || "",
         path || "",
         onConnected,
         onClose,
-        idleTimeout,
-        connectionTimeout,
-        maxLifetime,
+        normalizedIdleTimeout,
+        normalizedConnectionTimeout,
+        normalizedMaxLifetime,
         !prepare,
-        options.transform?.column.from ?? null,
+        transform?.column.from ?? null,
       );
     } catch (e) {
       // defer so the callback never runs while the adapter is still filling
@@ -553,6 +575,9 @@ class PooledPostgresConnection {
   flags: number = 0;
   /// queryCount is used to indicate the number of queries using the connection, if a connection is reserved or if its a transaction queryCount will be 1 independently of the number of queries
   queryCount: number = 0;
+  connectStartedAt: number = performance.now();
+  connectAttempts: number = 0;
+  retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   #onConnected(err, _) {
     if (err) {
@@ -562,7 +587,7 @@ class PooledPostgresConnection {
     try {
       // user code; a throw must not abort the pool bookkeeping below
       // (the exception keeps propagating after the finally block runs)
-      if (connectionInfo?.onconnect) {
+      if (connectionInfo && Object.hasOwn(connectionInfo, "onconnect") && connectionInfo.onconnect) {
         runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onconnect, connectionInfo, err);
       }
     } finally {
@@ -589,10 +614,52 @@ class PooledPostgresConnection {
     }
   }
 
-  #onClose(err) {
-    if (err) {
-      err = wrapPostgresError(err);
+  #isConnectFailure(err: Error | null): boolean {
+    return err instanceof PostgresError && (err as any).code === "ERR_POSTGRES_CONNECTION_FAILED";
+  }
+
+  #canKeepRetrying(): boolean {
+    const adapter = this.adapter;
+    if (adapter.closed || (adapter.waitingQueue.length === 0 && adapter.reservedQueue.length === 0)) {
+      return false;
     }
+    const connectionTimeout = $getByIdDirect(adapter.connectionInfo, "connectionTimeout") ?? 30 * 1000;
+    return connectionTimeout > 0 && performance.now() - this.connectStartedAt < connectionTimeout;
+  }
+
+  static #retryTimerFired(self: PooledPostgresConnection, err: Error | null) {
+    self.retryTimer = null;
+    if (self.#canKeepRetrying()) {
+      self.storedError = null;
+      self.#startConnection();
+    } else {
+      self.#finishClose(err);
+    }
+  }
+
+  cancelRetry(err: Error | null) {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+      this.#finishClose(err);
+    }
+  }
+
+  #onClose(err, _queries?, isRawError?) {
+    if (!isRawError && err) {
+      err = wrapPostgresError(err);
+      Error.captureStackTrace(err, this.#onClose);
+    }
+    if (this.state === PooledConnectionState.pending && this.#isConnectFailure(err) && this.#canKeepRetrying()) {
+      this.connection = null;
+      const delay = Math.min(20 * 2 ** ++this.connectAttempts, 1000);
+      this.retryTimer = setTimeout(PooledPostgresConnection.#retryTimerFired, delay, this, err);
+      return;
+    }
+    this.#finishClose(err);
+  }
+
+  #finishClose(err) {
     const established = (this.flags & PooledConnectionFlags.canBeConnected) !== 0;
     const connectionInfo = this.connectionInfo;
     this.state = PooledConnectionState.closed;
@@ -609,7 +676,7 @@ class PooledPostgresConnection {
 
     try {
       // user code; a throw must not abort the query/pool notifications below
-      if (connectionInfo?.onclose && (established || !this.adapter.closed)) {
+      if (connectionInfo && Object.hasOwn(connectionInfo, "onclose") && connectionInfo.onclose && (established || !this.adapter.closed)) {
         runWithAsyncContext(this.adapter.callbackAsyncContext, connectionInfo.onclose, connectionInfo, err);
       }
     } finally {
@@ -657,6 +724,12 @@ class PooledPostgresConnection {
     if (this.adapter.closed) {
       return;
     }
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.connectStartedAt = performance.now();
+    this.connectAttempts = 0;
     // reset error and state
     this.storedError = null;
     this.state = PooledConnectionState.pending;
@@ -843,6 +916,12 @@ class PostgresAdapter
   }
 
   validateDistributedTransactionName(name: string): { valid: boolean; error?: string } {
+    if (typeof name !== "string") {
+      return {
+        valid: false,
+        error: "Distributed transaction name must be a string.",
+      };
+    }
     if (name.indexOf("'") !== -1) {
       return {
         valid: false,
@@ -871,8 +950,7 @@ class PostgresAdapter
   createQueryHandle(sql: string, values: unknown[], flags: number) {
     if (!(flags & SQLQueryFlags.allowUnsafeTransaction)) {
       if (this.connectionInfo.max !== 1) {
-        const upperCaseSqlString = sql.toUpperCase().trim();
-        if (upperCaseSqlString.startsWith("BEGIN") || upperCaseSqlString.startsWith("START TRANSACTION")) {
+        if (isUnsafeTransactionStart(sql)) {
           throw new PostgresError("Only use sql.begin, sql.reserved or max: 1", {
             code: "ERR_POSTGRES_UNSAFE_TRANSACTION",
           });
@@ -1082,7 +1160,11 @@ class PostgresAdapter
               const { promise, resolve } = Promise.withResolvers();
               connection.onFinish = resolve;
               promises.push(promise);
-              connection.connection?.close();
+              if (connection.retryTimer !== null) {
+                connection.cancelRetry(this.connectionClosedError());
+              } else {
+                connection.connection?.close();
+              }
             }
             break;
 

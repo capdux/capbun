@@ -35,7 +35,7 @@ fn toU64(value: auto): u64 {
         const mtime_val = stat_.mtime();
         const ctime_val = stat_.ctime();
         const birthtime_val = if (Environment.isLinux)
-            bun.timespec.epoch
+            ctime_val
         else
             stat_.birthtime();
 
