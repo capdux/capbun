@@ -1056,7 +1056,9 @@ pub struct FormatOptions {
                             return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", [v]);
                         }
                         formatOptions.max_depth = std.math.maxInt(u16);
-                    } else if (!std.math.isNan(v) && @trunc(v) == v) {
+                    } else if (std.math.isNan(v)) {
+                        return globalThis.throwInvalidArguments("expected depth to be an integer, got NaN", .{});
+                    } else if (@trunc(v) == v) {
                         if (v < 0) {
                             return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", [v]);
                         }
@@ -1092,7 +1094,9 @@ pub struct FormatOptions {
                             return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", [v]);
                         }
                         formatOptions.max_depth = std.math.maxInt(u16);
-                    } else if (!std.math.isNan(v) && @trunc(v) == v) {
+                    } else if (std.math.isNan(v)) {
+                        return globalThis.throwInvalidArguments("expected depth to be an integer, got NaN", .{});
+                    } else if (@trunc(v) == v) {
                         if (v < 0) {
                             return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", [v]);
                         }
@@ -1446,14 +1450,12 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     hide_global: true,
                     disable_inspect_custom: fmt.disable_inspect_custom,
                 }) catch {
-                    * = globalThis.clearExceptionExceptTermination();
                     return;
                 };
 
                 if (tag.cell.isHidden()) return;
                 if (ctx.i == 0) {
                     handleFirstProperty(ctx, globalThis, ctx.parent) catch {
-                        * = globalThis.clearExceptionExceptTermination();
                         return;
                     };
                 } else {
@@ -1540,9 +1542,7 @@ pub fn FormatterPropertyIterator(comptime Writer: type, comptime enable_ansi_col
                     }
                 }
 
-                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {
-                    * = globalThis.clearExceptionExceptTermination();
-                }; // TODO:
+                fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors) catch {}; // TODO:
 
                 if (tag.cell.isStringLike()) {
                     if (comptime enable_ansi_colors) {

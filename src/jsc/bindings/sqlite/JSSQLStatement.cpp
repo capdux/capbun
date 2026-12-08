@@ -2909,7 +2909,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsSqlStatementGetColumnDeclaredTypes, (JSGlobalObject *
 
         if (declType != nullptr) {
             String typeStr = String::fromUTF8ReplacingInvalidSequences({ reinterpret_cast<const unsigned char*>(declType), strlen(declType) });
-            typeValue = JSC::jsNontrivialString(vm, typeStr);
+            typeValue = JSC::jsString(vm, typeStr);
             RETURN_IF_EXCEPTION(scope, {});
         } else {
             // If no declared type (e.g., for expressions or results of functions)

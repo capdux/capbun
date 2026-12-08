@@ -136,12 +136,19 @@ pub const Corker = struct {
     this_value: jsc.JSValue = .zero,
     callback: jsc.JSValue,
     result: JSValue = .zero,
+    threw: bool = false,
     server_ws: ?*ServerWebSocket = null,
     buffered_before_uncork: usize = 0,
 
+pub fn onCorkCatch(self: *Corker, e: bun.JSError) JSValue {
+            self.threw = true;
+            return self.globalObject.takeException(e);
+    }
+
 pub fn run(self: *Corker) void {
             const this_value = self.this_value;
-            self.result = (blk_catch_0: { break :blk_catch_0 ((self.callback.call(self.globalObject, (if ((this_value == .zero)) .js_undefined else this_value), self.args)) catch |e| { _ = &e; break :blk_catch_0 self.globalObject.takeException(e); }); });
+            self.threw = false;
+            self.result = (blk_catch_0: { break :blk_catch_0 ((self.callback.call(self.globalObject, (if ((this_value == .zero)) .js_undefined else this_value), self.args)) catch |e| { _ = &e; break :blk_catch_0 self.onCorkCatch(e); }); });
             if (self.server_ws) |sws| {
                 _ = &sws;
                 if ((!sws.isClosed())) {
@@ -285,9 +292,8 @@ pub fn onMessage(self: *ServerWebSocket, ws: uws.AnyWebSocket, message: []const 
         if (result.isEmptyOrUndefinedOrNull()) {
             return;
         }
-        if (result.toError()) |err_value| {
-            _ = &err_value;
-            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, err_value, arguments[0], onErrorHandler);
+        if (corker.threw) {
+            _ = WebSocketServer.Handler.runErrorCallbackWithFn(vm, globalObject, result, arguments[0], onErrorHandler);
             return;
         }
         if (result.asAnyPromise()) |p| {
@@ -610,7 +616,7 @@ pub fn publishText(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, call
         const args = callframe.arguments_old(4);
         if ((args.len < 1)) {
             _ = log("publish()", .{});
-            return globalThis.throw("publish requires at least 1 argument", .{});
+            return globalThis.throw("publishText requires at least 1 argument", .{});
         }
         const topic_value = args.ptr[0];
         const message_value = args.ptr[1];
@@ -633,7 +639,7 @@ pub fn publishText(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, call
         }
         const compress = ((args.len > 1) and compress_value.toBoolean());
         if ((message_value.isEmptyOrUndefinedOrNull() or (!message_value.isString()))) {
-            return globalThis.throw("publishText requires a non-empty message", .{});
+            return globalThis.throw("publishText expects a string", .{});
         }
         var js_string = try message_value.toJSString(globalThis);
         _ = &js_string;
@@ -793,13 +799,15 @@ pub fn cork(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe: 
             return globalThis.throwInvalidArgumentTypeValue("cork", "callback", callback);
         }
         if (self.isClosed()) {
-            return JSValue.js_undefined;
+            const args_closed: [1]jsc.JSValue = .{ this_value };
+            return callback.call(globalThis, this_value, (&args_closed));
         }
-        var corker = Corker{ .globalObject = globalThis, .this_value = this_value, .callback = callback };
+        const args_open: [1]jsc.JSValue = .{ this_value };
+        var corker = Corker{ .args = (&args_open), .globalObject = globalThis, .this_value = this_value, .callback = callback };
         _ = &corker;
         _ = self.websocket().cork((&corker), Corker.run);
         const result = corker.result;
-        if (result.isAnyError()) {
+        if (corker.threw) {
             return globalThis.throwValue(result);
         }
         return result;
@@ -1150,7 +1158,7 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
         if ((!args.ptr[0].isNumber())) {
             return globalThis.throwInvalidArguments("close requires a numeric code or undefined", .{});
         }
-        break :brk try args.ptr[0].coerce(i32, globalThis);
+        break :brk try args.ptr[0].coerceToInt32(globalThis);
 };
         var message_value: ZigString.Slice = brk: {
         if (((args.ptr[1] == .zero) or args.ptr[1].isUndefined())) {
@@ -1178,7 +1186,17 @@ pub fn close(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callframe:
             _ = sock_ptr.resumeSocket();
         }
         self.@"#flags".closing = true;
-        _ = self.websocket().end(code, message_value.slice());
+        var reason = message_value.slice();
+        _ = &reason;
+        if ((reason.len > 123)) {
+            var end: usize = 123;
+            _ = &end;
+            while (((end > 0) and ((reason[@as(usize, @intCast(end))] & 192) == 128))) {
+                end = (end - 1);
+            }
+            reason = reason[0..end];
+        }
+        _ = self.websocket().end(code, reason);
         return JSValue.js_undefined;
 }
 
@@ -1296,7 +1314,7 @@ pub fn unsubscribe(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, call
             return globalThis.throw("unsubscribe requires at least 1 argument", .{});
         }
         if (self.isClosed()) {
-            return JSValue.@"true";
+            return JSValue.@"false";
         }
         if ((!args.ptr[0].isString())) {
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", args.ptr[0]);

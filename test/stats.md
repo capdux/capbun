@@ -24,6 +24,9 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-08 Batch 1542–1551 实测解冻转绿与重验归位（`debug` 实测，累计 `1,968` 绿 + `344` 冻结 = `2,312 / 2,339 (98.8%)`，剩余 `27`）**：
+  - `test/js/bun/util/BunObject.test.ts` (**5 pass, 0 fail**, 228 expect() calls, `debug` 6.57s，由原预编译 WebKit 冻结项正式解冻转绿)
+  - （实测重验 0 fail 归位：`test/js/node/child_process/child-process-stdio.test.js` 9/9、`test/js/node/child_process/child-process-exec.test.ts` 11/11 `--timeout 20000`、`test/js/node/util/custom-inspect.test.js` 45/45、`test/js/bun/util/bun-cryptohasher.test.ts` 109/109、`test/js/bun/util/highlighter.test.ts` 37/37、`test/js/bun/util/fuzzy-wuzzy.test.ts` 153/153 `--timeout 15000`、`test/js/node/process/process-stdio.test.ts` 19/19 `--timeout 30000`）
 - **2026-12-08 Batch 1521–1541 实测新增转绿与复测归位（`debug` 实测，累计 `1,967` 绿 + `345` 冻结 = `2,312 / 2,339 (98.8%)`，剩余 `27`）**：
   - `test/js/node/tls/node-tls-context.test.ts` (83 pass, 0 fail, `debug` ~25.97s)
   - `test/cli/update_interactive_snapshots.test.ts` (3 pass, 0 fail, `debug` 3.81s)
@@ -1001,7 +1004,7 @@
 
 - **2026-11-27 17:12 Batch 158B 验收转绿（`1.4.5-debug`，1 个完整实名路径 + 1 冻结）**：
   - `test/js/bun/util/highlighter.test.ts` (37 pass, 0 fail)
-  - **显式冻结（预编译 WebKit `Lookup.h:540` / `JSObject.cpp:836` 限制）**：`test/js/bun/util/BunObject.test.ts`
+  - ~~**显式冻结（预编译 WebKit `Lookup.h:540` / `JSObject.cpp:836` 限制）**：`test/js/bun/util/BunObject.test.ts`~~（已于 `Batch 1542–1551` 改用 `CustomAccessor` 5/5 解冻转绿）
 
 - **2026-11-27 17:08 Batch 157R-1 实测转绿（`1.4.5-debug`，1 个完整实名路径）**：
   - `test/js/bun/util/open-in-editor-gc.test.ts` (4 pass, 0 fail)

@@ -102,9 +102,18 @@ static JSValue constructCookieMapObject(VM& vm, JSObject* bunObject);
 static JSValue constructSecretsObject(VM& vm, JSObject* bunObject);
 static JSValue constructWebViewObject(VM& vm, JSObject* bunObject);
 
-static JSValue constructEnvObject(VM& vm, JSObject* object)
+static JSC_DEFINE_CUSTOM_GETTER(constructEnvObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
 {
-    return uncheckedDowncast<Zig::GlobalObject>(object->globalObject())->processEnvObject();
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisObject = dynamicDowncast<JSObject>(JSValue::decode(thisEncoded));
+    auto* targetGlobal = thisObject ? thisObject->globalObject() : lexicalGlobalObject;
+    JSValue result = uncheckedDowncast<Zig::GlobalObject>(targetGlobal)->processEnvObject();
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
+    if (thisObject) {
+        thisObject->putDirect(vm, propertyName, result, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly));
+    }
+    RELEASE_AND_RETURN(scope, JSValue::encode(result));
 }
 
 static inline JSC::EncodedJSValue flattenArrayOfBuffersIntoArrayBufferOrUint8Array(JSGlobalObject* lexicalGlobalObject, JSValue arrayValue, size_t maxLength, bool asUint8Array)
@@ -306,42 +315,50 @@ static JSValue constructPluginObject(VM& vm, JSObject* bunObject)
     auto* globalObject = bunObject->globalObject();
     JSFunction* pluginFunction = JSFunction::create(vm, globalObject, 1, String("plugin"_s), jsFunctionBunPlugin, ImplementationVisibility::Public, NoIntrinsic);
     pluginFunction->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "clearAll"_s), 1, jsFunctionBunPluginClear, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
 
     return pluginFunction;
 }
 
-static JSValue defaultBunSQLObject(VM& vm, JSObject* bunObject)
+static JSC_DEFINE_CUSTOM_GETTER(defaultBunSQLObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
 {
+    auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    auto* globalObject = defaultGlobalObject(bunObject->globalObject());
+    auto* thisObject = dynamicDowncast<JSObject>(JSValue::decode(thisEncoded));
+    auto* globalObject = defaultGlobalObject(thisObject ? thisObject->globalObject() : lexicalGlobalObject);
     JSValue sqlValue = globalObject->internalModuleRegistry()->requireId(globalObject, vm, InternalModuleRegistry::BunSql);
-    RETURN_IF_EXCEPTION(scope, jsUndefined());
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
     if (!sqlValue.isObject()) [[unlikely]] {
         throwTypeError(globalObject, scope, "Internal error: BunSql module did not return an object"_s);
-        return jsUndefined();
+        return JSValue::encode(jsUndefined());
     }
     JSValue defaultObj = sqlValue.getObject()->get(globalObject, vm.propertyNames->defaultKeyword);
-    RETURN_IF_EXCEPTION(scope, jsUndefined());
-    scope.assertNoException();
-    return defaultObj;
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
+    if (thisObject) {
+        thisObject->putDirect(vm, propertyName, defaultObj, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete));
+    }
+    RELEASE_AND_RETURN(scope, JSValue::encode(defaultObj));
 }
 
-static JSValue constructBunSQLObject(VM& vm, JSObject* bunObject)
+static JSC_DEFINE_CUSTOM_GETTER(constructBunSQLObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
 {
+    auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    auto* globalObject = defaultGlobalObject(bunObject->globalObject());
+    auto* thisObject = dynamicDowncast<JSObject>(JSValue::decode(thisEncoded));
+    auto* globalObject = defaultGlobalObject(thisObject ? thisObject->globalObject() : lexicalGlobalObject);
     JSValue sqlValue = globalObject->internalModuleRegistry()->requireId(globalObject, vm, InternalModuleRegistry::BunSql);
-    RETURN_IF_EXCEPTION(scope, jsUndefined());
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
     if (!sqlValue.isObject()) [[unlikely]] {
         throwTypeError(globalObject, scope, "Internal error: BunSql module did not return an object"_s);
-        return jsUndefined();
+        return JSValue::encode(jsUndefined());
     }
     auto clientData = WebCore::clientData(vm);
     JSValue sqlClass = sqlValue.getObject()->get(globalObject, clientData->builtinNames().SQLPublicName());
-    RETURN_IF_EXCEPTION(scope, jsUndefined());
-    scope.assertNoException();
-    return sqlClass;
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
+    if (thisObject) {
+        thisObject->putDirect(vm, propertyName, sqlClass, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete));
+    }
+    RELEASE_AND_RETURN(scope, JSValue::encode(sqlClass));
 }
 
 extern "C" JSC::EncodedJSValue JSPasswordObject__create(JSGlobalObject*);
@@ -357,16 +374,19 @@ JSValue constructBunFetchObject(VM& vm, JSObject* bunObject)
 
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(bunObject->globalObject());
     fetchFn->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "preconnect"_s), 1, Bun__fetchPreconnect, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete | 0);
+        JSC::PropertyAttribute::ReadOnly | static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
 
     return fetchFn;
 }
 
-static JSValue constructBunShell(VM& vm, JSObject* bunObject)
+static JSC_DEFINE_CUSTOM_GETTER(constructBunShell, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
 {
-    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(bunObject->globalObject());
-    JSFunction* createParsedShellScript = JSFunction::create(vm, bunObject->globalObject(), 2, "createParsedShellScript"_s, BunObject_callback_createParsedShellScript, ImplementationVisibility::Private, NoIntrinsic);
-    JSFunction* createShellInterpreterFunction = JSFunction::create(vm, bunObject->globalObject(), 1, "createShellInterpreter"_s, BunObject_callback_createShellInterpreter, ImplementationVisibility::Private, NoIntrinsic);
+    auto& vm = JSC::getVM(lexicalGlobalObject);
+    auto* thisObject = dynamicDowncast<JSObject>(JSValue::decode(thisEncoded));
+    auto* targetGlobal = thisObject ? thisObject->globalObject() : lexicalGlobalObject;
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(targetGlobal);
+    JSFunction* createParsedShellScript = JSFunction::create(vm, targetGlobal, 2, "createParsedShellScript"_s, BunObject_callback_createParsedShellScript, ImplementationVisibility::Private, NoIntrinsic);
+    JSFunction* createShellInterpreterFunction = JSFunction::create(vm, targetGlobal, 1, "createShellInterpreter"_s, BunObject_callback_createShellInterpreter, ImplementationVisibility::Private, NoIntrinsic);
     JSC::JSFunction* createShellFn = JSC::JSFunction::create(vm, globalObject, shellCreateBunShellTemplateFunctionCodeGenerator(vm), globalObject);
 
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -374,28 +394,30 @@ static JSValue constructBunShell(VM& vm, JSObject* bunObject)
     args.append(createShellInterpreterFunction);
     args.append(createParsedShellScript);
     JSC::JSValue shell = JSC::call(globalObject, createShellFn, args, "BunShell"_s);
-    RETURN_IF_EXCEPTION(scope, jsUndefined());
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
 
     if (!shell.isObject()) [[unlikely]] {
         throwTypeError(globalObject, scope, "Internal error: BunShell constructor did not return an object"_s);
-        return jsUndefined();
+        return JSValue::encode(jsUndefined());
     }
 
     auto* bunShell = shell.getObject();
 
     auto ShellError = bunShell->get(globalObject, JSC::Identifier::fromString(vm, "ShellError"_s));
-    RETURN_IF_EXCEPTION(scope, {});
+    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
     if (!ShellError.isObject()) [[unlikely]] {
         throwTypeError(globalObject, scope, "Internal error: BunShell.ShellError is not an object"_s);
-        return {};
+        return JSValue::encode(jsUndefined());
     }
 
-    bunShell->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "braces"_s), 1, BunObject_callback_braces, ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly | 0);
-    bunShell->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "escape"_s), 1, BunObject_callback_shellEscape, ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly | 0);
-    bunShell->putDirect(vm, JSC::Identifier::fromString(vm, "ShellError"_s), ShellError.getObject(), JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly | 0);
+    bunShell->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "braces"_s), 1, BunObject_callback_braces, ImplementationVisibility::Public, NoIntrinsic, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | JSC::PropertyAttribute::ReadOnly | 0);
+    bunShell->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "escape"_s), 1, BunObject_callback_shellEscape, ImplementationVisibility::Public, NoIntrinsic, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | JSC::PropertyAttribute::ReadOnly | 0);
+    bunShell->putDirect(vm, JSC::Identifier::fromString(vm, "ShellError"_s), ShellError.getObject(), static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | JSC::PropertyAttribute::ReadOnly | 0);
 
-    scope.assertNoException();
-    return bunShell;
+    if (thisObject) {
+        thisObject->putDirect(vm, propertyName, bunShell, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete));
+    }
+    RELEASE_AND_RETURN(scope, JSValue::encode(bunShell));
 }
 
 static JSValue constructDNSObject(VM& vm, JSObject* bunObject)
@@ -403,47 +425,47 @@ static JSValue constructDNSObject(VM& vm, JSObject* bunObject)
     JSGlobalObject* globalObject = bunObject->globalObject();
     JSC::JSObject* dnsObject = JSC::constructEmptyObject(globalObject);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "lookup"_s), 2, Bun__DNS__lookup, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, vm.propertyNames->resolve, 2, Bun__DNS__resolve, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveSrv"_s), 2, Bun__DNS__resolveSrv, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveTxt"_s), 2, Bun__DNS__resolveTxt, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveSoa"_s), 2, Bun__DNS__resolveSoa, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveNaptr"_s), 2, Bun__DNS__resolveNaptr, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveMx"_s), 2, Bun__DNS__resolveMx, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveCaa"_s), 2, Bun__DNS__resolveCaa, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveNs"_s), 2, Bun__DNS__resolveNs, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolvePtr"_s), 2, Bun__DNS__resolvePtr, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveCname"_s), 2, Bun__DNS__resolveCname, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "resolveAny"_s), 2, Bun__DNS__resolveAny, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "getServers"_s), 2, Bun__DNS__getServers, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "setServers"_s), 2, Bun__DNS__setServers, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "reverse"_s), 2, Bun__DNS__reverse, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "lookupService"_s), 2, Bun__DNS__lookupService, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "prefetch"_s), 2, Bun__DNS__prefetch, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "getCacheStats"_s), 0, Bun__DNS__getCacheStats, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirect(vm, JSC::Identifier::fromString(vm, "ADDRCONFIG"_s), jsNumber(AI_ADDRCONFIG),
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirect(vm, JSC::Identifier::fromString(vm, "ALL"_s), jsNumber(AI_ALL),
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     dnsObject->putDirect(vm, JSC::Identifier::fromString(vm, "V4MAPPED"_s), jsNumber(AI_V4MAPPED),
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     return dnsObject;
 }
 
@@ -642,9 +664,9 @@ static JSValue constructJSONLObject(VM& vm, JSObject* bunObject)
     JSGlobalObject* globalObject = bunObject->globalObject();
     JSC::JSObject* jsonlObject = JSC::constructEmptyObject(globalObject);
     jsonlObject->putDirectNativeFunction(vm, globalObject, vm.propertyNames->parse, 1, jsFunctionJSONLParse, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     jsonlObject->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "parseChunk"_s), 1, jsFunctionJSONLParseChunk, ImplementationVisibility::Public, NoIntrinsic,
-        JSC::PropertyAttribute::DontDelete | 0);
+        static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
     jsonlObject->putDirect(vm, vm.propertyNames->toStringTagSymbol, jsNontrivialString(vm, "JSONL"_s),
         JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
     return jsonlObject;
@@ -656,7 +678,7 @@ static JSValue constructBunPeekObject(VM& vm, JSObject* bunObject)
     JSC::Identifier identifier = JSC::Identifier::fromString(vm, "peek"_s);
     JSFunction* peekFunction = JSFunction::create(vm, globalObject, peekPeekCodeGenerator(vm), globalObject->globalScope());
     JSFunction* peekStatus = JSFunction::create(vm, globalObject, peekPeekStatusCodeGenerator(vm), globalObject->globalScope());
-    peekFunction->putDirect(vm, PropertyName(JSC::Identifier::fromString(vm, "status"_s)), peekStatus, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete | 0);
+    peekFunction->putDirect(vm, PropertyName(JSC::Identifier::fromString(vm, "status"_s)), peekStatus, JSC::PropertyAttribute::ReadOnly | static_cast<unsigned>(JSC::PropertyAttribute::DontDelete) | 0);
 
     return peekFunction;
 }
@@ -962,7 +984,7 @@ JSC_DEFINE_HOST_FUNCTION(functionFileURLToPath, (JSC::JSGlobalObject * globalObj
 
 /* Source for BunObject.lut.h
 @begin bunObjectTable
-    $                                              constructBunShell                                                   DontDelete|PropertyCallback
+    $                                              constructBunShell                                                   DontDelete|ReadOnly|CustomAccessor
     Archive                                        BunObject_lazyPropCb_wrap_Archive                                   DontDelete|PropertyCallback
     ArrayBufferSink                                BunObject_lazyPropCb_wrap_ArrayBufferSink                           DontDelete|PropertyCallback
     Cookie                                         constructCookieObject                                               DontDelete|ReadOnly|PropertyCallback
@@ -1005,7 +1027,7 @@ JSC_DEFINE_HOST_FUNCTION(functionFileURLToPath, (JSC::JSGlobalObject * globalObj
     deflateSync                                    BunObject_callback_deflateSync                                      DontDelete|Function 1
     dns                                            constructDNSObject                                                  ReadOnly|DontDelete|PropertyCallback
     enableANSIColors                               BunObject_lazyPropCb_wrap_enableANSIColors                          DontDelete|PropertyCallback
-    env                                            constructEnvObject                                                  ReadOnly|DontDelete|PropertyCallback
+    env                                            constructEnvObject                                                  ReadOnly|DontDelete|CustomAccessor
     escapeHTML                                     functionBunEscapeHTML                                               DontDelete|Function 2
     fetch                                          constructBunFetchObject                                             ReadOnly|DontDelete|PropertyCallback
     file                                           BunObject_callback_file                                             DontDelete|Function 1
@@ -1046,9 +1068,9 @@ JSC_DEFINE_HOST_FUNCTION(functionFileURLToPath, (JSC::JSGlobalObject * globalObj
     resolveSync                                    BunObject_callback_resolveSync                                      DontDelete|Function 1
     revision                                       constructBunRevision                                                ReadOnly|DontDelete|PropertyCallback
     semver                                         BunObject_lazyPropCb_wrap_semver                                    ReadOnly|DontDelete|PropertyCallback
-    sql                                            defaultBunSQLObject                                                 DontDelete|PropertyCallback
-    postgres                                       defaultBunSQLObject                                                 DontDelete|PropertyCallback
-    SQL                                            constructBunSQLObject                                               DontDelete|PropertyCallback
+    sql                                            defaultBunSQLObject                                                 DontDelete|ReadOnly|CustomAccessor
+    postgres                                       defaultBunSQLObject                                                 DontDelete|ReadOnly|CustomAccessor
+    SQL                                            constructBunSQLObject                                               DontDelete|ReadOnly|CustomAccessor
     serve                                          BunObject_callback_serve                                            DontDelete|Function 1
     sha                                            BunObject_callback_sha                                              DontDelete|Function 1
     shrink                                         BunObject_callback_shrink                                           DontDelete|Function 1

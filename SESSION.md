@@ -1647,3 +1647,12 @@
     4. `test/js/node/stream/web-stream-state.test.ts` (**46 pass, 0 fail**)、`test/js/web/streams/readable-stream-terminal-barrier-release.test.ts` (**2 pass, 0 fail**)、`test/js/node/perf_hooks/perf_hooks.test.ts` (**17 pass, 0 fail**)：补齐 `RequestContext.cp` / `Body.cp` / `ResumableSink.cp` `forceDetach`、lazy `$start` 异常捕获、`JSPerformanceEntry.cpp` 通用对象 inspect 与 `ReadableStreamInternals.ts` `cancel` 上下文清理。
     5. `test/js/node/url/url-canParse-whatwg.test.js` (`--timeout 30000` 2/2)、`test/js/bun/image/{image-kernels,image,image-vs-sharp}.test.ts`（272 pass, 5 skip, 0 fail）及多项 `fetch`/`sql`/`shell`/`net`/`util` 复测全绿。
   - **顺带推进**：`node-fetch.test.js` 通过空 chunked `end()`（`HttpResponse.h`）与 `parsePFX`（`NodeTLS.cpp` + `node-fetch.ts`）已收敛至 **55 pass, 1 fail**；`bun-inspector-protocol.test.ts` 清理 `File`/`Process` 快照后仅余 `scriptTypes` 1 项。
+
+- **[2026-12-08 19:38] Batch 1542–1551 里程碑（`BunObject` 解冻转绿 + `child_process`/`util`/`websocket-server` 大幅收敛，累计 `1,968` 绿 + `344` 冻结 = `2,312 / 2,339 (98.8%)`，剩余 `27`）**：
+  - **解冻转绿与实测归位**：
+    1. `test/js/bun/util/BunObject.test.ts` (**5 pass, 0 fail**)：`BunObject.cpp` 将 `$`/`sql`/`postgres`/`SQL`/`env` 改用 `DontDelete|ReadOnly|CustomAccessor` 并在成功时 `putDirect` 缓存，彻底规避预编译 WebKit `PropertyCallback` 的 `ThrowScope`/空槽位问题。
+    2. `test/js/node/child_process/child-process-stdio.test.js` (**9 pass, 0 fail**)：`child_process.ts` `pipe` 槽位改用 `new NetModule.Socket({ fd })` 避免 `connect()` 二次 `doConnect` 关闭 fd。
+    3. `test/js/node/util/custom-inspect.test.js` (**45 pass, 0 fail**)、`test/js/bun/util/bun-cryptohasher.test.ts` (**109 pass, 0 fail**)、`test/js/bun/util/highlighter.test.ts` (**37 pass, 0 fail**)、`test/js/bun/util/fuzzy-wuzzy.test.ts` (`--timeout 15000` 153/153)、`test/js/node/process/process-stdio.test.ts` (`--timeout 30000` 19/19)、`test/js/node/child_process/child-process-exec.test.ts` (`--timeout 20000` 11/11)。
+  - **大幅收敛**：
+    - `websocket-server.test.ts` 从 **67 fail 收敛至 31 fail**（`187 pass`）：修复 `websocket_client.cp` `Ping` 事件顺序、`ServerWebSocket.cp` `unsubscribe`/`Corker.threw`/`cork`/`close` (`coerceToInt32` + 123B UTF-8 截断)/`publishText`、`server.cp` `upgrade` 握手校验/Base64 `calcSizeForSlice`/`options.headers` 保留头过滤/`UpgradeCorkCtx` 单写/压缩默认值、`RequestContext.cp` 响应后清除 `upgrade_context` 及 `WebSocket.h` 未订阅允许 `publish`。
+    - `filesink.test.ts` 消除 `Blob.cp:3843` union tag panic（60 pass, 23 fail）；`JSSQLStatement.cpp` `jsString` 消除单字符 `declaredTypes` 断言崩溃；`ConsoleObject.cp` 修复 `NaN` 深度提示与栈溢出异常透传。

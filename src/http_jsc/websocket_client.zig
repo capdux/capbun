@@ -1231,10 +1231,10 @@ if ((!self.ping_received)) {
                     break;
                 }
                 const ping_data = self.ping_frame_bytes[6..][0..ping_len];
+                _ = self.dispatchData(ping_data, .Ping);
                 if ((!self.close_sent)) {
                     _ = self.sendPong(socket);
                 }
-                _ = self.dispatchData(ping_data, .Ping);
                 receive_state = .need_header;
                 receive_body_remain = 0;
                 receiving_type = last_receive_data_type;

@@ -1255,7 +1255,7 @@ class ChildProcess extends EventEmitter {
             if (!NetModule) NetModule = require("node:net");
             const fd = handle && handle.stdio[i];
             if (!fd) return null;
-            return NetModule.connect({ fd });
+            return new NetModule.Socket({ fd });
         }
         return null;
     }

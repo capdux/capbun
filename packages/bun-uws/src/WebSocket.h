@@ -375,12 +375,7 @@ public:
     bool publish(std::string_view topic, std::string_view message, OpCode opCode = OpCode::TEXT, bool compress = false) {
         WebSocketContextData<SSL, USERDATA> *webSocketContextData = getContextData();
 
-        /* We cannot be a subscriber of this topic if we are not a subscriber of anything */
         WebSocketData *webSocketData = (WebSocketData *) us_socket_ext((us_socket_t *) this);
-        if (!webSocketData->subscriber) {
-            /* Failure, but still do return the number of subscribers */
-            return false;
-        }
 
         /* Publish as sender, does not receive its own messages even if subscribed to relevant topics */
         if (message.length() >= LoopData::CORK_BUFFER_SIZE) {

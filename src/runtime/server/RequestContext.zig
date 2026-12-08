@@ -797,6 +797,7 @@ pub fn handleReject(ctx: *RequestContext, value: jsc.JSValue) void {
     }
 
 pub fn renderMissing(ctx: *RequestContext) void {
+            ctx.upgrade_context = null;
             if (ctx.resp) |resp| {
                 _ = &resp;
                 _ = resp.runCorkedWithType(ctx, renderMissingCorked);
@@ -2054,6 +2055,7 @@ pub fn isAbortedOrEnded(self: @This()) bool {
 pub fn doRenderHeadResponse(pair: *HeaderResponsePair) void {
             var req_ctx = pair.this;
             _ = &req_ctx;
+            req_ctx.upgrade_context = null;
             var response = pair.response;
             _ = &response;
             if ((req_ctx.resp == null)) {
@@ -3036,6 +3038,7 @@ pub fn doRender(self: *@This()) void {
     }
 
 pub fn renderProductionError(self: *@This(), status: u16) void {
+            self.upgrade_context = null;
             if (self.resp) |resp| {
                 _ = &resp;
                 switch (status) {
@@ -3422,6 +3425,7 @@ pub fn rejectUnsendableResponse(self: *@This(), status: u16) bool {
 
 pub fn render(self: *@This(), response: *jsc.WebCore.Response) void {
             _ = ctxLog("render", .{});
+            self.upgrade_context = null;
             if ((self.method == .HEAD)) {
                 if (self.resp) |resp| {
                     _ = &resp;

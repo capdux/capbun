@@ -339,7 +339,7 @@ export function inspectWritableStreamDefaultWriter(this: any, depth, options, in
     {
       stream: $wrapInspectableWritableStream(stream),
       close: closedPromise.promise,
-      ready: $getByIdDirectPrivate(this, "readyPromise")?.promise,
+      ready: stream ? $writableStreamDefaultWriterGetReadyPromise(this) : $getByIdDirectPrivate(this, "readyPromise")?.promise,
       desiredSize: stream ? this.desiredSize : null,
     },
     depth,

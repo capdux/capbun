@@ -995,13 +995,17 @@ pub fn fromJS(formatOptions: *FormatOptions, globalThis: *jsc.JSGlobalObject, ar
                                 }
                                 formatOptions.max_depth = std.math.maxInt(u16);
                             } else {
-                                if (((!std.math.isNan(v)) and (@trunc(v) == v))) {
-                                    if ((v < 0)) {
-                                        return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", .{ v });
-                                    }
-                                    formatOptions.max_depth = @as(u16, @intFromFloat(@min(v, @as(f64, @floatFromInt(std.math.maxInt(u16))))));
+                                if (std.math.isNan(v)) {
+                                    return globalThis.throwInvalidArguments("expected depth to be an integer, got NaN", .{});
                                 } else {
-                                    return globalThis.throwInvalidArguments("expected depth to be an integer, got {d}", .{ v });
+                                    if ((@trunc(v) == v)) {
+                                        if ((v < 0)) {
+                                            return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", .{ v });
+                                        }
+                                        formatOptions.max_depth = @as(u16, @intFromFloat(@min(v, @as(f64, @floatFromInt(std.math.maxInt(u16))))));
+                                    } else {
+                                        return globalThis.throwInvalidArguments("expected depth to be an integer, got {d}", .{ v });
+                                    }
                                 }
                             }
                         }
@@ -1038,13 +1042,17 @@ pub fn fromJS(formatOptions: *FormatOptions, globalThis: *jsc.JSGlobalObject, ar
                                 }
                                 formatOptions.max_depth = std.math.maxInt(u16);
                             } else {
-                                if (((!std.math.isNan(v)) and (@trunc(v) == v))) {
-                                    if ((v < 0)) {
-                                        return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", .{ v });
-                                    }
-                                    formatOptions.max_depth = @as(u16, @intFromFloat(@min(v, @as(f64, @floatFromInt(std.math.maxInt(u16))))));
+                                if (std.math.isNan(v)) {
+                                    return globalThis.throwInvalidArguments("expected depth to be an integer, got NaN", .{});
                                 } else {
-                                    return globalThis.throwInvalidArguments("expected depth to be an integer, got {d}", .{ v });
+                                    if ((@trunc(v) == v)) {
+                                        if ((v < 0)) {
+                                            return globalThis.throwInvalidArguments("expected depth to be greater than or equal to 0, got {d}", .{ v });
+                                        }
+                                        formatOptions.max_depth = @as(u16, @intFromFloat(@min(v, @as(f64, @floatFromInt(std.math.maxInt(u16))))));
+                                    } else {
+                                        return globalThis.throwInvalidArguments("expected depth to be an integer, got {d}", .{ v });
+                                    }
                                 }
                             }
                         }
@@ -3558,14 +3566,12 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
             const Wrapped = Formatter.WrappedWriter(Writer);
             var writer = Wrapped{ .ctx = writer_, .failed = false, .estimated_line_length = (&fmt.estimated_line_length) };
             _ = &writer;
-            const tag = (blk_catch_3: { break :blk_catch_3 ((Formatter.Tag.getAdvanced(value, globalThis, .{ .hide_global = true, .disable_inspect_custom = fmt.disable_inspect_custom })) catch |__ce_3| { _ = &__ce_3; _ = globalThis.clearExceptionExceptTermination();
-            return; }); });
+            const tag = (blk_catch_3: { break :blk_catch_3 ((Formatter.Tag.getAdvanced(value, globalThis, .{ .hide_global = true, .disable_inspect_custom = fmt.disable_inspect_custom })) catch |__ce_3| { _ = &__ce_3; return; }); });
             if (tag.cell.isHidden()) {
                 return;
             }
             if ((ctx.i == 0)) {
-                if (handleFirstProperty(ctx, globalThis, ctx.parent)) |_| {} else |__ce_4| { _ = &__ce_4; _ = globalThis.clearExceptionExceptTermination();
-                return; }
+                if (handleFirstProperty(ctx, globalThis, ctx.parent)) |_| {} else |__ce_4| { _ = &__ce_4; return; }
             } else {
                 _ = (fmt.printComma(Writer, writer_, enable_ansi_colors)) catch unreachable;
             }
@@ -3629,7 +3635,7 @@ pub fn forEach(globalThis: *JSGlobalObject, ctx_ptr: ?*anyopaque, key: *ZigStrin
                     _ = writer.writeAll((comptime Output.prettyFmt("<r><green>", true)));
                 }
             }
-            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7; _ = globalThis.clearExceptionExceptTermination(); }
+            if (fmt.format(tag, Writer, ctx.writer, value, globalThis, enable_ansi_colors)) |_| {} else |__ce_7| { _ = &__ce_7;  }
             if (tag.cell.isStringLike()) {
                 if (comptime enable_ansi_colors) {
                     _ = writer.writeAll((comptime Output.prettyFmt("<r>", true)));

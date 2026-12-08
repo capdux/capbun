@@ -3840,7 +3840,9 @@ pub struct BlobExternalSharedDescriptor {
 
         if (arguments.len > 0 && arguments[0].isObject()) {
             stream_start = jsc.WebCore.streams.Start.fromJSWithTag(globalThis, arguments[0], .FileSink)?;
-            stream_start.FileSink.input_path = input_path;
+            if (stream_start == .FileSink) {
+                stream_start.FileSink.input_path = input_path;
+            }
         }
 
         switch (sink.start(stream_start)) {

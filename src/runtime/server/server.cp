@@ -992,9 +992,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 return globalThis.throw("publish requires a non-empty topic", .{});
             }
 
-            // https://github.com/ziglang/zig/issues/24563
-            const compress_js = compress_value ?? .true;
-            const compress = compress_js.toBoolean();
+            const compress = if (compress_val := compress_value) (if (compress_val.isUndefined()) true else compress_val.toBoolean()) else true;
 
             if (buffer := message_value.asArrayBuffer(globalThis)) {
                 const app = _.app ?? return JSValue.jsNumber(0);
@@ -1191,51 +1189,62 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             const _guard_upgrade_owned = DeinitGuard<ZigString.Slice>{ ptr: unsafe { &upgrade_header_owned } };
             let upgrade_header: []const u8 = "";
 
-            if (head := request.getFetchHeaders()) {
-                if (upg := head.fastGet(.Upgrade)) {
-                    upgrade_header_owned = bun.handleOom(upg.toSliceClone(bun.default_allocator));
-                    upgrade_header = upgrade_header_owned.slice();
-                }
-                if (key := head.fastGet(.SecWebSocketKey)) {
-                    sec_websocket_key_owned = bun.handleOom(key.toSliceClone(bun.default_allocator));
-                    sec_websocket_key_str = sec_websocket_key_owned.toZigString();
-                }
-                if (protocol := head.fastGet(.SecWebSocketProtocol)) {
-                    sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
-                    sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
-                }
-                if (extensions := head.fastGet(.SecWebSocketExtensions)) {
-                    sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
-                    sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
-                }
-                if (ver := head.fastGet(.SecWebSocketVersion)) {
-                    sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
-                    sec_ws_version = sec_ws_version_owned.slice();
-                }
-            } else if (req := upgrader.req) {
-                upgrade_header = req.header("upgrade") ?? "";
-                if (countUwsReqHeader(req, "sec-websocket-key") > 1) {
-                    return JSValue.false;
-                }
-                sec_websocket_key_str = ZigString.init(req.header("sec-websocket-key") ?? "");
-                sec_websocket_protocol = ZigString.init(req.header("sec-websocket-protocol") ?? "");
-                sec_websocket_extensions = ZigString.init(req.header("sec-websocket-extensions") ?? "");
-                sec_ws_version = req.header("sec-websocket-version") ?? "";
+            const head = request.ensureFetchHeaders(globalThis)?;
+            if (upg := head.fastGet(.Upgrade)) {
+                upgrade_header_owned = bun.handleOom(upg.toSliceClone(bun.default_allocator));
+                upgrade_header = upgrade_header_owned.slice();
+            }
+            let sec_websocket_key_slice: []const u8 = "";
+            if (key := head.fastGet(.SecWebSocketKey)) {
+                sec_websocket_key_owned = bun.handleOom(key.toSliceClone(bun.default_allocator));
+                sec_websocket_key_slice = sec_websocket_key_owned.slice();
+                sec_websocket_key_str = sec_websocket_key_owned.toZigString();
+            }
+            if (protocol := head.fastGet(.SecWebSocketProtocol)) {
+                sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
+                sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
+            }
+            if (extensions := head.fastGet(.SecWebSocketExtensions)) {
+                sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
+                sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
+            }
+            if (ver := head.fastGet(.SecWebSocketVersion)) {
+                sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
+                sec_ws_version = sec_ws_version_owned.slice();
             }
 
-            if (!std.ascii.eqlIgnoreCase(upgrade_header, "websocket")) {
+            let has_websocket_upgrade = false;
+            let upgrade_it = std.mem.tokenizeScalar(u8, upgrade_header, ',');
+            while (token := upgrade_it.next()) {
+                const trimmed = std.mem.trim(u8, token, " \t");
+                if (std.ascii.eqlIgnoreCase(trimmed, "websocket")) {
+                    has_websocket_upgrade = true;
+                    break;
+                }
+            }
+            if (!has_websocket_upgrade) {
                 return JSValue.false;
             }
 
-            if (sec_websocket_key_str.len != 24) {
+            if (sec_websocket_key_slice.len != 24) {
                 return JSValue.false;
             }
+            const decoded_len = std.base64.standard.Decoder.calcSizeForSlice(sec_websocket_key_slice) catch {
+                return JSValue.false;
+            };
+            if (decoded_len != 16) {
+                return JSValue.false;
+            }
+            let decoded_key: [16]u8 = undefined;
+            std.base64.standard.Decoder.decode(&decoded_key, sec_websocket_key_slice) catch {
+                return JSValue.false;
+            };
 
-            if (sec_ws_version.len > 0 && !std.mem.eql(u8, sec_ws_version, "13")) {
+            if (!std.mem.eql(u8, sec_ws_version, "13")) {
                 resp.writeStatus("426 Upgrade Required");
                 resp.writeHeader("Sec-WebSocket-Version", "13");
                 resp.writeHeaderInt("Content-Length", 0);
-                resp.endWithoutBody(resp.shouldCloseConnection());
+                upgrader.endWithoutBody(resp.shouldCloseConnection());
                 return JSValue.false;
             }
 
@@ -1277,15 +1286,23 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                             break :getter;
                         }
 
-                        fetch_headers_to_use = headers_value.as(WebCore.FetchHeaders) ?? brk: {
+                        fetch_headers_to_use = brk: {
+                            if (existing := headers_value.as(WebCore.FetchHeaders)) {
+                                if (existing.isEmpty()) {
+                                    break :brk null;
+                                }
+                                if (cloned := existing.cloneThis(globalThis)?) {
+                                    _guard_fetch_headers_to_deref.ptr = cloned;
+                                    break :brk cloned;
+                                }
+                                break :brk null;
+                            }
                             if (headers_value.isObject()) {
                                 if (fetch_headers := WebCore.FetchHeaders.createFromJS(globalThis, headers_value)?) {
                                     _guard_fetch_headers_to_deref.ptr = fetch_headers;
                                     break :brk fetch_headers;
                                 }
                             }
-                            break :brk null;
-                        } ?? {
                             if (!globalThis.hasException()) {
                                 return globalThis.throwInvalidArguments("upgrade options.headers must be a Headers or an object", .{});
                             }
@@ -1296,22 +1313,33 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                             return error.JSError;
                         }
 
-                        if (protocol := fetch_headers_to_use.?.fastGet(.SecWebSocketProtocol)) {
-                            // Clone before fastRemove frees the backing StringImpl.
-                            sec_websocket_protocol_owned.deinit();
-                            sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
-                            sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
-                            // Remove from headers so it's not written twice (once here and once by upgrade())
-                            fetch_headers_to_use.?.fastRemove(.SecWebSocketProtocol);
-                        }
+                        if (headers := fetch_headers_to_use) {
+                            if (protocol := headers.fastGet(.SecWebSocketProtocol)) {
+                                // Clone before fastRemove frees the backing StringImpl.
+                                sec_websocket_protocol_owned.deinit();
+                                sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
+                                sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
+                                // Remove from headers so it's not written twice (once here and once by upgrade())
+                                headers.fastRemove(.SecWebSocketProtocol);
+                            } else if (headers.fastHas(.SecWebSocketProtocol)) {
+                                sec_websocket_protocol_owned.deinit();
+                                sec_websocket_protocol_owned = ZigString.Slice.empty;
+                                sec_websocket_protocol = ZigString.Empty;
+                                headers.fastRemove(.SecWebSocketProtocol);
+                            }
 
-                        if (extensions := fetch_headers_to_use.?.fastGet(.SecWebSocketExtensions)) {
-                            // Clone before fastRemove frees the backing StringImpl.
-                            sec_websocket_extensions_owned.deinit();
-                            sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
-                            sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
-                            // Remove from headers so it's not written twice (once here and once by upgrade())
-                            fetch_headers_to_use.?.fastRemove(.SecWebSocketExtensions);
+                            headers.fastRemove(.SecWebSocketExtensions);
+                            headers.fastRemove(.Upgrade);
+                            headers.fastRemove(.Connection);
+                            headers.fastRemove(.SecWebSocketAccept);
+                            headers.fastRemove(.SecWebSocketKey);
+                            headers.fastRemove(.SecWebSocketVersion);
+                            headers.fastRemove(.ContentLength);
+                            headers.fastRemove(.TransferEncoding);
+
+                            if (headers.isEmpty()) {
+                                fetch_headers_to_use = null;
+                            }
                         }
                     }
 
@@ -1337,17 +1365,82 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             const _guard_cookies = OptDerefGuard<WebCore.CookieMap>{ ptr: cookies_to_write };
 
+            let sec_websocket_protocol_str = sec_websocket_protocol.toSlice(bun.default_allocator);
+            const _guard_ws_proto_str = DeinitGuard<@TypeOf(sec_websocket_protocol_str)>{ ptr: unsafe { &sec_websocket_protocol_str } };
+            let sec_websocket_extensions_str = sec_websocket_extensions.toSlice(bun.default_allocator);
+            const _guard_ws_ext_str = DeinitGuard<@TypeOf(sec_websocket_extensions_str)>{ ptr: unsafe { &sec_websocket_extensions_str } };
+
+            let upgrade_cork_ctx = UpgradeCorkCtx{
+                ws_handler: &_.config.websocket.?.handler,
+                globalThis: globalThis,
+                resp: resp,
+                upgrader: upgrader,
+                request: request,
+                fetch_headers_to_use: fetch_headers_to_use,
+                cookies_to_write: cookies_to_write,
+                data_value: data_value,
+                sec_websocket_key: sec_websocket_key_str.slice(),
+                sec_websocket_protocol: sec_websocket_protocol_str.slice(),
+                sec_websocket_extensions: sec_websocket_extensions_str.slice(),
+                ctx: ctx,
+            };
+            resp.runCorkedWithType(&upgrade_cork_ctx, doUpgradeCorked);
+            if (err := upgrade_cork_ctx.err) {
+                return err;
+            }
+            if (!upgrade_cork_ctx.upgraded) {
+                if (ws := upgrade_cork_ctx.ws) {
+                    ws.cancelUpgrade();
+                }
+                if (resp.isParsingThis()) {
+                    resp.deferForceClose();
+                } else {
+                    resp.forceClose();
+                }
+                return JSValue.false;
+            }
+
+            return JSValue.true;
+        }
+
+            const UpgradeCorkCtx = struct {
+            ws_handler: *!,
+            globalThis: *jsc.JSGlobalObject,
+            resp: *App.Response,
+            upgrader: *RequestContext,
+            request: *WebCore.Request,
+            fetch_headers_to_use: (*WebCore.FetchHeaders)?,
+            cookies_to_write: (*WebCore.CookieMap)?,
+            data_value: jsc.JSValue,
+            sec_websocket_key: []const u8,
+            sec_websocket_protocol: []const u8,
+            sec_websocket_extensions: []const u8,
+            ctx: (*bun.uws.WebSocketUpgradeContext)?,
+            ws: (*ServerWebSocket)? = null,
+            upgraded: bool = false,
+            err: (bun.JSError)? = null,
+        };
+
+        static fn doUpgradeCorked(c: *UpgradeCorkCtx) {
+            const resp = c.resp;
+            const globalThis = c.globalThis;
+            let upgrader = c.upgrader;
+            let request = c.request;
+
             // Write status, custom headers, and cookies in one place
-            if (fetch_headers_to_use != null || cookies_to_write != null) {
+            if (c.fetch_headers_to_use != null || c.cookies_to_write != null) {
                 // we must write the status first so that 200 OK isn't written
                 resp.writeStatus("101 Switching Protocols");
 
-                if (headers := fetch_headers_to_use) {
+                if (headers := c.fetch_headers_to_use) {
                     headers.toUWSResponse(uws.ResponseKind.from(ssl_enabled, false), resp);
                 }
 
-                if (cookies := cookies_to_write) {
-                    cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), unsafe { @ptrCast(resp) })?;
+                if (cookies := c.cookies_to_write) {
+                    cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), unsafe { @ptrCast(resp) }) catch e => {
+                        c.err = e;
+                        return;
+                    };
                 }
             }
 
@@ -1359,17 +1452,21 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             const signal = upgrader.signal;
             upgrader.signal = null;
             upgrader.resp = null;
+            if (req := upgrader.req) {
+                request.ensureURL() catch {
+                    request.url = bun.String.empty;
+                };
+                if (!request.hasFetchHeaders()) {
+                    request.setFetchHeaders(.createFromUWS(req));
+                }
+            }
             request.request_context = AnyRequestContext.Null;
             upgrader.request_weakref.deref();
 
-            data_value.ensureStillAlive();
-            const ws = ServerWebSocket.init(&_.config.websocket.?.handler, data_value, signal);
-            data_value.ensureStillAlive();
-
-            let sec_websocket_protocol_str = sec_websocket_protocol.toSlice(bun.default_allocator);
-            const _guard_ws_proto_str = DeinitGuard<@TypeOf(sec_websocket_protocol_str)>{ ptr: unsafe { &sec_websocket_protocol_str } };
-            let sec_websocket_extensions_str = sec_websocket_extensions.toSlice(bun.default_allocator);
-            const _guard_ws_ext_str = DeinitGuard<@TypeOf(sec_websocket_extensions_str)>{ ptr: unsafe { &sec_websocket_extensions_str } };
+            c.data_value.ensureStillAlive();
+            const ws = ServerWebSocket.init(unsafe { @ptrCast(@alignCast(c.ws_handler)) }, c.data_value, signal);
+            c.data_value.ensureStillAlive();
+            c.ws = ws;
 
             resp.clearAborted();
             resp.clearOnData();
@@ -1381,22 +1478,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             const upgraded_socket = resp.upgrade(
                 _Ptrs.ServerWebSocketPtr,
                 ws,
-                sec_websocket_key_str.slice(),
-                sec_websocket_protocol_str.slice(),
-                sec_websocket_extensions_str.slice(),
-                ctx,
+                c.sec_websocket_key,
+                c.sec_websocket_protocol,
+                c.sec_websocket_extensions,
+                c.ctx,
             );
-            if (upgraded_socket == null) {
-                ws.cancelUpgrade();
-                if (resp.isParsingThis()) {
-                    resp.deferForceClose();
-                } else {
-                    resp.forceClose();
-                }
-                return JSValue.false;
-            }
-
-            return JSValue.true;
+            c.upgraded = upgraded_socket != null;
         }
 
         pub fn onReloadFromZig(*_, new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject) {

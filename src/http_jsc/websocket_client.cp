@@ -1070,10 +1070,10 @@ pub fn NewWebSocketClient(comptime ssl: bool): type {
                         }
 
                         const ping_data = _.ping_frame_bytes[6..][0..ping_len];
+                        _.dispatchData(ping_data, .Ping);
                         if (!_.close_sent) {
                             * = _.sendPong(socket);
                         }
-                        _.dispatchData(ping_data, .Ping);
 
                         receive_state = .need_header;
                         receive_body_remain = 0;

@@ -580,6 +580,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
 
         static fn renderMissing(ctx: *RequestContext) {
+            ctx.upgrade_context = null;
             if (resp := ctx.resp) {
                 resp.runCorkedWithType(ctx, renderMissingCorked);
             }
@@ -1876,6 +1877,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         static fn doRenderHeadResponse(pair: *HeaderResponsePair) {
             let req_ctx = pair.this;
+            req_ctx.upgrade_context = null;
             let response = pair.response;
             if (req_ctx.resp == null) {
                 return;
@@ -2860,6 +2862,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
 
         fn renderProductionError(*_, status: u16) {
+            _.upgrade_context = null;
             if (resp := _.resp) {
                 switch (status) {
                     404 => {
@@ -3280,6 +3283,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
 
         fn render(*_, response: *jsc.WebCore.Response) {
             ctxLog("render", .{});
+            _.upgrade_context = null;
             if (_.method == .HEAD) {
                 if (resp := _.resp) {
                     let pair = HeaderResponsePair{ .this = _, .response = response };

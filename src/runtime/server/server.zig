@@ -1773,8 +1773,7 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, topic: ZigString
             if ((topic_slice.len == 0)) {
                 return globalThis.throw("publish requires a non-empty topic", .{});
             }
-            const compress_js = ((compress_value) orelse (.true));
-            const compress = compress_js.toBoolean();
+            const compress = (if (compress_value) |compress_val| (if (compress_val.isUndefined()) true else compress_val.toBoolean()) else true);
             if (message_value.asArrayBuffer(globalThis)) |buffer| {
                 _ = &buffer;
                 const app = ((self.app) orelse { return JSValue.jsNumber(0); });
@@ -1992,57 +1991,64 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_upgrade_owned_moved) { ___guard_upgrade_owned_moved = true; const __T = @TypeOf(_guard_upgrade_owned); if (@typeInfo(__T) == .optional) { if (_guard_upgrade_owned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_upgrade_owned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_upgrade_owned; _drop_val.__cp_deinit(); } };
             var upgrade_header: []const u8 = "";
             _ = &upgrade_header;
-            if (request.getFetchHeaders()) |head| {
-                _ = &head;
-                if (head.fastGet(.Upgrade)) |upg| {
-                    _ = &upg;
-                    upgrade_header_owned = bun.handleOom(upg.toSliceClone(bun.default_allocator));
-                    upgrade_header = upgrade_header_owned.slice();
-                }
-                if (head.fastGet(.SecWebSocketKey)) |key| {
-                    _ = &key;
-                    sec_websocket_key_owned = bun.handleOom(key.toSliceClone(bun.default_allocator));
-                    sec_websocket_key_str = sec_websocket_key_owned.toZigString();
-                }
-                if (head.fastGet(.SecWebSocketProtocol)) |protocol| {
-                    _ = &protocol;
-                    sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
-                    sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
-                }
-                if (head.fastGet(.SecWebSocketExtensions)) |extensions| {
-                    _ = &extensions;
-                    sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
-                    sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
-                }
-                if (head.fastGet(.SecWebSocketVersion)) |ver| {
-                    _ = &ver;
-                    sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
-                    sec_ws_version = sec_ws_version_owned.slice();
-                }
-            } else {
-                if (upgrader.req) |req| {
-                    _ = &req;
-                    upgrade_header = ((req.header("upgrade")) orelse (""));
-                    if ((countUwsReqHeader(req, "sec-websocket-key") > 1)) {
-                        return JSValue.@"false";
-                    }
-                    sec_websocket_key_str = ZigString.init(((req.header("sec-websocket-key")) orelse ("")));
-                    sec_websocket_protocol = ZigString.init(((req.header("sec-websocket-protocol")) orelse ("")));
-                    sec_websocket_extensions = ZigString.init(((req.header("sec-websocket-extensions")) orelse ("")));
-                    sec_ws_version = ((req.header("sec-websocket-version")) orelse (""));
+            const head = try request.ensureFetchHeaders(globalThis);
+            if (head.fastGet(.Upgrade)) |upg| {
+                _ = &upg;
+                upgrade_header_owned = bun.handleOom(upg.toSliceClone(bun.default_allocator));
+                upgrade_header = upgrade_header_owned.slice();
+            }
+            var sec_websocket_key_slice: []const u8 = "";
+            _ = &sec_websocket_key_slice;
+            if (head.fastGet(.SecWebSocketKey)) |key| {
+                _ = &key;
+                sec_websocket_key_owned = bun.handleOom(key.toSliceClone(bun.default_allocator));
+                sec_websocket_key_slice = sec_websocket_key_owned.slice();
+                sec_websocket_key_str = sec_websocket_key_owned.toZigString();
+            }
+            if (head.fastGet(.SecWebSocketProtocol)) |protocol| {
+                _ = &protocol;
+                sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
+                sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
+            }
+            if (head.fastGet(.SecWebSocketExtensions)) |extensions| {
+                _ = &extensions;
+                sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
+                sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
+            }
+            if (head.fastGet(.SecWebSocketVersion)) |ver| {
+                _ = &ver;
+                sec_ws_version_owned = bun.handleOom(ver.toSliceClone(bun.default_allocator));
+                sec_ws_version = sec_ws_version_owned.slice();
+            }
+            var has_websocket_upgrade = false;
+            _ = &has_websocket_upgrade;
+            var upgrade_it = std.mem.tokenizeScalar(u8, upgrade_header, 44);
+            _ = &upgrade_it;
+            while (upgrade_it.next()) |token| {
+                const trimmed = std.mem.trim(u8, token, " \t");
+                if (std.ascii.eqlIgnoreCase(trimmed, "websocket")) {
+                    has_websocket_upgrade = true;
+                    break;
                 }
             }
-            if ((!std.ascii.eqlIgnoreCase(upgrade_header, "websocket"))) {
+            if ((!has_websocket_upgrade)) {
                 return JSValue.@"false";
             }
-            if ((sec_websocket_key_str.len != 24)) {
+            if ((sec_websocket_key_slice.len != 24)) {
                 return JSValue.@"false";
             }
-            if (((sec_ws_version.len > 0) and (!std.mem.eql(u8, sec_ws_version, "13")))) {
+            const decoded_len = (blk_catch_1: { break :blk_catch_1 ((std.base64.standard.Decoder.calcSizeForSlice(sec_websocket_key_slice)) catch |__ce_1| { _ = &__ce_1; return JSValue.@"false"; }); });
+            if ((decoded_len != 16)) {
+                return JSValue.@"false";
+            }
+            var decoded_key: [16]u8 = undefined;
+            _ = &decoded_key;
+            if (std.base64.standard.Decoder.decode((&decoded_key), sec_websocket_key_slice)) |_| {} else |__ce_2| { _ = &__ce_2; return JSValue.@"false"; }
+            if ((!std.mem.eql(u8, sec_ws_version, "13"))) {
                 _ = resp.writeStatus("426 Upgrade Required");
                 _ = resp.writeHeader("Sec-WebSocket-Version", "13");
                 _ = resp.writeHeaderInt("Content-Length", 0);
-                _ = resp.endWithoutBody(resp.shouldCloseConnection());
+                _ = upgrader.endWithoutBody(resp.shouldCloseConnection());
                 return JSValue.@"false";
             }
             if ((sec_websocket_protocol.len > 0)) {
@@ -2080,7 +2086,19 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                     if (headers_value.isEmptyOrUndefinedOrNull()) {
                         break :getter;
                     }
-                    fetch_headers_to_use = ((headers_value.as(WebCore.FetchHeaders)) orelse (((brk: {
+                    fetch_headers_to_use = brk: {
+                    if (headers_value.as(WebCore.FetchHeaders)) |existing| {
+                        _ = &existing;
+                        if (existing.isEmpty()) {
+                            break :brk null;
+                        }
+                        if (try existing.cloneThis(globalThis)) |cloned| {
+                            _ = &cloned;
+                            _guard_fetch_headers_to_deref.ptr = cloned;
+                            break :brk cloned;
+                        }
+                        break :brk null;
+                    }
                     if (headers_value.isObject()) {
                         if (try WebCore.FetchHeaders.createFromJS(globalThis, headers_value)) |fetch_headers| {
                             _ = &fetch_headers;
@@ -2088,29 +2106,41 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                             break :brk fetch_headers;
                         }
                     }
-                    break :brk null;
-}) orelse {
                     if ((!globalThis.hasException())) {
                         return globalThis.throwInvalidArguments("upgrade options.headers must be a Headers or an object", .{});
                     }
                     return error.JSError;
-})));
+};
                     if (globalThis.hasException()) {
                         return error.JSError;
                     }
-                    if (fetch_headers_to_use.?.fastGet(.SecWebSocketProtocol)) |protocol| {
-                        _ = &protocol;
-                        _ = sec_websocket_protocol_owned.deinit();
-                        sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
-                        sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
-                        _ = fetch_headers_to_use.?.fastRemove(.SecWebSocketProtocol);
-                    }
-                    if (fetch_headers_to_use.?.fastGet(.SecWebSocketExtensions)) |extensions| {
-                        _ = &extensions;
-                        _ = sec_websocket_extensions_owned.deinit();
-                        sec_websocket_extensions_owned = bun.handleOom(extensions.toSliceClone(bun.default_allocator));
-                        sec_websocket_extensions = sec_websocket_extensions_owned.toZigString();
-                        _ = fetch_headers_to_use.?.fastRemove(.SecWebSocketExtensions);
+                    if (fetch_headers_to_use) |headers| {
+                        _ = &headers;
+                        if (headers.fastGet(.SecWebSocketProtocol)) |protocol| {
+                            _ = &protocol;
+                            _ = sec_websocket_protocol_owned.deinit();
+                            sec_websocket_protocol_owned = bun.handleOom(protocol.toSliceClone(bun.default_allocator));
+                            sec_websocket_protocol = sec_websocket_protocol_owned.toZigString();
+                            _ = headers.fastRemove(.SecWebSocketProtocol);
+                        } else {
+                            if (headers.fastHas(.SecWebSocketProtocol)) {
+                                _ = sec_websocket_protocol_owned.deinit();
+                                sec_websocket_protocol_owned = ZigString.Slice.empty;
+                                sec_websocket_protocol = ZigString.Empty;
+                                _ = headers.fastRemove(.SecWebSocketProtocol);
+                            }
+                        }
+                        _ = headers.fastRemove(.SecWebSocketExtensions);
+                        _ = headers.fastRemove(.Upgrade);
+                        _ = headers.fastRemove(.Connection);
+                        _ = headers.fastRemove(.SecWebSocketAccept);
+                        _ = headers.fastRemove(.SecWebSocketKey);
+                        _ = headers.fastRemove(.SecWebSocketVersion);
+                        _ = headers.fastRemove(.ContentLength);
+                        _ = headers.fastRemove(.TransferEncoding);
+                        if (headers.isEmpty()) {
+                            fetch_headers_to_use = null;
+                        }
                     }
                 }
                 if (globalThis.hasException()) {
@@ -2132,29 +2162,6 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = &_guard_cookies;
             var ___guard_cookies_moved = false; _ = &___guard_cookies_moved;
             defer if (!___guard_cookies_moved) { ___guard_cookies_moved = true; const __T = @TypeOf(_guard_cookies); if (@typeInfo(__T) == .optional) { if (_guard_cookies) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cookies.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cookies; _drop_val.__cp_deinit(); } };
-            if (((fetch_headers_to_use != null) or (cookies_to_write != null))) {
-                _ = resp.writeStatus("101 Switching Protocols");
-                if (fetch_headers_to_use) |headers| {
-                    _ = &headers;
-                    _ = headers.toUWSResponse(uws.ResponseKind.from(ssl_enabled, false), resp);
-                }
-                if (cookies_to_write) |cookies| {
-                    _ = &cookies;
-                    _ = try cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), (blk: {
-                    break :blk @ptrCast(resp);
-
-}));
-                }
-            }
-            upgrader.upgrade_context = @ptrFromInt(std.math.maxInt(usize));
-            const signal = upgrader.signal;
-            upgrader.signal = null;
-            upgrader.resp = null;
-            request.request_context = AnyRequestContext.Null;
-            _ = upgrader.request_weakref.deref();
-            _ = data_value.ensureStillAlive();
-            const ws = ServerWebSocket.init((&self.config.websocket.?.handler), data_value, signal);
-            _ = data_value.ensureStillAlive();
             var sec_websocket_protocol_str = sec_websocket_protocol.toSlice(bun.default_allocator);
             _ = &sec_websocket_protocol_str;
             var _guard_ws_proto_str = DeinitGuard(@TypeOf(sec_websocket_protocol_str)){ .ptr = (blk: {
@@ -2173,14 +2180,18 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = &_guard_ws_ext_str;
             var ___guard_ws_ext_str_moved = false; _ = &___guard_ws_ext_str_moved;
             defer if (!___guard_ws_ext_str_moved) { ___guard_ws_ext_str_moved = true; const __T = @TypeOf(_guard_ws_ext_str); if (@typeInfo(__T) == .optional) { if (_guard_ws_ext_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ws_ext_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ws_ext_str; _drop_val.__cp_deinit(); } };
-            _ = resp.clearAborted();
-            _ = resp.clearOnData();
-            _ = resp.clearOnWritable();
-            _ = resp.clearTimeout();
-            _ = upgrader.deref();
-            const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, sec_websocket_key_str.slice(), sec_websocket_protocol_str.slice(), sec_websocket_extensions_str.slice(), ctx);
-            if ((upgraded_socket == null)) {
-                _ = ws.cancelUpgrade();
+            var upgrade_cork_ctx = UpgradeCorkCtx{ .ws_handler = (&self.config.websocket.?.handler), .globalThis = globalThis, .resp = resp, .upgrader = upgrader, .request = request, .fetch_headers_to_use = fetch_headers_to_use, .cookies_to_write = cookies_to_write, .data_value = data_value, .sec_websocket_key = sec_websocket_key_str.slice(), .sec_websocket_protocol = sec_websocket_protocol_str.slice(), .sec_websocket_extensions = sec_websocket_extensions_str.slice(), .ctx = ctx };
+            _ = &upgrade_cork_ctx;
+            _ = resp.runCorkedWithType((&upgrade_cork_ctx), doUpgradeCorked);
+            if (upgrade_cork_ctx.err) |err| {
+                _ = &err;
+                return err;
+            }
+            if ((!upgrade_cork_ctx.upgraded)) {
+                if (upgrade_cork_ctx.ws) |ws| {
+                    _ = &ws;
+                    _ = ws.cancelUpgrade();
+                }
                 if (resp.isParsingThis()) {
                     _ = resp.deferForceClose();
                 } else {
@@ -2189,6 +2200,57 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                 return JSValue.@"false";
             }
             return JSValue.@"true";
+    }
+
+pub fn doUpgradeCorked(c: *UpgradeCorkCtx) void {
+            const resp = c.resp;
+            const globalThis = c.globalThis;
+            var upgrader = c.upgrader;
+            _ = &upgrader;
+            var request = c.request;
+            _ = &request;
+            if (((c.fetch_headers_to_use != null) or (c.cookies_to_write != null))) {
+                _ = resp.writeStatus("101 Switching Protocols");
+                if (c.fetch_headers_to_use) |headers| {
+                    _ = &headers;
+                    _ = headers.toUWSResponse(uws.ResponseKind.from(ssl_enabled, false), resp);
+                }
+                if (c.cookies_to_write) |cookies| {
+                    _ = &cookies;
+                    if (cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), (blk: {
+                    break :blk @ptrCast(resp);
+
+}))) |_| {} else |e| { _ = &e; c.err = e;
+                    return; }
+                }
+            }
+            upgrader.upgrade_context = @ptrFromInt(std.math.maxInt(usize));
+            const signal = upgrader.signal;
+            upgrader.signal = null;
+            upgrader.resp = null;
+            if (upgrader.req) |req| {
+                _ = &req;
+                if (request.ensureURL()) |_| {} else |__ce_4| { _ = &__ce_4; request.url = bun.String.empty; }
+                if ((!request.hasFetchHeaders())) {
+                    _ = request.setFetchHeaders(.createFromUWS(req));
+                }
+            }
+            request.request_context = AnyRequestContext.Null;
+            _ = upgrader.request_weakref.deref();
+            _ = c.data_value.ensureStillAlive();
+            const ws = ServerWebSocket.init((blk: {
+            break :blk @ptrCast(@alignCast(c.ws_handler));
+
+}), c.data_value, signal);
+            _ = c.data_value.ensureStillAlive();
+            c.ws = ws;
+            _ = resp.clearAborted();
+            _ = resp.clearOnData();
+            _ = resp.clearOnWritable();
+            _ = resp.clearTimeout();
+            _ = upgrader.deref();
+            const upgraded_socket = resp.upgrade(_Ptrs.ServerWebSocketPtr, ws, c.sec_websocket_key, c.sec_websocket_protocol, c.sec_websocket_extensions, c.ctx);
+            c.upgraded = (upgraded_socket != null);
     }
 
 pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject) void {
@@ -2497,7 +2559,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                     }
                     if (try opts.fastGet(ctx, .body)) |body__| {
                         _ = &body__;
-                        const new_blob = (blk_catch_2: { break :blk_catch_2 ((Blob.get(ctx, body__, true, false)) catch |e| { _ = &e; if (ctx.hasException()) {
+                        const new_blob = (blk_catch_6: { break :blk_catch_6 ((Blob.get(ctx, body__, true, false)) catch |e| { _ = &e; if (ctx.hasException()) {
                             return JSPromise.rejectedPromise(ctx, ctx.takeError(e)).toJS();
                         }
                         return JSPromise.rejectedPromise(ctx, ZigString.init("fetch() received invalid body").toErrorInstance(ctx)).toJS(); }); });
@@ -2519,7 +2581,7 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             _ = &request;
             _ = bun.assert((self.config.onRequest != .zero));
             const req_args: [1]jsc.JSValue = .{ request.toJS(self.globalThis) };
-            const response_value = (blk_catch_3: { break :blk_catch_3 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&req_args))) catch |e| { _ = &e; return jsc.JSPromise.rejectedPromise(ctx, self.globalThis.takeError(e)).toJS(); }); });
+            const response_value = (blk_catch_7: { break :blk_catch_7 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&req_args))) catch |e| { _ = &e; return jsc.JSPromise.rejectedPromise(ctx, self.globalThis.takeError(e)).toJS(); }); });
             if (response_value.isAnyError()) {
                 return jsc.JSPromise.rejectedPromise(ctx, response_value).toJS();
             }
@@ -2638,7 +2700,7 @@ var port: u16 = self.config.address.tcp.port;
                 var listener_socket = listener.socket(ssl_enabled);
                 _ = &listener_socket;
                 const address_bytes = ((listener_socket.localAddress((&buf))) orelse { return JSValue.jsNull(); });
-                var addr = (blk_catch_4: { break :blk_catch_4 ((SocketAddress.init(address_bytes, port)) catch |__ce_4| { _ = &__ce_4; return JSValue.jsNull(); }); });
+                var addr = (blk_catch_8: { break :blk_catch_8 ((SocketAddress.init(address_bytes, port)) catch |__ce_8| { _ = &__ce_8; return JSValue.jsNull(); }); });
                 _ = &addr;
                 return addr.intoDTO(self.globalThis);
             }
@@ -2653,7 +2715,7 @@ var port: u16 = self.config.address.tcp.port;
                     _ = &buf;
                     _ = @memset((&buf), 0);
                     const address_bytes = ((h3l.getLocalAddress((&buf))) orelse { return JSValue.jsNull(); });
-                    var addr = (blk_catch_5: { break :blk_catch_5 ((SocketAddress.init(address_bytes, port)) catch |__ce_5| { _ = &__ce_5; return JSValue.jsNull(); }); });
+                    var addr = (blk_catch_9: { break :blk_catch_9 ((SocketAddress.init(address_bytes, port)) catch |__ce_9| { _ = &__ce_9; return JSValue.jsNull(); }); });
                     _ = &addr;
                     return addr.intoDTO(self.globalThis);
                 }
@@ -3152,28 +3214,28 @@ _ = error_set: {
                     const rc: i32 = -1;
                     const code = Sys.getErrno(rc);
                     if ((code == bun.sys.E.ACCES)) {
-                        error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint((&output_buf), "permission denied {s}:{d}", .{ ((tcp.hostname) orelse ("0.0.0.0")), tcp.port })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "Failed to start server"; }); })), .code = bun.String.static("EACCES"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                        error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint((&output_buf), "permission denied {s}:{d}", .{ ((tcp.hostname) orelse ("0.0.0.0")), tcp.port })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 "Failed to start server"; }); })), .code = bun.String.static("EACCES"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
                         break :error_set;
                     }
                     if ((code == bun.sys.E.NOSPC)) {
                         const sys_err = bun.sys.Error.fromCode(code, .listen);
-                        error_instance = (blk_catch_10: { break :blk_catch_10 ((sys_err.toJS(globalThis)) catch |__ce_10| { _ = &__ce_10; return; }); });
+                        error_instance = (blk_catch_14: { break :blk_catch_14 ((sys_err.toJS(globalThis)) catch |__ce_14| { _ = &__ce_14; return; }); });
                         break :error_set;
                     }
                 }
-                error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&output_buf), "Failed to start server. Is port {d} in use?", .{ tcp.port })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+                error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_15: { break :blk_catch_15 ((std.fmt.bufPrint((&output_buf), "Failed to start server. Is port {d} in use?", .{ tcp.port })) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
 };
 },
 .unix => |unix| {
 switch (bun.sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else cp_cast_int(i32, -1)))) {
 .SUCCESS => {
-error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint((&output_buf), "Failed to listen on unix socket {f}", .{ bun.fmt.QuotedFormatter{ .text = unix } })) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
+error_instance = (jsc.SystemError{ .message = bun.String.init((blk_catch_17: { break :blk_catch_17 ((std.fmt.bufPrint((&output_buf), "Failed to listen on unix socket {f}", .{ bun.fmt.QuotedFormatter{ .text = unix } })) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 "Failed to start server"; }); })), .code = bun.String.static("EADDRINUSE"), .syscall = bun.String.static("listen") }).toErrorInstance(globalThis);
 },
 else => |e| {
 var sys_err = bun.sys.Error.fromCode(e, .listen);
                 _ = &sys_err;
                 sys_err.path = unix;
-                error_instance = (blk_catch_15: { break :blk_catch_15 ((sys_err.toJS(globalThis)) catch |__ce_15| { _ = &__ce_15; return; }); });
+                error_instance = (blk_catch_19: { break :blk_catch_19 ((sys_err.toJS(globalThis)) catch |__ce_19| { _ = &__ce_19; return; }); });
 },
 }
 },
@@ -3215,7 +3277,7 @@ pub fn onH3Listen(self: *@This(), socket: ?*uws.H3.ListenSocket) void {
             self.h3_listener = socket;
             if (socket) |s| {
                 _ = &s;
-                self.h3_alt_svc = (blk_catch_16: { break :blk_catch_16 ((std.fmt.allocPrintSentinel(bun.default_allocator, "h3=\":{d}\"; ma=86400", .{ s.getLocalPort() }, 0)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 ""; }); });
+                self.h3_alt_svc = (blk_catch_20: { break :blk_catch_20 ((std.fmt.allocPrintSentinel(bun.default_allocator, "h3=\":{d}\"; ma=86400", .{ s.getLocalPort() }, 0)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 ""; }); });
             }
     }
 
@@ -3427,10 +3489,10 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
             _ = &_guard_node_http_response;
             var ___guard_node_http_response_moved = false; _ = &___guard_node_http_response_moved;
             defer if (!___guard_node_http_response_moved) { ___guard_node_http_response_moved = true; const __T = @TypeOf(_guard_node_http_response); if (@typeInfo(__T) == .optional) { if (_guard_node_http_response) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_node_http_response.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_node_http_response; _drop_val.__cp_deinit(); } };
-            const result: JSValue = (blk_catch_21: { break :blk_catch_21 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
+            const result: JSValue = (blk_catch_25: { break :blk_catch_25 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk: {
             break :blk @intFromPtr(AnyServer.from(self).ptr.ptr());
 
-}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 globalThis.takeException(error.JSError); }); });
+}), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 globalThis.takeException(error.JSError); }); });
             _guard_node_http_response.ptr = node_http_response;
             const HTTPResult = NodeHTTPResult;
             _ = &HTTPResult;
@@ -3490,7 +3552,7 @@ _ = globalThis.handleRejectedPromises();
                     }
                     node_response.promise = strong_promise;
                     strong_promise = .empty;
-                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                    if (result.then2(globalThis, strong_self, NodeHTTPResponse.Bun__NodeHTTPRequest__onResolve, NodeHTTPResponse.Bun__NodeHTTPRequest__onReject)) |_| {} else |__ce_26| { _ = &__ce_26;  }
                     _guard_node_http_response.ptr = null;
                 }
                 break :brk .{ .pending = result };
@@ -3612,7 +3674,7 @@ pub fn onUserRouteRequestFor(comptime Ctx: type, user_route: *UserRoute, req: *C
             }
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
             const callRoute = (if (Ctx.is_h3) Bun__ServerRouteList__callRouteH3 else Bun__ServerRouteList__callRoute);
-            const response_value = (blk_catch_23: { break :blk_catch_23 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_23 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_27: { break :blk_catch_27 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_27 server.globalThis.takeException(err); }); });
             _ = server.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3676,7 +3738,7 @@ pub fn onRequestFor(self: *@This(), comptime Ctx: type, req: *Ctx.Req, resp: *Ct
             }
             _ = bun.assert((self.config.onRequest != .zero));
             const js_value = self.jsValueAssertAlive();
-            const response_value = (blk_catch_24: { break :blk_catch_24 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_24 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_28: { break :blk_catch_28 ((self.config.onRequest.call(self.globalThis, js_value, (&.{ prepared.js_request, js_value }))) catch |err| { _ = &err; break :blk_catch_28 self.globalThis.takeException(err); }); });
             _ = self.handleRequestFor(Ctx, (&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3704,7 +3766,7 @@ pub fn onSavedRequest(self: *@This(), req: SavedRequest.Union, resp: *App.Respon
             }
             _ = bun.assert((callback != .zero));
             const args = (.{ prepared.js_request } ++ extra_args);
-            const response_value = (blk_catch_25: { break :blk_catch_25 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_25 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_29: { break :blk_catch_29 ((callback.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_29 self.globalThis.takeException(err); }); });
             defer {
             {
                 if ((req == .stack)) {
@@ -3755,7 +3817,7 @@ pub fn prepareJsRequestContextFor(self: *@This(), comptime Ctx: type, req: *Ctx.
                 const len: usize = brk: {
                 if (req.header("content-length")) |content_length| {
                     _ = &content_length;
-                    break :brk (blk_catch_26: { break :blk_catch_26 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 0; }); });
+                    break :brk (blk_catch_30: { break :blk_catch_30 ((std.fmt.parseInt(usize, content_length, 10)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 0; }); });
                 }
                 break :brk 0;
 };
@@ -3870,7 +3932,7 @@ pub fn warn(p: *void, _p_resp: *Ctx.Resp) void {
             }
             return .{ .js_request = (switch (create_js_request) {
 .yes => request_object.toJS(self.globalThis),
-.bake => (blk_catch_28: { break :blk_catch_28 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_28 (__sw_blk_10: { const __disc_10 = err; _ = &__disc_10; if ((!cp_has_ok_val(__disc_10) and !cp_is_null_val(__disc_10))) { const __err_v_10 = cp_unwrap_err_val(__disc_10); _ = &__err_v_10; if (cp_match_tag(__err_v_10, .OutOfMemory)) {  break :__sw_blk_10 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
+.bake => (blk_catch_32: { break :blk_catch_32 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_32 (__sw_blk_10: { const __disc_10 = err; _ = &__disc_10; if ((!cp_has_ok_val(__disc_10) and !cp_is_null_val(__disc_10))) { const __err_v_10 = cp_unwrap_err_val(__disc_10); _ = &__err_v_10; if (cp_match_tag(__err_v_10, .OutOfMemory)) {  break :__sw_blk_10 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
 .no => .zero,
 }), .request_object = request_object, .ctx = ctx };
     }
@@ -3892,7 +3954,7 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
             }
             prepared.ctx.upgrade_context = upgrade_ctx;
             const server_request_list = (js.routeListGetCached(server.jsValueAssertAlive())).?;
-            const response_value = (blk_catch_29: { break :blk_catch_29 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_29 server.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_33: { break :blk_catch_33 ((bun.jsc.fromJSHostCall(server.globalThis, @src(), Bun__ServerRouteList__callRoute, .{ server.globalThis, index, prepared.request_object, server.jsValueAssertAlive(), server_request_list, (&prepared.js_request), req })) catch |err| { _ = &err; break :blk_catch_33 server.globalThis.takeException(err); }); });
             _ = server.handleRequest((&should_deinit_context), prepared, req, response_value);
     }
 
@@ -3947,7 +4009,7 @@ pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request
             _ = &args;
             const request_value = args[0];
             _ = request_value.ensureStillAlive();
-            const response_value = (blk_catch_31: { break :blk_catch_31 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_31 self.globalThis.takeException(err); }); });
+            const response_value = (blk_catch_35: { break :blk_catch_35 ((self.config.onRequest.call(self.globalThis, self.jsValueAssertAlive(), (&args))) catch |err| { _ = &err; break :blk_catch_35 self.globalThis.takeException(err); }); });
             defer {
             {
                 _ = request_object.request_context.detachRequest();
@@ -4012,7 +4074,7 @@ pub fn onChromeDevToolsJSONRequest(self: *@This(), req: *uws.Request, resp: *App
 };
             const hash_bytes: [16]u8 = (first_hash_segment ++ second_hash_segment);
             const uuid = bun.UUID.initWith((&hash_bytes));
-            const json_string = (blk_catch_32: { break :blk_catch_32 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_32 bun.handleOom(err); }); });
+            const json_string = (blk_catch_36: { break :blk_catch_36 ((std.fmt.allocPrint(bun.default_allocator, "{{ \"workspace\": {{ \"root\": {f}, \"uuid\": \"{f}\" }} }}", .{ bun.fmt.formatJSONStringUTF8(self.dev_server.?.root, .{}), uuid })) catch |err| { _ = &err; break :blk_catch_36 bun.handleOom(err); }); });
             var _guard_json_string = FreeGuard(@TypeOf(json_string)){ .alloc = bun.default_allocator, .slice = json_string };
             _ = &_guard_json_string;
             var ___guard_json_string_moved = false; _ = &___guard_json_string_moved;
@@ -4043,13 +4105,13 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
                 _ = &_guard_old_user_routes;
                 var ___guard_old_user_routes_moved = false; _ = &___guard_old_user_routes_moved;
                 defer if (!___guard_old_user_routes_moved) { ___guard_old_user_routes_moved = true; const __T = @TypeOf(_guard_old_user_routes); if (@typeInfo(__T) == .optional) { if (_guard_old_user_routes) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_old_user_routes.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_old_user_routes; _drop_val.__cp_deinit(); } };
-                self.user_routes = (blk_catch_33: { break :blk_catch_33 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_33| { _ = &__ce_33; @panic("OOM"); }); });
-                const paths_zig = (blk_catch_34: { break :blk_catch_34 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_34| { _ = &__ce_34; @panic("OOM"); }); });
+                self.user_routes = (blk_catch_37: { break :blk_catch_37 ((std.ArrayListUnmanaged(UserRoute).initCapacity(bun.default_allocator, user_routes_to_build_list.items.len)) catch |__ce_37| { _ = &__ce_37; @panic("OOM"); }); });
+                const paths_zig = (blk_catch_38: { break :blk_catch_38 ((bun.default_allocator.alloc(ZigString, user_routes_to_build_list.items.len)) catch |__ce_38| { _ = &__ce_38; @panic("OOM"); }); });
                 var _guard_paths_zig = FreeGuard(@TypeOf(paths_zig)){ .alloc = bun.default_allocator, .slice = paths_zig };
                 _ = &_guard_paths_zig;
                 var ___guard_paths_zig_moved = false; _ = &___guard_paths_zig_moved;
                 defer if (!___guard_paths_zig_moved) { ___guard_paths_zig_moved = true; const __T = @TypeOf(_guard_paths_zig); if (@typeInfo(__T) == .optional) { if (_guard_paths_zig) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_paths_zig.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_paths_zig; _drop_val.__cp_deinit(); } };
-                const callbacks_js = (blk_catch_35: { break :blk_catch_35 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_35| { _ = &__ce_35; @panic("OOM"); }); });
+                const callbacks_js = (blk_catch_39: { break :blk_catch_39 ((bun.default_allocator.alloc(jsc.JSValue, user_routes_to_build_list.items.len)) catch |__ce_39| { _ = &__ce_39; @panic("OOM"); }); });
                 var _guard_callbacks_js = FreeGuard(@TypeOf(callbacks_js)){ .alloc = bun.default_allocator, .slice = callbacks_js };
                 _ = &_guard_callbacks_js;
                 var ___guard_callbacks_js_moved = false; _ = &___guard_callbacks_js_moved;
@@ -4419,7 +4481,7 @@ else => {
                         if (self.app.?.addServerNameWithOptions((blk: {
                         break :blk @constCast(server_name.ptr);
 
-}), ssl_options)) |_| {} else |__ce_37| { _ = &__ce_37; if ((!globalThis.hasException())) {
+}), ssl_options)) |_| {} else |__ce_41| { _ = &__ce_41; if ((!globalThis.hasException())) {
                             if ((!throwSSLErrorIfNecessary(globalThis))) {
                                 switch (globalThis.throw("Failed to add serverName: {s}", .{ server_name })) {
 else => {
@@ -4454,7 +4516,7 @@ else => {
                             if (comptime has_h3) {
                                 if (self.h3_app) |h3a| {
                                     _ = &h3a;
-                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_38| { _ = &__ce_38; if ((!globalThis.hasException())) {
+                                    if (h3a.addServerNameWithOptions(sni_servername, (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_42| { _ = &__ce_42; if ((!globalThis.hasException())) {
                                         switch (globalThis.throw("Failed to add serverName \"{s}\" for HTTP/3", .{ sni_servername })) {
 else => {
 
@@ -4468,7 +4530,7 @@ else => {
                             if (self.app.?.addServerNameWithOptions((blk: {
                             break :blk @constCast(sni_servername.ptr);
 
-}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_39| { _ = &__ce_39; if ((!globalThis.hasException())) {
+}), (sni_ssl_config.*).asUSockets())) |_| {} else |__ce_43| { _ = &__ce_43; if ((!globalThis.hasException())) {
                                 if ((!throwSSLErrorIfNecessary(globalThis))) {
                                     switch (globalThis.throw("Failed to add serverName: {s}", .{ sni_servername })) {
 else => {
@@ -4612,12 +4674,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
             if (self.on_clienterror.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_41: { break :blk_catch_41 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_41| { _ = &__ce_41; return; }); });
+                const node_socket = (blk_catch_45: { break :blk_catch_45 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, socket, self.globalThis })) catch |__ce_45| { _ = &__ce_45; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
                 const error_code_value = JSValue.jsNumber(error_code);
-                const raw_packet_value = (blk_catch_42: { break :blk_catch_42 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_42| { _ = &__ce_42; return; }); });
+                const raw_packet_value = (blk_catch_46: { break :blk_catch_46 ((jsc.ArrayBuffer.createBuffer(self.globalThis, raw_packet)) catch |__ce_46| { _ = &__ce_46; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4630,12 +4692,12 @@ pub fn onClientErrorCallback(self: *@This(), socket: *uws.Socket, error_code: u8
 pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []const u8, message: []const u8) void {
             if (self.on_tls_clienterror.get()) |callback| {
                 _ = &callback;
-                const node_socket = (blk_catch_44: { break :blk_catch_44 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_44| { _ = &__ce_44; return; }); });
+                const node_socket = (blk_catch_48: { break :blk_catch_48 ((bun.jsc.fromJSHostCall(self.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ true, socket, self.globalThis })) catch |__ce_48| { _ = &__ce_48; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
-                const code_str = (blk_catch_45: { break :blk_catch_45 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_45| { _ = &__ce_45; return; }); });
-                const msg_str = (blk_catch_46: { break :blk_catch_46 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_46| { _ = &__ce_46; return; }); });
+                const code_str = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalThis, code)) catch |__ce_49| { _ = &__ce_49; return; }); });
+                const msg_str = (blk_catch_50: { break :blk_catch_50 ((bun.String.createUTF8ForJS(self.globalThis, message)) catch |__ce_50| { _ = &__ce_50; return; }); });
                 const loop = self.globalThis.bunVM().eventLoop();
                 _ = loop.enter();
                 defer {
@@ -4669,10 +4731,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_48: { break :blk_catch_48 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
+                const node_socket = (blk_catch_52: { break :blk_catch_52 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk: {
                 break :blk @ptrCast(res);
 
-}), srv.globalThis })) catch |__ce_48| { _ = &__ce_48; return; }); });
+}), srv.globalThis })) catch |__ce_52| { _ = &__ce_52; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
                     return;
                 }
@@ -4714,6 +4776,23 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
     pub const doRequestIP = host_fn.wrapInstanceMethod(ThisServer, "requestIP", false);
     pub const doTimeout = timeout;
     pub const UserRoute = ServerUserRoute(ThisServer);
+    const UpgradeCorkCtx = struct {
+        ws_handler: *anyopaque,
+        globalThis: *jsc.JSGlobalObject,
+        resp: *App.Response,
+        upgrader: *RequestContext,
+        request: *WebCore.Request,
+        fetch_headers_to_use: ?*WebCore.FetchHeaders,
+        cookies_to_write: ?*WebCore.CookieMap,
+        data_value: jsc.JSValue,
+        sec_websocket_key: []const u8,
+        sec_websocket_protocol: []const u8,
+        sec_websocket_extensions: []const u8,
+        ctx: ?*bun.uws.WebSocketUpgradeContext,
+        ws: ?*ServerWebSocket = null,
+        upgraded: bool = false,
+        err: ?bun.JSError = null,
+    };
     const onNodeHTTPRequestFn = (if (ssl_enabled) NodeHTTPServer__onRequest_https else NodeHTTPServer__onRequest_http);
     pub const PreparedRequest = PreparedRequestFor(RequestContext);
 };
