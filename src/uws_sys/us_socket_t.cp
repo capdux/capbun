@@ -27,6 +27,7 @@ import { SocketKind } from "./SocketKind.zig";
     fn us_socket_pause(s: *us_socket_t);
     fn us_socket_resume(s: *us_socket_t);
     fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32);
+    fn us_internal_ssl_sni_resolve(s: *us_socket_t, ssl_ctx: *!?, failed: i32);
     fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: *!?): (*us_socket_t)?;
     fn us_socket_shutdown(s: *us_socket_t);
     fn us_socket_is_closed(s: *us_socket_t): i32;
@@ -181,6 +182,10 @@ export @opaque class us_socket_t {
 
     pub fn pause(*_) {
         us_socket_pause(_);
+    }
+
+    pub fn resolveSNI(*_, ssl_ctx: *!?, failed: bool) {
+        us_internal_ssl_sni_resolve(_, ssl_ctx, @intFromBool(failed));
     }
 
     pub fn resumeSocket(*_) {

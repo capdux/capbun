@@ -316,8 +316,8 @@ public:
     TemplatedApp(TemplatedApp &&other) = delete;
 
 private:
-    static void onMissingServerName(struct us_listen_socket_t *ls, const char *hostname) {
-        auto *httpContext = (HttpContext<SSL> *) us_socket_group_ext(us_listen_socket_group(ls));
+    static void onMissingServerName(struct us_socket_t *s, const char *hostname) {
+        auto *httpContext = (HttpContext<SSL> *) us_socket_group_ext(us_socket_group(s));
         httpContext->getSocketContextData()->missingServerNameHandler(hostname);
     }
 

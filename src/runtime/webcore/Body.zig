@@ -1379,6 +1379,7 @@ pub fn onStreamPipe(sink: *@This(), stream: jsc.WebCore.streams.Result, allocato
                 if (sink.readable_stream_ref.get(sink.global)) |rs| {
                     _ = &rs;
                     _ = rs.done(sink.global);
+                    _ = rs.forceDetach(sink.global);
                 }
                 _ = sink.onFinishedBuffering(sink.ctx, "", .{ .JSValue = strong_ref }, true);
                 return;
@@ -1392,6 +1393,7 @@ pub fn onStreamPipe(sink: *@This(), stream: jsc.WebCore.streams.Result, allocato
                 if (sink.readable_stream_ref.get(sink.global)) |rs| {
                     _ = &rs;
                     _ = rs.done(sink.global);
+                    _ = rs.forceDetach(sink.global);
                 }
                 _ = sink.onFinishedBuffering(sink.ctx, bytes, null, true);
                 return;
@@ -1594,6 +1596,7 @@ if ((!stream.tryLockNative(sink.global))) {
                     _ = log("byte stream has_received_last_chunk {}", .{ bytes.len });
                     _ = sink.onFinishedBuffering(sink.ctx, bytes, null, false);
                     _ = stream.done(sink.global);
+                    _ = stream.forceDetach(sink.global);
                     return;
                 }
                 _ = byte_stream_pipe: {

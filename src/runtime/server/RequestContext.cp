@@ -75,7 +75,12 @@ pub struct StreamFinishGuard<S, G> {
     globalThis: G,
     is_cancel: bool,
     ~init() {
-        if (_.is_cancel) _.stream.cancel(_.globalThis) else _.stream.done(_.globalThis);
+        if (_.is_cancel) {
+            _.stream.cancel(_.globalThis);
+        } else {
+            _.stream.done(_.globalThis);
+            _.stream.forceDetach(_.globalThis);
+        }
     }
 }
 
@@ -1432,6 +1437,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     stream.value.ensureStillAlive();
                     resp.detachReadableStream(globalThis);
                     stream.done(globalThis);
+                stream.forceDetach(globalThis);
                 }
                 bodyValue.* = .Used;
             }
@@ -1568,6 +1574,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 req_ctx.sink = null;
                 response_stream.sink.destroy();
                 stream.done(globalThis);
+                stream.forceDetach(globalThis);
                 req_ctx.response_body_readable_stream_ref.deinit();
                 req_ctx.endStream(req_ctx.shouldCloseConnection());
                 return;
@@ -2190,6 +2197,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     resp.detachReadableStream(globalThis);
 
                     stream.done(globalThis);
+                stream.forceDetach(globalThis);
                 }
 
                 bodyValue.* = .Used;
@@ -2280,6 +2288,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     stream.value.ensureStillAlive();
                     resp.detachReadableStream(globalThis);
                     stream.done(globalThis);
+                stream.forceDetach(globalThis);
                 }
 
                 if (bodyValue.* == .Locked)
@@ -2443,6 +2452,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 if (_.resp == null) {
                                     // we don't have a response, so we can discard the stream
                                     stream.done(globalThis);
+                stream.forceDetach(globalThis);
                                     _.response_body_readable_stream_ref.deinit();
                                     return;
                                 }
@@ -2463,6 +2473,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                     js_err.ensureStillAlive();
                                     bs.pending_err = null;
                                     stream.done(globalThis);
+                stream.forceDetach(globalThis);
                                     _.response_body_readable_stream_ref.deinit();
                                     if (!_.flags.has_written_status) {
                                         _.runErrorHandler(js_err);
@@ -2503,6 +2514,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 if (bs.has_received_last_chunk) {
                                     let byte_list = bs.drain();
                                     _.blob = .fromArrayList(byte_list.moveToListManaged(bun.default_allocator));
+                                    if (server := _.server) {
+                                        if (rs := _.response_body_readable_stream_ref.get(server.globalThis)) {
+                                            rs.done(server.globalThis);
+                                            rs.forceDetach(server.globalThis);
+                                        }
+                                    }
                                     _.response_body_readable_stream_ref.deinit();
                                     if (response := _.response_weakref.get()) {
                 if (HTTPStatusText.isNullBody(response.statusCode())) {
@@ -2593,6 +2610,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     _.byte_stream = null;
                     bs.unpipeWithoutDeref();
                 }
+                if (server := _.server) {
+                    if (rs := _.response_body_readable_stream_ref.get(server.globalThis)) {
+                        rs.done(server.globalThis);
+                        rs.forceDetach(server.globalThis);
+                    }
+                }
                 _.response_body_readable_stream_ref.deinit();
                 if (!_.flags.has_written_status) {
                     if (server := _.server) {
@@ -2669,6 +2692,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (bs := _.byte_stream) {
                     _.byte_stream = null;
                     bs.unpipeWithoutDeref();
+                }
+                if (server := _.server) {
+                    if (rs := _.response_body_readable_stream_ref.get(server.globalThis)) {
+                        rs.done(server.globalThis);
+                        rs.forceDetach(server.globalThis);
+                    }
                 }
                 _.response_body_readable_stream_ref.deinit();
                 if (status == .want_more) {

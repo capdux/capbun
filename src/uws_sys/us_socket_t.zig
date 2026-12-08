@@ -142,6 +142,10 @@ pub fn pause(self: *us_socket_t) void {
             _ = us_socket_pause(self);
     }
 
+pub fn resolveSNI(self: *us_socket_t, ssl_ctx: ?*anyopaque, failed: bool) void {
+            _ = us_internal_ssl_sni_resolve(self, ssl_ctx, @intFromBool(failed));
+    }
+
 pub fn resumeSocket(self: *us_socket_t) void {
             _ = us_socket_resume(self);
     }
@@ -317,6 +321,8 @@ extern "c" fn us_socket_pause(s: *us_socket_t) callconv(.c) void;
 extern "c" fn us_socket_resume(s: *us_socket_t) callconv(.c) void;
 
 extern "c" fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32) callconv(.c) void;
+
+extern "c" fn us_internal_ssl_sni_resolve(s: *us_socket_t, ssl_ctx: ?*anyopaque, failed: i32) callconv(.c) void;
 
 extern "c" fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: ?*anyopaque) callconv(.c) ?*us_socket_t;
 

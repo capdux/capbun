@@ -471,6 +471,7 @@ pub fn endPipe(self: *@This(), err: ?JSValue) void {
                     _ = stream_.cancel(globalObject);
                 } else {
                     _ = stream_.done(globalObject);
+                    _ = stream_.forceDetach(globalObject);
                 }
                 var stream_prev = self.stream;
                 _ = &stream_prev;

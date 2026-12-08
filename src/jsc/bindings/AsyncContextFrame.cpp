@@ -104,10 +104,16 @@ extern "C" JSC::EncodedJSValue AsyncContextFrame__withAsyncContextIfNeeded(JSGlo
         return jsUndefined();                                                       \
     JSValue restoreAsyncContext;                                                    \
     InternalFieldTuple* asyncContextData = nullptr;                                 \
-    if (auto* wrapper = dynamicDowncast<AsyncContextFrame>(functionObject)) {       \
-        functionObject = uncheckedDowncast<JSC::JSObject>(wrapper->callback.get()); \
+    if (global->isAsyncContextTrackingEnabled()) {                                  \
         asyncContextData = global->m_asyncContextData.get();                        \
         restoreAsyncContext = asyncContextData->getInternalField(0);                \
+    }                                                                               \
+    if (auto* wrapper = dynamicDowncast<AsyncContextFrame>(functionObject)) {       \
+        functionObject = uncheckedDowncast<JSC::JSObject>(wrapper->callback.get()); \
+        if (!asyncContextData) {                                                    \
+            asyncContextData = global->m_asyncContextData.get();                    \
+            restoreAsyncContext = asyncContextData->getInternalField(0);            \
+        }                                                                           \
         asyncContextData->putInternalField(vm, 0, wrapper->context.get());          \
     }                                                                               \
     auto result = JSC::profiledCall(__VA_ARGS__);                                   \

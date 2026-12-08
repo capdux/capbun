@@ -24,6 +24,10 @@ struct cpp {
     }
 }
 
+@c {
+    fn us_ssl_ctx_ensure_private_cert_store(ctx: *BoringSSL.SSL_CTX): (*BoringSSL.X509_STORE)?;
+}
+
 fn extractEcdhCurve(global: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError!(([:0]const u8)?) {
     if (!opts.isObject()) return null;
     const ecdh_val = (opts.getTruthy(global, "ecdhCurve")?) ?? return null;
@@ -52,6 +56,7 @@ fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketCon
         return global.throwValue(e.toJS(global));
     }
     const ctx = ctx_opt.?;
+    let final_digest = d;
     if (curve := ecdh_curve) {
         if (BoringSSL.SSL_CTX_set1_groups_list(ctx, curve.ptr) != 1) {
             const clear_err = BoringSSL.ERR_clear_error;
@@ -59,8 +64,13 @@ fn createWithDigestAndCurve(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketCon
             BoringSSL.SSL_CTX_free(ctx);
             return global.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
         }
+        let hasher = bun.sha.Hashers.SHA256.init();
+        hasher.update(&final_digest);
+        hasher.update(curve);
+        hasher.final(&final_digest);
     }
-    return bun.new(SecureContext, { ctx: ctx, digest: d, extra_memory: ctx_opts.approxCertBytes() + ssl_ctx_base_cost, shared: use_cache });
+    * = BoringSSL.SSL_CTX_set_session_id_context(ctx, &final_digest, final_digest.len);
+    return bun.new(SecureContext, { ctx: ctx, digest: final_digest, extra_memory: ctx_opts.approxCertBytes() + ssl_ctx_base_cost, shared: use_cache });
 }
 fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.BunSocketContextOptions, d: [32]u8): bun.JSError!*SecureContext {
     return createWithDigestAndCurve(global, ctx_opts, d, null, true);
@@ -141,7 +151,7 @@ fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.Bun
         }
 
         if (bytes.len == 0) return .js_undefined;
-        const store = BoringSSL.SSL_CTX_get_cert_store(_.ctx) ?? return .js_undefined;
+        const store = us_ssl_ctx_ensure_private_cert_store(_.ctx) ?? return .js_undefined;
         const bio = BoringSSL.BIO_new_mem_buf(bytes.ptr, @intCast(bytes.len));
         if (bio == null) return global.throwOutOfMemory();
         defer * = BoringSSL.BIO_free(bio);
@@ -151,6 +161,11 @@ fn createWithDigest(global: *jsc.JSGlobalObject, ctx_opts: uws.SocketContext.Bun
             * = BoringSSL.X509_STORE_add_cert(store, x);
         }
         const clear_err = BoringSSL.ERR_clear_error; clear_err();
+        let hasher = bun.sha.Hashers.SHA256.init();
+        hasher.update(&_.digest);
+        hasher.update(bytes);
+        hasher.final(&_.digest);
+        * = BoringSSL.SSL_CTX_set_session_id_context(_.ctx, &_.digest, _.digest.len);
         return .js_undefined;
     }
 

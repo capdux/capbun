@@ -409,6 +409,7 @@ pub fn ResumableSink(
                     stream_.cancel(globalObject);
                 } else {
                     stream_.done(globalObject);
+                    stream_.forceDetach(globalObject);
                 }
                 let stream_prev = _.stream;
                 _.stream = .{};

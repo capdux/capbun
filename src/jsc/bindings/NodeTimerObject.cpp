@@ -23,11 +23,17 @@ static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue call
 
     JSValue restoreAsyncContext {};
     JSC::InternalFieldTuple* asyncContextData = nullptr;
+    if (globalObject->isAsyncContextTrackingEnabled()) {
+        asyncContextData = globalObject->m_asyncContextData.get();
+        restoreAsyncContext = asyncContextData->getInternalField(0);
+    }
 
     if (auto* wrapper = dynamicDowncast<AsyncContextFrame>(callbackValue)) {
         callbackValue = wrapper->callback.get();
-        asyncContextData = globalObject->m_asyncContextData.get();
-        restoreAsyncContext = asyncContextData->getInternalField(0);
+        if (!asyncContextData) {
+            asyncContextData = globalObject->m_asyncContextData.get();
+            restoreAsyncContext = asyncContextData->getInternalField(0);
+        }
         asyncContextData->putInternalField(vm, 0, wrapper->context.get());
     }
 
@@ -38,6 +44,9 @@ static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue call
         auto callData = JSC::getCallData(callbackValue);
         if (callData.type == CallData::Type::None) {
             Bun__reportUnhandledError(globalObject, JSValue::encode(createNotAFunctionError(globalObject, callbackValue)));
+            if (asyncContextData) {
+                asyncContextData->putInternalField(vm, 0, restoreAsyncContext);
+            }
             return true;
         }
 

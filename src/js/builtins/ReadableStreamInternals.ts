@@ -1481,12 +1481,24 @@ export function onCancelDirectStream(controller, reason) {
   var cancelResult;
   var cancelMethod = controller._cancelMethod;
   if (cancelMethod) {
+    var asyncContext = controller._cancelAsyncContext;
+    controller._cancelAsyncContext = undefined;
+    var prev;
+    if (asyncContext) {
+      prev = $getInternalField($asyncContext, 0);
+      $putInternalField($asyncContext, 0, asyncContext);
+    }
     try {
       cancelResult = cancelMethod.$call(controller.$underlyingSource, reason);
     } catch (e) {
       cancelResult = Promise.$reject(e);
+    } finally {
+      if (asyncContext) {
+        $putInternalField($asyncContext, 0, prev);
+      }
     }
   }
+  controller._cancelAsyncContext = undefined;
   $clearDirectStreamMethods(controller);
 
   var sink = controller.$sink;
@@ -2175,6 +2187,7 @@ export function readableStreamCancel(stream: ReadableStream, reason: any) {
     start_();
   }
 
+  const directAsyncContext = $getByIdDirectPrivate(stream, "asyncContext");
   const currentState = $getByIdDirectPrivate(stream, "state");
   if (currentState !== $streamClosed && currentState !== $streamErrored) {
     $readableStreamClose(stream, false);
@@ -2182,6 +2195,10 @@ export function readableStreamCancel(stream: ReadableStream, reason: any) {
 
   const controller = $getByIdDirectPrivate(stream, "readableStreamController");
   if (controller === null) return Promise.$resolve();
+
+  if (controller.$cancel === $onCancelDirectStream) {
+    controller._cancelAsyncContext = directAsyncContext;
+  }
 
   const cancel = controller.$cancel;
   if (cancel) return cancel(controller, reason).$then(function () {});

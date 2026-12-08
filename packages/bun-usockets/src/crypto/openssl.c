@@ -124,6 +124,7 @@ static int us_ctx_cache_ex_idx = -1;
 static int us_ssl_reneg_state_idx = -1;
 static int us_ssl_listener_ex_idx = -1;
 static int us_ssl_sni_ex_idx = -1;
+static int us_ssl_socket_ex_idx = -1;
 static int us_ssl_session_sink_idx = -1;
 static int us_ssl_spill_ex_idx = -1;
 #ifdef _WIN32
@@ -201,6 +202,7 @@ extern void bun_ssl_ctx_cache_on_free(void *parent, void *ptr, CRYPTO_EX_DATA *a
 struct us_sni_tree_t {
   void *tree;
   int refs;
+  void (*on_server_name)(struct us_socket_t *, const char *hostname);
 };
 
 static void sni_node_destructor(void *user);
@@ -222,6 +224,7 @@ static void us_ex_idx_init(void) {
   us_ssl_reneg_state_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_reneg_state_free);
   us_ssl_listener_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
   us_ssl_sni_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, sni_ex_free);
+  us_ssl_socket_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
   us_ssl_session_sink_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_session_sink_free);
   us_ssl_spill_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_spill_free);
 }
@@ -624,6 +627,7 @@ end:
 static int us_verify_callback(int preverify_ok, X509_STORE_CTX *ctx) {
   SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
   if (ssl &&
+      us_ssl_socket_ex_idx >= 0 && SSL_get_ex_data(ssl, us_ssl_socket_ex_idx) != NULL &&
       (SSL_get_verify_mode(ssl) & SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0 &&
       !preverify_ok) {
     BIO *wbio = SSL_get_wbio(ssl);
@@ -1399,6 +1403,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
     SSL_set_renegotiate_mode(ssl, ssl_renegotiate_never);
     /* sni_cb recovers ls per-SSL — never via the shared SSL_CTX. */
     us_ex_idx_ensure();
+    SSL_set_ex_data(ssl, us_ssl_socket_ex_idx, s);
     SSL_set_ex_data(ssl, us_ssl_listener_ex_idx, listener);
     if (listener && listener->sni) {
       listener->sni->refs++;
@@ -1418,6 +1423,8 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_received_eof = 0;
   s->ssl_has_spill = 0;
   s->ssl_shutdown_pending = 0;
+  s->ssl_sni_state = 0;
+  s->ssl_sni_selected = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1425,6 +1432,9 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     if (s->ssl_io_depth > 0) {
       s->ssl_detach_pending = 1;
       return;
+    }
+    if (us_ssl_socket_ex_idx >= 0) {
+      SSL_set_ex_data(s_ssl(s), us_ssl_socket_ex_idx, NULL);
     }
     SSL_free(s_ssl(s));
     s->ssl = NULL;
@@ -1503,7 +1513,7 @@ struct us_bun_verify_error_t us_ssl_socket_verify_error_from_ssl(SSL *ssl) {
 }
 
 struct us_bun_verify_error_t us_internal_ssl_verify_error(struct us_socket_t *s) {
-  if (!s->ssl || !s_ssl(s) || us_socket_is_closed(s) || us_internal_ssl_is_shut_down(s)) {
+  if (!s->ssl || !s_ssl(s) || us_socket_is_closed(s)) {
     return (struct us_bun_verify_error_t){.error = 0, .code = NULL, .reason = NULL};
   }
   return us_ssl_socket_verify_error_from_ssl(s_ssl(s));
@@ -1702,7 +1712,7 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     return;
   }
 
-  if (us_socket_is_closed(s) || us_internal_ssl_is_shut_down(s) ||
+  if (us_socket_is_closed(s) ||
       (s_ssl(s) && SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
     ssl_trigger_handshake(s, 0);
     return;
@@ -1724,6 +1734,10 @@ static void ssl_update_handshake(struct us_socket_t *s) {
 
   if (result <= 0) {
     int err = SSL_get_error(s_ssl(s), result);
+    if (err == SSL_ERROR_PENDING_CERTIFICATE) {
+      s->ssl_handshake_state = HANDSHAKE_PENDING;
+      return;
+    }
     if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
       unsigned long ssl_err = ERR_peek_error();
       if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
@@ -1740,13 +1754,17 @@ static void ssl_update_handshake(struct us_socket_t *s) {
         us_dispatch_handshake(s, 0, verify_error);
         return;
       }
-      if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
-          us_internal_ssl_verify_error(s).error == 0) {
-        ssl_dispatch_protocol_error(s, ssl_err);
-        if (ssl_gone(s)) return;
-        ssl_flush_write_bio(s);
-        ssl_close(s, 0, NULL);
-        return;
+      if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL) {
+        X509 *peer_cert = SSL_get_peer_certificate(s_ssl(s));
+        int has_cert_err = peer_cert != NULL && us_internal_ssl_verify_error(s).error != 0;
+        if (peer_cert) X509_free(peer_cert);
+        if (!has_cert_err) {
+          ssl_dispatch_protocol_error(s, ssl_err);
+          if (ssl_gone(s)) return;
+          ssl_flush_write_bio(s);
+          ssl_close(s, 0, NULL);
+          return;
+        }
       }
       ssl_trigger_handshake(s, 0);
       return;
@@ -1902,7 +1920,8 @@ restart:
 
     if (just_read <= 0) {
       int err = SSL_get_error(s_ssl(s), just_read);
-      if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
+      if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE &&
+          err != SSL_ERROR_PENDING_CERTIFICATE) {
         if (err == SSL_ERROR_WANT_RENEGOTIATE) {
           if (s->ssl_handshake_state == HANDSHAKE_PENDING) {
             ssl_trigger_handshake(s, 1);
@@ -2003,6 +2022,7 @@ restart:
         return NULL;
       } else {
         if (err == SSL_ERROR_WANT_WRITE) s->ssl_read_wants_write = 1;
+        if (err == SSL_ERROR_PENDING_CERTIFICATE) break;
 
         /* If the BIO still has unread ciphertext at this point, the TLS
          * framing is broken — close. */
@@ -2227,11 +2247,54 @@ static struct us_sni_tree_t *us_sni_tree_new(void) {
   struct us_sni_tree_t *sni = us_malloc(sizeof(struct us_sni_tree_t));
   sni->tree = sni_new();
   sni->refs = 1;
+  sni->on_server_name = NULL;
   return sni;
 }
 
-static struct sni_node_t *resolve_listener_ctx(struct us_listen_socket_t *ls, const char *hostname) {
-  if (!ls->sni) return NULL;
+enum {
+  SNI_STATE_NONE = 0,
+  SNI_STATE_PENDING = 1,
+  SNI_STATE_DONE = 2,
+  SNI_STATE_ERROR = 3,
+};
+
+static void apply_sni_ctx(SSL *ssl, SSL_CTX *ctx) {
+  SSL_set_SSL_CTX(ssl, ctx);
+  SSL_set_verify(ssl, SSL_CTX_get_verify_mode(ctx),
+                 SSL_CTX_get_verify_callback(ctx));
+  STACK_OF(X509_NAME) *ca_list = SSL_CTX_get_client_CA_list(ctx);
+  if (ca_list) {
+    SSL_set_client_CA_list(ssl, SSL_dup_CA_list(ca_list));
+  }
+}
+
+static enum ssl_select_cert_result_t select_cert_cb(const SSL_CLIENT_HELLO *client_hello) {
+  SSL *ssl = client_hello ? client_hello->ssl : NULL;
+  if (!ssl) return ssl_select_cert_success;
+
+  struct us_socket_t *s = (us_ssl_socket_ex_idx >= 0)
+      ? (struct us_socket_t *)SSL_get_ex_data(ssl, us_ssl_socket_ex_idx)
+      : NULL;
+  if (!s) return ssl_select_cert_success;
+
+  if (s->ssl_sni_state == SNI_STATE_DONE) return ssl_select_cert_success;
+  if (s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_error;
+  if (s->ssl_sni_state == SNI_STATE_PENDING) return ssl_select_cert_retry;
+
+  struct us_sni_tree_t *sni = (us_ssl_sni_ex_idx >= 0)
+      ? (struct us_sni_tree_t *)SSL_get_ex_data(ssl, us_ssl_sni_ex_idx)
+      : NULL;
+  if (!sni || !sni->on_server_name) {
+    s->ssl_sni_state = SNI_STATE_DONE;
+    return ssl_select_cert_success;
+  }
+
+  const char *hostname = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
+  if (!hostname || !hostname[0]) {
+    s->ssl_sni_state = SNI_STATE_DONE;
+    return ssl_select_cert_success;
+  }
+
   char host_buf[256];
   size_t host_len = strlen(hostname);
   const char *safe_hostname = hostname;
@@ -2239,29 +2302,39 @@ static struct sni_node_t *resolve_listener_ctx(struct us_listen_socket_t *ls, co
     memcpy(host_buf, hostname, host_len + 1);
     safe_hostname = host_buf;
   }
-  if (ls->on_server_name) {
-    ls->on_server_name(ls, safe_hostname);
+
+  s->ssl_sni_state = SNI_STATE_PENDING;
+  sni->on_server_name(s, safe_hostname);
+
+  if (ssl_gone(s) || s->ssl_sni_state == SNI_STATE_ERROR) return ssl_select_cert_error;
+  if (s->ssl_sni_state == SNI_STATE_DONE) return ssl_select_cert_success;
+  return ssl_select_cert_retry;
+}
+
+void us_internal_ssl_sni_resolve(struct us_socket_t *s, SSL_CTX *ctx, int failed) {
+  if (!s || !s->ssl || us_socket_is_closed(s) || s->ssl_detach_pending) return;
+  s->ssl_sni_state = failed ? SNI_STATE_ERROR : SNI_STATE_DONE;
+  if (!failed && ctx) {
+    apply_sni_ctx(s_ssl(s), ctx);
+    s->ssl_sni_selected = 1;
   }
-  if (!ls->sni) return NULL;
-  return (struct sni_node_t *)sni_find(ls->sni->tree, safe_hostname);
+  if (s->ssl_io_depth == 0) {
+    ssl_set_loop_data(s);
+    ssl_update_handshake(s);
+  }
 }
 
 static int sni_cb(SSL *ssl, int *al, void *arg) {
   (void)arg;
-  if (!ssl || us_ssl_listener_ex_idx < 0) return SSL_TLSEXT_ERR_NOACK;
-  /* The listener is per-SSL (set at accept), not the CTX-level arg — the
-   * SSL_CTX is shared and may outlive any one listener. */
-  struct us_listen_socket_t *ls =
-      (struct us_listen_socket_t *)SSL_get_ex_data(ssl, us_ssl_listener_ex_idx);
-  BIO *rbio = ls ? SSL_get_rbio(ssl) : NULL;
-  struct loop_ssl_data *loop_ssl_data = rbio ? (struct loop_ssl_data *)BIO_get_data(rbio) : NULL;
-  struct us_socket_t *s = loop_ssl_data ? loop_ssl_data->ssl_socket : NULL;
+  if (!ssl) return SSL_TLSEXT_ERR_NOACK;
+  struct us_socket_t *s = (us_ssl_socket_ex_idx >= 0)
+      ? (struct us_socket_t *)SSL_get_ex_data(ssl, us_ssl_socket_ex_idx)
+      : NULL;
+  if (s && s->ssl_sni_selected) return SSL_TLSEXT_ERR_OK;
   const char *hostname = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
   if (hostname && hostname[0]) {
     struct sni_node_t *node = NULL;
-    if (ls) {
-      node = resolve_listener_ctx(ls, hostname);
-    } else if (us_ssl_sni_ex_idx >= 0) {
+    if (us_ssl_sni_ex_idx >= 0) {
       struct us_sni_tree_t *sni =
           (struct us_sni_tree_t *)SSL_get_ex_data(ssl, us_ssl_sni_ex_idx);
       if (sni) {
@@ -2273,13 +2346,7 @@ static int sni_cb(SSL *ssl, int *al, void *arg) {
       return SSL_TLSEXT_ERR_ALERT_FATAL;
     }
     if (node) {
-      SSL_set_SSL_CTX(ssl, node->ctx);
-      SSL_set_verify(ssl, SSL_CTX_get_verify_mode(node->ctx),
-                     SSL_CTX_get_verify_callback(node->ctx));
-      STACK_OF(X509_NAME) *ca_list = SSL_CTX_get_client_CA_list(node->ctx);
-      if (ca_list) {
-        SSL_set_client_CA_list(ssl, SSL_dup_CA_list(ca_list));
-      }
+      apply_sni_ctx(ssl, node->ctx);
     }
   }
   return SSL_TLSEXT_ERR_OK;
@@ -2334,12 +2401,28 @@ void *us_listen_socket_find_server_name_userdata(struct us_listen_socket_t *ls,
 }
 
 void us_listen_socket_on_server_name(struct us_listen_socket_t *ls,
-                                     void (*cb)(struct us_listen_socket_t *, const char *)) {
+                                     void (*cb)(struct us_socket_t *, const char *)) {
   ls->on_server_name = cb;
   if (ls->ssl_ctx && !ls->sni) {
     ls->sni = us_sni_tree_new();
     SSL_CTX_set_tlsext_servername_callback(ls->ssl_ctx, sni_cb);
   }
+  if (ls->sni) {
+    ls->sni->on_server_name = cb;
+  }
+  if (ls->ssl_ctx) {
+    SSL_CTX_set_select_certificate_cb(ls->ssl_ctx, select_cert_cb);
+  }
+}
+
+X509_STORE *us_ssl_ctx_ensure_private_cert_store(SSL_CTX *ctx) {
+  if (!ctx) return NULL;
+  X509_STORE *store = SSL_CTX_get_cert_store(ctx);
+  if (!store || store == us_get_shared_default_ca_store()) {
+    store = us_get_default_ca_store();
+    if (store) SSL_CTX_set_cert_store(ctx, store);
+  }
+  return store;
 }
 
 void *us_socket_server_name_userdata(struct us_socket_t *s) {

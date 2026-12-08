@@ -190,7 +190,7 @@ const jsc = {
     minor: 4,
   },
   domains: jscJSONFile.domains
-    .filter(a => a.debuggableTypes?.includes?.("javascript"))
+    .filter(a => a.debuggableTypes?.includes?.("javascript") && a.domain !== "File" && a.domain !== "Process")
     .sort((a, b) => a.domain.localeCompare(b.domain)),
 };
 write("jsc/protocol.json", JSON.stringify(jsc, null, 2));

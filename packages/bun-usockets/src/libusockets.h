@@ -366,7 +366,9 @@ void us_listen_socket_remove_server_name(struct us_listen_socket_t *ls,
 void *us_listen_socket_find_server_name_userdata(struct us_listen_socket_t *ls,
     const char *hostname_pattern) nonnull_fn_decl;
 void us_listen_socket_on_server_name(struct us_listen_socket_t *ls,
-    void (*cb)(struct us_listen_socket_t *, const char *hostname)) nonnull_fn_decl;
+    void (*cb)(struct us_socket_t *, const char *hostname)) nonnull_fn_decl;
+void us_internal_ssl_sni_resolve(us_socket_r s, struct ssl_ctx_st *ctx, int failed);
+struct x509_store_st *us_ssl_ctx_ensure_private_cert_store(struct ssl_ctx_st *ctx);
 void *us_socket_server_name_userdata(us_socket_r s);
 
 /* ── Connect ──────────────────────────────────────────────────────────────

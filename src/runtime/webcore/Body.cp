@@ -1404,6 +1404,7 @@ pub struct ValueBufferer {
             let strong_ref = jsc.Strong.Optional.create(js_err, sink.global);
             if (rs := sink.readable_stream_ref.get(sink.global)) {
                 rs.done(sink.global);
+                rs.forceDetach(sink.global);
             }
             sink.onFinishedBuffering(sink.ctx, "", { JSValue: strong_ref }, true);
             return;
@@ -1417,6 +1418,7 @@ pub struct ValueBufferer {
             log("onStreamPipe done {}", .{bytes.len});
             if (rs := sink.readable_stream_ref.get(sink.global)) {
                 rs.done(sink.global);
+                rs.forceDetach(sink.global);
             }
             sink.onFinishedBuffering(sink.ctx, bytes, null, true);
             return;
@@ -1616,6 +1618,7 @@ pub struct ValueBufferer {
                         sink.onFinishedBuffering(sink.ctx, bytes, null, false);
                         // is safe to detach here because we're not going to receive any more data
                         stream.done(sink.global);
+                        stream.forceDetach(sink.global);
                         return;
                     }
 

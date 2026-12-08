@@ -3,7 +3,7 @@ import { SocketGroup } from "./SocketGroup.cp";
 import { us_socket_t } from "./us_socket_t.cp";
 import { SocketHandler } from "./socket.cp";
 
-pub type OnServerNameFn = @c fn (*ListenSocket, cstr);
+pub type OnServerNameFn = @c fn (*us_socket_t, cstr);
 pub type OptOnServerNameCb = OnServerNameFn?;
 
 @c {

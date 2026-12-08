@@ -236,6 +236,7 @@ pub fn __cp_deinit(self: *@This()) void {
                     _ = self.stream.cancel(self.globalThis);
                 } else {
                     _ = self.stream.done(self.globalThis);
+                    _ = self.stream.forceDetach(self.globalThis);
                 }
         }
     };
@@ -1658,6 +1659,7 @@ pub fn handleStreamEnd(ctx_ptr: *anyopaque) void {
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = resp.detachReadableStream(globalThis);
                     _ = stream.done(globalThis);
+                    _ = stream.forceDetach(globalThis);
                 }
                 bodyValue.* = .Used;
             }
@@ -1771,6 +1773,7 @@ pub fn doRenderStream(pair: *StreamPair) void {
                 req_ctx.sink = null;
                 _ = response_stream.sink.destroy();
                 _ = stream.done(globalThis);
+                _ = stream.forceDetach(globalThis);
                 _ = req_ctx.response_body_readable_stream_ref.deinit();
                 _ = req_ctx.endStream(req_ctx.shouldCloseConnection());
                 return;
@@ -2360,6 +2363,7 @@ pub fn handleResolveStream(req: *RequestContext) void {
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = resp.detachReadableStream(globalThis);
                     _ = stream.done(globalThis);
+                    _ = stream.forceDetach(globalThis);
                 }
                 bodyValue.* = .Used;
             }
@@ -2450,6 +2454,7 @@ pub fn handleRejectStream(req: *@This(), globalThis: *jsc.JSGlobalObject, err: J
                     _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
                     _ = resp.detachReadableStream(globalThis);
                     _ = stream.done(globalThis);
+                    _ = stream.forceDetach(globalThis);
                 }
                 if ((bodyValue.* == .Locked)) {
                     bodyValue.* = .Used;
@@ -2597,6 +2602,7 @@ if (self.resp) |resp| {
 .Bytes => |bs| {
 if ((self.resp == null)) {
                     _ = stream.done(globalThis);
+                    _ = stream.forceDetach(globalThis);
                     _ = self.response_body_readable_stream_ref.deinit();
                     return;
                 }
@@ -2619,6 +2625,7 @@ if ((self.resp == null)) {
                     _ = js_err.ensureStillAlive();
                     bs.pending_err = null;
                     _ = stream.done(globalThis);
+                    _ = stream.forceDetach(globalThis);
                     _ = self.response_body_readable_stream_ref.deinit();
                     if ((!self.flags.has_written_status)) {
                         _ = self.runErrorHandler(js_err);
@@ -2665,6 +2672,14 @@ if ((self.resp == null)) {
                     var byte_list = bs.drain();
                     _ = &byte_list;
                     self.blob = .fromArrayList(byte_list.moveToListManaged(bun.default_allocator));
+                    if (self.server) |server| {
+                        _ = &server;
+                        if (self.response_body_readable_stream_ref.get(server.globalThis)) |rs| {
+                            _ = &rs;
+                            _ = rs.done(server.globalThis);
+                            _ = rs.forceDetach(server.globalThis);
+                        }
+                    }
                     _ = self.response_body_readable_stream_ref.deinit();
                     if (self.response_weakref.get()) |response| {
                         _ = &response;
@@ -2757,6 +2772,14 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                     self.byte_stream = null;
                     _ = bs.unpipeWithoutDeref();
                 }
+                if (self.server) |server| {
+                    _ = &server;
+                    if (self.response_body_readable_stream_ref.get(server.globalThis)) |rs| {
+                        _ = &rs;
+                        _ = rs.done(server.globalThis);
+                        _ = rs.forceDetach(server.globalThis);
+                    }
+                }
                 _ = self.response_body_readable_stream_ref.deinit();
                 if ((!self.flags.has_written_status)) {
                     if (self.server) |server| {
@@ -2834,6 +2857,14 @@ pub fn onPipe(self: *@This(), stream: jsc.WebCore.streams.Result, allocator: std
                     _ = &bs;
                     self.byte_stream = null;
                     _ = bs.unpipeWithoutDeref();
+                }
+                if (self.server) |server| {
+                    _ = &server;
+                    if (self.response_body_readable_stream_ref.get(server.globalThis)) |rs| {
+                        _ = &rs;
+                        _ = rs.done(server.globalThis);
+                        _ = rs.forceDetach(server.globalThis);
+                    }
                 }
                 _ = self.response_body_readable_stream_ref.deinit();
                 if ((status == .want_more)) {

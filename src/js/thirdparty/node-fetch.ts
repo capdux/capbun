@@ -313,6 +313,28 @@ async function fetch(
       if (tlsOpts.cert !== undefined) tlsOpts.cert = unwrapPem(tlsOpts.cert);
       if (tlsOpts.key !== undefined) tlsOpts.key = unwrapPem(tlsOpts.key);
       if (tlsOpts.crl !== undefined) tlsOpts.crl = unwrapPem(tlsOpts.crl);
+      if (tlsOpts.pfx !== undefined) {
+        const parsePFX = $newCppFunction("NodeTLS.cpp", "parsePFX", 2);
+        const pfxList = $isArray(tlsOpts.pfx) ? tlsOpts.pfx : [tlsOpts.pfx];
+        const certs = tlsOpts.cert !== undefined ? ($isArray(tlsOpts.cert) ? [...tlsOpts.cert] : [tlsOpts.cert]) : [];
+        const keys = tlsOpts.key !== undefined ? ($isArray(tlsOpts.key) ? [...tlsOpts.key] : [tlsOpts.key]) : [];
+        const cas = tlsOpts.ca !== undefined ? ($isArray(tlsOpts.ca) ? [...tlsOpts.ca] : [tlsOpts.ca]) : [];
+        for (let i = 0; i < pfxList.length; i++) {
+          const entry = pfxList[i];
+          if (!entry) continue;
+          const isObj = $isObject(entry) && "buf" in entry;
+          const buf = isObj ? entry.buf : entry;
+          const pass = isObj && typeof entry.passphrase === "string" ? entry.passphrase : tlsOpts.passphrase;
+          const parsed = parsePFX(buf, pass);
+          if (parsed.cert) certs.push(parsed.cert);
+          if (parsed.key) keys.push(parsed.key);
+          if (parsed.ca?.length) cas.push(...parsed.ca);
+        }
+        if (certs.length) tlsOpts.cert = certs;
+        if (keys.length) tlsOpts.key = keys;
+        if (cas.length) tlsOpts.ca = cas;
+        delete tlsOpts.pfx;
+      }
       init = { ...init, tls: tlsOpts };
     }
   }

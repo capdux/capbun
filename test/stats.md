@@ -24,6 +24,13 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-08 Batch 1521–1541 实测新增转绿与复测归位（`debug` 实测，累计 `1,967` 绿 + `345` 冻结 = `2,312 / 2,339 (98.8%)`，剩余 `27`）**：
+  - `test/js/node/tls/node-tls-context.test.ts` (83 pass, 0 fail, `debug` ~25.97s)
+  - `test/cli/update_interactive_snapshots.test.ts` (3 pass, 0 fail, `debug` 3.81s)
+  - `test/js/node/process/process-stdin.test.ts` (22 pass, 0 fail, `debug` 12.73s)
+  - `test/js/node/url/url-canParse-whatwg.test.js` (2 pass, 0 fail, `--timeout 30000`, `debug` 22.69s)
+  - `test/js/bun/image/image-kernels.test.ts`、`test/js/bun/image/image.test.ts`、`test/js/bun/image/image-vs-sharp.test.ts` (含 `image-adversarial.test.ts` 合计 272 pass, 5 skip, 0 fail, `debug` 36.87s)
+  - （实测复验 0 fail 归档：`test/js/node/stream/web-stream-state.test.ts` 46/46、`test/js/node/perf_hooks/perf_hooks.test.ts` 17/17、`test/js/web/streams/readable-stream-terminal-barrier-release.test.ts` 2/2、`test/js/web/fetch/response.test.ts` 23/23、`test/js/web/fetch/fetch-connection-header.test.ts` 16/16、`test/js/sql/postgres-binary-array-bounds.test.ts` 7/7、`test/js/sql/postgres-infinity-date.test.ts` 14/14、`test/js/bun/util/open-in-editor-gc.test.ts` 5/5、`test/js/bun/net/socket-dns-error.test.ts` 29/29、`test/js/bun/net/socket-retention.test.ts` 7 pass/1 skip、`test/js/bun/shell/commands/mv.test.ts` 15 pass/1 skip、`test/js/bun/shell/commands/cp.test.ts` 11 pass/30 skip `--timeout 30000`、`test/js/bun/bun-object/deep-equals.test.ts` 46 pass/2 skip）
 - **2026-12-08 Batch 1180–1520 实测新增转绿与显式冻结（`debug` 实测，累计 `1,960` 绿 + `345` 冻结 = `2,305 / 2,339 (98.5%)`，剩余 `34`）**：
   - `test/js/bun/http/proxy-stress-concurrent.test.ts` (36 pass, 0 fail, `debug`)
   - `test/js/bun/http/proxy-stress-adversarial.test.ts` (0 fail, `debug`)

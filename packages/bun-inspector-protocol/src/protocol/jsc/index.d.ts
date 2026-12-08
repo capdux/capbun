@@ -1380,82 +1380,6 @@ export namespace JSC {
      */
     export type SetBlackboxBreakpointEvaluationsResponse = {};
   }
-  export namespace File {
-    /**
-     * File encoding format.
-     */
-    export type Encoding = "utf8" | "base64";
-    /**
-     * Content of a file with encoding information.
-     */
-    export type FileContent = {
-      /**
-       * The file content.
-       */
-      content: string;
-      /**
-       * The encoding used for the content.
-       */
-      encoding: Encoding;
-    };
-    /**
-     * Enables the File domain.
-     * @request `File.enable`
-     */
-    export type EnableRequest = {};
-    /**
-     * Enables the File domain.
-     * @response `File.enable`
-     */
-    export type EnableResponse = {};
-    /**
-     * Reads the content of a file.
-     * @request `File.read`
-     */
-    export type ReadRequest = {
-      /**
-       * Path to the file to read.
-       */
-      filePath: string;
-      /**
-       * Encoding format for the file content. Defaults to utf8.
-       */
-      encoding?: Encoding | undefined;
-    };
-    /**
-     * Reads the content of a file.
-     * @response `File.read`
-     */
-    export type ReadResponse = {
-      /**
-       * The file content with encoding information.
-       */
-      content: FileContent;
-    };
-    /**
-     * Writes content to a file.
-     * @request `File.write`
-     */
-    export type WriteRequest = {
-      /**
-       * Path to the file to write.
-       */
-      filePath: string;
-      /**
-       * Content to write to the file.
-       */
-      content: string;
-      /**
-       * Encoding format for the content. Defaults to utf8.
-       */
-      encoding?: Encoding | undefined;
-    };
-    /**
-     * Writes content to a file.
-     * @response `File.write`
-     */
-    export type WriteResponse = {};
-  }
   export namespace Heap {
     /**
      * Information about a garbage collection.
@@ -2102,140 +2026,6 @@ export namespace JSC {
        */
       argv: string[];
     };
-  }
-  export namespace Process {
-    /**
-     * Unique identifier for a spawned process.
-     */
-    export type ProcessId = number;
-    /**
-     * Process exit code.
-     */
-    export type ExitCode = number;
-    /**
-     * Environment variables as a flat array of key/value strings. [key1, value1, key2, value2, ...]
-     */
-    export type Environment = string[];
-    /**
-     * Command line arguments array.
-     */
-    export type Arguments = string[];
-    /**
-     * Fired when a process produces output on stdout or stderr.
-     * @event `Process.stdio`
-     */
-    export type StdioEvent = {
-      /**
-       * The stdio data from the process.
-       */
-      data: string;
-      /**
-       * Identifier of the process that produced the data.
-       */
-      processId: ProcessId;
-      /**
-       * The stdio stream that produced the data.
-       */
-      stream: number;
-    };
-    /**
-     * Fired when a spawned process exits.
-     * @event `Process.exited`
-     */
-    export type ExitedEvent = {
-      /**
-       * Identifier of the process that exited.
-       */
-      processId: ProcessId;
-      /**
-       * Exit code of the process.
-       */
-      exitCode: ExitCode;
-    };
-    /**
-     * Enables the Process domain.
-     * @request `Process.enable`
-     */
-    export type EnableRequest = {};
-    /**
-     * Enables the Process domain.
-     * @response `Process.enable`
-     */
-    export type EnableResponse = {};
-    /**
-     * Spawns a new process.
-     * @request `Process.spawn`
-     */
-    export type SpawnRequest = {
-      /**
-       * The command to execute.
-       */
-      command: string;
-      /**
-       * Command line arguments. Defaults to empty array.
-       */
-      argv?: Arguments | undefined;
-      /**
-       * Working directory for the process. Defaults to current working directory.
-       */
-      cwd?: string | undefined;
-      /**
-       * Environment variables for the process. If not specified, inherits from parent process.
-       */
-      env?: Environment | undefined;
-      /**
-       * Timeout in milliseconds after which the process will be killed. 0 means no timeout.
-       */
-      timeout?: number | undefined;
-    };
-    /**
-     * Spawns a new process.
-     * @response `Process.spawn`
-     */
-    export type SpawnResponse = {
-      /**
-       * Unique identifier for the spawned process.
-       */
-      processId: ProcessId;
-    };
-    /**
-     * Kills a spawned process.
-     * @request `Process.kill`
-     */
-    export type KillRequest = {
-      /**
-       * Identifier of the process to kill.
-       */
-      processId: ProcessId;
-      /**
-       * Signal to send to the process. Defaults to 'SIGTERM'.
-       */
-      signal?: string | undefined;
-    };
-    /**
-     * Kills a spawned process.
-     * @response `Process.kill`
-     */
-    export type KillResponse = {};
-    /**
-     * Writes data to a process's stdin.
-     * @request `Process.write`
-     */
-    export type WriteRequest = {
-      /**
-       * Identifier of the process to write to.
-       */
-      processId: ProcessId;
-      /**
-       * Data to write to the process's stdin.
-       */
-      data: string;
-    };
-    /**
-     * Writes data to a process's stdin.
-     * @response `Process.write`
-     */
-    export type WriteResponse = {};
   }
   export namespace Runtime {
     /**
@@ -3363,8 +3153,6 @@ export namespace JSC {
     "Inspector.inspect": Inspector.InspectEvent;
     "LifecycleReporter.reload": LifecycleReporter.ReloadEvent;
     "LifecycleReporter.error": LifecycleReporter.ErrorEvent;
-    "Process.stdio": Process.StdioEvent;
-    "Process.exited": Process.ExitedEvent;
     "Runtime.executionContextCreated": Runtime.ExecutionContextCreatedEvent;
     "ScriptProfiler.trackingStart": ScriptProfiler.TrackingStartEvent;
     "ScriptProfiler.trackingUpdate": ScriptProfiler.TrackingUpdateEvent;
@@ -3414,9 +3202,6 @@ export namespace JSC {
     "Debugger.evaluateOnCallFrame": Debugger.EvaluateOnCallFrameRequest;
     "Debugger.setShouldBlackboxURL": Debugger.SetShouldBlackboxURLRequest;
     "Debugger.setBlackboxBreakpointEvaluations": Debugger.SetBlackboxBreakpointEvaluationsRequest;
-    "File.enable": File.EnableRequest;
-    "File.read": File.ReadRequest;
-    "File.write": File.WriteRequest;
     "Heap.enable": Heap.EnableRequest;
     "Heap.disable": Heap.DisableRequest;
     "Heap.gc": Heap.GcRequest;
@@ -3435,10 +3220,6 @@ export namespace JSC {
     "LifecycleReporter.preventExit": LifecycleReporter.PreventExitRequest;
     "LifecycleReporter.stopPreventingExit": LifecycleReporter.StopPreventingExitRequest;
     "LifecycleReporter.getModuleGraph": LifecycleReporter.GetModuleGraphRequest;
-    "Process.enable": Process.EnableRequest;
-    "Process.spawn": Process.SpawnRequest;
-    "Process.kill": Process.KillRequest;
-    "Process.write": Process.WriteRequest;
     "Runtime.parse": Runtime.ParseRequest;
     "Runtime.evaluate": Runtime.EvaluateRequest;
     "Runtime.awaitPromise": Runtime.AwaitPromiseRequest;
@@ -3505,9 +3286,6 @@ export namespace JSC {
     "Debugger.evaluateOnCallFrame": Debugger.EvaluateOnCallFrameResponse;
     "Debugger.setShouldBlackboxURL": Debugger.SetShouldBlackboxURLResponse;
     "Debugger.setBlackboxBreakpointEvaluations": Debugger.SetBlackboxBreakpointEvaluationsResponse;
-    "File.enable": File.EnableResponse;
-    "File.read": File.ReadResponse;
-    "File.write": File.WriteResponse;
     "Heap.enable": Heap.EnableResponse;
     "Heap.disable": Heap.DisableResponse;
     "Heap.gc": Heap.GcResponse;
@@ -3526,10 +3304,6 @@ export namespace JSC {
     "LifecycleReporter.preventExit": LifecycleReporter.PreventExitResponse;
     "LifecycleReporter.stopPreventingExit": LifecycleReporter.StopPreventingExitResponse;
     "LifecycleReporter.getModuleGraph": LifecycleReporter.GetModuleGraphResponse;
-    "Process.enable": Process.EnableResponse;
-    "Process.spawn": Process.SpawnResponse;
-    "Process.kill": Process.KillResponse;
-    "Process.write": Process.WriteResponse;
     "Runtime.parse": Runtime.ParseResponse;
     "Runtime.evaluate": Runtime.EvaluateResponse;
     "Runtime.awaitPromise": Runtime.AwaitPromiseResponse;

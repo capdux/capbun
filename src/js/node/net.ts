@@ -62,6 +62,7 @@ const doConnect = $newZigFunction("node_net_binding.zig", "doConnect", 2);
 const guessHandleType = $newZigFunction("node_net_binding.zig", "guessHandleType", 1);
 
 const addServerName = $newZigFunction("Listener.zig", "jsAddServerName", 3);
+const resolveSNI = $newZigFunction("Listener.zig", "jsResolveSNI", 3);
 const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
 // tls.connect({ socket }) upgrade: hostname policy stays with this JS layer.
 const upgradeTLSDeferred = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeTLSDeferred", 2);
@@ -477,31 +478,27 @@ function SocketEmitEndNT(self, _err?) {
 }
 
 const ServerHandlers: SocketHandler<NetSocket> = {
-  serverName(server, servername) {
+  serverName(server, servername, socket) {
     const cb = (server as any)?._SNICallback;
-    if (typeof cb !== "function" || !servername) return undefined;
-    let selected: any = undefined;
+    if (typeof cb !== "function" || !servername) {
+      resolveSNI(socket, null, undefined);
+      return;
+    }
     let settled = false;
-    let failed: any = undefined;
     cb.$call(server, servername, (err, context) => {
       if (settled) return;
       settled = true;
       if (err) {
-        failed = err;
+        resolveSNI(socket, err, undefined);
         return;
       }
-      if (context == null) return;
-      const innerContext = typeof context === "object" ? context.context : undefined;
-      if (innerContext) {
-        selected = innerContext;
-      } else {
-        selected = context;
+      if (context == null) {
+        resolveSNI(socket, null, undefined);
+        return;
       }
+      const innerContext = typeof context === "object" ? context.context : undefined;
+      resolveSNI(socket, null, innerContext ?? context);
     });
-    if (failed !== undefined) {
-      return undefined;
-    }
-    return selected;
   },
   data(socket, buffer) {
     const { data: self } = socket;

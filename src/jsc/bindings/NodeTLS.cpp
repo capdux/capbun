@@ -11,6 +11,9 @@
 #include "openssl/bio.h"
 #include "openssl/ssl.h"
 #include "openssl/x509.h"
+#include "openssl/pkcs12.h"
+#include "openssl/pem.h"
+#include "openssl/err.h"
 #include "../../packages/bun-usockets/src/crypto/root_certs_header.h"
 
 namespace Bun {
@@ -203,6 +206,110 @@ JSC_DEFINE_HOST_FUNCTION(clearBlockedSPKIsForTesting, (JSC::JSGlobalObject * glo
 {
     us_clear_blocked_spkis_for_testing();
     return JSValue::encode(jsUndefined());
+}
+
+static WTF::String bioToWTFString(BIO* bio)
+{
+    char* data = nullptr;
+    long len = BIO_get_mem_data(bio, &data);
+    if (!data || len <= 0) return WTF::String();
+    return WTF::String::fromUTF8(std::span { data, static_cast<size_t>(len) });
+}
+
+JSC_DEFINE_HOST_FUNCTION(parsePFX, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue pfxVal = callFrame->argument(0);
+    JSValue passVal = callFrame->argument(1);
+
+    std::span<const uint8_t> bytes;
+    CString strStorage;
+    if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(pfxVal)) {
+        if (view->isDetached()) {
+            return ERR::INVALID_ARG_TYPE(scope, globalObject, "pfx buffer is detached"_s);
+        }
+        bytes = std::span { static_cast<const uint8_t*>(view->vector()), view->byteLength() };
+    } else if (auto* ab = dynamicDowncast<JSC::JSArrayBuffer>(pfxVal)) {
+        auto* impl = ab->impl();
+        if (!impl || impl->isDetached()) {
+            return ERR::INVALID_ARG_TYPE(scope, globalObject, "pfx buffer is detached"_s);
+        }
+        bytes = std::span { static_cast<const uint8_t*>(impl->data()), impl->byteLength() };
+    } else if (pfxVal.isString()) {
+        strStorage = pfxVal.toWTFString(globalObject).utf8();
+        RETURN_IF_EXCEPTION(scope, {});
+        bytes = std::span { reinterpret_cast<const uint8_t*>(strStorage.data()), strStorage.length() };
+    } else {
+        return ERR::INVALID_ARG_TYPE(scope, globalObject, "pfx must be a Buffer, TypedArray, ArrayBuffer, or string"_s);
+    }
+
+    CString passStorage;
+    const char* password = nullptr;
+    if (!passVal.isUndefinedOrNull()) {
+        passStorage = passVal.toWTFString(globalObject).utf8();
+        RETURN_IF_EXCEPTION(scope, {});
+        password = passStorage.data();
+    }
+
+    const uint8_t* ptr = bytes.data();
+    PKCS12* p12 = d2i_PKCS12(nullptr, &ptr, bytes.size());
+    if (!p12) {
+        ERR_clear_error();
+        return throwVMTypeError(globalObject, scope, "Unable to parse PFX/PKCS12 data"_s);
+    }
+
+    EVP_PKEY* pkey = nullptr;
+    X509* cert = nullptr;
+    STACK_OF(X509)* ca = nullptr;
+    int ok = PKCS12_parse(p12, password, &pkey, &cert, &ca);
+    PKCS12_free(p12);
+    if (ok != 1) {
+        unsigned long err = ERR_get_error();
+        ERR_clear_error();
+        const char* reason = err ? ERR_reason_error_string(err) : nullptr;
+        return throwVMError(globalObject, scope, createError(globalObject, reason ? WTF::String::fromUTF8(reason) : "Unable to parse PFX/PKCS12"_s));
+    }
+
+    auto* result = JSC::constructEmptyObject(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (pkey) {
+        BIO* bio = BIO_new(BIO_s_mem());
+        if (bio && PEM_write_bio_PrivateKey(bio, pkey, nullptr, nullptr, 0, nullptr, nullptr) == 1) {
+            result->putDirect(vm, Identifier::fromString(vm, "key"_s), JSC::jsString(vm, bioToWTFString(bio)));
+        }
+        if (bio) BIO_free(bio);
+        EVP_PKEY_free(pkey);
+    }
+
+    if (cert) {
+        BIO* bio = BIO_new(BIO_s_mem());
+        if (bio && PEM_write_bio_X509(bio, cert) == 1) {
+            result->putDirect(vm, Identifier::fromString(vm, "cert"_s), JSC::jsString(vm, bioToWTFString(bio)));
+        }
+        if (bio) BIO_free(bio);
+        X509_free(cert);
+    }
+
+    if (ca) {
+        size_t n = sk_X509_num(ca);
+        auto* caArray = JSC::constructEmptyArray(globalObject, nullptr, n);
+        RETURN_IF_EXCEPTION(scope, {});
+        for (size_t i = 0; i < n; i++) {
+            X509* c = sk_X509_value(ca, i);
+            BIO* bio = BIO_new(BIO_s_mem());
+            if (bio && c && PEM_write_bio_X509(bio, c) == 1) {
+                caArray->putDirectIndex(globalObject, i, JSC::jsString(vm, bioToWTFString(bio)));
+            }
+            if (bio) BIO_free(bio);
+        }
+        result->putDirect(vm, Identifier::fromString(vm, "ca"_s), caArray);
+        sk_X509_pop_free(ca, X509_free);
+    }
+
+    return JSValue::encode(result);
 }
 
 } // namespace Bun

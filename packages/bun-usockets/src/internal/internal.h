@@ -292,6 +292,8 @@ struct us_socket_t {
   unsigned char no_defer_eof_on_pause : 1;
   unsigned char ssl_has_spill : 1;
   unsigned char ssl_shutdown_pending : 1;
+  unsigned char ssl_sni_state : 2;
+  unsigned char ssl_sni_selected : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach
@@ -405,7 +407,7 @@ struct us_listen_socket_t {
   struct ssl_ctx_st *ssl_ctx;
   /* SNI hostname → {SSL_CTX*, user*} tree. Owned (refcounted). */
   struct us_sni_tree_t *sni;
-  void (*on_server_name)(struct us_listen_socket_t *, const char *hostname);
+  void (*on_server_name)(struct us_socket_t *, const char *hostname);
   unsigned int socket_ext_size;
   /* kind to stamp on accepted sockets. */
   unsigned char accept_kind;

@@ -762,6 +762,7 @@ pub fn run(self: *InvalidHostTask) void {
 };
 
 const OpaquePtrPtr = **anyopaque;
+const TLSSocketPtr = *TLSSocket;
 const Async = bun.Async;
 const Environment = bun.Environment;
 const Output = bun.Output;
@@ -1037,30 +1038,22 @@ pub fn syncSniVerifyState(default_ctx: ?*BoringSSL.SSL_CTX, sni_ctx: *BoringSSL.
         }
 }
 
-pub fn onServerNameCallback(ls: *uws.ListenSocket, hostname: [*:0]const u8) callconv(.c) void {
-        const listener = ls.group().owner(Listener);
+pub fn onServerNameCallback(raw_s: *uws.us_socket_t, hostname: [*:0]const u8) callconv(.c) void {
+        const listener = raw_s.group().owner(Listener);
+        const this_socket = (raw_s.ext(TLSSocketPtr)).*;
         const callback = listener.handlers.onServerName;
-        if ((callback == .zero)) {
+        if (((callback == .zero) or this_socket.socket.isDetached())) {
+            _ = raw_s.resolveSNI(null, false);
             return;
         }
         const globalObject = listener.handlers.globalObject;
         const this_value = ((listener.strong_data.get()) orelse (JSValue.js_undefined));
-        const js_name = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(globalObject, std.mem.span(hostname))) catch |__ce_12| { _ = &__ce_12; return; }); });
-        const args = .{ this_value, js_name };
-        const result = (blk_catch_13: { break :blk_catch_13 ((callback.call(globalObject, this_value, (&args))) catch |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e);
+        const js_name = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(globalObject, std.mem.span(hostname))) catch |__ce_12| { _ = &__ce_12; _ = raw_s.resolveSNI(null, false);
         return; }); });
-        if (result.isUndefinedOrNull()) {
-            return;
-        }
-        if (SecureContext.fromJS(result)) |sc| {
-            _ = &sc;
-            const ctx = sc.borrow();
-            _ = ls.removeServerName(hostname);
-            _ = syncSniVerifyState(listener.secure_ctx, ctx);
-            _ = BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
-            _ = ls.addServerName(hostname, ctx, null);
-            _ = BoringSSL.SSL_CTX_free(ctx);
-        }
+        const args = .{ this_value, js_name, this_socket.getThisValue(globalObject) };
+        if (callback.call(globalObject, this_value, (&args))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e);
+        _ = raw_s.resolveSNI(null, false);
+        return; }
 }
 
 pub fn onNamePipeCreated(comptime ssl: bool, listener: *Listener) *NewSocket(ssl) {
@@ -1510,6 +1503,47 @@ pub fn jsAddServerName(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
             return this_listener.addServerName(global, arguments.ptr[1], arguments.ptr[2]);
         }
         return global.throw("Expected a Listener instance", .{});
+}
+
+pub fn jsResolveSNI(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+    _ = global;
+        _ = jsc.markBinding(@src());
+        const arguments = callframe.arguments_old(3);
+        if ((arguments.len < 3)) {
+            return JSValue.js_undefined;
+        }
+        const this_socket = ((arguments.ptr[0].as(TLSSocket)) orelse { return JSValue.js_undefined; });
+        if ((this_socket.socket.isDetached() or this_socket.socket.isClosed())) {
+            return JSValue.js_undefined;
+        }
+        const raw_s = (switch (this_socket.socket.socket) {
+.connected => |s| s,
+else => {
+return JSValue.js_undefined;
+},
+});
+        const err_val = arguments.ptr[1];
+        const ctx_val = arguments.ptr[2];
+        if ((!err_val.isEmptyOrUndefinedOrNull())) {
+            _ = raw_s.resolveSNI(null, true);
+            return JSValue.js_undefined;
+        }
+        if (ctx_val.isEmptyOrUndefinedOrNull()) {
+            _ = raw_s.resolveSNI(null, false);
+            return JSValue.js_undefined;
+        }
+        if (SecureContext.fromJS(ctx_val)) |sc| {
+            _ = &sc;
+            const ctx = sc.borrow();
+            const default_ctx = (if (raw_s.ssl()) |ssl_ptr| BoringSSL.SSL_get_SSL_CTX(ssl_ptr) else null);
+            _ = syncSniVerifyState(default_ctx, ctx);
+            _ = BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
+            _ = raw_s.resolveSNI(ctx, false);
+            _ = BoringSSL.SSL_CTX_free(ctx);
+        } else {
+            _ = raw_s.resolveSNI(null, false);
+        }
+        return JSValue.js_undefined;
 }
 
 pub fn isValidPipeName(pipe_name: []const u8) bool {

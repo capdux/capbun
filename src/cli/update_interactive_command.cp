@@ -497,7 +497,7 @@ pub struct UpdateInteractiveCommand {
         manager.lockfile = switch (load_lockfile_result) {
             .not_found => {
                 if (manager.options.log_level != .silent) {
-                    Output.errGeneric("missing lockfile, nothing outdated", {});
+                    Output.errGeneric("missing lockfile, nothing to update", {});
                 }
                 Global.crash();
             },

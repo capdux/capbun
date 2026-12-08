@@ -45,9 +45,9 @@ function assertValidAsyncContextArray(frame: unknown): frame is Map<AsyncLocalSt
 function debugFormatContextValue(value: Map<AsyncLocalStorage, any> | undefined) {
   if (value === undefined) return "undefined";
   let str = "{\n";
-  for (const [als, store] of value) {
+  value.forEach((store, als) => {
     str += `  ${(als as any).__id__}: typeof = ${typeof store}\n`;
-  }
+  });
   str += "}";
   return str;
 }
@@ -171,14 +171,14 @@ class AsyncLocalStorage {
     const hadPrior = context !== undefined && context.has(this);
     const prior = hadPrior ? context.get(this) : this.#defaultValue;
     if (ObjectIs(store_value, prior)) {
-      return callback(...args);
+      return callback.$apply(undefined, args);
     }
     const next = new Map(context);
     next.set(this, store_value);
     set(next);
     $assert(ObjectIs(this.getStore(), store_value), "run: store_value was not set");
     try {
-      return callback(...args);
+      return callback.$apply(undefined, args);
     } finally {
       this.#restoreAfterScope(hadPrior, prior);
     }
