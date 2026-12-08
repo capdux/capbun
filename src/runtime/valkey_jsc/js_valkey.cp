@@ -1732,6 +1732,18 @@ pub fn SocketHandler(comptime ssl: bool): type {
             return (failHandshake(client, vm, ssl_js_value))?;
         }
 
+        pub static fn onSSLError(client: *JSValkeyClient, code: [*:0]const u8, message: [*:0]const u8) {
+            const vm = client.globalObject.bunVM();
+            const sys_err = jsc.SystemError{
+                .errno = -@as(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)),
+                .code = bun.String.cloneUTF8(std.mem.span(code)),
+                .message = bun.String.cloneUTF8(std.mem.span(message)),
+                .syscall = bun.String.static("ssl"),
+            };
+            const err_val = sys_err.toErrorInstance(client.globalObject);
+            failHandshake(client, vm, err_val) catch {};
+        }
+
         static fn failHandshake(client: *JSValkeyClient, vm: *jsc.VirtualMachine, err_value: jsc.JSValue): void ! bun.JSTerminated {
             client.client.flags.is_authenticated = false;
             const loop = vm.eventLoop();

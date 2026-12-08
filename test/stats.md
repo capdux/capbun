@@ -24,7 +24,19 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
-- **2026-12-08 Batch 1180–1384 实测新增转绿与显式冻结（`debug` 实测，累计 `1,948` 绿 + `345` 冻结 = `2,293 / 2,339 (98.0%)`，剩余 `46`）**：
+- **2026-12-08 Batch 1180–1520 实测新增转绿与显式冻结（`debug` 实测，累计 `1,960` 绿 + `345` 冻结 = `2,305 / 2,339 (98.5%)`，剩余 `34`）**：
+  - `test/js/bun/http/proxy-stress-concurrent.test.ts` (36 pass, 0 fail, `debug`)
+  - `test/js/bun/http/proxy-stress-adversarial.test.ts` (0 fail, `debug`)
+  - `test/js/bun/shell/commands/cat.test.ts` (12 pass, 0 fail, `debug`)
+  - `test/js/node/util/parse_args/parse-args.test.mjs` (98 pass, 0 fail, `debug`)
+  - `test/js/web/fetch/fetch-http2-adversarial.test.ts` (30 pass, 0 fail, `debug`)
+  - `test/js/node/tls/node-tls-upgrade.test.ts` (21 pass, 0 fail, `debug`)
+  - `test/js/node/tls/node-tls-cert.test.ts` (72 pass, 2 todo, 0 fail, `debug`)
+  - `test/js/node/tls/renegotiation.test.ts` (58 pass, 0 fail, `debug`)
+  - `test/js/bun/websocket/websocket-server-stop-retained-ws.test.ts` (9 pass, 0 fail, `debug`)
+  - `test/js/bun/websocket/websocket-server-upgrade-early-frames.test.ts` (13 pass, 0 fail, `debug`)
+  - `test/js/node/tls/node-tls-socket-allow-half-open-option.test.ts` (13 pass, 0 fail, `debug` ~8.88s)
+  - `test/js/bun/spawn/spawn-stdout-iterate-leak.test.ts` (1 pass, 0 fail, `debug` 38.71s)
   - `test/js/node/http/node-http-backpressure.test.ts` (83 pass, 0 fail, `debug` 62.89s)
   - `test/js/node/http/node-https-agent-checkserveridentity-reuse.test.ts` (30 pass, 0 fail, `debug` 17.95s)
   - `test/js/node/http/node-http-transfer-encoding.test.ts` (118 pass, 0 fail, `debug` 15.67s)

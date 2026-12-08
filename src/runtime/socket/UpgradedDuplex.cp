@@ -443,10 +443,55 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         }
     }
 
+    fn shutdownUnderlying(_: *UpgradedDuplex) {
+        if (_.vm.isShuttingDown()) {
+            return;
+        }
+        if (duplex := _.handlers.getOrigin(_.handlers.ctx)) {
+            if (g := _.global) {
+                const global_obj: *jsc.JSGlobalObject = g;
+                const destroyed_opt = duplex.get(global_obj, "destroyed") catch e => blk: {
+                    * = global_obj.takeException(e);
+                    break :blk null;
+                };
+                if (done := destroyed_opt) {
+                    if (done.toBoolean()) return;
+                }
+                const writable_len_opt = duplex.get(global_obj, "writableLength") catch e => blk: {
+                    * = global_obj.takeException(e);
+                    break :blk null;
+                };
+                const has_buffered = if (wl := writable_len_opt) (wl.isNumber() && wl.asNumber() > 0) else false;
+                if (!has_buffered) {
+                    const handle_opt = duplex.get(global_obj, "_handle") catch e => blk: {
+                        * = global_obj.takeException(e);
+                        break :blk null;
+                    };
+                    if (handle := handle_opt) {
+                        if (handle.isObject()) {
+                            const shutdown_opt = handle.getFunction(global_obj, "shutdown") catch e => blk: {
+                                * = global_obj.takeException(e);
+                                break :blk null;
+                            };
+                            if (shutdown_fn := shutdown_opt) {
+                                let empty_args: [0]jsc.JSValue = undefined;
+                                * = shutdown_fn.call(global_obj, handle, empty_args[0..0]) catch e => {
+                                    _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
+                                };
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _.callWriteOrEnd(null, false);
+    }
+
     pub fn shutdown(_: *UpgradedDuplex) {
         if (*wrapper := _.wrapper) {
             * = wrapper.shutdown(false);
-            _.callWriteOrEnd(null, false);
+            _.shutdownUnderlying();
         } else {
             _.onClose();
         }

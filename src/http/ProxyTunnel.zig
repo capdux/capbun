@@ -137,6 +137,7 @@ pub fn __cp_deinit(self: *TunnelFlushGuard) void {
 pub const ProxyTunnel = @This();
 
 wrapper: ?ProxyTunnelWrapper = null,
+handshake_done: bool = false,
 shutdown_err: anyerror = error.ConnectionClosed,
 socket: ProxyTunnelSocket = .{ .none = {} },
 write_buffer: bun.io.StreamBuffer = .{},
@@ -286,9 +287,12 @@ pub fn onHandshake(client: *HTTPClient, handshake_success: bool, ssl_error: bun.
             _ = &_proxy_guard;
             var ___proxy_guard_moved = false; _ = &___proxy_guard_moved;
             defer if (!___proxy_guard_moved) { ___proxy_guard_moved = true; const __T = @TypeOf(_proxy_guard); if (@typeInfo(__T) == .optional) { if (_proxy_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _proxy_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _proxy_guard; _drop_val.__cp_deinit(); } };
-            client.state.response_stage = .proxy_headers;
-            client.state.request_stage = .proxy_headers;
-            client.state.request_sent_len = 0;
+            const is_initial_handshake = (!proxy.handshake_done);
+            if (is_initial_handshake) {
+                client.state.response_stage = .proxy_headers;
+                client.state.request_stage = .proxy_headers;
+                client.state.request_sent_len = 0;
+            }
             var cert_code: [:0]const u8 = "";
             _ = &cert_code;
             if (ssl_error.code) |code| {
@@ -330,6 +334,10 @@ if ((!client.checkServerIdentity(false, socket, handshake_error, ssl_ptr, false)
                 if (client.flags.is_waiting_cert_verification) {
                     return;
                 }
+                if ((!is_initial_handshake)) {
+                    return;
+                }
+                proxy.handshake_done = true;
                 switch (proxy.socket) {
 .ssl => |socket| {
 _ = client.onWritable(true, true, socket);

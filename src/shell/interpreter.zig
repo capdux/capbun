@@ -1278,9 +1278,26 @@ pub fn finish(self: *Interpreter, exit_code: ExitCode) Yield {
                         const loop = self.event_loop.js;
                         const globalThis = self.globalThis;
                         const buffered_stdout = self.getBufferedStdout(globalThis);
-                        const buffered_stderr = self.getBufferedStderr(globalThis);
+                        const buffered_stderr = (if (((buffered_stdout == .zero) or globalThis.hasException())) JSValue.zero else self.getBufferedStderr(globalThis));
                         _ = self.keep_alive.disable();
                         _ = self.@"#derefRootShellAndIOIfNeeded"(true);
+                        if ((((buffered_stdout == .zero) or (buffered_stderr == .zero)) or globalThis.hasException())) {
+                            if (jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) |reject| {
+                                _ = &reject;
+                                if (globalThis.tryTakeException()) |err_raw| {
+                                    _ = &err_raw;
+                                    const err = (if (err_raw.asException(globalThis.vm())) |exc| JSC__Exception__getValue(exc) else err_raw);
+                                    _ = loop.enter();
+                                    if (reject.call(globalThis, .js_undefined, (&.{ err }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
+                                    _ = loop.exit();
+                                }
+                            } else {
+                                _ = globalThis.clearException();
+                            }
+                            _ = jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);
+                            _ = jsc.Codegen.JSShellInterpreter.rejectSetCached(this_jsvalue, globalThis, .js_undefined);
+                            return .done;
+                        }
                         _ = loop.enter();
                         if (resolve.call(globalThis, .js_undefined, (&.{ JSValue.jsNumberFromU16(exit_code), buffered_stdout, buffered_stderr }))) |_| {} else |e| { _ = &e; _ = globalThis.reportActiveExceptionAsUnhandled(e); }
                         _ = jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);

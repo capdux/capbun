@@ -260,7 +260,8 @@ pub fn onSSLError(ptr: AnyPtr, socket: SocketHandler(ssl), code: [*:0]const u8, 
                     if (client.retriesOnClose()) {
                         return;
                     }
-                    _ = client.closeAndFail(error.EPROTO, (comptime ssl), socket);
+                    const err: anyerror = (if ((std.mem.indexOf(u8, std.mem.span(message), "NO_RENEGOTIATION") != null)) error.SSLNoRenegotiation else error.EPROTO);
+                    _ = client.closeAndFail(err, (comptime ssl), socket);
                     return;
                 }
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {

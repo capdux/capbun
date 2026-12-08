@@ -84,6 +84,9 @@ const kSetKeepAliveInitialDelay = Symbol("kSetKeepAliveInitialDelay");
 const kConnectOptions = Symbol("connect-options");
 const kAttach = Symbol("kAttach");
 const kCloseRawConnection = Symbol("kCloseRawConnection");
+const kDeferredRawClose = Symbol("kDeferredRawClose");
+const kTLSDataSink = Symbol("kTLSDataSink");
+const kPendingError = Symbol("kPendingError");
 const kpendingRead = Symbol("kpendingRead");
 const kupgraded = Symbol("kupgraded");
 const ksocket = Symbol("ksocket");
@@ -188,8 +191,8 @@ const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
 
-function endNT(socket, callback, err) {
-  socket?.shutdown?.();
+function endNT(self, callback, err) {
+  self._handle?.shutdown?.();
   callback(err);
 }
 function emitCloseNT(self, hasError) {
@@ -278,6 +281,11 @@ const SocketHandlers: SocketHandler = {
 
     self._unrefTimer();
     self.bytesRead += buffer.length;
+    const tlsSink = self[kTLSDataSink];
+    if (tlsSink) {
+      tlsSink(buffer);
+      return;
+    }
     if (!self.push(buffer)) {
       socket.pause();
     }
@@ -314,7 +322,19 @@ const SocketHandlers: SocketHandler = {
     const self = socket.data;
     if (!self) return;
     if (self._hadError) return;
+    if (error?.code === "EPROTO" && typeof error?.message === "string" && error.message.includes("NO_RENEGOTIATION")) {
+      error.code = "ERR_SSL_NO_RENEGOTIATION";
+      self.emit("error", error);
+      if (!self.destroyed) process.nextTick(destroyNT, self);
+      return;
+    }
+    if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
+      self.emit("error", error);
+      if (!self.destroyed) process.nextTick(destroyNT, self);
+      return;
+    }
     self._hadError = true;
+    self[kPendingError] = error;
 
     if (self.encrypted && error?.code === "EPROTO" && error?.message?.includes("NO_RENEGOTIATION")) {
       error.code = "ERR_SSL_NO_RENEGOTIATION";
@@ -387,7 +407,6 @@ const SocketHandlers: SocketHandler = {
       return;
     }
 
-    self.emit("secure", self);
     self.alpnProtocol = socket.alpnProtocol;
     const { checkServerIdentity, checkServerIdentityThis } = self[bunTLSConnectOptions];
     if (!verifyError && typeof checkServerIdentity === "function") {
@@ -397,21 +416,18 @@ const SocketHandlers: SocketHandler = {
         verifyError = checkServerIdentity.$call(checkServerIdentityThis, hostname, cert);
       }
     }
-    if (self._requestCert || self._rejectUnauthorized) {
-      if (verifyError) {
-        self.authorized = false;
-        self.authorizationError = verifyError.code || verifyError.message;
-        if (self._rejectUnauthorized) {
-          self.destroy(verifyError);
-          return;
-        }
-      } else {
-        self.authorized = true;
+    if (verifyError) {
+      self.authorized = false;
+      self.authorizationError = verifyError.code || verifyError.message;
+      if (self._rejectUnauthorized) {
+        self.destroy(verifyError);
+        return;
       }
     } else {
       self.authorized = true;
     }
     self.emit("secureConnect");
+    self.emit("secure", self);
     self.removeListener("end", onConnectEnd);
   },
   timeout(socket) {
@@ -436,8 +452,15 @@ function SocketEmitEndNT(self, _err?) {
     self[kended] = true;
     if (!self._parentWrap) {
       self.push(null);
-    } else if (!self.destroyed) {
-      self.destroy(_err);
+    } else {
+      const parentWrap = self._parentWrap;
+      if (!_err && parentWrap.writableEnded && !parentWrap._readableState?.ended && !parentWrap.destroyed) {
+        parentWrap.push(null);
+        parentWrap.read(0);
+      }
+      if (!self.destroyed) {
+        self.destroy(_err);
+      }
     }
   }
   if (
@@ -486,6 +509,11 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 
     self._unrefTimer();
     self.bytesRead += buffer.length;
+    const tlsSink = self[kTLSDataSink];
+    if (tlsSink) {
+      tlsSink(buffer);
+      return;
+    }
     if (!self.push(buffer)) {
       socket.pause();
     }
@@ -717,6 +745,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (!self) return;
     self._unrefTimer();
     self.bytesRead += buffer.length;
+    const tlsSink = self[kTLSDataSink];
+    if (tlsSink) {
+      tlsSink(buffer);
+      return;
+    }
     if (!self.readable || self._readableState?.ended) {
       socket.pause();
       return;
@@ -782,10 +815,14 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self.push(null);
     self.read(0);
     if (!self.destroyed) {
-      if (self.secureConnecting && !self._hadError && !err) {
-        onConnectEnd.$call(self);
+      if (self.secureConnecting && !self._hadError && (!err || err.code === "EPIPE")) {
+        if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
+          onConnectEnd.$call(self);
+        }
       } else if (err || self._hadError || self.secureConnecting) {
-        self.destroy(self._hadError ? undefined : err);
+        const pendingErr = self[kPendingError];
+        self[kPendingError] = undefined;
+        self.destroy(pendingErr ?? (self._hadError ? undefined : err));
       }
     }
   },
@@ -810,7 +847,6 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       return;
     }
 
-    self.emit("secure", self);
     self.alpnProtocol = socket.alpnProtocol;
     const { checkServerIdentity, checkServerIdentityThis } = self[bunTLSConnectOptions];
     if (!verifyError && typeof checkServerIdentity === "function") {
@@ -820,21 +856,18 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         verifyError = checkServerIdentity.$call(checkServerIdentityThis, hostname, cert);
       }
     }
-    if (self._requestCert || self._rejectUnauthorized) {
-      if (verifyError) {
-        self.authorized = false;
-        self.authorizationError = verifyError.code || verifyError.message;
-        if (self._rejectUnauthorized) {
-          self.destroy(verifyError);
-          return;
-        }
-      } else {
-        self.authorized = true;
+    if (verifyError) {
+      self.authorized = false;
+      self.authorizationError = verifyError.code || verifyError.message;
+      if (self._rejectUnauthorized) {
+        self.destroy(verifyError);
+        return;
       }
     } else {
       self.authorized = true;
     }
     self.emit("secureConnect");
+    self.emit("secure", self);
     self.removeListener("end", onConnectEnd);
   },
   session(socket, session) {
@@ -847,7 +880,19 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (socket.data === undefined) return;
     const { self } = socket.data;
     if (self._hadError) return;
+    if (error?.code === "EPROTO" && typeof error?.message === "string" && error.message.includes("NO_RENEGOTIATION")) {
+      error.code = "ERR_SSL_NO_RENEGOTIATION";
+      self.emit("error", error);
+      if (!self.destroyed) process.nextTick(destroyNT, self);
+      return;
+    }
+    if (error?.code === "ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED" && !self.secureConnecting) {
+      self.emit("error", error);
+      if (!self.destroyed) process.nextTick(destroyNT, self);
+      return;
+    }
     self._hadError = true;
+    self[kPendingError] = error;
 
     const callback = self[kwriteCallback];
     if (callback) {
@@ -1070,7 +1115,7 @@ function Socket(options?) {
         self._unrefTimer();
         self.bytesRead += buffer.length;
         const state: OnreadState | undefined = self[kOnreadState];
-        if (!state) return;
+        if (!state) return SocketHandlers2.data!(socket, buffer);
         if (buffer.length > 0) {
           state.tail.push(buffer);
         }
@@ -1189,7 +1234,7 @@ Socket.prototype[kAttach] = function (port, socket) {
 
 function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
-  if (!self._hadError && self.secureConnecting && !self.destroyed) {
+  if (!self._hadError && self.secureConnecting && !self.writableEnded && !self.destroyed) {
     const options = self[kConnectOptions];
     self._hadError = true;
     const error = new ConnResetException(
@@ -1262,7 +1307,16 @@ function onUpgradedEnd(connection, eof) {
 }
 
 function attachTLSEngine(self, connection, options) {
+  if (connection[kOnreadState]) {
+    connection[kOnreadState].tail.length = 0;
+    connection[kOnreadState].paused = false;
+    connection[kOnreadState].ended = false;
+    connection[kOnreadState] = undefined;
+  }
   const [handle, events] = upgradeDuplexToTLS(connection, options);
+  if (connection instanceof Socket && !connection.encrypted) {
+    connection[kTLSDataSink] = events[0];
+  }
   connection.on("data", events[0]);
   connection.on("end", onUpgradedEnd.bind(null, connection, events[1]));
   connection.on("drain", events[2]);
@@ -1280,6 +1334,12 @@ function attachTLSEngine(self, connection, options) {
 function attachClientTLS(self, connection, tls, upgradeDuplex) {
   const handle = connection._handle;
   if (self.destroyed) return;
+  if (connection[kOnreadState]) {
+    connection[kOnreadState].tail.length = 0;
+    connection[kOnreadState].paused = false;
+    connection[kOnreadState].ended = false;
+    connection[kOnreadState] = undefined;
+  }
   if (!upgradeDuplex && (!handle || connection.destroyed)) {
     if (!self._hadError && self.secureConnecting) {
       const options = self[kConnectOptions];
@@ -1309,7 +1369,9 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
       if (result) {
         const [raw, tlsHandle] = result;
         connection._handle = raw;
-        self.once("end", self[kCloseRawConnection]);
+        connection[kTLSDataSink] = () => {};
+        self[kDeferredRawClose] = true;
+        self.once("close", self[kCloseRawConnection]);
         raw.connecting = false;
         self._handle = tlsHandle;
       } else {
@@ -1511,6 +1573,20 @@ Socket.prototype._destroy = function _destroy(err, callback) {
 
   this.connecting = false;
 
+  const upgraded = this[kupgraded];
+  if (upgraded) {
+    if (this[kOnUpgradedClose]) {
+      upgraded.removeListener("close", this[kOnUpgradedClose]);
+    }
+    if (this[kDeferredRawClose]) {
+      this[kDeferredRawClose] = false;
+      this.removeListener("close", this[kCloseRawConnection]);
+      upgraded.connecting = false;
+      upgraded._handle = null;
+      upgraded.unref?.();
+    }
+  }
+
   for (let s = this; s !== null; s = s._parent) {
     clearTimeout(s[kTimeout]);
   }
@@ -1539,6 +1615,7 @@ Socket.prototype._destroy = function _destroy(err, callback) {
       closeSocketHandle(this, isException);
     }
 
+    const handle = this._handle;
     if (!this._closeAfterHandlingError) {
       if (this._handle) this._handle.onread = () => {};
       this._handle = null;
@@ -1549,13 +1626,19 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     if (connectReq) {
       this[kConnectReq] = undefined;
       if (typeof connectReq.oncomplete === "function") {
-        connectReq.oncomplete(UV_ECANCELED, this._handle, connectReq, false, false);
+        connectReq.oncomplete(UV_ECANCELED, handle, connectReq, false, false);
       }
     }
     callback(err);
+    if (upgraded && !upgraded.destroyed) {
+      upgraded.destroy();
+    }
   } else {
     callback(err);
-    process.nextTick(emitCloseNT, this, false);
+    if (upgraded && !upgraded.destroyed) {
+      upgraded.destroy();
+    }
+    process.nextTick(emitCloseNT, this, Boolean(err));
   }
 
   if (this.server) {
@@ -1572,20 +1655,19 @@ Socket.prototype._final = function _final(callback) {
   if (this.connecting) {
     return this.once("connect", () => this._final(callback));
   }
-  const socket = this._handle;
   if (this.secureConnecting) {
     process.nextTick(() => {
-      socket?.shutdown?.();
+      this._handle?.shutdown?.();
       callback();
     });
     return;
   }
 
   // already closed call destroy
-  if (!socket) return callback();
+  if (!this._handle) return callback();
 
   // emit FIN allowHalfOpen only allow the readable side to close first
-  process.nextTick(endNT, socket, callback);
+  process.nextTick(endNT, this, callback);
 };
 
 Object.defineProperty(Socket.prototype, "localAddress", {

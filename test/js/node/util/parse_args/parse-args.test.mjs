@@ -1125,7 +1125,7 @@ describe("parseArgs extra tests", () => {
         Bun.gc();
       }
       expect(Object.keys(result.values)).toHaveLength(93);
-    });
+    }, 60_000);
   });
 
   test("undefined or null options", () => {

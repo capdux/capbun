@@ -1387,7 +1387,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 ctx,
             );
             if (upgraded_socket == null) {
-                ws.finalize();
+                ws.cancelUpgrade();
+                if (resp.isParsingThis()) {
+                    resp.deferForceClose();
+                } else {
+                    resp.forceClose();
+                }
                 return JSValue.false;
             }
 

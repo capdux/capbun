@@ -200,6 +200,7 @@ ref_count: RefCount = .init(),
 @"#upgrade_client": UpgradeClientUnion = .none,
 @"#connected_websocket": ?*WebSocketClient = null,
 @"#wrapper": ?SSLWrapperType = null,
+@"#handshake_done": bool = false,
 @"#socket": SocketUnion = .none,
 @"#write_buffer": StreamBuffer = StreamBuffer{  },
 @"#sni_hostname": ?[]const u8 = null,
@@ -314,7 +315,10 @@ pub fn onHandshake(self: *WebSocketProxyTunnel, success: bool, ssl_error: uws.us
                 }
             }
         }
-        _ = self.@"#upgrade_client".onProxyTLSHandshakeComplete();
+        if ((!self.@"#handshake_done")) {
+            self.@"#handshake_done" = true;
+            _ = self.@"#upgrade_client".onProxyTLSHandshakeComplete();
+        }
 }
 
 pub fn onClose(self: *WebSocketProxyTunnel) void {

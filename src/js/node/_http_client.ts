@@ -736,6 +736,12 @@ function ClientRequest(input, options, cb) {
               err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
             } else if (err.code === "InvalidHTTPResponse") {
               err = $HPE_INVALID_HEADER_TOKEN("Parse Error: Invalid header token encountered");
+            } else if (
+              err.code === "EPROTO" &&
+              typeof err.message === "string" &&
+              err.message.includes("NO_RENEGOTIATION")
+            ) {
+              err.code = "ERR_SSL_NO_RENEGOTIATION";
             }
             // Node treats AbortError separately.
             // The "abort" listener on the abort controller should have called this
@@ -958,13 +964,15 @@ function ClientRequest(input, options, cb) {
       return true;
     }
 
+    const ownCreateConnection = typeof options.createConnection === "function" ? options.createConnection : undefined;
     const isBuiltInHttps = !!this[kAgent]?.createConnection?.[kBuiltInHttpsCreateConnection];
     const isGlobalHttpsAgent = isBuiltInHttps && this[kAgent] === httpsModule().globalAgent;
     const hasCustomCheckServerIdentity = typeof this[kTls]?.checkServerIdentity === "function";
     const customCreateConnection =
-      typeof this[kAgent]?.createConnection === "function" &&
-      this[kAgent].createConnection !== Agent.prototype.createConnection &&
-      (!isGlobalHttpsAgent || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity);
+      !!ownCreateConnection ||
+      (typeof this[kAgent]?.createConnection === "function" &&
+        this[kAgent].createConnection !== Agent.prototype.createConnection &&
+        (!isGlobalHttpsAgent || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity));
 
     if (customCreateConnection) {
       const agent = this[kAgent];
@@ -1114,7 +1122,9 @@ function ClientRequest(input, options, cb) {
           agent.totalSocketCount++;
           reservedTotalSocketCount = true;
         }
-        socket = agent.createConnection(reqOptions, onCreateConnection);
+        socket = ownCreateConnection
+          ? ownCreateConnection(reqOptions, onCreateConnection)
+          : agent.createConnection(reqOptions, onCreateConnection);
         const isConnectingTls = !!(socket && socket.encrypted && socket.secureConnecting);
         if (socket && !socket[kWaitForProxyTunnel] && !isConnectingTls) {
           onCreateConnection(null, socket);

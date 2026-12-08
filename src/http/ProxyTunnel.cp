@@ -58,6 +58,7 @@ export @root @value struct ProxyTunnel {
     pub const RefPtr = bun.ptr.RefPtr(@This());
 
     wrapper: ProxyTunnelWrapper? = null,
+    handshake_done: bool = false,
     shutdown_err: anyerror = error.ConnectionClosed,
     socket: ProxyTunnelSocket = { none: {} },
     write_buffer: bun.io.StreamBuffer = {},
@@ -176,9 +177,12 @@ export @root @value struct ProxyTunnel {
             proxy.ref();
             const _proxy_guard = DerefGuard<ProxyTunnel>{ ptr: unsafe { proxy as *ProxyTunnel! } };
 
-            client.state.response_stage = .proxy_headers;
-            client.state.request_stage = .proxy_headers;
-            client.state.request_sent_len = 0;
+            const is_initial_handshake = !proxy.handshake_done;
+            if (is_initial_handshake) {
+                client.state.response_stage = .proxy_headers;
+                client.state.request_stage = .proxy_headers;
+                client.state.request_sent_len = 0;
+            }
 
             let cert_code: [:0]const u8 = "";
             if (code := ssl_error.code) {
@@ -225,6 +229,11 @@ export @root @value struct ProxyTunnel {
                 if (client.flags.is_waiting_cert_verification) {
                     return;
                 }
+
+                if (!is_initial_handshake) {
+                    return;
+                }
+                proxy.handshake_done = true;
 
                 switch (proxy.socket) {
                     .ssl => |socket| {

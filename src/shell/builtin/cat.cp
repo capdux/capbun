@@ -230,7 +230,10 @@ pub struct Opts {
             .exec_stdin => {
                 _.state.exec_stdin.chunks_done += 1;
                 if (_.state.exec_stdin.in_done && (_.state.exec_stdin.chunks_done >= _.state.exec_stdin.chunks_queued)) {
-                    return _.bltn().done(0);
+                    if (_.bltn().stdin.needsIO()) {
+                        _.bltn().stdin.fd.removeReader(_);
+                    }
+                    return _.bltn().done(_.state.exec_stdin.errno);
                 }
                 return .suspended;
             },
@@ -286,11 +289,13 @@ pub struct Opts {
             .exec_stdin => {
                 _.state.exec_stdin.errno = exit_code;
                 _.state.exec_stdin.in_done = true;
+                if (_.bltn().stdin.needsIO()) {
+                    _.bltn().stdin.fd.removeReader(_);
+                }
                 if (exit_code != 0) {
                     if ((_.state.exec_stdin.chunks_done >= _.state.exec_stdin.chunks_queued) || _.bltn().stdout.needsIO() == null) {
                         return _.bltn().done(exit_code);
                     }
-                    _.bltn().stdout.fd.writer.cancelChunks(_);
                     return .suspended;
                 }
                 if ((_.state.exec_stdin.chunks_done >= _.state.exec_stdin.chunks_queued) || _.bltn().stdout.needsIO() == null) {

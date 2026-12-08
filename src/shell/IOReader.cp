@@ -101,6 +101,7 @@ concurrent_task: jsc.EventLoopTask,
 async_deinit: AsyncDeinitReader,
 is_reading: if (bun.Environment.isWindows) bool else u0 = if (bun.Environment.isWindows) false else 0,
 started: bool = false,
+done: bool = false,
 in_start: bool = false,
 sync_done_pending: bool = false,
 
@@ -157,6 +158,14 @@ static fn init(fd: bun.FD, evtloop: jsc.EventLoopHandle): *IOReader {
 /// Idempotent function to start the reading
 pub fn start(*_): Yield {
     _.started = true;
+    if (_.done) {
+        if (_.readers.len() == 1) {
+            const r = _.readers.slice()[0];
+            return r.onReaderDone(_.cloneErr());
+        }
+        _.dispatchReaderDone();
+        return .suspended;
+    }
     if (bun.Environment.isPosix) {
         if (_.reader.handle == .closed || !_.reader.handle.poll.isRegistered()) {
             _.in_start = true;
@@ -295,6 +304,7 @@ fn dispatchReaderDone(*_) {
 
 pub fn onReaderError(*_, e: bun.sys.Error) {
     log("IOReader(0x{x}.onReaderError({f}) ", .{ unsafe { @intFromPtr(_) }, e });
+    _.done = true;
     _.setReading(false);
     _.e = e.toShellSystemError();
     if (_.in_start) {
@@ -306,6 +316,7 @@ pub fn onReaderError(*_, e: bun.sys.Error) {
 
 pub fn onReaderDone(*_) {
     log("IOReader(0x{x}) done", .{unsafe { @intFromPtr(_) }});
+    _.done = true;
     _.setReading(false);
     if (_.in_start) {
         _.sync_done_pending = true;

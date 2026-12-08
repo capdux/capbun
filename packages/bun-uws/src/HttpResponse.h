@@ -387,6 +387,10 @@ public:
 
         endUpgradeHandshake();
 
+        if (us_socket_is_closed((us_socket_t *) this) || us_socket_is_shut_down((us_socket_t *) this)) {
+            return nullptr;
+        }
+
         /* Grab the httpContext from res */
         HttpContext<SSL> *httpContext = HttpContext<SSL>::fromSocket((struct us_socket_t *) this);
 
@@ -406,6 +410,8 @@ public:
                 f((HttpResponse<SSL> *) this, -1);
             }
         }
+
+        const bool hasUnconsumedBody = responseData->hasIncompleteMessage();
 
         /* Destroy HttpResponseData */
         responseData->~HttpResponseData();
@@ -436,6 +442,7 @@ public:
         if (httpContextData->flags.isParsingHttp && httpContextData->parsingSocket == (us_socket_t *) this) {
             /* We need to tell the Http parser that we changed socket */
             httpContextData->upgradedWebSocket = webSocket;
+            httpContextData->upgradedWebSocketHasBody = hasUnconsumedBody;
         }
 
         /* Arm maxLifetime timeout */

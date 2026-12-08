@@ -1208,6 +1208,7 @@ pub fn onBeforeExit(client: *VirtualMachine) {
 
         break;
     }
+    uws.Loop.get().flush();
 }
 
 @callconv("c")
@@ -1321,6 +1322,7 @@ pub fn onExit(client: *VirtualMachine) {
 pub fn globalExit(client: *VirtualMachine): noreturn {
     bun.assert(client.isShuttingDown());
     client.forbidScript();
+    uws.Loop.get().flush();
     // FIXME: we should be doing this, but we're not, but unfortunately doing it
     //        causes like 50+ tests to break
     // this.eventLoop().tick();

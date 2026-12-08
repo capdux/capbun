@@ -1856,6 +1856,10 @@ size_t uws_req_get_header(uws_req_t *res, const char *lower_case_header,
     uwsLoop->defer([ctx, cb]()
                    { cb(ctx); });
   }
+  void uws_loop_flush(us_loop_t *loop)
+  {
+    ((uWS::Loop *)loop)->flush();
+  }
 
   void uws_res_uncork(int ssl, uws_res_r res)
   {

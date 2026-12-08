@@ -493,13 +493,22 @@ int us_socket_raw_write(struct us_socket_t *s, const char *data, int length) {
      * Gate only on fd close and TCP-level FIN. */
     if (us_socket_is_closed(s) ||
         us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN) {
+#if !defined(_WIN32)
+        errno = EPIPE;
+#endif
         return 0;
     }
 
     int written = bsd_send(us_poll_fd(&s->p), data, length);
     if (written != length) {
+#if !defined(_WIN32)
+        int saved_errno = errno;
+#endif
         s->flags.last_write_failed = 1;
         us_poll_change(&s->p, s->group->loop, s->flags.is_paused ? LIBUS_SOCKET_WRITABLE : (LIBUS_SOCKET_READABLE | LIBUS_SOCKET_WRITABLE));
+#if !defined(_WIN32)
+        errno = saved_errno;
+#endif
     }
 
     return written < 0 ? 0 : written;

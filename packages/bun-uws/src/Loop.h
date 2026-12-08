@@ -201,6 +201,11 @@ public:
     void setSilent(bool silent) {
         ((LoopData *) us_loop_ext((us_loop_t *) this))->noMark = silent;
     }
+
+    void flush() {
+        preCb((us_loop_t *) this);
+        postCb((us_loop_t *) this);
+    }
 };
 
 /* Can be called from any thread to run the thread local loop */

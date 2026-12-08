@@ -219,7 +219,11 @@ pub struct _Handler<const ssl: bool> {
             if (client.retriesOnClose()) {
                 return;
             }
-            client.closeAndFail(error.EPROTO, comptime ssl, socket);
+            const err: anyerror = if (std.mem.indexOf(u8, std.mem.span(message), "NO_RENEGOTIATION") != null)
+                error.SSLNoRenegotiation
+            else
+                error.EPROTO;
+            client.closeAndFail(err, comptime ssl, socket);
             return;
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {

@@ -1383,9 +1383,24 @@ pub struct Interpreter {
                     const loop = _.event_loop.js;
                     const globalThis = _.globalThis;
                     const buffered_stdout = _.getBufferedStdout(globalThis);
-                    const buffered_stderr = _.getBufferedStderr(globalThis);
+                    const buffered_stderr = if (buffered_stdout == .zero || globalThis.hasException()) JSValue.zero else _.getBufferedStderr(globalThis);
                     _.keep_alive.disable();
                     _.#derefRootShellAndIOIfNeeded(true);
+                    if (buffered_stdout == .zero || buffered_stderr == .zero || globalThis.hasException()) {
+                        if (reject := jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) {
+                            if (err_raw := globalThis.tryTakeException()) {
+                                const err = if (exc := err_raw.asException(globalThis.vm())) JSC__Exception__getValue(exc) else err_raw;
+                                loop.enter();
+                                * = reject.call(globalThis, .js_undefined, &.{err}) catch e => globalThis.reportActiveExceptionAsUnhandled(e);
+                                loop.exit();
+                            }
+                        } else {
+                            globalThis.clearException();
+                        }
+                        jsc.Codegen.JSShellInterpreter.resolveSetCached(this_jsvalue, globalThis, .js_undefined);
+                        jsc.Codegen.JSShellInterpreter.rejectSetCached(this_jsvalue, globalThis, .js_undefined);
+                        return .done;
+                    }
                     loop.enter();
                     * = resolve.call(globalThis, .js_undefined, &.{
                         JSValue.jsNumberFromU16(exit_code),

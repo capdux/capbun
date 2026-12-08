@@ -103,6 +103,7 @@ pub fn SSLWrapper(comptime T: type): type {
             if (is_client) {
                 BoringSSL.SSL_set_renegotiate_mode(ssl, BoringSSL.ssl_renegotiate_explicit);
                 BoringSSL.SSL_set_connect_state(ssl);
+                * = BoringSSL.SSL_set_session_id_context(ssl, null, 0);
                 if (BoringSSL.SSL_CTX_get_verify_mode(ctx) == BoringSSL.SSL_VERIFY_NONE) {
                     BoringSSL.SSL_set_verify(ssl, BoringSSL.SSL_VERIFY_PEER, alwaysContinueVerify);
                     const ctx_store = BoringSSL.SSL_CTX_get_cert_store(ctx);
@@ -181,8 +182,11 @@ pub fn SSLWrapper(comptime T: type): type {
                 * = BoringSSL.SSL_shutdown(ssl);
                 _.flags.received_ssl_shutdown = true;
                 if (_.flags.handshake_state != HandshakeState.HANDSHAKE_COMPLETED) {
+                    const was_initial = _.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING;
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
-                    _.triggerHandshakeCallback(false, _.getVerifyError());
+                    if (was_initial) {
+                        _.triggerHandshakeCallback(false, _.getVerifyError());
+                    }
                 }
 
                 if (!_.flags.closed_notified && _.ssl != null) {
@@ -321,7 +325,7 @@ pub fn SSLWrapper(comptime T: type): type {
         }
 
         fn getVerifyError(): uws.us_bun_verify_error_t {
-            if (_.isShutdown()) {
+            if (_.flags.closed_notified) {
                 return .{};
             }
             const ssl = _.ssl ?? return .{};
@@ -366,6 +370,8 @@ pub fn SSLWrapper(comptime T: type): type {
                     if (ssl_err == BoringSSL.SSL_ERROR_SSL && err_code != 0 && BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL && _.getVerifyError().error_no == 0) {
                         _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                         _.flags.fatal_error = true;
+                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                        _.handleWriting(&alert_buf);
                         if (on_err := _.handlers.onSSLError) {
                             let msg_buf: [256]u8 = undefined;
                             let code_buf: [128]u8 = undefined;
@@ -388,6 +394,10 @@ pub fn SSLWrapper(comptime T: type): type {
                     }
 
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
+                    if (_.flags.fatal_error) {
+                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                        _.handleWriting(&alert_buf);
+                    }
 
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _.triggerHandshakeCallback(false, _.getVerifyError());
@@ -409,7 +419,7 @@ pub fn SSLWrapper(comptime T: type): type {
         }
 
         fn handleEndOfRenegotiation(*_) {
-            if (_.flags.handshake_state == HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING && (_.ssl == null || BoringSSL.SSL_is_init_finished(_.ssl) != 0)) {
+            if (_.flags.handshake_state == HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING && (_.ssl != null && BoringSSL.SSL_is_init_finished(_.ssl) != 0)) {
                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                 _.triggerHandshakeCallback(true, _.getVerifyError());
             }
@@ -442,15 +452,18 @@ pub fn SSLWrapper(comptime T: type): type {
                             }
                             if (_.renegotiation_count >= MAX_RENEGOTIATIONS) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
-                                _.flags.fatal_error = true;
+                                const already_sent_shutdown = _.flags.sent_ssl_shutdown;
+                                if (!already_sent_shutdown) _.flags.fatal_error = true;
                                 if (read > 0) {
                                     log("triggering data callback (read {d})", .{read});
                                     _.triggerDataCallback(buffer[0..read]);
                                     if (_.ssl == null || _.flags.closed_notified) return false;
                                 }
-                                if (on_err := _.handlers.onSSLError) {
-                                    on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
-                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                if (!already_sent_shutdown) {
+                                    if (on_err := _.handlers.onSSLError) {
+                                        on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                        if (_.ssl == null || _.flags.closed_notified) return false;
+                                    }
                                 }
                                 _.triggerCloseCallback();
                                 return false;
@@ -458,15 +471,18 @@ pub fn SSLWrapper(comptime T: type): type {
                             _.renegotiation_count += 1;
                             if (BoringSSL.SSL_renegotiate(ssl) == 0) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
-                                _.flags.fatal_error = true;
+                                const already_sent_shutdown = _.flags.sent_ssl_shutdown;
+                                if (!already_sent_shutdown) _.flags.fatal_error = true;
                                 if (read > 0) {
                                     log("triggering data callback (read {d})", .{read});
                                     _.triggerDataCallback(buffer[0..read]);
                                     if (_.ssl == null || _.flags.closed_notified) return false;
                                 }
-                                if (on_err := _.handlers.onSSLError) {
-                                    on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
-                                    if (_.ssl == null || _.flags.closed_notified) return false;
+                                if (!already_sent_shutdown) {
+                                    if (on_err := _.handlers.onSSLError) {
+                                        on_err(_.handlers.ctx, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
+                                        if (_.ssl == null || _.flags.closed_notified) return false;
+                                    }
                                 }
                                 _.triggerCloseCallback();
                                 return false;
@@ -485,6 +501,10 @@ pub fn SSLWrapper(comptime T: type): type {
                             return false;
                         }
                         _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;
+                    if (_.flags.fatal_error) {
+                        let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                        _.handleWriting(&alert_buf);
+                    }
 
                         if (read > 0) {
                             log("triggering data callback (read {d})", .{read});
@@ -495,6 +515,7 @@ pub fn SSLWrapper(comptime T: type): type {
                         return false;
                     } else {
                         log("wanna read/write just break", .{});
+                        _.handleEndOfRenegotiation();
                         break;
                     }
                 }

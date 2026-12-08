@@ -1393,7 +1393,7 @@ fn subscribe(
     }
 
     if (_.isClosed()) {
-        return JSValue.true;
+        return JSValue.false;
     }
 
     if (!args.ptr[0].isString()) {

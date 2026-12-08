@@ -79,6 +79,7 @@ struct NamedPipeListenerErrGuard {
     armed: bool = true,
     ~init() {
         if (_.armed) {
+            _.this_ptr.strong_alpn_callback.deinit();
             _.this_ptr.strong_data.deinit();
             _.this_ptr.connection.deinit();
             if (protos := _.this_ptr.protos) bun.default_allocator.free(protos);
@@ -92,6 +93,7 @@ struct ListenerAllocErrGuard {
     armed: bool = true,
     ~init() {
         if (_.armed) {
+            _.this_ptr.strong_alpn_callback.deinit();
             if (c := _.this_ptr.secure_ctx) BoringSSL.SSL_CTX_free(c);
             if (p := _.this_ptr.protos) bun.default_allocator.free(p);
             bun.asan.unregisterRootRegion(&_.this_ptr.group, @sizeOf(uws.SocketGroup));
@@ -132,6 +134,7 @@ struct NamedPipeCtxErrGuard {
     protos: ([]const u8)? = null,
     strong_data: jsc.Strong.Optional = .empty,
     strong_self: jsc.Strong.Optional = .empty,
+    strong_alpn_callback: jsc.Strong.Optional = .empty,
     pub const js = jsc.Codegen.JSListener;
     pub const toJS = js.toJS;
     pub const fromJS = js.fromJS;
@@ -243,6 +246,7 @@ struct NamedPipeCtxErrGuard {
         if (_.handlers.active_connections == 0) {
             _.strong_self.clearWithoutDeallocation();
             _.strong_data.clearWithoutDeallocation();
+            _.strong_alpn_callback.clearWithoutDeallocation();
         } else if (force_close) {
             _.group.closeAll();
         }
@@ -274,6 +278,7 @@ struct NamedPipeCtxErrGuard {
         log("deinit", .{});
         _.strong_self.deinit();
         _.strong_data.deinit();
+        _.strong_alpn_callback.deinit();
         const vm = _.handlers.vm;
         _.poll_ref.unref(vm);
         bun.assert(_.listener == .none);
@@ -521,6 +526,11 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
                 if (sc_js := tls_js.getTruthy(globalObject, "secureContext")?) {
                     if (sc := SecureContext.fromJS(sc_js)) reused_ctx = sc.borrow();
                 }
+                if (alpn_cb := tls_js.getTruthy(globalObject, "ALPNCallback")?) {
+                    if (alpn_cb.isCallable()) {
+                        this_ptr.strong_alpn_callback = .create(alpn_cb, globalObject);
+                    }
+                }
             }
         }
         if (reused_ctx != null) { this_ptr.secure_ctx = reused_ctx; } else {
@@ -675,6 +685,9 @@ pub fn onNamePipeCreated(comptime ssl: bool, listener: *Listener): *NewSocket(ss
         const globalObject = listener.handlers.globalObject;
         Socket.js.dataSetCached(this_socket.getThisValue(globalObject), globalObject, default_data);
     }
+    if (alpn_cb := listener.strong_alpn_callback.get()) {
+        this_socket.alpn_callback = .create(alpn_cb, listener.handlers.globalObject);
+    }
     return this_socket;
 }
 
@@ -696,6 +709,9 @@ pub fn onCreate(comptime ssl: bool, listener: *Listener, socket: uws.NewSocketHa
     if (default_data := listener.strong_data.get()) {
         const globalObject = listener.handlers.globalObject;
         Socket.js.dataSetCached(this_socket.getThisValue(globalObject), globalObject, default_data);
+    }
+    if (alpn_cb := listener.strong_alpn_callback.get()) {
+        this_socket.alpn_callback = .create(alpn_cb, listener.handlers.globalObject);
     }
     if (ctx := socket.ext(OpaquePtrPtr)) {
         ctx.* = bun.cast(OpaquePtrPtr, this_socket);

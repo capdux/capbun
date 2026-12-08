@@ -450,11 +450,62 @@ pub fn close(self: *UpgradedDuplex) void {
         }
 }
 
+pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
+        if (self.vm.isShuttingDown()) {
+            return;
+        }
+        if (self.handlers.getOrigin(self.handlers.ctx)) |duplex| {
+            _ = &duplex;
+            if (self.global) |g| {
+                _ = &g;
+                const global_obj: *jsc.JSGlobalObject = g;
+                const destroyed_opt = (blk_catch_8: { break :blk_catch_8 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_8 blk: {
+                _ = global_obj.takeException(e);
+                break :blk null;
+}; }); });
+                if (destroyed_opt) |done| {
+                    _ = &done;
+                    if (done.toBoolean()) {
+                        return;
+                    }
+                }
+                const writable_len_opt = (blk_catch_9: { break :blk_catch_9 ((duplex.get(global_obj, "writableLength")) catch |e| { _ = &e; break :blk_catch_9 blk: {
+                _ = global_obj.takeException(e);
+                break :blk null;
+}; }); });
+                const has_buffered = (if (writable_len_opt) |wl| (wl.isNumber() and (wl.asNumber() > 0)) else false);
+                if ((!has_buffered)) {
+                    const handle_opt = (blk_catch_10: { break :blk_catch_10 ((duplex.get(global_obj, "_handle")) catch |e| { _ = &e; break :blk_catch_10 blk: {
+                    _ = global_obj.takeException(e);
+                    break :blk null;
+}; }); });
+                    if (handle_opt) |handle| {
+                        _ = &handle;
+                        if (handle.isObject()) {
+                            const shutdown_opt = (blk_catch_11: { break :blk_catch_11 ((handle.getFunction(global_obj, "shutdown")) catch |e| { _ = &e; break :blk_catch_11 blk: {
+                            _ = global_obj.takeException(e);
+                            break :blk null;
+}; }); });
+                            if (shutdown_opt) |shutdown_fn| {
+                                _ = &shutdown_fn;
+                                var empty_args: [0]jsc.JSValue = undefined;
+                                _ = &empty_args;
+                                if (shutdown_fn.call(global_obj, handle, empty_args[0..0])) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ = self.callWriteOrEnd(null, false);
+}
+
 pub fn shutdown(self: *UpgradedDuplex) void {
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
             _ = (wrapper.*).shutdown(false);
-            _ = self.callWriteOrEnd(null, false);
+            _ = self.shutdownUnderlying();
         } else {
             _ = self.onClose();
         }

@@ -85,6 +85,8 @@ pub const handlers = @import("./uws_handlers.zig");
 pub const vtable = @import("../../uws_sys/vtable.zig");
 const OptVTable = ?*const VTable;
 const TLSSocketPtr = *TLSSocket;
+const ValkeyClientPtrOpt = ?*bun.valkey.JSValkeyClient;
+const ValkeyClientSlot = *ValkeyClientPtrOpt;
 const uws = bun.uws;
 const ConnectingSocket = uws.ConnectingSocket;
 const SocketKind = uws.SocketKind;
@@ -236,6 +238,13 @@ pub export fn us_dispatch_ssl_error(s: *us_socket_t, code: [*:0]const u8, messag
             } else {
                 if ((s.kind() == .uws_http_tls)) {
                     _ = uws_http_on_ssl_error(s, code, message);
+                } else {
+                    if ((s.kind() == .valkey_tls)) {
+                        if ((s.ext(ValkeyClientPtrOpt)).*) |client| {
+                            _ = &client;
+                            _ = bun.valkey.js_valkey.SocketHandler(true).onSSLError(client, code, message);
+                        }
+                    }
                 }
             }
         }

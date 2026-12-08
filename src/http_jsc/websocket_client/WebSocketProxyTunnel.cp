@@ -137,6 +137,7 @@ comptime {
     #upgrade_client: UpgradeClientUnion = .none,
     #connected_websocket: (*WebSocketClient)? = null,
     #wrapper: SSLWrapperType? = null,
+    #handshake_done: bool = false,
     #socket: SocketUnion = .none,
     #write_buffer: StreamBuffer = StreamBuffer{},
     #sni_hostname: ([]const u8)? = null,
@@ -263,7 +264,10 @@ comptime {
             }
         }
 
-        _.#upgrade_client.onProxyTLSHandshakeComplete();
+        if (!_.#handshake_done) {
+            _.#handshake_done = true;
+            _.#upgrade_client.onProxyTLSHandshakeComplete();
+        }
     }
 
     pub fn onClose(*_)  {

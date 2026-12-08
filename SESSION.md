@@ -1618,3 +1618,22 @@
   - `test/js/node/http/node-http-transfer-encoding.test.ts`：**118 pass, 0 fail**（15.67s，已入库 `test/stats.md`）：`HttpParser.h`、`ChunkedEncoding.h`、`HttpContextData.h`、`HttpContext.h`、`HttpResponse.h`、`App.h`、`libuwsockets.cpp`、`App.cp`、`Request.cp`、`Response.cp`、`server.cp`、`NodeHTTPResponse.cp`、`nodejs_error_code.cp`、`ErrorCode.ts`、`NodeHTTP.cpp` 及 `_http_outgoing.ts`/`_http_server.ts` 完善 `Transfer-Encoding`/trailer/close-delimited 规范校验与响应头大小写保留。
   - `test/js/node/http/node-https-agent-checkserveridentity-reuse.test.ts`：**30 pass, 0 fail**（17.95s，已入库 `test/stats.md`）：`_http_client.ts`、`_http_agent.ts`、`net.ts`、`ssl_wrapper.cp` 与 `openssl.c` 修复自定义 `checkServerIdentity` 禁用复用、TLS 1.3 `NewSessionTicket` 刷新、`setSession` 复用及 CA store 兜底。
   - `test/js/node/http/node-http-backpressure.test.ts`：**83 pass, 0 fail**（62.89s，已入库 `test/stats.md`）：`HttpContext.h`（`pendingFlushing` + `getBufferedAmount() > 0` 延迟关闭）、`NodeHTTPResponse.cp`（`!shouldRequestBePending()` 守卫 `poll_ref.unref` 与暂停流水线控制）、`duplexpair.ts`、`http2.ts`（统一复用 `attachExternalSocketParser`）、`https.ts` / `net.ts`（`secureConnect` 不透传 `verifyError`）及 `_http_server.ts`（外置 socket 背压/半关闭/`AsyncLocalStorage` 上下文保留/写回调报错顺序与流水线重放）。
+
+- **[2026-12-08 16:20] Batch 1470R–1491R 里程碑（8 项实测全绿，累计 `1,956` 绿 + `345` 冻结 = `2,301 / 2,339 (98.4%)`，剩余 `38`）**：
+  - **用户指令 <-> 主智能体回应审计（2026-12-08 看门狗重启恢复后）**：重开 2 路只读调研子智能体（`Batch 1490R`、`Batch 1491R`）、核查 `agy-comm.service`（`active`，`unacked` 为空），并在 `systemd-run --scope --slice=agy.slice --unit=bun-tls-ws4 -p MemoryMax=16G -p TasksMax=512` 中启动下一轮 `bun bd test` 验证，随后清理 scope。
+  - **8 项实测 0 失败已入库 `test/stats.md`**：
+    1. `test/js/bun/spawn/spawn-stdout-iterate-leak.test.ts` (**1 pass, 0 fail**, 38.71s)
+    2. `test/js/node/tls/node-tls-socket-allow-half-open-option.test.ts` (**13 pass, 0 fail**, ~8.88s)：`src/js/node/tls.ts` 与 `src/js/node/net.ts` 修复 `allowHalfOpen` 下 `close` 与 `kCloseRawConnection` 绑定时机。
+    3. `test/js/bun/websocket/websocket-server-stop-retained-ws.test.ts` (**9 pass, 0 fail**)：`ServerWebSocket.cp` (`subscribe` 关闭态返回 `false`)、`WebSocket.h` `topicTree->drain` + `FAST_SHUTDOWN` 与 `context.c` 修复。
+    4. `test/js/bun/websocket/websocket-server-upgrade-early-frames.test.ts` (**13 pass, 0 fail**)：`HttpContextData.h`/`HttpResponse.h`/`HttpContext.h` 修复升级握手带未消费 body 的首包帧处理。
+    5. `test/js/bun/shell/commands/cat.test.ts` (**12 pass, 0 fail**)：`src/shell/builtin/cat.cp` 与 `src/shell/IOReader.cp` 修复 `done` 状态短路避免 `EEXIST` 并保留非零退出码语义。
+    6. `test/js/bun/http/proxy-stress-concurrent.test.ts` (**36 pass, 0 fail**) 与 `test/js/bun/http/proxy-stress-adversarial.test.ts` (**0 fail**)。
+    7. `test/js/node/util/parse_args/parse-args.test.mjs` (**98 pass, 0 fail**)：`bindings.cpp` (`toWTFString(BunString::NonNull)`)、`parse_args.cp` (`owned_strings` 释放消除 ~100 MiB 泄漏) 与用例超时调整。
+
+- **[2026-12-08 17:54] Batch 1492R–1520 里程碑（`fetch-http2-adversarial` / `node-tls-upgrade` / `node-tls-cert` / `renegotiation` 4 项全绿，累计 `1,960` 绿 + `345` 冻结 = `2,305 / 2,339 (98.5%)`，剩余 `34`）**：
+  - **4 项实测 0 失败已入库 `test/stats.md`**：
+    1. `test/js/web/fetch/fetch-http2-adversarial.test.ts` (**30 pass, 0 fail**)：`node-fetch.ts` 与 TLS 选项适配验证通过。
+    2. `test/js/node/tls/node-tls-upgrade.test.ts` (**21 pass, 0 fail**)：`src/js/node/net.ts` 引入 `kTLSDataSink` 旁路、`endNT` 延迟取 `_handle`、延后 `onConnectEnd` 与保留已缓冲 `ClientHello` 一次性派发。
+    3. `test/js/node/tls/node-tls-cert.test.ts` (**72 pass, 2 todo, 0 fail**)：`packages/bun-usockets/src/crypto/openssl.c` 新增有效 CA 预检、`us_x509_check_chain_extensions`（信任锚扩展强制校验）、`us_x509_verify_cert_partial`（`PARTIAL_CHAIN` 截断）、`suppress_write`（静默拒绝不可信客户端证书）及 `SSL_MODE_NO_AUTO_CHAIN` 清除；`net.ts` 补齐握手后 `ERR_SSL_TLSV1_ALERT_CERTIFICATE_REQUIRED` `hadError=false`。
+    4. `test/js/node/tls/renegotiation.test.ts` (**58 pass, 0 fail**)：`openssl.c`/`internal.h`/`loop.c` 新增 `us_ssl_spill_t` 背压密文溢出缓冲、首次握手+`HelloRequest` 同包触发与 `SSL_ERROR_ZERO_RETURN` 完成检查；`ssl_wrapper.cp` 新增 `alert_buf` 刷新与 `getVerifyError` 守卫；`ProxyTunnel.cp`/`WebSocketProxyTunnel.cp` 守卫重协商二次 `onHandshake`；`HTTPContext.cp`/`FetchTasklet.cp`/`_http_client.ts`/`uws_dispatch.cp`/`js_valkey.cp`/`socket.cp`/`net.ts` 补齐 `NO_RENEGOTIATION` 错误映射、Valkey 转发及 `"secureConnect"` -> `"secure"` 事件顺序。
+  - **进展统计**：`node-tls-context.test.ts` 已收敛至 73/83（仅余 10 项：5 项异步/关闭后 `SNICallback` 与 5 项跨 SNI 会话复用），`ErrorCode.cpp`、`NodeTLS.cpp` (`getCiphers`)、`setKeyCert`、`sessionTimeout` 与 `NODE_EXTRA_CA_CERTS` 均已验证通过。

@@ -19,6 +19,7 @@ const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeIP", 1);
 const domainToASCIIPure = $newCppFunction("NodeURL.cpp", "jsDomainToASCIIPure", 1);
 
 const getTLSDefaultCiphers = $newCppFunction("NodeTLS.cpp", "getDefaultCiphers", 0);
+const getSupportedCiphers = $newCppFunction("NodeTLS.cpp", "getCiphers", 0);
 const setTLSDefaultCiphers = $newCppFunction("NodeTLS.cpp", "setDefaultCiphers", 1);
 let _VALID_CIPHERS_SET: Set<string> | undefined;
 function getValidCiphersSet() {
@@ -499,6 +500,14 @@ var InternalSecureContext = class SecureContext {
       if (options.cert) throwOnInvalidTLSArray("options.cert", options.cert);
       if (options.key) throwOnInvalidTLSArray("options.key", options.key);
       if (options.ca) throwOnInvalidTLSArray("options.ca", options.ca);
+      if (options.crl != null) throwOnInvalidTLSArray("options.crl", options.crl);
+      if (options.ecdhCurve !== undefined) validateString(options.ecdhCurve, "options.ecdhCurve");
+      if (options.sigalgs !== undefined) {
+        validateString(options.sigalgs, "options.sigalgs");
+        if (options.sigalgs === "") {
+          throw $ERR_INVALID_ARG_VALUE("options.sigalgs", options.sigalgs);
+        }
+      }
       if (options.passphrase != null && typeof options.passphrase !== "string")
         throw new TypeError("passphrase argument must be an string");
       if (options.servername != null && typeof options.servername !== "string")
@@ -539,9 +548,17 @@ var InternalSecureContext = class SecureContext {
   }
 };
 
-function SecureContext(options): void {
-  return new InternalSecureContext(options) as never;
-}
+const SecureContext = new Proxy(InternalSecureContext, {
+  apply(target, _thisArg, args) {
+    return new (target as any)(...args);
+  },
+});
+Object.defineProperty(InternalSecureContext.prototype, "constructor", {
+  value: SecureContext,
+  writable: true,
+  enumerable: false,
+  configurable: true,
+});
 
 function createSecureContext(options) {
   if (options instanceof InternalSecureContext) return options;
@@ -642,6 +659,9 @@ function TLSSocket(socket?, options?) {
       this._handle._parentWrap = this;
     }
   }
+  if (options.secureContext !== undefined && !(options.secureContext instanceof InternalSecureContext)) {
+    throw $ERR_TLS_INVALID_CONTEXT();
+  }
   this[ksecureContext] = options.secureContext || createInternedSecureContext(options);
   this.authorized = false;
   this.secureConnecting = true;
@@ -665,7 +685,35 @@ function TLSSocket(socket?, options?) {
       } else {
         this._rejectUnauthorized = true;
       }
+      if (options.SNICallback != null) {
+        validateFunction(options.SNICallback, "options.SNICallback");
+      }
       this._SNICallback = options.SNICallback;
+      const sniCallback = this._SNICallback;
+      const wrappedSNICallback =
+        typeof sniCallback === "function"
+          ? (servername: string) => {
+              let selected: any = undefined;
+              let settled = false;
+              let failed: any = undefined;
+              sniCallback.$call(this, servername, (err: any, context: any) => {
+                if (settled) return;
+                settled = true;
+                if (err) {
+                  failed = err;
+                  return;
+                }
+                if (context == null) return;
+                selected = typeof context === "object" && context.context ? context.context : context;
+              });
+              if (failed !== undefined) return undefined;
+              return selected;
+            }
+          : undefined;
+      const contextsEntries =
+        options.contexts instanceof Map
+          ? Array.from(options.contexts, ([name, ctx]) => [name, ctx?.context ?? ctx])
+          : options.contexts;
 
       const alpnBuf = this.ALPNProtocols
         ? Buffer.isBuffer(this.ALPNProtocols)
@@ -690,6 +738,8 @@ function TLSSocket(socket?, options?) {
           rejectUnauthorized: this._rejectUnauthorized,
           ALPNProtocols: alpnBuf,
           ALPNCallback: this.ALPNCallback,
+          SNICallback: wrappedSNICallback,
+          contexts: contextsEntries,
           ciphers: this.ciphers,
           secureContext: this[ksecureContext]?.context ?? options.secureContext?.context ?? options.secureContext,
         },
@@ -720,18 +770,17 @@ function TLSSocket(socket?, options?) {
           close(s, err) {
             const self = s.data?.self;
             if (!self) return;
-            if (
-              !err &&
-              !self.destroyed &&
-              !self._hadError &&
-              !self._readableState?.ended &&
-              self._readableState?.flowing !== null
-            ) {
-              self.push(null);
-              self.read(0);
+            if (!err && !self.destroyed && !self._hadError) {
+              if (!self._readableState?.ended && (self._readableState?.flowing !== null || self.writableEnded)) {
+                self.push(null);
+                self.read(0);
+              }
+              if (self.allowHalfOpen) {
+                return;
+              }
               const onEnd = () => {
                 if (!self.destroyed) {
-                  if (!self.allowHalfOpen && !self.writableFinished) {
+                  if (!self.writableFinished) {
                     self.once("finish", () => !self.destroyed && self.destroy());
                     if (!self.writableEnded) {
                       self.end();
@@ -806,6 +855,9 @@ function TLSSocket(socket?, options?) {
           error(s, error) {
             const self = s.data?.self;
             if (!self) return;
+            if (error?.code === "EPROTO" && error?.message?.includes("NO_RENEGOTIATION")) {
+              error.code = "ERR_SSL_NO_RENEGOTIATION";
+            }
             self.emit("error", error);
           },
         },
@@ -841,6 +893,7 @@ TLSSocket.prototype._releaseControl = function _releaseControl() {
 
 TLSSocket.prototype._start = function _start() {
   // some frameworks uses this _start internal implementation is suposed to start TLS handshake/connect
+  if (this._handle || this.connecting) return;
   this.connect();
 };
 
@@ -951,6 +1004,16 @@ TLSSocket.prototype.setSession = function setSession(session) {
   this[ksession] = session;
   if (typeof session === "string") session = Buffer.from(session, "latin1");
   return this._handle?.setSession?.(session);
+};
+
+TLSSocket.prototype.setKeyCert = function setKeyCert(context) {
+  const nativeCtx =
+    context && typeof context === "object" && context.context
+      ? context.context
+      : context?.constructor?.name === "SecureContext"
+        ? context
+        : createSecureContext(context).context;
+  return this._handle?.setKeyCert?.(nativeCtx);
 };
 
 TLSSocket.prototype.getPeerCertificate = function getPeerCertificate(abbreviated) {
@@ -1231,6 +1294,11 @@ function Server(options, secureConnectionListener): void {
         this.ecdhCurve = options.ecdhCurve;
       }
 
+      if (options.crl) {
+        throwOnInvalidTLSArray("options.crl", options.crl);
+      }
+      this.crl = options.crl || undefined;
+
       validateTLSProtocolVersions(
         options.minVersion || undefined,
         options.maxVersion || undefined,
@@ -1346,7 +1414,7 @@ function connect(...args) {
 }
 
 function getCiphers() {
-  return getDefaultCiphers().split(":");
+  return getSupportedCiphers();
 }
 
 // Convert protocols array into valid OpenSSL protocols list

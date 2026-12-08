@@ -71,6 +71,7 @@ struct loop_ssl_data {
   BIO *shared_rbio;
   BIO *shared_wbio;
   BIO_METHOD *shared_biom;
+  unsigned char suppress_write;
 };
 
 enum {
@@ -124,6 +125,7 @@ static int us_ssl_reneg_state_idx = -1;
 static int us_ssl_listener_ex_idx = -1;
 static int us_ssl_sni_ex_idx = -1;
 static int us_ssl_session_sink_idx = -1;
+static int us_ssl_spill_ex_idx = -1;
 #ifdef _WIN32
 static INIT_ONCE us_ex_idx_once = INIT_ONCE_STATIC_INIT;
 #else
@@ -149,6 +151,22 @@ static void us_ssl_reneg_state_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
                                     int index, long argl, void *argp) {
   (void)parent; (void)ad; (void)index; (void)argl; (void)argp;
   us_free(ptr);
+}
+
+struct us_ssl_spill_t {
+  char *buf;
+  int len;
+  int offset;
+  int cap;
+};
+
+static void us_ssl_spill_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                              int index, long argl, void *argp) {
+  (void)parent; (void)ad; (void)index; (void)argl; (void)argp;
+  struct us_ssl_spill_t *sp = ptr;
+  if (!sp) return;
+  us_free(sp->buf);
+  us_free(sp);
 }
 
 struct us_ssl_session_sink_t {
@@ -205,6 +223,7 @@ static void us_ex_idx_init(void) {
   us_ssl_listener_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
   us_ssl_sni_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, sni_ex_free);
   us_ssl_session_sink_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_session_sink_free);
+  us_ssl_spill_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_spill_free);
 }
 
 #ifdef _WIN32
@@ -308,17 +327,86 @@ static long BIO_s_custom_ctrl(BIO *bio, int cmd, long num, void *user) {
   }
 }
 
+static int ssl_spill_append(struct us_socket_t *s, const char *data, int length) {
+  if (length <= 0) return 1;
+  us_ex_idx_ensure();
+  struct us_ssl_spill_t *sp = SSL_get_ex_data(s_ssl(s), us_ssl_spill_ex_idx);
+  if (!sp) {
+    sp = us_calloc(1, sizeof(*sp));
+    if (!sp) return 0;
+    SSL_set_ex_data(s_ssl(s), us_ssl_spill_ex_idx, sp);
+  }
+  if (sp->offset == sp->len) {
+    sp->offset = 0;
+    sp->len = 0;
+  } else if (sp->offset > 0 && sp->len + length > sp->cap) {
+    memmove(sp->buf, sp->buf + sp->offset, sp->len - sp->offset);
+    sp->len -= sp->offset;
+    sp->offset = 0;
+  }
+  int needed = sp->len + length;
+  if (needed > sp->cap) {
+    int new_cap = sp->cap ? sp->cap * 2 : 16384;
+    if (new_cap < needed) new_cap = needed;
+    char *new_buf = us_realloc(sp->buf, new_cap);
+    if (!new_buf) return 0;
+    sp->buf = new_buf;
+    sp->cap = new_cap;
+  }
+  memcpy(sp->buf + sp->len, data, length);
+  sp->len += length;
+  s->ssl_has_spill = 1;
+  s->flags.last_write_failed = 1;
+  return 1;
+}
+
+/* Returns 1 when spill is empty, 0 if bytes remain (still backpressured). */
+static int ssl_flush_spill(struct us_socket_t *s) {
+  if (!s->ssl_has_spill || !s->ssl || !s_ssl(s)) return 1;
+  struct us_ssl_spill_t *sp = SSL_get_ex_data(s_ssl(s), us_ssl_spill_ex_idx);
+  if (!sp || sp->offset >= sp->len) {
+    s->ssl_has_spill = 0;
+    return 1;
+  }
+  while (sp->offset < sp->len) {
+    int pending = sp->len - sp->offset;
+    int written = us_socket_raw_write(s, sp->buf + sp->offset, pending);
+    if (written <= 0) return 0;
+    sp->offset += written;
+    if (written < pending) return 0;
+  }
+  sp->offset = 0;
+  sp->len = 0;
+  s->ssl_has_spill = 0;
+  return 1;
+}
+
 static int BIO_s_custom_write(BIO *bio, const char *data, int length) {
   struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)BIO_get_data(bio);
+  if (loop_ssl_data->suppress_write) {
+    BIO_clear_retry_flags(bio);
+    return length;
+  }
+  if (length <= 0) {
+    BIO_clear_retry_flags(bio);
+    return length;
+  }
 
-  int written = us_socket_raw_write(loop_ssl_data->ssl_socket, data, length);
-
+  struct us_socket_t *s = loop_ssl_data->ssl_socket;
   BIO_clear_retry_flags(bio);
-  if (!written) {
-    BIO_set_retry_write(bio);
+  if (us_socket_is_closed(s) || us_internal_poll_type(&s->p) == POLL_TYPE_SOCKET_SHUT_DOWN) {
     return -1;
   }
-  return written;
+  if (s->ssl_has_spill) {
+    return ssl_spill_append(s, data, length) ? length : -1;
+  }
+
+  int written = us_socket_raw_write(s, data, length);
+  if (written == length) return length;
+  if (written > 0 || bsd_would_block()) {
+    return ssl_spill_append(s, data + written, length - written) ? length : -1;
+  }
+  return -1;
 }
 
 static int BIO_s_custom_read(BIO *bio, char *dst, int length) {
@@ -348,6 +436,7 @@ static struct loop_ssl_data *ssl_set_loop_data(struct us_socket_t *s) {
   loop_ssl_data->ssl_read_input_length = 0;
   loop_ssl_data->ssl_read_input_offset = 0;
   loop_ssl_data->ssl_socket = s;
+  loop_ssl_data->suppress_write = 0;
   return loop_ssl_data;
 }
 
@@ -537,6 +626,11 @@ static int us_verify_callback(int preverify_ok, X509_STORE_CTX *ctx) {
   if (ssl &&
       (SSL_get_verify_mode(ssl) & SSL_VERIFY_FAIL_IF_NO_PEER_CERT) != 0 &&
       !preverify_ok) {
+    BIO *wbio = SSL_get_wbio(ssl);
+    if (wbio) {
+      struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)BIO_get_data(wbio);
+      if (loop_ssl_data) loop_ssl_data->suppress_write = 1;
+    }
     return 0;
   }
   /* Always continue; the user inspects via us_socket_verify_error after
@@ -547,8 +641,144 @@ static int us_verify_callback(int preverify_ok, X509_STORE_CTX *ctx) {
 
 /* A blocked public key (blocked_spkis.cpp) is reported the way X509_verify_cert reports its own errors: to the SSL's
  * verify callback, which says whether to go on. Without one, as in quic.c and node:quic, this returns 0 as it would. */
-static int us_x509_verify_chain(X509_STORE_CTX *ctx) {
-  int ok = X509_verify_cert(ctx);
+static int us_x509_check_chain_extensions(X509_STORE_CTX *ctx, int purpose) {
+  STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx);
+  if (!chain) return 1;
+  X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(ctx);
+  unsigned long vflags = param ? X509_VERIFY_PARAM_get_flags(param) : 0;
+  SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+  int (*verify_callback)(int, X509_STORE_CTX *) = ssl ? SSL_get_verify_callback(ssl) : NULL;
+
+  int num = (int)sk_X509_num(chain);
+  int plen = 0;
+  for (int i = 0; i < num; i++) {
+    X509 *x = sk_X509_value(chain, (size_t)i);
+    uint32_t ex_flags = X509_get_extension_flags(x);
+    int err = X509_V_OK;
+
+    if (!(vflags & X509_V_FLAG_IGNORE_CRITICAL) && (ex_flags & EXFLAG_CRITICAL)) {
+      err = X509_V_ERR_UNHANDLED_CRITICAL_EXTENSION;
+    } else {
+      int must_be_ca = (i > 0);
+      int purpose_ok = 1;
+      if (purpose > 0) {
+        if (must_be_ca && !(ex_flags & EXFLAG_BCONS) && (ex_flags & EXFLAG_KUSAGE) &&
+            (X509_get_key_usage(x) & KU_KEY_CERT_SIGN)) {
+          purpose_ok = !(ex_flags & EXFLAG_XKUSAGE) || (X509_check_purpose(x, purpose, 0) == 1);
+        } else {
+          purpose_ok = (X509_check_purpose(x, purpose, must_be_ca) == 1);
+        }
+      }
+      if (!purpose_ok) {
+        err = X509_V_ERR_INVALID_PURPOSE;
+      } else if (must_be_ca && (ex_flags & EXFLAG_BCONS) && !X509_check_ca(x)) {
+        err = X509_V_ERR_INVALID_CA;
+      } else {
+        long pathlen = X509_get_pathlen(x);
+        if (i > 1 && (i == num - 1 || !(ex_flags & EXFLAG_SI)) && pathlen != -1 && plen > pathlen + 1) {
+          err = X509_V_ERR_PATH_LENGTH_EXCEEDED;
+        }
+      }
+    }
+
+    if (err != X509_V_OK) {
+      X509_STORE_CTX_set_error(ctx, err);
+      if (!verify_callback || !verify_callback(0, ctx)) {
+        return 0;
+      }
+      break;
+    }
+
+    if (!(ex_flags & EXFLAG_SI)) {
+      plen++;
+    }
+  }
+  return 1;
+}
+
+static int us_x509_verify_cert_partial(X509_STORE_CTX *ctx, STACK_OF(X509) *trusted_stack) {
+  X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(ctx);
+  unsigned long vflags = param ? X509_VERIFY_PARAM_get_flags(param) : 0;
+  X509 *leaf = X509_STORE_CTX_get0_cert(ctx);
+  X509_STORE *store = X509_STORE_CTX_get0_store(ctx);
+  STACK_OF(X509) *orig_untrusted = X509_STORE_CTX_get0_untrusted(ctx);
+
+  if ((vflags & X509_V_FLAG_PARTIAL_CHAIN) && leaf && store) {
+    X509_STORE_CTX *ctx_tmp = X509_STORE_CTX_new();
+    if (ctx_tmp) {
+      int ran_partial = 0;
+      int ok = 0;
+      if (X509_STORE_CTX_init(ctx_tmp, store, leaf, orig_untrusted)) {
+        X509_VERIFY_PARAM *p_tmp = X509_STORE_CTX_get0_param(ctx_tmp);
+        if (p_tmp && param) {
+          X509_VERIFY_PARAM_set1(p_tmp, param);
+          X509_VERIFY_PARAM_clear_flags(p_tmp, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+        }
+        if (trusted_stack) X509_STORE_CTX_set0_trusted_stack(ctx_tmp, trusted_stack);
+        if (X509_verify_cert(ctx_tmp) == 1) {
+          STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx_tmp);
+          int n = chain ? (int)sk_X509_num(chain) : 0;
+          for (int i = 0; i < n; i++) {
+            X509 *c = sk_X509_value(chain, (size_t)i);
+            X509 *anchor = NULL;
+            int anchor_owned = 0;
+            if (trusted_stack) {
+              for (size_t k = 0; k < sk_X509_num(trusted_stack); k++) {
+                X509 *t = sk_X509_value(trusted_stack, k);
+                if (X509_cmp(t, c) == 0) {
+                  anchor = t;
+                  break;
+                }
+              }
+            } else {
+              STACK_OF(X509) *matches = X509_STORE_CTX_get1_certs(ctx_tmp, X509_get_subject_name(c));
+              if (matches) {
+                for (size_t k = 0; k < sk_X509_num(matches); k++) {
+                  X509 *t = sk_X509_value(matches, k);
+                  if (X509_cmp(t, c) == 0) {
+                    anchor = t;
+                    X509_up_ref(anchor);
+                    anchor_owned = 1;
+                    break;
+                  }
+                }
+                sk_X509_pop_free(matches, X509_free);
+              }
+            }
+            if (anchor) {
+              STACK_OF(X509) *partial_trusted = sk_X509_new_null();
+              STACK_OF(X509) *partial_untrusted = sk_X509_new_null();
+              if (partial_trusted && partial_untrusted && sk_X509_push(partial_trusted, anchor)) {
+                for (int j = 1; j < i; j++) {
+                  sk_X509_push(partial_untrusted, sk_X509_value(chain, (size_t)j));
+                }
+                X509_STORE_CTX_set0_trusted_stack(ctx, partial_trusted);
+                X509_STORE_CTX_set_chain(ctx, partial_untrusted);
+                ok = X509_verify_cert(ctx);
+                X509_STORE_CTX_set0_trusted_stack(ctx, trusted_stack);
+                X509_STORE_CTX_set_chain(ctx, orig_untrusted);
+                ran_partial = 1;
+              }
+              sk_X509_free(partial_trusted);
+              sk_X509_free(partial_untrusted);
+              if (anchor_owned) X509_free(anchor);
+              break;
+            }
+          }
+        }
+      }
+      X509_STORE_CTX_free(ctx_tmp);
+      if (ran_partial) return ok;
+    }
+  }
+  return X509_verify_cert(ctx);
+}
+
+static int us_x509_verify_chain(X509_STORE_CTX *ctx, int purpose, STACK_OF(X509) *trusted_stack) {
+  int ok = us_x509_verify_cert_partial(ctx, trusted_stack);
+  if (ok == 1 && X509_STORE_CTX_get_error(ctx) == X509_V_OK) {
+    ok = us_x509_check_chain_extensions(ctx, purpose);
+  }
   int error = us_x509_store_ctx_blocked_key_error(ctx);
   if (error == X509_V_OK) return ok;
   X509_STORE_CTX_set_error(ctx, error);
@@ -573,7 +803,83 @@ int us_x509_verify_cert(X509_STORE_CTX *ctx, int purpose) {
       sk_X509_pop_free(same_subject, X509_free);
     }
   }
-  return us_x509_verify_chain(ctx);
+
+  X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(ctx);
+  unsigned long vflags = param ? X509_VERIFY_PARAM_get_flags(param) : 0;
+  X509_STORE *store = X509_STORE_CTX_get0_store(ctx);
+  if (store && !(vflags & (X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_USE_CHECK_TIME))) {
+    STACK_OF(X509) *valid_trusted = sk_X509_new_null();
+    if (valid_trusted) {
+      STACK_OF(X509_OBJECT) *objs = X509_STORE_get0_objects(store);
+      if (objs) {
+        for (size_t i = 0; i < sk_X509_OBJECT_num(objs); i++) {
+          X509_OBJECT *obj = sk_X509_OBJECT_value(objs, i);
+          if (X509_OBJECT_get_type(obj) == X509_LU_X509) {
+            X509 *c = X509_OBJECT_get0_X509(obj);
+            if (c &&
+                X509_cmp_time(X509_get0_notBefore(c), NULL) <= 0 &&
+                X509_cmp_time(X509_get0_notAfter(c), NULL) > 0) {
+              sk_X509_push(valid_trusted, c);
+            }
+          }
+        }
+      }
+      int use_valid_only = 0;
+      X509_STORE_CTX *ctx1 = X509_STORE_CTX_new();
+      if (ctx1) {
+        if (X509_STORE_CTX_init(ctx1, store, leaf, X509_STORE_CTX_get0_untrusted(ctx))) {
+          X509_VERIFY_PARAM *p1 = X509_STORE_CTX_get0_param(ctx1);
+          if (p1 && param) X509_VERIFY_PARAM_set1(p1, param);
+          SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+          if (ssl) X509_STORE_CTX_set_ex_data(ctx1, SSL_get_ex_data_X509_STORE_CTX_idx(), ssl);
+          X509_STORE_CTX_set0_trusted_stack(ctx1, valid_trusted);
+          int ok1 = us_x509_verify_chain(ctx1, purpose, valid_trusted);
+          int err1 = X509_STORE_CTX_get_error(ctx1);
+          if (ok1 == 1 && err1 == X509_V_OK) {
+            use_valid_only = 1;
+          }
+        }
+        X509_STORE_CTX_free(ctx1);
+      }
+      if (use_valid_only) {
+        X509_STORE_CTX_set0_trusted_stack(ctx, valid_trusted);
+        int ok = us_x509_verify_chain(ctx, purpose, valid_trusted);
+        X509_STORE_CTX_set0_trusted_stack(ctx, NULL);
+        sk_X509_free(valid_trusted);
+        return ok;
+      }
+      sk_X509_free(valid_trusted);
+    }
+  }
+  int ok = us_x509_verify_chain(ctx, purpose, NULL);
+  int verify_err = X509_STORE_CTX_get_error(ctx);
+  STACK_OF(X509) *chain = X509_STORE_CTX_get0_chain(ctx);
+  if (verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY &&
+      !(vflags & X509_V_FLAG_PARTIAL_CHAIN) &&
+      chain && sk_X509_num(chain) == 1) {
+    X509 *single = sk_X509_value(chain, 0);
+    if (single && X509_check_issued(single, single) != X509_V_OK) {
+      verify_err = X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE;
+      X509_STORE_CTX_set_error(ctx, verify_err);
+    }
+  }
+  if (!(vflags & (X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_USE_CHECK_TIME)) &&
+      chain &&
+      (verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||
+       verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY ||
+       verify_err == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE)) {
+    for (int i = (int)sk_X509_num(chain) - 1; i >= 0; i--) {
+      X509 *x = sk_X509_value(chain, (size_t)i);
+      if (X509_cmp_time(X509_get0_notAfter(x), NULL) <= 0) {
+        X509_STORE_CTX_set_error(ctx, X509_V_ERR_CERT_HAS_EXPIRED);
+        break;
+      } else if (X509_cmp_time(X509_get0_notBefore(x), NULL) > 0) {
+        X509_STORE_CTX_set_error(ctx, X509_V_ERR_CERT_NOT_YET_VALID);
+        break;
+      }
+    }
+  }
+  return ok;
 }
 
 static int us_x509_verify_chain_cb(X509_STORE_CTX *ctx, void *arg) {
@@ -907,12 +1213,17 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
               : SSL_VERIFY_PEER,
           us_verify_callback);
     }
-  } else if (options.request_cert) {
+  } else if (options.request_cert || (options.crl && options.crl_count > 0) || options.allow_partial_trust_chain) {
     SSL_CTX_set_cert_store(ssl_context, us_get_default_ca_store());
-    SSL_CTX_set_verify(ssl_context,
-        options.reject_unauthorized ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
-                                    : SSL_VERIFY_PEER,
-        us_verify_callback);
+    if (options.request_cert) {
+      SSL_CTX_set_verify(ssl_context,
+          options.reject_unauthorized ? (SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+                                      : SSL_VERIFY_PEER,
+          us_verify_callback);
+    }
+  } else {
+    X509_STORE *shared_store = us_get_shared_default_ca_store();
+    if (shared_store) SSL_CTX_set_cert_store(ssl_context, shared_store);
   }
 
   if (options.crl && options.crl_count > 0) {
@@ -999,9 +1310,11 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     X509_VERIFY_PARAM_set_flags(SSL_CTX_get0_param(ssl_context), X509_V_FLAG_PARTIAL_CHAIN);
   }
 
+  SSL_CTX_clear_mode(ssl_context, SSL_MODE_NO_AUTO_CHAIN);
   SSL_CTX_set_session_cache_mode(ssl_context, SSL_SESS_CACHE_BOTH);
   if (options.session_timeout > 0) {
     SSL_CTX_set_timeout(ssl_context, options.session_timeout);
+    SSL_CTX_set_session_psk_dhe_timeout(ssl_context, options.session_timeout);
   }
   SSL_CTX_sess_set_new_cb(ssl_context, us_ssl_new_session_cb);
   us_ssl_ctx_reject_blocked_keys(ssl_context);
@@ -1062,6 +1375,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   if (is_client) {
     SSL_set_renegotiate_mode(ssl, ssl_renegotiate_explicit);
     SSL_set_connect_state(ssl);
+    SSL_set_session_id_context(ssl, NULL, 0);
     if (sni) SSL_set_tlsext_host_name(ssl, sni);
     /* The CTX is mode-neutral and may have verify_mode == NONE (no
      * ca/requestCert in options). Clients must always run verification so
@@ -1102,6 +1416,8 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_io_depth = 0;
   s->ssl_detach_pending = 0;
   s->ssl_received_eof = 0;
+  s->ssl_has_spill = 0;
+  s->ssl_shutdown_pending = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1113,6 +1429,8 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     SSL_free(s_ssl(s));
     s->ssl = NULL;
     s->ssl_detach_pending = 0;
+    s->ssl_has_spill = 0;
+    s->ssl_shutdown_pending = 0;
   }
 }
 
@@ -1301,6 +1619,7 @@ static int ssl_handle_shutdown(struct us_socket_t *s) {
   int received_shutdown = state & SSL_RECEIVED_SHUTDOWN;
   if (!sent_shutdown || !received_shutdown) {
     ssl_set_loop_data(s);
+    ssl_flush_spill(s);
     int ret = SSL_shutdown(s_ssl(s));
     if (ret < 0) {
       int err = SSL_get_error(s_ssl(s), ret);
@@ -1343,7 +1662,7 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
   ssl_update_handshake(s);
   if (ssl_gone(s)) return s;
 
-  if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && !s->ssl_fatal_error) {
+  if (s->ssl_handshake_state == HANDSHAKE_PENDING && !s->ssl_fatal_error) {
     /* Surface ECONNRESET-style handshake failure exactly once so callers
      * (fetch, sockets) don't each have to check on_close themselves. */
     ssl_trigger_handshake_econnreset(s);
@@ -1515,6 +1834,13 @@ struct us_socket_t *us_internal_ssl_on_timeout(struct us_socket_t *s) {
 
 struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   ssl_set_loop_data(s);
+  if (s->ssl_has_spill && !ssl_flush_spill(s)) {
+    return s;
+  }
+  if (s->ssl_shutdown_pending) {
+    s->ssl_shutdown_pending = 0;
+    us_internal_socket_raw_shutdown(s);
+  }
   ssl_update_handshake(s);
   if (ssl_gone(s)) return s;
 
@@ -1578,12 +1904,22 @@ restart:
       int err = SSL_get_error(s_ssl(s), just_read);
       if (err != SSL_ERROR_WANT_READ && err != SSL_ERROR_WANT_WRITE) {
         if (err == SSL_ERROR_WANT_RENEGOTIATE) {
+          if (s->ssl_handshake_state == HANDSHAKE_PENDING) {
+            ssl_trigger_handshake(s, 1);
+            if (ssl_gone(s)) return NULL;
+            loop_ssl_data->ssl_socket = s;
+          }
           if (ssl_renegotiate(s)) continue;
           if (ssl_gone(s)) return NULL;
+          int already_sent_shutdown = (SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) != 0;
           if (read) {
             s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
             read = 0;
             if (!s || ssl_gone(s)) return NULL;
+          }
+          if (already_sent_shutdown) {
+            ssl_close(s, 0, NULL);
+            return NULL;
           }
           s->ssl_fatal_error = 1;
           us_dispatch_ssl_error(s, "EPROTO", "error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION");
@@ -1592,6 +1928,10 @@ restart:
           return NULL;
         } else if (err == SSL_ERROR_ZERO_RETURN) {
           /* Remote close_notify. Flush what we decrypted. */
+          if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && SSL_is_init_finished(s_ssl(s))) {
+            ssl_trigger_handshake(s, 1);
+            if (ssl_gone(s)) return NULL;
+          }
           if (read) {
             s = us_dispatch_data(s, loop_ssl_data->ssl_read_output + LIBUS_RECV_BUFFER_PADDING, read);
             if (!s || ssl_gone(s)) return NULL;
@@ -1614,7 +1954,8 @@ restart:
               X509_free(peer_cert);
             }
           }
-          if (ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+          if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+              ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
               ERR_GET_REASON(ssl_err) == SSL_R_TLSV1_ALERT_CERTIFICATE_REQUIRED) {
             s->ssl_handshake_state = HANDSHAKE_COMPLETED;
             struct us_bun_verify_error_t verify_error = {
@@ -1675,7 +2016,7 @@ restart:
          * secureConnection event past the client's close under fan-out
          * loads. The save/restore below makes this safe even if the JS
          * callback writes; with read==0 the buffer is empty anyway. */
-        if (s->ssl_handshake_state == HANDSHAKE_PENDING && SSL_is_init_finished(s_ssl(s))) {
+        if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && SSL_is_init_finished(s_ssl(s))) {
           ssl_trigger_handshake(s, 1);
           if (ssl_gone(s)) return NULL;
           loop_ssl_data->ssl_socket = s;
@@ -1774,6 +2115,10 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
   loop_ssl_data->ssl_read_input_length = 0;
   loop_ssl_data->ssl_socket = s;
 
+  if (s->ssl_has_spill && !ssl_flush_spill(s)) {
+    return 0;
+  }
+
   int total = 0;
   int written = 1;
   while (total < length) {
@@ -1782,6 +2127,7 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
     written = SSL_write(s_ssl(s), data + total, chunk);
     if (written <= 0) break;
     total += written;
+    if (s->ssl_has_spill) break;
   }
   if (written <= 0) {
     int err = SSL_get_error(s_ssl(s), written);
@@ -1802,6 +2148,7 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
   loop_ssl_data->ssl_read_input_length = 0;
   loop_ssl_data->ssl_socket = s;
 
+  ssl_flush_spill(s);
   int ret = SSL_shutdown(s_ssl(s));
 
   if (SSL_in_init(s_ssl(s)) || SSL_get_quiet_shutdown(s_ssl(s))) {
@@ -1814,6 +2161,10 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
       ERR_clear_error();
       s->ssl_fatal_error = 1;
     }
+  }
+  if (s->ssl_has_spill) {
+    s->ssl_shutdown_pending = 1;
+    return;
   }
   us_internal_socket_raw_shutdown(s);
 }

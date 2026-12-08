@@ -290,6 +290,8 @@ struct us_socket_t {
   unsigned char ssl_detach_pending : 1;
   unsigned char ssl_received_eof : 1;
   unsigned char no_defer_eof_on_pause : 1;
+  unsigned char ssl_has_spill : 1;
+  unsigned char ssl_shutdown_pending : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach

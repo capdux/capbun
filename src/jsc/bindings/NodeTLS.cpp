@@ -9,6 +9,7 @@
 #include "ErrorCode.h"
 #include "openssl/base.h"
 #include "openssl/bio.h"
+#include "openssl/ssl.h"
 #include "openssl/x509.h"
 #include "../../packages/bun-usockets/src/crypto/root_certs_header.h"
 
@@ -143,6 +144,42 @@ extern "C" JSC::EncodedJSValue Bun__setTLSDefaultCiphers(JSC::JSGlobalObject* gl
 JSC_DEFINE_HOST_FUNCTION(getDefaultCiphers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     return Bun__getTLSDefaultCiphers(globalObject, callFrame);
+}
+
+JSC_DEFINE_HOST_FUNCTION(getCiphers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame*))
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    const size_t count = SSL_get_all_cipher_names(nullptr, 0);
+    std::vector<const char*> rawNames(count);
+    const size_t actual = SSL_get_all_cipher_names(rawNames.data(), count);
+
+    WTF::Vector<std::string> cipherNames;
+    cipherNames.reserveInitialCapacity(actual);
+    for (size_t i = 0; i < actual; ++i) {
+        const char* name = rawNames[i];
+        if (!name || strcmp(name, "(NONE)") == 0) continue;
+        std::string lower(name);
+        for (char& ch : lower) {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        cipherNames.append(WTF::move(lower));
+    }
+    std::sort(cipherNames.begin(), cipherNames.end());
+    cipherNames.shrink(std::unique(cipherNames.begin(), cipherNames.end()) - cipherNames.begin());
+
+    JSC::MarkedArgumentBuffer args;
+    for (const auto& name : cipherNames) {
+        args.append(JSC::jsString(vm, WTF::String::fromUTF8(name)));
+    }
+    if (args.hasOverflowed()) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
+        return {};
+    }
+    auto* result = JSC::constructArray(globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), args);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(result);
 }
 
 JSC_DEFINE_HOST_FUNCTION(setDefaultCiphers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))

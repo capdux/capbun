@@ -64,6 +64,10 @@ function generate(ssl) {
         fn: "setSession",
         length: 1,
       },
+      setKeyCert: {
+        fn: "setKeyCert",
+        length: 1,
+      },
       getTLSTicket: {
         fn: "getTLSTicket",
         length: 0,

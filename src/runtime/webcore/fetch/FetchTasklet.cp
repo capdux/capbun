@@ -1031,6 +1031,8 @@ export class FetchTasklet {
             "ECONNRESET"
         else if (fail_err == error.ConnectionRefused)
             "ECONNREFUSED"
+        else if (fail_err == error.SSLNoRenegotiation)
+            "EPROTO"
         else
             @errorName(fail_err);
         const fetch_error = jsc.SystemError{
@@ -1038,6 +1040,7 @@ export class FetchTasklet {
             .message = switch (fail_err) {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.EPROTO => BunString.static("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?"),
+                error.SSLNoRenegotiation => BunString.static("error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION"),
                 error.FailedToOpenSocket => BunString.static("Was there a typo in the url or port?"),
                 error.ENOSPC => BunString.static("ENOSPC: no space left on device"),
                 error.InvalidCRL => BunString.static("Invalid CRL"),

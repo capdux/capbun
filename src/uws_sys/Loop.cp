@@ -36,6 +36,7 @@ pub type OptLoopVoidCb = LoopVoidCbFn?;
     fn uws_loop_defer(loop: *Loop, ctx: *!, cb: @c fn (*!));
     fn uws_res_clear_corked_socket(loop: *Loop);
     fn uws_loop_date_header_timer_update(loop: *Loop);
+    fn uws_loop_flush(loop: *Loop);
 }
 
 export struct LoopHandler {
@@ -177,6 +178,10 @@ export @c struct PosixLoop {
         us_internal_free_closed_sockets(_ as *Loop);
     }
 
+    fn flush(*_) {
+        uws_loop_flush(_ as *Loop);
+    }
+
     fn closeAllGroups(*_): bool {
         return us_loop_close_all_groups(_ as *Loop) != 0;
     }
@@ -296,6 +301,10 @@ export @c struct WindowsLoop {
 
     fn drainClosedSockets(*_) {
         us_internal_free_closed_sockets(_ as *Loop);
+    }
+
+    fn flush(*_) {
+        uws_loop_flush(_ as *Loop);
     }
 
     fn closeAllGroups(*_): bool {

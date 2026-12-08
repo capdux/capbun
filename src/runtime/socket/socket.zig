@@ -102,6 +102,11 @@ pub const DuplexUpgradeEventState = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const SNIContextEntry = struct {
+    hostname: []const u8,
+    ctx: *BoringSSL.SSL_CTX,
+};
+
 pub fn DerefGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -430,6 +435,9 @@ pub fn onHandshake(self: *DuplexUpgradeContext, success: bool, ssl_error: uws.us
             if (self.tls) |tls| {
                 _ = &tls;
                 if (tls.onHandshake(socket, @intFromBool(success), ssl_error)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+                if (((success and (!tls.socket.isDetached())) and (tls.buffered_data_for_node_net.len > 0))) {
+                    _ = tls.onWritable(socket);
+                }
             }
     }
 
@@ -529,6 +537,7 @@ pub fn startUpgradeTLS(self: *DuplexUpgradeContext, is_client: bool) !void {
                 _ = &tls;
                 if (self.upgrade.ssl()) |ssl_ptr| {
                     _ = &ssl_ptr;
+                    _ = attachSNI(ssl_ptr, tls, (!is_client));
                     _ = attachALPN(ssl_ptr, tls, (!is_client));
                 }
             }
@@ -663,6 +672,7 @@ const OpaquePtr = *anyopaque;
 const OpaquePtrPtr = **anyopaque;
 const OptSSLConfig = ?*jsc.API.ServerConfig.SSLConfig;
 pub const SocketAddress = _SocketAddress;
+var sni_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
 var alpn_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
 pub const Handlers = _Handlers;
 pub const SocketConfig = Handlers.SocketConfig;
@@ -699,6 +709,112 @@ pub fn JSSocketType(comptime ssl: bool) type {
         } else {
             return jsc.Codegen.JSTLSSocket;
         }
+}
+
+pub fn getSNIExDataIndex() c_int {
+        const existing = sni_ex_data_idx_val.load(.acquire);
+        if ((existing >= 0)) {
+            return existing;
+        }
+        const new_idx = BoringSSL.SSL_get_ex_new_index(0, null, null, null, null);
+        if ((sni_ex_data_idx_val.cmpxchgStrong(-1, new_idx, .acq_rel, .acquire) == null)) {
+            return new_idx;
+        }
+        return sni_ex_data_idx_val.load(.acquire);
+}
+
+pub fn matchSNIHostname(pattern: []const u8, hostname: []const u8) bool {
+        if (std.ascii.eqlIgnoreCase(pattern, hostname)) {
+            return true;
+        }
+        if ((((pattern.len > 2) and (pattern[0] == 42)) and (pattern[1] == 46))) {
+            if (std.mem.indexOfScalar(u8, hostname, 46)) |dot_idx| {
+                _ = &dot_idx;
+                return std.ascii.eqlIgnoreCase(pattern[1..], hostname[dot_idx..]);
+            }
+        }
+        return false;
+}
+
+pub fn attachSNI(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) void {
+        if ((!is_server)) {
+            return;
+        }
+        if (((!tls.sni_callback.has()) and (tls.sni_contexts.items.len == 0))) {
+            return;
+        }
+        _ = BoringSSL.SSL_set_ex_data(ssl_ptr, getSNIExDataIndex(), tls);
+        _ = BoringSSL.SSL_CTX_set_tlsext_servername_callback(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectSNICallback);
+}
+
+pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) callconv(.c) c_int {
+        const ssl_ptr = ((ssl) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
+        const ex_data = BoringSSL.SSL_get_ex_data(ssl_ptr, getSNIExDataIndex());
+        if ((ex_data == null)) {
+            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        }
+        const TLSSocketPtr = @FieldType(struct {
+    p: *TLSSocket,
+}, "p");
+        const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+        const sn_ptr = ((BoringSSL.SSL_get_servername(ssl_ptr, BoringSSL.TLSEXT_NAMETYPE_host_name)) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
+        const servername = std.mem.span(sn_ptr);
+        if ((servername.len == 0)) {
+            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        }
+        var selected_ctx: ?*BoringSSL.SSL_CTX = null;
+        _ = &selected_ctx;
+        var borrowed = false;
+        _ = &borrowed;
+        if (this_ptr.sni_callback.get()) |cb| {
+            _ = &cb;
+            if (this_ptr.handlers) |h| {
+                _ = &h;
+                const g = h.globalObject;
+                const js_name = (blk_catch_7: { break :blk_catch_7 ((bun.String.createUTF8ForJS(g, servername)) catch |__ce_7| { _ = &__ce_7; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                const args = .{ js_name };
+                const result = (blk_catch_8: { break :blk_catch_8 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                if ((!result.isUndefinedOrNull())) {
+                    if (SecureContext.fromJS(result)) |sc| {
+                        _ = &sc;
+                        selected_ctx = sc.borrow();
+                        borrowed = true;
+                    }
+                }
+            }
+        }
+        if ((selected_ctx == null)) {
+            for (this_ptr.sni_contexts.items) |entry| {
+                _ = &entry;
+                if (matchSNIHostname(entry.hostname, servername)) {
+                    selected_ctx = entry.ctx;
+                    break;
+                }
+            }
+        }
+        const new_ctx = ((selected_ctx) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
+        if (BoringSSL.SSL_get_SSL_CTX(ssl_ptr)) |base_ctx| {
+            _ = &base_ctx;
+            const base_mode = BoringSSL.SSL_CTX_get_verify_mode(base_ctx);
+            if (((base_mode != BoringSSL.SSL_VERIFY_NONE) and (BoringSSL.SSL_CTX_get_verify_mode(new_ctx) == BoringSSL.SSL_VERIFY_NONE))) {
+                _ = BoringSSL.SSL_CTX_set_verify(new_ctx, base_mode, BoringSSL.SSL_CTX_get_verify_callback(base_ctx));
+            }
+            if ((BoringSSL.SSL_CTX_get_client_CA_list(new_ctx) == null)) {
+                if (BoringSSL.SSL_CTX_get_client_CA_list(base_ctx)) |ca_list| {
+                    _ = &ca_list;
+                    _ = BoringSSL.SSL_CTX_set_client_CA_list(new_ctx, BoringSSL.SSL_dup_CA_list(ca_list));
+                }
+            }
+        }
+        if (((this_ptr.protos != null) or this_ptr.alpn_callback.has())) {
+            _ = BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
+        }
+        _ = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+        if (borrowed) {
+            _ = BoringSSL.SSL_CTX_free(new_ctx);
+        }
+        return BoringSSL.SSL_TLSEXT_ERR_OK;
 }
 
 pub fn getALPNExDataIndex() c_int {
@@ -748,7 +864,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             break :blk in_buf[0..inlen];
 
 }) else "");
-            const proto_array = (blk_catch_7: { break :blk_catch_7 ((jsc.JSValue.createEmptyArray(g, 0)) catch |__ce_7| { _ = &__ce_7; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            const proto_array = (blk_catch_9: { break :blk_catch_9 ((jsc.JSValue.createEmptyArray(g, 0)) catch |__ce_9| { _ = &__ce_9; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             var off: usize = 0;
             _ = &off;
             var idx: u32 = 0;
@@ -759,8 +875,8 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
                 if (((off + plen) > in_slice.len)) {
                     break;
                 }
-                const p_js = (blk_catch_8: { break :blk_catch_8 ((bun.String.createUTF8ForJS(g, in_slice[off..(off + plen)])) catch |__ce_8| { _ = &__ce_8; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
-                if (proto_array.putIndex(g, idx, p_js)) |_| {} else |__ce_9| { _ = &__ce_9; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }
+                const p_js = (blk_catch_10: { break :blk_catch_10 ((bun.String.createUTF8ForJS(g, in_slice[off..(off + plen)])) catch |__ce_10| { _ = &__ce_10; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                if (proto_array.putIndex(g, idx, p_js)) |_| {} else |__ce_11| { _ = &__ce_11; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }
                 idx = (idx + 1);
                 off = (off + plen);
             }
@@ -768,13 +884,13 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             _ = &js_sn;
             if (BoringSSL.SSL_get_servername(ssl, BoringSSL.TLSEXT_NAMETYPE_host_name)) |sn| {
                 _ = &sn;
-                js_sn = (blk_catch_10: { break :blk_catch_10 ((bun.String.createUTF8ForJS(g, std.mem.span(sn))) catch |__ce_10| { _ = &__ce_10; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                js_sn = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(g, std.mem.span(sn))) catch |__ce_12| { _ = &__ce_12; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             }
             const arg_obj = jsc.JSValue.createEmptyObject(g, 2);
             _ = arg_obj.put(g, ZigString.static("servername"), js_sn);
             _ = arg_obj.put(g, ZigString.static("protocols"), proto_array);
             const args = .{ arg_obj };
-            const result = (blk_catch_11: { break :blk_catch_11 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+            const result = (blk_catch_13: { break :blk_catch_13 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             if (result.isUndefinedOrNull()) {
                 return BoringSSL.SSL_TLSEXT_ERR_NOACK;
@@ -782,7 +898,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             if ((!result.isString())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             }
-            var sel = (blk_catch_12: { break :blk_catch_12 ((result.toSlice(g, bun.default_allocator)) catch |__ce_12| { _ = &__ce_12; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            var sel = (blk_catch_14: { break :blk_catch_14 ((result.toSlice(g, bun.default_allocator)) catch |__ce_14| { _ = &__ce_14; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             _ = &sel;
             var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk: {
             break :blk (&sel);
@@ -881,12 +997,15 @@ pub fn NewSocket(comptime ssl: bool) type {
     connection: ?Listener.UnixOrHost = null,
     protos: ?[]const u8,
     alpn_callback: jsc.Strong.Optional = .empty,
+    sni_callback: jsc.Strong.Optional = .empty,
+    sni_contexts: std.ArrayListUnmanaged(SNIContextEntry) = .{},
     server_name: ?[]const u8 = null,
     verify_error: ?StoredVerifyError = null,
     buffered_data_for_node_net: bun.ByteList = .{},
     bytes_written: u64 = 0,
     native_callback: NativeCallbacks = .none,
     twin: ?*This = null,
+    poll_ref_owner: ?*This = null,
     test_isolation_generation: u32 = 0,
     bound_fd: ?bun.FD = null,
 
@@ -1091,9 +1210,12 @@ pub fn handleSSLError(self: *@This(), code: [*:0]const u8, message: [*:0]const u
                 _ = h.promise.deinit();
                 return;
             }
+            self.flags.authorized = false;
             const globalObject = h.globalObject;
             const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.cloneUTF8(std.mem.span(code)), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
-            _ = self.handleError(sys_err.toErrorInstance(globalObject));
+            if ((h.onError != .zero)) {
+                _ = self.handleError(sys_err.toErrorInstance(globalObject));
+            }
     }
 
 pub fn onWritable(self: *@This(), _: Socket) void {
@@ -1306,6 +1428,7 @@ else => {
             if (self.twin) |raw| {
                 _ = &raw;
                 self.twin = null;
+                raw.poll_ref_owner = null;
                 _ = raw.deref();
             }
             self.flags.is_active = false;
@@ -1751,6 +1874,7 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             if (self.twin) |raw| {
                 _ = &raw;
                 self.twin = null;
+                raw.poll_ref_owner = null;
                 if (raw.onClose(socket, code, reason)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             }
             var _deref_guard = DerefGuard(This){ .ptr = self };
@@ -2479,25 +2603,33 @@ if ((result.wrote == result.total)) {
 
 pub fn jsRef(self: *@This(), globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
-            if (self.socket.isEstablished()) {
-                _ = self.poll_ref.ref(globalObject.bunVM());
+            const target = ((self.poll_ref_owner) orelse (self));
+            if (target.socket.isEstablished()) {
+                _ = target.poll_ref.ref(globalObject.bunVM());
             } else {
-                self.ref_pollref_on_connect = true;
+                target.ref_pollref_on_connect = true;
             }
             return JSValue.js_undefined;
     }
 
 pub fn jsUnref(self: *@This(), globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
-            if (self.socket.isEstablished()) {
-                _ = self.poll_ref.unref(globalObject.bunVM());
+            const target = ((self.poll_ref_owner) orelse (self));
+            if (target.socket.isEstablished()) {
+                _ = target.poll_ref.unref(globalObject.bunVM());
             } else {
-                self.ref_pollref_on_connect = false;
+                target.ref_pollref_on_connect = false;
             }
             return JSValue.js_undefined;
     }
 
 pub fn release(self: *@This()) void {
+            if (self.twin) |raw| {
+                _ = &raw;
+                self.twin = null;
+                raw.poll_ref_owner = null;
+                _ = raw.deref();
+            }
             _ = self.closeBoundFd();
             _ = self.markInactive();
             _ = self.detachNativeCallback();
@@ -2505,6 +2637,13 @@ pub fn release(self: *@This()) void {
             _ = self.buffered_data_for_node_net.deinit(bun.default_allocator);
             _ = self.poll_ref.unref(jsc.VirtualMachine.get());
             _ = self.alpn_callback.deinit();
+            _ = self.sni_callback.deinit();
+            for (self.sni_contexts.items) |entry| {
+                _ = &entry;
+                _ = default_allocator.free(entry.hostname);
+                _ = BoringSSL.SSL_CTX_free(entry.ctx);
+            }
+            _ = self.sni_contexts.deinit(default_allocator);
             if (self.flags.owned_protos) {
                 if (self.protos) |protos| {
                     _ = &protos;
@@ -2840,6 +2979,7 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
             var raw = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = raw_handlers, .socket = TLSSocket.Socket.from(new_raw), .connection = null, .protos = null, .flags = .{ .bypass_tls = true, .is_active = true } });
             _ = &raw;
             _ = raw.ref();
+            raw.poll_ref_owner = tls;
             tls.twin = raw;
             const tls_js_value = tls.getThisValue(globalObject);
             const raw_js_value = raw.getThisValue(globalObject);
@@ -2900,6 +3040,7 @@ pub fn tcp_socket_function_that_returns_null(self: *@This(), _: *jsc.JSGlobalObj
     pub const renegotiate = (if (ssl) tls_socket_functions.renegotiate else tcp_socket_function_that_returns_undefined);
     pub const getTLSTicket = (if (ssl) tls_socket_functions.getTLSTicket else tcp_socket_function_that_returns_undefined);
     pub const setSession = (if (ssl) tls_socket_functions.setSession else tcp_socket_function_that_returns_undefined);
+    pub const setKeyCert = (if (ssl) tls_socket_functions.setKeyCert else tcp_socket_function_that_returns_undefined);
     pub const getSession = (if (ssl) tls_socket_functions.getSession else tcp_socket_function_that_returns_undefined);
     pub const getALPNProtocol = (if (ssl) tls_socket_functions.getALPNProtocol else tcp_socket_getter_that_returns_false);
     pub const exportKeyingMaterial = (if (ssl) tls_socket_functions.exportKeyingMaterial else tcp_socket_function_that_returns_undefined);
@@ -3054,6 +3195,10 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         }
         var alpn_callback_strong: jsc.Strong.Optional = .empty;
         _ = &alpn_callback_strong;
+        var sni_callback_strong: jsc.Strong.Optional = .empty;
+        _ = &sni_callback_strong;
+        var sni_contexts: std.ArrayListUnmanaged(SNIContextEntry) = .{};
+        _ = &sni_contexts;
         if (try opts.getTruthy(globalObject, "tls")) |tls_val| {
             _ = &tls_val;
             if (tls_val.isObject()) {
@@ -3063,10 +3208,41 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
                         alpn_callback_strong = .create(alpn_cb, globalObject);
                     }
                 }
+                if (is_server) {
+                    if (try tls_val.getTruthy(globalObject, "SNICallback")) |sni_cb| {
+                        _ = &sni_cb;
+                        if (sni_cb.isCallable()) {
+                            sni_callback_strong = .create(sni_cb, globalObject);
+                        }
+                    }
+                    if (try tls_val.getTruthy(globalObject, "contexts")) |contexts_val| {
+                        _ = &contexts_val;
+                        var iter = try contexts_val.arrayIterator(globalObject);
+                        _ = &iter;
+                        while (try iter.next()) |entry| {
+                            const name_val = try entry.getIndex(globalObject, 0);
+                            const ctx_val = try entry.getIndex(globalObject, 1);
+                            var name_slice = try name_val.toSlice(globalObject, bun.default_allocator);
+                            _ = &name_slice;
+                            var _guard_name = DeinitGuard(@TypeOf(name_slice)){ .ptr = (blk: {
+                            break :blk (&name_slice);
+
+}) };
+                            _ = &_guard_name;
+                            var ___guard_name_moved = false; _ = &___guard_name_moved;
+                            defer if (!___guard_name_moved) { ___guard_name_moved = true; const __T = @TypeOf(_guard_name); if (@typeInfo(__T) == .optional) { if (_guard_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_name; _drop_val.__cp_deinit(); } };
+                            if (SecureContext.fromJS(ctx_val)) |sc| {
+                                _ = &sc;
+                                const duped_name = bun.handleOom(bun.default_allocator.dupe(u8, name_slice.slice()));
+                                _ = bun.handleOom(sni_contexts.append(bun.default_allocator, .{ .hostname = duped_name, .ctx = sc.borrow() }));
+                            }
+                        }
+                    }
+                }
             }
         }
         const reject_unauthorized = upgradeRejectPolicy(handlers.vm, socket_config, is_server, _ctx_guard.ctx);
-        var tls = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = TLSSocket.Socket.detached, .connection = null, .protos = duped_protos, .alpn_callback = alpn_callback_strong, .server_name = duped_server_name, .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = (!is_server) } });
+        var tls = bun.new(TLSSocket, .{ .ref_count = .init(), .handlers = handlers_ptr, .socket = TLSSocket.Socket.detached, .connection = null, .protos = duped_protos, .alpn_callback = alpn_callback_strong, .sni_callback = sni_callback_strong, .sni_contexts = sni_contexts, .server_name = duped_server_name, .flags = .{ .reject_unauthorized = reject_unauthorized, .defers_server_identity = (!is_server) } });
         _ = &tls;
         const tls_js_value = tls.getThisValue(globalObject);
         _ = TLSSocket.js.dataSetCached(tls_js_value, globalObject, default_data);

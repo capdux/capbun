@@ -154,6 +154,7 @@ concurrent_task: jsc.EventLoopTask,
 async_deinit: AsyncDeinitReader,
 is_reading: if (bun.Environment.isWindows) bool else u0 = (if (bun.Environment.isWindows) false else 0),
 started: bool = false,
+done: bool = false,
 in_start: bool = false,
 sync_done_pending: bool = false,
 
@@ -200,6 +201,14 @@ pub fn init(fd: bun.FD, evtloop: jsc.EventLoopHandle) *IOReader {
 
 pub fn start(self: *IOReader) Yield {
         self.started = true;
+        if (self.done) {
+            if ((self.readers.len() == 1)) {
+                const r = self.readers.slice()[0];
+                return r.onReaderDone(self.cloneErr());
+            }
+            _ = self.dispatchReaderDone();
+            return .suspended;
+        }
         if (bun.Environment.isPosix) {
             if (((self.reader.handle == .closed) or (!self.reader.handle.poll.isRegistered()))) {
                 self.in_start = true;
@@ -383,6 +392,7 @@ pub fn onReaderError(self: *IOReader, e: bun.sys.Error) void {
         break :blk @intFromPtr(self);
 
 }), e });
+        self.done = true;
         _ = self.setReading(false);
         self.e = e.toShellSystemError();
         if (self.in_start) {
@@ -397,6 +407,7 @@ pub fn onReaderDone(self: *IOReader) void {
         break :blk @intFromPtr(self);
 
 }) });
+        self.done = true;
         _ = self.setReading(false);
         if (self.in_start) {
             self.sync_done_pending = true;

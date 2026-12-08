@@ -72,8 +72,21 @@ public:
         if (webSocketData->isShuttingDown) {
             return nullptr;
         }
+        if (webSocketData->subscriber) {
+            getContextData()->topicTree->drain(webSocketData->subscriber);
+            if (us_socket_is_closed((us_socket_t *) this)) {
+                return nullptr;
+            }
+            webSocketData = (WebSocketData *) Super::getAsyncSocketData();
+            if (webSocketData->isShuttingDown) {
+                return nullptr;
+            }
+        }
 
-        return Super::close();
+        if (!us_socket_is_closed((us_socket_t *) this) && this->isCorked()) {
+            this->uncork();
+        }
+        return us_socket_close((us_socket_t *) this, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
     }
 
     enum SendStatus : int {

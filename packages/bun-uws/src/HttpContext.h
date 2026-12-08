@@ -408,7 +408,7 @@ private:
             }
 
             /* First of all we need to check if this socket was deleted due to upgrade or closed */
-            if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((us_socket_t *) s)) {
+            if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((us_socket_t *) s) || httpResponseData->pendingForceClose) {
                 /* We differ between closed and upgraded below */
                 return nullptr;
             }
@@ -515,9 +515,10 @@ private:
                 httpContextData->onClientError(SSL, s, result.parserError, data, length);
             }
             if (!us_socket_is_closed((us_socket_t *) s) && !us_socket_is_shut_down((us_socket_t *) s)) {
-                if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
-                    || httpResponseData->isDrainingBeforeClose()
-                    || ((AsyncSocket<SSL> *) s)->getBufferedAmount() > 0) {
+                if (httpResponseData->socketData != nullptr
+                    && ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING)
+                        || httpResponseData->isDrainingBeforeClose()
+                        || ((AsyncSocket<SSL> *) s)->getBufferedAmount() > 0)) {
                     if (!httpContextData->onClientError) {
                         httpResponseData->state |= HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE;
                     }
@@ -597,10 +598,12 @@ private:
 
             /* Reset upgradedWebSocket before we return */
             httpContextData->upgradedWebSocket = nullptr;
+            bool skipEarlyFrames = httpContextData->upgradedWebSocketHasBody;
+            httpContextData->upgradedWebSocketHasBody = false;
 
             /* Deliver any remaining bytes from the same packet to the upgraded WebSocket */
             unsigned int consumed = result.consumedBytes();
-            if (data && length > 0 && consumed < (unsigned int) length && !us_socket_is_closed((us_socket_t *) asyncSocket)) {
+            if (!skipEarlyFrames && data && length > 0 && consumed < (unsigned int) length && !us_socket_is_closed((us_socket_t *) asyncSocket)) {
                 struct us_socket_group_t *group = us_socket_group((us_socket_t *) asyncSocket);
                 if (group && group->vtable && group->vtable->on_data) {
                     return group->vtable->on_data((us_socket_t *) asyncSocket, data + consumed, length - (int) consumed);

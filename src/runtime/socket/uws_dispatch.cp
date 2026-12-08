@@ -15,6 +15,8 @@ const VTable = uws.SocketGroup_mod.VTable;
 type OptVTable = *const VTable?;
 const TLSSocket = bun.jsc.API.NewSocket(true);
 type TLSSocketPtr = *TLSSocket;
+type ValkeyClientPtrOpt = *bun.valkey.JSValkeyClient?;
+type ValkeyClientSlot = *ValkeyClientPtrOpt;
 
 const tables = ({
     let t = std.EnumArray(SocketKind, OptVTable).initFill(null);
@@ -133,6 +135,10 @@ const tables = ({
         }
     } else if (s.kind() == .uws_http_tls) {
         uws_http_on_ssl_error(s, code, message);
+    } else if (s.kind() == .valkey_tls) {
+        if (client := s.ext(ValkeyClientPtrOpt).*) {
+            bun.valkey.js_valkey.SocketHandler(true).onSSLError(client, code, message);
+        }
     }
 }
 

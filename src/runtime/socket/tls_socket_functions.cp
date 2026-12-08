@@ -782,3 +782,21 @@ noinline fn getSSLException(globalThis: *jsc.JSGlobalObject, defaultMessage: []c
     exception.ensureStillAlive();
     return exception;
 }
+
+pub fn setKeyCert(*_: *This, globalObject: *JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+    const args = callframe.arguments();
+    if (args.len < 1) {
+        return globalObject.ERR(.TLS_INVALID_CONTEXT, "context argument is required", .{}).throw();
+    }
+    const sc = jsc.API.SecureContext.fromJS(args[0]) ?? {
+        return globalObject.ERR(.TLS_INVALID_CONTEXT, "argument must be a SecureContext", .{}).throw();
+    };
+    const ssl_ptr = _.socket.ssl() ?? return JSValue.js_undefined;
+    if (BoringSSL.SSL_set_SSL_CTX(ssl_ptr, sc.ctx) == null) {
+        return globalObject.throw("Failed to set key/cert", {});
+    }
+    if (!_.isServer()) {
+        * = BoringSSL.SSL_set_session_id_context(ssl_ptr, null, 0);
+    }
+    return JSValue.js_undefined;
+}

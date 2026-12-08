@@ -2264,3 +2264,13 @@
 ## [2026-12-08] Batch 1319–1391 关键技术攻关纪要
 1. **HTTP 响应背压生命周期与 `poll_ref` 守卫**：`NodeHTTPResponse.writeOrEnd` 调 `raw_response.end` 将全部字节送入 `AsyncSocket` 缓冲后即清除 `HTTP_RESPONSE_PENDING` 并触发 `onRequestComplete`；原代码在 `onRequestComplete` 无条件 `poll_ref.unref` 导致 `server.unref()` 下进程于 ~10MB 提前退出，且 `HttpContext::onData` 遇到流水线 `400` 时未检查 `getBufferedAmount() > 0` 即强关截断前序响应。改为 `!shouldRequestBePending()` 守卫 `poll_ref.unref` 并在 `HttpContext.h` / `NodeHTTPServerSocket` 纳入 `bufferedAmount > 0` 等待后全部消除。
 2. **外置 Socket / `http2 allowHTTP1` 与 `https.Agent` `secureConnect` 修复**：`http2.ts` `connectionListenerHTTP1` 与 `_http_server.ts` `attachExternalSocketParser` 统一复用并对齐 `kQueued`/`replayPipelinePending` 提前派发模型；`net.ts` 移除 `secureConnect` 误传的 `verifyError` 参数及 `https.ts` 包装 `() => cb(null, socket)` 根除 `agent: false, rejectUnauthorized: false` 下误报 `UNABLE_TO_VERIFY_LEAF_SIGNATURE`；同时在 `ServerResponse.prototype.write` 使用 `AsyncLocalStorage.bind` 保留背压写回调与 `drain` 异步上下文。
+
+## [2026-12-08] Batch 1470R–1491R 关键技术攻关纪要
+1. **WebSocket 保留引用关闭与早期帧边界**：`WebSocket::close()` 需先 `topicTree->drain` 并以 `LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN` 关闭，同时 `ServerWebSocket.subscribe` 在已关闭时返回 `false`；升级握手若携带未消费请求体（`upgradedWebSocketHasBody`），在 `HttpContext::onData` 跳过 `group->vtable->on_data` 防止早期帧误投递。
+2. **`parse_args` `--no-` 断言崩溃与百兆内存泄漏**：`JSC__JSValue__putMayBeIndex` 改用 `key->toWTFString(BunString::NonNull)` 修复空字符串 `AtomStringImpl` 解引用崩溃；`parse_args.cp` 通过 `owned_strings` + `defer state.deinit()` 释放 `tokenizeArgs` 分配的字符串，消除千次循环下 ~100 MiB 内存泄漏。
+3. **`shell/cat` 与 `IOReader` 二次启动 `EEXIST`**：`IOReader` 新增 `done` 状态并在 `onReaderError`/`onReaderDone` 置位，`start()` 遇到 `_.done` 时短路返回，避免重复注册触发 `EEXIST`，同时在非零退出码下保留原始状态。
+
+## [2026-12-08] Batch 1492R–1520 关键技术攻关纪要
+1. **BoringSSL 背压密文溢出缓冲 (`us_ssl_spill_t`)**：`SSL_renegotiate()` 在 `ssl->s3->write_buffer` 非空时直接拒绝 `NO_RENEGOTIATION`。通过在 `BIO_s_custom_write` 将部分写/阻塞字节溢出至按连接按需分配的 `SSL` ex_data 缓冲并返回 `length`（同时在 `us_internal_ssl_write` 与 `us_internal_ssl_on_writable` 中严格按序刷新并保持 `LIBUS_SOCKET_WRITABLE` 监听），确保 `write_buffer` 恒空且应用密文与重协商 `ClientHello` 严格保序。
+2. **BoringSSL X.509 信任锚扩展与有效 CA 预检**：BoringSSL `X509_verify_cert` 默认启用 `TRUSTED_FIRST` 且跳过 `last_untrusted` 之后信任锚的扩展检查，同一 `X509_STORE_CTX` 不可重入。采用独立 `ctx1` 预检有效期内信任集后再回落全量存储，并补充 `us_x509_check_chain_extensions` 与 `us_x509_verify_cert_partial` 后，`node-tls-cert.test.ts` 72/72 全绿。
+3. **`node:tls` 升级流与 `NO_RENEGOTIATION` 语义**：`kTLSDataSink` 隔离底层 `net.Socket` 密文推送、`endNT` 延迟读取 `_handle`、`UpgradedDuplex.shutdownUnderlying` 直接关闭底层句柄避免提前触发 `'raw finish'`，配合 `"secureConnect"` 先于 `"secure"` 派发与 `ERR_SSL_NO_RENEGOTIATION` `hadError=false`，实现 `node-tls-upgrade` 与 `renegotiation` 100% 收官。

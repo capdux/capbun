@@ -1270,7 +1270,7 @@ pub fn subscribe(self: *ServerWebSocket, globalThis: *jsc.JSGlobalObject, callfr
             return globalThis.throw("subscribe requires at least 1 argument", .{});
         }
         if (self.isClosed()) {
-            return JSValue.@"true";
+            return JSValue.@"false";
         }
         if ((!args.ptr[0].isString())) {
             return globalThis.throwInvalidArgumentTypeValue("topic", "string", args.ptr[0]);

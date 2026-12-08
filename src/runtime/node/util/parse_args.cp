@@ -413,6 +413,7 @@ fn tokenizeArgs(
     while (index < num_args) : (index += 1) {
         const arg_ref = ValueRef{ jsvalue: args.get(globalThis, index)? };
         const arg = arg_ref.asBunString(globalThis);
+        ctx.owned_strings.append(bun.default_allocator, arg) catch {};
 
         const token_rawtype = classifyToken(arg, options);
         log(" [Arg #{d}] {s} ({f})", .{ index, @tagName(token_rawtype), arg });
@@ -637,6 +638,14 @@ pub struct ParseArgsState {
 
     /// To reuse JSValue for the "kind" field in the output tokens array ("positional", "option", "option-terminator")
     kinds_jsvalues: [3](JSValue?) = [null, null, null],
+    owned_strings: std.ArrayListUnmanaged(String) = .{},
+
+    pub fn deinit(*_) {
+        for (s of _.owned_strings.items) {
+            s.deref();
+        }
+        _.owned_strings.deinit(bun.default_allocator);
+    }
 
     pub fn handleToken(*_, token_generic: Token): bun.JSError!void {
         let globalThis = _.globalThis;
@@ -841,6 +850,7 @@ pub fn parseArgs(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): bun.JS
         positionals: positionals,
         tokens: tokens,
     };
+    defer state.deinit();
 
     tokenizeArgs(&state, globalThis, args, option_defs.val.items)?;
 

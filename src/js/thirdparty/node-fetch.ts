@@ -33,6 +33,7 @@ class Headers extends WebHeaders {
 
 const kHeaders = Symbol("kHeaders");
 const kBody = Symbol("kBody");
+const kFromFetch = Symbol("kFromFetch");
 const HeadersPrototype = Headers.prototype;
 
 function legacyStreamToWeb(body: any) {
@@ -40,11 +41,14 @@ function legacyStreamToWeb(body: any) {
   if (body instanceof Readable) {
     return Readable.toWeb(body);
   }
-  const passthrough = new PassThrough();
   if (body instanceof Writable || typeof body.pipe !== "function") {
-    passthrough.destroy($ERR_STREAM_CANNOT_PIPE());
-    return Readable.toWeb(passthrough);
+    return new ReadableStream({
+      start(controller) {
+        controller.error($ERR_STREAM_CANNOT_PIPE());
+      },
+    });
   }
+  const passthrough = new PassThrough();
   let ended = false;
   body.once("end", () => {
     ended = true;
@@ -75,7 +79,11 @@ class Response extends WebResponse {
     let body = this[kBody];
     if (!body) {
       var web = super.body;
-      if (!web) return null;
+      if (!web) {
+        if (!this[kFromFetch]) return null;
+        const { Readable } = require("node:stream");
+        return (this[kBody] = Readable.from([]));
+      }
       if (web.locked) {
         const { Readable } = require("node:stream");
         body = this[kBody] = Readable.from([]);
@@ -104,7 +112,10 @@ class Response extends WebResponse {
   }
 
   clone() {
-    return Object.setPrototypeOf(super.clone(this), ResponsePrototype);
+    this[kBody] = undefined;
+    const cloned = Object.setPrototypeOf(super.clone(this), ResponsePrototype);
+    if (this[kFromFetch]) cloned[kFromFetch] = true;
+    return cloned;
   }
 
   async arrayBuffer() {
@@ -120,7 +131,7 @@ class Response extends WebResponse {
   }
 
   async json() {
-    return await super.json();
+    return JSON.parse(await this.text());
   }
 
   // This is a deprecated function in node-fetch
@@ -230,6 +241,80 @@ async function fetch(
         init = { ...init, tls: { ...tlsFromAgent, ...init.tls } };
       }
     }
+    if (init.tls && typeof init.tls === "object") {
+      const tlsOpts = { ...init.tls };
+      const { validateTLSProtocolVersions } = require("node:tls");
+      validateTLSProtocolVersions(
+        tlsOpts.minVersion || undefined,
+        tlsOpts.maxVersion || undefined,
+        tlsOpts.secureProtocol || undefined,
+      );
+      let secureOptions = typeof tlsOpts.secureOptions === "number" ? tlsOpts.secureOptions : 0;
+      if (tlsOpts.secureProtocol) {
+        switch (tlsOpts.secureProtocol) {
+          case "TLS_method":
+          case "TLS_server_method":
+          case "TLS_client_method":
+          case "SSLv23_method":
+          case "SSLv23_server_method":
+          case "SSLv23_client_method":
+            break;
+          case "TLSv1_method":
+          case "TLSv1_server_method":
+          case "TLSv1_client_method":
+            secureOptions |= 0x10000000 | 0x08000000 | 0x20000000;
+            break;
+          case "TLSv1_1_method":
+          case "TLSv1_1_server_method":
+          case "TLSv1_1_client_method":
+            secureOptions |= 0x04000000 | 0x08000000 | 0x20000000;
+            break;
+          case "TLSv1_2_method":
+          case "TLSv1_2_server_method":
+          case "TLSv1_2_client_method":
+            secureOptions |= 0x04000000 | 0x10000000 | 0x20000000;
+            break;
+          default:
+            throw $ERR_TLS_INVALID_PROTOCOL_METHOD(tlsOpts.secureProtocol);
+        }
+        delete tlsOpts.secureProtocol;
+      }
+      if (typeof tlsOpts.ciphers === "string" && tlsOpts.ciphers.length > 0) {
+        const filtered = tlsOpts.ciphers
+          .split(":")
+          .map(c => c.replace(/@SECLEVEL=\d+/g, ""))
+          .filter(c => c.length > 0 && !c.startsWith("TLS_"))
+          .join(":");
+        if (filtered.length > 0) {
+          tlsOpts.ciphers = filtered;
+        } else {
+          delete tlsOpts.ciphers;
+          secureOptions |= 0x04000000 | 0x10000000 | 0x08000000;
+        }
+      }
+      if (secureOptions !== 0 || tlsOpts.secureOptions !== undefined) {
+        tlsOpts.secureOptions = secureOptions;
+      }
+      const unwrapPem = val => {
+        if (!val) return val;
+        if ($isArray(val)) return val.map(item => ($isObject(item) && "pem" in item ? item.pem : item));
+        return $isObject(val) && "pem" in val ? val.pem : val;
+      };
+      if (tlsOpts.passphrase === undefined && tlsOpts.key) {
+        const keys = $isArray(tlsOpts.key) ? tlsOpts.key : [tlsOpts.key];
+        for (let i = 0; i < keys.length; i++) {
+          if ($isObject(keys[i]) && typeof keys[i].passphrase === "string") {
+            tlsOpts.passphrase = keys[i].passphrase;
+            break;
+          }
+        }
+      }
+      if (tlsOpts.ca !== undefined) tlsOpts.ca = unwrapPem(tlsOpts.ca);
+      if (tlsOpts.cert !== undefined) tlsOpts.cert = unwrapPem(tlsOpts.cert);
+      if (tlsOpts.key !== undefined) tlsOpts.key = unwrapPem(tlsOpts.key);
+      if (tlsOpts.crl !== undefined) tlsOpts.crl = unwrapPem(tlsOpts.crl);
+      init = { ...init, tls: tlsOpts };
+    }
   }
   // Convert Node.js streams to Web ReadableStream if they don't have Symbol.asyncIterator.
   // This is needed for libraries like `form-data` that use CombinedStream which extends
@@ -242,6 +327,7 @@ async function fetch(
   }
   const response = await nativeFetch.$call(undefined, url, init);
   Object.setPrototypeOf(response, ResponsePrototype);
+  response[kFromFetch] = true;
   return response;
 }
 
