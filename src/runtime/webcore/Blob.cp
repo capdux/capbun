@@ -3573,8 +3573,39 @@ pub struct BlobExternalSharedDescriptor {
         }
     }
 
-    fn getStream(*_, globalThis: *JSGlobalObject, _: *CallFrame): JSError!JSValue {
-        return webcore.ReadableStream.fromBlobCopyRef(globalThis, _, 0);
+    fn getStream(*_, globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValue {
+        const this_value = callframe.this();
+        if (cached := js.streamGetCached(this_value)) {
+            return cached;
+        }
+        let recommended_chunk_size: SizeType = @as(SizeType, 0);
+        const recommended_chunk_size_value = callframe.argument(0);
+        if (!recommended_chunk_size_value.isUndefinedOrNull()) {
+            if (!recommended_chunk_size_value.isNumber()) {
+                return globalThis.throwInvalidArguments("chunkSize must be a number", .{});
+            }
+
+            recommended_chunk_size = @intCast(@max(0, @as(i52, @truncate(recommended_chunk_size_value.toInt64()))));
+        }
+        const stream = webcore.ReadableStream.fromBlobCopyRef(
+            globalThis,
+            _,
+            recommended_chunk_size,
+        )?;
+
+        if (store := _.store) {
+            switch (store.data) {
+                .file f => switch (f.pathlike) {
+                    .fd => {
+                        js.streamSetCached(this_value, globalThis, stream);
+                    },
+                    else => {},
+                },
+                else => {},
+            }
+        }
+
+        return stream;
     }
 
     static fn toStreamWithOffset(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValue {
@@ -4428,6 +4459,9 @@ pub struct BlobExternalSharedDescriptor {
                         return promise_value;
                     },
                     .fulfilled => {
+                        if (drain_promise := waitForFileSinkDrain(globalThis, file_sink, readable_stream)?) {
+                            return drain_promise;
+                        }
                         const written = file_sink.written;
                         file_sink.deref();
                         readable_stream.done(globalThis);
@@ -4446,10 +4480,34 @@ pub struct BlobExternalSharedDescriptor {
                 return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, assignment_result);
             }
         }
+        if (drain_promise := waitForFileSinkDrain(globalThis, file_sink, readable_stream)?) {
+            return drain_promise;
+        }
         const written = file_sink.written;
         file_sink.deref();
 
         return JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(written));
+    }
+
+    static fn waitForFileSinkDrain(globalThis: *JSGlobalObject, file_sink: *jsc.WebCore.FileSink, readable_stream: jsc.WebCore.ReadableStream): JSValue? ! JSError {
+        if (file_sink.pending.state == .pending || file_sink.writer.hasPendingData()) {
+            const wrapper = FileStreamWrapper.new(.{
+                .promise = jsc.JSPromise.Strong.init(globalThis),
+                .readable_stream_ref = jsc.WebCore.ReadableStream.Strong.init(readable_stream, globalThis),
+                .sink = file_sink,
+            });
+            file_sink.setTeardownHook(unsafe { @ptrCast(wrapper) }, onFileStreamTeardown);
+            const promise_value = wrapper.promise.value();
+            const pending_promise = file_sink.pending.promise(globalThis).toJS();
+            pending_promise.then(
+                globalThis,
+                wrapper,
+                onFileStreamResolveRequestStream,
+                onFileStreamRejectRequestStream,
+            )?;
+            return promise_value;
+        }
+        return null;
     }
 
     static fn writeFile(globalThis: *JSGlobalObject, callframe: *CallFrame): JSError!JSValue {

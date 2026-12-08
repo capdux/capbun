@@ -178,7 +178,7 @@ extern "c" fn uws_constructor_failed(ssl: i32, app: *uws_app_t) callconv(.c) boo
 
 extern "c" fn uws_num_subscribers(ssl: i32, app: *uws_app_t, topic: [*]const u8, len: usize) callconv(.c) u32;
 
-extern "c" fn uws_publish(ssl: i32, app: *uws_app_t, topic: [*]const u8, tl: usize, msg: [*]const u8, ml: usize, op: bun.uws.Opcode, compress: bool) callconv(.c) bool;
+extern "c" fn uws_publish(ssl: i32, app: *uws_app_t, topic: [*]const u8, tl: usize, msg: [*]const u8, ml: usize, op: bun.uws.Opcode, compress: bool) callconv(.c) bun.uws.SendStatus;
 
 extern "c" fn uws_get_native_handle(ssl: i32, app: ?*anyopaque) callconv(.c) ?*anyopaque;
 
@@ -329,11 +329,11 @@ pub fn clearRoutes(self: *@This()) void {
             _ = uws_app_clear_routes(ssl_flag, bun.cast(*uws_app_t, self));
     }
 
-pub fn publish(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bool {
+pub fn publish(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bun.uws.SendStatus {
             return uws_publish(ssl_flag, bun.cast(*uws_app_t, self), topic.ptr, topic.len, message.ptr, message.len, opcode, compress);
     }
 
-pub fn publishWithOptions(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bool {
+pub fn publishWithOptions(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bun.uws.SendStatus {
             return uws_publish(ssl_flag, bun.cast(*uws_app_t, self), topic.ptr, topic.len, message.ptr, message.len, opcode, compress);
     }
 

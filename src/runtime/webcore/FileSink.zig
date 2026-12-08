@@ -388,8 +388,13 @@ pub fn setup(self: *FileSink, options: *const Options) sys.Maybe(void) {
         if (self.readable_stream.has()) {
             return .success;
         }
+        const prev_force_sync = self.force_sync;
+        self.force_sync = false;
+        self.writer.force_sync = false;
         const result = io.openForWriting(FD.cwd(), options.input_path, options.flags(), options.mode, (&self.pollable), (&self.is_socket), self.force_sync, (&self.nonblocking), *FileSink, self, onForceSyncOrIsaTTY, sys.isPollable);
         if ((result == .err)) {
+            self.force_sync = prev_force_sync;
+            self.writer.force_sync = prev_force_sync;
             return .{ .err = result.err };
         }
         const fd = result.result;
@@ -398,6 +403,8 @@ pub fn setup(self: *FileSink, options: *const Options) sys.Maybe(void) {
                 const sync_res = self.writer.startSync(fd, self.pollable);
                 if ((sync_res == .err)) {
                     _ = fd.close();
+                    self.force_sync = prev_force_sync;
+                    self.writer.force_sync = prev_force_sync;
                     return .{ .err = sync_res.err };
                 }
                 _ = self.writer.updateRef(self.eventLoop(), false);
@@ -407,6 +414,8 @@ pub fn setup(self: *FileSink, options: *const Options) sys.Maybe(void) {
         const start_res = self.writer.start(fd, self.pollable);
         if ((start_res == .err)) {
             _ = fd.close();
+            self.force_sync = prev_force_sync;
+            self.writer.force_sync = prev_force_sync;
             return .{ .err = start_res.err };
         }
         _ = self.writer.updateRef(self.eventLoop(), false);
@@ -449,12 +458,25 @@ pub fn connect(self: *FileSink, signal: streams.Signal) void {
 }
 
 pub fn start(self: *FileSink, stream_start: streams.Start) sys.Maybe(void) {
+        if ((stream_start == .err)) {
+            return .{ .err = stream_start.err };
+        }
         if ((stream_start == .FileSink)) {
             var stream_file = stream_start.FileSink;
             _ = &stream_file;
-            const setup_res = self.setup((&stream_file));
-            if ((setup_res == .err)) {
-                return .{ .err = setup_res.err };
+            if ((!((self.started and (stream_file.input_path == .fd)) and (stream_file.input_path.fd == bun.invalid_fd)))) {
+                const setup_res = self.setup((&stream_file));
+                if ((setup_res == .err)) {
+                    return .{ .err = setup_res.err };
+                }
+            } else {
+                if (self.done) {
+                    return .success;
+                }
+            }
+        } else {
+            if (self.done) {
+                return .success;
             }
         }
         self.done = false;
@@ -476,8 +498,12 @@ pub fn runPendingLater(self: *FileSink) void {
 }
 
 pub fn onAutoFlush(self: *FileSink) bool {
-        if ((self.done or (!self.writer.hasPendingData()))) {
+        if ((!self.writer.hasPendingData())) {
             _ = self.updateRef(false);
+            self.auto_flusher.registered = false;
+            return false;
+        }
+        if (self.done) {
             self.auto_flusher.registered = false;
             return false;
         }
@@ -503,6 +529,7 @@ pub fn onAutoFlush(self: *FileSink) bool {
             return false;
         } else {
             if ((flush_res == .done)) {
+                self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.done)));
                 self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.done)));
                 if ((self.pending.state == .pending)) {
                     self.pending.result = .{ .owned_and_done = self.pending.consumed };
@@ -511,6 +538,7 @@ pub fn onAutoFlush(self: *FileSink) bool {
                 _ = self.runPendingLater();
             } else {
                 if ((flush_res == .wrote)) {
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.wrote)));
                     self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.wrote)));
                     if ((flush_res.wrote == amount_buffered)) {
                         if ((self.pending.state == .pending)) {
@@ -520,12 +548,13 @@ pub fn onAutoFlush(self: *FileSink) bool {
                         _ = self.runPendingLater();
                     }
                 } else {
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.pending)));
                     self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.pending)));
                     return true;
                 }
             }
         }
-        const is_registered = (!self.writer.hasPendingData());
+        const is_registered = self.writer.hasPendingData();
         self.auto_flusher.registered = is_registered;
         return is_registered;
 }
@@ -550,6 +579,15 @@ pub fn flushFromJS(self: *FileSink, globalThis: *JSGlobalObject, wait: bool) sys
         }
         if ((((rc != .done) and (rc != .pending)) and (rc != .wrote))) {
             return .{ .err = rc.err };
+        }
+        if ((rc == .done)) {
+            self.written = (self.written + @as(Blob.SizeType, @truncate(rc.done)));
+        } else {
+            if ((rc == .wrote)) {
+                self.written = (self.written + @as(Blob.SizeType, @truncate(rc.wrote)));
+            } else {
+                self.written = (self.written + @as(Blob.SizeType, @truncate(rc.pending)));
+            }
         }
         const to_res = self.toResult(rc);
         if ((to_res == .err)) {
@@ -612,12 +650,6 @@ pub fn init(fd: FD, event_loop_handle: anytype) *FileSink {
         return this_sink;
 }
 
-pub fn construct(self: *FileSink, alloc: std.mem.Allocator) void {
-        _ = &alloc;
-        self.* = FileSink{ .ref_count = .init(), .event_loop_handle = EventLoopHandle.init(VirtualMachine.get().eventLoop()) };
-        _ = live_count.fetchAdd(1, .monotonic);
-}
-
 pub fn write(self: *FileSink, data: streams.Result) streams.Result.Writable {
         if (self.done) {
             return .done;
@@ -644,23 +676,49 @@ pub fn end(self: *FileSink, _: ?sys.Error) sys.Maybe(void) {
             return .success;
         }
         const flush_res = self.writer.flush();
+        const has_pending = (self.pending.state == .pending);
         if ((flush_res == .done)) {
+            self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.done)));
+            _ = self.updateRef(false);
             _ = self.writer.end();
+            if (has_pending) {
+                self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.done)));
+                self.pending.result = .{ .owned_and_done = self.pending.consumed };
+                _ = self.runPendingLater();
+            }
             return .success;
         } else {
             if ((flush_res == .err)) {
+                self.done = true;
+                if (has_pending) {
+                    self.pending.result = .{ .err = flush_res.err };
+                    _ = self.writer.end();
+                    _ = self.runPendingLater();
+                    return .success;
+                }
                 _ = self.writer.close();
                 return .{ .err = flush_res.err };
             } else {
                 if ((flush_res == .pending)) {
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.pending)));
                     if ((!self.must_be_kept_alive_until_eof)) {
                         self.must_be_kept_alive_until_eof = true;
                         _ = self.ref();
                     }
                     self.done = true;
+                    if (has_pending) {
+                        self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.pending)));
+                        self.pending.result = .{ .owned = self.pending.consumed };
+                    }
                     return .success;
                 } else {
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(flush_res.wrote)));
                     _ = self.writer.end();
+                    if (has_pending) {
+                        self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_res.wrote)));
+                        self.pending.result = .{ .owned = self.pending.consumed };
+                        _ = self.runPendingLater();
+                    }
                     return .success;
                 }
             }
@@ -702,9 +760,12 @@ pub fn endFromJS(self: *FileSink, globalThis: *JSGlobalObject) sys.Maybe(JSValue
         const flush_result = self.writer.flush();
         const has_pending = (self.pending.state == .pending);
         if ((flush_result == .done)) {
+            self.written = (self.written + @as(Blob.SizeType, @truncate(flush_result.done)));
             _ = self.updateRef(false);
             _ = self.writer.end();
             if (has_pending) {
+                self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_result.done)));
+                self.pending.result = .{ .owned_and_done = self.pending.consumed };
                 const promise = self.pending.promise(globalThis);
                 _ = self.runPendingLater();
                 return .{ .result = promise.toJS() };
@@ -725,6 +786,7 @@ pub fn endFromJS(self: *FileSink, globalThis: *JSGlobalObject) sys.Maybe(JSValue
             } else {
                 if ((flush_result == .pending)) {
                     const pending_written = flush_result.pending;
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(pending_written)));
                     if ((!self.must_be_kept_alive_until_eof)) {
                         self.must_be_kept_alive_until_eof = true;
                         _ = self.ref();
@@ -735,8 +797,11 @@ pub fn endFromJS(self: *FileSink, globalThis: *JSGlobalObject) sys.Maybe(JSValue
                     const promise_result = self.pending.promise(globalThis);
                     return .{ .result = promise_result.toJS() };
                 } else {
+                    self.written = (self.written + @as(Blob.SizeType, @truncate(flush_result.wrote)));
                     _ = self.writer.end();
                     if (has_pending) {
+                        self.pending.consumed = (self.pending.consumed + @as(Blob.SizeType, @truncate(flush_result.wrote)));
+                        self.pending.result = .{ .owned = self.pending.consumed };
                         const promise = self.pending.promise(globalThis);
                         _ = self.runPendingLater();
                         return .{ .result = promise.toJS() };
@@ -786,6 +851,14 @@ pub fn toResult(self: *FileSink, write_result: io.WriteResult) streams.Result.Wr
                 return .{ .temporary = @as(Blob.SizeType, @truncate(amt)) };
             } else {
                 if ((write_result == .err)) {
+                    if ((self.pending.state == .pending)) {
+                        _ = self.updateRef(false);
+                        self.done = true;
+                        self.pending.result = .{ .err = write_result.err };
+                        _ = self.writer.end();
+                        _ = self.runPendingLater();
+                        return .{ .pending = (&self.pending) };
+                    }
                     return .{ .err = write_result.err };
                 } else {
                     const pending_written = write_result.pending;
@@ -807,7 +880,7 @@ pub fn handleResolveStream(self: *FileSink, globalThis: *JSGlobalObject) void {
             _ = (stream.*).done(globalThis);
         }
         if ((!self.done)) {
-            _ = self.writer.close();
+            _ = self.end(null);
         }
 }
 
@@ -818,7 +891,7 @@ pub fn handleRejectStream(self: *FileSink, globalThis: *JSGlobalObject, _: JSVal
             _ = self.readable_stream.deinit();
         }
         if ((!self.done)) {
-            _ = self.writer.close();
+            _ = self.end(null);
         }
 }
 
@@ -878,6 +951,7 @@ pub const IOWriter = io.StreamingWriter(FileSink, opaque {
     });
 pub const Poll = IOWriter;
 pub const JSSink = Sink.JSSink(FileSink, "FileSink");
+pub const name = "FileSink";
 pub const writeBytes = write;
 const Output = bun.Output;
 const Environment = bun.Environment;
@@ -951,6 +1025,9 @@ pub fn onResolveStream(globalThis: *JSGlobalObject, callframe: *CallFrame) JSErr
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
         _ = this_sink.handleResolveStream(globalThis);
+        if (globalThis.hasException()) {
+            return error.JSError;
+        }
         return JSValue.js_undefined;
 }
 
@@ -968,5 +1045,8 @@ pub fn onRejectStream(globalThis: *JSGlobalObject, callframe: *CallFrame) JSErro
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
         _ = this_sink.handleRejectStream(globalThis, e);
+        if (globalThis.hasException()) {
+            return error.JSError;
+        }
         return JSValue.js_undefined;
 }

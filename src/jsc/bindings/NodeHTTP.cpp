@@ -592,7 +592,7 @@ static void writeResponseHeader(uWS::HttpResponse<isSSL>* res, const WTF::String
 }
 
 template<bool isSSL>
-static void writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, WebCore::FetchHeaders& headers, JSC::JSObject* rawNamesObj, uWS::HttpResponse<isSSL>* res)
+static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, WebCore::FetchHeaders& headers, JSC::JSObject* rawNamesObj, uWS::HttpResponse<isSSL>* res, JSC::ThrowScope* throwScope = nullptr)
 {
     auto& internalHeaders = headers.internalHeaders();
 
@@ -607,14 +607,13 @@ static void writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
 
         StringView name = WebCore::httpHeaderNameString(header.key);
         String rawNameStr;
-        if (rawNamesObj && globalObject) {
+        if (rawNamesObj && globalObject && throwScope) {
             auto& vm = globalObject->vm();
-            auto scope = DECLARE_THROW_SCOPE(vm);
             JSValue rawNameVal = rawNamesObj->getIfPropertyExists(globalObject, JSC::Identifier::fromString(vm, name.toStringWithoutCopying().convertToASCIILowercase()));
-            RETURN_IF_EXCEPTION(scope, );
+            RETURN_IF_EXCEPTION(*throwScope, true);
             if (rawNameVal && rawNameVal.isString()) {
                 rawNameStr = rawNameVal.toWTFString(globalObject);
-                RETURN_IF_EXCEPTION(scope, );
+                RETURN_IF_EXCEPTION(*throwScope, true);
             }
         }
         const auto& value = header.value;
@@ -651,6 +650,7 @@ static void writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
 
         writeResponseHeader<isSSL>(res, name, value);
     }
+    return false;
 }
 
 template<bool isSSL>
@@ -672,7 +672,8 @@ static bool NodeHTTPServer__writeHead(
 
     if (headersObject) {
         if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(headersObject)) {
-            writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), nullptr, response);
+            if (writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), nullptr, response, &scope))
+                RELEASE_AND_RETURN(scope, true);
             RELEASE_AND_RETURN(scope, false);
         }
 
@@ -682,7 +683,8 @@ static bool NodeHTTPServer__writeHead(
             JSValue second = arr->getIndex(globalObject, 1);
             RETURN_IF_EXCEPTION(scope, true);
             if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(first)) {
-                writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), second.isObject() ? second.getObject() : nullptr, response);
+                if (writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), second.isObject() ? second.getObject() : nullptr, response, &scope))
+                    RELEASE_AND_RETURN(scope, true);
                 RELEASE_AND_RETURN(scope, false);
             }
         }

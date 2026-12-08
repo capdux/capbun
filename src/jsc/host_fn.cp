@@ -137,8 +137,11 @@ pub fn toJSHostCall(
     const returned = @as(JSValue ! HostFnError, @call(.auto, function, args));
     const normal = returned catch e => {
         if (e == error.OutOfMemory) {
-            return globalThis.throwOutOfMemoryValue();
+            const oom = globalThis.throwOutOfMemoryValue();
+            scope.assertExceptionPresenceMatches(oom == .zero);
+            return oom;
         }
+        scope.assertExceptionPresenceMatches(true);
         return .zero;
     };
     scope.assertExceptionPresenceMatches(normal == .zero);
@@ -508,7 +511,9 @@ pub fn DOMCall(
             arguments_ptr: [*]const jsc.JSValue,
             arguments_len: usize,
         ) callconv(jsc.conv): jsc.JSValue {
-            return jsc.toJSHostCall(globalObject, @src(), @field(Container, functionName), .{ globalObject, thisValue, arguments_ptr[0..arguments_len] });
+            const len: usize = arguments_len;
+            const args_slice = arguments_ptr[0..len];
+            return jsc.toJSHostCall(globalObject, @src(), @field(Container, functionName), .{ globalObject, thisValue, args_slice });
         }
 
         pub const fastpath = @field(Container, functionName ++ "WithoutTypeChecks");

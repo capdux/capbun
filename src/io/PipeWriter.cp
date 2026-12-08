@@ -638,7 +638,7 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
             bun.assert(!_.is_done);
 
             if (_.shouldBuffer(0)) {
-                onWrite(_.parent, buf_len, .drained);
+                onWrite(_.parent, 0, .drained);
                 registerPoll(_);
 
                 return .{ .wrote = buf_len };
@@ -691,7 +691,7 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                     return .{ .err = bun.sys.Error.oom };
                 };
 
-                onWrite(_.parent, buf.len, .drained);
+                onWrite(_.parent, 0, .drained);
                 registerPoll(_);
 
                 return .{ .wrote = buf.len };
@@ -723,6 +723,7 @@ pub fn PosixStreamingWriter(@comptime Parent: type, @comptime function_table: an
                         };
                         onWrite(_.parent, amt, .pending);
                         registerPoll(_);
+                        return .{ .pending = amt };
                     } else {
                         _.outgoing.reset();
                         onWrite(_.parent, amt, .drained);

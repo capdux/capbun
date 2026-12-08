@@ -193,6 +193,16 @@ pub struct TestingAPIs {
         pipe.reader.onError(fake_err);
         return JSValue.@"true";
     }
+
+    static fn closeStdinWriter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+        const args = callframe.argumentsAsArray(1);
+        const subprocess = Subprocess.fromJS(args[0]) ?? {
+            return globalThis.throw("first argument must be a Subprocess", .{});
+        };
+        if (subprocess.stdin != .pipe) return JSValue.@"false";
+        subprocess.stdin.pipe.writer.close();
+        return JSValue.@"true";
+    }
 }
 
 @root struct Subprocess {

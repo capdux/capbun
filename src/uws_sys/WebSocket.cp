@@ -60,8 +60,8 @@ export @opaque struct RawWebSocket {
     fn uws_ws_unsubscribe(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, length: usize): bool;
     fn uws_ws_is_subscribed(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, length: usize): bool;
     fn uws_ws_iterate_topics(ssl: i32, ws: (*RawWebSocket)?, callback: TopicCallback, user_data: *!?);
-    fn uws_ws_publish(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, topic_length: usize, message: [*]const u8!, message_length: usize): bool;
-    fn uws_ws_publish_with_options(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, topic_length: usize, message: [*]const u8!, message_length: usize, opcode: bun.uws.Opcode, compress: bool): bool;
+    fn uws_ws_publish(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, topic_length: usize, message: [*]const u8!, message_length: usize): bun.uws.SendStatus;
+    fn uws_ws_publish_with_options(ssl: i32, ws: (*RawWebSocket)?, topic: [*]const u8!, topic_length: usize, message: [*]const u8!, message_length: usize, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus;
     fn uws_ws_get_buffered_amount(ssl: i32, ws: (*RawWebSocket)?): usize;
     fn uws_ws_get_remote_address(ssl: i32, ws: (*RawWebSocket)?, dest: *[*c]u8): usize;
     fn uws_ws_get_remote_address_as_text(ssl: i32, ws: (*RawWebSocket)?, dest: *[*c]u8): usize;
@@ -123,11 +123,11 @@ pub fn WebSocket(comptime ssl_flag: i32): type {
             return uws_ws_is_subscribed(ssl_flag, _.raw(), topic.ptr, topic.len);
         }
 
-        fn publish(*_, topic: string, message: string): bool {
+        fn publish(*_, topic: string, message: string): bun.uws.SendStatus {
             return uws_ws_publish(ssl_flag, _.raw(), topic.ptr, topic.len, message.ptr, message.len);
         }
 
-        fn publishWithOptions(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bool {
+        fn publishWithOptions(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus {
             return uws_ws_publish_with_options(ssl_flag, _.raw(), topic.ptr, topic.len, message.ptr, message.len, opcode, compress);
         }
 
@@ -236,14 +236,14 @@ export enum AnyWebSocket {
 
     const getTopicsAsJSArray = uws_jsc.anyWebSocketGetTopicsAsJSArray;
 
-    fn publish(topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bool {
+    fn publish(topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus {
         return switch (_) {
             .ssl(w) => w.publishWithOptions(topic, message, opcode, compress),
             .tcp(w) => w.publishWithOptions(topic, message, opcode, compress),
         };
     }
 
-    static fn publishWithOptions(ssl: bool, app: *!, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool): bool {
+    static fn publishWithOptions(ssl: bool, app: *!, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus {
         if (ssl) {
             return unsafe { bun.uws.NewApp(true).publishWithOptions(@ptrCast(app), topic, message, opcode, compress) };
         } else {

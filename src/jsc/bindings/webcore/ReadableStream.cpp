@@ -376,8 +376,14 @@ extern "C" void ReadableStream__cancel(JSC::EncodedJSValue possibleReadableStrea
         return;
     }
 
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
     WebCore::Exception exception { Bun::AbortError };
     WebCore::ReadableStream::cancel(*globalObject, readableStream, exception);
+    if (scope.exception()) [[unlikely]] {
+        if (!vm.hasPendingTerminationException())
+            scope.clearException();
+    }
 }
 
 // Like ReadableStream__cancel but forwards an arbitrary JS reason verbatim to

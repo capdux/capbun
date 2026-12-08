@@ -2046,7 +2046,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             // just ignore the Response object. It doesn't do anything.
             // it's better to do that than to throw an error
             if (ctx.didUpgradeWebSocket()) {
-                discardResponseBody(req_ctx.globalThis, response_value);
+                discardUpgradedHandlerResult(req_ctx.globalThis.vm(), req_ctx.globalThis, response_value);
                 return;
             }
 
@@ -2975,6 +2975,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             _.finishRunningErrorHandler(err, status);
                             return;
                         } else if (promise := result.asAnyPromise()) {
+                            if (_.didUpgradeWebSocket()) {
+                                discardUpgradedHandlerResult(server.globalThis.vm(), server.globalThis, result);
+                                return;
+                            }
                             _.processOnErrorPromise(result, promise, value, status);
                             return;
                         } else if (response := result.as(Response)) {
@@ -3695,6 +3699,21 @@ fn onDiscardResponseReject(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Call
     * = globalThis;
     * = callframe;
     return JSValue.js_undefined;
+}
+
+fn discardUpgradedHandlerResult(vm: *jsc.VM, globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) {
+    let target = val;
+    if (promise := val.asAnyPromise()) {
+        if (promise.status() == .fulfilled) {
+            target = promise.result(vm);
+        } else {
+            return;
+        }
+    }
+    if (resp_opt := target.as(jsc.WebCore.Response)) {
+        cancelUnreadBody(resp_opt, globalThis);
+    }
+    target.ensureStillAlive();
 }
 
 fn discardResponseBody(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) {

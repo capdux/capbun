@@ -2211,7 +2211,7 @@ pub fn onResponse(ctx: *RequestContext, req_ctx: *ThisServer, request_value: JSV
                 return;
             }
             if (ctx.didUpgradeWebSocket()) {
-                _ = discardResponseBody(req_ctx.globalThis, response_value);
+                _ = discardUpgradedHandlerResult(req_ctx.globalThis.vm(), req_ctx.globalThis, response_value);
                 return;
             }
             if (response_value.isEmptyOrUndefinedOrNull()) {
@@ -3155,6 +3155,10 @@ pub fn runErrorHandlerWithStatusCodeDontCheckResponded(self: *@This(), value: js
                         } else {
                             if (result.asAnyPromise()) |promise| {
                                 _ = &promise;
+                                if (self.didUpgradeWebSocket()) {
+                                    _ = discardUpgradedHandlerResult(server.globalThis.vm(), server.globalThis, result);
+                                    return;
+                                }
                                 _ = self.processOnErrorPromise(result, promise, value, status);
                                 return;
                             } else {
@@ -3812,6 +3816,24 @@ pub fn onDiscardResponseReject(globalThis: *jsc.JSGlobalObject, callframe: *jsc.
         _ = &globalThis;
         _ = &callframe;
         return JSValue.js_undefined;
+}
+
+pub fn discardUpgradedHandlerResult(vm: *jsc.VM, globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) void {
+        var target = val;
+        _ = &target;
+        if (val.asAnyPromise()) |promise| {
+            _ = &promise;
+            if ((promise.status() == .fulfilled)) {
+                target = promise.result(vm);
+            } else {
+                return;
+            }
+        }
+        if (target.as(jsc.WebCore.Response)) |resp_opt| {
+            _ = &resp_opt;
+            _ = cancelUnreadBody(resp_opt, globalThis);
+        }
+        _ = target.ensureStillAlive();
 }
 
 pub fn discardResponseBody(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue) void {

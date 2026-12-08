@@ -756,17 +756,17 @@ export function readDirectStream(stream, sink, underlyingSource) {
       if (reason) {
         $putByIdDirectPrivate(s, "state", $streamErrored);
         $putByIdDirectPrivate(s, "storedError", reason);
-        if (isClosedPromise) {
+        if (isClosedPromise?.reject) {
           isClosedPromise.reject.$call(undefined, reason);
           $markPromiseAsHandled(isClosedPromise.promise);
-        } else {
+        } else if (!isClosedPromise) {
           const p = Promise.$reject(reason);
           $markPromiseAsHandled(p);
           s[Symbol.for("nodejs.webstream.isClosedPromise")] = { promise: p };
         }
       } else {
         $putByIdDirectPrivate(s, "state", $streamClosed);
-        if (isClosedPromise) {
+        if (isClosedPromise?.resolve) {
           isClosedPromise.resolve.$call();
         }
       }
@@ -1133,10 +1133,12 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
   var didClose = false;
   var didThrow = false;
   var started = false;
+  var gotReader = false;
   const highWaterMark = $getByIdDirectPrivate(stream, "highWaterMark") || 0;
 
   try {
     var reader = stream.getReader();
+    gotReader = true;
     var many = reader.readMany();
     function onSinkClose(stream, reason) {
       if (!didThrow && !didClose && stream && stream.$state !== $streamClosed) {
@@ -1194,13 +1196,15 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
   } catch (e) {
     didThrow = true;
 
-    try {
-      reader = undefined;
-      const prom = stream.cancel(e);
-      if ($isPromise(prom)) {
-        $markPromiseAsHandled(prom);
-      }
-    } catch {}
+    if (gotReader) {
+      try {
+        reader = undefined;
+        const prom = stream.cancel(e);
+        if ($isPromise(prom)) {
+          $markPromiseAsHandled(prom);
+        }
+      } catch {}
+    }
 
     if (sink && !didClose) {
       didClose = true;
@@ -1218,6 +1222,11 @@ export async function readStreamIntoSink(stream: ReadableStream, sink, isNative,
         reader.releaseLock();
       } catch {}
       reader = undefined;
+    }
+    if (!gotReader) {
+      sink = undefined;
+      stream = undefined;
+      return;
     }
     if (isNative && stream) {
       stream.$bunNativePtr = -1;
@@ -2041,10 +2050,10 @@ export function readableStreamError(stream, error) {
     }
   }
   const isClosedPromise = stream[Symbol.for("nodejs.webstream.isClosedPromise")];
-  if (isClosedPromise) {
+  if (isClosedPromise?.reject) {
     isClosedPromise.reject.$call(undefined, error);
     $markPromiseAsHandled(isClosedPromise.promise);
-  } else {
+  } else if (!isClosedPromise) {
     const p = Promise.$reject(error);
     $markPromiseAsHandled(p);
     stream[Symbol.for("nodejs.webstream.isClosedPromise")] = { promise: p };

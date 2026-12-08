@@ -855,6 +855,10 @@ public:
             /* Timeout on uncork failure, since most writes will succeed while corked */
             auto [written, failed] = Super::uncork();
 
+            if (HttpContext<SSL>::isClosedOrUpgraded((us_socket_t *) this)) {
+                return this;
+            }
+
             if (written > 0 || failed) {
                 /* For now we only have one single timeout so let's use it */
                 /* This behavior should equal the behavior in HttpContext when uncorking fails */

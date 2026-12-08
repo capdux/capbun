@@ -229,6 +229,18 @@ pub fn injectStdioReadError(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
             _ = pipe.reader.onError(fake_err);
             return JSValue.@"true";
     }
+
+pub fn closeStdinWriter(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+            const args = callframe.argumentsAsArray(1);
+            const subprocess = ((Subprocess.fromJS(args[0])) orelse {
+            return globalThis.throw("first argument must be a Subprocess", .{});
+});
+            if ((subprocess.stdin != .pipe)) {
+                return JSValue.@"false";
+            }
+            _ = subprocess.stdin.pipe.writer.close();
+            return JSValue.@"true";
+    }
 };
 
 pub const Subprocess = @This();

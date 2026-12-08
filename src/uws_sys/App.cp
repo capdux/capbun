@@ -78,7 +78,7 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
     fn uws_app_listen_with_config(ssl: i32, app: *uws_app_t, host: [*:0]const u8?, port: u16, options: i32, handler: ListenConfigHandler, user_data: *!?);
     fn uws_constructor_failed(ssl: i32, app: *uws_app_t): bool;
     fn uws_num_subscribers(ssl: i32, app: *uws_app_t, topic: [*]const u8!, len: usize): u32;
-    fn uws_publish(ssl: i32, app: *uws_app_t, topic: [*]const u8!, tl: usize, msg: [*]const u8!, ml: usize, op: bun.uws.Opcode, compress: bool): bool;
+    fn uws_publish(ssl: i32, app: *uws_app_t, topic: [*]const u8!, tl: usize, msg: [*]const u8!, ml: usize, op: bun.uws.Opcode, compress: bool): bun.uws.SendStatus;
     fn uws_get_native_handle(ssl: i32, app: *!?): *!?;
     fn uws_remove_server_name(ssl: i32, app: *uws_app_t, pattern: [*:0]const u8);
     fn uws_add_server_name(ssl: i32, app: *uws_app_t, pattern: [*:0]const u8);
@@ -210,7 +210,7 @@ pub fn NewApp(comptime ssl: bool): type {
             uws_app_clear_routes(ssl_flag, bun.cast(*uws_app_t, _));
         }
 
-        fn publish(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bool {
+        fn publish(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus {
             return uws_publish(
                 ssl_flag,
                 bun.cast(*uws_app_t, _),
@@ -223,7 +223,7 @@ pub fn NewApp(comptime ssl: bool): type {
             );
         }
 
-        fn publishWithOptions(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bool {
+        fn publishWithOptions(*_, topic: string, message: string, opcode: bun.uws.Opcode, compress: bool): bun.uws.SendStatus {
             return uws_publish(
                 ssl_flag,
                 bun.cast(*uws_app_t, _),

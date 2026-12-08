@@ -1452,6 +1452,7 @@ extern "C" int Bun__handleUncaughtException(JSC::JSGlobalObject* lexicalGlobalOb
 
     auto fatalExceptionVal = process->get(globalObject, Identifier::fromString(vm, "_fatalException"_s));
     if (vm.hasPendingTerminationException()) {
+        (void)scope.exception();
         return true;
     }
     if (auto ex = scope.exception()) {

@@ -92,9 +92,16 @@ struct TopicTree {
 
 private:
 
+    enum SendStatus : int {
+        BACKPRESSURE = 0,
+        SUCCESS = 1,
+        DROPPED = 2,
+    };
+
     /* The drain callback must not publish, unsubscribe or subscribe.
      * It must only cork, uncork, send, write */
-    std::function<bool(Subscriber *, T &, IteratorFlags)> cb;
+    std::function<int(Subscriber *, T &, IteratorFlags)> cb;
+    std::function<bool(Subscriber *)> isDroppedCb;
 
     /* The topics */
     std::unordered_map<std::string_view, std::unique_ptr<Topic>> topics;
@@ -114,11 +121,13 @@ private:
     }
 
     /* Warning: does NOT unlink from drainableSubscribers or modify next, prev. */
-    void drainImpl(Subscriber *s) {
+    int drainImpl(Subscriber *s) {
         /* Before we call cb we need to make sure this subscriber will not report needsDrainage()
          * since WebSocket::send will call drain from within the cb in that case.*/
         int numMessageIndices = s->numMessageIndices;
         s->numMessageIndices = 0;
+
+        int result = SUCCESS;
 
         /* Then we emit cb */
         for (int i = 0; i < numMessageIndices; i++) {
@@ -126,11 +135,17 @@ private:
 
             int flags = (i == numMessageIndices - 1) ? LAST : NONE;
 
-            /* Returning true will stop drainage short (such as when backpressure is too high) */
-            if (cb(s, outgoingMessage, (IteratorFlags)(flags | (i == 0 ? FIRST : NONE)))) {
-                break;
+            int status = cb(s, outgoingMessage, (IteratorFlags)(flags | (i == 0 ? FIRST : NONE)));
+            /* Returning DROPPED will stop drainage short (such as when backpressure is too high) */
+            if (status == DROPPED) {
+                return DROPPED;
+            }
+            if (status == BACKPRESSURE) {
+                result = BACKPRESSURE;
             }
         }
+
+        return result;
     }
 
     void unlinkDrainableSubscriber(Subscriber *s) {
@@ -148,7 +163,7 @@ private:
 
 public:
 
-    TopicTree(std::function<bool(Subscriber *, T &, IteratorFlags)> cb) : cb(cb) {
+    TopicTree(std::function<int(Subscriber *, T &, IteratorFlags)> cb, std::function<bool(Subscriber *)> isDroppedCb = {}) : cb(cb), isDroppedCb(isDroppedCb) {
 
     }
 
@@ -250,7 +265,7 @@ public:
     }
 
     /* Mainly used by WebSocket::send to drain one socket before sending */
-    void drain(Subscriber *s) {
+    int drain(Subscriber *s) {
         /* The list is undefined and cannot be touched unless needsDrainage(). */
         if (s->needsDrainage()) {
             /* This function differs from drainImpl by properly unlinking
@@ -259,13 +274,15 @@ public:
 
             /* This one always resets needsDrainage before it calls any cb's.
              * Otherwise we would stackoverflow when sending after publish but before drain. */
-            drainImpl(s);
+            int status = drainImpl(s);
 
             /* If we drained last subscriber, also clear outgoingMessages */
             if (!drainableSubscribers) {
                 outgoingMessages.clear();
             }
+            return status;
         }
+        return SUCCESS;
     }
 
     /* Called everytime we call send, to drain published messages so to sync outgoing messages */
@@ -285,31 +302,38 @@ public:
 
     /* Big messages bypass all buffering and land directly in backpressure */
     template <typename F>
-    bool publishBig(Subscriber *sender, std::string_view topic, B &&bigMessage, F cb) {
+    int publishBig(Subscriber *sender, std::string_view topic, B &&bigMessage, F cb) {
         /* Do we even have this topic? */
         auto it = topics.find(topic);
         if (it == topics.end()) {
-            return false;
+            return DROPPED;
         }
+
+        int result = DROPPED;
 
         /* For all subscribers in topic */
         for (Subscriber *s : *it->second) {
 
             /* If we are sender then ignore us */
             if (sender != s) {
-                cb(s, bigMessage);
+                int status = cb(s, bigMessage);
+                if (status == BACKPRESSURE) {
+                    result = BACKPRESSURE;
+                } else if (status == SUCCESS && result == DROPPED) {
+                    result = SUCCESS;
+                }
             }
         }
 
-        return true;
+        return result;
     }
 
     /* Linear in number of affected subscribers */
-    bool publish(Subscriber *sender, std::string_view topic, T &&message) {
+    int publish(Subscriber *sender, std::string_view topic, T &&message) {
         /* Do we even have this topic? */
         auto it = topics.find(topic);
         if (it == topics.end()) {
-            return false;
+            return DROPPED;
         }
 
         /* If we have more than 65k messages we need to drain every socket. */
@@ -321,12 +345,16 @@ public:
 
         /* If nobody references this message, don't buffer it */
         bool referencedMessage = false;
+        int result = DROPPED;
 
         /* For all subscribers in topic */
         for (Subscriber *s : *it->second) {
 
             /* If we are sender then ignore us */
             if (sender != s) {
+                if (isDroppedCb && isDroppedCb(s)) {
+                    continue;
+                }
 
                 /* At least one subscriber wants this message */
                 referencedMessage = true;
@@ -334,7 +362,14 @@ public:
                 /* If we already have too many outgoing messages on this subscriber, drain it now */
                 if (s->numMessageIndices == 32) {
                     /* This one does not need to check needsDrainage here but still does. */
-                    drain(s);
+                    int status = drain(s);
+                    if (status == BACKPRESSURE) {
+                        result = BACKPRESSURE;
+                    } else if (status == SUCCESS && result == DROPPED) {
+                        result = SUCCESS;
+                    }
+                } else if (result == DROPPED) {
+                    result = SUCCESS;
                 }
 
                 /* Finally we can continue */
@@ -355,10 +390,10 @@ public:
         /* Push this message and return with success */
         if (referencedMessage) {
             outgoingMessages.emplace_back(message);
+            return result;
         }
 
-        /* Success if someone wants it */
-        return referencedMessage;
+        return DROPPED;
     }
 };
 

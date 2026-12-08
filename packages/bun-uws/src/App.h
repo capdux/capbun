@@ -237,21 +237,21 @@ public:
     /* Publishes a message to all websocket contexts - conceptually as if publishing to the one single
      * TopicTree of this app (technically there are many TopicTrees, however the concept is that one
      * app has one conceptual Topic tree) */
-    bool publish(std::string_view topic, std::string_view message, unsigned char opCode, bool compress = false) {
+    int publish(std::string_view topic, std::string_view message, unsigned char opCode, bool compress = false) {
         return this->publish(topic, message, (OpCode)opCode, compress);
     }
 
     /* Publishes a message to all websocket contexts - conceptually as if publishing to the one single
      * TopicTree of this app (technically there are many TopicTrees, however the concept is that one
      * app has one conceptual Topic tree) */
-    bool publish(std::string_view topic, std::string_view message, OpCode opCode, bool compress = false) {
+    int publish(std::string_view topic, std::string_view message, OpCode opCode, bool compress = false) {
         /* Anything big bypasses corking efforts */
         if (message.length() >= LoopData::CORK_BUFFER_SIZE) {
-            return topicTree->publishBig(nullptr, topic, {message, opCode, compress}, [](Subscriber *s, TopicTreeBigMessage &message) {
+            return topicTree->publishBig(nullptr, topic, {message, opCode, compress}, [](Subscriber *s, TopicTreeBigMessage &message) -> int {
                 auto *ws = (WebSocket<SSL, true, int> *) s->user;
 
                 /* Send will drain if needed */
-                ws->send(message.message, (OpCode)message.opCode, message.compress);
+                return (int)ws->send(message.message, (OpCode)message.opCode, message.compress);
             });
         } else {
             return topicTree->publish(nullptr, topic, {std::string(message), opCode, compress});
@@ -460,7 +460,7 @@ public:
         if (!topicTree) {
 
             bool needsUncork = false;
-            topicTree = new TopicTree<TopicTreeMessage, TopicTreeBigMessage>([needsUncork](Subscriber *s, TopicTreeMessage &message, TopicTree<TopicTreeMessage, TopicTreeBigMessage>::IteratorFlags flags) mutable {
+            topicTree = new TopicTree<TopicTreeMessage, TopicTreeBigMessage>([needsUncork](Subscriber *s, TopicTreeMessage &message, TopicTree<TopicTreeMessage, TopicTreeBigMessage>::IteratorFlags flags) mutable -> int {
                 /* Subscriber's user is the socket */
                 /* Unfortunately we need to cast is to PerSocketData = int
                  * since many different WebSocketContexts use the same
@@ -477,13 +477,14 @@ public:
                 }
 
                 /* If we ever overstep maxBackpresure, exit immediately */
-                if (WebSocket<SSL, true, int>::SendStatus::DROPPED == ws->send(message.message, (OpCode)message.opCode, message.compress)) {
+                auto status = ws->send(message.message, (OpCode)message.opCode, message.compress);
+                if (WebSocket<SSL, true, int>::SendStatus::DROPPED == status) {
                     if (needsUncork) {
                         ((AsyncSocket<SSL> *)ws)->uncork();
                         needsUncork = false;
                     }
                     /* Stop draining */
-                    return true;
+                    return (int)status;
                 }
 
                 /* If this is the last message we uncork if we are corked */
@@ -495,8 +496,9 @@ public:
                     }
                 }
 
-                /* Success */
-                return false;
+                return (int)status;
+            }, [](Subscriber *s) -> bool {
+                return ((WebSocket<SSL, true, int> *) s->user)->isOverBackpressureLimit();
             });
 
             /* And hook it up with the loop */

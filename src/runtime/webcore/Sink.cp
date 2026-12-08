@@ -617,7 +617,10 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
                 }
             }
 
-            return inst.sink.start(config).toJS(globalThis);
+            switch (inst.sink.start(config)) {
+                .err e => return globalThis.throwValue(e.toJS(globalThis)?),
+                .result => return JSValue.js_undefined,
+            }
         }
 
         pub static fn end(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
@@ -633,7 +636,11 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
                 }
             }
 
-            const result = inst.sink.endFromJS(globalThis).toJS(globalThis);
+            const end_res = inst.sink.endFromJS(globalThis);
+            if (end_res == .err) {
+                return globalThis.throwValue(end_res.err.toJS(globalThis)?);
+            }
+            const result = end_res.toJS(globalThis);
 
             if (comptime @hasDecl(SinkType, "protectJSWrapper")) {
                 if (inst.sink.pending.state == .pending) {

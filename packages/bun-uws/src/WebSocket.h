@@ -113,6 +113,17 @@ public:
         return send(message, CONTINUATION, compress, true);
     }
 
+    bool isOverBackpressureLimit() {
+        WebSocketContextData<SSL, USERDATA> *webSocketContextData = getContextData();
+        if (webSocketContextData->maxBackpressure && webSocketContextData->maxBackpressure < ((AsyncSocket<SSL> *) this)->getBufferedAmount()) {
+            if (webSocketContextData->closeOnBackpressureLimit) {
+                us_socket_shutdown_read((us_socket_t *) this);
+            }
+            return true;
+        }
+        return false;
+    }
+
     /* Send or buffer a WebSocket frame, compressed or not. Returns BACKPRESSURE on increased user space backpressure,
      * DROPPED on dropped message (due to backpressure) or SUCCCESS if you are free to send even more now. */
     SendStatus send(std::string_view message, OpCode opCode = OpCode::BINARY, bool compress = false, bool fin = true) {
@@ -324,6 +335,7 @@ public:
 
         /* Free us as subscribers if we unsubscribed from our last topic */
         if (ok && last) {
+            webSocketContextData->topicTree->drain(webSocketData->subscriber);
             webSocketContextData->topicTree->freeSubscriber(webSocketData->subscriber);
             webSocketData->subscriber = nullptr;
         }
@@ -372,20 +384,20 @@ public:
     /* Publish a message to a topic according to MQTT rules and syntax. Returns success.
      * We, the WebSocket, must be subscribed to the topic itself and if so - no message will be sent to ourselves.
      * Use App::publish for an unconditional publish that simply publishes to whomever might be subscribed. */
-    bool publish(std::string_view topic, std::string_view message, OpCode opCode = OpCode::TEXT, bool compress = false) {
+    typename WebSocket<SSL, true, int>::SendStatus publish(std::string_view topic, std::string_view message, OpCode opCode = OpCode::TEXT, bool compress = false) {
         WebSocketContextData<SSL, USERDATA> *webSocketContextData = getContextData();
 
         WebSocketData *webSocketData = (WebSocketData *) us_socket_ext((us_socket_t *) this);
 
         /* Publish as sender, does not receive its own messages even if subscribed to relevant topics */
         if (message.length() >= LoopData::CORK_BUFFER_SIZE) {
-            return webSocketContextData->topicTree->publishBig(webSocketData->subscriber, topic, {message, opCode, compress}, [](Subscriber *s, TopicTreeBigMessage &message) {
+            return (typename WebSocket<SSL, true, int>::SendStatus)webSocketContextData->topicTree->publishBig(webSocketData->subscriber, topic, {message, opCode, compress}, [](Subscriber *s, TopicTreeBigMessage &message) -> int {
                 auto *ws = (WebSocket<SSL, true, int> *) s->user;
 
-                ws->send(message.message, (OpCode)message.opCode, message.compress);
+                return (int)ws->send(message.message, (OpCode)message.opCode, message.compress);
             });
         } else {
-            return webSocketContextData->topicTree->publish(webSocketData->subscriber, topic, {std::string(message), opCode, compress});
+            return (typename WebSocket<SSL, true, int>::SendStatus)webSocketContextData->topicTree->publish(webSocketData->subscriber, topic, {std::string(message), opCode, compress});
         }
     }
 };

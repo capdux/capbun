@@ -24,6 +24,12 @@
 
 ## 二、已全绿通过的测试套件（无需重复测试，仅发版前统一回归）
 
+- **2026-12-08 Batch 1552–1564 实测解冻转绿与回归修复（`debug` 实测，累计 `1,972` 绿 + `343` 冻结 = `2,315 / 2,339 (99.0%)`，剩余 `24`）**：
+  - `test/js/bun/websocket/websocket-server.test.ts` (**218 pass, 0 fail**, 658 expect() calls, `debug` 37.51s，从 67 fail 全量收敛转绿)
+  - `test/js/bun/websocket/websocket-server-forced-close.test.ts` (**16 pass, 0 fail**, 20 expect() calls, `debug` 6.83s)
+  - `test/js/bun/util/filesink.test.ts` (**83 pass, 1 skip, 0 fail**, 1387 expect() calls, `debug` 34.79s，补齐 `TestingAPIs.closeStdinWriter` 并修复 `FileSink`/`PipeWriter`/`Blob` 9 处问题后正式解冻转绿)
+  - `test/js/node/http/node-fetch.test.js` (**56 pass, 0 fail**, `debug` 14.04s)
+  - （回归修复 0 fail 归位：`test/js/node/http/node-https-checkServerIdentity.test.ts` 4/4、`test/js/node/http/early-hints-crlf-injection.test.ts` 4/4）
 - **2026-12-08 Batch 1542–1551 实测解冻转绿与重验归位（`debug` 实测，累计 `1,968` 绿 + `344` 冻结 = `2,312 / 2,339 (98.8%)`，剩余 `27`）**：
   - `test/js/bun/util/BunObject.test.ts` (**5 pass, 0 fail**, 228 expect() calls, `debug` 6.57s，由原预编译 WebKit 冻结项正式解冻转绿)
   - （实测重验 0 fail 归位：`test/js/node/child_process/child-process-stdio.test.js` 9/9、`test/js/node/child_process/child-process-exec.test.ts` 11/11 `--timeout 20000`、`test/js/node/util/custom-inspect.test.js` 45/45、`test/js/bun/util/bun-cryptohasher.test.ts` 109/109、`test/js/bun/util/highlighter.test.ts` 37/37、`test/js/bun/util/fuzzy-wuzzy.test.ts` 153/153 `--timeout 15000`、`test/js/node/process/process-stdio.test.ts` 19/19 `--timeout 30000`）
@@ -974,7 +980,7 @@
   - **显式冻结（`ml-dsa-44`/`ml-kem` PQC 未实现）**：`test/js/node/crypto/crypto-pqc.test.ts`
   - **显式冻结（Windows NTSTATUS `translateNtStatusToE` 未导出）**：`test/js/node/fs/rm-windows-ntstatus.test.ts`
   - **显式冻结（`v1.4.4` 缺失 `xxHash3ForTesting` / `xxhash3.cpp`）**：`test/js/bun/util/hash.test.js`
-  - **显式冻结（`v1.4.4` 缺失 `subprocessInternals.closeStdinWriter`）**：`test/js/bun/util/filesink.test.ts`
+  - **已解冻转绿（见上方 2026-12-08 Batch 1552–1563）**：`test/js/bun/util/filesink.test.ts`
   - **显式冻结（原生 `_http_client.ts` 未实现 `agent.freeSockets` 池）**：`test/js/node/http/node-http-agent-free-socket.test.ts`
   - **显式冻结（`v1.4.4` 缺失 `SQL.handleNumber`/`defineFunction`/`updateHook`）**：`test/js/bun/sqlite/sqlite.test.js`
   - **显式冻结（`v1.4.4` 缺失 `--no-ffi-cc`/`--no-addons` 与 `BUN_TMPDIR`）**：`test/js/bun/ffi/cc.test.ts`

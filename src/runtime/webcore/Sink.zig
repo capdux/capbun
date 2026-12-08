@@ -644,7 +644,14 @@ pub fn start(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSV
                     return globalThis.throwValue(e);
                 }
             }
-            return inst.sink.start(config).toJS(globalThis);
+            switch (inst.sink.start(config)) {
+.err => |e| {
+return globalThis.throwValue(try e.toJS(globalThis));
+},
+.result => {
+return JSValue.js_undefined;
+},
+}
     }
 
 pub fn end(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
@@ -659,7 +666,11 @@ pub fn end(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSVal
                     return globalThis.throwValue(e);
                 }
             }
-            const result = inst.sink.endFromJS(globalThis).toJS(globalThis);
+            const end_res = inst.sink.endFromJS(globalThis);
+            if ((end_res == .err)) {
+                return globalThis.throwValue(try end_res.err.toJS(globalThis));
+            }
+            const result = end_res.toJS(globalThis);
             if (comptime @hasDecl(SinkType, "protectJSWrapper")) {
                 if ((inst.sink.pending.state == .pending)) {
                     _ = inst.sink.protectJSWrapper(globalThis, callframe.this());

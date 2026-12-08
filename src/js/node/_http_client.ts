@@ -508,7 +508,11 @@ function ClientRequest(input, options, cb) {
               serverName: this[kTls]?.servername,
               ...(skipCheckServerIdentity && typeof this[kTls]?.checkServerIdentity === "function"
                 ? { checkServerIdentity: () => undefined }
-                : undefined),
+                : !skipCheckServerIdentity &&
+                    this[kTls]?.rejectUnauthorized !== false &&
+                    typeof this[kTls]?.checkServerIdentity !== "function"
+                  ? { checkServerIdentity: tlsModule().checkServerIdentity }
+                  : undefined),
             }
           : undefined;
 

@@ -183,14 +183,14 @@ pub fn isSubscribed(self: AnyWebSocket, topic: []const u8) bool {
 });
     }
 
-pub fn publish(self: AnyWebSocket, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bool {
+pub fn publish(self: AnyWebSocket, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bun.uws.SendStatus {
             return (switch (self) {
 .ssl => |w| w.publishWithOptions(topic, message, opcode, compress),
 .tcp => |w| w.publishWithOptions(topic, message, opcode, compress),
 });
     }
 
-pub fn publishWithOptions(ssl: bool, app: *anyopaque, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bool {
+pub fn publishWithOptions(ssl: bool, app: *anyopaque, topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bun.uws.SendStatus {
             if (ssl) {
                 return (blk: {
                 break :blk bun.uws.NewApp(true).publishWithOptions(@ptrCast(app), topic, message, opcode, compress);
@@ -334,9 +334,9 @@ extern "c" fn uws_ws_is_subscribed(ssl: i32, ws: ?*RawWebSocket, topic: [*]const
 
 extern "c" fn uws_ws_iterate_topics(ssl: i32, ws: ?*RawWebSocket, callback: TopicCallback, user_data: ?*anyopaque) callconv(.c) void;
 
-extern "c" fn uws_ws_publish(ssl: i32, ws: ?*RawWebSocket, topic: [*]const u8, topic_length: usize, message: [*]const u8, message_length: usize) callconv(.c) bool;
+extern "c" fn uws_ws_publish(ssl: i32, ws: ?*RawWebSocket, topic: [*]const u8, topic_length: usize, message: [*]const u8, message_length: usize) callconv(.c) bun.uws.SendStatus;
 
-extern "c" fn uws_ws_publish_with_options(ssl: i32, ws: ?*RawWebSocket, topic: [*]const u8, topic_length: usize, message: [*]const u8, message_length: usize, opcode: bun.uws.Opcode, compress: bool) callconv(.c) bool;
+extern "c" fn uws_ws_publish_with_options(ssl: i32, ws: ?*RawWebSocket, topic: [*]const u8, topic_length: usize, message: [*]const u8, message_length: usize, opcode: bun.uws.Opcode, compress: bool) callconv(.c) bun.uws.SendStatus;
 
 extern "c" fn uws_ws_get_buffered_amount(ssl: i32, ws: ?*RawWebSocket) callconv(.c) usize;
 
@@ -404,11 +404,11 @@ pub fn isSubscribed(self: *@This(), topic: []const u8) bool {
             return uws_ws_is_subscribed(ssl_flag, self.raw(), topic.ptr, topic.len);
     }
 
-pub fn publish(self: *@This(), topic: []const u8, message: []const u8) bool {
+pub fn publish(self: *@This(), topic: []const u8, message: []const u8) bun.uws.SendStatus {
             return uws_ws_publish(ssl_flag, self.raw(), topic.ptr, topic.len, message.ptr, message.len);
     }
 
-pub fn publishWithOptions(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bool {
+pub fn publishWithOptions(self: *@This(), topic: []const u8, message: []const u8, opcode: bun.uws.Opcode, compress: bool) bun.uws.SendStatus {
             return uws_ws_publish_with_options(ssl_flag, self.raw(), topic.ptr, topic.len, message.ptr, message.len, opcode, compress);
     }
 

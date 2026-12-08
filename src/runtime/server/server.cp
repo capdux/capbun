@@ -996,11 +996,24 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             if (buffer := message_value.asArrayBuffer(globalThis)) {
                 const app = _.app ?? return JSValue.jsNumber(0);
-                return JSValue.jsNumber(
-                    // if 0, return 0
-                    // else return number of bytes sent
-                    @as(i32, @intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress))) * @as(i32, @intCast(@as(u31, @truncate(buffer.len)))),
-                );
+                return switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress)) {
+                    .backpressure => JSValue.jsNumber(-1),
+                    .success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(buffer.len))))),
+                    .dropped => JSValue.jsNumber(0),
+                };
+            }
+
+            if (blob := message_value.as(jsc.WebCore.Blob)) {
+                if (blob.needsToReadFile() || blob.isS3()) {
+                    return globalThis.throw("publish cannot send a file- or S3-backed Blob synchronously; await blob.bytes() first", .{});
+                }
+                const view = blob.sharedView();
+                const app = _.app ?? return JSValue.jsNumber(0);
+                return switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), view, .binary, compress)) {
+                    .backpressure => JSValue.jsNumber(-1),
+                    .success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(view.len))))),
+                    .dropped => JSValue.jsNumber(0),
+                };
             }
 
             {
@@ -1013,11 +1026,11 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
                 const app = _.app ?? return JSValue.jsNumber(0);
                 const buffer = slice.slice();
-                return JSValue.jsNumber(
-                    // if 0, return 0
-                    // else return number of bytes sent
-                    @as(i32, @intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress))) * @as(i32, @intCast(@as(u31, @truncate(buffer.len)))),
-                );
+                return switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress)) {
+                    .backpressure => JSValue.jsNumber(-1),
+                    .success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(buffer.len))))),
+                    .dropped => JSValue.jsNumber(0),
+                };
             }
         }
 
@@ -1302,6 +1315,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                     _guard_fetch_headers_to_deref.ptr = fetch_headers;
                                     break :brk fetch_headers;
                                 }
+                                break :brk null;
                             }
                             if (!globalThis.hasException()) {
                                 return globalThis.throwInvalidArguments("upgrade options.headers must be a Headers or an object", .{});
@@ -4217,7 +4231,7 @@ pub struct AnyServer {
         if (_.ptr.tag() == case_http) { _.ptr.as(HTTPServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_https) { _.ptr.as(HTTPSServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_debug_http) { _.ptr.as(DebugHTTPServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_debug_https) { _.ptr.as(DebugHTTPSServer).onStaticRequestComplete(); } else { bun.unreachablePanic("Invalid pointer tag", .{}); }
     }
 
-    pub fn publish(topic: []const u8, message: []const u8, opcode: uws.Opcode, compress: bool) : bool {
+    pub fn publish(topic: []const u8, message: []const u8, opcode: uws.Opcode, compress: bool) : uws.SendStatus {
         if (_.ptr.tag() == case_http) return _.ptr.as(HTTPServer).app.?.publish(topic, message, opcode, compress); else if (_.ptr.tag() == case_https) return _.ptr.as(HTTPSServer).app.?.publish(topic, message, opcode, compress); else if (_.ptr.tag() == case_debug_http) return _.ptr.as(DebugHTTPServer).app.?.publish(topic, message, opcode, compress); else if (_.ptr.tag() == case_debug_https) return _.ptr.as(DebugHTTPSServer).app.?.publish(topic, message, opcode, compress); else return bun.unreachablePanic("Invalid pointer tag", .{});
     }
 

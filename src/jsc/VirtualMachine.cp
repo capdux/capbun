@@ -1286,6 +1286,7 @@ pub fn onExit(client: *VirtualMachine) {
     }
 
     client.exit_handler.dispatchOnExit();
+    client.eventLoop().deferred_tasks.run();
     client.is_shutting_down = true;
 
     const rare_data_opt = client.rare_data;

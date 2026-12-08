@@ -143,12 +143,12 @@ pub enum AdvancedIPCMessageType: u8 {
 
 @c pub struct AdvancedVersionPacket {
     type: AdvancedIPCMessageType align(1) = .Version,
-    version: u32 align(1) = 1,
+    version: u32 align(1) = 2,
 }
 
 pub struct advanced {
     pub const header_length = @sizeOf(IPCMessageType) + @sizeOf(u32);
-    pub const version: u32 = 1;
+    pub const version: u32 = 2;
 
     pub const IPCMessageType = AdvancedIPCMessageType;
     pub const VersionPacket = AdvancedVersionPacket;
@@ -1473,6 +1473,7 @@ fn onData2(send_queue: *SendQueue, all_data: []const u8) {
                             send_queue.closeSocket(.failure, .user);
                             return;
                         } else {
+                            globalThis.clearException();
                             send_queue.closeSocket(.failure, .user);
                             return;
                         }
@@ -1506,6 +1507,7 @@ fn onData2(send_queue: *SendQueue, all_data: []const u8) {
                         send_queue.closeSocket(.failure, .user);
                         return;
                     } else {
+                        globalThis.clearException();
                         send_queue.closeSocket(.failure, .user);
                         return;
                     }
@@ -1686,6 +1688,7 @@ pub struct IPCWindowsNamedPipeHandler {
                             send_queue.closeSocket(.failure, .user);
                             return;
                         } else {
+                            globalThis.clearException();
                             send_queue.closeSocket(.failure, .user);
                             return;
                         }
@@ -1731,6 +1734,7 @@ pub struct IPCWindowsNamedPipeHandler {
                             send_queue.closeSocket(.failure, .user);
                             return;
                         } else {
+                            globalThis.clearException();
                             send_queue.closeSocket(.failure, .user);
                             return;
                         }

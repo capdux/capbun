@@ -17,10 +17,21 @@ pub struct DeinitGuard<T> {
 }
 
 pub struct ExitGuard<T> {
-    ptr: T,
+    ptr: T? = null,
     ~init() {
-        _.ptr.exit();
+        if (p := _.ptr) {
+            p.exit();
+        }
     }
+}
+
+inline fn enterLoopIfNeeded(vm: *jsc.VirtualMachine): ExitGuard<*jsc.EventLoop> {
+    if (!vm.jsc_vm.isEntered()) {
+        const loop = vm.eventLoop();
+        loop.enter();
+        return .{ ptr: loop };
+    }
+    return .{};
 }
 
 pub struct EnsureAliveGuard<T> {
@@ -30,13 +41,20 @@ pub struct EnsureAliveGuard<T> {
     }
 }
 
+enum BinaryType: u4 {
+    Buffer,
+    ArrayBuffer,
+    Uint8Array,
+    Blob,
+}
+
 // We pack the per-socket data into this struct below
 @packed(u64) struct Flags {
     ssl: bool = false,
     closed: bool = false,
     opened: bool = false,
     closing: bool = false,
-    binary_type: jsc.ArrayBuffer.BinaryType = .Buffer,
+    binary_type: BinaryType = .Buffer,
     packed_websocket_ptr: u56 = 0,
 
     inline fn websocket(): uws.AnyWebSocket {
@@ -156,9 +174,7 @@ fn onOpen(*_, ws: uws.AnyWebSocket) {
     const this_value = _.#this_value.tryGet() ?? .js_undefined;
     let args: [1]JSValue = [this_value];
 
-    const loop = vm.eventLoop();
-    loop.enter();
-    const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+    const _loop_guard = enterLoopIfNeeded(vm);
 
     let corker = Corker{
         args: &args,
@@ -208,9 +224,7 @@ fn onMessage(
         return;
     }
 
-    const loop = vm.eventLoop();
-    loop.enter();
-    const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+    const _loop_guard = enterLoopIfNeeded(vm);
 
     let msg_js: JSValue = .zero;
     if (opcode == .text) {
@@ -284,9 +298,7 @@ fn onDrain(*_, _ws: uws.AnyWebSocket) {
             callback: handler.onDrain,
             server_ws: _,
         };
-        const loop = vm.eventLoop();
-        loop.enter();
-        const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+        const _loop_guard = enterLoopIfNeeded(vm);
         _.websocket().cork(&corker, Corker.run);
         onErrorHandler.ensureStillAlive();
         const result = corker.result;
@@ -323,11 +335,35 @@ fn binaryToJS(globalThis: *jsc.JSGlobalObject, data: []const u8): jsc.JSValue ! 
             data,
             .Uint8Array,
         ),
+        .Blob => {
+            let blob = bun.new(jsc.WebCore.Blob, jsc.WebCore.Blob.create(data, bun.default_allocator, globalThis, false));
+            return blob.toJS(globalThis);
+        },
         else => jsc.ArrayBuffer.create(
             globalThis,
             data,
             .ArrayBuffer,
         ),
+    };
+}
+
+inline fn blobBytesOrThrow(blob: *jsc.WebCore.Blob, globalThis: *jsc.JSGlobalObject, comptime method_name: string): []const u8 ! bun.JSError {
+    if (blob.needsToReadFile() || blob.isS3()) {
+        return globalThis.throw("{s} cannot send a file- or S3-backed Blob synchronously; await blob.bytes() first", .{method_name});
+    }
+    return blob.sharedView();
+}
+
+inline fn wsSend(ws: uws.AnyWebSocket, data: []const u8, opcode: uws.Opcode, compress: bool, fin: bool): bun.uws.SendStatus {
+    const send_fn = uws.AnyWebSocket.send;
+    return send_fn(ws, data, opcode, compress, fin);
+}
+
+inline fn publishResultToJS(result: bun.uws.SendStatus, len: usize): JSValue {
+    return switch (result) {
+        .backpressure => JSValue.jsNumber(-1),
+        .success => JSValue.jsNumber(@as(i32, @as(u31, @truncate(len)))),
+        .dropped => JSValue.jsNumber(0),
     };
 }
 
@@ -343,9 +379,7 @@ fn onPing(*_, _ws: uws.AnyWebSocket, data: []const u8) {
     const globalThis = handler.globalObject;
 
     // This is the start of a task.
-    const loop = vm.eventLoop();
-    loop.enter();
-    const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+    const _loop_guard = enterLoopIfNeeded(vm);
 
     const ping_args: [2]jsc.JSValue = [ _.#this_value.tryGet() ?? .js_undefined, _.binaryToJS(globalThis, data) catch .zero ];
     * = cb.call(
@@ -377,9 +411,7 @@ fn onPong(*_, _ws: uws.AnyWebSocket, data: []const u8) {
     if (vm.isShuttingDown()) return;
 
     // This is the start of a task.
-    const loop = vm.eventLoop();
-    loop.enter();
-    const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+    const _loop_guard = enterLoopIfNeeded(vm);
 
     const pong_args: [2]jsc.JSValue = [ _.#this_value.tryGet() ?? .js_undefined, _.binaryToJS(globalThis, data) catch .zero ];
     * = cb.call(
@@ -437,10 +469,7 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
     if (!handler.onClose.isEmptyOrUndefinedOrNull()) {
         const globalObject = handler.globalObject;
         const onErrorHandler = handler.onError;
-        const loop = vm.eventLoop();
-
-        loop.enter();
-        const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+        const _loop_guard = enterLoopIfNeeded(vm);
 
         if (sig := signal) {
             if (!sig.aborted()) {
@@ -466,10 +495,7 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
         };
         onErrorHandler.ensureStillAlive();
     } else if (sig := signal) {
-        const loop = vm.eventLoop();
-
-        loop.enter();
-        const _loop_guard = ExitGuard<@TypeOf(loop)>{ ptr: loop };
+        const _loop_guard = enterLoopIfNeeded(vm);
 
         if (!sig.aborted()) {
             sig.signal(handler.globalObject, .ConnectionClosed);
@@ -528,8 +554,10 @@ fn publish(
     if (topic_value.isEmptyOrUndefinedOrNull() || !topic_value.isString()) {
         log("publish() topic invalid", .{});
 
-        return globalThis.throw("publish requires a topic string", .{});
+        return globalThis.throwInvalidArgumentTypeValue("topic", "string", topic_value);
     }
+
+    const was_open = !_.isClosed();
 
     // ToString on either argument can run user JS that stops the server or
     // triggers GC, so convert both before reading handler state.
@@ -550,7 +578,7 @@ fn publish(
     }
 
     if (array_buffer := message_value.asArrayBuffer(globalThis)) {
-        if (_.#handler.app == null) {
+        if (_.#handler.app == null || (was_open && _.isClosed())) {
             log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
@@ -565,11 +593,26 @@ fn publish(
         else
             uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .binary, compress);
 
-        return JSValue.jsNumber(
-            // if 0, return 0
-            // else return number of bytes sent
-            if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-        );
+        return publishResultToJS(result, buffer.len);
+    }
+
+    if (blob := message_value.as(jsc.WebCore.Blob)) {
+        const buffer = blobBytesOrThrow(blob, globalThis, "publish")?;
+        if (_.#handler.app == null || (was_open && _.isClosed())) {
+            log("publish() closed", .{});
+            return JSValue.jsNumber(0);
+        }
+        const app = _.#handler.app.?;
+        const flags = _.#handler.flags;
+        const ssl = flags.ssl;
+        const publish_to_self = flags.publish_to_self;
+
+        const result = if (!publish_to_self && !_.isClosed())
+            _.websocket().publish(topic_slice.slice(), buffer, .binary, compress)
+        else
+            uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .binary, compress);
+
+        return publishResultToJS(result, buffer.len);
     }
 
     {
@@ -580,7 +623,7 @@ fn publish(
 
         const _js_str_guard = EnsureAliveGuard<@TypeOf(js_string)>{ ptr: js_string };
 
-        if (_.#handler.app == null) {
+        if (_.#handler.app == null || (was_open && _.isClosed())) {
             log("publish() closed", .{});
             return JSValue.jsNumber(0);
         }
@@ -596,11 +639,7 @@ fn publish(
         else
             uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .text, compress);
 
-        return JSValue.jsNumber(
-            // if 0, return 0
-            // else return number of bytes sent
-            if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-        );
+        return publishResultToJS(result, buffer.len);
     }
 }
 
@@ -622,7 +661,7 @@ fn publishText(
 
     if (topic_value.isEmptyOrUndefinedOrNull() || !topic_value.isString()) {
         log("publish() topic invalid", .{});
-        return globalThis.throw("publishText requires a topic string", .{});
+        return globalThis.throwInvalidArgumentTypeValue("topic", "string", topic_value);
     }
 
     let topic_slice = topic_value.toSlice(globalThis, bun.default_allocator)?;
@@ -661,11 +700,7 @@ fn publishText(
     else
         uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .text, compress);
 
-    return JSValue.jsNumber(
-        // if 0, return 0
-        // else return number of bytes sent
-        if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-    );
+    return publishResultToJS(result, buffer.len);
 }
 
 fn publishBinary(
@@ -686,7 +721,7 @@ fn publishBinary(
 
     if (topic_value.isEmptyOrUndefinedOrNull() || !topic_value.isString()) {
         log("publishBinary() topic invalid", .{});
-        return globalThis.throw("publishBinary requires a topic string", .{});
+        return globalThis.throwInvalidArgumentTypeValue("topic", "string", topic_value);
     }
 
     let topic_slice = topic_value.toSlice(globalThis, bun.default_allocator)?;
@@ -705,12 +740,14 @@ fn publishBinary(
         return globalThis.throw("publishBinary requires a non-empty message", .{});
     }
 
-    const array_buffer_opt = message_value.asArrayBuffer(globalThis);
-    if (array_buffer_opt == null) {
-        return globalThis.throw("publishBinary expects an ArrayBufferView", .{});
+    let buffer: []const u8 = undefined;
+    if (array_buffer_opt := message_value.asArrayBuffer(globalThis)) {
+        buffer = array_buffer_opt.slice();
+    } else if (blob := message_value.as(jsc.WebCore.Blob)) {
+        buffer = blobBytesOrThrow(blob, globalThis, "publishBinary")?;
+    } else {
+        return globalThis.throw("publishBinary expects a Blob or BufferSource", .{});
     }
-    const array_buffer = array_buffer_opt.?;
-    const buffer = array_buffer.slice();
 
     if (_.#handler.app == null) {
         log("publish() closed", .{});
@@ -726,11 +763,7 @@ fn publishBinary(
     else
         uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .binary, compress);
 
-    return JSValue.jsNumber(
-        // if 0, return 0
-        // else return number of bytes sent
-        if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-    );
+    return publishResultToJS(result, buffer.len);
 }
 
 fn publishBinaryWithoutTypeChecks(
@@ -766,11 +799,7 @@ fn publishBinaryWithoutTypeChecks(
     else
         uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .binary, compress);
 
-    return JSValue.jsNumber(
-        // if 0, return 0
-        // else return number of bytes sent
-        if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-    );
+    return publishResultToJS(result, buffer.len);
 }
 
 fn publishTextWithoutTypeChecks(
@@ -809,11 +838,7 @@ fn publishTextWithoutTypeChecks(
     else
         uws.AnyWebSocket.publishWithOptions(ssl, app, topic_slice.slice(), buffer, .text, compress);
 
-    return JSValue.jsNumber(
-        // if 0, return 0
-        // else return number of bytes sent
-        if (result) @as(i32, @as(i32, @as(u31, @truncate(buffer.len)))) else @as(i32, 0),
-    );
+    return publishResultToJS(result, buffer.len);
 }
 
 fn cork(
@@ -830,7 +855,7 @@ fn cork(
 
     const callback = args.ptr[0];
     if (callback.isEmptyOrUndefinedOrNull() || !callback.isCallable()) {
-        return globalThis.throwInvalidArgumentTypeValue("cork", "callback", callback);
+        return globalThis.throwInvalidArgumentTypeValue("callback", "function", callback);
     }
 
     if (_.isClosed()) {
@@ -863,14 +888,14 @@ fn send(
 ): JSValue ! bun.JSError {
     const args = callframe.arguments_old(2);
 
-    if (args.len < 1) {
-        log("send()", .{});
-        return globalThis.throw("send requires at least 1 argument", .{});
-    }
-
     if (_.isClosed()) {
         log("send() closed", .{});
         return JSValue.jsNumber(0);
+    }
+
+    if (args.len < 1) {
+        log("send()", .{});
+        return globalThis.throw("send requires at least 1 argument", .{});
     }
 
     const message_value = args.ptr[0];
@@ -903,6 +928,24 @@ fn send(
         }
     }
 
+    if (blob := message_value.as(jsc.WebCore.Blob)) {
+        const buffer = blobBytesOrThrow(blob, globalThis, "send")?;
+        switch (wsSend(_.websocket(), buffer, .binary, compress, true)) {
+            .backpressure => {
+                log("send() backpressure ({d} bytes)", .{buffer.len});
+                return JSValue.jsNumber(-1);
+            },
+            .success => {
+                log("send() success ({d} bytes)", .{buffer.len});
+                return JSValue.jsNumber(buffer.len);
+            },
+            .dropped => {
+                log("send() dropped ({d} bytes)", .{buffer.len});
+                return JSValue.jsNumber(0);
+            },
+        }
+    }
+
     {
         let js_string = message_value.toJSString(globalThis)?;
         const view = js_string.view(globalThis);
@@ -911,8 +954,13 @@ fn send(
 
         const _js_str_guard = EnsureAliveGuard<@TypeOf(js_string)>{ ptr: js_string };
 
+        if (_.isClosed()) {
+            log("send() closed", .{});
+            return JSValue.jsNumber(0);
+        }
+
         const buffer = slice.slice();
-        switch (_.websocket().send(buffer, .text, compress, true)) {
+        switch (wsSend(_.websocket(), buffer, .text, compress, true)) {
             .backpressure => {
                 log("send() backpressure ({d} bytes string)", .{buffer.len});
                 return JSValue.jsNumber(-1);
@@ -965,8 +1013,13 @@ fn sendText(
 
     const _js_str_guard = EnsureAliveGuard<@TypeOf(js_string)>{ ptr: js_string };
 
+    if (_.isClosed()) {
+        log("sendText() closed", .{});
+        return JSValue.jsNumber(0);
+    }
+
     const buffer = slice.slice();
-    switch (_.websocket().send(buffer, .text, compress, true)) {
+    switch (wsSend(_.websocket(), buffer, .text, compress, true)) {
         .backpressure => {
             log("sendText() backpressure ({d} bytes string)", .{buffer.len});
             return JSValue.jsNumber(-1);
@@ -997,7 +1050,7 @@ fn sendTextWithoutTypeChecks(
     const _slice_guard = DeinitGuard<@TypeOf(string_slice)>{ ptr: unsafe { &string_slice } };
 
     const buffer = string_slice.slice();
-    switch (_.websocket().send(buffer, .text, compress, true)) {
+    switch (wsSend(_.websocket(), buffer, .text, compress, true)) {
         .backpressure => {
             log("sendText() backpressure ({d} bytes string)", .{buffer.len});
             return JSValue.jsNumber(-1);
@@ -1039,23 +1092,26 @@ fn sendBinary(
 
     const compress = args.len > 1 && compress_value.toBoolean();
 
-    const buffer_opt = message_value.asArrayBuffer(globalThis);
-    if (buffer_opt == null) {
-        return globalThis.throw("sendBinary requires an ArrayBufferView", .{});
+    let buffer_slice: []const u8 = undefined;
+    if (buffer_opt := message_value.asArrayBuffer(globalThis)) {
+        buffer_slice = buffer_opt.slice();
+    } else if (blob := message_value.as(jsc.WebCore.Blob)) {
+        buffer_slice = blobBytesOrThrow(blob, globalThis, "sendBinary")?;
+    } else {
+        return globalThis.throw("sendBinary expects a Blob or BufferSource", .{});
     }
-    const buffer = buffer_opt.?;
 
-    switch (_.websocket().send(buffer.slice(), .binary, compress, true)) {
+    switch (wsSend(_.websocket(), buffer_slice, .binary, compress, true)) {
         .backpressure => {
-            log("sendBinary() backpressure ({d} bytes)", .{buffer.len});
+            log("sendBinary() backpressure ({d} bytes)", .{buffer_slice.len});
             return JSValue.jsNumber(-1);
         },
         .success => {
-            log("sendBinary() success ({d} bytes)", .{buffer.len});
-            return JSValue.jsNumber(buffer.slice().len);
+            log("sendBinary() success ({d} bytes)", .{buffer_slice.len});
+            return JSValue.jsNumber(buffer_slice.len);
         },
         .dropped => {
-            log("sendBinary() dropped ({d} bytes)", .{buffer.len});
+            log("sendBinary() dropped ({d} bytes)", .{buffer_slice.len});
             return JSValue.jsNumber(0);
         },
     }
@@ -1074,7 +1130,7 @@ fn sendBinaryWithoutTypeChecks(
 
     const buffer = array_buffer.slice();
 
-    switch (_.websocket().send(buffer, .binary, compress, true)) {
+    switch (wsSend(_.websocket(), buffer, .binary, compress, true)) {
         .backpressure => {
             log("sendBinary() backpressure ({d} bytes)", .{buffer.len});
             return JSValue.jsNumber(-1);
@@ -1136,8 +1192,34 @@ inline fn sendPing(
                 if (buffer.len > MAX_CONTROL_FRAME_PAYLOAD) {
                     return throwControlFrameTooLarge(globalThis, buffer.len);
                 }
+                if (_.isClosed()) {
+                    return JSValue.jsNumber(0);
+                }
 
-                switch (_.websocket().send(buffer, opcode, false, true)) {
+                switch (wsSend(_.websocket(), buffer, opcode, false, true)) {
+                    .backpressure => {
+                        log("{s}() backpressure ({d} bytes)", .{ name, buffer.len });
+                        return JSValue.jsNumber(-1);
+                    },
+                    .success => {
+                        log("{s}() success ({d} bytes)", .{ name, buffer.len });
+                        return JSValue.jsNumber(buffer.len);
+                    },
+                    .dropped => {
+                        log("{s}() dropped ({d} bytes)", .{ name, buffer.len });
+                        return JSValue.jsNumber(0);
+                    },
+                }
+            } else if (blob := value.as(jsc.WebCore.Blob)) {
+                const buffer = blobBytesOrThrow(blob, globalThis, name)?;
+                if (buffer.len > MAX_CONTROL_FRAME_PAYLOAD) {
+                    return throwControlFrameTooLarge(globalThis, buffer.len);
+                }
+                if (_.isClosed()) {
+                    return JSValue.jsNumber(0);
+                }
+
+                switch (wsSend(_.websocket(), buffer, opcode, false, true)) {
                     .backpressure => {
                         log("{s}() backpressure ({d} bytes)", .{ name, buffer.len });
                         return JSValue.jsNumber(-1);
@@ -1159,8 +1241,11 @@ inline fn sendPing(
                 if (buffer.len > MAX_CONTROL_FRAME_PAYLOAD) {
                     return throwControlFrameTooLarge(globalThis, buffer.len);
                 }
+                if (_.isClosed()) {
+                    return JSValue.jsNumber(0);
+                }
 
-                switch (_.websocket().send(buffer, opcode, false, true)) {
+                switch (wsSend(_.websocket(), buffer, opcode, false, true)) {
                     .backpressure => {
                         log("{s}() backpressure ({d} bytes)", .{ name, buffer.len });
                         return JSValue.jsNumber(-1);
@@ -1175,7 +1260,7 @@ inline fn sendPing(
                     },
                 }
             } else {
-                return globalThis.throwPretty("{s} requires a string or BufferSource", .{name});
+                return globalThis.throwPretty("{s} expects a string, Blob, or BufferSource", .{name});
             }
         }
     }
@@ -1366,23 +1451,40 @@ fn getBinaryType(
         .Uint8Array => globalThis.commonStrings().uint8array(),
         .Buffer => globalThis.commonStrings().nodebuffer(),
         .ArrayBuffer => globalThis.commonStrings().arraybuffer(),
-        else => @panic("Invalid binary type"),
+        .Blob => bun.String.static("blob").toJS(globalThis),
     };
 }
 
 fn setBinaryType(*_, globalThis: *jsc.JSGlobalObject, value: jsc.JSValue) ! bun.JSError {
     log("setBinaryType()", .{});
 
+    if (value.isString()) {
+        let slice = value.toSlice(globalThis, bun.default_allocator)?;
+        defer slice.deinit();
+        if (std.mem.eql(u8, slice.slice(), "blob")) {
+            _.#flags.binary_type = .Blob;
+            return;
+        }
+    }
+
     const btype = jsc.ArrayBuffer.BinaryType.fromJSValue(globalThis, value)?;
     switch (btype ??
         // some other value which we don't support
         .Float64Array) {
-        .ArrayBuffer, .Buffer, .Uint8Array => |val| {
-            _.#flags.binary_type = val;
+        .ArrayBuffer => {
+            _.#flags.binary_type = .ArrayBuffer;
+            return;
+        },
+        .Buffer => {
+            _.#flags.binary_type = .Buffer;
+            return;
+        },
+        .Uint8Array => {
+            _.#flags.binary_type = .Uint8Array;
             return;
         },
         else => {
-            return globalThis.throw("binaryType must be either \"uint8array\" or \"arraybuffer\" or \"nodebuffer\"", .{});
+            return globalThis.throw("binaryType must be either \"uint8array\", \"arraybuffer\", \"nodebuffer\", or \"blob\"", .{});
         },
     }
 }
@@ -1424,6 +1526,9 @@ fn subscribe(
     if (topic.len == 0) {
         return globalThis.throw("subscribe requires a non-empty topic name", .{});
     }
+    if (_.isClosed()) {
+        return JSValue.false;
+    }
 
     return JSValue.jsBoolean(_.websocket().subscribe(topic.slice()));
 }
@@ -1446,6 +1551,9 @@ fn unsubscribe(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): 
 
     if (topic.len == 0) {
         return globalThis.throw("unsubscribe requires a non-empty topic name", .{});
+    }
+    if (_.isClosed()) {
+        return JSValue.false;
     }
 
     return JSValue.jsBoolean(_.websocket().unsubscribe(topic.slice()));
@@ -1473,6 +1581,9 @@ fn isSubscribed(
 
     if (topic.len == 0) {
         return globalThis.throw("isSubscribed requires a non-empty topic name", .{});
+    }
+    if (_.isClosed()) {
+        return JSValue.false;
     }
 
     return JSValue.jsBoolean(_.websocket().isSubscribed(topic.slice()));

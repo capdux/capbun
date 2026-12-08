@@ -204,6 +204,7 @@ function ZlibBase(opts, mode, handle, { flush, finishFlush, fullFlush }) {
   this[kError] = null;
   this.bytesWritten = 0;
   this._handle = handle;
+  this._mode = mode;
   handle[owner_symbol] = this;
   // Used by processCallback() and zlibOnError()
   handle.onerror = zlibOnError;
@@ -413,6 +414,7 @@ function processChunkSync(self, chunk, flushFlag) {
       // it'll have the correct byte counts.
       inOff += inDelta;
       availInBefore = availInAfter;
+      availOutBefore = chunkSize - offset;
     } else {
       break;
     }

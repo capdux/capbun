@@ -1314,7 +1314,7 @@ pub fn onStaticRequestComplete(self: AnyServer) void {
             }
     }
 
-pub fn publish(self: AnyServer, topic: []const u8, message: []const u8, opcode: uws.Opcode, compress: bool) bool {
+pub fn publish(self: AnyServer, topic: []const u8, message: []const u8, opcode: uws.Opcode, compress: bool) uws.SendStatus {
             if ((self.ptr.tag() == case_http)) {
                 return self.ptr.as(HTTPServer).app.?.publish(topic, message, opcode, compress);
             } else {
@@ -1777,7 +1777,24 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, topic: ZigString
             if (message_value.asArrayBuffer(globalThis)) |buffer| {
                 _ = &buffer;
                 const app = ((self.app) orelse { return JSValue.jsNumber(0); });
-                return JSValue.jsNumber(((if (comptime @typeInfo(@TypeOf(@intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress)))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress)))) else cp_cast_int(i32, @intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress)))) * @as(i32, @intCast(@as(u31, @truncate(buffer.len))))));
+                return (switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer.slice(), .binary, compress)) {
+.backpressure => JSValue.jsNumber(-1),
+.success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(buffer.len))))),
+.dropped => JSValue.jsNumber(0),
+});
+            }
+            if (message_value.as(jsc.WebCore.Blob)) |blob| {
+                _ = &blob;
+                if ((blob.needsToReadFile() or blob.isS3())) {
+                    return globalThis.throw("publish cannot send a file- or S3-backed Blob synchronously; await blob.bytes() first", .{});
+                }
+                const view = blob.sharedView();
+                const app = ((self.app) orelse { return JSValue.jsNumber(0); });
+                return (switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), view, .binary, compress)) {
+.backpressure => JSValue.jsNumber(-1),
+.success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(view.len))))),
+.dropped => JSValue.jsNumber(0),
+});
             }
             {
                 var js_string = try message_value.toJSString(globalThis);
@@ -1797,7 +1814,11 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, topic: ZigString
                 }
                 const app = ((self.app) orelse { return JSValue.jsNumber(0); });
                 const buffer = slice.slice();
-                return JSValue.jsNumber(((if (comptime @typeInfo(@TypeOf(@intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress)))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress)))) else cp_cast_int(i32, @intFromBool(uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress)))) * @as(i32, @intCast(@as(u31, @truncate(buffer.len))))));
+                return (switch (uws.AnyWebSocket.publishWithOptions(ssl_enabled, app, topic_slice.slice(), buffer, .text, compress)) {
+.backpressure => JSValue.jsNumber(-1),
+.success => JSValue.jsNumber(@as(i32, @intCast(@as(u31, @truncate(buffer.len))))),
+.dropped => JSValue.jsNumber(0),
+});
             }
     }
 
@@ -2105,6 +2126,7 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                             _guard_fetch_headers_to_deref.ptr = fetch_headers;
                             break :brk fetch_headers;
                         }
+                        break :brk null;
                     }
                     if ((!globalThis.hasException())) {
                         return globalThis.throwInvalidArguments("upgrade options.headers must be a Headers or an object", .{});

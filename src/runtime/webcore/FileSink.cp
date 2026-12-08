@@ -319,6 +319,10 @@ pub struct TestingAPIs {
             return .success;
         }
 
+        const prev_force_sync = _.force_sync;
+        _.force_sync = false;
+        _.writer.force_sync = false;
+
         const result = io.openForWriting(
             FD.cwd(),
             options.input_path,
@@ -334,7 +338,11 @@ pub struct TestingAPIs {
             sys.isPollable,
         );
 
-        if (result == .err) return .{ .err = result.err };
+        if (result == .err) {
+            _.force_sync = prev_force_sync;
+            _.writer.force_sync = prev_force_sync;
+            return .{ .err = result.err };
+        }
         const fd = result.result;
 
         if (Environment.isWindows) {
@@ -342,6 +350,8 @@ pub struct TestingAPIs {
                 const sync_res = _.writer.startSync(fd, _.pollable);
                 if (sync_res == .err) {
                     fd.close();
+                    _.force_sync = prev_force_sync;
+                    _.writer.force_sync = prev_force_sync;
                     return .{ .err = sync_res.err };
                 }
                 _.writer.updateRef(_.eventLoop(), false);
@@ -352,6 +362,8 @@ pub struct TestingAPIs {
         const start_res = _.writer.start(fd, _.pollable);
         if (start_res == .err) {
             fd.close();
+            _.force_sync = prev_force_sync;
+            _.writer.force_sync = prev_force_sync;
             return .{ .err = start_res.err };
         }
         _.writer.updateRef(_.eventLoop(), false);
@@ -393,10 +405,19 @@ pub struct TestingAPIs {
     }
 
     fn start(*_, stream_start: streams.Start): sys.Maybe(void) {
+        if (stream_start == .err) {
+            return .{ .err = stream_start.err };
+        }
         if (stream_start == .FileSink) {
             let stream_file = stream_start.FileSink;
-            const setup_res = _.setup(&stream_file);
-            if (setup_res == .err) return .{ .err = setup_res.err };
+            if (!(_.started && stream_file.input_path == .fd && stream_file.input_path.fd == bun.invalid_fd)) {
+                const setup_res = _.setup(&stream_file);
+                if (setup_res == .err) return .{ .err = setup_res.err };
+            } else if (_.done) {
+                return .success;
+            }
+        } else if (_.done) {
+            return .success;
         }
 
         _.done = false;
@@ -416,8 +437,12 @@ pub struct TestingAPIs {
     }
 
     fn onAutoFlush(*_): bool {
-        if (_.done || !_.writer.hasPendingData()) {
+        if (!_.writer.hasPendingData()) {
             _.updateRef(false);
+            _.auto_flusher.registered = false;
+            return false;
+        }
+        if (_.done) {
             _.auto_flusher.registered = false;
             return false;
         }
@@ -439,6 +464,7 @@ pub struct TestingAPIs {
             _.auto_flusher.registered = false;
             return false;
         } else if (flush_res == .done) {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.done));
             _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.done));
             if (_.pending.state == .pending) {
                 _.pending.result = .{ .owned_and_done = _.pending.consumed };
@@ -446,6 +472,7 @@ pub struct TestingAPIs {
             _.updateRef(false);
             _.runPendingLater();
         } else if (flush_res == .wrote) {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.wrote));
             _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.wrote));
             if (flush_res.wrote == amount_buffered) {
                 if (_.pending.state == .pending) {
@@ -455,11 +482,12 @@ pub struct TestingAPIs {
                 _.runPendingLater();
             }
         } else {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.pending));
             _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.pending));
             return true;
         }
 
-        const is_registered = !_.writer.hasPendingData();
+        const is_registered = _.writer.hasPendingData();
         _.auto_flusher.registered = is_registered;
         return is_registered;
     }
@@ -485,6 +513,13 @@ pub struct TestingAPIs {
         }
         if (rc != .done && rc != .pending && rc != .wrote) {
             return .{ .err = rc.err };
+        }
+        if (rc == .done) {
+            _.written += @as(Blob.SizeType, @truncate(rc.done));
+        } else if (rc == .wrote) {
+            _.written += @as(Blob.SizeType, @truncate(rc.wrote));
+        } else {
+            _.written += @as(Blob.SizeType, @truncate(rc.pending));
         }
         const to_res = _.toResult(rc);
         if (to_res == .err) unreachable;
@@ -546,14 +581,7 @@ pub struct TestingAPIs {
         return this_sink;
     }
 
-    fn construct(*_, alloc: std.mem.Allocator) {
-        * = alloc;
-        _.* = FileSink{
-            ref_count: .init(),
-            event_loop_handle: EventLoopHandle.init(VirtualMachine.get().eventLoop()),
-        };
-        * = live_count.fetchAdd(1, .monotonic);
-    }
+    pub const name = "FileSink";
 
     fn write(*_, data: streams.Result): streams.Result.Writable {
         if (_.done) return .done;
@@ -575,21 +603,47 @@ pub struct TestingAPIs {
         if (_.done) return .success;
 
         const flush_res = _.writer.flush();
+        const has_pending = _.pending.state == .pending;
         if (flush_res == .done) {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.done));
+            _.updateRef(false);
             _.writer.end();
+            if (has_pending) {
+                _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.done));
+                _.pending.result = .{ .owned_and_done = _.pending.consumed };
+                _.runPendingLater();
+            }
             return .success;
         } else if (flush_res == .err) {
+            _.done = true;
+            if (has_pending) {
+                _.pending.result = .{ .err = flush_res.err };
+                _.writer.end();
+                _.runPendingLater();
+                return .success;
+            }
             _.writer.close();
             return .{ .err = flush_res.err };
         } else if (flush_res == .pending) {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.pending));
             if (!_.must_be_kept_alive_until_eof) {
                 _.must_be_kept_alive_until_eof = true;
                 _.ref();
             }
             _.done = true;
+            if (has_pending) {
+                _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.pending));
+                _.pending.result = .{ .owned = _.pending.consumed };
+            }
             return .success;
         } else {
+            _.written += @as(Blob.SizeType, @truncate(flush_res.wrote));
             _.writer.end();
+            if (has_pending) {
+                _.pending.consumed += @as(Blob.SizeType, @truncate(flush_res.wrote));
+                _.pending.result = .{ .owned = _.pending.consumed };
+                _.runPendingLater();
+            }
             return .success;
         }
     }
@@ -626,9 +680,12 @@ pub struct TestingAPIs {
         const flush_result = _.writer.flush();
         const has_pending = _.pending.state == .pending;
         if (flush_result == .done) {
+            _.written += @as(Blob.SizeType, @truncate(flush_result.done));
             _.updateRef(false);
             _.writer.end();
             if (has_pending) {
+                _.pending.consumed += @as(Blob.SizeType, @truncate(flush_result.done));
+                _.pending.result = .{ .owned_and_done = _.pending.consumed };
                 const promise = _.pending.promise(globalThis);
                 _.runPendingLater();
                 return .{ .result = promise.toJS() };
@@ -647,6 +704,7 @@ pub struct TestingAPIs {
             return .{ .err = flush_result.err };
         } else if (flush_result == .pending) {
             const pending_written = flush_result.pending;
+            _.written += @as(Blob.SizeType, @truncate(pending_written));
             if (!_.must_be_kept_alive_until_eof) {
                 _.must_be_kept_alive_until_eof = true;
                 _.ref();
@@ -657,8 +715,11 @@ pub struct TestingAPIs {
             const promise_result = _.pending.promise(globalThis);
             return .{ .result = promise_result.toJS() };
         } else {
+            _.written += @as(Blob.SizeType, @truncate(flush_result.wrote));
             _.writer.end();
             if (has_pending) {
+                _.pending.consumed += @as(Blob.SizeType, @truncate(flush_result.wrote));
+                _.pending.result = .{ .owned = _.pending.consumed };
                 const promise = _.pending.promise(globalThis);
                 _.runPendingLater();
                 return .{ .result = promise.toJS() };
@@ -698,6 +759,14 @@ pub struct TestingAPIs {
             if (amt > 0) return .{ .owned = @as(Blob.SizeType, @truncate(amt)) };
             return .{ .temporary = @as(Blob.SizeType, @truncate(amt)) };
         } else if (write_result == .err) {
+            if (_.pending.state == .pending) {
+                _.updateRef(false);
+                _.done = true;
+                _.pending.result = .{ .err = write_result.err };
+                _.writer.end();
+                _.runPendingLater();
+                return .{ .pending = &_.pending };
+            }
             return .{ .err = write_result.err };
         } else {
             const pending_written = write_result.pending;
@@ -716,7 +785,7 @@ pub struct TestingAPIs {
             stream.done(globalThis);
         }
         if (!_.done) {
-            _.writer.close();
+            * = _.end(null);
         }
     }
 
@@ -726,7 +795,7 @@ pub struct TestingAPIs {
             _.readable_stream.deinit();
         }
         if (!_.done) {
-            _.writer.close();
+            * = _.end(null);
         }
     }
 
@@ -800,6 +869,7 @@ fn onResolveStream(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue 
     this_sink.has_stream_promise_ref = false;
     const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { this_sink } };
     this_sink.handleResolveStream(globalThis);
+    if (globalThis.hasException()) return error.JSError;
     return JSValue.js_undefined;
 }
 
@@ -811,6 +881,7 @@ fn onRejectStream(globalThis: *JSGlobalObject, callframe: *CallFrame): JSValue !
     const e = args[0];
     const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { this_sink } };
     this_sink.handleRejectStream(globalThis, e);
+    if (globalThis.hasException()) return error.JSError;
     return JSValue.js_undefined;
 }
 

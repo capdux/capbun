@@ -195,7 +195,6 @@ _ = pipe.deref();
                             return event_loop.global.throwValue(e);
                         }
                         promise_for_stream.* = assign_result;
-                        _ = pipe.ref();
                     }
                     return Writable{ .pipe = pipe };
                 }
@@ -264,7 +263,6 @@ _ = pipe.fd.close();
                     return event_loop.global.throwValue(e);
                 }
                 promise_for_stream.* = assign_result;
-                _ = pipe.ref();
             }
             return Writable{ .pipe = pipe };
 },
